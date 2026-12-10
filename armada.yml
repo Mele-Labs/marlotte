@@ -1,0 +1,12 @@
+# Marlotte's Manifest, read by Armada's Fleet. With it, a Job can lease its own
+# worktree slot (`armada worktree lease <branch>`), so agents work side by side.
+# The Checks are the ones CI runs (.github/workflows/ci.yml).
+version: 1
+id: marlotte
+base: main
+
+checks:
+  build:
+    run: cargo build --tests --locked
+  test:
+    run: cargo test --locked
