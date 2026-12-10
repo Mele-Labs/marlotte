@@ -204,7 +204,7 @@ fn the_block_card_reflows_to_fit_the_narrowest_frame() {
         lab.set_width(Width::Fixed(widths()[3]), cx);
     }).unwrap();
     cx.run_until_parked();
-    let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
     let mut drawn = |selector: &'static str| visual.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
     let (frame, card) = (drawn("native-frame"), drawn("card-0"));
     assert_eq!(frame.size.width, px(360.));
@@ -231,7 +231,7 @@ fn the_block_card_is_spaced_as_the_host_wrapper_specimens_space_it() {
     window.update(&mut cx, |lab, window, cx| lab.show("block-wrapper", "rest", window, cx)).unwrap();
     cx.run_until_parked();
     let theme = cx.update(|cx| theme::current(cx));
-    let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
     let mut drawn = |selector: &'static str| visual.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
     let (card, slot, inspect) = (drawn("card-0"), drawn("slot-0"), drawn("inspect-0"));
     // Studies A1 and A2: the card `p-4 space-y-3`, inside its hairline; the header as tall as its tallest action.
@@ -255,7 +255,7 @@ fn drag_and_resize_frames_the_block_it_acts_on() {
     for state in ["handle-focused", "grabbed", "resizing"] {
         window.update(&mut cx, |lab, window, cx| lab.show("drag-resize", state, window, cx)).unwrap();
         cx.run_until_parked();
-        let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
         assert!(visual.debug_bounds("frame-0").is_some(), "{state}: the audit, with its custom view, is first");
     }
     fs::remove_dir_all(dir).unwrap();
