@@ -25,6 +25,9 @@ pub enum Started {
     Spawned { pid: u32 },
 }
 
+/// Why Fleet cannot be started when [`find_fleetd`] finds nothing.
+pub const FLEETD_NOT_FOUND: &str = "marlotte-fleetd is neither beside marlotte nor on PATH.";
+
 /// `marlotte-fleetd` beside the running program, else the first on `PATH`.
 pub fn find_fleetd() -> Option<PathBuf> {
     let beside = std::env::current_exe()
@@ -49,9 +52,9 @@ impl FleetClient {
         if self.is_running().await {
             return Ok(Started::AlreadyRunning);
         }
-        let failed = |detail: String| ClientError::Unreachable(format!("Fleet isn't running and couldn't be started: {detail}"));
+        let failed = |detail: String| ClientError::Unreachable(format!("Fleet isn't running and can't start: {detail}"));
         let Some(fleetd) = fleetd else {
-            return Err(failed(format!("{FLEETD} is neither beside this program nor on PATH.")));
+            return Err(failed(FLEETD_NOT_FOUND.to_owned()));
         };
         let log_path = self.home.join("fleet.log");
         let log = open_log(&self.home, &log_path)
@@ -135,7 +138,7 @@ mod tests {
         assert!(error.is_unreachable());
         assert_eq!(
             error.to_string(),
-            "Fleet isn't running and couldn't be started: marlotte-fleetd is neither beside this program nor on PATH."
+            "Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH."
         );
     }
 
@@ -146,7 +149,7 @@ mod tests {
         let error = FleetClient::at(&home).start_if_missing(Some(Path::new("/usr/bin/false"))).await.unwrap_err();
         assert!(error.is_unreachable());
         let message = error.to_string();
-        assert!(message.starts_with("Fleet isn't running and couldn't be started: /usr/bin/false exited with"), "{message}");
+        assert!(message.starts_with("Fleet isn't running and can't start: /usr/bin/false exited with"), "{message}");
         assert!(message.ends_with(&format!("{} says why.", home.join("fleet.log").display())), "{message}");
     }
 }

@@ -17,13 +17,23 @@ use crate::clock::rfc3339;
 use crate::fleet::Ctx;
 use crate::store::Internal;
 
+/// The note without the blank lines before and after it; `None` when nothing else is left.
+fn trim_note(note: &str) -> Option<&str> {
+    let mut start = 0;
+    for line in note.split_inclusive('\n') {
+        if !line.trim().is_empty() {
+            break;
+        }
+        start += line.len();
+    }
+    let rest = note[start..].trim_end();
+    (!rest.is_empty()).then_some(rest)
+}
+
 /// The note's first line, the one `reports.list` and `report.created` show: at most
 /// [`SUMMARY_MAX_CHARS`] characters, ending in `…` when it was cut.
 fn summary(note: Option<&str>) -> Option<String> {
-    let line = note?.lines().next()?.trim();
-    if line.is_empty() {
-        return None;
-    }
+    let line = note?.lines().find(|line| !line.trim().is_empty())?.trim();
     Some(match line.char_indices().nth(SUMMARY_MAX_CHARS) {
         None => line.to_owned(),
         Some(_) => {
@@ -55,7 +65,7 @@ fn decoded_len(data: &str) -> u64 {
 
 /// Decodes the screenshot straight into its file, so its bytes are never held whole. Returns its size.
 fn write_screenshot(path: &Path, shot: &Screenshot) -> Result<u64, FleetError> {
-    let not_base64 = || FleetError::bad_input("screenshot.data", "`screenshot.data` is not valid base64.");
+    let not_base64 = || FleetError::bad_input("screenshot.data", "screenshot.data is not valid base64.");
     let mut decoder = DecoderReader::new(shot.data.as_bytes(), &STANDARD);
     let mut head = Vec::with_capacity(8);
     decoder.by_ref().take(8).read_to_end(&mut head).map_err(|_| not_base64())?;
@@ -66,7 +76,7 @@ fn write_screenshot(path: &Path, shot: &Screenshot) -> Result<u64, FleetError> {
     if !head.starts_with(magic) {
         return Err(FleetError::bad_input(
             "screenshot.data",
-            format!("`screenshot.data` is not a {name}, as `screenshot.media_type` says."),
+            format!("screenshot.data is not a {name}, as screenshot.media_type says."),
         ));
     }
     let mut file = File::create(path).internal()?;
@@ -92,21 +102,33 @@ fn json<T: serde::Serialize>(value: &T) -> Result<String, FleetError> {
 
 pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, FleetError> {
     // Every check that can refuse the call comes before anything is written.
+    let note = input.note.as_deref().and_then(trim_note);
+    let wire_events = input.wire_events.as_deref().filter(|text| !text.is_empty());
+    let fleet_log = input.fleet_log.as_deref().filter(|text| !text.is_empty());
+    if note.is_none()
+        && input.screenshot.is_none()
+        && wire_events.is_none()
+        && fleet_log.is_none()
+        && input.attached.is_empty()
+    {
+        return Err(FleetError::bad_input(
+            "note",
+            "Say what happened: give a note, or attach a screenshot, wire events, a fleet log or a ref.",
+        ));
+    }
     if let Some(shot) = &input.screenshot {
         let bytes = decoded_len(&shot.data);
         if bytes > MAX_ATTACHMENT_BYTES {
             return Err(too_large(AttachmentKind::Screenshot, bytes));
         }
     }
-    let wire_events = input.wire_events.as_deref().filter(|text| !text.is_empty());
-    let fleet_log = input.fleet_log.as_deref().filter(|text| !text.is_empty());
     for (kind, text) in [(AttachmentKind::WireEvents, wire_events), (AttachmentKind::FleetLog, fleet_log)] {
         if let Some(text) = text.filter(|text| text.len() as u64 > MAX_ATTACHMENT_BYTES) {
             return Err(too_large(kind, text.len() as u64));
         }
     }
 
-    let summary = summary(input.note.as_deref());
+    let summary = summary(note);
     let sent_by = json(ctx.caller)?;
     let build = input.build.as_ref();
     let part = input.part.as_ref().map(json).transpose()?;
@@ -122,7 +144,7 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, 
             stmt.execute(params![
                 ctx.now_unix(),
                 sent_by,
-                input.note,
+                note,
                 summary,
                 build.map(|build| &build.version),
                 build.map(|build| &build.channel),
@@ -182,6 +204,7 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, 
             build: input.build,
             sent_by: ctx.caller.clone(),
             summary,
+            has_screenshot: screenshot.is_some(),
         },
     )?;
     Ok(Created {
@@ -217,7 +240,7 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, 
         _ => {
             return Err(FleetError::bad_input(
                 "limit",
-                format!("`limit` must be from 1 to {}.", ListReports::MAX_LIMIT),
+                format!("limit must be from 1 to {}.", ListReports::MAX_LIMIT),
             ))
         }
     };

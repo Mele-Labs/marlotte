@@ -77,8 +77,9 @@ fn build() -> Value {
     json!({ "version": "0.1.0", "channel": "dev", "commit": "b0c6c44" })
 }
 
+/// The least `reports.create` accepts: Fleet refuses a report that says nothing.
 fn minimal() -> Value {
-    json!({ "build": build() })
+    json!({ "build": build(), "note": "Minimal" })
 }
 
 fn error(reply: &Reply) -> (ErrorCode, String, Value) {
@@ -174,6 +175,7 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
             "build": build(),
             "sent_by": { "kind": "agent", "id": "job-8b03ffe6", "via": "socket", "uid": 501 },
             "summary": "The Voyage row clips its title",
+            "has_screenshot": true,
         })
     );
 }
@@ -182,7 +184,7 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
 fn list_pages_and_filters_by_channel() {
     let h = Harness::new();
     for channel in ["dev", "beta", "dev"] {
-        h.create(json!({ "build": { "version": "1", "channel": channel, "commit": "c" } }));
+        h.create(json!({ "note": "n", "build": { "version": "1", "channel": channel, "commit": "c" } }));
     }
     let numbers = |input: Value| -> Vec<u64> {
         let list: ReportList = serde_json::from_value(h.ok("reports.list", input)).unwrap();
@@ -198,7 +200,7 @@ fn list_pages_and_filters_by_channel() {
 fn a_page_says_where_the_next_one_starts_only_when_older_reports_match() {
     let h = Harness::new();
     for channel in ["dev", "beta", "dev", "dev"] {
-        h.create(json!({ "build": { "version": "1", "channel": channel } }));
+        h.create(json!({ "note": "n", "build": { "version": "1", "channel": channel } }));
     }
     let next = |input: Value| h.ok("reports.list", input)["next_before"].clone();
     assert_eq!(next(json!({})), Value::Null, "all four fit on a page");
@@ -236,7 +238,7 @@ fn a_summary_is_cut_to_120_characters_on_a_character_boundary() {
 fn a_report_sent_with_no_build_has_none_and_one_with_no_commit_has_a_null_commit() {
     let h = Harness::new();
     assert_eq!(h.create(json!({ "note": "From a terminal" })), 1);
-    assert_eq!(h.create(json!({ "build": { "version": "0.4.2", "channel": "beta" } })), 2);
+    assert_eq!(h.create(json!({ "note": "Built", "build": { "version": "0.4.2", "channel": "beta" } })), 2);
 
     assert_eq!(h.ok("reports.show", json!({ "report": 1 }))["build"], Value::Null);
     assert_eq!(
@@ -429,6 +431,88 @@ fn bad_input_names_the_field() {
     // A screenshot refused after its row was written leaves no half report.
     assert!(!h.home().join("reports/1").exists());
     assert_eq!(h.create(minimal()), 1);
+}
+
+#[test]
+fn a_report_that_says_nothing_is_refused_and_leaves_nothing() {
+    let h = Harness::new();
+    let nothing = "Say what happened: give a note, or attach a screenshot, wire events, a fleet log or a ref.";
+    for input in [
+        json!({}),
+        json!({ "build": build() }),
+        json!({ "note": "" }),
+        json!({ "note": " \n\t\n " }),
+        json!({ "note": "  ", "wire_events": "", "fleet_log": "", "attached": [] }),
+    ] {
+        let (code, message, field) = error(&h.call("reports.create", input.clone()));
+        assert_eq!(code, ErrorCode::BadInput, "{input}");
+        assert_eq!((message.as_str(), &field), (nothing, &json!("note")), "{input}");
+    }
+    assert_eq!(h.ok("fleet.status", json!({}))["reports"]["latest"], Value::Null);
+    assert!(h.events(None).events.is_empty());
+
+    // Any one thing to say is enough.
+    let shot = STANDARD.encode(PNG);
+    for input in [
+        json!({ "note": "x" }),
+        json!({ "screenshot": { "media_type": "image/png", "data": shot } }),
+        json!({ "wire_events": "{}" }),
+        json!({ "fleet_log": "line" }),
+        json!({ "attached": [{ "kind": "issue", "id": "ENG-12" }] }),
+    ] {
+        assert!(h.call("reports.create", input.clone()).ok, "{input}");
+    }
+}
+
+#[test]
+fn a_note_loses_its_blank_lines_at_both_ends_and_the_summary_is_its_first_line() {
+    let h = Harness::new();
+    let note = "\n  \n  The footer overlaps\n\nIt starts below 600 px.\n \n\n";
+    assert_eq!(h.create(json!({ "note": note })), 1);
+    let shown = h.ok("reports.show", json!({ "report": 1 }));
+    assert_eq!(shown["note"], json!("  The footer overlaps\n\nIt starts below 600 px."));
+    let list = h.ok("reports.list", json!({}));
+    assert_eq!(list["reports"][0]["summary"], json!("The footer overlaps"));
+    assert_eq!(h.events(None).events[0].data["summary"], json!("The footer overlaps"));
+
+    // With a screenshot, a blank note is kept as no note.
+    let shot = STANDARD.encode(PNG);
+    h.create(json!({ "note": "\n\n", "screenshot": { "media_type": "image/png", "data": shot } }));
+    let shown = h.ok("reports.show", json!({ "report": 2 }));
+    assert_eq!(shown["note"], Value::Null);
+    assert_eq!(h.ok("reports.list", json!({}))["reports"][0]["summary"], Value::Null);
+}
+
+#[test]
+fn bad_input_says_what_was_wrong_in_plain_words() {
+    let h = Harness::new();
+    let cases = [
+        ("reports.show", json!({ "report": "one" }), "report must be a whole number, such as 142."),
+        ("reports.show", json!({ "report": -1 }), "report must be a whole number, such as 142."),
+        ("reports.show", json!({}), "The input needs report."),
+        ("reports.show", json!({ "report": 1, "extra": 1 }), "The input has no field called extra."),
+        ("reports.show", json!("one"), "The input must be an object."),
+        ("reports.list", json!({ "limit": "ten" }), "limit must be a whole number, such as 20."),
+        ("reports.list", json!({ "limit": 0 }), "limit must be from 1 to 1000."),
+        ("reports.list", json!({ "channel": 5 }), "channel must be text."),
+        ("reports.create", json!({ "note": true }), "note must be text."),
+        ("reports.create", json!({ "build": "0.1.0" }), "build must be an object."),
+        ("reports.create", json!({ "attached": "issue" }), "attached must be a list."),
+        ("reports.create", json!({ "build": { "version": "1" } }), "The input needs build.channel."),
+        (
+            "reports.create",
+            json!({ "note": "x", "screenshot": { "media_type": "image/gif", "data": "" } }),
+            "screenshot.media_type must be one of image/png, image/jpeg.",
+        ),
+        ("events.since", json!({ "cursor": "yesterday" }), "cursor must be a cursor Fleet gave you."),
+        ("settings.set", json!({ "key": "colour", "value": 1 }), "Fleet has no setting colour; it has retention.attachments_max_bytes and retention.report_max_age_days."),
+    ];
+    for (op, input, expected) in cases {
+        let (code, message, _) = error(&h.call(op, input.clone()));
+        assert_eq!(code, ErrorCode::BadInput, "{op} {input}");
+        assert_eq!(message, expected, "{op} {input}");
+        assert!(!message.contains('`') && !message.contains("u64") && !message.contains("invalid type"), "{message}");
+    }
 }
 
 #[test]

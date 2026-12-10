@@ -25,6 +25,9 @@ pub struct ReportCreatedData {
     pub sent_by: Caller,
     /// The note's first line, at most [`crate::SUMMARY_MAX_CHARS`] characters.
     pub summary: Option<String>,
+    /// Whether the report has a screenshot. Events saved before this field existed read as false.
+    #[serde(default)]
+    pub has_screenshot: bool,
 }
 
 /// `report.pruned` data.

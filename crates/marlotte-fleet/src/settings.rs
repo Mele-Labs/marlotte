@@ -43,7 +43,7 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, input: SetSetting) -> Result<SettingChanged
         let keys: Vec<&str> = SETTINGS.iter().map(|spec| spec.key).collect();
         return Err(FleetError::bad_input(
             "key",
-            format!("Fleet has no setting `{}`; it has {}.", input.key, keys.join(" and ")),
+            format!("Fleet has no setting {}; it has {}.", input.key, keys.join(" and ")),
         ));
     };
     let value = input
@@ -54,7 +54,7 @@ pub(crate) fn set(ctx: &mut Ctx<'_>, input: SetSetting) -> Result<SettingChanged
             FleetError::bad_input(
                 "value",
                 format!(
-                    "`{}` takes a whole number from {} to {}.",
+                    "{} takes a whole number from {} to {}.",
                     spec.key, spec.min, spec.max
                 ),
             )

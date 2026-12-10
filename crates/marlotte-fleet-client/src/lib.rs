@@ -18,7 +18,7 @@ use marlotte_fleet_api::{Call, Reply, CALLER_HEADER};
 use tokio::net::UnixStream;
 
 pub use error::ClientError;
-pub use start::{find_fleetd, Started, FLEETD, START_WAIT};
+pub use start::{find_fleetd, Started, FLEETD, FLEETD_NOT_FOUND, START_WAIT};
 pub use stream::{EventStream, StreamItem};
 
 /// The environment variable that moves Fleet's home, as tests do.

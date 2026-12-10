@@ -96,7 +96,7 @@ pub(crate) async fn events(
         Some(Err(text)) => {
             return refuse(
                 StatusCode::BAD_REQUEST,
-                FleetError::bad_input("cursor", format!("`{text}` is not a Fleet cursor; send back one Fleet gave you.")),
+                FleetError::bad_input("cursor", format!("{text} is not a Fleet cursor; send back one Fleet gave you.")),
             );
         }
     };

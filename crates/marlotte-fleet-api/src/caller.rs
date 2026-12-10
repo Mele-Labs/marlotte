@@ -185,7 +185,7 @@ pub fn parse_caller_header(value: Option<&str>) -> Result<(CallerKind, String), 
     };
     let kind = CallerKind::parse(kind).ok_or_else(|| {
         BadCallerHeader(format!(
-            "`{kind}` is not a caller kind; use person, agent, job, app or service."
+            "{kind} is not a caller kind; use person, agent, job, app or service."
         ))
     })?;
     if id.is_empty() || id.chars().any(|c| c.is_whitespace() || c.is_control()) {

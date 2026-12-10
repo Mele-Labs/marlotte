@@ -40,7 +40,7 @@ impl FleetClient {
             .map_err(|e| ClientError::Transport(format!("The stream request could not be made: {e}.")))?;
         if let Some(caller) = &self.caller {
             let value = HeaderValue::from_str(caller).map_err(|_| {
-                ClientError::Transport(format!("The caller `{caller}` cannot be sent as a header."))
+                ClientError::Transport(format!("The caller {caller} cannot be sent as a header."))
             })?;
             let name = HeaderName::from_bytes(CALLER_HEADER.as_bytes())
                 .map_err(|e| ClientError::Transport(format!("The caller header could not be made: {e}.")))?;

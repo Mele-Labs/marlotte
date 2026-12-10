@@ -99,7 +99,7 @@ fn operations() -> Vec<Op> {
     ]
 }
 
-/// Reads an operation's input. A failure names the field, such as `part.line`.
+/// Reads an operation's input. A failure names the field, such as `part.line`, in plain words.
 fn decode<I: DeserializeOwned>(input: Value) -> Result<I, FleetError> {
     let input = if input.is_null() { Value::Object(Default::default()) } else { input };
     serde_path_to_error::deserialize(input).map_err(|e| {
@@ -115,16 +115,50 @@ fn decode<I: DeserializeOwned>(input: Value) -> Result<I, FleetError> {
         let join = |name: &str| if path.is_empty() { name.to_owned() } else { format!("{path}.{name}") };
         if let Some(name) = quoted("missing field `") {
             let field = join(name);
-            return FleetError::bad_input(&field, format!("The input needs `{field}`."));
+            return FleetError::bad_input(&field, format!("The input needs {field}."));
         }
         if quoted("unknown field `").is_some() {
-            return FleetError::bad_input(&path, format!("The input has no field `{path}`."));
+            return FleetError::bad_input(&path, format!("The input has no field called {path}."));
         }
-        if path.is_empty() {
-            return FleetError::bad_input("", format!("The input is not valid: {inner}."));
-        }
-        FleetError::bad_input(&path, format!("`{path}` is not valid: {inner}."))
+        let name = if path.is_empty() { "The input" } else { path.as_str() };
+        let message = match expected(&inner) {
+            _ if inner.starts_with("not a Fleet cursor") => format!("{name} must be a cursor Fleet gave you."),
+            Some(what) => format!("{name} must be {what}{}.", example(&path)),
+            None => format!("{name} is not valid."),
+        };
+        FleetError::bad_input(&path, message)
     })
+}
+
+/// What serde wanted, in plain words, from its message: `invalid type: string "a", expected u64`
+/// becomes `a whole number`.
+fn expected(serde_message: &str) -> Option<String> {
+    if let Some(rest) = serde_message.strip_prefix("unknown variant `") {
+        let (_, choices) = rest.split_once("expected ")?;
+        let names: Vec<&str> = choices.split('`').skip(1).step_by(2).collect();
+        return (!names.is_empty()).then(|| format!("one of {}", names.join(", ")));
+    }
+    let (_, wanted) = serde_message.rsplit_once(", expected ")?;
+    let wanted = wanted.trim();
+    let plain = match wanted {
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => "a whole number",
+        "f32" | "f64" => "a number",
+        "a string" | "a borrowed string" | "a string or null" => "text",
+        "a boolean" => "true or false",
+        w if w.starts_with("a sequence") => "a list",
+        w if w.starts_with("a map") || w.starts_with("struct ") => "an object",
+        _ => return None,
+    };
+    Some(plain.to_owned())
+}
+
+/// A value to show for the fields people most often get wrong.
+fn example(path: &str) -> &'static str {
+    match path {
+        "report" | "before" => ", such as 142",
+        "limit" => ", such as 20",
+        _ => "",
+    }
 }
 
 pub type Listener = Box<dyn Fn(&Event) + Send + Sync>;

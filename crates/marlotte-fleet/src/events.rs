@@ -116,7 +116,7 @@ pub(crate) fn limit(limit: Option<u32>) -> Result<u32, FleetError> {
         limit @ 1..=EventsSince::MAX_LIMIT => Ok(limit),
         _ => Err(FleetError::bad_input(
             "limit",
-            format!("`limit` must be from 1 to {}.", EventsSince::MAX_LIMIT),
+            format!("limit must be from 1 to {}.", EventsSince::MAX_LIMIT),
         )),
     }
 }
