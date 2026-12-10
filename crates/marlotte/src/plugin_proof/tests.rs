@@ -862,6 +862,24 @@ fn each_shared_state_draws_a2s_quiet_chip_beside_inspect_and_a2s_buttons() {
     open.close();
 }
 
+#[test]
+fn the_resize_strip_holds_a_centred_48_by_8_grip_and_a_height_readout_shows_while_it_has_focus() {
+    let mut cx = app();
+    let mut open = open("plugin-grip", &mut cx);
+    let (strip, grip) = (open.drawn(format!("resize-{AUDIT}")), open.drawn(format!("grip-{AUDIT}")));
+    assert_eq!((grip.size.width, grip.size.height), (px(48.), px(8.)), "the keyboard spec's 48 by 8 grip");
+    assert!((grip.center().x - strip.center().x).abs() < px(1.) && (grip.center().y - strip.center().y).abs() < px(1.));
+    assert!(open.bounds(format!("readout-{AUDIT}")).is_none(), "no readout at rest");
+
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).resize.clone());
+    let readout = open.drawn(format!("readout-{AUDIT}"));
+    assert!(readout.right() <= open.drawn(format!("inspect-{AUDIT}")).left(), "the readout sits in the header, before Inspect");
+    open.press_key("down");
+    assert_eq!(open.focused_name(), format!("resize-{AUDIT}"));
+    assert!(open.bounds(format!("readout-{AUDIT}")).is_some(), "the readout stays while the height steps");
+    open.close();
+}
+
 /// A page on its own, for a set of plugins other than the proof's.
 struct Alone(Entity<Page>);
 

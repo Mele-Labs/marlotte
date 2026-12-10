@@ -230,7 +230,7 @@ fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<D
         Look::Filled => ("primary", "on-primary", "primary", "primary"),
         Look::Accent => ("elevated", "primary", "hover", "pressed"),
         Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
-        Look::Recessed => ("disabled-surface", "disabled-ink", "disabled-surface", "disabled-surface"),
+        Look::Recessed => ("sidebar", "ink-secondary", "sidebar", "sidebar"),
     };
     element.relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color(bg)).text_color(theme.color(ink))

@@ -568,6 +568,14 @@ impl Page {
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
             .bg(theme.color("window")).text_color(theme.color("primary"))
             .child(format!("Plugin: {plugin}"));
+        // The keyboard spec's size readout, while the block is being resized: its height in points. The spec names
+        // Compact, Standard and Tall heights but gives them no values, so the readout gives the number.
+        let readout = (resizing || resize.is_focused(window)).then(|| {
+            theme.text("caption-md").apply(div()).debug_selector(|| format!("readout-{place}")).flex_none()
+                .px(theme.space("2")).rounded(theme.length("radius-xs"))
+                .bg(theme.color("selection")).text_color(theme.color("primary"))
+                .child(format!("{} pt", height.round()))
+        });
         // At a narrow width the header wraps rather than pushing the card past the page.
         let header = div().flex().flex_wrap().flex_none().items_center().gap(theme.space("2"))
             .child(gutter_el)
@@ -576,6 +584,7 @@ impl Page {
             .child(source)
             .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
                 .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
+                .children(readout)
                 .child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
 
         // The content slot, a window-coloured panel as studies A1 and A2 draw it: the shared state in place of the
@@ -665,16 +674,20 @@ impl Page {
             .child(header)
             .child(slot);
 
-        // The resize strip: a hairline in a hit target the registry sizes.
+        // The resize strip: a hit target the registry sizes, holding the keyboard spec's 48 × 8 primary grip at its
+        // centre, shown on hover, focus and while resizing. The focus ring wraps the grip alone.
         let hit = theme.layout("resize_hit_min");
         let strip_group = SharedString::from(format!("resize-{id}"));
         let strip_focused = resize.is_focused(window);
         let strip_focus = resize.clone();
         let step = f32::from(theme.space("1"));
         let (min, max) = bounds(data.kind(), cx);
-        let line = div().absolute().left_0().right_0().top((hit - hairline) / 2.).h(hairline)
-            .bg(theme.color(if resizing || strip_focused { "focus" } else { "divider" }))
-            .group_hover(strip_group.clone(), |style| style.bg(theme.color("focus")));
+        let grip = div().debug_selector(|| format!("grip-{place}")).relative().w(theme.space("12")).h(theme.space("2")).rounded_full()
+            .map(|grip| match resizing || strip_focused {
+                true => grip.bg(theme.color("primary")),
+                false => grip.group_hover(group.clone(), |style| style.bg(theme.color("primary"))),
+            })
+            .children(strip_focused.then(|| ring(theme).rounded_full()));
         let (grown, shrunk) = (cx.entity().downgrade(), cx.entity().downgrade());
         let strip = div().id(strip_group.clone()).debug_selector(|| format!("resize-{place}")).group(strip_group)
             .track_focus(&resize).tab_stop(true)
@@ -688,7 +701,7 @@ impl Page {
             .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| {
                 shrunk.update(cx, |page, cx| page.step_resize(id, -step, cx)).ok();
             })
-            .relative().h(hit).w_full().cursor_row_resize()
+            .relative().h(hit).w_full().flex().justify_center().items_center().cursor_row_resize()
             .on_mouse_down(MouseButton::Left, cx.listener(move |page, event: &MouseDownEvent, window, cx| {
                 page.start_resize(id, event.position.y, cx);
                 window.focus(&strip_focus, cx);
@@ -707,8 +720,7 @@ impl Page {
                 page.step_resize(id, by, cx);
                 cx.stop_propagation();
             }))
-            .child(line)
-            .children(strip_focused.then(|| ring(theme)));
+            .child(grip);
 
         // Where the held block would land: a line in the gap above this block, or below the last.
         let gap = theme.space("2");
