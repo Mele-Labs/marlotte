@@ -405,7 +405,7 @@ Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings
 
 Not built yet: the preview as the block's actual representation, the Move or Copy indicator, the insertion target and the pointer-locked preview. The native validation in both themes is open. Role names for the preview's fill and edge pair stay for engineering to propose.
 
-Bound in `COMMIT`.
+Bound in `57f7e8d`: `authority.md`, `reference-index.md`, the Voyage slice proposal review and the ledger.
 
 ## Focus validation (version 1)
 

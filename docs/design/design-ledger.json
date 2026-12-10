@@ -521,7 +521,7 @@
         "Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings, with `primary` as the candidate edge. Midnight (`midnight/pack.json`): `primary` #86CBBB against `elevated` #1B2936 is 7.96:1, and against `canvas`/`surface` #101923 is 9.51:1. Fieldnotes (`fieldnotes/pack.json`, the light pack): `primary` #2E5A44 against `elevated` #FFFFFF is 7.89:1, and against `canvas`/`surface` #F7F3EA is 7.12:1. All four pairs meet 3:1, so no pair is an open item and no new token is named. The fill alone does not separate the preview: `elevated` against `canvas` is 1.20:1 in Midnight and 1.11:1 in Fieldnotes, so the 1pt edge carries the separation. This is a calculation from the pack values, not the validation the ruling asks for.",
         "Open validation items: the edge and the preview's separation from the surface behind it are to be validated in both themes in the native app, and the contrast test for the preview's edge pair (named in v16) must cover them. Not built: the preview as the block's actual representation, the Move/Copy indicator, the insertion target, and a preview that follows the pointer with no easing or lag. Role names for the preview's fill and edge pair are still for engineering to propose; this entry names only the pack's existing `elevated` and `primary`."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "57f7e8d: authority.md, reference-index.md, the Voyage slice proposal review and the ledger."
     }
   ]
 }
