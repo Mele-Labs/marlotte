@@ -98,7 +98,7 @@ HTTP status is 200 for any reply Fleet produced, including errors, so a client r
 | `bad_input` | The input does not match the operation's schema; `message` names the field |
 | `forbidden` | The caller lacks the operation's permission |
 | `not_found` | No such thing has ever existed |
-| `stale_revision` | The input names a revision that is no longer current. Carries `current_revision` and `prior_decision` |
+| `stale_revision` | The input names a revision that is no longer current. Carries `current_revision`, and `prior_decision` when there was one: `{ decision, revision, by, at }`, `decision` being `approved` or `declined` |
 | `refused` | Fleet will not do it; carries `reason` |
 | `too_large` | An attachment is over 25 MB |
 | `internal` | Fleet failed; `message` says what, and `fleet.log` has more |
@@ -188,7 +188,12 @@ When retention has removed events after the cursor, Fleet sends this first, then
 { "type": "subscription.gap", "data": { "missed_from": "c_…", "resume_cursor": "c_…", "state": { "reports": { "latest": 142, "count": 97 } } } }
 ```
 
-A control message has no `id` and is never replayed. `state` is the current state of what the subscription covers.
+A control message has no `id` and is never replayed. `state` is the current state of what the subscription covers, enough to redraw without replaying:
+
+| Subscription | `state` |
+|---|---|
+| All of Fleet | `{ reports: { latest, count } }` |
+| One Voyage (`?voyage=…`, with the Voyage slice) | `{ runs: [{ run, status, started_at?, output: [{ seq, check, result, text }] }], steps: [{ step, status, assignee?, depends_on }], presence?: { role, state, tracking, on, last_seen } }`. `output` holds only lines Fleet still keeps |
 
 ### Event types
 
@@ -222,7 +227,8 @@ Approving is the operation `approvals.approve { approval, revision }`. A stale r
 
 Conventions for every event:
 
-- A reference to anything (`run`, `step`, `by`, `assignee`, `tracking[]`, `on`, `sitting`, `evidence`) is `{ kind, id, title? }`. A client draws `title`, or kind and id without one.
+- In event data and in results, a reference to anything (`approval`, `run`, `step`, `by`, `assignee`, `tracking[]`, `on`, `sitting`, `evidence`) is `{ kind, id, title? }`. A client draws `title`, or kind and id without one.
+- In an operation's input, the thing acted on is its plain id, such as `approvals.approve { approval: "ap_…", revision }`.
 - Times are RFC 3339 UTC. Durations are whole milliseconds, named `_ms`.
 - Enumerated values are lowercase with hyphens.
 
