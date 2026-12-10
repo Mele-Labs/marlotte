@@ -797,6 +797,33 @@ fn the_crew_portraits_are_contained_at_every_avatar_size() {
     }
 }
 
+/// Each portrait draws from a copy resampled to its frame's device pixels, not from the full-size art.
+#[test]
+fn the_crew_portraits_draw_at_their_frames_pixel_size() {
+    let mut lab = Lab::open("lab-portraits-renditions");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.crew = Some(portraits::shipped()), cx);
+        lab.show("crew-portraits", "window", window, cx);
+    });
+    lab.cx.update_window(lab.window.into(), |_, window, cx| {
+        render_now(window, cx).unwrap();
+        let scale = window.scale_factor();
+        let theme = theme::current(cx);
+        let hairline = f32::from(theme.layout("hairline"));
+        let renditions = cx.global::<crate::theme_proof::Renditions>();
+        for role in registry().crew.roles.keys() {
+            let art = theme.crew(role, "neutral").art.unwrap();
+            for side in portraits::SIDES {
+                let (width, height) = crate::theme_proof::drawn_pixels(art.width, art.height, art.fit, side - 2. * hairline, scale);
+                assert!(width as f32 <= side * scale && height as f32 <= side * scale, "{role} at {side}");
+                let drawn = renditions.get(&art.still, width, height).unwrap_or_else(|| panic!("{role} at {side} has no {width}x{height} rendition"));
+                let size = drawn.size(0);
+                assert_eq!((size.width.0 as u32, size.height.0 as u32), (width, height), "{role} at {side}");
+            }
+        }
+    }).unwrap();
+}
+
 /// At the narrowest width the portrait grid wraps, so no role runs off the frame's side, and it scrolls down to the
 /// roles below the frame's foot.
 #[test]

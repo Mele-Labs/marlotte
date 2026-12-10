@@ -2,14 +2,17 @@
 //! atmosphere band, an unsent draft, a scrolled list of blocks, a pending check and an evidence image. The content
 //! is Marlotte's own redesign Voyage. Everything is styled from the current snapshot, read once per render.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use image::{imageops, ImageBuffer, Rgba};
+
 use gpui::{
     div, img, point, prelude::*, px, size, Animation, AnimationExt, App, Bounds, ClickEvent, Context, Entity,
-    FocusHandle, Image, ImageFormat, ImageSource, KeyDownEvent, ObjectFit, RenderImage, Role, ScrollHandle,
-    SharedString, Size, Toggled, Window,
+    FocusHandle, Global, Image, ImageFormat, ImageId, ImageSource, KeyDownEvent, ObjectFit, RenderImage, Role,
+    ScrollHandle, SharedString, Size, Toggled, Window,
 };
 
 use crate::labels::{label_root, labelled, Labelled};
@@ -272,6 +275,71 @@ pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: boo
     avatar_at(role, state, 48., theme, reduce_motion)
 }
 
+/// Art resampled to the pixels it is drawn at, by the decoded image, its output width and height. Output size is
+/// side times scale, so a change of either is its own entry.
+#[derive(Default)]
+pub struct Renditions(HashMap<(ImageId, u32, u32), Arc<RenderImage>>);
+
+impl Global for Renditions {}
+
+/// Past this many renditions the cache starts again, so a run of pack switches can't grow it without bound.
+const MOST_RENDITIONS: usize = 256;
+
+impl Renditions {
+    pub fn get(&self, image: &RenderImage, width: u32, height: u32) -> Option<&Arc<RenderImage>> {
+        self.0.get(&(image.id, width, height))
+    }
+}
+
+/// The device-pixel size `fit` draws a `width` by `height` picture at in a `box_side`-point square at `scale`.
+pub fn drawn_pixels(width: u32, height: u32, fit: Fit, box_side: f32, scale: f32) -> (u32, u32) {
+    let (across, down) = (box_side / width as f32, box_side / height as f32);
+    let points = match fit {
+        Fit::Contain => across.min(down),
+        Fit::Cover => across.max(down),
+    };
+    let pixels = |side: u32| ((side as f32 * points * scale).round() as u32).max(1);
+    (pixels(width), pixels(height))
+}
+
+/// `image` at `width` by `height` device pixels, area-averaged in premultiplied colour so no colour from under
+/// transparent pixels darkens an edge. The image itself where that would not shrink it.
+fn rendition(image: &Arc<RenderImage>, width: u32, height: u32, window: &mut Window, cx: &mut App) -> Arc<RenderImage> {
+    let source = image.size(0);
+    let (source_width, source_height) = (source.width.0 as u32, source.height.0 as u32);
+    if width >= source_width || height >= source_height {
+        return image.clone();
+    }
+    if let Some(found) = cx.default_global::<Renditions>().get(image, width, height) {
+        return found.clone();
+    }
+    let Some(bytes) = image.as_bytes(0) else { return image.clone() };
+    // BGRA stays BGRA: only the alpha's place matters here.
+    let premultiplied = ImageBuffer::<Rgba<u16>, Vec<u16>>::from_fn(source_width, source_height, |x, y| {
+        let at = ((y * source_width + x) * 4) as usize;
+        let alpha = u32::from(bytes[at + 3]);
+        let colour = |channel: u8| (u32::from(channel) * alpha * 65535 / (255 * 255)) as u16;
+        Rgba([colour(bytes[at]), colour(bytes[at + 1]), colour(bytes[at + 2]), (alpha * 257) as u16])
+    });
+    let shrunk = imageops::thumbnail(&premultiplied, width, height);
+    let straight = ImageBuffer::<Rgba<u8>, Vec<u8>>::from_fn(width, height, |x, y| {
+        let [b, g, r, alpha] = shrunk.get_pixel(x, y).0.map(u32::from);
+        if alpha == 0 {
+            return Rgba([0; 4]);
+        }
+        let colour = |channel: u32| ((channel * 255 + alpha / 2) / alpha).min(255) as u8;
+        Rgba([colour(b), colour(g), colour(r), ((alpha + 128) / 257) as u8])
+    });
+    let made = Arc::new(RenderImage::new(vec![image::Frame::new(straight)]));
+    let renditions = cx.default_global::<Renditions>();
+    let evicted = if renditions.0.len() >= MOST_RENDITIONS { std::mem::take(&mut renditions.0) } else { HashMap::new() };
+    renditions.0.insert((image.id, width, height), made.clone());
+    for (_, old) in evicted {
+        cx.drop_image(old, Some(window));
+    }
+    made
+}
+
 /// The avatar in a `side`-point square.
 pub fn avatar_at(role: &str, state: &str, side: f32, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
     let look = theme.crew(role, state);
@@ -279,10 +347,18 @@ pub fn avatar_at(role: &str, state: &str, side: f32, theme: &ThemeSnapshot, redu
         .rounded(theme.length("radius-md")).border(theme.layout("hairline")).border_color(theme.color("divider"));
     // The still and each frame of the motion are laid out alike, centred in one box and clipped to the frame's inner radius.
     let inner = theme.length("radius-md") - theme.layout("hairline");
+    let box_side = side - 2. * f32::from(theme.layout("hairline"));
     let drawn = match look.art {
         Some(art) => {
-            let fit = art.fit;
-            let picture = move |image: Arc<RenderImage>| img(ImageSource::Render(image)).size_full().object_fit(object_fit(fit)).rounded(inner);
+            let (fit, width, height) = (art.fit, art.width, art.height);
+            // Each picture is resampled to the pixels the frame draws it at, at the window's scale when it is laid out.
+            let picture = move |image: Arc<RenderImage>| {
+                let source = ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
+                    let (width, height) = drawn_pixels(width, height, fit, box_side, window.scale_factor());
+                    Some(Ok(rendition(&image, width, height, window, cx)))
+                }));
+                img(source).size_full().object_fit(object_fit(fit)).rounded(inner)
+            };
             let frame = frame.bg(theme.color("window"));
             if art.frames.is_empty() || reduce_motion {
                 frame.child(picture(art.still.clone()))
