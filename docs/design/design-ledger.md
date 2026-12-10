@@ -52,6 +52,7 @@ Every entry has these fields:
 | 7 | `renderer-chromium-159` | correction | approved | References cut with Chromium 151 (headless shell 1234), which nothing pinned | Coordinator ruling: use the pinned playwright-core's Chromium |
 | 8 | `pack-side-limit-2400` | amendment | approved | Engineering's 2048 px `MAX_SIDE`, which no design decision set | `voyage-atmosphere-asset`: source 2400×800 px |
 | 8 | `voyage-atmosphere-art` | amendment | approved | The 1376×768 atmosphere PNG inlined in 17 specimens, standing in for the asset | `voyage-atmosphere-asset`; design's illustrations-01 package |
+| 9 | `control-roles-provisional` | open-question | open | The specimens' `primary/20` and `primary/40`, which R03 forbids; `divider` as a control's only edge, 1.24:1 at worst | Engineering proposal for the shared updater controls |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -229,6 +230,31 @@ Optional roles `code-success`, `code-running`, `code-failure` and `code-attentio
 | `code-running` | `execution`, 8.52 | `#83B6D9`, 7.58 |
 | `code-failure` | `failure`, 6.58 | `#D98282`, 5.86 |
 | `code-attention` | `attention`, 9.78 | `#E3B47D`, 8.70 |
+
+## Engineering proposals (version 9)
+
+### `control-roles-provisional`
+
+Two optional roles for the shared updater controls, bound provisionally in `e13455a`. Each is an `open-question` until design rules on it. No component draws either yet.
+
+`primary-tint` (fallback `selection`) is a subtle primary-hued surface, such as the updater's update-ready state. It replaces the specimens' `primary/20` and `primary/40`, as [token-reconciliation.md](token-reconciliation.md) proposes, since R03 forbids arbitrary opacity. Each value is `primary` blended over `surface`.
+
+| `primary-tint` | Value | `primary` | `ink-primary` | On `surface` | On `sidebar` | On `card` |
+|---|---|---|---|---|---|---|
+| Midnight (12% over `surface`) | `#1E2E35` | 7.53 | 11.46 | 1.26 | 1.19 | 1.19 |
+| Fieldnotes (18% over `surface`) | `#D3D7CC` | 5.39 | 10.78 | 1.32 | 1.18 | 1.46 |
+
+On the Fieldnotes tint `ink-muted` reads 4.24 and focus 3.09, so muted text does not belong on it; `ink-secondary` reads 5.34.
+
+`control-border` (fallback `divider`) is the only edge of a select, text area, checkbox or similar control. `divider` reads 1.24:1 at worst, under WCAG 1.4.11's 3:1. Each value is the lowest `ink-muted`-over-`divider` blend, in 1% steps, that clears 3:1 on its worst ground.
+
+| `control-border` | Value | window | canvas, surface | sidebar | elevated | card |
+|---|---|---|---|---|---|---|
+| Midnight (55%) | `#617382` | 3.78 | 3.61 | 3.40 | **3.02** | 3.40 |
+| Fieldnotes (68%) | `#82857D` | 3.13 | 3.39 | **3.02** | 3.75 | 3.75 |
+
+On the state fills it reads under 3:1: Midnight hover 2.94, pressed 2.62, selection 2.41; Fieldnotes 2.88, 2.78 and 2.84.
+`both_appearances_meet_the_contrast_minimums` holds `primary` and `ink-primary` at 4.5:1 on `primary-tint`, and `control-border` at 3:1 on the six grounds. Both appearance packs ship at 1.3.0.
 
 ## Focus validation (version 1)
 
