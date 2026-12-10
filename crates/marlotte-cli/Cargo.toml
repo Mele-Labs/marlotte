@@ -1,0 +1,31 @@
+[package]
+name = "marlotte-cli"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "The `marlotte` command: Marlotte's Fleet from a terminal, readable for people and `--json` for agents. Links no SQLite."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "marlotte"
+path = "src/main.rs"
+
+[dependencies]
+base64 = { version = "0.22", default-features = false, features = ["std"] }
+clap = { version = "=4.6.7", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
+getrandom = { version = "0.2", default-features = false }
+marlotte-fleet-api = { path = "../marlotte-fleet-api" }
+marlotte-fleet-client = { path = "../marlotte-fleet-client" }
+rustix = { version = "1", default-features = false, features = ["std", "termios"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+time = { version = "0.3", default-features = false, features = ["std", "formatting", "local-offset", "macros", "parsing"] }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "signal", "time"] }
+
+[dev-dependencies]
+marlotte-fleet = { path = "../marlotte-fleet" }
+marlotte-fleetd = { path = "../marlotte-fleetd" }
+tempfile = { version = "3", default-features = false }
+tokio = { version = "1", default-features = false, features = ["net", "sync"] }

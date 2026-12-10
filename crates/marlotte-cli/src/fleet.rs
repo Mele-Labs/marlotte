@@ -1,0 +1,67 @@
+//! `marlotte fleet status`: `fleet.status`, and the retention limits from `settings.get`.
+
+use marlotte_fleet_api::{
+    Call, FleetStatus, FleetStatusOp, NoInput, SettingsGet, ATTACHMENTS_MAX_BYTES, REPORT_MAX_AGE_DAYS,
+};
+use marlotte_fleet_client::FLEETD;
+
+use crate::out::{self, Style};
+use crate::{Ctx, Failure};
+
+/// Unlike other commands, it does not start Fleet: whether Fleet runs is what it reports.
+pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
+    let client = ctx.client()?;
+    if !client.is_running().await {
+        let socket = client.socket_path();
+        if ctx.json {
+            return Err(Failure::Unreachable(format!("Fleet isn't running: nothing answers on {}.", socket.display())));
+        }
+        let style = ctx.style;
+        out::line(&style.field("Fleet", "not running"));
+        out::line(&style.field("Home", &client.home().display().to_string()));
+        out::line(&style.field("Socket", &socket.display().to_string()));
+        out::line("");
+        out::line(&format!("To start Fleet and keep it running, run `{FLEETD} install`."));
+        return Err(Failure::Silent(2));
+    }
+    let Some(status) = ctx.op::<FleetStatusOp>(&client, Call::of::<FleetStatusOp>(&NoInput {})).await? else {
+        return Ok(());
+    };
+    // Retention is worth showing but not worth failing over, such as for a caller without
+    // settings.read.
+    let settings = client.call(Call::of::<SettingsGet>(&NoInput {})).await.ok().and_then(|reply| reply.into_result::<SettingsGet>().ok());
+    let setting = |key: &str| {
+        settings
+            .as_ref()
+            .and_then(|settings| settings.settings.iter().find(|setting| setting.key == key))
+            .and_then(|setting| setting.value.as_u64())
+    };
+    for line in lines(&status, client.socket_path().display().to_string(), setting(ATTACHMENTS_MAX_BYTES), setting(REPORT_MAX_AGE_DAYS), ctx.style) {
+        out::line(&line);
+    }
+    Ok(())
+}
+
+fn lines(status: &FleetStatus, socket: String, max_bytes: Option<u64>, max_days: Option<u64>, style: Style) -> Vec<String> {
+    let reports = match status.reports.latest {
+        None => "none yet".to_owned(),
+        Some(latest) => format!("{} kept, the latest is report {latest}", status.reports.count),
+    };
+    let attachments = match max_bytes {
+        Some(max) => format!("{} of {}", out::bytes(status.attachment_bytes), out::bytes(max)),
+        None => out::bytes(status.attachment_bytes),
+    };
+    let mut lines = vec![
+        style.field("Fleet", &format!("running for {}, version {}", out::duration(status.uptime_ms), status.version)),
+        style.field("Home", &status.home),
+        style.field("Socket", &socket),
+        style.field("Database", &out::bytes(status.database_bytes)),
+        style.field("Reports", &reports),
+        style.field("Attachments", &attachments),
+    ];
+    if let Some(days) = max_days {
+        let unit = if days == 1 { "day" } else { "days" };
+        lines.push(style.field("Retention", &format!("reports are removed after {days} {unit}")));
+    }
+    lines
+}
