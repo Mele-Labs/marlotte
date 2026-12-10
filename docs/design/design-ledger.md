@@ -362,7 +362,7 @@ One owner ruling, from the quiz UX review principles round 3, 10 Dec 2026. Asked
 3. Not built yet. Its steps, minimum and maximum, and where the choice persists are for design and are not specified here.
 4. Disagreement 3. This settles [principles.md](principles.md#disagreements-to-settle) disagreement 3 (text scaling), the last open one. Its holding line, that a reviewer records text scaling as unavailable evidence and never as a pass, is superseded only once the setting is built. Until then that holding stays. Whether Marlotte also reads the macOS text size is still open.
 
-Bound in `COMMIT`.
+Bound in `f1c513c`: `principles.md`, `authority.md`, `runtime-themes.md` and the ledger.
 
 ## Focus validation (version 1)
 

@@ -486,7 +486,7 @@
         "docs/contracts/runtime-themes.md: Type and motion records the ruled in-app text size setting and the zoom shortcuts, not built yet.",
         "Not built: the in-app text size setting and the zoom shortcuts (Command+ and Command=, Command-, Command 0). Open, for design: its steps, minimum and maximum, and persistence scope."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "f1c513c: principles.md, authority.md, runtime-themes.md and the ledger."
     }
   ]
 }
