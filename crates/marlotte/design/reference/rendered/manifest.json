@@ -6,7 +6,11 @@
     "browser": "chromium 151.0.7922.34",
     "playwright": "1.66.0-alpha-2026-11-18",
     "tailwind": "3.4.17",
-    "script": "design/fixtures/visual-check/capture.cjs"
+    "script": "design/fixtures/visual-check/capture.cjs",
+    "ledger": {
+      "path": "../../docs/design/design-ledger.json",
+      "version": 1
+    }
   },
   "offline": {
     "network": "blocked: only data: URLs load",
@@ -39,6 +43,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-collection-row-offset"
+      ],
       "crop": {
         "x": 32,
         "y": 244,
@@ -99,66 +106,69 @@
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_03_collection_compact_list_rows/code.html",
       "selector": "ul > li:nth-child(3)",
-      "outset": 2,
+      "outset": 4,
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-collection-row-offset"
+      ],
       "crop": {
-        "x": 30,
-        "y": 202,
-        "width": 820,
-        "height": 44
+        "x": 28,
+        "y": 200,
+        "width": 824,
+        "height": 48
       },
       "png": "voyage-row.focused.midnight.png",
-      "png_sha256": "0db064574d280e60d62b978520e3406a49b60b75254c6175bbe2271a221cb06c",
+      "png_sha256": "7bfcfa576afa15ac10324e240c61de7b899bccba6a3048ea269e57fedc6b0647",
       "text_boxes": [
         [
-          10,
-          13.5,
+          12,
+          15.5,
           88.95,
           18
         ],
         [
-          34,
-          14.5,
+          36,
+          16.5,
           68.64,
           15
         ],
         [
-          110.64,
-          15.5,
+          112.64,
+          17.5,
           50.42,
           14
         ],
         [
-          342,
-          15.5,
+          344,
+          17.5,
           57.36,
           14
         ],
         [
-          442,
-          15.5,
+          444,
+          17.5,
           72.72,
           14
         ],
         [
-          590,
-          15.5,
+          592,
+          17.5,
           46.03,
           14
         ],
         [
-          731.09,
-          15.5,
+          733.09,
+          17.5,
           17.8,
           14
         ],
         [
-          788,
-          13.5,
+          790,
+          15.5,
           80.03,
           18
         ]
@@ -612,6 +622,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-spatial-handle"
+      ],
       "crop": {
         "x": 976,
         "y": 211,
@@ -619,7 +632,7 @@
         "height": 54
       },
       "png": "drag-resize.handle-focused.midnight.png",
-      "png_sha256": "753d4eed064fef30e84416aeb86eac24e59293cf8a887d6def1f1db7b852afb7",
+      "png_sha256": "3f5692a92a7824a4ceb0b082de9e6979f44d391c5555506c8cd512838481df37",
       "text_boxes": [
         [
           15.42,
@@ -653,6 +666,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-spatial-handle"
+      ],
       "crop": {
         "x": 512,
         "y": 211,
@@ -737,6 +753,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-spatial-handle"
+      ],
       "crop": {
         "x": 66,
         "y": 438,
@@ -784,6 +803,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "focus-spatial-handle"
+      ],
       "crop": {
         "x": 52,
         "y": 659,

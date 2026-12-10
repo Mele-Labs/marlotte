@@ -114,7 +114,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `coordination` / `on-coordination` | `#8FA2F7` / `#0D141C` | `#5B4B7D` / `#FFFFFF` | same | |
 | `attention` / `on-attention` | `#E3B47D` / `#0D141C` | `#8A5218` / `#FFFFFF` | same | |
 | `failure` / `on-failure` | `#D98282` / `#0D141C` | `#9B3F2D` / `#FFFFFF` | same | |
-| `focus` | `#8FA2F7` | `#2E5A44` | same | Midnight `focus` = `coordination`; Fieldnotes `focus` = `primary`. The ring is invisible on a primary fill unless it is offset (see Contrast). |
+| `focus` | `#8FA2F7` | `#586FD5` | same | **Resolved by the owner's ruling 1** (ledger entries `focus-ring-offset` and `fieldnotes-focus-colour` in [design-ledger.md](design-ledger.md)). One `focus` role, 2pt wide, 2pt offset. Midnight `focus` = `coordination`; Fieldnotes `focus` moves from `#2E5A44` (its `primary`) to `#586FD5`, which holds 3:1 on every ground including `code-surface`. The ring is still invisible flush on a primary fill, so the offset is required (see Contrast). |
 
 ### `themes.<theme>.fonts` and `radii`
 
@@ -137,7 +137,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `packs.expedition-crew.roles` | 7 roles | Host | `crew.roles.{first-mate, navigator, bosun, carpenter, lookout, surveyor, quartermaster}` | crew | Matches, monograms included. Roles are host-owned. The pack only draws them. **Conflict:** runtime-themes still says Bosun and Surveyor await artwork; the export and the lead give bear and badger. |
 | `packs.expedition-crew.historicalSupersededAsset` | `uploads/image-af1f44.png` | Pack asset | — (do not ship) | crew | Path does not exist. Its content is the superseded six-character sheet. |
 | `packs.celestial-seas` (pack) | optional | Pack asset | `illustration.voyage.atmosphere` | illustration | **Conflict.** The JSON names a file path; the contract says media references name semantic slots, never paths. |
-| `packs.celestial-seas.asset` | `images/voyage_atmosphere_horizon.jpg` | Pack asset | — (pack-internal) | illustration | Missing as a file. Only an inlined 1376×768 PNG exists. |
+| `packs.celestial-seas.asset` | `images/voyage_atmosphere_horizon.jpg` | Pack asset | — (pack-internal) | illustration | Missing as a file. Only an inlined 1376×768 PNG exists. Superseded by ledger entry `voyage-atmosphere-asset` in [design-ledger.md](design-ledger.md). |
 | `packs.celestial-seas.fallback` | `collapse-slot` | Host | `illustration.voyage.atmosphere.fallback = "collapse"` | illustration | Matches: omission is the fallback. |
 
 ## Tokens and CSS variables used by specimens that the JSON lacks
@@ -212,7 +212,8 @@ The registered inks all pass. The tightest margins are Midnight `ink-muted` and 
 | Indicator | Theme | surface / canvas | elevated | sidebar | window | selection | code-surface | primary fill |
 |---|---|---|---|---|---|---|---|---|
 | focus | Midnight | 7.32 | 6.12 | 6.88 | 7.65 | 4.89 | 7.65 | **1.30** |
-| focus | Fieldnotes | 7.12 | 7.89 | 6.35 | 6.58 | 6.39 | **2.09** | **1.00** |
+| focus | Fieldnotes `#586FD5` | 4.08 | 4.52 | 3.64 | 3.77 | 3.66 | 3.65 | **1.75** |
+| focus (before ruling 1) | Fieldnotes `#2E5A44` | 7.12 | 7.89 | 6.35 | 6.58 | 6.39 | **2.09** | **1.00** |
 | divider | Midnight | **1.48** | **1.24** | **1.39** | **1.54** | **1.01** | **1.54** | — |
 | divider | Fieldnotes | **1.41** | **1.56** | **1.26** | **1.30** | **1.26** | 10.55 | — |
 | divider/60 over surface (10B resize) | Midnight | **1.25** | — | — | — | — | — | — |
@@ -222,8 +223,8 @@ Failures:
 | Failure | Consequence |
 |---|---|
 | `divider` is below 3:1 on every surface in both themes | Fine for decorative separators. It fails wherever the divider is the only cue for a control: the idle resize line in foundations and 10B, and input borders if they use `divider`. Those need a stronger role or a ≥3:1 grip at rest. |
-| Fieldnotes `focus` on `code-surface` is 2.09 | The focus ring is invisible inside code blocks. Add a `focus-on-code` role, or bind focus to `code-accent` there. |
-| `focus` against a `primary` fill: Midnight 1.30, Fieldnotes 1.00 | A ring drawn flush on a primary button disappears. Use a 2pt offset so the ring sits against the surface (it passes there), or use an inset `on-primary` border as row.css does (9.94 and 7.89). |
+| Fieldnotes `focus` on `code-surface` was 2.09 | **Resolved by the owner's ruling 1.** Fieldnotes `focus` is now `#586FD5`: 3.65 on `code-surface`, and 3.64 on `sidebar`, its lowest surface. `disabled-surface` is 3.41. The theme tests hold focus to 3:1 on `code-surface` as well as every surface. |
+| `focus` against a `primary` fill: Midnight 1.30, Fieldnotes 1.75 | A ring drawn flush on a primary button disappears. **Resolved by the owner's ruling 1:** the ring stands 2pt off the control, so it sits against the surface, where it passes. The voyage row's inset `on-primary` border (9.94 and 7.89) remains a fixture-only conflict. |
 
 ### Status colours used as text or glyphs on surfaces
 
@@ -285,7 +286,7 @@ Row contrast after reconciliation: `fg`/`bg-base` 14.47 / 14.23; `fg`/`bg-hover`
 | 4 | One `packs` object holds crew and illustration | Separate pack kinds, mixed independently | JSON `packs` |
 | 5 | Fallback `role-monogram` | Chain: requested state, pack neutral, built-in role asset, generic host avatar | JSON `packs.expedition-crew` |
 | 6 | Bosun bear, Surveyor badger | Runtime-themes: Bosun and Surveyor "await artwork assignments" | runtime-themes.md |
-| 7 | Focus ring: R03 periwinkle, but most tier-2 specimens use primary | Registry has one `focus` role | specimens |
+| 7 | Focus ring: R03 periwinkle, but most tier-2 specimens use primary | Registry has one `focus` role | specimens. **Resolved by the owner's ruling 1:** one `focus` role, 2pt wide, 2pt offset; specimens that drew focus with `primary` are corrected before references are cut (ledger entries `focus-spatial-handle` and `focus-collection-row-offset` in [design-ledger.md](design-ledger.md)). |
 | 8 | Fonts: SF Pro and SF Mono in the JSON; Inter and JetBrains Mono rendered | Fonts fall back to a registered built-in or system family. SF fonts cannot be bundled. | JSON, specimens |
 | 9 | Shadows and opacity states in specimens | R03: flat, token-only states | specimens |
 | 10 | `ink-muted-legacy` kept in the Midnight theme | Not a registry role | JSON |

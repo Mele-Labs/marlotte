@@ -226,8 +226,9 @@ fn contrast(a: Hsla, b: Hsla) -> f32 {
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
-/// Text pairs at 4.5:1, and focus and filled indicators at 3:1 against every surface they sit on. Dividers are
-/// decorative separators, not required indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6).
+/// Text pairs at 4.5:1, and focus and filled indicators at 3:1 against every surface they sit on. Focus can sit on a
+/// code block too, so it is held to 3:1 on `code-surface` as well. Dividers are decorative separators, not required
+/// indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6).
 #[test]
 fn both_appearances_meet_the_contrast_minimums() {
     let host = &registry().host.accessibility;
@@ -255,7 +256,8 @@ fn both_appearances_meet_the_contrast_minimums() {
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");
         }
         for indicator in ["focus", "primary", "success", "execution", "coordination", "attention", "failure"] {
-            for ground in surfaces {
+            let code = (indicator == "focus").then_some("code-surface");
+            for ground in surfaces.into_iter().chain(code) {
                 let ratio = contrast(color(indicator), color(ground));
                 assert!(ratio >= host.min_ui_contrast, "{id}: {indicator} against {ground} is {ratio:.2}:1");
             }

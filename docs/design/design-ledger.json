@@ -1,0 +1,92 @@
+{
+  "ledger": "Marlotte design ledger",
+  "version": 1,
+  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
+  "entries": [
+    {
+      "id": "focus-ring-offset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "R03 Component contract, state rules: \"Focus ring 2pt periwinkle\" (no offset given)",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "decision": "One focus role, 2pt wide, standing 2pt off the control (host.accessibility.focus_ring_width and focus_ring_offset). Flush on a primary fill the ring fails 3:1, so the offset is required."
+    },
+    {
+      "id": "fieldnotes-focus-colour",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "accepted_01_marlotte_appearance_tokens_midnight_fieldnotes.json themes.fieldnotes.colors.focus #2E5A44",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "decision": "Fieldnotes focus is #586FD5 (packs/fieldnotes/pack.json). It holds 3:1 on every ground and control fill a ring sits beside; the lowest is sidebar 3.64. #2E5A44 was 2.09 on code-surface. Midnight focus stays #8FA2F7."
+    },
+    {
+      "id": "focus-spatial-handle",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: keyboard-focused handle ring-2 ring-primary",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "reason": "The keyboard-focused handle draws focus with primary; focus is the focus role, 2pt wide, standing 2pt off the handle on its elevated row.",
+      "specimen": "accepted_05_spatial_drag_handles_previews_insertion_indicators",
+      "markup": [
+        {
+          "find": "bg-selection text-primary ring-2 ring-primary flex",
+          "replace": "bg-selection text-primary ring-2 ring-focus ring-offset-2 ring-offset-elevated flex"
+        }
+      ]
+    },
+    {
+      "id": "focus-collection-row-offset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_03_collection_compact_list_rows: focused row ring-2 ring-focus drawn flush",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "reason": "The focused row's ring is flush; the focus ring stands 2pt off the row on the canvas.",
+      "specimen": "accepted_03_collection_compact_list_rows",
+      "markup": [
+        {
+          "find": "px-2 ring-2 ring-focus rounded-sm",
+          "replace": "px-2 ring-2 ring-focus ring-offset-2 ring-offset-canvas rounded-sm"
+        }
+      ]
+    },
+    {
+      "id": "voyage-atmosphere-asset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "accepted_01_marlotte_appearance_tokens_midnight_fieldnotes.json packs.celestial-seas.asset images/voyage_atmosphere_horizon.jpg, and the \"voyage_atmosphere_horizon.jpg 1920×1080\" caption in accepted_06_images_visual_artifacts_study_2",
+      "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
+      "decision": "Production asset specification for the voyage.atmosphere illustration slot.",
+      "spec": [
+        "Source 2400×800 px, 3:1 aspect.",
+        "Essential content within the centred 1600 px horizontal safe area and within the centred 680 px vertical region, so wider banner crops keep it.",
+        "Fit: centred cover, aspect preserved, never stretched. The host owns clipping and radius.",
+        "PNG or lossless WebP, sRGB, no text baked in.",
+        "The accessible description comes from the pack manifest.",
+        "Coordinated Midnight and Fieldnotes illustration variants.",
+        "Static artwork at first.",
+        "The slot collapses when the asset is unavailable or invalid (registry v1 illustration voyage.atmosphere fallback collapse).",
+        "Not used in 10B."
+      ]
+    },
+    {
+      "id": "missing-component-sheets",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets, none of which is in the export",
+      "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
+      "decision": "Design will reconcile the ten missing components/*.html paths against the real archive before making replacement specimens. Until then accepted_02_foundational_ui_primitives_sheet is the primitives reference."
+    }
+  ]
+}

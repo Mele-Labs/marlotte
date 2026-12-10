@@ -6,6 +6,10 @@
 // fixed, motion is reduced and animations and transitions are off, and the page waits for document.fonts.ready.
 // Blocking Google Fonts means Inter and JetBrains Mono fall back to the system faces; the manifest records which.
 //
+// Where an approved decision supersedes a specimen, the design ledger (docs/design/design-ledger.json) records a
+// correction: a markup patch applied to the specimen's HTML before the Tailwind compile, so the ZIP itself never
+// changes. Each reference names the corrections cut into it, and the manifest records the ledger version.
+//
 // Each crop is the component alone: the elements a case's selector matches, grown by its `outset` where a ring or
 // handle draws past them. Everything else is hidden and the page behind is transparent, so the crop keeps the
 // component's own rounded corners and the comparator skips what lies outside them.
@@ -27,6 +31,7 @@ const vm = require('node:vm');
 const crate = path.resolve(__dirname, '../../..');
 const zip = path.join(crate, 'design/reference/marlotte-design-system-v1.zip');
 const rendered = path.join(crate, 'design/reference/rendered');
+const ledgerPath = '../../docs/design/design-ledger.json';
 const root = 'stitch_armada_midnight_design_system';
 const modules = process.env.MARLOTTE_NODE_MODULES || path.join(crate, '../../target/visual-check-node/node_modules');
 const tailwindcss = require(path.join(modules, 'tailwindcss'));
@@ -39,6 +44,20 @@ const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function caseId(spec) {
   return [spec.component, spec.state, spec.theme].join('.') + (spec.character_art === false ? '.monogram' : '');
+}
+
+// The specimen's HTML with every ledger correction for it applied, in ledger order, and their ids.
+function corrected(name, html, entries) {
+  const applied = [];
+  for (const correction of entries.filter(entry => entry.kind === 'correction' && entry.specimen === name)) {
+    for (const { find, replace } of correction.markup) {
+      const count = html.split(find).length - 1;
+      if (count !== 1) throw new Error(`${correction.id}: ${JSON.stringify(find)} matches ${count} times in ${name}, not once`);
+      html = html.replace(find, () => replace);
+    }
+    applied.push(correction.id);
+  }
+  return { html, applied };
 }
 
 // The specimen with its CDN script swapped for locally compiled CSS.
@@ -60,6 +79,7 @@ async function offline(html) {
 
 async function main() {
   const cases = JSON.parse(readFileSync(path.join(__dirname, 'cases.json'), 'utf8'));
+  const ledger = JSON.parse(readFileSync(path.join(crate, ledgerPath), 'utf8'));
   const only = process.argv.slice(2);
   const zipBytes = readFileSync(zip);
   const browser = await chromium.launch(process.env.MARLOTTE_CHROMIUM ? { executablePath: process.env.MARLOTTE_CHROMIUM } : {});
@@ -72,7 +92,9 @@ async function main() {
       const id = caseId(spec);
       if (only.length && !only.includes(id)) continue;
       const specimen = `${root}/${spec.specimen}/code.html`;
-      const html = await offline(execFileSync('unzip', ['-p', zip, specimen], { maxBuffer: 1 << 26 }).toString('utf8'));
+      const source = execFileSync('unzip', ['-p', zip, specimen], { maxBuffer: 1 << 26 }).toString('utf8');
+      const { html: patched, applied } = corrected(spec.specimen, source, ledger.entries);
+      const html = await offline(patched);
       const context = await browser.newContext({
         viewport: cases.viewport, deviceScaleFactor: cases.device_scale, reducedMotion: 'reduce', colorScheme: 'dark',
       });
@@ -155,6 +177,7 @@ async function main() {
         id, component: spec.component, state: spec.state, theme: spec.theme,
         ...(spec.character_art === undefined ? {} : { character_art: spec.character_art }),
         specimen, selector: spec.selector, ...(spec.outset ? { outset: spec.outset } : {}), viewport: cases.viewport, device_scale: cases.device_scale,
+        ...(applied.length ? { corrections: applied } : {}),
         crop: found.crop, png, png_sha256: sha256(image), text_boxes: found.text,
       });
       await context.close();
@@ -172,6 +195,7 @@ async function main() {
       playwright: require(path.join(path.dirname(require.resolve(process.env.MARLOTTE_PLAYWRIGHT || 'playwright-core')), 'package.json')).version,
       tailwind: require(path.join(modules, 'tailwindcss/package.json')).version,
       script: 'design/fixtures/visual-check/capture.cjs',
+      ledger: { path: ledgerPath, version: ledger.version },
     },
     offline: {
       network: 'blocked: only data: URLs load',

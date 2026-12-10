@@ -44,7 +44,7 @@
     "on-attention": "#FFFFFF",
     "failure": "#9B3F2D",
     "on-failure": "#FFFFFF",
-    "focus": "#2E5A44",
+    "focus": "#586FD5",
     "card": {
       "ref": "elevated"
     },

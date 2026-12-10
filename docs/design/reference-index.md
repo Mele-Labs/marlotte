@@ -27,6 +27,8 @@ The design lead's order applies. It overrides the export's own generated docs.
 | 4 | Representative compositions. They must not redefine components. | 5 |
 | 5 | Exploratory or historical | none |
 
+R03 and the ZIP are historical baselines. An approved later decision supersedes them only through an entry in the [design ledger](design-ledger.md), which records amendments to the design and corrections to specimens.
+
 The crew roster is seven roles: First mate fox, Navigator owl, Bosun bear, Carpenter beaver, Lookout rabbit, Surveyor badger and Quartermaster otter.
 The six-character sheet (with Engineer and Communications) is superseded wherever it appears.
 
@@ -63,7 +65,7 @@ Each table gives the export path, its tier, what it specifies, and the path the 
 | Export path | Tier | Specifies | Docs claim |
 |---|---|---|---|
 | `accepted_02_foundational_ui_primitives_sheet/code.html` | 2 | The only primitives sticker sheet in the export | `html/FoundationsComponentSheet.html`, `components/*.html` |
-| — | — | The 10 sticker sheets do not exist: alert, badge, button, card, dropdown-menu, input-field, list, tabs, typography, action-card | `components/*.html` |
+| — | — | The 10 sticker sheets do not exist: alert, badge, button, card, dropdown-menu, input-field, list, tabs, typography, action-card. Open: ledger entry [`missing-component-sheets`](design-ledger.md#missing-component-sheets). | `components/*.html` |
 | `reference_02_ui_primitives_spec.svg`, `reference_02_ui_primitives_preview/screen.png` | 5 | R03 primitives board | `uploads/02-*` |
 
 ### Shared interaction states
@@ -119,7 +121,7 @@ Each table gives the export path, its tier, what it specifies, and the path the 
 
 | Export path | Tier | Specifies | Docs claim |
 |---|---|---|---|
-| `accepted_06_images_visual_artifacts_study_2/code.html` | 2 | Inline image; conversation attachment; resizable document image (Compact/Medium/Full); media-unavailable fallback with checksum; candidate comparison; full-resolution inspector (zoom, pan, ⌘0, thumbnails). Its caption "voyage_atmosphere_horizon.jpg 1920×1080" is wrong: the inlined image is a 1376×768 PNG. It also captions "Fig 2.1 — Official 6-character crew sheet" (superseded). | `html/VisualArtifactsSpec.html` |
+| `accepted_06_images_visual_artifacts_study_2/code.html` | 2 | Inline image; conversation attachment; resizable document image (Compact/Medium/Full); media-unavailable fallback with checksum; candidate comparison; full-resolution inspector (zoom, pan, ⌘0, thumbnails). Its caption "voyage_atmosphere_horizon.jpg 1920×1080" is superseded by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset); the inlined image is a 1376×768 PNG. It also captions "Fig 2.1 — Official 6-character crew sheet" (superseded). | `html/VisualArtifactsSpec.html` |
 | `reference_06_graphics_charts_diagrams_spec.svg`, `reference_06_graphics_charts_diagrams_preview/screen.png` | 5 | R03 graphics, charts and diagrams board, with a crew constellation that includes Engineer | `uploads/04-*` (inferred from order; the docs cite only `uploads/01-*` through `05-*`) |
 | `historical_superseded_08_six_character_crew_sheet_superseded_by_7_role_pack/screen.png` | 5 | "ARMADA — The Crew", 1600×800: First Mate fox, Navigator owl, Engineer beaver, Lookout rabbit, Quartermaster otter, Communications raccoon. Superseded. | `uploads/image-af1f44.png` (matched by content) |
 
@@ -214,7 +216,7 @@ All five are Midnight compositions at 1440×900, and none of them draws a focus 
 
 | Asset | Where it really is |
 |---|---|
-| Atmosphere image | Inlined as a PNG (not a JPG): 1376×768, 1,055,849 bytes, sha256 prefix `a60ff6a2eceb`. It appears in 17 HTML files: `accepted_06_images_…_study_2`, `accepted_09_01b`, `accepted_09_expressive_complex_…`, `accepted_09_option_03`, all four `exploration_05_*`, `final_10a`, `final_10d`, `final_10d_fn`, `reference_09_01a`, `validation_02_…_rich_…`, `validation_08`. |
+| Atmosphere image | Inlined as a PNG (not a JPG): 1376×768, 1,055,849 bytes, sha256 prefix `a60ff6a2eceb`. It appears in 17 HTML files: `accepted_06_images_…_study_2`, `accepted_09_01b`, `accepted_09_expressive_complex_…`, `accepted_09_option_03`, all four `exploration_05_*`, `final_10a`, `final_10d`, `final_10d_fn`, `reference_09_01a`, `validation_02_…_rich_…`, `validation_08`. The production asset is specified by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset). |
 | R03 preview boards inlined in specimens | 1600×1000 PNGs that are byte-identical to `reference_0N_*_preview/screen.png` (01 `df5de58260c6`, 02 `e868db3a8310`, 03 `bbac0378b449`, 06 `e9702125371b`, 07 `d307383c2f39`). They are inlined in action cards, durable references, B2, the composer and the live-stream screen. |
 | Crew artwork in specimens | A remote hotlink (`lh3.googleusercontent.com/aida/…`) cropped by CSS sprite classes (`crew-first-mate`, `crew-navigator`, `crew-engineer`, `crew-lookout`, `crew-pose-fox`). It is not in the ZIP and must not be fetched or shipped. |
 
@@ -258,7 +260,7 @@ None of these paths exists in the export. The generated docs describe a folder l
 | `html/ThemeComparisonRich.html` | `validation_02_theme_comparison_rich_plugins_spatial/code.html` |
 | `html/ThemePackIndependence.html` | `validation_08_independent_artwork_packs_fallbacks/code.html` |
 | `html/ThemeLayoutResilience.html` | `validation_05_layout_typography_accessibility_resilience/code.html` |
-| `components/alert.html`, `badge.html`, `button.html`, `card.html`, `dropdown-menu.html`, `input-field.html`, `list.html`, `tabs.html`, `typography.html`, `action-card.html` | **Missing.** The closest is `accepted_02_foundational_ui_primitives_sheet/code.html`. |
+| `components/alert.html`, `badge.html`, `button.html`, `card.html`, `dropdown-menu.html`, `input-field.html`, `list.html`, `tabs.html`, `typography.html`, `action-card.html` | **Missing.** The closest is `accepted_02_foundational_ui_primitives_sheet/code.html`, the primitives reference until ledger entry [`missing-component-sheets`](design-ledger.md#missing-component-sheets) is settled. |
 | `screens/marlotte-home/MarlotteHomeWorkspace.html` | `final_10a_project_home_organization_midnight/code.html` |
 | `screens/marlotte-voyage/MarlotteVoyageWorkspace.html` | `final_10b_voyage_workspace_midnight/code.html` |
 | `screens/marlotte-collaboration/MarlotteCollaborationWorkspace.html` | `final_10c_active_collaboration_conversation_midnight/code.html` |
@@ -279,7 +281,7 @@ None of these paths exists in the export. The generated docs describe a folder l
 | `StudyABlockInspector.html` | `exploration_05_right_click_block_inspector/code.html` |
 | `uploads/01-*` … `uploads/05-*` | `reference_{01,02,03,06,07}_*_spec.svg` and `reference_{01,02,03,06,07}_*_preview/screen.png`. The export numbers them 01, 02, 03, 06, 07, not 01–05. |
 | `uploads/image-af1f44.png` | `historical_superseded_08_six_character_crew_sheet_superseded_by_7_role_pack/screen.png` (by content) |
-| `images/voyage_atmosphere_horizon.jpg` | **Missing as a file.** It exists only as an inlined 1376×768 PNG (sha256 prefix `a60ff6a2eceb`) in 17 HTML files. |
+| `images/voyage_atmosphere_horizon.jpg` | **Missing as a file.** It exists only as an inlined 1376×768 PNG (sha256 prefix `a60ff6a2eceb`) in 17 HTML files. Superseded by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset). |
 
 ## Composition vs specimen inconsistencies
 
@@ -305,7 +307,7 @@ Within a tier, the higher tier wins. Where both specimens are tier 2, tier 1 R03
 
 | # | Conflict | Sources | Resolution |
 |---|---|---|---|
-| A | Focus ring colour | `ring-focus` (periwinkle `#8FA2F7`): foundations, collections, validation_05. `ring-primary` (sea-glass): Study C ("2px primary ring"), composer, spatial 05, B2, images study, 09 screens. | R03 says periwinkle (`focus`). Tier 1 wins. |
+| A | Focus ring colour | `ring-focus` (periwinkle `#8FA2F7`): foundations, collections, validation_05. `ring-primary` (sea-glass): Study C ("2px primary ring"), composer, spatial 05, B2, images study, 09 screens. | R03 says periwinkle (`focus`). Tier 1 wins. **Resolved by the owner's ruling 1:** one `focus` role, 2pt wide, 2pt offset. The specimens cut into references are corrected (see Corrections applied to specimens). |
 | B | Resize hit target | Foundations: "1pt hairlines · 6pt hit targets" (`w-1.5`). Keyboard/resize spec: 8×40 `bg-primary` pill with `shadow-md`. 10B: 6pt. | R03 and JSON: ≥8pt hit target around a 1pt line |
 | C | Drag handle size and form | Spatial 05 text says 24px, markup says 20px. Foundations uses a 12px SVG dot grip. Elsewhere it is a ⋮⋮ text glyph. A1 places ⋮⋮ inline in the header. | R03 12pt grip dots inside the reserved gutter of spatial 05. The gutter width is open. |
 | D | Shadows | `shadow-md`…`shadow-2xl` in spatial specs, keyboard/resize, Study C, B1, nav shell | R03: flat, no drop shadows. A drag preview needs an approved elevation token (none exists). |
@@ -313,3 +315,18 @@ Within a tier, the higher tier wins. Where both specimens are tier 2, tier 1 R03
 | F | Icon font | Material Symbols in collections | R03: SF Symbols plus custom 12×12 glyphs, no external icon font |
 | G | Sidebar | R03 and JSON: 240pt collapsible sidebar, a personal preference. Nav shell: 256px overlay drawer with a 480px context sidebar. | Tier 1 R03, with the width as a user preference |
 | H | Fonts | Every specimen uses Inter and JetBrains Mono. R03 prose and JSON list SF Pro and SF Mono first. | JSON order: system family first, then fallbacks |
+
+## Corrections applied to specimens
+
+Where a tier-2 specimen disagrees with R03 or an owner ruling, the specimen is corrected and R03 stands.
+The ZIP is never changed. Each correction is a `correction` entry in the [design ledger](design-ledger.md) (`design-ledger.json`): a markup patch with a one-line reason, the specimen element it supersedes, the ruling it rests on and its ledger version.
+`capture.cjs` applies them to the specimen before it cuts references, refuses a patch that does not match exactly once, and records the ledger version and the corrections each reference was cut with in `reference/rendered/manifest.json`.
+
+| Correction | Ledger version | Specimen | Ruling | Patch | Reason | References re-cut |
+|---|---|---|---|---|---|---|
+| `focus-spatial-handle` | 1 | `accepted_05_spatial_drag_handles_previews_insertion_indicators` | 1 Focus | `ring-2 ring-primary` → `ring-2 ring-focus ring-offset-2 ring-offset-elevated` on the keyboard-focused handle | The focused handle drew focus with `primary`. Focus is the `focus` role, 2pt wide, standing 2pt off the handle on its elevated row. | `drag-resize.handle-focused.midnight` |
+| `focus-collection-row-offset` | 1 | `accepted_03_collection_compact_list_rows` | 1 Focus | `ring-2 ring-focus` → `ring-2 ring-focus ring-offset-2 ring-offset-canvas` on the focused row | The focused row's ring was flush. The focus ring stands 2pt off the row on the canvas. The case's outset grows from 2 to 4 so the crop holds the offset ring. | `voyage-row.focused.midnight` |
+
+Specimens that draw focus with `primary` but are not cut into any reference are not patched, because nothing reads them: Study C ("2px primary ring"), the composer (`focus-visible:ring-primary`), B2, the images study and the 09 screens.
+Read their focus rings as `focus` with a 2pt offset.
+The `ring-2 ring-primary` on the keyboard spec's grabbed handle and on the spatial drag previews marks a held item, not focus, and matches the native held ring, so it is not corrected.
