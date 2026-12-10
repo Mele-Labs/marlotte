@@ -28,10 +28,10 @@ Only what the Voyage row interchange proof needs, copied from Mele-Labs/armada `
 
 `Cargo.toml`, `build.rs` (the two fixture fonts only), `src/lib.rs` and `.github/workflows/ci.yml` are new.
 
-**None of it has been compiled.** The Job that seeded it could not build outside Classic's slots.
-CI (`macos-15`, `cargo build --tests` then `cargo test`) runs on every push and pull request.
-The seed merged before its first run finished, so the first job here is to read `gh run list --repo Mele-Labs/marlotte` and fix what it found: the one test is `voyage_row_interchange_round_trip`, which needs `python3` for `exchange.py`.
-Then commit the pruned `Cargo.lock` the first build writes.
+It has been compiled only by CI: the Job that seeded it could not build outside Classic's slots.
+CI (`macos-15`, `cargo build --tests` then `cargo test`) runs on every push and pull request, and the seed merged once `ci` passed.
+Its one test is `voyage_row_interchange_round_trip`, which needs `python3` for `exchange.py`.
+Commit the pruned `Cargo.lock` your first local build writes.
 
 Not here yet: a README, a CLAUDE.md, a licence.
 
