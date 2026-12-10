@@ -87,8 +87,9 @@ pub fn bounds(kind: &str, cx: &App) -> (f32, f32) {
 }
 
 /// The ring round a held card: the specimens' `ring-2 ring-primary`, as wide as the focus ring and flush with the card.
+/// An absolute child is placed from inside the card's hairline border, so the ring reaches past that too.
 fn held_ring(theme: &ThemeSnapshot) -> gpui::Div {
-    let out = -theme.focus_width();
+    let out = -(theme.focus_width() + theme.layout("hairline"));
     div().absolute().top(out).left(out).right(out).bottom(out)
         .border(theme.focus_width()).border_color(theme.color("primary"))
         .rounded(theme.length("radius-md") + theme.focus_width())
@@ -500,7 +501,8 @@ impl Page {
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
             .p(theme.space("4")).gap(theme.space("3"))
             .rounded(theme.length("radius-md")).border(hairline)
-            .border_color(theme.color(if selected { "primary" } else { "divider" }))
+            // A held card has no border of its own inside its ring, as the specimens draw it.
+            .border_color(theme.color(if moving { "elevated" } else if selected { "primary" } else { "divider" }))
             // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
             // primary ring while it is held.
             .relative()

@@ -279,10 +279,14 @@ fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and
     let near = |seen: [i32; 3], role: &str| seen.iter().zip(rgb(role)).all(|(a, b)| (a - b).abs() <= 2);
     let (focused, above_focused) = (at("handle-focused", 6., 20.), at("handle-focused", 40., -1.));
     let (held, above_held) = (at("grabbed", 6., 20.), at("grabbed", 40., -1.));
+    // The ring is drawn wholly outside the card, as `ring-2` is: its outermost point, then the card's own top edge.
+    let (ring_outer, card_edge) = (at("grabbed", 40., 0.25 - registry().host.accessibility.focus_ring_width), at("grabbed", 40., 0.25));
     assert!(near(focused, "hover"), "a focused handle reveals the card as hover does: {focused:?}");
     assert!(near(above_focused, "window"), "with no ring round the card: {above_focused:?}");
     assert!(near(held, "elevated"), "a held card is elevated: {held:?}");
     assert!(near(above_held, "primary"), "in a primary ring: {above_held:?}");
+    assert!(near(ring_outer, "primary"), "as wide as the focus ring outside the card: {ring_outer:?}");
+    assert!(near(card_edge, "elevated"), "with no border inside it: {card_edge:?}");
 }
 
 #[test]
