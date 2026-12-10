@@ -24,7 +24,7 @@ pub const MIDNIGHT: &str = "midnight";
 pub const FIELDNOTES: &str = "fieldnotes";
 /// The version both built-in appearance packs ship at. Bump it whenever their bindings change: the store keeps each
 /// version it has installed, and the same version with new content is refused as a Conflict.
-pub const BUILT_IN_VERSION: &str = "1.1.0";
+pub const BUILT_IN_VERSION: &str = "1.2.0";
 /// Illustration packs that ship with Marlotte, and the version they ship at.
 pub const BUILT_IN_ILLUSTRATIONS: &[&str] = &["voyage-midnight", "voyage-fieldnotes"];
 pub const BUILT_IN_ILLUSTRATION_VERSION: &str = "1.0.0";
@@ -64,7 +64,8 @@ impl fmt::Display for PackRef {
 pub struct Picks {
     pub appearance: Option<PackRef>,
     pub crew: Option<PackRef>,
-    pub illustration: Option<PackRef>,
+    #[serde(default)]
+    pub illustration: IllustrationPick,
 }
 
 impl Picks {
@@ -72,7 +73,58 @@ impl Picks {
         match kind {
             Kind::Appearance => self.appearance.as_ref(),
             Kind::Crew => self.crew.as_ref(),
-            Kind::Illustration => self.illustration.as_ref(),
+            Kind::Illustration => match &self.illustration {
+                IllustrationPick::Pack(pack) => Some(pack),
+                IllustrationPick::Follow | IllustrationPick::Off => None,
+            },
+        }
+    }
+}
+
+/// What fills the illustration slots: the pack the appearance names, a pack of its own whatever the appearance, or
+/// nothing. Saved as `null`, `{ "id", "version" }` or `"none"`, so a selection saved as an optional pack still reads,
+/// its `null` as following.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(from = "SavedPick", into = "SavedPick")]
+pub enum IllustrationPick {
+    /// The appearance's `default_illustration`; switching appearance swaps the art.
+    #[default]
+    Follow,
+    Pack(PackRef),
+    /// Every illustration slot collapses.
+    Off,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum SavedPick {
+    Pack(PackRef),
+    Off(Off),
+    Follow(()),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Off {
+    None,
+}
+
+impl From<SavedPick> for IllustrationPick {
+    fn from(saved: SavedPick) -> Self {
+        match saved {
+            SavedPick::Pack(pack) => Self::Pack(pack),
+            SavedPick::Off(Off::None) => Self::Off,
+            SavedPick::Follow(()) => Self::Follow,
+        }
+    }
+}
+
+impl From<IllustrationPick> for SavedPick {
+    fn from(pick: IllustrationPick) -> Self {
+        match pick {
+            IllustrationPick::Pack(pack) => Self::Pack(pack),
+            IllustrationPick::Off => Self::Off(Off::None),
+            IllustrationPick::Follow => Self::Follow(()),
         }
     }
 }
@@ -277,7 +329,7 @@ pub fn init(app_dir: &Path, cx: &mut App) -> Result<Option<Report>, Report> {
     let mut resolver = Resolver {
         store,
         decoded,
-        builtin: Picks { appearance: Some(PackRef::new(MIDNIGHT, BUILT_IN_VERSION)), crew: None, illustration: None },
+        builtin: Picks { appearance: Some(PackRef::new(MIDNIGHT, BUILT_IN_VERSION)), crew: None, illustration: IllustrationPick::Follow },
         fonts: HashSet::new(),
     };
     let text = cx.text_system().clone();
@@ -344,7 +396,7 @@ impl Resolver {
         let appearance = self.pick(&selection, Kind::Appearance)?.expect("an appearance is built in");
         let crew = self.pick(&selection, Kind::Crew)?;
         let builtin_crew = self.load(self.builtin.crew.clone(), Kind::Crew)?;
-        let illustration = self.pick(&selection, Kind::Illustration)?;
+        let illustration = self.illustration(&selection, &appearance)?;
         let families = ["display", "body", "mono"].into_iter().map(|slot| {
             let Some(Token::Family(names)) = appearance.tokens.get(&format!("family.{slot}")) else {
                 unreachable!("family roles are required")
@@ -358,6 +410,18 @@ impl Resolver {
     fn pick(&mut self, selection: &Selection, kind: Kind) -> Result<Option<Arc<Pack>>, Report> {
         let chosen = selection.explicit.get(kind).or(selection.preset.get(kind)).or(self.builtin.get(kind)).cloned();
         self.load(chosen, kind)
+    }
+
+    /// The first pick that does not follow, explicit then preset. Following fills the slots from the appearance's own
+    /// pack, and one that is missing or will not load collapses them: illustration is optional decoration.
+    fn illustration(&mut self, selection: &Selection, appearance: &Pack) -> Result<Option<Arc<Pack>>, Report> {
+        let chosen = [&selection.explicit.illustration, &selection.preset.illustration].into_iter()
+            .find(|pick| **pick != IllustrationPick::Follow);
+        match chosen {
+            Some(IllustrationPick::Pack(pack)) => self.load(Some(pack.clone()), Kind::Illustration),
+            Some(_) => Ok(None),
+            None => Ok(self.load(appearance.manifest.default_illustration.clone(), Kind::Illustration).ok().flatten()),
+        }
     }
 
     fn load(&mut self, pack: Option<PackRef>, kind: Kind) -> Result<Option<Arc<Pack>>, Report> {

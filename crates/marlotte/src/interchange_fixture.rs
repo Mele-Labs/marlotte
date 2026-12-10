@@ -98,7 +98,7 @@ fn voyage_row_interchange_round_trip(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         assert_eq!(theme::current(cx).appearance.manifest.id, MIDNIGHT);
         let selection = Selection {
-            explicit: Picks { appearance: Some(PackRef::new(FIELDNOTES, theme::BUILT_IN_VERSION)), crew: Some(PackRef::new(CREW_A, "1.0.0")), illustration: None },
+            explicit: Picks { appearance: Some(PackRef::new(FIELDNOTES, theme::BUILT_IN_VERSION)), crew: Some(PackRef::new(CREW_A, "1.0.0")), illustration: theme::IllustrationPick::Follow },
             ..Default::default()
         };
         assert_eq!(theme::select(selection, cx), Ok(2));

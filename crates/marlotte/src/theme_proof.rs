@@ -14,7 +14,7 @@ use gpui::{
 use crate::labels::{label_root, labelled, Labelled};
 use crate::shared_states::{ring, tab_root};
 use crate::theme::pack::{Art, Fit};
-use crate::theme::{self, CrewStep, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
+use crate::theme::{self, CrewStep, IllustrationPick, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 
 pub const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
 pub const CREW_A: &str = "test-pattern-crew-a";
@@ -164,6 +164,29 @@ fn built_in(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, theme::BUILT_IN_VERSION))
 }
 
+/// The illustration control's steps: follow the appearance, each built-in illustration pack, then none.
+pub fn illustration_cycle() -> Vec<IllustrationPick> {
+    let built_in = theme::BUILT_IN_ILLUSTRATIONS.iter()
+        .map(|id| IllustrationPick::Pack(PackRef::new(id, theme::BUILT_IN_ILLUSTRATION_VERSION)));
+    std::iter::once(IllustrationPick::Follow).chain(built_in).chain([IllustrationPick::Off]).collect()
+}
+
+/// The step after `pick` in `cycle`, round again at the end; the first step for a pick the cycle does not hold.
+pub fn next_in(cycle: &[IllustrationPick], pick: &IllustrationPick) -> IllustrationPick {
+    let next = cycle.iter().position(|step| step == pick).map_or(0, |at| (at + 1) % cycle.len());
+    cycle[next].clone()
+}
+
+/// What the illustration control says: following and what that draws, the pack picked, or none.
+pub fn illustration_label(theme: &ThemeSnapshot) -> String {
+    let drawn = theme.illustration.as_ref().map_or("none".into(), |pack| pack.manifest.label.clone());
+    match theme.selection.explicit.illustration {
+        IllustrationPick::Follow => format!("Follow appearance ({drawn})"),
+        IllustrationPick::Pack(_) => drawn,
+        IllustrationPick::Off => "None".into(),
+    }
+}
+
 /// A toolbar button and tab stop, with its focus ring when focused. `toggled` is a switch's state, said in its label
 /// too.
 fn button(
@@ -278,7 +301,7 @@ impl Render for ThemeProof {
         let reduce_motion = cx.reduce_motion();
         let selection = &theme.selection;
         let crew_label = theme.crew.as_ref().map_or("None (monograms)".into(), |pack| pack.manifest.label.clone());
-        let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
+        let illustration_label = illustration_label(&theme);
 
         let [appearance, crew_focus, illustration_focus, art, motion, checks] = &self.buttons;
         let toolbar = div().flex().flex_wrap().gap(theme.space("2")).p(theme.space("3"))
@@ -298,10 +321,7 @@ impl Render for ThemeProof {
                 }, cx)), crew_focus, window, &theme))
             .child(button("illustration", format!("Illustration: {illustration_label}"), None,
                 cx.listener(|proof, _, _, cx| proof.switch(|selection| {
-                    selection.explicit.illustration = match selection.explicit.illustration {
-                        None => pick(ILLUSTRATION),
-                        Some(_) => None,
-                    };
+                    selection.explicit.illustration = next_in(&illustration_cycle(), &selection.explicit.illustration);
                 }, cx)), illustration_focus, window, &theme))
             .child(button("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }),
                 Some(selection.character_art),

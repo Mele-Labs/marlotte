@@ -43,6 +43,11 @@ fn built_in(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, BUILT_IN_VERSION))
 }
 
+/// An illustration pack picked by name, whatever the appearance.
+fn art_pack(id: &str) -> IllustrationPick {
+    IllustrationPick::Pack(PackRef::new(id, "1.0.0"))
+}
+
 /// Copies `source` into a scratch pack, lets `edit` change it, and imports it into a fresh store.
 fn import_edited(name: &str, source: &Path, edit: impl FnOnce(&Path, &mut Value)) -> Result<(), Refusal> {
     let dir = scratch(name);
@@ -556,10 +561,10 @@ fn explicit_choice_beats_the_preset_which_beats_the_built_in(cx: &mut TestAppCon
     let dir = scratch("precedence");
     init_in(&dir, cx);
     import_patterns(cx);
-    let mut selection = Selection { preset: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_A), illustration: None }, ..Default::default() };
+    let mut selection = Selection { preset: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_A), illustration: IllustrationPick::Follow }, ..Default::default() };
     let preset = select_ok(selection.clone(), cx);
     assert_eq!((preset.appearance.manifest.id.as_str(), preset.crew.as_ref().unwrap().manifest.id.as_str()), (FIELDNOTES, CREW_A));
-    selection.explicit = Picks { appearance: built_in(MIDNIGHT), crew: pick(CREW_B), illustration: None };
+    selection.explicit = Picks { appearance: built_in(MIDNIGHT), crew: pick(CREW_B), illustration: IllustrationPick::Follow };
     let mixed = select_ok(selection, cx);
     assert_eq!(mixed.generation, 3);
     assert_eq!((mixed.appearance.manifest.id.as_str(), mixed.crew.as_ref().unwrap().manifest.id.as_str()), (MIDNIGHT, CREW_B));
@@ -611,7 +616,7 @@ fn appearance_and_illustration_swap_alone(cx: &mut TestAppContext) {
     let dir = scratch("swap");
     init_in(&dir, cx);
     import_patterns(cx);
-    let mut selection = Selection { explicit: Picks { crew: pick(CREW_A), illustration: pick(ILLUSTRATION), ..Default::default() }, ..Default::default() };
+    let mut selection = Selection { explicit: Picks { crew: pick(CREW_A), illustration: art_pack(ILLUSTRATION), ..Default::default() }, ..Default::default() };
     let before = select_ok(selection.clone(), cx);
     selection.explicit.appearance = built_in(FIELDNOTES);
     let restyled = select_ok(selection.clone(), cx);
@@ -622,7 +627,7 @@ fn appearance_and_illustration_swap_alone(cx: &mut TestAppContext) {
     let empty = |s: &ThemeSnapshot| s.illustration("workspace.empty").unwrap().still.clone();
     assert!(Arc::ptr_eq(&empty(&before), &empty(&restyled)));
 
-    selection.explicit.illustration = None;
+    selection.explicit.illustration = IllustrationPick::Off;
     let collapsed = select_ok(selection, cx);
     assert!(collapsed.illustration("workspace.empty").is_none() && collapsed.illustration("voyage.atmosphere").is_none());
     assert_eq!(collapsed.color("surface"), restyled.color("surface"));
@@ -661,7 +666,7 @@ fn the_selection_is_restored_from_the_preference(cx: &mut TestAppContext) {
     let dir = scratch("restore");
     init_in(&dir, cx);
     import_patterns(cx);
-    let chosen = Selection { explicit: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) }, ..Default::default() };
+    let chosen = Selection { explicit: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: art_pack(ILLUSTRATION) }, ..Default::default() };
     select_ok(chosen.clone(), cx);
     let saved: Value = serde_json::from_slice(&fs::read(dir.join(PREFERENCE)).unwrap()).unwrap();
     assert_eq!(saved["explicit"]["crew"], json!({"id": CREW_B, "version": "1.0.0"}));
@@ -670,6 +675,119 @@ fn the_selection_is_restored_from_the_preference(cx: &mut TestAppContext) {
     let restored = later.update(|cx| current(cx));
     assert_eq!((restored.generation, &restored.selection), (1, &chosen));
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// The atmosphere pack drawn, or `None` for a collapsed slot.
+fn atmosphere(snapshot: &ThemeSnapshot) -> Option<&str> {
+    snapshot.illustration("voyage.atmosphere")?;
+    snapshot.illustration.as_ref().map(|pack| pack.manifest.id.as_str())
+}
+
+fn appearance(id: &str, illustration: IllustrationPick) -> Selection {
+    Selection { explicit: Picks { appearance: built_in(id), illustration, ..Default::default() }, ..Default::default() }
+}
+
+/// Following is the default, and each appearance's manifest names its own Voyage art; switching appearance swaps it.
+#[gpui::test]
+fn each_appearance_follows_its_own_illustration(cx: &mut TestAppContext) {
+    let dir = scratch("follow");
+    init_in(&dir, cx);
+    let first = cx.update(|cx| current(cx));
+    assert_eq!(first.selection.explicit.illustration, IllustrationPick::Follow);
+    assert_eq!(atmosphere(&first), Some("voyage-midnight"));
+    assert!(first.illustration("workspace.empty").is_none(), "Voyage art fills the atmosphere slot alone");
+    assert_eq!(atmosphere(&select_ok(appearance(FIELDNOTES, IllustrationPick::Follow), cx)), Some("voyage-fieldnotes"));
+    assert_eq!(atmosphere(&select_ok(appearance(MIDNIGHT, IllustrationPick::Follow), cx)), Some("voyage-midnight"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A pack picked by name, or none, stays through appearance switches both ways: either Voyage art under either
+/// appearance.
+#[gpui::test]
+fn a_picked_illustration_or_none_survives_an_appearance_switch(cx: &mut TestAppContext) {
+    let dir = scratch("cross");
+    init_in(&dir, cx);
+    for (picked, drawn) in [("voyage-fieldnotes", Some("voyage-fieldnotes")), ("voyage-midnight", Some("voyage-midnight"))] {
+        for id in [MIDNIGHT, FIELDNOTES, MIDNIGHT] {
+            let snapshot = select_ok(appearance(id, art_pack(picked)), cx);
+            assert_eq!((snapshot.appearance.manifest.id.as_str(), atmosphere(&snapshot)), (id, drawn), "{picked} under {id}");
+        }
+    }
+    for id in [FIELDNOTES, MIDNIGHT] {
+        let none = select_ok(appearance(id, IllustrationPick::Off), cx);
+        assert!(none.illustration.is_none(), "none under {id}");
+        assert!(none.illustration("voyage.atmosphere").is_none() && none.illustration("workspace.empty").is_none());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A followed pack whose PNG is corrupt or which is missing collapses the slot; the appearance still switches and the
+/// app still starts. A pack picked by name that will not load is refused like any other pick.
+#[gpui::test]
+fn a_followed_pack_that_will_not_load_collapses_the_slot(cx: &mut TestAppContext) {
+    let dir = scratch("follow-broken");
+    init_in(&dir, cx);
+    let installed = |id: &str| dir.join("packs/installed").join(id).join(BUILT_IN_ILLUSTRATION_VERSION);
+    fs::write(installed("voyage-midnight").join("voyage-atmosphere-midnight.png"), b"\x89PNG not a picture").unwrap();
+    fs::remove_dir_all(installed("voyage-fieldnotes")).unwrap();
+
+    let fieldnotes = select_ok(appearance(FIELDNOTES, IllustrationPick::Follow), cx);
+    assert_eq!((fieldnotes.appearance.manifest.id.as_str(), atmosphere(&fieldnotes)), (FIELDNOTES, None), "missing");
+    let midnight = select_ok(appearance(MIDNIGHT, IllustrationPick::Follow), cx);
+    assert_eq!((midnight.appearance.manifest.id.as_str(), atmosphere(&midnight)), (MIDNIGHT, None), "corrupt");
+    cx.update(|cx| assert_eq!(select(appearance(MIDNIGHT, art_pack("voyage-midnight")), cx).unwrap_err().refusal,
+        Refusal::DigestMismatch("voyage-atmosphere-midnight.png".into())));
+
+    // The next start reinstalls neither over the store's copies, and still starts collapsed.
+    let mut later = TestAppContext::single();
+    init_in(&dir, &mut later);
+    assert_eq!(atmosphere(&later.update(|cx| current(cx))), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A follow is saved as `null` and none as `"none"`. A preference saved when the pick was an optional pack still
+/// reads: its `null` follows, and a pack it named stays picked.
+#[gpui::test]
+fn illustration_picks_save_and_older_preferences_still_read(cx: &mut TestAppContext) {
+    let dir = scratch("saved-picks");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    select_ok(appearance(FIELDNOTES, IllustrationPick::Off), cx);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join(PREFERENCE)).unwrap()).unwrap();
+    assert_eq!(saved["explicit"]["illustration"], "none");
+    select_ok(appearance(FIELDNOTES, IllustrationPick::Follow), cx);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join(PREFERENCE)).unwrap()).unwrap();
+    assert_eq!(saved["explicit"]["illustration"], Value::Null);
+
+    let older = |illustration: Value| json!({
+        "preset": {"appearance": null, "crew": null, "illustration": null},
+        "explicit": {"appearance": {"id": FIELDNOTES, "version": BUILT_IN_VERSION}, "crew": null, "illustration": illustration},
+        "character_art": true,
+    });
+    for (file, want, drawn) in [
+        (older(Value::Null), IllustrationPick::Follow, Some("voyage-fieldnotes")),
+        (older(json!({"id": ILLUSTRATION, "version": "1.0.0"})), art_pack(ILLUSTRATION), Some(ILLUSTRATION)),
+        (json!({"explicit": {"appearance": {"id": FIELDNOTES, "version": BUILT_IN_VERSION}}, "character_art": true}), IllustrationPick::Follow, Some("voyage-fieldnotes")),
+        (older(json!("none")), IllustrationPick::Off, None),
+    ] {
+        fs::write(dir.join(PREFERENCE), serde_json::to_vec(&file).unwrap()).unwrap();
+        let mut later = TestAppContext::single();
+        init_in(&dir, &mut later);
+        let restored = later.update(|cx| current(cx));
+        assert_eq!((&restored.selection.explicit.illustration, atmosphere(&restored)), (&want, drawn), "{file}");
+        assert_eq!(restored.appearance.manifest.id, FIELDNOTES);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// An appearance names its default illustration; any other kind of pack is refused the field.
+#[test]
+fn only_an_appearance_names_a_default_illustration() {
+    let named = |m: &mut Value| m["default_illustration"] = json!({"id": "voyage-midnight", "version": "1.0.0"});
+    assert_eq!(load_edited("default-crew", &pattern(CREW_A), named).err(), Some(Refusal::Unknown("default_illustration".into())));
+    assert_eq!(load_edited("default-art", &pattern(ILLUSTRATION), named).err(), Some(Refusal::Unknown("default_illustration".into())));
+    let midnight = load_dir(&midnight(), &mut Decoded::new()).unwrap();
+    assert_eq!(midnight.manifest.default_illustration, Some(PackRef::new("voyage-midnight", BUILT_IN_ILLUSTRATION_VERSION)));
 }
 
 #[test]

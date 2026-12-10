@@ -92,8 +92,8 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     let roots = windows.map(|window| window.entity(&cx).unwrap().entity_id());
     assert_eq!(windows[0].update(&mut cx, |proof, _, _| proof.checks).unwrap(), Checks::Running);
 
-    // From window one's toolbar: Fieldnotes, then test pattern A and B as the crew, then the illustration pack. The
-    // control pressed takes focus there; the other window keeps its own.
+    // From window one's toolbar: Fieldnotes, then test pattern A and B as the crew, then Voyage Midnight picked over
+    // Fieldnotes' own. The control pressed takes focus there; the other window keeps its own.
     for control in ["appearance", "crew", "crew", "illustration"] {
         let mut visual = VisualTestContext::from_window(windows[0].into(), &cx);
         let at = visual.debug_bounds(control).unwrap_or_else(|| panic!("{control} is drawn")).center();
@@ -103,7 +103,8 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     next_frame(windows, &mut cx);
 
     let current = cx.update(|cx| theme::current(cx));
-    assert_eq!(current.selection.explicit, Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) });
+    assert_eq!(current.selection.explicit, Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: IllustrationPick::Pack(PackRef::new("voyage-midnight", "1.0.0")) });
+    assert_eq!(current.illustration.as_ref().unwrap().manifest.id, "voyage-midnight");
     let generation = current.generation;
     assert_eq!(generation, 5, "one switch per press");
     assert!(windows[0].update(&mut cx, |proof, window, _| proof.buttons[2].is_focused(window)).unwrap(), "the illustration control has focus");
@@ -142,7 +143,7 @@ fn the_toolbar_controls_take_focus_and_press_from_the_keyboard() {
     assert!(visual.debug_bounds("checks-ring").is_some());
     let named = visual.update(|window, cx| {
         let book = cx.global::<crate::labels::LabelBook>();
-        ["Appearance: Midnight", "Crew: None (monograms)", "Illustration: None", "Character art: On", "Reduce Motion: Off", "Run checks"]
+        ["Appearance: Midnight", "Crew: None (monograms)", "Illustration: Follow appearance (Voyage Midnight)", "Character art: On", "Reduce Motion: Off", "Run checks"]
             .into_iter().filter(|name| book.find(window.window_handle().window_id(), gpui::Role::Button, name).is_none()).collect::<Vec<_>>()
     });
     assert_eq!(named, Vec::<&str>::new(), "each control is a button named as it reads");
@@ -202,7 +203,7 @@ fn a_refused_switch_leaves_the_generation_and_both_windows_alone() {
 
     // A crew pack offered as the appearance is refused whole, its crew change included.
     windows[0].update(&mut cx, |proof, _, cx| proof.switch(|selection| {
-        selection.explicit = Picks { appearance: pick(CREW_A), crew: pick(CREW_B), illustration: None };
+        selection.explicit = Picks { appearance: pick(CREW_A), crew: pick(CREW_B), illustration: IllustrationPick::Off };
     }, cx)).unwrap();
     cx.run_until_parked();
     next_frame(windows, &mut cx);

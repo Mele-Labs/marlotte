@@ -21,6 +21,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use super::registry::{registry, TokenType, VERSION};
+use super::PackRef;
 
 pub const FORMAT_MAJOR: u32 = 1;
 /// The features this host honours. A pack that requires any other is refused.
@@ -73,6 +74,9 @@ pub struct Manifest {
     /// Crew only: the character the pack draws for each registry role. The role's accessible name stays its own.
     #[serde(default)]
     pub characters: BTreeMap<String, Character>,
+    /// Appearance only: the illustration pack its slots follow until the person picks another or none.
+    #[serde(default)]
+    pub default_illustration: Option<PackRef>,
     pub author: String,
     pub attribution: String,
     pub redistribution: String,
@@ -325,6 +329,9 @@ pub fn load_dir(dir: &Path, decoded: &mut Decoded) -> Result<Pack, Refusal> {
         if let Some((field, _)) = crew_only.into_iter().find(|(_, set)| *set) {
             return Err(Refusal::Unknown(field.into()));
         }
+    }
+    if manifest.kind != Kind::Appearance && manifest.default_illustration.is_some() {
+        return Err(Refusal::Unknown("default_illustration".into()));
     }
     for (role, character) in &manifest.characters {
         if !registry().crew.roles.contains_key(role) {

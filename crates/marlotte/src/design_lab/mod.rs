@@ -20,8 +20,8 @@ use gpui::{
 
 use crate::labels::{label_root, labelled, Labelled};
 use crate::shared_states::{ring, tab_root};
-use crate::theme::{self, registry::registry, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
-use crate::theme_proof::{CREW_A, CREW_B, ILLUSTRATION};
+use crate::theme::{self, registry::registry, IllustrationPick, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
+use crate::theme_proof::{illustration_cycle, illustration_label, next_in, CREW_A, CREW_B, ILLUSTRATION};
 use catalogue::{entry, Entry, CATALOGUE};
 use compare::Score;
 use references::{Crop, Reference};
@@ -341,7 +341,7 @@ impl Render for DesignLab {
                     cx.listener(move |lab, _, _, cx| lab.set_width(choice, cx)), controls, window, &theme))
             });
         let crew_label = theme.crew.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
-        let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
+        let illustration_label = illustration_label(&theme);
         let toolbar = div().flex().flex_wrap().items_center().gap(theme.space("3")).px(theme.space("4")).py(theme.space("3"))
             .bg(theme.color("sidebar")).border_b_1().border_color(theme.color("divider"))
             .child(theme.text("title-md").apply(div()).text_color(theme.color("ink-primary")).child("Design Lab"))
@@ -366,10 +366,10 @@ impl Render for DesignLab {
                 cx.listener(|lab, _, _, cx| lab.switch(|selection| selection.character_art = !selection.character_art, cx)), controls, window, &theme))
             .child(control("illustration", format!("Illustration: {illustration_label}"), Press::Act(theme.illustration.is_some()),
                 cx.listener(|lab, _, _, cx| lab.switch(|selection| {
-                    selection.explicit.illustration = match selection.explicit.illustration {
-                        None => pack(ILLUSTRATION),
-                        Some(_) => None,
-                    };
+                    // The test pattern too, before none: it is the one pack that fills workspace.empty.
+                    let mut cycle = illustration_cycle();
+                    cycle.insert(cycle.len() - 1, IllustrationPick::Pack(PackRef::new(ILLUSTRATION, "1.0.0")));
+                    selection.explicit.illustration = next_in(&cycle, &selection.explicit.illustration);
                 }, cx)), controls, window, &theme))
             .child(control("compare", "Compare", Press::Act(false),
                 cx.listener(|lab, _, window, cx| lab.compare(window, cx)), controls, window, &theme));

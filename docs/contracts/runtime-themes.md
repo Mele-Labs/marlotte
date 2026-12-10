@@ -73,16 +73,20 @@ On top of the identity, compatibility and attribution fields above:
 | `bindings` | appearance | per registry role | Role to value, or `{ "ref": role }` |
 | `assets` | crew, illustration | yes | `role.state` or slot to a still (`path`, `media_type`, `width`, `height`, `sha256`, optional `poster`) or an animation (`frames`, `frame_ms`, `poster`) |
 | `fit` | crew | no, `contain` when absent | How the pack's art sits in the host's frame: `contain` or `cover`. An asset's own `fit` overrides it. |
+| `default_illustration` | appearance | no | `{ "id", "version" }` of the illustration pack its slots follow by default. Midnight names `voyage-midnight`, Fieldnotes `voyage-fieldnotes`. |
 | `characters` | crew | no | Registry role ID to `{ "name", "description"? }`: the character the pack draws for the role. The role's accessible name stays its registry name. |
 | asset `fit` | illustration (crew: optional) | yes | `contain` or `cover` for that asset |
 | asset `description` | illustration | yes, not blank | The accessible description of what the art shows |
 
-Both fits keep the art's aspect ratio; nothing stretches it. The host owns the frame's geometry, its radius and the clipping. Any other kind of pack is refused `fit` and `characters`.
+Both fits keep the art's aspect ratio; nothing stretches it. The host owns the frame's geometry, its radius and the clipping. Any other kind of pack is refused `fit` and `characters`, and any kind but appearance is refused `default_illustration`.
 A theme preset pins an independently selectable version of each pack.
 Export the manifest and permitted dependencies by value so a fresh offline install can resolve it; identify anything that cannot be redistributed.
 The package contains no executable code, scripts, arbitrary CSS, GPUI objects, provider keys or remote loaders.
 
 Resolve per family: explicit user selection overrides preset selection, then use the corresponding built-in pack.
+An illustration pick is one of three: follow the appearance (the default, saved as `null`), a named pack whatever the appearance (`{ "id", "version" }`), or none (`"none"`), which collapses every illustration slot.
+While following, the slots take the appearance's `default_illustration`, so switching appearance swaps the art; a named pick or none stays through the switch.
+A followed pack that is missing or will not load collapses the slot and refuses nothing. A named pack that will not load is refused like any other pick.
 Within crew art, prefer the requested state, the selected pack’s neutral pose, then the built-in role asset, then the generic host avatar.
 Always retain the actual state in text or a status indicator.
 For optional decoration, omission can be the specified fallback.

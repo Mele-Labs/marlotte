@@ -4,7 +4,7 @@
     "minor": 0
   },
   "id": "fieldnotes",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "kind": "appearance",
   "label": "Fieldnotes",
   "registry": [
@@ -101,6 +101,10 @@
       "ref": "divider"
     },
     "row-font-weight": 600
+  },
+  "default_illustration": {
+    "id": "voyage-fieldnotes",
+    "version": "1.0.0"
   },
   "author": "Marlotte design",
   "attribution": "Fieldnotes appearance tokens, accepted design system export 01",

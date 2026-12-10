@@ -2,7 +2,8 @@
 //! packs in the toolbar, and press Compare to score the native component against its reference.
 //!
 //! `cargo run --example design-lab [-- --component ID --state NAME --theme midnight|fieldnotes --width POINTS|reference
-//! --reduce-motion --character-art off --crew a|b --illustration --compare]` sets up one view. `--report PATH` writes
+//! --reduce-motion --character-art off --crew a|b --illustration [follow|none|PACK-ID] --compare]` sets up one view.
+//! A bare `--illustration` picks the test pattern. `--report PATH` writes
 //! Compare's score as JSON, and `--shot PATH` renders the window to a PNG once it has settled (and Compare has
 //! finished) and quits.
 
@@ -12,7 +13,7 @@ use std::time::Duration;
 use gpui::{point, px, size, App, AppContext, Bounds, MouseMoveEvent, PlatformInput, TitlebarOptions, WindowBounds, WindowOptions};
 use marlotte::design_lab::{catalogue, compare, render_now, Comparing, DesignLab, Width};
 use marlotte::plugin_proof;
-use marlotte::theme::{self, PackRef};
+use marlotte::theme::{self, IllustrationPick, PackRef};
 use marlotte::theme_proof::{install_test_patterns, CREW_A, CREW_B, ILLUSTRATION};
 use marlotte::voyage_row_fixture::load_fonts;
 
@@ -41,9 +42,13 @@ fn main() {
             Some("b") => Some(PackRef::new(CREW_B, "1.0.0")),
             _ => selection.explicit.crew,
         };
-        if arg("--illustration").is_some() {
-            selection.explicit.illustration = Some(PackRef::new(ILLUSTRATION, "1.0.0"));
-        }
+        selection.explicit.illustration = match arg("--illustration").as_deref() {
+            None => selection.explicit.illustration,
+            Some("follow") => IllustrationPick::Follow,
+            Some("none") => IllustrationPick::Off,
+            Some(id) if id.is_empty() || id.starts_with("--") => IllustrationPick::Pack(PackRef::new(ILLUSTRATION, "1.0.0")),
+            Some(id) => IllustrationPick::Pack(PackRef::new(id, theme::BUILT_IN_ILLUSTRATION_VERSION)),
+        };
         if arg("--character-art").as_deref() == Some("off") {
             selection.character_art = false;
         }
