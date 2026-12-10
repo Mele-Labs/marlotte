@@ -81,7 +81,7 @@ What the owning Job does next, in order, so it can act without rereading the rev
 
 ## Independence
 
-The mechanism used (separate Job, subagent or checkpoint, from `ux-review-workflow.md`, Dispatch) and what the reviewer could not see of the implementer's reasoning. A checkpoint says: "No independent review: written by the implementing agent."
+The mechanism used (subagent or checkpoint, from `ux-review-workflow.md`, Dispatch) and what the reviewer could not see of the implementer's reasoning. A checkpoint says: "No independent review: written by the implementing agent."
 
 ## Resolution
 
