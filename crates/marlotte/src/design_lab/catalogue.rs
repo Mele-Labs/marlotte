@@ -115,9 +115,15 @@ fn shared_states(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
 }
 
 fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let page = cx.new(|cx| Page::new(page_specs(), cx));
+    // The audit alone, so it is the block at the frame's top-left where the reference crop starts; aimed keeps the
+    // block above it, for the landing line.
+    let (specs, audit_place) = match state {
+        "aimed" => (page_specs(), AUDIT),
+        _ => (vec![page_specs().remove(AUDIT)], 0),
+    };
+    let page = cx.new(|cx| Page::new(specs, cx));
     page.update(cx, |page, cx| {
-        let audit = page.blocks[AUDIT].clone();
+        let audit = page.blocks[audit_place].clone();
         let id = audit.entity_id();
         match state {
             "grabbed" => {
@@ -128,7 +134,7 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
                 window.focus(&audit.read(cx).handle.clone(), cx);
                 page.grab(id, false, cx);
                 // One place up, so the landing place shows near the top of the frame.
-                page.aim(AUDIT - 1, cx);
+                page.aim(audit_place - 1, cx);
             }
             "resizing" => {
                 window.focus(&audit.read(cx).resize.clone(), cx);

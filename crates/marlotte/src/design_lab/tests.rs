@@ -219,6 +219,23 @@ fn the_block_card_reflows_to_fit_the_narrowest_frame() {
 }
 
 #[test]
+fn drag_and_resize_frames_the_block_it_acts_on() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-drag-frame");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    // The crop starts at the frame's top-left, so the block in the state is the first the page draws. The aimed
+    // state needs the block above it too, for its landing line.
+    for state in ["handle-focused", "grabbed", "resizing"] {
+        window.update(&mut cx, |lab, window, cx| lab.show("drag-resize", state, window, cx)).unwrap();
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+        assert!(visual.debug_bounds("frame-0").is_some(), "{state}: the audit, with its custom view, is first");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn each_state_draws_differently() {
     let mut lab = Lab::open("lab-state");
     for component in ["block-wrapper", "shared-states", "drag-resize"] {
