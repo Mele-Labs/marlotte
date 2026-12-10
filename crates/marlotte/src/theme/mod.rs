@@ -28,6 +28,9 @@ pub const BUILT_IN_VERSION: &str = "1.3.0";
 /// Illustration packs that ship with Marlotte, and the version they ship at.
 pub const BUILT_IN_ILLUSTRATIONS: &[&str] = &["voyage-midnight", "voyage-fieldnotes"];
 pub const BUILT_IN_ILLUSTRATION_VERSION: &str = "1.0.0";
+/// Crew packs that ship with Marlotte, and the version they ship at. The person picks one; none is the default.
+pub const BUILT_IN_CREWS: &[&str] = &["expedition-crew"];
+pub const BUILT_IN_CREW_VERSION: &str = "1.0.0";
 const PREFERENCE: &str = "appearance.json";
 /// The face drawn when none of a pack's families is available.
 const SYSTEM_UI: &str = ".SystemUIFont";
@@ -305,7 +308,8 @@ pub struct Theme {
 struct Resolver {
     store: Store,
     decoded: Decoded,
-    /// The built-in pack for each family, the last source tried. No crew art is built in yet.
+    /// The built-in pack for each family, the last source tried. No crew art is built in: a shipped crew pack is only
+    /// drawn once picked.
     builtin: Picks,
     fonts: HashSet<&'static str>,
 }
@@ -320,8 +324,9 @@ pub fn init(app_dir: &Path, cx: &mut App) -> Result<Option<Report>, Report> {
     for id in [MIDNIGHT, FIELDNOTES] {
         store.import(&Path::new(BUILT_IN).join(id), &mut decoded).map_err(|refusal| Report { pack: id.into(), refusal })?;
     }
-    // Illustration is optional decoration: a built-in that will not install leaves the slots it fills collapsed.
-    for id in BUILT_IN_ILLUSTRATIONS {
+    // Illustration and crew art are optional decoration: a built-in that will not install leaves its slots collapsed
+    // and its roles on the monogram.
+    for id in BUILT_IN_ILLUSTRATIONS.iter().chain(BUILT_IN_CREWS) {
         let _ = store.import(&Path::new(BUILT_IN).join(id), &mut decoded);
     }
     let preference = app_dir.join(PREFERENCE);
@@ -385,7 +390,7 @@ pub fn select(selection: Selection, cx: &mut App) -> Result<u64, Report> {
     Ok(generation)
 }
 
-/// Makes `pack` the built-in crew art, the chain's third step. Nothing ships one yet; tests use a test pattern.
+/// Makes `pack` the built-in crew art, the chain's third step. Nothing ships as that step; tests use a test pattern.
 #[cfg(test)]
 pub(crate) fn set_builtin_crew(pack: Option<PackRef>, cx: &mut App) {
     cx.global_mut::<Theme>().resolver.builtin.crew = pack;

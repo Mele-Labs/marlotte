@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use super::pack::{self, load_dir, Decoded, Fit, Refusal, Store, Token};
+use super::registry::registry;
 use super::*;
 
 const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
@@ -811,6 +812,285 @@ fn pack_families_resolve_to_faces_this_mac_has() {
     let fieldnotes = select_ok(Selection { explicit: Picks { appearance: built_in(FIELDNOTES), ..Default::default() }, ..Default::default() }, &mut cx);
     assert_eq!((fieldnotes.family("display"), fieldnotes.family("body")), (".New York".into(), ".SystemUIFont".into()));
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// Design's crew-01 inventory: each role and its portrait's sha256.
+const EXPEDITION: &[(&str, &str)] = &[
+    ("first-mate", "58fb537d32715da5a3ee74aad37d8d83c2899b22c7b4948e5f61c786db25821f"),
+    ("navigator", "cbab0cbb99b821e43e9a06cef657c8b74da938d33e9969f0e49038eb9e07f52f"),
+    ("bosun", "1bfcb908c679c57db6651855e8c82913b0d0be118b96de2670652d670217a3fc"),
+    ("carpenter", "c82313f4ded8faf4a965340da172f5ee093de537a2f5bce00a62e1cc64f38861"),
+    ("lookout", "99a7933f465233221a78a7efebd5c636720709efc792b5d9f58983f61743f20c"),
+    ("surveyor", "ba90e0bdc8a3de8431374be67dbb9cac15f11ece047704c5e6aad5a0c47651b1"),
+    ("quartermaster", "3025c7cd266cf4d73b225b07b9174016b1b9284b168cda84070e955e92ebddbd"),
+];
+
+fn expedition() -> Option<PackRef> {
+    Some(PackRef::new(BUILT_IN_CREWS[0], BUILT_IN_CREW_VERSION))
+}
+
+fn crew(pack: Option<PackRef>) -> Selection {
+    Selection { explicit: Picks { crew: pack, ..Default::default() }, ..Default::default() }
+}
+
+/// The Expedition Crew ships as a crew pack holding design's seven portraits byte for byte, one neutral pose per
+/// role at 512 by 512, contained, with a named character for each role. It installs with the app, and nothing
+/// draws it until the person picks it.
+#[gpui::test]
+fn the_expedition_crew_pack_loads_and_installs_unpicked(cx: &mut TestAppContext) {
+    assert_eq!(BUILT_IN_CREWS, ["expedition-crew"]);
+    let roles: Vec<&str> = registry().crew.roles.keys().map(String::as_str).collect();
+    let mut listed: Vec<&str> = EXPEDITION.iter().map(|(role, _)| *role).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, roles, "a portrait for every role");
+    let dir = scratch("expedition");
+    init_in(&dir, cx);
+    let source = Path::new(BUILT_IN).join(BUILT_IN_CREWS[0]);
+    let pack = Store::new(dir.join("packs")).load(BUILT_IN_CREWS[0], BUILT_IN_CREW_VERSION, &mut Decoded::new()).unwrap();
+    assert_eq!((pack.manifest.kind, pack.manifest.label.as_str(), pack.manifest.fit), (pack::Kind::Crew, "Expedition Crew", Some(Fit::Contain)));
+    let manifest: Value = serde_json::from_slice(&fs::read(source.join("pack.json")).unwrap()).unwrap();
+    for (role, sha256) in EXPEDITION {
+        let key = format!("{role}.neutral");
+        let png = fs::read(source.join(manifest["assets"][&key]["path"].as_str().unwrap())).unwrap();
+        assert_eq!(Sha256::digest(&png).iter().map(|byte| format!("{byte:02x}")).collect::<String>(), *sha256, "{role}");
+        let art = &pack.art[&key];
+        assert_eq!((art.width, art.height, art.fit, art.frames.len()), (512, 512, Fit::Contain, 0), "{role}");
+        let size = art.still.size(0);
+        assert_eq!((size.width.0, size.height.0), (512, 512), "{role} decodes at its declared size");
+        assert!(!pack.manifest.characters[*role].name.trim().is_empty(), "{role} names its character");
+    }
+    assert_eq!(pack.art.len(), EXPEDITION.len(), "neutral poses alone: thinking and working fall back to them");
+    assert_eq!(pack.manifest.characters.len(), EXPEDITION.len());
+    assert!(!pack.manifest.attribution.is_empty() && !pack.manifest.redistribution.is_empty());
+    let first = cx.update(|cx| current(cx));
+    assert!(first.crew.is_none() && first.selection.explicit.crew.is_none(), "the default crew is still none");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Picked, each role draws its own portrait, and thinking and working draw that same portrait through the neutral
+/// fallback.
+#[gpui::test]
+fn each_role_draws_its_own_portrait_in_every_state(cx: &mut TestAppContext) {
+    let dir = scratch("expedition-roles");
+    init_in(&dir, cx);
+    let snapshot = select_ok(crew(expedition()), cx);
+    let mut seen: Vec<Arc<gpui::RenderImage>> = Vec::new();
+    for (role, _) in EXPEDITION {
+        let neutral = snapshot.crew(role, "neutral");
+        assert_eq!(neutral.step, CrewStep::Requested, "{role}");
+        let still = neutral.art.unwrap().still.clone();
+        assert!(seen.iter().all(|other| !Arc::ptr_eq(other, &still) && other.as_bytes(0) != still.as_bytes(0)), "{role} has a portrait of its own");
+        for state in ["thinking", "working"] {
+            let look = snapshot.crew(role, state);
+            assert_eq!(look.step, CrewStep::Neutral, "{role}.{state}");
+            assert!(Arc::ptr_eq(&look.art.unwrap().still, &still), "{role}.{state} draws its neutral portrait");
+        }
+        seen.push(still);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A portrait the pack leaves out falls through for its role alone: the requested state, the pack's neutral, the
+/// built-in role art, then the monogram. A portrait whose file is corrupt is refused with the whole pack, as any
+/// digest mismatch is, and the crew drawn before stays.
+#[gpui::test]
+fn a_missing_portrait_falls_through_for_its_role_alone(cx: &mut TestAppContext) {
+    let dir = scratch("expedition-gap");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let gap = dir.join("gap");
+    copy(&Path::new(BUILT_IN).join(BUILT_IN_CREWS[0]), &gap);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(gap.join("pack.json")).unwrap()).unwrap();
+    manifest["id"] = "expedition-gap".into();
+    manifest["assets"].as_object_mut().unwrap().remove("bosun.neutral");
+    fs::remove_file(gap.join("bosun.neutral.png")).unwrap();
+    fs::write(gap.join("pack.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    cx.update(|cx| import(&gap, cx).unwrap());
+
+    let snapshot = select_ok(crew(pick("expedition-gap")), cx);
+    for state in ["neutral", "thinking", "working"] {
+        let look = snapshot.crew("bosun", state);
+        assert_eq!((look.step, look.art.is_none(), look.monogram), (CrewStep::Monogram, true, "BS"), "bosun.{state}");
+    }
+    for (role, _) in EXPEDITION.iter().filter(|(role, _)| *role != "bosun") {
+        assert_eq!(snapshot.crew(role, "neutral").step, CrewStep::Requested, "{role} keeps its portrait");
+        assert_eq!(snapshot.crew(role, "working").step, CrewStep::Neutral, "{role}");
+    }
+    cx.update(|cx| set_builtin_crew(pick(CREW_B), cx));
+    let snapshot = select_ok(crew(pick("expedition-gap")), cx);
+    assert_eq!(snapshot.crew("bosun", "working").step, CrewStep::BuiltIn, "the built-in role art comes before the monogram");
+    assert_eq!(snapshot.crew("navigator", "working").step, CrewStep::Neutral, "the pack's neutral comes before the built-in");
+
+    let shipped = select_ok(crew(expedition()), cx);
+    let installed = dir.join("packs/installed").join(BUILT_IN_CREWS[0]).join(BUILT_IN_CREW_VERSION);
+    fs::write(installed.join("bosun.neutral.png"), b"\x89PNG not a picture").unwrap();
+    cx.update(|cx| {
+        select(crew(pick(CREW_A)), cx).unwrap();
+        assert_eq!(select(crew(expedition()), cx).unwrap_err().refusal, Refusal::DigestMismatch("bosun.neutral.png".into()));
+        assert_eq!(current(cx).crew.as_ref().unwrap().manifest.id, CREW_A, "the crew drawn before stays");
+    });
+    assert_eq!(refused("expedition-corrupt", &installed, |_, _| {}), Refusal::DigestMismatch("bosun.neutral.png".into()));
+    drop(shipped);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Switching crew live, through the Expedition Crew, the test patterns and none, swaps the art and leaves the
+/// appearance and the illustration as they were; switching appearance leaves the crew pick and its art alone.
+#[gpui::test]
+fn switching_crew_leaves_appearance_and_illustration_alone(cx: &mut TestAppContext) {
+    let dir = scratch("expedition-switch");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let mut selection = Selection { explicit: Picks { appearance: built_in(FIELDNOTES), ..Default::default() }, ..Default::default() };
+    let before = select_ok(selection.clone(), cx);
+    let atmosphere_still = |s: &ThemeSnapshot| s.illustration("voyage.atmosphere").unwrap().still.clone();
+    let portrait = |s: &ThemeSnapshot| s.crew("first-mate", "neutral").art.map(|art| art.still.clone());
+    let mut drawn: Vec<Option<Arc<gpui::RenderImage>>> = Vec::new();
+    for pack in [expedition(), pick(CREW_A), pick(CREW_B), None, expedition()] {
+        selection.explicit.crew = pack.clone();
+        let after = select_ok(selection.clone(), cx);
+        assert_eq!(after.crew.as_ref().map(|crew| PackRef::new(&crew.manifest.id, &crew.manifest.version)), pack);
+        assert_eq!((after.appearance.manifest.id.as_str(), after.color("surface")), (FIELDNOTES, before.color("surface")));
+        assert!(Arc::ptr_eq(&atmosphere_still(&after), &atmosphere_still(&before)), "the illustration stays");
+        drawn.push(portrait(&after));
+    }
+    let same = |a: &Option<Arc<gpui::RenderImage>>, b: &Option<Arc<gpui::RenderImage>>| match (a, b) {
+        (Some(a), Some(b)) => a.as_bytes(0) == b.as_bytes(0),
+        (None, None) => true,
+        _ => false,
+    };
+    for a in 0..4 {
+        for b in a + 1..4 {
+            assert!(!same(&drawn[a], &drawn[b]), "picks {a} and {b} draw the first mate alike");
+        }
+    }
+    assert!(same(&drawn[0], &drawn[4]), "the Expedition Crew again draws its own portrait");
+
+    let crew_still = |s: &ThemeSnapshot| s.crew("lookout", "thinking").art.unwrap().still.clone();
+    let fieldnotes = cx.update(|cx| current(cx));
+    selection.explicit.appearance = built_in(MIDNIGHT);
+    let midnight = select_ok(selection, cx);
+    assert_eq!(midnight.selection.explicit.crew, expedition(), "the crew pick stays");
+    assert!(Arc::ptr_eq(&crew_still(&fieldnotes), &crew_still(&midnight)), "the same portrait, decoded once");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// Contained in the avatar's square frame at each size it is drawn at, a portrait keeps its aspect and lies wholly
+/// inside the frame's inner box, which the host owns and clips to.
+#[gpui::test]
+fn each_portrait_is_contained_whole_at_every_avatar_size(cx: &mut TestAppContext) {
+    let dir = scratch("expedition-fit");
+    init_in(&dir, cx);
+    let snapshot = select_ok(crew(expedition()), cx);
+    let hairline = f32::from(snapshot.layout("hairline"));
+    for side in crate::design_lab::portraits::SIDES {
+        let inner = gpui::Bounds::new(gpui::point(px(hairline), px(hairline)), gpui::size(px(side - 2. * hairline), px(side - 2. * hairline)));
+        for (role, _) in EXPEDITION {
+            let art = snapshot.crew(role, "neutral").art.unwrap();
+            assert_eq!(art.fit, Fit::Contain);
+            let fitted = gpui::ObjectFit::Contain.get_bounds(inner, art.still.size(0));
+            let (width, height) = (f32::from(fitted.size.width), f32::from(fitted.size.height));
+            assert!((width / height - art.width as f32 / art.height as f32).abs() < 1e-4, "{role} at {side}: {fitted:?}");
+            assert!(fitted.left() >= inner.left() && fitted.top() >= inner.top(), "{role} at {side}: {fitted:?}");
+            assert!(fitted.right() <= inner.right() && fitted.bottom() <= inner.bottom(), "{role} at {side}: {fitted:?}");
+            assert!(width.max(height) >= f32::from(inner.size.width) - 1e-3, "{role} at {side} fills the frame along its longer side");
+        }
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// What design's portraits are at their edges and how they sit in the frame, measured and printed for review
+/// (`cargo test -p marlotte expedition_portrait_edges -- --nocapture`). Nothing here edits the art. It holds the
+/// one fact gpui depends on: no partial pixel is premultiplied, since gpui's sprite blending expects straight colour.
+#[test]
+fn expedition_portrait_edges_and_alignment() {
+    let source = Path::new(BUILT_IN).join(BUILT_IN_CREWS[0]);
+    println!("| Role | Edge share | Light fringe | Under alpha 0 at the edge | Faint residue | Checker | Colour |");
+    println!("|---|---|---|---|---|---|---|");
+    let mut placed = Vec::new();
+    for (role, _) in EXPEDITION {
+        let image = image::open(source.join(format!("{role}.neutral.png"))).unwrap().to_rgba8();
+        let (width, height) = image.dimensions();
+        let alpha = |x: u32, y: u32| image.get_pixel(x, y).0[3];
+        let (mut covered, mut partial, mut light, mut straight, mut faint) = (0u32, 0u32, 0u32, 0u32, 0u32);
+        let (mut under, mut under_sum, mut under_light) = (0u32, [0u64; 3], 0u32);
+        // A checkerboard left in the near-clear area shows as a difference between alternate cells.
+        let cells = [8u32, 16, 32];
+        let mut checker = [[(0f64, 0u32); 2]; 3];
+        for (x, y, pixel) in image.enumerate_pixels() {
+            let [r, g, b, a] = pixel.0;
+            if a > 0 {
+                covered += 1;
+            }
+            if a > 0 && a < 255 {
+                partial += 1;
+                if r.min(g).min(b) >= 230 {
+                    light += 1;
+                }
+                if r.max(g).max(b) > a {
+                    straight += 1;
+                }
+            }
+            if a > 0 && a <= 32 {
+                faint += 1;
+            }
+            if a <= 32 {
+                let luma = (f64::from(r) + f64::from(g) + f64::from(b)) / 3. * f64::from(a) / 255. + f64::from(a);
+                for (at, cell) in cells.iter().enumerate() {
+                    let parity = ((x / cell + y / cell) % 2) as usize;
+                    checker[at][parity].0 += luma;
+                    checker[at][parity].1 += 1;
+                }
+            }
+            if a == 0 {
+                let edge = [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)].iter().any(|(dx, dy)| {
+                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                    nx >= 0 && ny >= 0 && (nx as u32) < width && (ny as u32) < height && alpha(nx as u32, ny as u32) > 0
+                });
+                if edge {
+                    under += 1;
+                    for (sum, channel) in under_sum.iter_mut().zip([r, g, b]) {
+                        *sum += u64::from(channel);
+                    }
+                    if r.min(g).min(b) >= 230 {
+                        under_light += 1;
+                    }
+                }
+            }
+        }
+        let mean = |cell: [(f64, u32); 2]| cell.map(|(sum, count)| if count == 0 { 0. } else { sum / f64::from(count) });
+        let checker = checker.iter().map(|cell| { let [a, b] = mean(*cell); (a - b).abs() }).fold(0f64, f64::max);
+        let under_mean = under_sum.map(|sum| sum / u64::from(under.max(1)));
+        // Alpha that is only ever 0 or 255 draws the same either way; otherwise some partial pixel brighter than its
+        // alpha shows the colour is straight.
+        let colour = match (partial, straight) {
+            (0, _) => "binary alpha: straight and premultiplied draw alike",
+            (_, 0) => "premultiplied",
+            _ => "straight",
+        };
+        println!("| {role} | {:.1}% ({partial} of {covered}) | {light} ({:.2}%) | rgb{under_mean:?}, {under_light} near-white of {under} | {faint} | {checker:.2} | {colour} ({straight} partial pixels brighter than their alpha) |",
+            100. * f64::from(partial) / f64::from(covered), 100. * f64::from(light) / f64::from(partial.max(1)));
+        assert!(partial == 0 || straight > 0, "{role}: gpui blends straight alpha; premultiplied colour would draw a dark fringe");
+        let found = crate::design_lab::portraits::alignment(width, height, alpha).unwrap();
+        placed.push((role, found));
+    }
+    let median = |value: &dyn Fn(&crate::design_lab::portraits::Alignment) -> f32| {
+        let mut values: Vec<f32> = placed.iter().map(|(_, found)| value(found)).collect();
+        values.sort_by(f32::total_cmp);
+        values[values.len() / 2]
+    };
+    let (cx_median, cy_median) = (median(&|found| found.centroid.x), median(&|found| found.centroid.y));
+    let (top_median, height_median) = (median(&|found| found.opaque.top()), median(&|found| found.opaque.size.height));
+    println!();
+    println!("| Role | Opaque box (x, y, w, h) | Centroid (x, y) | Centroid from median (dx, dy) | Top from median | Height from median |");
+    println!("|---|---|---|---|---|---|");
+    for (role, found) in &placed {
+        let b = found.opaque;
+        println!("| {role} | {}, {}, {}, {} | {:.1}, {:.1} | {:+.1}, {:+.1} | {:+} | {:+} |",
+            b.origin.x, b.origin.y, b.size.width, b.size.height, found.centroid.x, found.centroid.y,
+            found.centroid.x - cx_median, found.centroid.y - cy_median, b.top() - top_median, b.size.height - height_median);
+        assert!(b.right() <= 512. && b.bottom() <= 512.);
+    }
 }
 
 /// Crew roles are the host's; what each character is belongs to its pack. So no source file names a species: this is

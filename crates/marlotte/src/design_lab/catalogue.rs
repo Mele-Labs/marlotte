@@ -3,7 +3,7 @@
 
 use gpui::{div, prelude::*, AnyView, App, Context, MouseMoveEvent, PlatformInput, Window};
 
-use super::illustrations;
+use super::{illustrations, portraits};
 use crate::plugin_host::page::Page;
 use crate::plugin_proof::{page_specs, AUDIT};
 use crate::shared_states::Outcome;
@@ -72,6 +72,14 @@ pub const CATALOGUE: &[Entry] = &[
         specimens: &["validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
         mount: crew_avatar,
+    },
+    Entry {
+        id: "crew-portraits",
+        name: "Crew portraits",
+        states: portraits::STATES,
+        specimens: &["validation_08_independent_artwork_packs_fallbacks"],
+        inset: None,
+        mount: crew_portraits,
     },
     Entry {
         id: "illustration-slot",
@@ -194,6 +202,12 @@ fn drawn(state: &str, draw: fn(&str, &mut Window, &mut Context<Drawn>) -> gpui::
 /// The first mate in the state, the role the artwork-pack specimen draws, as its avatar alone.
 fn crew_avatar(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
     drawn(state, |state, _, cx| avatar("first-mate", state, &theme::current(cx), cx.reduce_motion()), cx)
+}
+
+/// Every role's portrait from the current crew pick, at each avatar size on a surface, through the crew chain, or
+/// under its alignment overlay.
+fn crew_portraits(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, |state, _, cx| portraits::draw(state, &theme::current(cx), cx.reduce_motion()), cx)
 }
 
 /// The slot's art, or nothing at all: an empty slot collapses.

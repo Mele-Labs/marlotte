@@ -5,6 +5,7 @@
 pub mod catalogue;
 pub mod compare;
 pub mod illustrations;
+pub mod portraits;
 pub mod references;
 
 use std::cell::Cell;
@@ -356,11 +357,10 @@ impl Render for DesignLab {
                 }), controls, window, &theme))
             .child(control("crew", format!("Crew: {crew_label}"), Press::Act(theme.crew.is_some()),
                 cx.listener(|lab, _, _, cx| lab.switch(|selection| {
-                    selection.explicit.crew = match selection.explicit.crew.as_ref().map(|pack| pack.id.as_str()) {
-                        None => pack(CREW_A),
-                        Some(CREW_A) => pack(CREW_B),
-                        Some(_) => None,
-                    };
+                    // The shipped crew, the same with one portrait gone, then the test patterns, then none.
+                    let cycle = [None, Some(portraits::shipped()), pack(portraits::GAP), pack(CREW_A), pack(CREW_B), None];
+                    let at = cycle.iter().position(|pick| *pick == selection.explicit.crew);
+                    selection.explicit.crew = at.and_then(|at| cycle[at + 1].clone());
                 }, cx)), controls, window, &theme))
             .child(control("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }),
                 Press::Switch(selection.character_art),

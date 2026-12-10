@@ -1,0 +1,97 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "expedition-crew",
+  "version": "1.0.0",
+  "kind": "crew",
+  "label": "Expedition Crew",
+  "registry": [1],
+  "required_features": [],
+  "fit": "contain",
+  "assets": {
+    "first-mate.neutral": {
+      "path": "first-mate.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "58fb537d32715da5a3ee74aad37d8d83c2899b22c7b4948e5f61c786db25821f"
+    },
+    "navigator.neutral": {
+      "path": "navigator.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "cbab0cbb99b821e43e9a06cef657c8b74da938d33e9969f0e49038eb9e07f52f"
+    },
+    "bosun.neutral": {
+      "path": "bosun.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "1bfcb908c679c57db6651855e8c82913b0d0be118b96de2670652d670217a3fc"
+    },
+    "carpenter.neutral": {
+      "path": "carpenter.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "c82313f4ded8faf4a965340da172f5ee093de537a2f5bce00a62e1cc64f38861"
+    },
+    "lookout.neutral": {
+      "path": "lookout.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "99a7933f465233221a78a7efebd5c636720709efc792b5d9f58983f61743f20c"
+    },
+    "surveyor.neutral": {
+      "path": "surveyor.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "ba90e0bdc8a3de8431374be67dbb9cac15f11ece047704c5e6aad5a0c47651b1"
+    },
+    "quartermaster.neutral": {
+      "path": "quartermaster.neutral.png",
+      "media_type": "image/png",
+      "width": 512,
+      "height": 512,
+      "sha256": "3025c7cd266cf4d73b225b07b9174016b1b9284b168cda84070e955e92ebddbd"
+    }
+  },
+  "characters": {
+    "first-mate": {
+      "name": "Fox",
+      "description": "A fox in a white peaked cap with a navy band and brass buttons, and a blue coat."
+    },
+    "navigator": {
+      "name": "Owl",
+      "description": "An owl in round glasses and a blue scarf."
+    },
+    "bosun": {
+      "name": "Bear",
+      "description": "A bear in a dark cap with brass goggles, and a lilac scarf."
+    },
+    "carpenter": {
+      "name": "Beaver",
+      "description": "A beaver in a dark cap with brass goggles, and a sea-green scarf."
+    },
+    "lookout": {
+      "name": "Rabbit",
+      "description": "A rabbit with tall ears and an amber scarf."
+    },
+    "surveyor": {
+      "name": "Badger",
+      "description": "A badger in a sand-coloured scarf."
+    },
+    "quartermaster": {
+      "name": "Otter",
+      "description": "An otter in a white cap and a coral scarf."
+    }
+  },
+  "author": "Marlotte design",
+  "attribution": "Expedition Crew v1 neutral portraits, Marlotte design crew-01. Design's package names no further attribution.",
+  "redistribution": "Not stated: design's crew-01 package gives no redistribution terms. It ships inside Marlotte; ask design before redistributing it on its own."
+}

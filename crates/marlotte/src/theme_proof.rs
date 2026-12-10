@@ -252,9 +252,13 @@ pub fn illustration(slot: &str, theme: &ThemeSnapshot) -> Option<gpui::Img> {
 /// animated only while drawn and not under Reduce Motion, or the role monogram on the selection. Named for its role,
 /// whatever the art shows.
 pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
-    const SIDE: f32 = 48.;
+    avatar_at(role, state, 48., theme, reduce_motion)
+}
+
+/// The avatar in a `side`-point square.
+pub fn avatar_at(role: &str, state: &str, side: f32, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
     let look = theme.crew(role, state);
-    let frame = div().id(SharedString::from(format!("avatar-{role}-{state}"))).flex().flex_none().items_center().justify_center().size(px(SIDE)).overflow_hidden()
+    let frame = div().id(SharedString::from(format!("avatar-{role}-{state}-{side}"))).flex().flex_none().items_center().justify_center().size(px(side)).overflow_hidden()
         .rounded(theme.length("radius-md")).border(theme.layout("hairline")).border_color(theme.color("divider"));
     // The still and each frame of the motion are laid out alike, centred in one box and clipped to the frame's inner radius.
     let inner = theme.length("radius-md") - theme.layout("hairline");

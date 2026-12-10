@@ -2,8 +2,8 @@
 //! packs in the toolbar, and press Compare to score the native component against its reference.
 //!
 //! `cargo run --example design-lab [-- --component ID --state NAME --theme midnight|fieldnotes --width POINTS|reference
-//! --reduce-motion --character-art off --crew a|b --illustration [follow|none|PACK-ID] --compare]` sets up one view.
-//! A bare `--illustration` picks the test pattern. `--report PATH` writes
+//! --reduce-motion --character-art off --crew expedition|gap|a|b|none --illustration [follow|none|PACK-ID] --compare]` sets up one view.
+//! A bare `--illustration` picks the test pattern; `--crew gap` is the shipped crew with one portrait taken out. `--report PATH` writes
 //! Compare's score as JSON, and `--shot PATH` renders the window to a PNG once it has settled (and Compare has
 //! finished) and quits.
 
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{point, px, size, App, AppContext, Bounds, MouseMoveEvent, PlatformInput, TitlebarOptions, WindowBounds, WindowOptions};
-use marlotte::design_lab::{catalogue, compare, render_now, Comparing, DesignLab, Width};
+use marlotte::design_lab::{catalogue, compare, portraits, render_now, Comparing, DesignLab, Width};
 use marlotte::plugin_proof;
 use marlotte::theme::{self, IllustrationPick, PackRef};
 use marlotte::theme_proof::{install_test_patterns, CREW_A, CREW_B, ILLUSTRATION};
@@ -30,6 +30,7 @@ fn main() {
             Err(report) => panic!("{report}"),
         }
         install_test_patterns(cx).expect("the test-pattern packs install");
+        portraits::install_gap(&app_dir, cx).expect("the gap crew pack installs");
         plugin_proof::install(cx).expect("the proof's plugins register");
         load_fonts(cx).expect("the Voyage row's fonts load");
 
@@ -38,6 +39,9 @@ fn main() {
             selection.explicit.appearance = Some(PackRef::new(&id, theme::BUILT_IN_VERSION));
         }
         selection.explicit.crew = match arg("--crew").as_deref() {
+            Some("expedition") => Some(portraits::shipped()),
+            Some("gap") => Some(PackRef::new(portraits::GAP, "1.0.0")),
+            Some("none") => None,
             Some("a") => Some(PackRef::new(CREW_A, "1.0.0")),
             Some("b") => Some(PackRef::new(CREW_B, "1.0.0")),
             _ => selection.explicit.crew,

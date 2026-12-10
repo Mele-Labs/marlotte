@@ -16,6 +16,7 @@ const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/visua
 fn install(dir: &Path, cx: &mut App) {
     assert_eq!(theme::init(dir, cx), Ok(None));
     install_test_patterns(cx).unwrap();
+    portraits::install_gap(dir, cx).unwrap();
     plugin_proof::install(cx).unwrap();
     load_fonts(cx).unwrap();
 }
@@ -29,6 +30,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("shared-states", &["unavailable", "disabled", "offline", "repair", "loading", "error"]),
         ("drag-resize", &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"]),
         ("crew-avatar", &["neutral", "thinking", "working"]),
+        ("crew-portraits", &["window", "sidebar", "card", "fallbacks", "alignment"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
         ("voyage-atmosphere", &["banner", "banner-safe-area", "thumbnail", "thumbnail-safe-area"]),
     ]);
@@ -726,6 +728,73 @@ fn the_avatar_contains_or_covers_its_art_as_the_crew_pack_declares() {
     assert!(contain < 0.85, "contained 3:4 art leaves the frame's sides to the window: {contain}");
     assert!(cover > 0.98, "covered art spans the frame: {cover}");
     assert_eq!(absent, contain, "no fit is contain");
+}
+
+/// The shipped crew's portraits drawn at each avatar size: each frame is the size asked for, and what the art covers
+/// in it is the portrait's own opaque box, contained in the frame's inner box and scaled with it.
+#[test]
+fn the_crew_portraits_are_contained_at_every_avatar_size() {
+    let mut lab = Lab::open("lab-portraits");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.crew = Some(portraits::shipped()), cx);
+        lab.show("crew-portraits", "window", window, cx);
+    });
+    let (window, hairline, radius) = lab.read(|_, cx| {
+        let theme = theme::current(cx);
+        (theme.color("window").to_rgb(), f32::from(theme.layout("hairline")), f32::from(theme.length("radius-md")))
+    });
+    let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
+    let source = Path::new(theme::BUILT_IN).join(theme::BUILT_IN_CREWS[0]);
+    for role in registry().crew.roles.keys() {
+        let png = image::open(source.join(format!("{role}.neutral.png"))).unwrap().to_rgba8();
+        let found = portraits::alignment(png.width(), png.height(), |x, y| png.get_pixel(x, y).0[3]).unwrap().opaque;
+        let name = registry().crew.roles[role].name.clone();
+        lab.cx.update_window(lab.window.into(), |_, window_, cx| {
+            let image = render_now(window_, cx).unwrap();
+            let scale = window_.scale_factor();
+            let book = cx.global::<crate::labels::LabelBook>();
+            let avatars: Vec<_> = book.drawn(window_.window_handle().window_id()).iter()
+                .filter(|drawn| drawn.role == gpui::Role::Image && drawn.name == name).collect();
+            assert_eq!(avatars.len(), portraits::SIDES.len(), "{role}");
+            for (avatar, side) in avatars.into_iter().zip(portraits::SIDES) {
+                let bounds = avatar.bounds;
+                assert_eq!((f32::from(bounds.size.width), f32::from(bounds.size.height)), (side, side), "{role}");
+                assert_eq!(avatar.shown, bounds, "{role} at {side} is drawn whole");
+                // Where the art differs from the window inside the frame's border, in device pixels, leaving out the
+                // corners the frame's radius draws into.
+                let device = |points: f32| (points * scale).round() as u32;
+                let (left, top) = (f32::from(bounds.left()) + hairline, f32::from(bounds.top()) + hairline);
+                let inner = side - 2. * hairline;
+                let near = |at: u32, from: f32| at < device(from + radius) || at >= device(from + inner - radius);
+                let (mut min, mut max) = ((u32::MAX, u32::MAX), (0, 0));
+                for y in device(top)..device(top + inner) {
+                    for x in device(left)..device(left + inner) {
+                        if near(x, left) && near(y, top) {
+                            continue;
+                        }
+                        if image.get_pixel(x, y).0[..3].iter().zip(window).any(|(a, b)| a.abs_diff(b) > 24) {
+                            min = (min.0.min(x), min.1.min(y));
+                            max = (max.0.max(x + 1), max.1.max(y + 1));
+                        }
+                    }
+                }
+                let to = inner / png.width() as f32 * scale;
+                let expect = [
+                    left * scale + found.left() * to,
+                    top * scale + found.top() * to,
+                    left * scale + found.right() * to,
+                    top * scale + found.bottom() * to,
+                ];
+                let drawn = [min.0, min.1, max.0, max.1].map(|edge| edge as f32);
+                // Outward, no further than sampling blurs the edge; inward, a little more, as the corners left out
+                // may hold the art's outermost pixels at the smallest sizes.
+                for (at, edge) in ["left", "top", "right", "bottom"].iter().enumerate() {
+                    let outward = if at < 2 { expect[at] - drawn[at] } else { drawn[at] - expect[at] };
+                    assert!((-3.5..=1.5).contains(&outward), "{role} at {side}: the art's {edge} is at {}, its opaque box at {}", drawn[at], expect[at]);
+                }
+            }
+        }).unwrap();
+    }
 }
 
 #[test]
