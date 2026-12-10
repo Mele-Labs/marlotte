@@ -60,6 +60,7 @@ Every entry has these fields:
 | 14 | `design-lead-clarifications-2026-12-10` | clarification | approved | Nothing: the precedence is unchanged | `ux-review-capability`, `owner-rulings-2026-12-10`, `owner-rulings-2026-12-10-round-2`; design lead approval, relayed by the owner |
 | 15 | `text-size-setting` | amendment | approved | principles.md disagreement 3, once built; until then its holding stays | Owner, quiz UX review principles round 3 |
 | 16 | `voyage-slice-rulings-2026-12-10` | amendment | approved | The accepted_05 specimens' drag preview shadow and rotation; conflict D for the drag preview; the Missing row for a drag preview elevation token | Owner, quiz Voyage slice round 1 |
+| 17 | `drag-preview-flat-lift-spec` | amendment | approved | Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10`, which stands | Owner, 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -379,6 +380,32 @@ Four owner rulings, from the quiz Voyage slice round 1, 10 Dec 2026. They answer
 Not built yet: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the copy with its per-plugin multi-view capability, its unavailable state shown before drop and the inspector's shared-source line. The role names for the preview's fill and edge pair, and the contrast test that covers them, are for engineering to propose.
 
 Bound in `1cfd8fa`: `authority.md`, `reference-index.md`, `findings.md`, the Voyage slice proposal review and the ledger.
+
+## Owner rulings (version 17)
+
+### `drag-preview-flat-lift-spec`
+
+One owner ruling of 10 Dec 2026. It refines D2 of [`voyage-slice-rulings-2026-12-10`](#voyage-slice-rulings-2026-12-10) (flat lift) and does not replace it. In the owner's words: "Use flat lift. Preserve R03's no-shadow direction. Use the actual block representation with an elevated surface, a semantic 1pt drag edge meeting the required 3:1 contrast, no rotation, and a compact Move/Copy indicator. Preserve the source placeholder and show a clear insertion target. The preview must follow the pointer immediately without easing or lag. Validate the drag edge and preview separation in both themes. Introduce a shadow only if native usability testing demonstrates that flat lift is insufficient and an explicit design amendment is approved."
+
+What it fixes, against v16's D2:
+
+| Part | Ruled |
+|---|---|
+| Representation | The actual block, not a stand-in |
+| Surface | `elevated` fill, no shadow, no rotation |
+| Edge | 1pt, semantic, at 3:1 or more |
+| Indicator | Compact Move or Copy |
+| Origin | The source placeholder stays |
+| Destination | A clear insertion target |
+| Motion | The preview follows the pointer immediately, with no easing or lag |
+| Validation | The edge and the preview's separation, in both themes |
+| Shadow | Only if native usability testing shows flat lift is not enough, and an explicit design amendment is approved |
+
+Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings, with `primary` as the candidate edge. Midnight (`midnight/pack.json`): `primary` #86CBBB against `elevated` #1B2936 is 7.96:1, and against `canvas`/`surface` #101923 is 9.51:1. Fieldnotes (`fieldnotes/pack.json`, the light pack): `primary` #2E5A44 against `elevated` #FFFFFF is 7.89:1, and against `canvas`/`surface` #F7F3EA is 7.12:1. All four pairs meet 3:1, so no pair is an open item and no new token is named. The fill alone does not separate the preview: `elevated` against `canvas` is 1.20:1 in Midnight and 1.11:1 in Fieldnotes, so the 1pt edge carries the separation. This is a calculation from the pack values, not the validation the ruling asks for.
+
+Not built yet: the preview as the block's actual representation, the Move or Copy indicator, the insertion target and the pointer-locked preview. The native validation in both themes is open. Role names for the preview's fill and edge pair stay for engineering to propose.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 16,
+  "version": 17,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -504,6 +504,24 @@
         "Not built: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the Option-drag and Option-Space copy with the per-plugin multi-view capability, the unavailable state shown before drop, and the inspector's shared-source line. Role names for the preview's fill and edge pair and the contrast test that covers them are for engineering to propose."
       ],
       "bound_in": "1cfd8fa: authority.md, reference-index.md, findings.md, the Voyage slice proposal review and the ledger."
+    },
+    {
+      "id": "drag-preview-flat-lift-spec",
+      "version": 17,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10` (flat lift) and does not replace it. The shadow-free direction of R03 and of v16 stands.",
+      "rests_on": "voyage-slice-rulings-2026-12-10, drag-gutter-24, focus-ring-offset; owner, 2026-12-10",
+      "decision": "The owner's ruling of 10 Dec 2026 refining the drag preview, in his words: \"Use flat lift. Preserve R03's no-shadow direction. Use the actual block representation with an elevated surface, a semantic 1pt drag edge meeting the required 3:1 contrast, no rotation, and a compact Move/Copy indicator. Preserve the source placeholder and show a clear insertion target. The preview must follow the pointer immediately without easing or lag. Validate the drag edge and preview separation in both themes. Introduce a shadow only if native usability testing demonstrates that flat lift is insufficient and an explicit design amendment is approved.\"",
+      "spec": [
+        "docs/design/authority.md: the Approved row for the v16 drag-preview ruling points at v17 as its refinement.",
+        "docs/design/reference-index.md: conflict D and the two accepted_05 rows that cite the flat lift note that v17 refines it. The specimens are frozen and are not edited.",
+        "docs/design/reviews/2026-12-10-voyage-slice-proposal.md, Resolution, finding 3: the refinement is added. Finding 3 stays resolved.",
+        "Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings, with `primary` as the candidate edge. Midnight (`midnight/pack.json`): `primary` #86CBBB against `elevated` #1B2936 is 7.96:1, and against `canvas`/`surface` #101923 is 9.51:1. Fieldnotes (`fieldnotes/pack.json`, the light pack): `primary` #2E5A44 against `elevated` #FFFFFF is 7.89:1, and against `canvas`/`surface` #F7F3EA is 7.12:1. All four pairs meet 3:1, so no pair is an open item and no new token is named. The fill alone does not separate the preview: `elevated` against `canvas` is 1.20:1 in Midnight and 1.11:1 in Fieldnotes, so the 1pt edge carries the separation. This is a calculation from the pack values, not the validation the ruling asks for.",
+        "Open validation items: the edge and the preview's separation from the surface behind it are to be validated in both themes in the native app, and the contrast test for the preview's edge pair (named in v16) must cover them. Not built: the preview as the block's actual representation, the Move/Copy indicator, the insertion target, and a preview that follows the pointer with no easing or lag. Role names for the preview's fill and edge pair are still for engineering to propose; this entry names only the pack's existing `elevated` and `primary`."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }
