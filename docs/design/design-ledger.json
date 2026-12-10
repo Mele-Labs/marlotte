@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 4,
+  "version": 5,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -177,6 +177,66 @@
       "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets; settles open question missing-component-sheets",
       "rests_on": "Design addendum 01, component-reconciliation.md (2026-12-10)",
       "decision": "The ten components/*.html sheets do not exist and are not recreated. Each path maps to existing accepted studies in the v1 ZIP, which are its references: alert is Partial, the other nine are Covered visually. Coverage is visual, not proof of behaviour, and each row's remaining work stays open. Every cited study and section exists in the v1 ZIP; docs/design/reference-index.md#the-ten-missing-component-sheets maps them with real paths."
+    },
+    {
+      "id": "midnight-state-surfaces",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Registry v1 optional colours hover (fallback elevated) and pressed (fallback selection), which tie interaction state to elevation; the specimens reuse bg-elevated for hover",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Midnight hover #1D2B38, pressed #223441 and selected #263A46 are semantic state roles, independent of elevation: a hovered, pressed or selected row keeps its own colour whatever surface it sits on. Not yet bound in the registry or the Midnight pack.",
+      "spec": [
+        "on-surface #E3E9EE reads 11.79 on hover, 10.49 on pressed and 9.66 on selected.",
+        "Readable muted ink #8FA3B3 reads 5.54, 4.93 and 4.54.",
+        "Midnight focus #8FA2F7 reads 5.97, 5.31 and 4.89."
+      ]
+    },
+    {
+      "id": "error-chip-status-surfaces",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "R03 colour pair failure / on-failure, which gives only a filled failure treatment; the registry has no status surface roles",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "The error chip uses semantic status surface roles: an accessible failure ink and icon on a subtle failure-tinted surface. A stronger, filled treatment is kept for actionable failures only. Role names and values are still owed; the ink and icon must hold 4.5:1 and 3:1 on the tinted surface."
+    },
+    {
+      "id": "block-height-presets",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Nothing in R03 or the export: the 10B specimens size blocks by content",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Block placement offers three height presets: Compact 160, Standard 280 and Tall 440. Resizing stays continuous between and beyond them, a component's own minimum height still holds, and a size the user set is kept."
+    },
+    {
+      "id": "motion-curves-and-durations",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Export JSON invariant.motion (hover 80, popover 140, inspector 180 and dependency-resolution 240 on one curve), carried as host.motion_ms; token-reconciliation's note that easing is missing",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Named curves and a duration scale. Motion stays host-owned (type-and-motion-host-owned). Every motion is interruptible and follows macOS Reduce Motion.",
+      "spec": [
+        "Curves: standard cubic-bezier(0.2,0,0,1), enter cubic-bezier(0.2,0.8,0.2,1), exit cubic-bezier(0.4,0,1,1), and linear.",
+        "Durations in ms: direct manipulation 0, feedback 80, press 100, fast 140, standard 180, navigation 220, arrival 280, Waterline 320.",
+        "The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and standard. Its dependency-resolution 240 is on no step of the scale."
+      ]
+    },
+    {
+      "id": "readable-muted-ink",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "ink-muted #718494 in every Midnight specimen's Tailwind config; token-reconciliation's ink-muted-legacy row, which dropped #718494",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Midnight ink-muted is the readable #8FA3B3 (already in packs/midnight/pack.json); it holds 4.5:1 on every Midnight surface and state, the lowest is 4.54 on selected. #718494 is kept as a decorative-only role, never used for text: it reads 3.06 on selected and 3.83 on elevated. The decorative role's name is still owed."
     }
   ]
 }

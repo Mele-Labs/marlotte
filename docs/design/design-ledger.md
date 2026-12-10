@@ -38,6 +38,11 @@ Every entry has these fields:
 | 3 | `type-and-motion-host-owned` | amendment | approved | Export JSON `invariant.typographyScale` and `invariant.motion`, which runtime-themes had put in appearance | Owner ruling 4 (Type and motion) |
 | 4 | `addendum-01` | addendum | review candidate | Nothing: it adds design inputs beside the v1 ZIP | Design addendum 01, received 2026-12-10 |
 | 4 | `component-sheets-reconciled` | amendment | approved | START_HERE's claim of 10 `components/*.html` sheets; settles `missing-component-sheets` | Design addendum 01, `component-reconciliation.md` |
+| 5 | `midnight-state-surfaces` | amendment | provisional until native validation | Registry `hover` and `pressed` falling back to `elevated` and `selection` | Design review 2026-12-10 |
+| 5 | `error-chip-status-surfaces` | amendment | provisional until native validation | R03 `failure` / `on-failure`, a filled treatment only | Design review 2026-12-10 |
+| 5 | `block-height-presets` | amendment | provisional until native validation | Nothing: the 10B specimens size blocks by content | Design review 2026-12-10 |
+| 5 | `motion-curves-and-durations` | amendment | provisional until native validation | Export JSON `invariant.motion`: four durations on one curve | Design review 2026-12-10 |
+| 5 | `readable-muted-ink` | amendment | approved | `ink-muted` `#718494` in every Midnight specimen; token-reconciliation's drop of `#718494` | Design review 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -87,6 +92,53 @@ The ten `components/*.html` sheets do not exist, and nobody recreates them.
 Design's `component-reconciliation.md` maps each path to accepted studies that are already in the v1 ZIP. Those studies are its references: `alert` is Partial and the other nine are Covered visually.
 Coverage is visual and proves no behaviour, so each row's remaining work stays open.
 Every study and section the map cites exists in the v1 ZIP. [reference-index.md](reference-index.md#the-ten-missing-component-sheets) gives the real paths.
+
+## Design review amendments (version 5)
+
+The design review approved five amendments on 10 Dec 2026. Four are provisional until they are checked in the native app; `readable-muted-ink` is approved outright.
+These entries are docs only. The registry and the packs do not bind them yet.
+
+### `midnight-state-surfaces`
+
+Midnight hover `#1D2B38`, pressed `#223441` and selected `#263A46` are semantic state roles. They do not depend on elevation, so a hovered, pressed or selected row keeps its colour on any surface.
+On them, `on-surface` reads 11.79, 10.49 and 9.66, muted ink `#8FA3B3` reads 5.54, 4.93 and 4.54, and focus `#8FA2F7` reads 5.97, 5.31 and 4.89.
+
+### `error-chip-status-surfaces`
+
+The error chip draws an accessible failure ink and icon on a subtle failure-tinted surface. The filled treatment is only for actionable failures.
+The role names and values are still owed. The ink must hold 4.5:1 and the icon 3:1 on the tinted surface.
+
+### `block-height-presets`
+
+Block placement offers Compact 160, Standard 280 and Tall 440. Resizing stays continuous, a component's minimum height still holds, and a size the user set is kept.
+
+### `motion-curves-and-durations`
+
+| Curve | Value |
+|---|---|
+| standard | `cubic-bezier(0.2, 0, 0, 1)` |
+| enter | `cubic-bezier(0.2, 0.8, 0.2, 1)` |
+| exit | `cubic-bezier(0.4, 0, 1, 1)` |
+| linear | `linear` |
+
+| Duration | ms |
+|---|---|
+| direct manipulation | 0 |
+| feedback | 80 |
+| press | 100 |
+| fast | 140 |
+| standard | 180 |
+| navigation | 220 |
+| arrival | 280 |
+| Waterline | 320 |
+
+Motion stays host-owned under `type-and-motion-host-owned`. Every motion can be interrupted and follows macOS Reduce Motion.
+The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and standard. Its dependency-resolution 240 is on no step of the scale.
+
+### `readable-muted-ink`
+
+Midnight `ink-muted` is `#8FA3B3`, which `packs/midnight/pack.json` already holds. It reads 4.5:1 or better on every Midnight surface and state; the lowest is 4.54 on selected.
+`#718494` stays as a decorative-only role and is never used for text. It reads 3.06 on selected and 3.83 on elevated. The decorative role's name is still owed.
 
 ## Focus validation (version 1)
 
