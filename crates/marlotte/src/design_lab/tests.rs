@@ -412,6 +412,25 @@ fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_
 }
 
 #[test]
+fn a_block_at_rest_draws_no_divider_line_under_it() {
+    let mut lab = Lab::open("lab-no-rule");
+    lab.update(|lab, window, cx| lab.show("block-wrapper", "rest", window, cx));
+    let theme = lab.cx.update(|cx| theme::current(cx));
+    let gpui::Rgba { r, g, b, .. } = theme.color("divider").to_rgb();
+    let divider = [r, g, b].map(|c| (c * 255.).round() as i32);
+    let frame = lab.frame();
+    // A rule is a row that is the divider colour across most of the frame.
+    let rules = (0..frame.height()).filter(|&y| {
+        let on = (0..frame.width()).filter(|&x| {
+            let pixel = frame.get_pixel(x, y).0;
+            (0..3).all(|c| (i32::from(pixel[c]) - divider[c]).abs() <= 2)
+        }).count();
+        on as u32 > frame.width() / 2
+    }).count();
+    assert_eq!(rules, 0, "the strip under a block shows nothing at rest");
+}
+
+#[test]
 fn each_state_draws_differently() {
     let mut lab = Lab::open("lab-state");
     for component in ["block-wrapper", "shared-states", "drag-resize"] {

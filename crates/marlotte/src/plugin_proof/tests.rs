@@ -880,6 +880,25 @@ fn the_resize_strip_holds_a_centred_48_by_8_grip_and_a_height_readout_shows_whil
     open.close();
 }
 
+#[test]
+fn a_focused_or_keyboard_grabbed_handle_shows_its_hint_under_the_title() {
+    let mut cx = app();
+    let mut open = open("plugin-hint", &mut cx);
+    assert!(open.bounds(format!("hint-{AUDIT}")).is_none(), "no hint at rest");
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
+    for step in ["focused", "grabbed"] {
+        let (title, hint) = (open.drawn(format!("title-{AUDIT}")), open.drawn(format!("hint-{AUDIT}")));
+        assert!(hint.top() >= title.bottom() && hint.left() == title.left(), "{step}: the hint sits under the title");
+        open.press_key("space");
+    }
+    // Placed, the handle keeps focus and its hint goes back to what the arrows do.
+    assert!(open.page(|page, _| page.gesture.is_none()));
+    assert!(open.bounds(format!("hint-{AUDIT}")).is_some());
+    open.press_key("tab");
+    assert!(open.bounds(format!("hint-{AUDIT}")).is_none(), "gone once focus leaves the handle");
+    open.close();
+}
+
 /// A page on its own, for a set of plugins other than the proof's.
 struct Alone(Entity<Page>);
 

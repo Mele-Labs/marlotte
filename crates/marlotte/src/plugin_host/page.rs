@@ -555,7 +555,8 @@ impl Page {
             }))
             .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| page.on_handle_key(id, event, cx)))
             .child(grip)
-            .children(handle_focused.then(|| ring(theme)));
+            // Held, the card's primary ring is the one ring.
+            .children((handle_focused && !moving).then(|| ring(theme)));
         // The gutter is reserved inside the card whether the handle shows or not, so the title never moves.
         let gutter_el = div().w(gutter).flex_none().flex().justify_center()
             .child(labelled(handle_el, Role::Button, format!("Move {title}")));
@@ -568,6 +569,14 @@ impl Page {
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
             .bg(theme.color("window")).text_color(theme.color("primary"))
             .child(format!("Plugin: {plugin}"));
+        // The keyboard specs' hint under the title, while the handle has focus: what the arrows do, and once grabbed
+        // from the keyboard, that they aim it.
+        let keyboard_grab = matches!(self.gesture, Some(Gesture::Move { block, pointer: false, .. }) if block == id);
+        let hint = match (handle_focused, moving) {
+            (true, false) => Some("Arrow keys reorder"),
+            (true, true) if keyboard_grab => Some("Grabbed · Press ↑↓"),
+            _ => None,
+        };
         // The keyboard spec's size readout, while the block is being resized: its height in points. The spec names
         // Compact, Standard and Tall heights but gives them no values, so the readout gives the number.
         let readout = (resizing || resize.is_focused(window)).then(|| {
@@ -579,8 +588,11 @@ impl Page {
         // At a narrow width the header wraps rather than pushing the card past the page.
         let header = div().flex().flex_wrap().flex_none().items_center().gap(theme.space("2"))
             .child(gutter_el)
-            .child(theme.text("label-md").apply(div()).min_w_0().debug_selector(|| format!("title-{place}"))
-                .text_color(theme.color("ink-primary")).child(title.clone()))
+            .child(div().min_w_0().flex().flex_col()
+                .child(theme.text("label-md").apply(div()).debug_selector(|| format!("title-{place}"))
+                    .text_color(theme.color("ink-primary")).child(title.clone()))
+                .children(hint.map(|hint| theme.text("caption-md").apply(div()).debug_selector(|| format!("hint-{place}"))
+                    .text_color(theme.color("ink-secondary")).child(hint))))
             .child(source)
             .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
                 .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
