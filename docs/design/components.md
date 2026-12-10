@@ -16,6 +16,7 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `shared-states` | Shared states | unavailable, disabled, offline, repair, loading, error | `crates/marlotte/src/shared_states.rs`, in the wrapper of `plugin_host/page.rs` | The plugin proof |
 | `drag-resize` | Drag and resize | handle-focused, hover, grabbed, pointer-held, aimed, resizing | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
 | `crew-avatar` | Crew avatar | neutral, thinking, working | `crates/marlotte/src/theme_proof.rs`, `avatar` | The theme proof |
+| `crew-portraits` | Crew portraits | window, sidebar, card, fallbacks, alignment | `crates/marlotte/src/design_lab/portraits.rs`, drawing `theme_proof.rs`'s `avatar` | The Design Lab only |
 | `illustration-slot` | Illustration slot | voyage.atmosphere, workspace.empty | `crates/marlotte/src/theme_proof.rs`, `illustration` | The theme proof |
 | `voyage-atmosphere` | Voyage atmosphere | banner, banner-safe-area, thumbnail, thumbnail-safe-area | `crates/marlotte/src/design_lab/illustrations.rs`, framing `theme_proof.rs`'s `illustration` | The Design Lab only |
 <!-- catalogue-index: end -->

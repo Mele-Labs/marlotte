@@ -43,6 +43,33 @@ fn the_catalogue_lists_each_component_with_its_states() {
     assert_eq!(widths(), [1440., 1024., 768., 360.]);
 }
 
+/// `docs/design/components.md` lists every catalogued component, in the
+/// catalogue's order, with its name and states, between its index markers.
+#[test]
+fn the_component_index_lists_the_catalogue() {
+    let index = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/design/components.md");
+    let text = fs::read_to_string(&index).expect("the component index");
+    let table = text
+        .split("<!-- catalogue-index: begin -->")
+        .nth(1)
+        .and_then(|rest| rest.split("<!-- catalogue-index: end -->").next())
+        .expect("the catalogue-index markers");
+    let rows: Vec<(String, String, Vec<String>)> = table
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let states = cells[3].split(',').map(|state| state.trim().to_string()).collect();
+            (cells[1].trim_matches('`').to_string(), cells[2].to_string(), states)
+        })
+        .collect();
+    let catalogue: Vec<(String, String, Vec<String>)> = CATALOGUE
+        .iter()
+        .map(|entry| (entry.id.into(), entry.name.into(), entry.states.iter().map(|state| state.to_string()).collect()))
+        .collect();
+    assert_eq!(rows, catalogue, "docs/design/components.md and CATALOGUE differ; add the row in the same commit");
+}
+
 #[test]
 fn every_reference_is_a_catalogued_state_cut_from_its_specimens_at_its_crop() {
     let manifest = references::manifest();
