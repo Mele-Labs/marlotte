@@ -358,10 +358,14 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
     let fifth = left.left() + (right.right() - left.left()) * (5. / 12.);
     open.drag(divider, point(fifth, divider.y));
     assert_eq!(open.page(|page, _| (page.split, page.undo.clone())), (5, vec![Edit::Split { from: 7, to: 5 }]));
+    assert_eq!(open.announced().as_deref(), Some("Column Left, 5 of 12"), "the drop says the split");
     open.keys("cmd-z");
     assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (7, 0));
+    assert_eq!(open.announced().as_deref(), Some("Column Left, 7 of 12"), "so does its undoing");
     open.focus(|page, _| page.divider.clone());
-    open.keys("alt-left alt-left");
+    open.keys("alt-left");
+    assert_eq!(open.announced().as_deref(), Some("Column Left, 6 of 12"), "and each step");
+    open.keys("alt-left");
     assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (5, 2), "one entry for each step");
     open.keys("alt-left alt-left");
     assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (4, 3), "kept to 4/8");
@@ -1220,6 +1224,34 @@ fn the_toast_hides_after_five_seconds_and_stays_while_hovered_or_its_undo_has_fo
     wait(&mut open, 20_000);
     assert!(open.toast().1, "held while its Undo has focus");
     open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 + 100);
+    assert!(open.toast().0.is_none());
+
+    // Taken away while hovered, by an edit after it, it holds nothing: the next toast hides on time.
+    open.keys("space down space");
+    open.cx.simulate_mouse_move(toast, None, Modifiers::none());
+    open.cx.run_until_parked();
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 + 100);
+    assert!(open.toast().0.is_some(), "held while hovered");
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).resize.clone());
+    open.keys("up");
+    assert!(open.toast().0.is_none(), "the resize takes it away");
+    open.cx.simulate_mouse_move(point(toast.x, px(1.)), None, Modifiers::none());
+    open.cx.run_until_parked();
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down space");
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 + 100);
+    assert!(open.toast().0.is_none(), "not held by the toast before it");
+
+    // Command-Z from its focused Undo is the Undo: focus goes to the block, and the toast that says so hides on time.
+    let (start, entries) = (open.order(), open.undo_len());
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down space");
+    open.focus(|page, cx| page.toast.read(cx).undo.clone());
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (start, entries));
+    assert_eq!(open.focused_name(), "handle-0");
+    assert!(open.toast().0.is_some_and(|words| words.contains("back")));
     wait(&mut open, HIDE_AFTER.as_millis() as u64 + 100);
     assert!(open.toast().0.is_none());
     open.close();

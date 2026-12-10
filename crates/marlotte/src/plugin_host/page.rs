@@ -643,6 +643,11 @@ impl Page {
         self.stepping = Some(block);
     }
 
+    /// The split in words, as the divider gives its value and the status says a change: "Column Left, 8 of 12".
+    fn split_words(&self) -> String {
+        format!("{}, {} of {GRID}", self.columns[0].name(), self.split)
+    }
+
     /// Moves the split by `by` grid columns, kept to 4/8 to 8/4, with one undo entry.
     pub fn step_split(&mut self, by: i8, cx: &mut Context<Self>) {
         let to = (self.split as i8 + by).clamp(*SPLITS.start() as i8, *SPLITS.end() as i8) as u8;
@@ -650,6 +655,7 @@ impl Page {
         if to != self.split {
             self.push(Edit::Split { from: self.split, to }, cx);
             self.split = to;
+            self.announced = Some(self.split_words().into());
             cx.notify();
         }
     }
@@ -672,6 +678,7 @@ impl Page {
         if let Some(Gesture::Split { from }) = self.gesture.take() {
             if self.split != from {
                 self.push(Edit::Split { from, to: self.split }, cx);
+                self.announced = Some(self.split_words().into());
             }
             cx.notify();
         }
@@ -729,6 +736,7 @@ impl Page {
             }
             Some(Edit::Split { from, .. }) => {
                 self.split = from;
+                self.announced = Some(self.split_words().into());
                 None
             }
             None => return,
@@ -903,13 +911,17 @@ impl Page {
         cx.stop_propagation();
     }
 
-    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
         if keystroke.key == "escape" && self.gesture.is_some() {
             self.cancel(cx);
             cx.stop_propagation();
         } else if keystroke.key == "z" && keystroke.modifiers.platform && !keystroke.modifiers.shift {
-            self.undo(cx);
+            // From the toast's Undo it is that Undo, which takes focus to the block before its button goes.
+            match self.toast.read(cx).undo.is_focused(window) && self.toasted == Some(self.undo.len()) {
+                true => self.undo_toasted(window, cx),
+                false => self.undo(cx),
+            }
             cx.stop_propagation();
         }
     }
@@ -1200,9 +1212,9 @@ impl Page {
             };
             theme.text("caption-md").apply(div()).debug_selector(|| "drag-badge".into()).font_family(theme.family("mono"))
                 .absolute().top(-theme.space("3")).right(theme.space("4"))
-                .px(theme.space("2")).py(theme.space("1")).rounded(theme.length("radius-xs")).bg(theme.color("window"))
+                .px(theme.space("2")).py(theme.space("1")).rounded(theme.length("radius-xs")).bg(theme.color("drag-preview-fill"))
                 .text_color(theme.color(ink))
-                .when(refused, |badge| badge.border(hairline).border_color(theme.color("attention")))
+                .border(hairline).border_color(theme.color(if refused { "attention" } else { "drag-edge" }))
                 .child(words)
         });
         // A block with no saved height is as tall as its content, kept to its kind's bounds.
@@ -1330,6 +1342,7 @@ impl Page {
             .aria_numeric_value(f64::from(self.split))
             .aria_min_numeric_value(f64::from(*SPLITS.start())).aria_max_numeric_value(f64::from(*SPLITS.end()))
             .aria_numeric_value_step(1.)
+            .aria_value(self.split_words())
             .aria_description("Left and Right Arrow move the split between the columns by one of the grid's 12 columns.")
             .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| {
                 wider.update(cx, |page, cx| page.step_split(1, cx)).ok();
@@ -1506,7 +1519,8 @@ impl Render for Page {
                 .track_scroll(&self.scroll).p(theme.layout("document_padding")).child(list)))
             .children(inspector)
             // The toast, bottom centre over the page.
-            .child(div().absolute().left_0().right_0().bottom(theme.space("6")).flex().justify_center().child(self.toast.clone()))
+            .child(div().absolute().left_0().right_0().bottom(theme.space("6")).px(theme.space("4")).flex().justify_center()
+                .child(self.toast.clone()))
             .children(self.announced.clone().map(|said| labelled(
                 div().id("announced").absolute().size_0().overflow_hidden().child(said.clone()), Role::Status, said)))
             .child(follow)

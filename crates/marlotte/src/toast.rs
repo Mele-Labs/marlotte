@@ -60,6 +60,9 @@ impl Toast {
     /// Shows `words` in place of any toast showing, with its hide timer from the start.
     pub fn show(&mut self, words: impl Into<SharedString>, undo: Option<Run>, cx: &mut Context<Self>) {
         self.words = Some(words.into());
+        // A new toast is not under the pointer until a move says so, and one with no Undo has nothing to focus.
+        self.hovered = false;
+        self.focused &= undo.is_some();
         self.undo_run = undo;
         self.shown += 1;
         self.left = HIDE_AFTER;
@@ -72,6 +75,7 @@ impl Toast {
     pub fn dismiss(&mut self, cx: &mut Context<Self>) {
         self.words = None;
         self.undo_run = None;
+        (self.hovered, self.focused) = (false, false);
         self.since = None;
         self.timer = None;
         cx.notify();
@@ -130,14 +134,15 @@ impl Render for Toast {
                 .debug_selector(|| "toast-undo".into())
                 .aria_keyshortcuts("Meta+Z")
                 .on_click(move |_, window, cx| run(window, cx));
-            labelled(pressed, Role::Button, "Undo")
+            div().flex_none().child(labelled(pressed, Role::Button, "Undo"))
         });
-        let toast = div().id("toast").debug_selector(|| "toast".into())
+        // Kept to the width it is given, its words wrapping before Undo is pushed out.
+        let toast = div().id("toast").debug_selector(|| "toast".into()).max_w_full()
             .flex().items_center().gap(theme.space("4")).px(theme.space("4")).py(theme.space("3"))
             .rounded(theme.length("radius-md")).bg(theme.color("elevated"))
             .border(theme.layout("hairline")).border_color(theme.color("divider"))
             .on_hover(cx.listener(|toast, hovered: &bool, _, cx| toast.set_held(Some(*hovered), None, cx)))
-            .child(theme.text("body-sm").apply(div()).debug_selector(|| "toast-words".into())
+            .child(theme.text("body-sm").apply(div()).min_w_0().debug_selector(|| "toast-words".into())
                 .text_color(theme.color("ink-primary")).child(words.clone()))
             .children(undo);
         let toast = labelled(toast, Role::Group, words);
@@ -147,7 +152,7 @@ impl Render for Toast {
         }
         let motion = &registry().host.motion;
         let ms = motion.transitions.get("popover").and_then(|step| motion.durations_ms.get(step)).copied().unwrap_or(0);
-        div().child(toast).with_animation(("toast-enter", self.shown), Animation::new(Duration::from_millis(ms)).with_easing(ease_in_out),
+        div().max_w_full().child(toast).with_animation(("toast-enter", self.shown), Animation::new(Duration::from_millis(ms)).with_easing(ease_in_out),
             |toast, delta| toast.opacity(delta)).into_any_element()
     }
 }
