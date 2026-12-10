@@ -138,8 +138,10 @@ pub struct Page {
     pub focus: FocusHandle,
     /// Each block's bounds as last laid out, in place order: what a pointer drag aims at.
     laid_out: Rc<RefCell<Vec<Bounds<Pixels>>>>,
-    /// What each block's handle losing focus does, made in the first frame, which has the window.
+    /// What each block's handle and resize strip losing focus does, made in the first frame, which has the window.
     watching: Vec<Subscription>,
+    /// The block whose keyboard resize steps are still being gathered into the last undo entry.
+    stepping: Option<EntityId>,
 }
 
 impl Page {
@@ -158,6 +160,7 @@ impl Page {
             focus: cx.focus_handle(),
             laid_out: Rc::default(),
             watching: Vec::new(),
+            stepping: None,
         }
     }
 
@@ -199,6 +202,7 @@ impl Page {
         if let Some(from) = self.place(block) {
             self.gesture = Some(Gesture::Move { block, from, to: from, pointer });
             self.selected = Some(block);
+            self.stepping = None;
             cx.notify();
         }
     }
@@ -231,6 +235,7 @@ impl Page {
             let from = self.blocks[place].read(cx).height;
             self.gesture = Some(Gesture::Resize { block, from, start });
             self.selected = Some(block);
+            self.stepping = None;
             cx.notify();
         }
     }
@@ -256,12 +261,24 @@ impl Page {
         }
     }
 
-    /// One keyboard resize step: one undo entry if the height changed.
+    /// One keyboard resize step. Steps in a row on one block are one undo entry, which ends when its strip loses focus
+    /// or another action is taken; a run that comes back to where it began leaves no entry.
     pub fn step_resize(&mut self, block: EntityId, by: f32, cx: &mut Context<Self>) {
-        let Some(from) = self.place(block).map(|place| self.blocks[place].read(cx).height) else { return };
-        if let Some(to) = self.set_height(block, from + by, cx).filter(|to| *to != from) {
-            self.undo.push(Edit::Resize { block, from, to });
+        let Some(now) = self.place(block).map(|place| self.blocks[place].read(cx).height) else { return };
+        let Some(to) = self.set_height(block, now + by, cx) else { return };
+        let open = self.stepping.take() == Some(block);
+        match self.undo.last_mut() {
+            Some(Edit::Resize { block: last, from, to: end }) if open && *last == block => {
+                if *from == to {
+                    self.undo.pop();
+                    return;
+                }
+                *end = to;
+            }
+            _ if to == now => return,
+            _ => self.undo.push(Edit::Resize { block, from: now, to }),
         }
+        self.stepping = Some(block);
     }
 
     /// Puts back whatever the gesture in progress changed, with no undo entry.
@@ -278,6 +295,7 @@ impl Page {
         if self.gesture.is_some() {
             return;
         }
+        self.stepping = None;
         match self.undo.pop() {
             Some(Edit::Move { block, from, .. }) => {
                 if let Some(place) = self.place(block) {
@@ -336,8 +354,9 @@ impl Page {
         }
         for block in self.blocks.clone() {
             let id = block.entity_id();
-            let handle = block.read(cx).handle.clone();
+            let (handle, resize) = (block.read(cx).handle.clone(), block.read(cx).resize.clone());
             self.watching.push(cx.on_blur(&handle, window, move |page, _, cx| page.handle_blurred(id, cx)));
+            self.watching.push(cx.on_blur(&resize, window, move |page, _, _| page.stepping = None));
         }
     }
 
@@ -591,7 +610,7 @@ impl Page {
         let strip_group = SharedString::from(format!("resize-{id}"));
         let strip_focused = resize.is_focused(window);
         let strip_focus = resize.clone();
-        let step = f32::from(theme.space("2"));
+        let step = f32::from(theme.space("1"));
         let line = div().absolute().left_0().right_0().top((hit - hairline) / 2.).h(hairline)
             .bg(theme.color(if resizing || strip_focused { "focus" } else { "divider" }))
             .group_hover(strip_group.clone(), |style| style.bg(theme.color("focus")));
@@ -604,9 +623,13 @@ impl Page {
                 cx.stop_propagation();
             }))
             .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| {
+                // Home and End step without limit, which the kind's bounds stop at its least and most. The specimen
+                // names snap heights for Option and an arrow but gives them no values, so that is a plain step.
                 let by = match event.keystroke.key.as_str() {
                     "up" => -step,
                     "down" => step,
+                    "home" => f32::NEG_INFINITY,
+                    "end" => f32::INFINITY,
                     _ => return,
                 };
                 page.step_resize(id, by, cx);

@@ -312,14 +312,30 @@ fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
     open.release(point(strip.x, strip.y - px(90.25)));
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
 
-    // From the keyboard, each step on the focused strip is an entry; undo walks them back.
+    // From the keyboard an arrow steps the focused strip by 4 pt, Option and an arrow is the same step, and Home and End
+    // go to the kind's bounds. Steps in a row on one strip are one entry, which a run back to where it began removes.
+    open.cx.update(|window, _| window.activate_window());
+    let last = |open: &mut Open| open.page(|page, _| page.undo.last().cloned());
     open.focus(|page, cx| page.blocks[AUDIT].read(cx).resize.clone());
-    open.keys("up up");
-    let step = open.cx.update(|_, cx| f32::from(theme::current(cx).space("2")));
-    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max - 2. * step, 4));
-    open.keys("down");
-    assert_eq!(open.heights()[AUDIT], max - step);
-    open.keys("cmd-z cmd-z cmd-z cmd-z cmd-z cmd-z");
+    open.keys("up up alt-up");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max - 12., 3));
+    open.keys("down home");
+    assert_eq!((open.heights()[AUDIT], last(&mut open)), (min, Some(Edit::Resize { block, from: max, to: min })));
+    open.keys("end");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
+
+    // Another action ends the entry: a step after an undo is its own, not part of the drag's before it.
+    open.keys("up cmd-z");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
+    open.keys("up");
+    assert_eq!(last(&mut open), Some(Edit::Resize { block, from: max, to: max - 4. }));
+
+    // So does the strip losing focus.
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).resize.clone());
+    open.keys("up");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max - 8., 4));
+    open.keys("cmd-z cmd-z cmd-z cmd-z");
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (340., 0));
     open.close();
 }
