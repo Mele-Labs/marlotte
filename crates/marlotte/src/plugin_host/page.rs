@@ -10,9 +10,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, prelude::*, px, transparent_black, AnyElement, AnyView, App, Bounds, Context, DispatchPhase, Entity,
-    EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role,
-    SharedString, Subscription, Window,
+    canvas, div, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds, Context,
+    DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Orientation, Pixels, Point, Role, SharedString, Subscription, Toggled, Window,
 };
 use serde_json::{json, Value};
 
@@ -142,6 +142,8 @@ pub struct Page {
     watching: Vec<Subscription>,
     /// The block whose keyboard resize steps are still being gathered into the last undo entry.
     stepping: Option<EntityId>,
+    /// What the last landed move did, in words, kept in a status for a screen reader to read.
+    pub announced: Option<SharedString>,
 }
 
 impl Page {
@@ -161,6 +163,7 @@ impl Page {
             laid_out: Rc::default(),
             watching: Vec::new(),
             stepping: None,
+            announced: None,
         }
     }
 
@@ -203,6 +206,7 @@ impl Page {
             self.gesture = Some(Gesture::Move { block, from, to: from, pointer });
             self.selected = Some(block);
             self.stepping = None;
+            self.announced = None;
             cx.notify();
         }
     }
@@ -223,8 +227,10 @@ impl Page {
             let Some(from) = self.place(block) else { return };
             if from != to {
                 let moved = self.blocks.remove(from);
+                let title = moved.read(cx).title();
                 self.blocks.insert(to, moved);
                 self.undo.push(Edit::Move { block, from, to });
+                self.announced = Some(format!("Moved {title} to position {} of {}", to + 1, self.blocks.len()).into());
             }
             cx.notify();
         }
@@ -354,10 +360,18 @@ impl Page {
         }
         for block in self.blocks.clone() {
             let id = block.entity_id();
-            let (handle, resize) = (block.read(cx).handle.clone(), block.read(cx).resize.clone());
+            let [handle, resize, frame] = [&block.read(cx).handle, &block.read(cx).resize, &block.read(cx).frame].map(Clone::clone);
             self.watching.push(cx.on_blur(&handle, window, move |page, _, cx| page.handle_blurred(id, cx)));
             self.watching.push(cx.on_blur(&resize, window, move |page, _, _| page.stepping = None));
+            // Focus entering the block's handle or its view selects it, as a press on it does.
+            self.watching.push(cx.on_focus(&handle, window, move |page, _, cx| page.select(id, cx)));
+            self.watching.push(cx.on_focus_in(&frame, window, move |page, _, cx| page.select(id, cx)));
         }
+    }
+
+    fn select(&mut self, block: EntityId, cx: &mut Context<Self>) {
+        self.selected = Some(block);
+        cx.notify();
     }
 
     fn pointer_up(&mut self, cx: &mut Context<Self>) -> bool {
@@ -385,14 +399,23 @@ impl Page {
         }
     }
 
+    /// A press on a block's handle with no pointer, from Space or an assistive tool: picks the block up, or places it
+    /// where it is aimed while it is held.
+    pub fn press_handle(&mut self, block: EntityId, cx: &mut Context<Self>) {
+        match self.gesture {
+            Some(Gesture::Move { block: moving, .. }) if moving == block => self.drop_block(cx),
+            _ => self.grab(block, false, cx),
+        }
+    }
+
     fn on_handle_key(&mut self, block: EntityId, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let held = match self.gesture {
             Some(Gesture::Move { block: moving, to, .. }) if moving == block => Some(to),
             _ => None,
         };
         match (event.keystroke.key.as_str(), held) {
-            ("space", None) => self.grab(block, false, cx),
-            ("space" | "enter", Some(_)) => self.drop_block(cx),
+            ("space", _) => self.press_handle(block, cx),
+            ("enter", Some(_)) => self.drop_block(cx),
             ("up", Some(to)) => self.aim(to.saturating_sub(1), cx),
             ("down", Some(to)) => self.aim(to + 1, cx),
             _ => return,
@@ -489,8 +512,17 @@ impl Page {
         let grip = div().flex().flex_col().gap(theme.space("0.5"))
             .children((0..3).map(|_| div().flex().gap(theme.space("0.5")).child(dot()).child(dot())));
         let grab_focus = handle.clone();
+        let (pressed, press_focus) = (cx.entity().downgrade(), handle.clone());
         let handle_el = div().id(SharedString::from(format!("handle-{id}"))).debug_selector(|| format!("handle-{place}"))
             .track_focus(&handle).tab_stop(true)
+            .aria_description("Space picks the block up. Up and Down Arrow aim it, Space or Return places it, Escape puts it back.")
+            .aria_keyshortcuts("Space")
+            .aria_position_in_set(place + 1).aria_size_of_set(self.blocks.len())
+            .aria_toggled(Toggled::from(moving)).aria_selected(selected)
+            .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
+                window.focus(&press_focus, cx);
+                pressed.update(cx, |page, cx| page.press_handle(id, cx)).ok();
+            })
             .relative().flex().items_center().justify_center()
             .w(gutter - theme.space("1")).h(theme.space("6")).rounded(theme.length("radius-xs"))
             .when(moving || handle_focused, |el| el.bg(theme.color("selection")))
@@ -598,10 +630,7 @@ impl Page {
             .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "sidebar" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
             .when(moving, |el| el.child(held_ring(theme)))
-            .capture_any_mouse_down(cx.listener(move |page, _, _, cx| {
-                page.selected = Some(id);
-                cx.notify();
-            }))
+            .capture_any_mouse_down(cx.listener(move |page, _, _, cx| page.select(id, cx)))
             .child(header)
             .child(slot);
 
@@ -611,11 +640,23 @@ impl Page {
         let strip_focused = resize.is_focused(window);
         let strip_focus = resize.clone();
         let step = f32::from(theme.space("1"));
+        let (min, max) = bounds(data.kind(), cx);
         let line = div().absolute().left_0().right_0().top((hit - hairline) / 2.).h(hairline)
             .bg(theme.color(if resizing || strip_focused { "focus" } else { "divider" }))
             .group_hover(strip_group.clone(), |style| style.bg(theme.color("focus")));
+        let (grown, shrunk) = (cx.entity().downgrade(), cx.entity().downgrade());
         let strip = div().id(strip_group.clone()).debug_selector(|| format!("resize-{place}")).group(strip_group)
             .track_focus(&resize).tab_stop(true)
+            .aria_orientation(Orientation::Horizontal)
+            .aria_numeric_value(height.into()).aria_min_numeric_value(min.into()).aria_max_numeric_value(max.into())
+            .aria_numeric_value_step(step.into())
+            .aria_description("Up and Down Arrow resize the block by 4 points. Home and End make it its least and most height.")
+            .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| {
+                grown.update(cx, |page, cx| page.step_resize(id, step, cx)).ok();
+            })
+            .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| {
+                shrunk.update(cx, |page, cx| page.step_resize(id, -step, cx)).ok();
+            })
             .relative().h(hit).w_full().cursor_row_resize()
             .on_mouse_down(MouseButton::Left, cx.listener(move |page, event: &MouseDownEvent, window, cx| {
                 page.start_resize(id, event.position.y, cx);
@@ -660,7 +701,8 @@ impl Page {
             .child(card)
             .child(labelled(strip, Role::Splitter, format!("Resize {title}")))
             .children((landing == Some(place)).then(|| marker(true)))
-            .children((place == last && landing == Some(last + 1)).then(|| marker(false)));
+            .children((place == last && landing == Some(last + 1)).then(|| marker(false)))
+            .aria_selected(selected);
         labelled(wrapper, Role::Group, title).into_any_element()
     }
 
@@ -755,6 +797,8 @@ impl Render for Page {
             .on_key_down(cx.listener(Self::on_key))
             .child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll().p(theme.layout("document_padding")).child(list))
             .children(inspector)
+            .children(self.announced.clone().map(|said| labelled(
+                div().id("announced").absolute().size_0().overflow_hidden().child(said.clone()), Role::Status, said)))
             .child(follow)
     }
 }

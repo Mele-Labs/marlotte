@@ -508,6 +508,50 @@ fn a_keyboard_grab_is_cancelled_when_focus_leaves_the_handle_or_the_pointer_goes
 }
 
 #[test]
+fn focus_entering_a_blocks_handle_or_its_view_selects_the_block() {
+    let mut cx = app();
+    let mut open = open("plugin-select-on-focus", &mut cx);
+    open.cx.update(|window, _| window.activate_window());
+    open.cx.run_until_parked();
+    let ids = open.page(|page, _| page.blocks.iter().map(|block| block.entity_id()).collect::<Vec<_>>());
+    assert_eq!(open.page(|page, _| page.selected), None);
+    let undo = open.proof.read_with(&open.cx, |proof, _| proof.tools[3].clone());
+    open.cx.update(|window, cx| window.focus(&undo, cx));
+    open.keys("tab");
+    assert_eq!(open.focused_name(), "handle-0");
+    assert_eq!(open.page(|page, _| page.selected), Some(ids[0]), "tabbing to a handle selects its block");
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).frame.clone());
+    assert_eq!(open.page(|page, _| page.selected), Some(ids[AUDIT]), "focus on the custom view's frame selects its block");
+    open.focus(|page, cx| page.blocks[2].read(cx).handle.clone());
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).content.clone());
+    assert_eq!(open.page(|page, _| page.selected), Some(ids[AUDIT]), "so does focus inside the view");
+    open.close();
+}
+
+#[test]
+fn a_landed_move_is_announced_and_the_handles_press_picks_up_and_places() {
+    let mut cx = app();
+    let mut open = open("plugin-announce", &mut cx);
+    let title = "Pack import checks";
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down space");
+    let said = format!("Moved {title} to position 2 of 3");
+    assert!(open.label(Role::Status, &said).is_some(), "{said:?} is in a status");
+
+    // The press an assistive tool sends the handle, with no key: it picks the block up, then places it.
+    let block = open.page(|page, _| page.blocks[1].entity_id());
+    open.with_page(|page, _, cx| page.press_handle(block, cx));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: 1, to: 1, pointer: false, .. })));
+    open.with_page(|page, _, cx| {
+        page.aim(2, cx);
+        page.press_handle(block, cx);
+    });
+    assert_eq!((open.page(|page, _| page.gesture.clone()), open.undo_len()), (None, 2));
+    assert!(open.label(Role::Status, &format!("Moved {title} to position 3 of 3")).is_some());
+    open.close();
+}
+
+#[test]
 fn undo_while_a_block_is_held_leaves_the_held_block_to_land_where_it_was_aimed() {
     let mut cx = app();
     let mut open = open("plugin-undo-held", &mut cx);
