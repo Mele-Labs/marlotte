@@ -11,8 +11,8 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, prelude::*, px, transparent_black, AnyElement, AnyView, App, Bounds, Context, DispatchPhase, Entity,
-    EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
-    SharedString, Window,
+    EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, Role,
+    SharedString, Subscription, Window,
 };
 use serde_json::{json, Value};
 
@@ -138,6 +138,8 @@ pub struct Page {
     pub focus: FocusHandle,
     /// Each block's bounds as last laid out, in place order: what a pointer drag aims at.
     laid_out: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// What each block's handle losing focus does, made in the first frame, which has the window.
+    watching: Vec<Subscription>,
 }
 
 impl Page {
@@ -155,6 +157,7 @@ impl Page {
             close: cx.focus_handle().tab_stop(true),
             focus: cx.focus_handle(),
             laid_out: Rc::default(),
+            watching: Vec::new(),
         }
     }
 
@@ -297,16 +300,45 @@ impl Page {
             .count()
     }
 
-    /// Follows the pointer for a pointer gesture. True when the host took the move.
-    fn pointer_moved(&mut self, y: Pixels, cx: &mut Context<Self>) -> bool {
+    /// Follows the pointer for a pointer gesture. True when the host took the move. A resize the pointer moves with
+    /// no left button down lost its release, to another window or app, and finishes where the button was last down.
+    fn pointer_moved(&mut self, y: Pixels, left: bool, cx: &mut Context<Self>) -> bool {
         match self.gesture.clone() {
             Some(Gesture::Move { from, pointer: true, .. }) => self.aim(self.destination(from, y), cx),
+            Some(Gesture::Resize { .. }) if !left => self.finish_resize(cx),
             Some(Gesture::Resize { block, from, start }) => {
                 self.set_height(block, from + f32::from(y - start), cx);
             }
             _ => return false,
         }
         true
+    }
+
+    /// A press anywhere outside a block held from the keyboard puts it back, with no entry.
+    fn pointer_down(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if let Some(Gesture::Move { from, pointer: false, .. }) = self.gesture {
+            if self.laid_out.borrow().get(from).is_none_or(|held| !held.contains(&at)) {
+                self.cancel(cx);
+            }
+        }
+    }
+
+    /// A block held from the keyboard is put back, with no entry, when its handle loses focus.
+    fn handle_blurred(&mut self, block: EntityId, cx: &mut Context<Self>) {
+        if matches!(self.gesture, Some(Gesture::Move { block: held, pointer: false, .. }) if held == block) {
+            self.cancel(cx);
+        }
+    }
+
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.watching.is_empty() {
+            return;
+        }
+        for block in self.blocks.clone() {
+            let id = block.entity_id();
+            let handle = block.read(cx).handle.clone();
+            self.watching.push(cx.on_blur(&handle, window, move |page, _, cx| page.handle_blurred(id, cx)));
+        }
     }
 
     fn pointer_up(&mut self, cx: &mut Context<Self>) -> bool {
@@ -657,6 +689,7 @@ impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.make_views(cx);
         self.rehome_focus(window, cx);
+        self.watch(window, cx);
         let theme = theme::current(cx);
         let wrappers: Vec<_> = self.blocks.clone().iter().enumerate()
             .map(|(place, block)| self.wrapper(place, block, &theme, window, cx))
@@ -673,8 +706,15 @@ impl Render for Page {
         let follow = canvas(|_, _, _| (), move |_, _, window, _| {
             let moved = page.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                if phase == DispatchPhase::Capture && moved.update(cx, |page, cx| page.pointer_moved(event.position.y, cx)).unwrap_or(false) {
+                let left = event.pressed_button == Some(MouseButton::Left);
+                if phase == DispatchPhase::Capture && moved.update(cx, |page, cx| page.pointer_moved(event.position.y, left, cx)).unwrap_or(false) {
                     cx.stop_propagation();
+                }
+            });
+            let pressed = page.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture {
+                    pressed.update(cx, |page, cx| page.pointer_down(event.position, cx)).ok();
                 }
             });
             let released = page.clone();

@@ -445,6 +445,53 @@ fn the_toolbar_tools_take_focus_before_the_page_and_press_from_the_keyboard() {
 }
 
 #[test]
+fn a_pointer_move_with_no_button_down_finishes_the_resize_a_lost_release_left_open() {
+    let mut cx = app();
+    let mut open = open("plugin-resize-lost-up", &mut cx);
+    let strip = open.drawn(format!("resize-{AUDIT}")).center();
+    let by = point(strip.x, strip.y + px(20.));
+    open.press(strip);
+    open.move_to(strip, by);
+    assert_eq!(open.heights()[AUDIT], 360.);
+    // The release went to another window; the next move comes with no button down.
+    let past = point(strip.x, strip.y + px(80.));
+    open.cx.simulate_mouse_move(past, None, Modifiers::none());
+    open.cx.run_until_parked();
+    assert_eq!(open.page(|page, _| page.gesture.clone()), None, "the drag is over");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (360., 1), "where the button was last down, with one entry");
+    open.cx.simulate_mouse_move(point(strip.x, strip.y + px(120.)), None, Modifiers::none());
+    open.cx.run_until_parked();
+    assert_eq!(open.heights()[AUDIT], 360., "and the pointer no longer moves it");
+    open.close();
+}
+
+#[test]
+fn a_keyboard_grab_is_cancelled_when_focus_leaves_the_handle_or_the_pointer_goes_down_elsewhere() {
+    let mut cx = app();
+    let mut open = open("plugin-grab-cancel", &mut cx);
+    // A window tells its views focus moved only while it is the active one.
+    open.cx.update(|window, _| window.activate_window());
+    open.cx.run_until_parked();
+    let start = open.order();
+    // Tab away while held: cancelled, nothing moved, no entry.
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down");
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })));
+    open.keys("tab");
+    assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start.clone(), 0, None));
+
+    // A press outside the held block, on the toolbar, which takes no focus: cancelled the same way.
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down down");
+    let toolbar = point(px(4.), px(4.));
+    open.press(toolbar);
+    open.release(toolbar);
+    assert_eq!(open.focused_name(), "handle-0", "the press moved no focus");
+    assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start.clone(), 0, None));
+    open.close();
+}
+
+#[test]
 fn undo_while_a_block_is_held_leaves_the_held_block_to_land_where_it_was_aimed() {
     let mut cx = app();
     let mut open = open("plugin-undo-held", &mut cx);
