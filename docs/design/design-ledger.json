@@ -576,7 +576,7 @@
         "docs/design/token-reconciliation.md: the `selection` row names #D5E4D9, and the `bg-hover` row records the approved Fieldnotes hover. The specimens are frozen and are not edited.",
         "Not built: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Fieldnotes versions of the menu, the select's expanded state and the text area are still to be drawn on these roles (Update channel finding 13's acceptance)."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "741e170: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
     }
   ]
 }

@@ -482,7 +482,7 @@ The fills carry no 3:1 of their own, which is the point of the outline: no fill 
 
 Not built yet: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Left open, as two Missing rows in [authority.md](authority.md#missing): how the outline and the keyboard focus ring draw together on a selected row, and whether the outline stays 1pt at other row densities. The Fieldnotes menu, select and text area drawings that Update channel finding 13 asks for are still to be made.
 
-Bound in `COMMIT`.
+Bound in `741e170`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Voyage slice and Update channel proposal reviews and the ledger.
 
 ## Focus validation (version 1)
 
