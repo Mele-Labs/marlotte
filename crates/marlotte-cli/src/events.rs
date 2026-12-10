@@ -23,6 +23,8 @@ const REOPEN_AFTER: Duration = Duration::from_millis(250);
 const TYPE_WIDTH: usize = 16;
 /// `10 Dec 16:45:39`, the widest time of an event from this year.
 const STAMP_WIDTH: usize = 15;
+/// `21:04:11`, a time from today.
+const TODAY_STAMP_WIDTH: usize = 8;
 
 #[derive(Args)]
 pub struct FollowArgs {
@@ -64,8 +66,9 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
         say(ctx, "Live from here.");
         replaying = None;
     }
-    // Replayed lines may be from an earlier day, so their times are as wide as a date's.
-    let stamp_width = if args.from_start || given.is_some() { STAMP_WIDTH } else { 0 };
+    // Events come oldest first, so if the first one is from today every later one is too, and
+    // their times need no room for a date.
+    let mut stamp_width = None;
     let mut stream = client.events(cursor).await.map_err(|e| bad_cursor(e, given))?;
     let mut ctrl_c = pin!(tokio::signal::ctrl_c());
     loop {
@@ -86,6 +89,9 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
                 if ctx.json {
                     out::line(&serde_json::to_string(&event).unwrap_or_default());
                 } else {
+                    let stamp_width = *stamp_width.get_or_insert_with(|| {
+                        if out::stamp(&event.at).chars().count() > TODAY_STAMP_WIDTH { STAMP_WIDTH } else { 0 }
+                    });
                     out::line(&event_line(&event, ctx.style, out::width(), stamp_width));
                 }
                 if replaying.is_some_and(|head| event.cursor >= head) {

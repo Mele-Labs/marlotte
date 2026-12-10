@@ -46,9 +46,13 @@ struct Running {
 
 impl Running {
     fn start() -> Self {
+        Self::start_at(OffsetDateTime::now_utc().replace_nanosecond(0).unwrap())
+    }
+
+    /// Fleet whose clock stands at `now`.
+    fn start_at(now: OffsetDateTime) -> Self {
         let dir = short_dir();
         let home = dir.path().join("h");
-        let now = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap();
         let fleet = Arc::new(Fleet::open_with_clock(&home, Arc::new(ManualClock::new(now))).unwrap());
         let (stop, stopped) = oneshot::channel::<()>();
         let (ready, is_ready) = mpsc::channel();
@@ -493,6 +497,28 @@ fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
     let stderr = stderr_of(&mut follow);
     assert!(stderr.starts_with("Stopped after c_"), "{stderr}");
     assert!(stderr.ends_with("Fleet is stopping, so the stream has ended.\n"), "{stderr}");
+}
+
+#[test]
+fn events_from_an_earlier_day_show_their_date() {
+    let then = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - time::Duration::days(2);
+    let fleet = Running::start_at(then);
+    fleet.ok(&["reports", "send", "--note", "Two days ago"]);
+    let mut follow = fleet
+        .command(&["events", "follow", "--from-start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = lines(&mut follow);
+    let stamp = then
+        .format(&time::macros::format_description!("[day padding:none] [month repr:short] [hour]:[minute]:[second]"))
+        .unwrap();
+    let line = lines.recv_timeout(WAIT).unwrap();
+    assert!(line.starts_with(&stamp), "{line}");
+    assert!(line[stamp.len()..].trim_start().starts_with("report.created"), "{line}");
+    interrupt(&follow);
+    assert_eq!(exit_code_within(&mut follow, WAIT), Some(0));
 }
 
 #[test]
