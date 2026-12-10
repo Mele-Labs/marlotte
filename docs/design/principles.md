@@ -34,7 +34,7 @@ See disagreements 1 and 5.
 > Technical depth should be available through contextual inspection without overwhelming the everyday workspace.
 
 Agrees with the [Fleet contract](../contracts/fleet.md#observation-and-delivery), which exposes a Voyage's processes, sessions, logs and diagnostic records to clients. Above Deck, Below Deck and Engine Room are new terms; no earlier doc uses them.
-See disagreement 2.
+See disagreement 2. Engine Room is also the Debug place from Debugging from day one in `docs/DECISIONS.md`: one place, named Engine Room (owner, 10 Dec 2026).
 
 ## Native craftsmanship
 
@@ -141,6 +141,7 @@ Agrees with the durable references and revision history studies ([durable refere
 > Character artwork is primarily static in the initial Expedition Crew release. Operational feedback belongs to native interface components.
 
 Agrees with [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) (every motion interruptible, direct manipulation 0 ms; provisional) and [`type-and-motion-host-owned`](design-ledger.md#type-and-motion-host-owned) (macOS Reduce Motion is honoured).
+Ruling, owner, 10 Dec 2026: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says ([ledger](design-ledger.md#owner-rulings-2026-12-10)).
 See disagreements 1 and 4.
 
 ## Themes and assets
@@ -183,8 +184,8 @@ See disagreement 3.
 
 Each holds as stated until the owner rules, and the ruling is recorded in the [design ledger](design-ledger.md). The rule that decides what holds is in [authority.md](authority.md#where-these-principles-sit).
 
-1. **Crew art motion.** Here: character artwork is primarily static, with no repeated character reactions. Crew art in `docs/DECISIONS.md`: an avatar plays a small loop while working. [Runtime themes](../contracts/runtime-themes.md#minimum-proof-before-finalizing-shared-components) asks the proof for a real bounded animation. Holds: the earlier decision, which the ledger entry does not name as superseded.
-2. **Engine Room and the Debug place.** Here: Below Deck includes a dedicated Engine Room for execution, terminals, runtime events and diagnostics. Debugging from day one in `docs/DECISIONS.md`: a Debug place lists every session and opens its raw thread, tool calls, wire events, terminal, Checks and log. Whether they are one place is not decided. Holds: both terms, neither renamed.
+1. **Crew art motion.** Settled, owner, 10 Dec 2026: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
+2. **Engine Room and the Debug place.** Settled, owner, 10 Dec 2026: they are one place, named Engine Room. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
 3. **Text scaling.** Here: validate text scaling. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): macOS text scaling is not honoured yet. Holds: a reviewer records text scaling as unavailable evidence, never as a pass.
 4. **An in-app Reduce Motion preference.** Here: respect system and user Reduce Motion preferences. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): Marlotte follows the system setting. No in-app preference exists. Holds: the system setting.
 5. **The Voyage pane's ship.** Crew art in `docs/DECISIONS.md`: the ship shows its place on the route from the plan's steps done. Here: no ship simulator and no gamification. It reports real plan progress, so it is not fabricated; whether it reads as gamification is the owner's call. Holds: the earlier decision.

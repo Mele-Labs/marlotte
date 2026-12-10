@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 11,
+  "version": 12,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -418,6 +418,23 @@
         "For design 6: thinking and working poses, and posters, which runtime-themes asks design to supply."
       ],
       "bound_in": "952b1f9: the pack, its install at startup (theme::BUILT_IN_CREWS), the Design Lab's crew-portraits entry and the tests in crates/marlotte/src/theme/tests.rs and design_lab/tests.rs."
+    },
+    {
+      "id": "owner-rulings-2026-12-10",
+      "version": 12,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "authority.md and ux-review-capability: tier 3 (appearance theme and pack specs) in step 1, above tier-2 specimens. principles.md disagreements 1 and 2, now settled. ux-review-workflow.md: the row \"Implementation review of substantial UI: not decided by the owner\". accepted_04_action_card_collaborative_clarification: its optional plain-text field as the only answer",
+      "rests_on": "Owner, quiz UX review principles round 1, and owner message, 2026-12-10",
+      "decision": "Five owner rulings. 1. Tier 3 theme and pack specs do not rank above accepted tier-2 specimens: step 1 is R03 plus approved versioned amendments (tier 1 and every ledger amendment and correction), step 2 is canonical tier-2 specimens, tier 3 sits after step 2 and before step 3 as the tier table always had it, then compositions (tier 4), Design Lab evidence, and exploratory mockups (tier 5). 2. Crew art motion: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as docs/DECISIONS.md says. This settles principles.md disagreement 1. 3. Engine Room and the Debug place are one place, named Engine Room. This settles principles.md disagreement 2. 4. Implementation review of substantial UI uses the ux-reviewer subagent. 5. Marlotte's quiz, the collaborative clarification action card (specimen accepted_04_action_card_collaborative_clarification, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.",
+      "spec": [
+        "docs/design/authority.md: the precedence table puts tier 3 after step 2 and before step 3; the Missing row on tier 3 is closed.",
+        "docs/design/principles.md: disagreements 1 and 2 are settled; Engine Room is also the Debug place.",
+        "docs/design/ux-review-workflow.md: implementation review of substantial UI uses the ux-reviewer subagent.",
+        "docs/design/reference-index.md: the accepted_04_action_card_collaborative_clarification row records that answers take text plus images and screenshots.",
+        "Open, for design: where a rich quiz answer attaches (whole answer, each option, or in place of an option)."
+      ]
     }
   ]
 }

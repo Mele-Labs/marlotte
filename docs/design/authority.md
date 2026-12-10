@@ -19,14 +19,15 @@ Where two sources disagree, the higher step wins. Name the conflict in the work 
 
 | Step | Tiers it holds | What the tier means |
 |---|---|---|
-| 1 | Tier 1, tier 3, and every ledger amendment and correction | Tier 1: invariant component and interaction contracts (R03, the consolidation inventory). Tier 3: appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)). |
+| 1 | Tier 1, and every ledger amendment and correction | Tier 1: invariant component and interaction contracts (R03, the consolidation inventory). |
 | 2 | Tier 2 | Accepted individual specimens (`accepted_02_*` to `accepted_07_*`), as the ledger corrects them |
+| after 2, before 3 | Tier 3 | Appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)) |
 | 3 | Tier 4 | Representative compositions (`final_10*`, `accepted_09_*`, and 10B-FN once accepted). They never redefine a component. |
 | 4 | None: new | Design Lab renders, `--report` scores and tests. Evidence that an implementation conforms, never a source of a decision. |
 | 5 | Tier 5 | Exploratory and historical specimens |
 
-Within step 1, a ledger entry wins over the source its `supersedes` names, and otherwise tier 1 wins over tier 3, as the tier table always had it.
-The tier table ranked tier 2 above tier 3. This order puts tier 3 in step 1, above tier-2 specimens. Until the owner confirms that, the row in [Missing](#missing) stands open.
+Within step 1, a ledger entry wins over the source its `supersedes` names, and otherwise tier 1 wins.
+Tier 3 sits after step 2 and before step 3, as the tier table always had it. The owner confirmed this on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). Accepted tier-2 specimens rank above theme and pack specs.
 
 ## Where these principles sit
 
@@ -76,6 +77,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | `voyage-atmosphere-asset`, `voyage-atmosphere-art`, `pack-side-limit-2400` | [design-ledger.md](design-ledger.md#voyage-atmosphere-asset) |
 | Corrections `focus-spatial-handle`, `focus-collection-row-offset`, `gutter-spatial-24`, `gutter-keyboard-24`, `renderer-chromium-159` | [reference-index.md](reference-index.md#corrections-applied-to-specimens) |
 | The owner's design principles and this precedence (`ux-review-capability`) | [principles.md](principles.md), this file |
+| Tier-3 theme and pack specs rank after tier-2 specimens; crew art may loop while working; Engine Room is the Debug place; implementation review of substantial UI uses the `ux-reviewer` subagent; quiz answers take text plus images and screenshots (`owner-rulings-2026-12-10`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10) |
 
 ### Provisional
 
@@ -114,6 +116,6 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | An elevation token for the drag preview: none exists | [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflict D |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
-| Whether tier-3 theme specs rank above tier-2 specimens, as step 1 places them | [The steps and the reference index's tiers](#the-steps-and-the-reference-indexs-tiers) |
-| Five disagreements between the principles and earlier decisions | [principles.md](principles.md#disagreements-to-settle) |
+| Three disagreements (3, 4 and 5) between the principles and earlier decisions; 1 and 2 are settled | [principles.md](principles.md#disagreements-to-settle) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |
+| Where a rich quiz answer attaches (whole answer, each option, or in place of an option) | [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10) |

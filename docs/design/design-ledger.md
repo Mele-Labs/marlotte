@@ -55,6 +55,7 @@ Every entry has these fields:
 | 9 | `control-roles-provisional` | open-question | open | The specimens' `primary/20` and `primary/40`, which R03 forbids; `divider` as a control's only edge, 1.24:1 at worst | Engineering proposal for the shared updater controls |
 | 10 | `ux-review-capability` | amendment | approved | `reference-index.md` §Precedence: the five-tier table as the only order of sources | Owner direction 2026-12-10 (UX review capability request, sections 3 and 4); proposal approved by the owner |
 | 11 | `expedition-crew-portraits` | amendment | approved | reference-index.md's "Marlotte ships no Expedition Crew art" | Owner's ruling 2; design's crew-01 package |
+| 12 | `owner-rulings-2026-12-10` | amendment | approved | Tier 3 above tier-2 specimens in `authority.md`; principles.md disagreements 1 and 2; the open implementation-review row in `ux-review-workflow.md`; the quiz specimen's plain-text-only answer | Owner, quiz UX review principles round 1, and owner message |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -307,6 +308,18 @@ For design:
 4. With binary alpha and gpui's unmipmapped sampling, outlines stair-step at 24 and 32 pt, and fine whiskers break up. Anti-aliased edges, or renditions drawn for the small sizes, would fix it.
 5. The portraits are framed differently. The opaque top varies by 72 source pixels and the centroid by 40, so heads sit at different heights in a row of avatars.
 6. Thinking and working poses, and posters, which [runtime-themes](../contracts/runtime-themes.md) asks design to supply.
+
+## Owner rulings (version 12)
+
+### `owner-rulings-2026-12-10`
+
+Five owner rulings, from the quiz UX review principles round 1 and an owner message, 10 Dec 2026.
+
+1. Precedence. Tier 3 theme and pack specs do not rank above accepted tier-2 specimens. Step 1 is R03 plus approved versioned amendments (tier 1 and every ledger amendment and correction). Step 2 is canonical tier-2 specimens. Tier 3 sits after step 2 and before step 3, as the tier table always had it. Then compositions (tier 4), Design Lab evidence, and exploratory mockups (tier 5). [authority.md](authority.md#the-steps-and-the-reference-indexs-tiers) has the table.
+2. Crew art motion. The working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says. This settles [principles.md](principles.md#disagreements-to-settle) disagreement 1.
+3. Engine Room and the Debug place are one place, named Engine Room. This settles disagreement 2.
+4. Implementation review of substantial UI uses the `ux-reviewer` subagent. [ux-review-workflow.md](ux-review-workflow.md) has the row.
+5. Quiz answers. Marlotte's quiz, the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.
 
 ## Focus validation (version 1)
 

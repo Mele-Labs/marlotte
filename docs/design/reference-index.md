@@ -198,7 +198,7 @@ No row cites §4 (checkboxes, radio controls and toggles) or §8 (dividers, drag
 | `accepted_04_action_card_editorial_document/code.html` | 2 | Five states, an anchored review dock, and the CTA on the right | `html/ActionCardEditorial.html` |
 | `accepted_04_action_card_native_macos_compact/code.html` | 2 | Five states. Deny is Esc, Authorize is ⌘↵. | `html/ActionCardNativeCompact.html` |
 | `accepted_04_action_card_visual_comparison/code.html` | 2 | Four states with zoom inspection | `html/ActionCardVisualCompare.html` |
-| `accepted_04_action_card_collaborative_clarification/code.html` | 2 | A multi-step decision (step 2 of 3) with options. Mapped by content; the docs' name is a guess. | `html/ActionCardQuiz.html` |
+| `accepted_04_action_card_collaborative_clarification/code.html` | 2 | A multi-step decision (step 2 of 3) with options. Mapped by content; the docs' name is a guess. Amended: answers take text plus images and screenshots ([ledger v12](design-ledger.md#owner-rulings-2026-12-10)). | `html/ActionCardQuiz.html` |
 | `reference_03_product_components_spec.svg`, `reference_03_product_components_preview/screen.png` | 5 | R03 product components board (shows "Engineer · Codex") | `uploads/03-*` |
 
 ### Conversations and rich composer
