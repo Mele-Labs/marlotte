@@ -23,6 +23,7 @@ Every entry has these fields:
 | `decision` (amendment, open question, addendum) | What holds now. An amendment may add a `spec` list. |
 | `reason`, `specimen`, `markup` (correction) | Why it is corrected, the specimen directory in the ZIP, and `find`/`replace` pairs. Each `find` must match exactly once, or capture fails. |
 | `archive`, `sha256`, `files` (addendum) | The durable copy, its hash and the files it holds |
+| `bound_in` (optional) | The commit that bound the entry into the registry, the packs or the code, and what it bound |
 
 | Version | Id | Kind | Status | Supersedes | Rests on |
 |---|---|---|---|---|---|
@@ -43,6 +44,8 @@ Every entry has these fields:
 | 5 | `block-height-presets` | amendment | provisional until native validation | Nothing: the 10B specimens size blocks by content | Design review 2026-12-10 |
 | 5 | `motion-curves-and-durations` | amendment | provisional until native validation | Export JSON `invariant.motion`: four durations on one curve | Design review 2026-12-10 |
 | 5 | `readable-muted-ink` | amendment | approved | `ink-muted` `#718494` in every Midnight specimen; token-reconciliation's drop of `#718494` | Design review 2026-12-10 |
+| 6 | `fieldnotes-state-surfaces` | open-question | open | Fieldnotes `hover` and `pressed` fallbacks, and `selection` `#DFEAE2` at 1.01:1 on `sidebar` | Design review 2026-12-10; engineering proposal |
+| 6 | `code-output-inks` | open-question | open | Nothing: status inks read 2.09 to 2.59 on Fieldnotes `code-surface` | Design review 2026-12-10 (gap); engineering proposal |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -96,17 +99,27 @@ Every study and section the map cites exists in the v1 ZIP. [reference-index.md]
 ## Design review amendments (version 5)
 
 The design review approved five amendments on 10 Dec 2026. Four are provisional until they are checked in the native app; `readable-muted-ink` is approved outright.
-These entries are docs only. The registry and the packs do not bind them yet.
+Each entry's `bound_in` names the commit that bound it. `block-height-presets` is not bound yet.
 
 ### `midnight-state-surfaces`
 
 Midnight hover `#1D2B38`, pressed `#223441` and selected `#263A46` are semantic state roles. They do not depend on elevation, so a hovered, pressed or selected row keeps its colour on any surface.
 On them, `on-surface` reads 11.79, 10.49 and 9.66, muted ink `#8FA3B3` reads 5.54, 4.93 and 4.54, and focus `#8FA2F7` reads 5.97, 5.31 and 4.89.
+Bound in `124c92d`: `packs/midnight/pack.json` binds `hover` and `pressed`; `selection` was already `#263A46`.
 
 ### `error-chip-status-surfaces`
 
 The error chip draws an accessible failure ink and icon on a subtle failure-tinted surface. The filled treatment is only for actionable failures.
-The role names and values are still owed. The ink must hold 4.5:1 and the icon 3:1 on the tinted surface.
+Bound in `124c92d` as four optional registry roles that fall back to `window`, the chip's ground before. Each status ink holds 4.5:1 on its own surface.
+
+| Role | Midnight (12% over `sidebar`) | Fieldnotes (8% over white) |
+|---|---|---|
+| `success-surface` | `#22343C`, success 6.94 | `#EEF2F0`, success 6.98 |
+| `execution-surface` | `#213140`, execution 6.12 | `#EEF2F4`, execution 6.24 |
+| `attention-surface` | `#2D3135`, attention 6.92 | `#F6F1ED`, attention 5.67 |
+| `failure-surface` | `#2C2B35`, failure 4.96 | `#F7F0EE`, failure 5.94 |
+
+The shared chip (`State::chip` in `shared_states.rs`) draws Error and Failed in `failure` ink on `failure-surface`. Both offer Retry, and the component has no separate non-actionable failure, so it draws no filled variant yet.
 
 ### `block-height-presets`
 
@@ -138,7 +151,36 @@ The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and 
 ### `readable-muted-ink`
 
 Midnight `ink-muted` is `#8FA3B3`, which `packs/midnight/pack.json` already holds. It reads 4.5:1 or better on every Midnight surface and state; the lowest is 4.54 on selected.
-`#718494` stays as a decorative-only role and is never used for text. It reads 3.06 on selected and 3.83 on elevated. The decorative role's name is still owed.
+`#718494` stays as a decorative-only role and is never used for text. It reads 3.06 on selected and 3.83 on elevated.
+Bound in `124c92d` as `ink-decorative`, optional, falling back to `ink-muted`. Fieldnotes binds `#767E78` (3.10 on pressed, its lowest). The contrast test holds it to 3:1 as a non-text mark, and `decorative_ink_draws_no_text` keeps it off every text role and out of any text paint.
+
+## Engineering proposals (version 6)
+
+Values engineering bound provisionally so the 10B slice can be built from roles. Each is an `open-question` until design rules on it.
+
+### `fieldnotes-state-surfaces`
+
+Fieldnotes `selection` `#DFEAE2` read 1.01:1 on `sidebar`. No fill can reach 3:1 on `sidebar` and still hold muted ink at 4.5:1: it would need a relative luminance of at most 0.23 and at least 0.71 at once. So the selected state's 3:1 comes from an edge, the new optional role `selection-edge` (fallback `selection`).
+
+| Role | Proposed | Muted ink | Focus | On `sidebar` |
+|---|---|---|---|---|
+| `hover` | `#E8E1D2` | 4.76 | 3.47 | 1.05 |
+| `pressed` | `#E5DDCD` | 4.59 | 3.35 | 1.09 |
+| `selection` | `#D5E4D9` (was `#DFEAE2`) | 4.70 | 3.43 | 1.06 |
+| `selection-edge` | ref `primary` `#2E5A44` | | | 6.35 |
+
+No component draws `selection-edge` yet. Midnight binds it to `selection`, so it draws no edge: its selected fill reads 1.41 on `sidebar` and is carried by ink and weight, as the design review approved.
+
+### `code-output-inks`
+
+Optional roles `code-success`, `code-running`, `code-failure` and `code-attention`, falling back to the status inks, each at least 4.5:1 on `code-surface`.
+
+| Role | Midnight (ref, on `#0D141C`) | Fieldnotes (on `#1A2023`) |
+|---|---|---|
+| `code-success` | `success`, 9.94 | `#86CBBB`, 8.84 |
+| `code-running` | `execution`, 8.52 | `#83B6D9`, 7.58 |
+| `code-failure` | `failure`, 6.58 | `#D98282`, 5.86 |
+| `code-attention` | `attention`, 9.78 | `#E3B47D`, 8.70 |
 
 ## Focus validation (version 1)
 

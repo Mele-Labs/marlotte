@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 5,
+  "version": 6,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -186,12 +186,13 @@
       "status": "provisional until native validation",
       "supersedes": "Registry v1 optional colours hover (fallback elevated) and pressed (fallback selection), which tie interaction state to elevation; the specimens reuse bg-elevated for hover",
       "rests_on": "Design review 2026-12-10",
-      "decision": "Midnight hover #1D2B38, pressed #223441 and selected #263A46 are semantic state roles, independent of elevation: a hovered, pressed or selected row keeps its own colour whatever surface it sits on. Not yet bound in the registry or the Midnight pack.",
+      "decision": "Midnight hover #1D2B38, pressed #223441 and selected #263A46 are semantic state roles, independent of elevation: a hovered, pressed or selected row keeps its own colour whatever surface it sits on.",
       "spec": [
         "on-surface #E3E9EE reads 11.79 on hover, 10.49 on pressed and 9.66 on selected.",
         "Readable muted ink #8FA3B3 reads 5.54, 4.93 and 4.54.",
         "Midnight focus #8FA2F7 reads 5.97, 5.31 and 4.89."
-      ]
+      ],
+      "bound_in": "124c92d: packs/midnight/pack.json binds hover and pressed (selection was already #263A46); theme/tests.rs holds text 4.5:1 and focus 3:1 on each."
     },
     {
       "id": "error-chip-status-surfaces",
@@ -201,7 +202,14 @@
       "status": "provisional until native validation",
       "supersedes": "R03 colour pair failure / on-failure, which gives only a filled failure treatment; the registry has no status surface roles",
       "rests_on": "Design review 2026-12-10",
-      "decision": "The error chip uses semantic status surface roles: an accessible failure ink and icon on a subtle failure-tinted surface. A stronger, filled treatment is kept for actionable failures only. Role names and values are still owed; the ink and icon must hold 4.5:1 and 3:1 on the tinted surface."
+      "decision": "The error chip uses semantic status surface roles: an accessible failure ink and icon on a subtle failure-tinted surface. A stronger, filled treatment is kept for actionable failures only. The ink and icon hold 4.5:1 on the tinted surface.",
+      "spec": [
+        "Registry roles success-surface, execution-surface, attention-surface and failure-surface, optional, falling back to window (the chip's ground before).",
+        "Midnight: a 12% tint of the status ink over sidebar. success-surface #22343C, execution-surface #213140, attention-surface #2D3135, failure-surface #2C2B35. Each status ink reads 4.96 (failure) or more on its own surface.",
+        "Fieldnotes: an 8% tint over white. success-surface #EEF2F0, execution-surface #EEF2F4, attention-surface #F6F1ED, failure-surface #F7F0EE. Each status ink reads 5.65 (attention) or more on its own surface.",
+        "The shared chip (shared_states.rs State::chip) draws Error and Failed in failure ink on failure-surface. Both offer Retry and the component has no separate non-actionable failure, so it draws no filled variant yet."
+      ],
+      "bound_in": "124c92d: registry/v1.json, both packs, shared_states.rs; theme/tests.rs holds each status ink at 4.5:1 on its surface."
     },
     {
       "id": "block-height-presets",
@@ -236,7 +244,41 @@
       "status": "approved",
       "supersedes": "ink-muted #718494 in every Midnight specimen's Tailwind config; token-reconciliation's ink-muted-legacy row, which dropped #718494",
       "rests_on": "Design review 2026-12-10",
-      "decision": "Midnight ink-muted is the readable #8FA3B3 (already in packs/midnight/pack.json); it holds 4.5:1 on every Midnight surface and state, the lowest is 4.54 on selected. #718494 is kept as a decorative-only role, never used for text: it reads 3.06 on selected and 3.83 on elevated. The decorative role's name is still owed."
+      "decision": "Midnight ink-muted is the readable #8FA3B3; it holds 4.5:1 on every Midnight surface and state, the lowest is 4.54 on selected. #718494 is kept as the decorative-only role ink-decorative, never used for text: it reads 3.06 on selected and 3.83 on elevated.",
+      "bound_in": "124c92d: registry role ink-decorative (optional, falls back to ink-muted); Midnight #718494, Fieldnotes #767E78 (3.10 on pressed, lowest). theme/tests.rs holds it to 3:1 as a non-text mark and decorative_ink_draws_no_text keeps it off every text role and text paint."
+    },
+    {
+      "id": "fieldnotes-state-surfaces",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Fieldnotes hover and pressed falling back to elevated and selection, and selection #DFEAE2, which reads 1.01:1 on sidebar so a selected nav row shows only through ink and weight",
+      "rests_on": "Design review 2026-12-10, which asked engineering to propose values",
+      "decision": "An engineering proposal awaiting design, bound provisionally. No fill can reach 3:1 on sidebar and still hold muted ink at 4.5:1 (a fill would need relative luminance at most 0.23 and at least 0.71 at once), so the selected state's 3:1 is carried by an edge: the new optional role selection-edge, which Fieldnotes binds to primary.",
+      "spec": [
+        "hover #E8E1D2: muted ink 4.76, focus 3.47.",
+        "pressed #E5DDCD: muted ink 4.59, focus 3.35.",
+        "selection #D5E4D9 (was #DFEAE2): muted ink 4.70, focus 3.43, 1.06 on sidebar.",
+        "selection-edge ref primary #2E5A44: 6.35 on sidebar, 5.98 on selection. A component draws it as the selected row's leading or outer edge; none draws it yet.",
+        "Midnight binds selection-edge to selection (no edge): its selected fill reads 1.41 on sidebar and is carried by ink and weight, as the design review approved."
+      ],
+      "bound_in": "124c92d"
+    },
+    {
+      "id": "code-output-inks",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing: the 10B Live Verification block draws test output on code-surface, where the status inks read 2.09 to 2.59 in Fieldnotes",
+      "rests_on": "Design review 2026-12-10 (gap); engineering proposal",
+      "decision": "An engineering proposal awaiting design, bound provisionally. Registry roles code-success, code-running, code-failure and code-attention, optional, falling back to the status inks, each at least 4.5:1 on code-surface.",
+      "spec": [
+        "Midnight refs the status inks on #0D141C: success 9.94, execution 8.52, failure 6.58, attention 9.78.",
+        "Fieldnotes code-surface #1A2023 is dark, so it takes the Midnight inks: code-success #86CBBB 8.84, code-running #83B6D9 7.58, code-failure #D98282 5.86, code-attention #E3B47D 8.70."
+      ],
+      "bound_in": "124c92d"
     }
   ]
 }
