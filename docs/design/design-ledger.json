@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 2,
+  "version": 3,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -139,6 +139,16 @@
           "replace": "class=\"w-5 mx-0.5 h-6 rounded-xs bg-selection text-primary flex"
         }
       ]
+    },
+    {
+      "id": "type-and-motion-host-owned",
+      "version": 3,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Export JSON invariant.typographyScale and invariant.motion, which runtime-themes had placed in appearance (text roles with family, weight, size and line height, and named motion); token-reconciliation contradiction 1",
+      "rests_on": "Owner ruling 4 (Type and motion)",
+      "decision": "The type scale, line heights and host.motion_ms are host-owned in registry v1. A pack rebinds font families and the other appearance roles the registry lists only; the loader refuses a pack that sets the rest. Registry v2 may add bounded overrides additively. macOS accessibility settings apply on top of host defaults: Reduce Motion is honoured, text scaling is not yet. Crew and illustration playback runs on each animation's frame_ms, separate from motion_ms."
     }
   ]
 }

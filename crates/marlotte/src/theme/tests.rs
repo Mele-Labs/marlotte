@@ -131,6 +131,20 @@ fn refuses_a_value_of_the_wrong_type() {
     assert!(matches!(alias, Refusal::WrongValue(why) if why.contains("radius-md")));
 }
 
+/// Registry v1 keeps the type scale, line heights and motion host-owned (the owner's ruling 4). A pack that tries to
+/// set them is refused, whether it binds them as roles or sets them beside its bindings, rather than quietly ignored.
+#[test]
+fn refuses_a_pack_that_sets_the_type_scale_line_heights_or_motion() {
+    for role in ["body-md", "text.body-md", "line-height", "motion.hover", "motion_ms"] {
+        let refusal = refused(&format!("bind-{role}"), &midnight(), |_, m| m["bindings"][role] = json!(14));
+        assert_eq!(refusal, Refusal::Unknown(role.into()));
+    }
+    for key in ["text", "motion_ms", "host"] {
+        let refusal = refused(&format!("set-{key}"), &midnight(), |_, m| m[key] = json!({"body-md": {"size": 20, "line_height": 28}}));
+        assert!(matches!(&refusal, Refusal::Unreadable(why) if why.contains(key)), "{key}: {refusal:?}");
+    }
+}
+
 fn first_path(m: &mut Value) -> &mut Value {
     &mut m["assets"]["first-mate.neutral"]["path"]
 }

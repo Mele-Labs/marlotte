@@ -33,6 +33,7 @@ Every entry has these fields:
 | 2 | `drag-gutter-24` | amendment | approved | Spatial 05: a 24px gutter in its text, 20px (`w-5`) in its markup | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 | 2 | `gutter-spatial-24` | correction | approved | Spatial 05, `w-5` resting, hover and focused gutters | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 | 2 | `gutter-keyboard-24` | correction | approved | Keyboard/resize spec, the grabbed handle's `w-5` gutter | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
+| 3 | `type-and-motion-host-owned` | amendment | approved | Export JSON `invariant.typographyScale` and `invariant.motion`, which runtime-themes had put in appearance | Owner ruling 4 (Type and motion) |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -40,6 +41,13 @@ Every entry has these fields:
 
 The 24pt `host.layout.drag_gutter` is always reserved. The title and content keep their x and width whether the handle is hidden, shown, hovered, focused or held. The handle is 20pt wide, centred in the gutter. `resize_hit_min` stays 8.
 `the_title_and_content_keep_their_place_in_every_handle_state` in `crates/marlotte/src/plugin_proof/tests.rs` holds it.
+
+## `type-and-motion-host-owned`
+
+The type scale, line heights and `host.motion_ms` are host-owned in registry v1. A pack rebinds font families and the other appearance roles the registry lists, and the loader refuses a pack that sets anything else (`refuses_a_pack_that_sets_the_type_scale_line_heights_or_motion` in `crates/marlotte/src/theme/tests.rs`). Registry v2 may add bounded overrides additively.
+macOS Reduce Motion is honoured on top of the host's defaults. macOS text scaling is not honoured yet.
+Crew and illustration playback runs on each animation's `frame_ms`, separate from `motion_ms`.
+[runtime-themes](../contracts/runtime-themes.md#type-and-motion) carries the rule.
 
 ## `voyage-atmosphere-asset`
 

@@ -6,7 +6,7 @@ Other packs can change how a role or state looks.
 Fleet retains authority over what that role can do.
 The [9 December design reply](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/design/engineering-handoff-v3/design-reply-2026-12-09.md) records the following design decisions. Implementation and proof remain pending.
 
-Personal application-wide selection is the initial scope. Mix appearance, crew and illustration packs independently. Preview in isolation with optional full-window preview. Switching preserves focus, selection, drafts, scroll anchors, block identities and running work. Preserve captured evidence in its original appearance. Typography, geometry and motion remain subject to accessibility and layout bounds. Operations, permissions, roles and project state remain host-owned.
+Personal application-wide selection is the initial scope. Mix appearance, crew and illustration packs independently. Preview in isolation with optional full-window preview. Switching preserves focus, selection, drafts, scroll anchors, block identities and running work. Preserve captured evidence in its original appearance. Packs choose font families; the type scale, line heights and motion stay host-owned (see Type and motion), and geometry remains subject to accessibility and layout bounds. Operations, permissions, roles and project state remain host-owned.
 
 Marlotte defines the crew roles (First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor and Quartermaster) and their presentation states (neutral, thinking and working). A crew pack defines each character's identity; the Expedition Crew's characters are recorded in [the design reference index](../design/reference-index.md#crew-packs). Design supplies neutral, thinking and working stills with transparent edges, crop-safe framing and posters. Runtime event mapping and animation encoding await the native playback and resource-budget proof.
 Runtime support and the acceptance checks below are pending.
@@ -33,10 +33,18 @@ Previously captured screenshots and evidence keep their original bytes.
 
 | Family | Examples and rule |
 | --- | --- |
-| Appearance | Semantic foreground/background pairs, focus rings, borders, shape, elevation, surfaces, text roles with family/weight/size/line height, and named motion. A surface treatment may use approved declarative paint primitives. Controls keep accessible hit targets and labels. |
+| Appearance | Semantic foreground/background pairs, focus rings, borders, shape, elevation, surfaces, and the font family of each host text role. The type scale, line heights and motion are host-owned (see Type and motion). A surface treatment may use approved declarative paint primitives. Controls keep accessible hit targets and labels. |
 | Crew | Role plus presentation state, such as `first-mate.working` or `first-mate.thinking`. The pack supplies an image or bounded animation and a still poster, with an intrinsic aspect ratio and fit rule. A robot and a fox share the same role ID, accessible name and allowed operations. |
 | Illustration | Purpose-based slots such as `workspace.empty` or `boot.background`, with bounds, crop policy, decorative meaning and optional variants. The component owns meaningful alternative text. |
 | Icons and motion | Reserve semantic action glyphs and transition roles now. Keep accessible action names and reduced-motion outcomes in the component. Admit extra icon or animation formats only after both renderers support and validate them. |
+
+## Type and motion
+
+Registry v1 keeps the type scale, line heights and `host.motion_ms` host-owned. An appearance pack binds the font families (`family.display`, `family.body` and `family.mono`) and the other appearance roles the registry lists, and nothing else. The loader refuses a binding the registry does not name and a manifest field that v1 does not define, so a pack cannot set a text size, a line height or a duration. Registry v2 can add bounded overrides additively, such as new optional roles that adjust the scale or line heights within limits the host sets, without changing what a v1 pack means.
+
+macOS accessibility settings apply on top of the host's defaults, never on top of a pack's values. Reduce Motion is honoured: Marlotte follows the system setting and shows the poster or still in place of an animation. macOS text scaling is not honoured yet. Text roles are drawn at the registry's fixed point sizes, and neither Marlotte nor GPUI reads a system text size.
+
+Crew and illustration asset playback is timed by the pack: each animation's `frame_ms`, with the whole sequence bounded by the host's animation duration limit. That timing is separate from `host.motion_ms`, which times host transitions, and nothing reads `motion_ms` for playback.
 
 Use [component interchange v1](component-interchange.md) for component instances.
 A kind can declare a typed semantic media reference in its fields and an asset-bearing part; its token and motion bindings refer to registered roles.

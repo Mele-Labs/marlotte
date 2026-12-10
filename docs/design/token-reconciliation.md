@@ -59,25 +59,25 @@ Family is the runtime-themes family: appearance, crew, illustration, or icons-mo
 
 | JSON property | Value (size / weight / line height / tracking) | Class | Registry name | Family | Notes |
 |---|---|---|---|---|---|
-| `display-lg` | 32 / 600 / 38 / −0.5 | Theme | `text.display-lg` (family `display`) | appearance | All ten rows share these notes: **Conflict.** The JSON calls the scale invariant; runtime-themes puts text roles (family, weight, size, line height) in appearance, within accessibility and layout bounds. Registry v1 fixes the sizes in `text` and lets a pack rebind only the family. **Missing:** letter spacing (the registry has no tracking field). |
-| `headline-lg` | 26 / 600 / 32 / −0.3 | Theme | `text.headline-lg` | appearance | As above |
-| `title-md` | 17 / 600 / 24 / −0.1 | Theme | `text.title-md` | appearance | As above |
-| `body-md` | 14 / 400 / 20 | Theme | `text.body-md` | appearance | As above |
-| `body-sm` | 13 / 400 / 20 | Theme | `text.body-sm` | appearance | As above |
-| `label-md` | 13 / 500 / 18 | Theme | `text.label-md` | appearance | As above |
-| `caption-md` | 12 / 400 / 16 | Theme | `text.caption-md` | appearance | As above |
-| `mono-md` | 12 / 400 / 18 | Theme | `text.mono-md` | appearance | As above |
-| `mono-sm` | 11 / 500 / 16 / +0.6 | Theme | `text.mono-sm` | appearance | As above |
-| `annotation-sm` | 10 / 400 / 14 | Theme | `text.annotation-sm` | appearance | Below WCAG's large-text sizes. It needs ≥4.5:1, so `ink-muted` or stronger. |
+| `display-lg` | 32 / 600 / 38 / −0.5 | Host | `text.display-lg` (family `display`) | appearance | All ten rows share these notes: **Resolved by the owner's ruling 4:** the type scale and line heights are host-owned in v1. Registry v1 fixes them in `text` and a pack rebinds only the family; the loader refuses a pack that tries to set them. Registry v2 may add bounded overrides additively (runtime-themes, Type and motion). **Missing:** letter spacing (the registry has no tracking field). |
+| `headline-lg` | 26 / 600 / 32 / −0.3 | Host | `text.headline-lg` | appearance | As above |
+| `title-md` | 17 / 600 / 24 / −0.1 | Host | `text.title-md` | appearance | As above |
+| `body-md` | 14 / 400 / 20 | Host | `text.body-md` | appearance | As above |
+| `body-sm` | 13 / 400 / 20 | Host | `text.body-sm` | appearance | As above |
+| `label-md` | 13 / 500 / 18 | Host | `text.label-md` | appearance | As above |
+| `caption-md` | 12 / 400 / 16 | Host | `text.caption-md` | appearance | As above |
+| `mono-md` | 12 / 400 / 18 | Host | `text.mono-md` | appearance | As above |
+| `mono-sm` | 11 / 500 / 16 / +0.6 | Host | `text.mono-sm` | appearance | As above |
+| `annotation-sm` | 10 / 400 / 14 | Host | `text.annotation-sm` | appearance | Below WCAG's large-text sizes. It needs ≥4.5:1, so `ink-muted` or stronger. |
 
 ### `invariant.motion`
 
 | JSON property | Value | Class | Registry name | Family | Notes |
 |---|---|---|---|---|---|
-| `motion.hover` | 80ms ease-out, 0 delay | Theme | `host.motion_ms.hover`; proposed `motion.hover` | icons-motion | **Conflict.** The JSON says invariant, and the registry keeps durations under `host` without easing. Runtime-themes lists named motion under appearance and reserves transition roles under icons-motion. **Missing:** easing curves. |
-| `motion.popover` | 140ms `cubic-bezier(0.2,0,0,1)` | Theme | `host.motion_ms.popover` | icons-motion | As above |
-| `motion.inspector` | 180ms, same curve | Theme | `host.motion_ms.inspector` | icons-motion | As above |
-| `motion.dependency-resolution` | 240ms, same curve | Theme | `host.motion_ms.dependency-resolution` | icons-motion | As above |
+| `motion.hover` | 80ms ease-out, 0 delay | Host | `host.motion_ms.hover` | icons-motion | **Resolved by the owner's ruling 4:** durations are host-owned in v1 (`host.motion_ms`) and a pack cannot set them. Reduce Motion applies on top. Crew and illustration playback runs on the pack's own `frame_ms`, separate from `motion_ms`. **Missing:** easing curves. |
+| `motion.popover` | 140ms `cubic-bezier(0.2,0,0,1)` | Host | `host.motion_ms.popover` | icons-motion | As above |
+| `motion.inspector` | 180ms, same curve | Host | `host.motion_ms.inspector` | icons-motion | As above |
+| `motion.dependency-resolution` | 240ms, same curve | Host | `host.motion_ms.dependency-resolution` | icons-motion | As above |
 | `motion.reducedMotion.duration` | 0ms | Invariant | — (component behaviour) | icons-motion | Runtime-themes keeps reduced-motion outcomes in the component, so a pack cannot override them. |
 | `motion.reducedMotion.removeSpatialTravel` | `true` | Invariant | — (component behaviour) | icons-motion | As above |
 
@@ -280,7 +280,7 @@ Row contrast after reconciliation: `fg`/`bg-base` 14.47 / 14.23; `fg`/`bg-hover`
 
 | # | Export says | Contract or registry says | Where |
 |---|---|---|---|
-| 1 | Layout, type scale and motion are `invariant` | Runtime-themes: text roles and named motion are appearance, within bounds. Do not freeze Midnight defaults into architecture. | JSON `invariant.*`, registry `text`, `host.motion_ms` |
+| 1 | Layout, type scale and motion are `invariant` | Runtime-themes: text roles and named motion are appearance, within bounds. Do not freeze Midnight defaults into architecture. | JSON `invariant.*`, registry `text`, `host.motion_ms`. **Resolved by the owner's ruling 4:** the type scale, line heights and `motion_ms` are host-owned in v1, and packs rebind font families and the other permitted appearance roles only. Registry v2 may add bounded overrides additively. Runtime-themes now says so under Type and motion (ledger entry `type-and-motion-host-owned` in [design-ledger.md](design-ledger.md)). |
 | 2 | Sidebar 240 sits in the invariant layout | Personal preference (R03, acceptance §6). Registry stores `host.layout.sidebar_width`. | JSON, registry |
 | 3 | Media named by file path (`images/…jpg`, `uploads/…png`) | Media references are typed and semantic, never paths | JSON `packs`, interchange |
 | 4 | One `packs` object holds crew and illustration | Separate pack kinds, mixed independently | JSON `packs` |

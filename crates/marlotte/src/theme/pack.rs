@@ -46,7 +46,9 @@ pub struct Format {
     pub minor: u32,
 }
 
+/// Strict: a field v1 does not define (a type scale, line heights or motion among them) is refused, not ignored.
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Manifest {
     pub format: Format,
     pub id: String,
