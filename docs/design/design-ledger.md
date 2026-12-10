@@ -348,7 +348,7 @@ Two clarifications from the design lead, relayed by the owner, 10 Dec 2026. They
 1. Authority. The UX review instructions were not meant to promote theme and pack specs above accepted tier-2 specimens. R03 and explicitly approved design amendments stay canonical. Tier-2 specimens govern component appearance, geometry and interaction states. Theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation. Where these overlap, the existing precedence in [authority.md](authority.md#precedence) decides, unless an explicitly approved amendment establishes an exception. See [what each source governs](authority.md#what-each-source-governs).
 2. Small or substantial. The definition in [ux-review-workflow.md](ux-review-workflow.md#small-or-substantial) is approved as written. Small, localized changes that follow established design specifications need one independent implementation review. Work is classified by its impact, not its implementation size: a small code change to a widely shared component or a critical user workflow can still warrant two reviews. The independent reviewer may reclassify work as substantial when it finds broader design implications. Engineering agents classify autonomously, and the owner is not asked to approve routine classifications, only a genuinely new design decision.
 
-Bound in `COMMIT`.
+Bound in `0984b8e`: `authority.md`, `ux-review-workflow.md`, `ux-review.md` and `ux-reviewer.md`.
 
 ## Focus validation (version 1)
 

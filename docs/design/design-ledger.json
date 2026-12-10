@@ -469,7 +469,7 @@
         "docs/design/ux-review-workflow.md: Small or substantial gains three points: classify by impact, the reviewer may reclassify as substantial, and the implementing agent classifies without asking the owner.",
         "docs/design/ux-review.md and .claude/agents/ux-reviewer.md: the reviewer may reclassify small work as substantial and says so, and why, in its record."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "0984b8e: authority.md, ux-review-workflow.md, ux-review.md, ux-reviewer.md and the ledger."
     }
   ]
 }
