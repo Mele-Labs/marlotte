@@ -247,8 +247,9 @@ fn both_appearances_meet_the_contrast_minimums() {
         assert_eq!(checked, 13);
         for (ink, ground) in ["ink-primary", "ink-secondary", "ink-muted"].iter().flat_map(|ink| surfaces.map(|s| (*ink, s)))
             .chain([("disabled-ink", "disabled-surface")])
-            // A status chip's ink on its `window` tint, and an accent button's on its elevated fill.
-            .chain([("attention", "window"), ("primary", "window"), ("primary", "elevated")])
+            // A status chip's ink on its `window` tint, an accent button's on its elevated fill, and an on control's,
+            // a readout's or Insert here's on the selection.
+            .chain([("attention", "window"), ("primary", "window"), ("primary", "elevated"), ("primary", "selection")])
         {
             let ratio = contrast(color(ink), color(ground));
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");

@@ -224,10 +224,12 @@ enum Press {
     Pick(bool),
     Switch(bool),
     Act(bool),
+    /// Nothing it can do in this view, for the reason given: drawn recessed in its place, with no tab stop.
+    Unusable(&'static str),
 }
 
 /// A Lab control: a labelled button and tab stop, with its focus ring when focused. A pick carries a check as well
-/// as its colour; a switch says On or Off in its label.
+/// as its colour; a switch says On or Off in its label. On, it reads in `primary` on the selection, edged in `primary`.
 fn control(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
@@ -240,16 +242,23 @@ fn control(
     let (id, label) = (id.into(), label.into());
     let focus = controls.get(&id).unwrap_or_else(|| panic!("{id} has a tab stop"));
     let (hover, pressed) = (theme.color("hover"), theme.color("pressed"));
-    let on = match press {
-        Press::Pick(on) | Press::Switch(on) | Press::Act(on) => on,
-    };
-    let (ring_id, check_id) = (format!("{id}-ring"), format!("{id}-check"));
-    let button = theme.text("label-md").apply(div().id(id.clone())).track_focus(focus)
+    let button = theme.text("label-md").apply(div().id(id.clone()))
         .debug_selector({ let id = id.clone(); move || id.to_string() })
         .relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
-        .rounded(theme.length("radius-md")).border_1().border_color(theme.color("divider"))
+        .rounded(theme.length("radius-md")).border_1();
+    let on = match press {
+        Press::Pick(on) | Press::Switch(on) | Press::Act(on) => on,
+        Press::Unusable(why) => {
+            let button = button.border_color(theme.color("divider")).bg(theme.color("sidebar")).text_color(theme.color("ink-muted"))
+                .aria_description(why).child(label.clone());
+            return labelled(button, Role::Button, label);
+        }
+    };
+    let (ring_id, check_id) = (format!("{id}-ring"), format!("{id}-check"));
+    let button = button.track_focus(focus)
+        .border_color(theme.color(if on { "primary" } else { "divider" }))
         .bg(theme.color(if on { "selection" } else { "elevated" }))
-        .text_color(theme.color(if on { "on-selection" } else { "on-elevated" }))
+        .text_color(theme.color(if on { "primary" } else { "on-elevated" }))
         .hover(move |style| style.bg(hover))
         .active(move |style| style.bg(pressed))
         .children(matches!(press, Press::Pick(true)).then(|| div().debug_selector(move || check_id).mr(theme.space("1")).child("✓")))
@@ -259,7 +268,7 @@ fn control(
     let button = match press {
         Press::Pick(on) => button.aria_selected(on),
         Press::Switch(on) => button.aria_toggled(Toggled::from(on)),
-        Press::Act(_) => button,
+        Press::Act(_) | Press::Unusable(_) => button,
     };
     labelled(button, Role::Button, label)
 }
@@ -288,13 +297,18 @@ impl Render for DesignLab {
             row.child(control(format!("theme-{id}"), name, Press::Pick(appearance == id),
                 cx.listener(move |lab, _, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(id), cx)), controls, window, &theme))
         });
-        let sizes = widths().into_iter().map(Width::Fixed).chain(reference.map(|_| Width::Reference))
+        // Fit reference keeps its place when there is no reference to fit, so the toolbar never shifts.
+        let sizes = widths().into_iter().map(Width::Fixed).chain([Width::Reference])
             .fold(group("Width", &theme), |row, choice| {
                 let (id, label) = match choice {
                     Width::Fixed(points) => (format!("width-{points}"), format!("{points}")),
                     Width::Reference => ("width-reference".into(), "Fit reference".into()),
                 };
-                row.child(control(id, label, Press::Pick(self.pick.width == choice),
+                let press = match (choice, reference) {
+                    (Width::Reference, None) => Press::Unusable("No reference for this view"),
+                    _ => Press::Pick(self.pick.width == choice),
+                };
+                row.child(control(id, label, press,
                     cx.listener(move |lab, _, _, cx| lab.set_width(choice, cx)), controls, window, &theme))
             });
         let crew_label = theme.crew.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());

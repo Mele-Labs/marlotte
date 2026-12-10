@@ -444,6 +444,44 @@ fn inspect_keeps_a_divider_edge_on_a_held_card_and_holds_the_selection_fill_whil
 }
 
 #[test]
+fn an_on_control_reads_in_primary_edged_in_primary_and_fit_reference_keeps_its_place_without_a_reference() {
+    let mut lab = Lab::open("lab-toggles");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx);
+        lab.show("crew-avatar", "neutral", window, cx);
+    });
+    // Each control's bounds by name, and the role nearest a point on its left edge at its middle and one inside it.
+    let look = |lab: &mut Lab| lab.cx.update_window(lab.window.into(), |_, window, cx| {
+        let theme = theme::current(cx);
+        let image = render_now(window, cx).unwrap();
+        let book = cx.global::<crate::labels::LabelBook>();
+        let id = window.window_handle().window_id();
+        let pixel = |x: Pixels, y: Pixels| {
+            let at = |points: Pixels| (f32::from(points) * window.scale_factor()) as u32;
+            let pixel = image.get_pixel(at(x), at(y)).0;
+            [pixel[0], pixel[1], pixel[2]].map(i32::from)
+        };
+        let role = |seen: [i32; 3]| ["primary", "divider", "selection", "elevated", "sidebar"].into_iter().find(|role| {
+            let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
+            seen.iter().zip([r, g, b]).all(|(a, b)| (a - (b * 255.).round() as i32).abs() <= 2)
+        });
+        ["1440", "768", "Fit reference"].map(|name| {
+            let bounds = book.find(id, gpui::Role::Button, name).unwrap_or_else(|| panic!("{name} is drawn")).bounds;
+            (bounds, role(pixel(bounds.left() + px(0.5), bounds.center().y)), role(pixel(bounds.left() + px(4.), bounds.top() + px(4.))))
+        })
+    }).unwrap();
+    let [_, _, fitting] = look(&mut lab);
+    assert_eq!((fitting.1, fitting.2), (Some("divider"), Some("elevated")), "Fit reference, with a reference to fit");
+    lab.update(|lab, window, cx| lab.show("block-wrapper", "rest", window, cx));
+    let [picked, other, fit] = look(&mut lab);
+    assert_eq!((picked.1, picked.2), (Some("primary"), Some("selection")), "the picked width, on: a primary edge on the selection");
+    assert_eq!((other.1, other.2), (Some("divider"), Some("elevated")), "an unpicked one");
+    // Fieldnotes has no block-wrapper reference: Fit reference stays where it was, recessed on the toolbar.
+    assert_eq!(fit.0, fitting.0, "Fit reference keeps its place");
+    assert_eq!((fit.1, fit.2), (Some("divider"), Some("sidebar")));
+}
+
+#[test]
 fn a_block_at_rest_draws_no_divider_line_under_it() {
     let mut lab = Lab::open("lab-no-rule");
     lab.update(|lab, window, cx| lab.show("block-wrapper", "rest", window, cx));
