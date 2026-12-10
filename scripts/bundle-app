@@ -45,7 +45,7 @@ app="$out/Marlotte.app"
 zip_name="Marlotte-$build.zip"
 built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
-rm -rf "$app" "$out/$zip_name" "$out/$zip_name.sha256" "$out/manifest.json"
+rm -rf "${out:?}/Marlotte.app" "${out:?}/$zip_name" "${out:?}/$zip_name.sha256" "${out:?}/manifest.json"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Marlotte"
 chmod 755 "$app/Contents/MacOS/Marlotte"
