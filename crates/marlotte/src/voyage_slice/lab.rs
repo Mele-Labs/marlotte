@@ -4,9 +4,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Window};
+use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Task, Window};
 
-use super::live::{action_card, live_output, run_receipt, Follow};
+use super::live::{action_card, live_output, run_receipt, ticks, Follow, Ticker};
 use super::rows::{nav_row, plan_step_row, resource_row, Pointer};
 use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar, SidebarShell, TopBarFocus, TopBarState};
 use super::workspace::workspace;
@@ -314,22 +314,40 @@ pub struct LiveSpecimen {
     pub follow: Follow,
     /// The height the block gives the output; `None` draws every line.
     pub frame: Option<Pixels>,
+    ticker: Ticker,
+    /// The wait for the count's next second, while it counts. A draw replaces it, so one at most is pending.
+    tick: Option<Task<()>>,
+}
+
+impl LiveSpecimen {
+    pub fn new(slice: Slice, follow: Follow, frame: Option<Pixels>) -> Self {
+        LiveSpecimen { slice, follow, frame, ticker: Ticker::default(), tick: None }
+    }
 }
 
 impl Render for LiveSpecimen {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
-        let output = live_output(&self.slice, &self.follow, window, &theme);
+        let now = cx.background_executor().now();
+        let output = live_output(&self.slice, &self.follow, &self.ticker, now, window, &theme);
+        // Changing words aren't motion, so the count ticks under Reduce Motion too.
+        self.tick = ticks(&self.slice).then(|| {
+            let wait = self.ticker.next(now);
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                this.update(cx, |_, cx| cx.notify()).ok();
+            })
+        });
         ground("surface", &theme, div().when_some(self.frame, |frame, height| frame.h(height)).child(output))
     }
 }
 
 /// The live output at each run mark of the event script. Paused holds the gap mark's lines in a short frame, read to
-/// the third line, with the rest arrived below.
-pub fn live_output_specimen(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
+/// the third line, with the rest arrived below. Focused has the log focused, while streaming.
+pub fn live_output_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     let mark = match state {
         "none" => "presence-none",
-        "streaming" => "rest",
+        "streaming" | "focused" => "rest",
         "paused" => "gap",
         other => other,
     };
@@ -338,7 +356,10 @@ pub fn live_output_specimen(state: &str, _: &mut Window, cx: &mut App) -> AnyVie
         follow.pause(3);
         px(PAUSED_FRAME)
     });
-    cx.new(|_| LiveSpecimen { slice: at_mark(mark), follow, frame }).into()
+    if state == "focused" {
+        window.focus(follow.log(), cx);
+    }
+    cx.new(|_| LiveSpecimen::new(at_mark(mark), follow, frame)).into()
 }
 
 /// The run's receipt at each mark where it ends.

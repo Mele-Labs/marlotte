@@ -89,20 +89,20 @@ fn elapsed_and_durations_are_worked_out_from_fleets_times() {
     assert_eq!(elapsed("not a time", "2026-12-10T14:22:00Z"), None);
     assert_eq!(duration(9_400), "9.4s");
     assert_eq!(duration(65_000), "1m 05s");
-    assert_eq!(paused_words(0), "Paused · Follow ↓");
+    assert_eq!(paused_words(0), "Paused · Jump to latest ↓");
     assert_eq!(paused_words(1), "Paused · 1 new line ↓");
     assert_eq!(paused_words(14), "Paused · 14 new lines ↓");
 }
 
 #[test]
 fn the_status_line_says_each_run_state_in_words_from_fleets_times() {
-    let words = |mark: &str| run_status(&at_mark(mark)).map(|(_, words, tone)| (words, tone));
+    let words = |mark: &str| run_status(&at_mark(mark), None).map(|(_, words, tone)| (words, tone));
     assert_eq!(words("presence-none"), None, "no run yet");
     assert_eq!(words("queued"), Some(("Queued".into(), "ink-secondary")));
     assert_eq!(words("executing"), Some(("Running · 10s".into(), "execution")));
     assert_eq!(words("rest"), Some(("Streaming · 25s".into(), "execution")));
     assert_eq!(words("interrupted"), Some(("Interrupted · last update 14:22:26".into(), "attention")));
-    assert_eq!(words("reconnecting"), Some(("Reconnecting…".into(), "attention")));
+    assert_eq!(words("reconnecting"), Some(("Reconnecting… · last update 14:22:26".into(), "attention")));
     assert_eq!(words("gap"), Some(("Streaming · 52s".into(), "execution")));
     assert_eq!(words("unresolved"), Some(("Outcome not known yet. Fleet is checking.".into(), "attention")));
     for ended in ["failed", "cancelled", "receipt"] {
@@ -110,11 +110,14 @@ fn the_status_line_says_each_run_state_in_words_from_fleets_times() {
     }
 }
 
+/// The log's accessible name, after its run.
+const LOG: &str = "Live output, Contrast and focus checks";
+
 /// The live output at the gap mark in a frame too short for its lines, following.
 fn live(name: &str) -> Mounted {
     mount(name, |_, cx| {
         let follow = Follow::new(cx);
-        cx.new(|_| LiveSpecimen { slice: at_mark("gap"), follow, frame: Some(px(112.)) }).into()
+        cx.new(|_| LiveSpecimen::new(at_mark("gap"), follow, Some(px(112.)))).into()
     })
 }
 
@@ -130,12 +133,12 @@ fn the_output_follows_its_newest_line_and_holds_the_readers_place_while_paused()
     assert!(lab.find(Role::Splitter, "Some output wasn't kept. Showing the current state.").is_some(), "the gap is marked");
 
     // Scrolling up pauses it.
-    let output = lab.find(Role::Log, "Check output").expect("the lines are a log").bounds;
+    let output = lab.find(Role::Log, LOG).expect("the lines are a log").bounds;
     lab.cx.simulate_event(ScrollEvent { position: output.center(), delta: ScrollDelta::Pixels(point(px(0.), px(40.))), ..Default::default() });
     lab.cx.run_until_parked();
     assert!(follow.is_paused(), "scrolling away from the newest line pauses");
     let held = follow.scroll().offset().y;
-    assert!(lab.find(Role::Button, "Paused · Follow ↓").is_some());
+    assert!(lab.find(Role::Button, "Paused · Jump to latest ↓").is_some());
 
     // A line arrives: the place holds and the control counts it.
     lab.cx.update(|_, cx| specimen.update(cx, |specimen, cx| {
@@ -158,7 +161,7 @@ fn scrolling_back_to_the_newest_line_follows_again() {
     let mut lab = live("live-scroll-back");
     let specimen = lab.entity::<LiveSpecimen>();
     let follow = lab.cx.update(|_, cx| specimen.read(cx).follow.clone());
-    let output = lab.find(Role::Log, "Check output").unwrap().bounds;
+    let output = lab.find(Role::Log, LOG).unwrap().bounds;
     let scroll = |lab: &mut Mounted, by: f32| {
         lab.cx.simulate_event(ScrollEvent { position: output.center(), delta: ScrollDelta::Pixels(point(px(0.), px(by))), ..Default::default() });
         lab.cx.run_until_parked();
@@ -167,6 +170,97 @@ fn scrolling_back_to_the_newest_line_follows_again() {
     assert!(follow.is_paused());
     scroll(&mut lab, -400.);
     assert!(!follow.is_paused(), "back on the newest line, it follows");
+}
+
+#[test]
+fn the_log_is_a_tab_stop_that_scrolls_by_key() {
+    let mut lab = live("live-keys");
+    let specimen = lab.entity::<LiveSpecimen>();
+    let follow = lab.cx.update(|_, cx| specimen.read(cx).follow.clone());
+    let press = |lab: &mut Mounted, key: &str| {
+        lab.cx.simulate_keystrokes(key);
+        lab.cx.run_until_parked();
+    };
+    let offset = |follow: &Follow| follow.scroll().offset().y;
+    let bottom = -follow.scroll().max_offset().y;
+    assert!(lab.find(Role::Log, LOG).is_some(), "the log is named after its run");
+
+    let focused = |lab: &mut Mounted| lab.cx.update(|window, cx| window.focused(cx));
+    lab.cx.update(|window, cx| window.focus(follow.log(), cx));
+    lab.cx.run_until_parked();
+
+    let line = lab.cx.update(|_, cx| theme::current(cx).text("mono-sm").line_height);
+    press(&mut lab, "up");
+    assert_eq!(offset(&follow), bottom + line, "↑ scrolls back a line");
+    assert!(follow.is_paused(), "and holds the place");
+    let up = offset(&follow);
+    press(&mut lab, "down");
+    assert_eq!(offset(&follow), (up - line).max(-follow.scroll().max_offset().y), "↓ scrolls on a line");
+    // The paused control takes a line of the frame, so the newest line can be more than a line away.
+    for _ in 0..4 {
+        if follow.is_paused() {
+            press(&mut lab, "down");
+        }
+    }
+    assert!(!follow.is_paused(), "back on the newest line, it follows");
+
+    press(&mut lab, "home");
+    assert_eq!(offset(&follow), px(0.), "Home goes to the top");
+    assert!(follow.is_paused());
+    assert!(lab.find(Role::Button, "Paused · Jump to latest ↓").is_some(), "with nothing new, the control offers the latest");
+    // The paused control comes before the log in tab order.
+    let jump = lab.cx.update(|_, cx| specimen.read(cx).follow.clone());
+    lab.cx.update(|window, cx| window.focus(&jump.focus, cx));
+    press(&mut lab, "tab");
+    assert_eq!(focused(&mut lab).as_ref(), Some(follow.log()), "Tab reaches the log");
+    let page = follow.scroll().bounds().size.height;
+    press(&mut lab, "pagedown");
+    assert_eq!(offset(&follow), (-page).max(bottom), "Page Down scrolls a page");
+
+    press(&mut lab, "end");
+    assert!(!follow.is_paused(), "End follows again");
+    assert_eq!(offset(&follow), bottom, "on the newest line");
+}
+
+#[test]
+fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
+    let mut lab = mount("live-tick", |_, cx| {
+        let follow = Follow::new(cx);
+        cx.new(|_| LiveSpecimen::new(at_mark("executing"), follow, None)).into()
+    });
+    let specimen = lab.entity::<LiveSpecimen>();
+    let wait = |lab: &mut Mounted, seconds: u64| {
+        lab.cx.executor().advance_clock(Duration::from_secs(seconds));
+        lab.cx.run_until_parked();
+    };
+    let status = |lab: &mut Mounted| lab.drawn().into_iter().find(|drawn| drawn.role == Role::Status).map(|drawn| drawn.name.to_string());
+    let set = |lab: &mut Mounted, change: &dyn Fn(&mut Slice)| {
+        lab.cx.update(|_, cx| specimen.update(cx, |specimen, cx| {
+            change(&mut specimen.slice);
+            cx.notify();
+        }));
+        lab.cx.run_until_parked();
+    };
+    assert_eq!(status(&mut lab).as_deref(), Some("Running · 10s"), "from Fleet's started_at to its latest time");
+    wait(&mut lab, 1);
+    assert_eq!(status(&mut lab).as_deref(), Some("Running · 11s"), "a second on the local clock");
+    wait(&mut lab, 5);
+    assert_eq!(status(&mut lab).as_deref(), Some("Running · 16s"));
+
+    // Fleet's next time, ahead of the local count, moves it on; one behind it doesn't take it back.
+    set(&mut lab, &|slice| *slice = at_mark("rest"));
+    assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 25s"), "never less than Fleet's latest time");
+    wait(&mut lab, 3);
+    assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 28s"));
+    set(&mut lab, &|slice| slice.at = Some("2026-12-10T14:22:27Z".into()));
+    assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 28s"), "the count never runs backwards");
+
+    // While the feed is down it stops, and says when Fleet last spoke.
+    set(&mut lab, &|slice| *slice = at_mark("interrupted"));
+    let stopped = status(&mut lab);
+    assert_eq!(stopped.as_deref(), Some("Interrupted · last update 14:22:26"));
+    wait(&mut lab, 3);
+    assert_eq!(status(&mut lab), stopped, "no tick while interrupted");
 }
 
 #[test]

@@ -1,29 +1,36 @@
 //! The slice's live work: the check run's output as it streams, its receipt once it ends, and the First mate's note
 //! asking for an approval. Each draws one state of the slice as the scope's event map names it, from theme roles
-//! alone. Nothing here reads a clock: a time or an elapsed count shown is worked out from times Fleet sent.
+//! alone. Every time shown is one Fleet sent; only a running count ticks on, on a local clock between Fleet's messages,
+//! and never behind Fleet's latest time.
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
-use gpui::{div, prelude::*, px, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, ScrollHandle, SharedString, Window};
+use gpui::{div, point, prelude::*, px, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, ScrollHandle, SharedString, Window};
 
 use super::shell::AVATAR;
 use super::{ApprovalState, Run, Slice};
 use crate::fleet::wire::{clock, clock_seconds, seconds, Counts, Decision, Line, LineResult, Outcome};
 use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{button, disabled_button, inert, state_chip, Look, Run as Press, State};
+use crate::shared_states::{button, disabled_button, inert, ring_around, state_chip, Look, Run as Press, State};
 use crate::theme::registry::registry;
 use crate::theme::ThemeSnapshot;
 use crate::theme_proof::avatar_at;
 
 /// Whether the live output follows its newest line, study 3's Follow and Pause. Scrolling away from the newest line
 /// pauses it, and the reading position holds while lines arrive; scrolling back to the newest line, or pressing the
-/// paused control, follows again. The block that draws the output keeps one for as long as it shows the run.
+/// paused control, follows again. The log is a tab stop that scrolls by key: ↑/↓ a line, Page Up/Down a page, Home to
+/// the top and End to the newest line, following again. The block that draws the output keeps one for as long as it
+/// shows the run.
 #[derive(Clone)]
 pub struct Follow {
     scroll: ScrollHandle,
+    /// The paused control's.
     focus: FocusHandle,
+    /// The log's.
+    log: FocusHandle,
     /// While paused, how many lines were shown when the reader scrolled away.
     paused_at: Rc<Cell<Option<usize>>>,
     /// The scroll offset at the last draw, so a draw can tell that the reader moved it.
@@ -35,6 +42,7 @@ impl Follow {
         Follow {
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle().tab_stop(true),
+            log: cx.focus_handle().tab_stop(true),
             paused_at: Rc::default(),
             last: Rc::default(),
         }
@@ -61,6 +69,31 @@ impl Follow {
         &self.scroll
     }
 
+    pub fn log(&self) -> &FocusHandle {
+        &self.log
+    }
+
+    /// Moves the reading position for a key pressed in the log, `line` a line's height; the next draw reads the move
+    /// as the reader's scrolling. Whether the key was one the log takes.
+    fn key(&self, key: &str, line: Pixels) -> bool {
+        let offset = self.scroll.offset();
+        let page = self.scroll.bounds().size.height;
+        let to = match key {
+            "up" => offset.y + line,
+            "down" => offset.y - line,
+            "pageup" => offset.y + page,
+            "pagedown" => offset.y - page,
+            "home" => px(0.),
+            "end" => {
+                self.resume();
+                return true;
+            }
+            _ => return false,
+        };
+        self.scroll.set_offset(point(offset.x, to.clamp(-self.scroll.max_offset().y, px(0.))));
+        true
+    }
+
     /// Reads the reader's scrolling since the last draw and, while following, keeps the newest line in view. While
     /// paused, gives how many lines arrived since.
     fn read(&self, shown: usize) -> Option<usize> {
@@ -85,7 +118,7 @@ impl Follow {
 /// The paused control's words: what arrived while paused.
 pub fn paused_words(new: usize) -> String {
     match new {
-        0 => "Paused · Follow ↓".into(),
+        0 => "Paused · Jump to latest ↓".into(),
         1 => "Paused · 1 new line ↓".into(),
         new => format!("Paused · {new} new lines ↓"),
     }
@@ -93,11 +126,52 @@ pub fn paused_words(new: usize) -> String {
 
 /// The seconds from Fleet's `from` to Fleet's `to`, as "7s" or "1m 05s".
 pub fn elapsed(from: &str, to: &str) -> Option<String> {
-    let total = (seconds(to)? - seconds(from)?).max(0);
-    Some(match total {
+    Some(count(seconds(to)? - seconds(from)?))
+}
+
+/// A count of seconds as "7s" or "1m 05s", never below none.
+fn count(total: i64) -> String {
+    let total = total.max(0);
+    match total {
         0..60 => format!("{total}s"),
         _ => format!("{}m {:02}s", total / 60, total % 60),
-    })
+    }
+}
+
+/// The status line's local clock. Fleet's times step with its messages; between them the running count ticks on once
+/// a second from when Fleet's latest time arrived here. The count stays anchored to Fleet's `started_at`, never shows
+/// less than Fleet's latest time, and never runs backwards. The block keeps one beside its [`Follow`].
+#[derive(Clone, Default)]
+pub struct Ticker {
+    /// Fleet's latest time as it arrived, in seconds, what the count read then, and when that was here.
+    heard: Rc<Cell<Option<(i64, i64, Instant)>>>,
+}
+
+impl Ticker {
+    /// The time on Fleet's clock, in seconds, to count to at `now`, with `at` the latest time Fleet sent.
+    pub fn read(&self, at: i64, now: Instant) -> i64 {
+        let on = |from: i64, when: Instant| from + now.saturating_duration_since(when).as_secs() as i64;
+        match self.heard.get() {
+            Some((heard, from, when)) if heard == at => on(from, when),
+            last => {
+                let from = last.map_or(at, |(_, from, when)| at.max(on(from, when)));
+                self.heard.set(Some((at, from, now)));
+                from
+            }
+        }
+    }
+
+    /// How long from `now` until the count next changes.
+    pub fn next(&self, now: Instant) -> Duration {
+        let since = self.heard.get().map_or(Duration::ZERO, |(_, _, when)| now.saturating_duration_since(when));
+        Duration::from_secs(1) - Duration::from_nanos(since.subsec_nanos().into())
+    }
+}
+
+/// Whether the status line counts, and so ticks: while the run executes and the feed is up. It stops at a terminal
+/// state and while the feed is interrupted or reconnecting.
+pub fn ticks(slice: &Slice) -> bool {
+    matches!(slice.run_state(), "executing" | "streaming" | "gap")
 }
 
 /// Fleet's duration of a run, as "4.2s" or "1m 05s".
@@ -109,25 +183,25 @@ pub fn duration(ms: u64) -> String {
 }
 
 /// The live output's status line: its glyph, its words and their ink role. Elapsed counts from Fleet's `started_at`
-/// to the latest time Fleet sent, and stops while the feed is down. `None` before any run, and once the run ends,
-/// where the receipt says how it ended.
-pub fn run_status(slice: &Slice) -> Option<(Glyph, String, &'static str)> {
-    let counted = |word: &str| match (&slice.run.status, &slice.at) {
-        (Some(Run::Executing { started_at }), Some(now)) => match elapsed(started_at, now) {
-            Some(elapsed) => format!("{word} · {elapsed}"),
+/// to `ticked`, a [`Ticker`]'s reading, and never to less than the latest time Fleet sent; it stops while the feed is
+/// down, which says when Fleet last spoke. `None` before any run, and once the run ends, where the receipt says how it
+/// ended.
+pub fn run_status(slice: &Slice, ticked: Option<i64>) -> Option<(Glyph, String, &'static str)> {
+    let latest = slice.at.as_deref().and_then(seconds);
+    let counted = |word: &str| match (&slice.run.status, latest.max(ticked)) {
+        (Some(Run::Executing { started_at }), Some(to)) => match seconds(started_at) {
+            Some(from) => format!("{word} · {}", count(to - from)),
             None => word.to_owned(),
         },
         _ => word.to_owned(),
     };
+    let last = slice.at.as_deref().map(clock_seconds).unwrap_or_default();
     Some(match slice.run_state() {
         "queued" => (Glyph::Ready, "Queued".into(), "ink-secondary"),
         "executing" => (Glyph::Running, counted("Running"), "execution"),
         "streaming" | "gap" => (Glyph::Running, counted("Streaming"), "execution"),
-        "interrupted" => {
-            let last = slice.at.as_deref().map(clock_seconds).unwrap_or_default();
-            (Glyph::Waiting, format!("Interrupted · last update {last}"), "attention")
-        }
-        "reconnecting" => (Glyph::Waiting, "Reconnecting…".into(), "attention"),
+        "interrupted" => (Glyph::Waiting, format!("Interrupted · last update {last}"), "attention"),
+        "reconnecting" => (Glyph::Waiting, format!("Reconnecting… · last update {last}"), "attention"),
         "unresolved" => (Glyph::Decision, "Outcome not known yet. Fleet is checking.".into(), "attention"),
         _ => return None,
     })
@@ -170,10 +244,11 @@ fn status_line(shape: Glyph, words: impl Into<SharedString>, tone: &str, role: &
 
 /// The check run's live output, study 3 in 10B's block: its status line, then its lines on the code surface in `seq`
 /// order, with the gap's divider where Fleet's output wasn't kept. It fills the height it is given and scrolls, and
-/// `follow` keeps the reading position while lines arrive. Before any run it says so.
-pub fn live_output(slice: &Slice, follow: &Follow, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+/// `follow` keeps the reading position while lines arrive. Its count reads `ticker` at `now`. Before any run it says so.
+pub fn live_output(slice: &Slice, follow: &Follow, ticker: &Ticker, now: Instant, window: &Window, theme: &ThemeSnapshot) -> Labelled {
     let root = div().id("live-output").flex().flex_col().gap(theme.space("2")).h_full().min_h_0();
-    let Some((shape, words, tone)) = run_status(slice) else {
+    let ticked = slice.at.as_deref().and_then(seconds).filter(|_| ticks(slice)).map(|at| ticker.read(at, now));
+    let Some((shape, words, tone)) = run_status(slice, ticked) else {
         let empty = "No check run yet";
         let root = root.child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(empty));
         return labelled(root, Role::Status, empty);
@@ -198,9 +273,26 @@ pub fn live_output(slice: &Slice, follow: &Follow, window: &Window, theme: &Them
     if let Some((at, divider)) = gap {
         rows.insert(at.min(rows.len()), divider.into_any_element());
     }
+    let line = theme.text("mono-sm").line_height;
+    let keys = follow.clone();
     let output = code_surface("live-output.lines", theme).flex_1().min_h_0().overflow_y_scroll().track_scroll(follow.scroll())
+        .track_focus(&follow.log).tab_stop(true)
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if keys.key(&event.keystroke.key, line) {
+                window.refresh();
+                cx.stop_propagation();
+            }
+        })
         .children(rows);
-    labelled(root.child(status).child(labelled(output, Role::Log, "Check output")), Role::Region, "Live verification")
+    let name = match &slice.run.run {
+        Some(run) => format!("Live output, {}", run.label()),
+        None => "Live output".to_owned(),
+    };
+    // The ring sits outside the scrolling surface, so it doesn't scroll with the lines.
+    let log = div().relative().flex_1().min_h_0().flex().flex_col()
+        .child(labelled(output, Role::Log, name))
+        .children(follow.log.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme)));
+    labelled(root.child(status).child(log), Role::Region, "Live verification")
 }
 
 /// The gap's divider: where Fleet's output wasn't kept, read as a rule with its words between.

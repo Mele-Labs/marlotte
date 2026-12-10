@@ -208,7 +208,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "live-output",
         name: "Live output",
-        states: &["none", "queued", "executing", "streaming", "paused", "interrupted", "reconnecting", "resumed", "gap", "unresolved"],
+        states: &["none", "queued", "executing", "streaming", "paused", "focused", "interrupted", "reconnecting", "resumed", "gap", "unresolved"],
         specimens: &["accepted_04_live_streaming_results_study_3"],
         inset: None,
         mount: crate::voyage_slice::lab::live_output_specimen,
