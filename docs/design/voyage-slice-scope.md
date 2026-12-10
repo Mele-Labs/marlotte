@@ -88,7 +88,11 @@ Marlotte's Fleet is not built. A separate Job (`8b03ffe6`) is planning its first
 | Workspace fixture | `crates/marlotte/design/fixtures/voyage-slice/workspace.json`: the four blocks, their kinds, columns and order |
 | Feed | One feed interface the slice reads. The fixture player implements it now; Marlotte's Fleet client implements it later, with no change to the components. |
 
-The event names below are the fixture's. The map from state to drawing is what the slice commits to; when Fleet's catalogue names its events, the feed maps them onto the same states. Connection states (interrupted, reconnecting) are the feed's own, not Fleet events: the script drives them with `fixture.disconnect` and `fixture.reconnect` lines. Commands the slice sends (approve) go to the fixture player, which answers from the script.
+The event names, envelopes, the gap and the call and reply shapes are Fleet's, from `docs/fleet/api.md` on branch `armada/session-8b03ffe6` at commit `4b62476`; `crates/marlotte/src/fleet/wire.rs` holds them as types. The map from state to drawing is what the slice commits to; when Fleet's catalogue names its events, the feed maps them onto the same states. Connection states (interrupted, reconnecting) are the feed's own, not Fleet events: the script drives them with `fixture.disconnect` and `fixture.reconnect` lines. Commands the slice sends (approve) go to the fixture player, which answers from the script.
+
+Two more script lines are the fixture's alone and never in the spec. `fixture.press` is the person pressing Approve (or Retry); the slice shows it at once and sends `approvals.approve` once the script moves past the next `mark`. `fixture.reply { op, reply }` answers the oldest open call of that op with a full reply and receipt; a call sent again with the same idempotency key gets the same reply. While disconnected the player holds events, and after a reconnect it replays them before the next line, unless that line is a `subscription.gap`, which it delivers in their place.
+
+Times show as a UTC clock (`14:22`), read from Fleet's RFC 3339 times with no time-zone lookup. Provisional, until the slice has the person's time zone.
 
 A test replays the script into the slice and reads each state below at its `mark` (finding 6 acceptance), for example `replaying_the_event_script_reaches_every_drawn_state`.
 
@@ -124,10 +128,10 @@ A test replays the script into the slice and reads each state below at its `mark
 |---|---|---|
 | requested | `approval.requested { approval, step, revision }` | The card with "Approve Step 2" and "Open Sitting" |
 | pressed | The person presses Approve or ⌘↵ (local acknowledgment, no event) | Pressed button at once; the card's buttons lock so it can't be sent twice |
-| sending | The `approve { approval, revision }` command is out, no reply yet | "Approving…". Nothing claims success. |
+| sending | The `approvals.approve { approval: "ap_…", revision }` call is out, no reply yet | "Approving…". Nothing claims success. |
 | approved | `approval.recorded { approval, revision, by, at }` | A receipt line, "Approved by you · 14:23 · rev 3". Approve is gone. |
-| stale | Reply `approval.stale { current_revision, prior_decision }`, or `plan.revised` while requested | "The plan changed to rev 4. Review it before approving." Approve disabled with that reason; the prior decision shown if there is one. |
-| refused | Reply `approval.refused { reason }` | The shared error state with the reason, and Retry |
+| stale | Reply error `stale_revision { current_revision, prior_decision: { decision, revision, by, at } }`, or `plan.revised` while requested | "The plan changed to rev 4. Review it before approving." Approve disabled with that reason; the prior decision shown if there is one. |
+| refused | Reply error `refused { reason }` | The shared error state with the reason, and Retry |
 | offline | Feed disconnected while requested | Approve disabled with the shared offline state. Nothing is queued silently. |
 | replayed | `approval.recorded` again with the same event id | No change: one approval, one assignment |
 

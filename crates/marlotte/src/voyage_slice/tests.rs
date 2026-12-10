@@ -1,0 +1,103 @@
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+
+use super::*;
+
+/// What a mark can expect, read off the slice by the same names.
+fn facet(slice: &Slice, name: &str) -> Value {
+    match name {
+        "run" => slice.run_state().into(),
+        "approval" => slice.approval_state().into(),
+        "presence" => slice.presence_state().into(),
+        "connection" => format!("{:?}", slice.connection).to_lowercase().into(),
+        "line_count" => slice.run.lines.len().into(),
+        "lines" => slice.run.lines.iter().map(|line| (line.check.clone(), json!(line.result))).collect(),
+        "steps" => slice.steps.iter().map(|view| (view.step.step.id.clone(), json!(view.step.status))).collect(),
+        "verified" => slice.steps.iter().filter(|view| view.verified).map(|view| view.step.step.id.clone()).collect(),
+        "evidence" => evidence(slice).into(),
+        other => panic!("no facet {other}"),
+    }
+}
+
+fn evidence(slice: &Slice) -> &'static str {
+    match (&slice.run.status, &slice.run.evidence) {
+        (_, Some(_)) => "saved",
+        (Some(Run::Finished { .. }), None) => "saving",
+        _ => "none",
+    }
+}
+
+/// Every state the event map draws, by facet.
+const DRAWN: [(&str, &[&str]); 5] = [
+    ("run", &["queued", "executing", "streaming", "interrupted", "reconnecting", "gap", "unresolved", "complete", "failed", "cancelled"]),
+    ("approval", &["requested", "offline", "pressed", "sending", "approved", "stale", "refused"]),
+    ("presence", &["none", "idle", "working", "waiting-for-you", "offline"]),
+    ("connection", &["connected", "interrupted", "reconnecting", "resumed"]),
+    ("evidence", &["saving", "saved"]),
+];
+
+#[test]
+fn replaying_the_event_script_reaches_every_drawn_state() {
+    let marked = replay(SCRIPT).expect("the fixture script plays");
+    for mark in &marked {
+        let Value::Object(expect) = &mark.expect else { panic!("mark {} expects nothing", mark.name) };
+        for (name, wanted) in expect {
+            let found = facet(&mark.slice, name);
+            match (wanted, &found) {
+                // A map or list names only the entries it cares about.
+                (Value::Object(wanted), Value::Object(found)) => for (key, value) in wanted {
+                    assert_eq!(found.get(key), Some(value), "mark {}: {name}.{key}", mark.name);
+                },
+                (Value::Array(wanted), Value::Array(found)) => {
+                    let text = |values: &Vec<Value>| values.iter().map(Value::to_string).collect::<BTreeSet<_>>();
+                    assert_eq!(text(wanted), text(found), "mark {}: {name}", mark.name)
+                }
+                _ => assert_eq!(&found, wanted, "mark {}: {name}", mark.name),
+            }
+        }
+    }
+
+    for (name, states) in DRAWN {
+        let reached: BTreeSet<String> = marked.iter().map(|mark| facet(&mark.slice, name).to_string()).collect();
+        for state in states {
+            assert!(reached.contains(&json!(state).to_string()), "no mark reaches {name} {state}");
+        }
+    }
+    let statuses: BTreeSet<String> = marked.iter().flat_map(|mark| mark.slice.steps.iter().map(|view| json!(view.step.status).to_string())).collect();
+    for status in ["waiting", "queued", "running", "done", "failed", "held"] {
+        assert!(statuses.contains(&json!(status).to_string()), "no mark reaches step {status}");
+    }
+}
+
+#[test]
+fn an_event_seen_twice_changes_nothing() {
+    let approved = at_mark("approval-approved");
+    let replayed = at_mark("approval-replayed");
+    assert_eq!(approved.approval, replayed.approval);
+    assert_eq!(approved.run, replayed.run);
+}
+
+#[test]
+fn a_gap_keeps_the_lines_already_read_and_adds_only_what_fleet_still_keeps() {
+    let gap = at_mark("gap");
+    assert_eq!(gap.run.gap_at, Some(4));
+    let seqs: Vec<u64> = gap.run.lines.iter().map(|line| line.seq).collect();
+    // seq 6 fell into the gap and is not invented.
+    assert_eq!(seqs, [1, 2, 4, 5, 7]);
+}
+
+#[test]
+fn a_stale_reply_carries_the_current_revision_and_the_decision_already_made() {
+    let Some(ApprovalView { state: ApprovalState::Stale { current_revision, prior: Some(prior) }, .. }) = at_mark("approval-stale").approval else {
+        panic!("not stale");
+    };
+    assert_eq!((current_revision, prior.revision, prior.by.id.as_str()), (4, 2, "p_owner"));
+}
+
+#[test]
+fn a_press_while_offline_does_nothing() {
+    let mut slice = at_mark("interrupted");
+    assert!(!slice.press_approve());
+    assert_eq!(slice.outgoing(), None);
+}
