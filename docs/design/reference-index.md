@@ -67,6 +67,42 @@ The README says the addendum is "derived from the uploaded 120-entry Stitch arch
 The markup is drawn as received. No ledger correction names either file, so none is applied.
 Offline, as for every reference, the Tailwind CDN script is swapped for CSS compiled with Tailwind 3.4.17, and every request that is not a `data:` URL is blocked. The Google Fonts stylesheet asks for Inter and JetBrains Mono, and 10B-FN adds Newsreader 600. None of them loads, so each family stack falls through to a system face. Both renders drew Helvetica (Inter's `sans-serif` fallback) and Courier (JetBrains Mono's `monospace` fallback). Midnight's remote crew sprites are blocked and draw nothing; 10B-FN's monogram is CSS text and draws.
 
+| Role in 10B-FN | Element | Computed family | Face drawn |
+|---|---|---|---|
+| headline-lg | `h1.text-headline-lg` | `Inter, sans-serif` | Helvetica |
+| title-md | block titles, `h2.text-title-md` | `Inter, sans-serif` | Helvetica |
+| body, label, caption | `p.text-body-sm`, `.text-label-md`, `.text-caption-md` | `Inter, sans-serif` | Helvetica |
+| mono | `.font-mono` | `"JetBrains Mono", monospace` | Courier, with Menlo for one symbol glyph |
+| crew monogram | `.crew-pose-fox::after` | `Inter, sans-serif` | Helvetica |
+
+No element uses `font-display` or `font-headline`, so Newsreader is requested and never drawn.
+
+#### 10B-FN validation
+
+Measured in the offline render at 1440×900 from computed styles, element boxes and CDP platform fonts. Contrast composites every translucent layer down to the first opaque ground. Ledger version 5.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Config colours against `packs/fieldnotes/pack.json` | Pass | All 33 config colours equal their pack bindings, `focus` `#586FD5` included |
+| Colours outside the config | Discrepancy | `<style>:focus-visible { outline: 2px solid #586FD5; outline-offset: 2px }</style>` is a hex outside the config (its value is `focus`). Opacity modifiers: `bg-divider/60` on the separator, drawn `rgba(214,206,192,0.6)`, and `border-primary/40` on the selected step row. No arbitrary classes, `style` attributes or `rgb()` literals. |
+| Colours drawn | Pass | 15 computed colours. Each is a config role or one of the two opacity blends. |
+| Text contrast, 4.5:1 | Pass | Every visible text node, and the `::after` monogram, is 4.5 or more. The lowest are `execution` on `sidebar` 5.66 ("Streaming · 4.2s") and on `selection` 5.69 ("Running"). |
+| Indicator contrast, 3:1 | Discrepancy | Status dots 5.69 to 7.12, icons 6.29 to 7.81, and the separator's focus grip on its track 3.34 all pass. Three fall short. The selected step row's `border-primary/40` composites to `#98B0A3`, which is 2.31 against the elevated card. The selected nav row's `selection` fill is 1.01 on `sidebar`. The separator track is 1.22 on `canvas`. |
+| Muted ink | Pass, unused | `ink-muted` `#5B635E` colours no element. It would read 4.67 or more on every Fieldnotes ground (`disabled-surface` 4.67, `sidebar` 4.99). The ⋮⋮ grips use `ink-secondary` `#4C544F`, where R03 asks for `ink-muted`. |
+| Focus | Pass on value; discrepancy on source | All 13 focusable elements at `:focus-visible` draw `outline: solid 2px rgb(88,111,213)` with `outline-offset: 2px` and no ring shadow. That is `focus`, not `primary`, and it reads 3.64 on `sidebar`, 3.77 on `window`, 4.08 on `canvas` and 4.52 on `elevated`. It comes from an inline hex, not the `focus` role. Midnight 10B draws no focus of its own (browser default, `auto 1px #005FCC`). |
+| Radius 8pt | Pass for cards | The four block cards are 8px. Buttons, nav rows, the code block and the ⌘K keycap are 8px too (`rounded`), where R03 gives Button 6, NavRow 4, CodeBlock 4 and keycap 4. |
+| Inspector 360 | Pass | `aside.marlotte-inspector` is 360 wide (Midnight 10B: 340) |
+| Sidebar 240 | Pass | `aside.marlotte-sidebar` is 240 wide |
+| Handle space 24pt | Pass on width | Each ⋮⋮ `span.w-6` is 24×16. It is always shown (opacity 1), has `tabindex -1` and no role. |
+| Separator 8pt | Pass on width | `div.w-2.rounded-full.bg-divider/60` is 8×717 at x 656, centred in the 40pt column gap. It has `role=separator`, `aria-label` "Resize columns", `aria-orientation` vertical, `tabindex 0` and no `aria-valuenow`. Its 2×40 `bg-focus` grip always shows. R03 asks for a 1pt divider line inside an 8pt or wider hit target. |
+| Elevated cards | Pass | Card `#FFFFFF` (`elevated`) with a 1px `#D6CEC0` (`divider`) border. The header strip is `#EDE6D8` (`sidebar`) with a 1px `divider` rule below it, 49 tall. |
+| Block heights against Compact 160, Standard 280 and Tall 440 | Discrepancy | Plan Steps 275, Linked Resources 139, Live Verification 167, First mate Note 201. The blocks are sized by content, as Midnight 10B's are (266, 130, 158, 192). |
+| Content parity with Midnight 10B | Pass | The 68 visible text lines match in content and order. Only ARIA differs: the monogram's `aria-label` is "First mate monogram" (Midnight: "First mate Fox"), and the separator gains `role`, `aria-label` and `aria-orientation`. |
+| Crew fallback and species art | Pass, with a note | No `img`, background image or remote URL. The first mate is drawn as CSS `::after` "FM", which is `crew.roles.first-mate.monogram`: the built-in role step of the fallback chain. It reads 13.14 on `window`. The class is still `crew-pose-fox`, and the accessible name is "First mate monogram" where the role's name is "First mate". |
+| Fonts | Discrepancy | The config's display and headline families are `"New York", Newsreader, Georgia, serif`, which equals the pack's `display`. Body, title, label and caption are `"Inter", sans-serif`, where the pack has SF Pro first. Mono is `"JetBrains Mono", monospace`, where the pack has SF Mono first. The h1 and block titles have no display class, so they draw in body (table above), though registry v1 binds `headline-lg` and `title-md` to `display`. R03 names neither New York nor Newsreader. Ruling 4 lets a pack rebind families, so the pack's display face stands, but 10B-FN never draws it. The type scale equals registry v1 on all 10 roles. |
+| Code output tokens | Gap | The block is `bg-code-surface` `#1A2023`, and all three lines are `text-on-code-surface` `#E6ECEF` (13.81). Midnight 10B draws its ok lines in `primary` (9.94) and its running line in `execution` (8.52) on `window`. On Fieldnotes `code-surface`, `success` reads 2.09, `execution` 2.34, `failure` 2.47 and `attention` 2.59. Missing roles: code success ink, code running ink, code failure ink and code attention ink on `code-surface`. R03's CodeBlock uses the window surface. |
+| Atmosphere slot | Pass, absent | No atmosphere markup, image or background image. Ledger `voyage-atmosphere-asset`: not used in 10B. |
+
 ## Crew packs
 
 Marlotte owns the crew roles and their presentation states: registry v1 `crew.roles` gives each role its name and monogram, and `crew.states` gives `neutral`, `thinking` and `working`.
