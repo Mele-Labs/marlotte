@@ -335,6 +335,24 @@
       "rests_on": "voyage-atmosphere-asset (version 1): source 2400x800 px; design's illustrations-01 package at that size",
       "decision": "A pack image side may be 1 to 2400 pixels, declared and decoded, for every kind. One bound keeps a decoded image within 2400 x 2400 x 4 bytes, 22 MiB.",
       "bound_in": "ddd789f: pack::MAX_SIDE 2400; an_illustration_side_may_be_2400_pixels in crates/marlotte/src/theme/tests.rs loads 2400x800 and refuses 2401 declared and decoded; docs/contracts/runtime-themes.md states the limit."
+    },
+    {
+      "id": "voyage-atmosphere-art",
+      "version": 8,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The 1376×768 atmosphere PNG inlined in 17 specimens (sha256 prefix a60ff6a2eceb), which stood in for the voyage.atmosphere asset; no production art filled the slot",
+      "rests_on": "voyage-atmosphere-asset (version 1); design's illustrations-01 package, sha256 754ea2ebeaf5053cacef44f756dc61ae6d9530124626ff6fa5fb46bae5f2e857, its two approved voyage.atmosphere variants",
+      "decision": "Design's two voyage.atmosphere illustrations ship as built-in illustration packs, copied byte for byte. Midnight follows Voyage Midnight and Fieldnotes follows Voyage Fieldnotes until the person picks either pack or none.",
+      "spec": [
+        "crates/marlotte/design/packs/voyage-midnight/voyage-atmosphere-midnight.png: 2400×800, sha256 641c22649d69d011071c8f444fd85696891dfef873ef4f5b83d61f3d957407ab.",
+        "crates/marlotte/design/packs/voyage-fieldnotes/voyage-atmosphere-fieldnotes.png: 2400×800, sha256 23a42daf086386e44ac3306ac7ac9ccdaf86999791ad70db6d91fc1c8a33aa25.",
+        "Upscaled: the inventory gives source_dimensions 2172×724, so each image is about 10.5% larger than its generated original.",
+        "Design's package gives no attribution or redistribution terms; each pack.json says so.",
+        "The package ZIP is not kept in the repository; the hashes above identify its files."
+      ],
+      "bound_in": "7ffd975: the two packs and their install at startup; e50843c: default_illustration on each appearance and the Follow, pack and none picks; 690ba78: the Design Lab's voyage-atmosphere entry."
     }
   ]
 }

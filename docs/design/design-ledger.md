@@ -51,6 +51,7 @@ Every entry has these fields:
 | 6 | `fieldnotes-card-header` | amendment | approved | 2b4a60f's Fieldnotes card, with no header tint | Design review 2026-12-10; validation 02 and 10B-FN |
 | 7 | `renderer-chromium-159` | correction | approved | References cut with Chromium 151 (headless shell 1234), which nothing pinned | Coordinator ruling: use the pinned playwright-core's Chromium |
 | 8 | `pack-side-limit-2400` | amendment | approved | Engineering's 2048 px `MAX_SIDE`, which no design decision set | `voyage-atmosphere-asset`: source 2400×800 px |
+| 8 | `voyage-atmosphere-art` | amendment | approved | The 1376×768 atmosphere PNG inlined in 17 specimens, standing in for the asset | `voyage-atmosphere-asset`; design's illustrations-01 package |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -84,6 +85,18 @@ The production asset for the `voyage.atmosphere` illustration slot:
 
 A pack image side may be 1 to 2400 pixels, declared and decoded, for every kind. The 2048 limit was engineering's; no design decision set it, and it refused the approved 2400×800 atmosphere art. One bound for every side keeps a decoded image within 2400 × 2400 × 4 bytes, 22 MiB.
 Bound in `ddd789f` as `pack::MAX_SIDE`. `an_illustration_side_may_be_2400_pixels` in `crates/marlotte/src/theme/tests.rs` loads 2400×800 and refuses 2401, declared and decoded.
+
+## `voyage-atmosphere-art`
+
+Design's two approved `voyage.atmosphere` illustrations ship as built-in illustration packs, copied byte for byte from the illustrations-01 package (sha256 `754ea2ebeaf5053cacef44f756dc61ae6d9530124626ff6fa5fb46bae5f2e857`). The package ZIP is not kept; the file hashes identify it.
+
+| Pack | File | Size | sha256 |
+|---|---|---|---|
+| `voyage-midnight` | `crates/marlotte/design/packs/voyage-midnight/voyage-atmosphere-midnight.png` | 2400×800 | `641c22649d69d011071c8f444fd85696891dfef873ef4f5b83d61f3d957407ab` |
+| `voyage-fieldnotes` | `crates/marlotte/design/packs/voyage-fieldnotes/voyage-atmosphere-fieldnotes.png` | 2400×800 | `23a42daf086386e44ac3306ac7ac9ccdaf86999791ad70db6d91fc1c8a33aa25` |
+
+Midnight follows Voyage Midnight and Fieldnotes follows Voyage Fieldnotes until the person picks either pack or none. Both images are upscaled: the inventory gives `source_dimensions` 2172×724, about 10.5% smaller. Design's package gives no attribution or redistribution terms, and each `pack.json` says so.
+Bound in `7ffd975` (the packs and their install), `e50843c` (`default_illustration` and the three picks) and `690ba78` (the Design Lab's `voyage-atmosphere` entry).
 
 ## `missing-component-sheets`
 

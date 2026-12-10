@@ -334,7 +334,7 @@ All five are Midnight compositions at 1440×900, and none of them draws a focus 
 
 | Asset | Where it really is |
 |---|---|
-| Atmosphere image | Inlined as a PNG (not a JPG): 1376×768, 1,055,849 bytes, sha256 prefix `a60ff6a2eceb`. It appears in 17 HTML files: `accepted_06_images_…_study_2`, `accepted_09_01b`, `accepted_09_expressive_complex_…`, `accepted_09_option_03`, all four `exploration_05_*`, `final_10a`, `final_10d`, `final_10d_fn`, `reference_09_01a`, `validation_02_…_rich_…`, `validation_08`. The production asset is specified by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset). |
+| Atmosphere image | Inlined as a PNG (not a JPG): 1376×768, 1,055,849 bytes, sha256 prefix `a60ff6a2eceb`. It appears in 17 HTML files: `accepted_06_images_…_study_2`, `accepted_09_01b`, `accepted_09_expressive_complex_…`, `accepted_09_option_03`, all four `exploration_05_*`, `final_10a`, `final_10d`, `final_10d_fn`, `reference_09_01a`, `validation_02_…_rich_…`, `validation_08`. The production asset is specified by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), and the production art is in `crates/marlotte/design/packs/voyage-midnight/` and `crates/marlotte/design/packs/voyage-fieldnotes/` (ledger entry [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)). |
 | R03 preview boards inlined in specimens | 1600×1000 PNGs that are byte-identical to `reference_0N_*_preview/screen.png` (01 `df5de58260c6`, 02 `e868db3a8310`, 03 `bbac0378b449`, 06 `e9702125371b`, 07 `d307383c2f39`). They are inlined in action cards, durable references, B2, the composer and the live-stream screen. |
 | Crew artwork in specimens | A remote hotlink (`lh3.googleusercontent.com/aida/…`) cropped by CSS sprite classes (`crew-first-mate`, `crew-navigator`, `crew-engineer`, `crew-lookout`, `crew-pose-fox`). It is not in the ZIP and must not be fetched or shipped. |
 
@@ -399,7 +399,7 @@ None of these paths exists in the export. The generated docs describe a folder l
 | `StudyABlockInspector.html` | `exploration_05_right_click_block_inspector/code.html` |
 | `uploads/01-*` … `uploads/05-*` | `reference_{01,02,03,06,07}_*_spec.svg` and `reference_{01,02,03,06,07}_*_preview/screen.png`. The export numbers them 01, 02, 03, 06, 07, not 01–05. |
 | `uploads/image-af1f44.png` | `historical_superseded_08_six_character_crew_sheet_superseded_by_7_role_pack/screen.png` (by content) |
-| `images/voyage_atmosphere_horizon.jpg` | **Missing as a file.** It exists only as an inlined 1376×768 PNG (sha256 prefix `a60ff6a2eceb`) in 17 HTML files. Superseded by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset). |
+| `images/voyage_atmosphere_horizon.jpg` | **Missing as a file.** It exists only as an inlined 1376×768 PNG (sha256 prefix `a60ff6a2eceb`) in 17 HTML files. Superseded by ledger entry [`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset); the production art is `crates/marlotte/design/packs/voyage-{midnight,fieldnotes}/voyage-atmosphere-{midnight,fieldnotes}.png` ([`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)). |
 
 ## Composition vs specimen inconsistencies
 
