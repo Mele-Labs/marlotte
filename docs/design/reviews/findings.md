@@ -15,9 +15,9 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-5 | Major | Build strip: in-flight and failed states | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-6 | Major | Popovers: restoration copy | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-7 | Major | Update popover: Revert | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-8 | Major | Channel select: what a change does | awaiting decision | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-9 | Major | Updates page and sidebar badge | awaiting decision | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-10 | Major | Feedback composer: regular-build destination | awaiting decision | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-8 | Major | Channel select: what a change does | resolved | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-9 | Major | Updates page and sidebar badge | resolved | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-10 | Major | Feedback composer: regular-build destination | resolved | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-11 | Major | Feedback composer: container, focus, draft | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-12 | Major | Lifecycle: failure states | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-13 | Major | Fieldnotes select, menu, text area | awaiting decision | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
@@ -38,7 +38,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-voyage-slice-4 | Major | Two-column layout and divider | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-5 | Major | drag-resize (copy) | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-6 | Major | Live Verification, receipt, approval | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
-| UXR-20261210-voyage-slice-7 | Major | Workspace shell widths, sidebar | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-7 | Major | Workspace shell widths, sidebar | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-8 | Major | Fieldnotes nav selection, code output | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-9 | Minor | illustration-slot voyage.atmosphere | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-10 | Minor | drag-resize (height presets) | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |

@@ -62,6 +62,7 @@ Every entry has these fields:
 | 16 | `voyage-slice-rulings-2026-12-10` | amendment | approved | The accepted_05 specimens' drag preview shadow and rotation; conflict D for the drag preview; the Missing row for a drag preview elevation token | Owner, quiz Voyage slice round 1 |
 | 17 | `drag-preview-flat-lift-spec` | amendment | approved | Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10`, which stands | Owner, 2026-12-10 |
 | 18 | `quiz-agent-pictures` | amendment | approved | Ruling 5 of `owner-rulings-2026-12-10` as recorded: rich answers from the person, and the open question of where they attach | Owner, 2026-12-10, and the take "Rich quiz answers: where they attach" |
+| 19 | `voyage-slice-rulings-2026-12-10-round-2` | amendment | approved | The owner's earlier pick of the "2 new" count badge and the Previews tab on the Updates page, and the regular-build footer wording "Saved on this Mac for the next Job working on Marlotte" | Owner, quiz Voyage slice round 2 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -431,6 +432,23 @@ Open, for design:
 Not built yet: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them.
 
 Bound in `fa4ed8a`: `authority.md`, `reference-index.md` and the ledger.
+
+## Owner rulings (version 19)
+
+### `voyage-slice-rulings-2026-12-10-round-2`
+
+Four owner rulings, from the quiz Voyage slice round 2, 10 Dec 2026. The first answers D5 of the [Voyage slice proposal review](reviews/2026-12-10-voyage-slice-proposal.md#design-decisions) (finding 7). The other three answer findings 8, 9 and 10 of the [Update channel proposal review](reviews/2026-12-10-update-channel-proposal.md). Each option's description below is what the owner saw when he picked it.
+
+1. D5, the workspace below 1440 (Voyage slice finding 7). The owner chose "Adapt in steps". The sidebar drags between 200 and 320. The inspector becomes a sheet below about 1100. The sidebar becomes an overlay below 1024, and keeps its saved width. The columns stack at 768 and 360. The cost, as he saw it: it needs breakpoint roles and four renders per theme, and it waits on design's 10A layout below 1024. He rejected "Same columns, scroll sideways" and "Fixed 240 sidebar".
+2. Choosing an older channel (Update channel finding 8). The owner chose "Wait until it passes". When a channel's newest build is older than the running one, for example Nightly 61 to Stable, there is no downgrade. The popover says "You'll move to Stable when Stable passes Nightly 61". He rejected "Ask, then downgrade" and "Downgrade at once".
+3. The Updates page beside the popover (Update channel finding 9). The owner chose "Keep it as Build history". The popover's "Build history" opens the page. There is no "2 new" count badge. Previews are listed apart from channels. He rejected "Keep it as you picked it" and "Drop it, popover only".
+4. Where feedback on a regular build goes (Update channel finding 10). The owner chose "A Marlotte feedback list", with his own note, which overrides the option's wording that placed the list in Armada: "Stored as numbered reports in Marlotte's Fleet, readable from the CLI and API; the footer names the report number." The regular-build footer of the feedback composer names a report number, where the reviewed sketch said "Saved on this Mac for the next Job working on Marlotte". [The Fleet contract](../contracts/fleet.md) gives the capture side: report capture, and Project Posts that subscribe to incoming reports.
+
+Marlotte's Fleet is not built yet. A separate Job (`8b03ffe6`) is planning its first slice: the daemon, the catalogue, the report store, and `marlotte reports list` and `marlotte reports show`.
+
+Not built yet: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, and the four renders per theme. The registry roles for the limits and breakpoints are for engineering to propose. Ruling 1 waits on design's 10A layout below 1024. Also not built: the popover's wait message with a drawn state for an older channel (the state for a newer one is still to be drawn, per finding 8's acceptance), the Build history link and the page without its badge, previews listed apart from channels, and the feedback list with the footer's report number, which depends on Marlotte's Fleet.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

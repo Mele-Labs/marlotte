@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 18,
+  "version": 19,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -540,6 +540,24 @@
         "Not built: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them."
       ],
       "bound_in": "fa4ed8a: authority.md, reference-index.md and the ledger."
+    },
+    {
+      "id": "voyage-slice-rulings-2026-12-10-round-2",
+      "version": 19,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in an earlier ledger entry. It supersedes the owner's earlier pick of the take \"page\" in \"Where the Update list opens\", as revision 3 of the Update channel sketch draws it: the \"2 new\" count badge on the Updates sidebar entry, and the Previews tab among the channels. The Updates page stays, as Build history. It also supersedes the Update channel proposal's own wording for the regular-build feedback destination, \"Saved on this Mac for the next Job working on Marlotte\", and the option's wording that placed the feedback list in Armada",
+      "rests_on": "voyage-slice-rulings-2026-12-10; owner, quiz Voyage slice round 2, 2026-12-10",
+      "decision": "Four owner rulings, from the quiz Voyage slice round 2. Each option's description is what the owner saw when he picked it. 1. D5, the workspace below 1440 (Voyage slice finding 7, docs/design/reviews/2026-12-10-voyage-slice-proposal.md): \"Adapt in steps\". The sidebar drags between 200 and 320. The inspector becomes a sheet below about 1100. The sidebar becomes an overlay below 1024, and keeps its saved width. The columns stack at 768 and 360. The cost, as shown: it needs breakpoint roles and four renders per theme, and it waits on design's 10A layout below 1024. Rejected: \"Same columns, scroll sideways\" and \"Fixed 240 sidebar\". 2. Update channel finding 8, choosing a channel whose newest build is older than the running one, for example Nightly 61 to Stable (docs/design/reviews/2026-12-10-update-channel-proposal.md): \"Wait until it passes\". There is no downgrade. For that case the popover says \"You'll move to Stable when Stable passes Nightly 61\". Rejected: \"Ask, then downgrade\" and \"Downgrade at once\". 3. Update channel finding 9, the Updates page beside the popover: \"Keep it as Build history\". The popover's \"Build history\" opens the page. There is no \"2 new\" count badge. Previews are listed apart from channels. Rejected: \"Keep it as you picked it\" and \"Drop it, popover only\". 4. Update channel finding 10, where feedback on a regular build goes: \"A Marlotte feedback list\", with the owner's note, which overrides the option's wording that placed the list in Armada: \"Stored as numbered reports in Marlotte's Fleet, readable from the CLI and API; the footer names the report number.\" The footer of the feedback composer for a regular build therefore names a report number. docs/contracts/fleet.md gives the capture side: report capture, and Project Posts that subscribe to incoming reports. Marlotte's Fleet is not built yet. A separate Job (8b03ffe6) is planning its first slice: the daemon, the catalogue, the report store and `marlotte reports list` and `marlotte reports show`.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records these rulings. One Missing row records design's 10A layout below 1024, which ruling 1 waits on. No existing Missing row is settled by them.",
+        "docs/design/reference-index.md: conflict G, the sidebar, records the drag limits and the overlay below 1024. docs/design/token-reconciliation.md: the `sidebar_width` row records the limits. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the two reviews' Resolution: Voyage slice finding 7 and Update channel findings 8, 9 and 10 are resolved by ruling. Their acceptance criteria that ask for drawings and builds stay with the build.",
+        "Not built: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, the registry roles for the limits and breakpoints (for engineering to propose), and the four renders per theme. Ruling 1 waits on design's 10A layout below 1024.",
+        "Not built: the popover's wait message and the drawn state for a channel whose newest build is older. The state for a channel whose newest build is newer is still to be drawn (finding 8's acceptance). The Build history link, the Updates page without the count badge, and previews listed apart from channels are not built. The feedback list and the footer's report number are not built, and they depend on Marlotte's Fleet, which does not exist yet: Job 8b03ffe6 is planning its first slice."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

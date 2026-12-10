@@ -42,7 +42,7 @@ Family is the runtime-themes family: appearance, crew, illustration, or icons-mo
 | JSON property | Value | Class | Registry name | Family | Notes |
 |---|---|---|---|---|---|
 | `referenceViewport` | 1440×900 pt | Host | — (visual-regression fixture only) | appearance | Not a runtime token. It is used only by the acceptance screenshots. |
-| `layout.sidebarDefaultWidth` | 240 | Preference | `host.layout.sidebar_width` (default) | appearance | **Conflict.** The registry stores it as a host constant; R03, the JSON's own `sidebarPreference`, and acceptance §6 call it a personal preference. Keep 240 only as the default value. |
+| `layout.sidebarDefaultWidth` | 240 | Preference | `host.layout.sidebar_width` (default) | appearance | **Conflict.** The registry stores it as a host constant; R03, the JSON's own `sidebarPreference`, and acceptance §6 call it a personal preference. Keep 240 only as the default value. Ledger v19 ([`voyage-slice-rulings-2026-12-10-round-2`](design-ledger.md#voyage-slice-rulings-2026-12-10-round-2)) sets the drag limits at 200 to 320 and an overlay below 1024; the registry roles for the limits and breakpoints are for engineering to propose. |
 | `layout.sidebarPreference` | `personal-workspace-preference` | Preference | — (describes the row above) | appearance | Folded into `sidebar_width`, which is a preference |
 | `layout.documentPadding` | 32 | Host | `host.layout.document_padding` | appearance | Matches |
 | `layout.inspectorNominalWidth` | 360 | Host | proposed `host.layout.inspector_width` (absent) | appearance | **Missing from the registry.** Compositions use 320 and 340. |
