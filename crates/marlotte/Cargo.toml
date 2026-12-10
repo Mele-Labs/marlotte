@@ -1,0 +1,27 @@
+[package]
+name = "marlotte"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+build = "build.rs"
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.11", features = ["test-support"] }
+# The macOS platform: shaders compiled at start (no `metal` compiler with only the Command Line Tools), and
+# `font-kit`, without which gpui draws no text.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["runtime_shaders", "font-kit", "test-support"] }
+# `gpui_component::init` sets up the focus and key handling the Voyage row proof presses through.
+gpui-component = "=0.9.0"
+# Component specs are JSON. gpui already links this version.
+serde_json = "1"
+
+[build-dependencies]
+# The fixture fonts are WOFF2; gpui's text system takes TrueType, so the build unpacks them.
+wuff = { version = "0.2", default-features = false, features = ["brotli"] }
