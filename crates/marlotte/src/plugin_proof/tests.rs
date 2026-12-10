@@ -300,7 +300,7 @@ fn the_custom_view_owns_its_gestures_and_the_handle_sits_outside_it() {
     let mut open = open("plugin-view", &mut cx);
     let (gutter, padding) = open.cx.update(|_, cx| {
         let theme = theme::current(cx);
-        (theme.layout("drag_gutter"), theme.space("3"))
+        (theme.layout("drag_gutter"), theme.space("4"))
     });
     let (handle, frame, card) = (
         open.drawn(format!("handle-{AUDIT}")),

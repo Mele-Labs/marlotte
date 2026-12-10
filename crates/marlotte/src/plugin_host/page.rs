@@ -435,7 +435,6 @@ impl Page {
             .child(format!("Plugin: {plugin}"));
         // At a narrow width the header wraps rather than pushing the card past the page.
         let header = div().flex().flex_wrap().flex_none().items_center().gap(theme.space("2"))
-            .min_h(theme.layout("control_height_standard") + theme.space("2")).px(theme.space("3"))
             .child(gutter_el)
             .child(theme.text("label-md").apply(div()).min_w_0().debug_selector(|| format!("title-{place}"))
                 .text_color(theme.color("ink-primary")).child(title.clone()))
@@ -443,10 +442,11 @@ impl Page {
             .children(state.as_ref().map(|state| state_chip(state, theme)))
             .child(div().ml_auto().child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
 
-        // The content slot: the shared state in place of the content, or the host-drawn lines and the custom view.
+        // The content slot, a window-coloured panel as studies A1 and A2 draw it: the shared state in place of the
+        // content, or the host-drawn lines and the custom view.
         let slot = div().id(SharedString::from(format!("slot-{id}"))).debug_selector(|| format!("slot-{place}"))
             .flex_1().min_h(px(0.)).flex().flex_col().gap(theme.space("2"))
-            .px(theme.space("3")).pb(theme.space("3")).overflow_hidden();
+            .p(theme.space("3")).rounded(theme.length("radius-md")).bg(theme.color("window")).overflow_hidden();
         let slot = match &state {
             Some(state) => {
                 let run: Option<Run> = match state {
@@ -477,7 +477,6 @@ impl Page {
                     let region = div().id(SharedString::from(format!("frame-{id}"))).debug_selector(|| format!("frame-{place}"))
                         .track_focus(&frame).tab_stop(true)
                         .relative().flex_1().min_h(px(0.)).rounded(theme.length("radius-sm"))
-                        .bg(theme.color("window")).border(hairline).border_color(theme.color("divider"))
                         .on_key_down(move |event: &KeyDownEvent, window, cx| {
                             if event.keystroke.key == "enter" && enter.is_focused(window) {
                                 window.focus(&inner, cx);
@@ -499,12 +498,13 @@ impl Page {
         };
 
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
+            .p(theme.space("4")).gap(theme.space("3"))
             .rounded(theme.length("radius-md")).border(hairline)
             .border_color(theme.color(if selected { "primary" } else { "divider" }))
             // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
             // primary ring while it is held.
             .relative()
-            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "surface" }))
+            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "sidebar" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
             .when(moving, |el| el.child(held_ring(theme)))
             .capture_any_mouse_down(cx.listener(move |page, _, _, cx| {

@@ -223,6 +223,28 @@ fn the_block_card_reflows_to_fit_the_narrowest_frame() {
 }
 
 #[test]
+fn the_block_card_is_spaced_as_the_host_wrapper_specimens_space_it() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-card");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    window.update(&mut cx, |lab, window, cx| lab.show("block-wrapper", "rest", window, cx)).unwrap();
+    cx.run_until_parked();
+    let theme = cx.update(|cx| theme::current(cx));
+    let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+    let mut drawn = |selector: &'static str| visual.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+    let (card, slot, inspect) = (drawn("card-0"), drawn("slot-0"), drawn("inspect-0"));
+    // Studies A1 and A2: the card `p-4 space-y-3`, inside its hairline; the header as tall as its tallest action.
+    let edge = theme.layout("hairline") + theme.space("4");
+    assert_eq!(slot.left() - card.left(), edge, "{slot:?} in {card:?}");
+    assert_eq!(card.right() - slot.right(), edge);
+    assert_eq!(card.bottom() - slot.bottom(), edge);
+    assert_eq!(inspect.top() - card.top(), edge);
+    assert_eq!(slot.top() - inspect.bottom(), theme.space("3"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn drag_and_resize_frames_the_block_it_acts_on() {
     let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
     let dir = scratch("lab-drag-frame");

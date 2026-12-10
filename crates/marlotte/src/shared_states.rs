@@ -134,8 +134,11 @@ pub fn state_body(
     let (headline, detail) = state.words(plugin);
     let body = div().id(id.clone()).size_full().flex().flex_col().gap(theme.space("2"));
     if *state == State::Loading {
-        let bar = |width: f32| div().h(theme.space("3")).w(gpui::relative(width)).rounded(theme.length("radius-xs")).bg(theme.color("divider"));
-        return labelled(body.child(bar(0.6)).child(bar(0.9)).child(bar(0.75)), Role::ProgressIndicator, headline);
+        // Study A1's skeleton: two lines of text, then a block.
+        let bar = |height: &str, width: f32, role: &str| div().flex_none().h(theme.space(height)).w(gpui::relative(width))
+            .rounded(theme.length("radius-xs")).bg(theme.color(role));
+        let skeleton = body.child(bar("3", 0.75, "elevated")).child(bar("3", 0.5, "elevated")).child(bar("8", 1., "sidebar"));
+        return labelled(skeleton, Role::ProgressIndicator, headline);
     }
     let action = action.zip(state.action(plugin)).map(|((focus, run), words)| {
         let pressed = button(SharedString::from(format!("{id}.action")), words.clone(), focus, true, window, theme)
