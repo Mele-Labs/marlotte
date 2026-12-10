@@ -12,6 +12,7 @@
     "network": "blocked: only data: URLs load",
     "blocked": [
       "https://fonts.googleapis.com/css2",
+      "https://lh3.googleusercontent.com/aida/ALJJyrD1f7DHxeW0b8Zat3og-9H20D67y8yeW2wCQfDuR7R7sdRH02Y2K4j3Ran6qsHYw96bchrzUDd136W4C2kAWFv_qn-oc2008egTEtBBNrpmQCrDXsT_Mdzr59uHSKU5xLDWVVeVv1vU14251Aplk35ecOwLCi3mrI_veDv-p-NxgGIg2FqWIPKH4J6OBQ6fJGNWYZJmrbQKnCzABfiIW_90RiN_F89SGE9r-wbxlygl8exqckFmiGCHP1oucHwtYjzNsw",
       "https://lh3.googleusercontent.com/aida/ALJJyrDS61thHRv3owdj2-lzXruJ22EPjSgjJUUX6S-hFz_Yrw36g-BZhsY_q2JGnjkVYTzyoWro9n6jfRt5be33o2zE-byD1gOV4NRNhUm0t6yfc8XW4Jg91yKoN5SxlzBqEkD7DkhYYnGCQAaPwei2ncEy9PagKQUnfM-6-gD8VeEGrmso64joZsQ52gKZwX16aYZjioaC86sKRq9L5yHV8hsrFyxDBaCYWt-CwTyD8P185lCpusCsCBTNLw"
     ],
     "fonts_requested": [
@@ -19,10 +20,10 @@
       "JetBrains Mono"
     ],
     "fonts_used": {
-      ".SF NS": 1517,
-      "Apple Symbols": 12,
-      "Courier": 126,
-      "Helvetica": 294
+      ".SF NS": 1739,
+      "Apple Symbols": 24,
+      "Courier": 204,
+      "Helvetica": 404
     }
   },
   "references": [
@@ -412,6 +413,53 @@
       ]
     },
     {
+      "id": "shared-states.offline.fieldnotes",
+      "component": "shared-states",
+      "state": "offline",
+      "theme": "fieldnotes",
+      "specimen": "stitch_armada_midnight_design_system/validation_02_theme_comparison_rich_plugins_spatial/code.html",
+      "selector": ".theme-fieldnotes section:nth-of-type(5) > .m-sidebar",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 751,
+        "y": 724,
+        "width": 524,
+        "height": 83
+      },
+      "png": "shared-states.offline.fieldnotes.png",
+      "png_sha256": "ad367be90a40cb16bc4524c45dc2358c9adef88af1b8efdb82403a4d48afb3c8",
+      "text_boxes": [
+        [
+          13,
+          8,
+          218.7,
+          14
+        ],
+        [
+          438.98,
+          8,
+          72.02,
+          14
+        ],
+        [
+          13,
+          49,
+          270.81,
+          14
+        ],
+        [
+          461.97,
+          49,
+          38.03,
+          14
+        ]
+      ]
+    },
+    {
       "id": "shared-states.repair.midnight",
       "component": "shared-states",
       "state": "repair",
@@ -594,6 +642,47 @@
       ]
     },
     {
+      "id": "drag-resize.hover.midnight",
+      "component": "drag-resize",
+      "state": "hover",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/accepted_05_spatial_drag_handles_previews_insertion_indicators/code.html",
+      "selector": "section:nth-of-type(1) > .grid > :nth-child(2) > .bg-elevated",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 512,
+        "y": 211,
+        "width": 416,
+        "height": 54
+      },
+      "png": "drag-resize.hover.midnight.png",
+      "png_sha256": "237fe3f2193e21bb60e100c92d3f6a295d766afae151d7b3cdc6bfc9a7d997bf",
+      "text_boxes": [
+        [
+          15.42,
+          18,
+          13.14,
+          18
+        ],
+        [
+          40,
+          11,
+          114.16,
+          16
+        ],
+        [
+          40,
+          28,
+          109.25,
+          15
+        ]
+      ]
+    },
+    {
       "id": "drag-resize.grabbed.midnight",
       "component": "drag-resize",
       "state": "grabbed",
@@ -632,6 +721,54 @@
           32,
           153.03,
           15
+        ]
+      ]
+    },
+    {
+      "id": "drag-resize.pointer-held.midnight",
+      "component": "drag-resize",
+      "state": "pointer-held",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/accepted_05_spatial_drag_handles_previews_insertion_indicators/code.html",
+      "selector": "section:nth-of-type(2) > .grid > :nth-child(1) .bg-elevated",
+      "outset": 2,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 66,
+        "y": 438,
+        "width": 608,
+        "height": 78
+      },
+      "png": "drag-resize.pointer-held.midnight.png",
+      "png_sha256": "19d6d8eb05634e9a74e95508acc1eeecdd05e03b77855c9974ccefa861be1655",
+      "text_boxes": [
+        [
+          16.89,
+          24.99,
+          13.45,
+          18.23
+        ],
+        [
+          40.18,
+          18.4,
+          213,
+          19.71
+        ],
+        [
+          39.9,
+          35.39,
+          208.71,
+          18.64
+        ],
+        [
+          541.7,
+          35.15,
+          41.4,
+          15.72
         ]
       ]
     },

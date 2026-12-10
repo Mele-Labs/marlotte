@@ -27,7 +27,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("voyage-row", &["rest", "focused"][..]),
         ("block-wrapper", &["rest", "selected", "content-focused", "inspecting"]),
         ("shared-states", &["unavailable", "disabled", "offline", "repair", "loading", "error"]),
-        ("drag-resize", &["handle-focused", "grabbed", "aimed", "resizing"]),
+        ("drag-resize", &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"]),
         ("crew-avatar", &["neutral", "thinking", "working"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
     ]);
@@ -43,7 +43,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
 #[test]
 fn every_reference_is_a_catalogued_state_cut_from_its_specimens_at_its_crop() {
     let manifest = references::manifest();
-    assert_eq!(manifest.references.len(), 17);
+    assert_eq!(manifest.references.len(), 20);
     assert!(manifest.offline.blocked.iter().any(|url| url.starts_with("https://fonts.googleapis.com")), "the fonts were blocked");
     for reference in &manifest.references {
         let entry = entry(&reference.component).unwrap_or_else(|| panic!("{} is not in the catalogue", reference.id));
@@ -62,6 +62,8 @@ fn a_reference_is_found_by_component_state_theme_and_character_art() {
     assert_eq!(id("block-wrapper", "rest", MIDNIGHT, true), Some("block-wrapper.rest.midnight"));
     // No reference has a theme of its own unless the manifest says so.
     assert_eq!(id("block-wrapper", "rest", FIELDNOTES, true), None);
+    assert_eq!(id("shared-states", "offline", FIELDNOTES, true), Some("shared-states.offline.fieldnotes"));
+    assert_eq!(id("shared-states", "offline", MIDNIGHT, true), Some("shared-states.offline.midnight"));
     assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, true), Some("crew-avatar.neutral.midnight"));
     assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, false), Some("crew-avatar.neutral.midnight.monogram"));
     assert_eq!(id("crew-avatar", "neutral", FIELDNOTES, false), None);
@@ -380,6 +382,46 @@ fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and
     assert!(near(above_held, "primary"), "in a primary ring: {above_held:?}");
     assert!(near(ring_outer, "primary"), "as wide as the focus ring outside the card: {ring_outer:?}");
     assert!(near(card_edge, "elevated"), "with no border inside it: {card_edge:?}");
+}
+
+#[test]
+fn the_hover_state_puts_the_pointer_over_the_card_and_pointer_held_holds_it_by_the_pointer() {
+    use crate::plugin_host::page::{Gesture, Page};
+    let mut lab = Lab::open("lab-hover-held");
+    let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
+    let near = |seen: [i32; 3], role: &str| {
+        let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
+        seen.iter().zip([r, g, b]).all(|(a, b)| (a - (b * 255.).round() as i32).abs() <= 2)
+    };
+    let inset = registry().host.layout["document_padding"];
+    // The page, whether its handle has focus, and a pixel in the card's header left of the handle's gutter.
+    let mut show = |state: &str, x: f32, y: f32| {
+        lab.update(|lab, window, cx| lab.show("drag-resize", state, window, cx));
+        let frame = lab.frame();
+        // The hover state moves the pointer on the platform's next frame, which a headless window never asks for,
+        // so the test makes the same move once the page has laid the block out.
+        if state == "hover" {
+            lab.update(|lab, window, cx| {
+                let block = lab.native.clone().downcast::<Page>().unwrap().read(cx).laid_out(0).expect("the block is laid out");
+                let over = gpui::MouseMoveEvent { position: block.center(), ..Default::default() };
+                window.dispatch_event(gpui::PlatformInput::MouseMove(over), cx);
+            });
+        }
+        let frame = if state == "hover" { lab.frame() } else { frame };
+        let pixel = frame.get_pixel(((inset + x) * scale) as u32, ((inset + y) * scale) as u32).0;
+        lab.update(|lab, window, cx| {
+            let page = lab.native.clone().downcast::<Page>().unwrap();
+            let page = page.read(cx);
+            (page.gesture.clone(), page.blocks[0].read(cx).handle.is_focused(window), [pixel[0], pixel[1], pixel[2]].map(i32::from))
+        })
+    };
+    let (gesture, focused, hovered) = show("hover", 6., 20.);
+    assert_eq!((gesture, focused), (None, false), "nothing is held or focused: the pointer alone reveals the card");
+    assert!(near(hovered, "hover"), "the card under the pointer: {hovered:?}");
+    let (gesture, focused, above) = show("pointer-held", 40., -1.);
+    assert!(matches!(gesture, Some(Gesture::Move { from: 0, pointer: true, .. })), "held by the pointer: {gesture:?}");
+    assert!(focused, "its handle has focus, as a press on it leaves it");
+    assert!(near(above, "primary"), "in a primary ring: {above:?}");
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! What the Design Lab can draw. A component joins with one entry: its states, the specimens its references are cut
 //! from, and how production code mounts it in a state. The shell reads nothing else.
 
-use gpui::{div, prelude::*, AnyView, App, Context, Window};
+use gpui::{div, prelude::*, AnyView, App, Context, MouseMoveEvent, PlatformInput, Window};
 
 use crate::plugin_host::page::Page;
 use crate::plugin_proof::{page_specs, AUDIT};
@@ -47,6 +47,8 @@ pub const CATALOGUE: &[Entry] = &[
             "accepted_03_extensible_plugin_provider_states_study_a2",
             // Its loading block: study C names the loading state but draws only a caption card for it.
             "accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1",
+            // Its Fieldnotes offline block, the host wrapper in the theme comparison.
+            "validation_02_theme_comparison_rich_plugins_spatial",
         ],
         inset: Some("document_padding"),
         mount: shared_states,
@@ -54,7 +56,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "drag-resize",
         name: "Drag and resize",
-        states: &["handle-focused", "grabbed", "aimed", "resizing"],
+        states: &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"],
         specimens: &[
             "accepted_05_spatial_drag_handles_previews_insertion_indicators",
             "accepted_05_keyboard_reordering_resize_handle_specs",
@@ -126,9 +128,25 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
         let audit = page.blocks[audit_place].clone();
         let id = audit.entity_id();
         match state {
+            // Hover is drawn by where the pointer is, so a real move puts it over the block once a frame has laid it
+            // out. The person's next move takes it away again.
+            "hover" => {
+                let page = cx.entity();
+                window.on_next_frame(move |window, cx| {
+                    if let Some(block) = page.read(cx).laid_out(0) {
+                        let over = MouseMoveEvent { position: block.center(), ..Default::default() };
+                        window.dispatch_event(PlatformInput::MouseMove(over), cx);
+                    }
+                });
+            }
             "grabbed" => {
                 window.focus(&audit.read(cx).handle.clone(), cx);
                 page.grab(id, false, cx);
+            }
+            // As a press on the handle leaves it. No button is down, so the person's next move drops it where it is.
+            "pointer-held" => {
+                window.focus(&audit.read(cx).handle.clone(), cx);
+                page.grab(id, true, cx);
             }
             "aimed" => {
                 window.focus(&audit.read(cx).handle.clone(), cx);

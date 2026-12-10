@@ -190,6 +190,11 @@ impl Page {
         self.blocks.iter().position(|known| known.entity_id() == block)
     }
 
+    /// The block at `place` where the last frame laid it out, in window coordinates.
+    pub fn laid_out(&self, place: usize) -> Option<Bounds<Pixels>> {
+        self.laid_out.borrow().get(place).copied()
+    }
+
     /// Every instance as it stands, with its place and size under the host's extension. Nothing about the plugin's
     /// state is written, so a disabled or failed plugin exports the same instance, and a block nobody moved or
     /// resized exports as it was loaded: a whole height is written as a whole number.
