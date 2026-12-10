@@ -190,6 +190,35 @@ fn the_width_sizes_the_native_frame() {
 }
 
 #[test]
+fn the_block_card_reflows_to_fit_the_narrowest_frame() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-narrow");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    window.update(&mut cx, |lab, window, cx| {
+        lab.show("block-wrapper", "rest", window, cx);
+        lab.set_width(Width::Fixed(widths()[3]), cx);
+    }).unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(window.into(), &mut cx);
+    let mut drawn = |selector: &'static str| visual.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+    let (frame, card) = (drawn("native-frame"), drawn("card-0"));
+    assert_eq!(frame.size.width, px(360.));
+    let inside = |outer: Bounds<Pixels>, inner: Bounds<Pixels>| {
+        inner.left() >= outer.left() && inner.right() <= outer.right() && inner.top() >= outer.top()
+    };
+    assert!(inside(frame, card), "the card fits the frame: {card:?} in {frame:?}");
+    // Nothing in the header is pushed past the card, and it still reads handle, title, then Inspect.
+    let (handle, title, inspect) = (drawn("handle-0"), drawn("title-0"), drawn("inspect-0"));
+    for part in [handle, title, inspect] {
+        assert!(inside(card, part), "{part:?} is inside the card {card:?}");
+    }
+    assert!(handle.right() <= title.left(), "the handle comes before the title");
+    assert!(title.top() < inspect.top() || title.right() <= inspect.left(), "the title comes before Inspect");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn each_state_draws_differently() {
     let mut lab = Lab::open("lab-state");
     for component in ["block-wrapper", "shared-states", "drag-resize"] {

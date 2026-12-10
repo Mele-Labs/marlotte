@@ -1,7 +1,7 @@
 //! The page the host lays blocks out on, and the wrapper every block is drawn in.
 //!
-//! The wrapper is the host's: a drag gutter outside the card with the block's one handle, the card's header with
-//! the title, the plugin as its source and the Host Actions, the content slot, and a resize strip under the card.
+//! The wrapper is the host's: the card's header with a drag gutter holding the block's one handle, the title, the
+//! plugin as its source and the Host Actions, then the content slot, and a resize strip under the card.
 //! The plugin draws only in the content slot, from its render description, and in its custom-view frame, whose
 //! gestures are its own. Placement and size go through gestures that land the same from pointer and keyboard, with
 //! one undo entry per committed gesture and none for a cancelled one.
@@ -413,7 +413,8 @@ impl Page {
             .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| page.on_handle_key(id, event, cx)))
             .child(grip)
             .children(handle_focused.then(|| ring(theme)));
-        let gutter_el = div().w(gutter).flex_none().flex().justify_center().pt(theme.space("2"))
+        // The gutter is reserved inside the card whether the handle shows or not, so the title never moves.
+        let gutter_el = div().w(gutter).flex_none().flex().justify_center()
             .child(labelled(handle_el, Role::Button, format!("Move {title}")));
 
         // The header: title, source, state, and the Host Actions.
@@ -424,9 +425,12 @@ impl Page {
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
             .bg(theme.color("window")).text_color(theme.color("primary"))
             .child(format!("Plugin: {plugin}"));
-        let header = div().flex().flex_none().items_center().gap(theme.space("2"))
-            .h(theme.layout("control_height_standard") + theme.space("2")).px(theme.space("3"))
-            .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(title.clone()))
+        // At a narrow width the header wraps rather than pushing the card past the page.
+        let header = div().flex().flex_wrap().flex_none().items_center().gap(theme.space("2"))
+            .min_h(theme.layout("control_height_standard") + theme.space("2")).px(theme.space("3"))
+            .child(gutter_el)
+            .child(theme.text("label-md").apply(div()).min_w_0().debug_selector(|| format!("title-{place}"))
+                .text_color(theme.color("ink-primary")).child(title.clone()))
             .child(source)
             .children(state.as_ref().map(|state| state_chip(state, theme)))
             .child(div().ml_auto().child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
@@ -486,7 +490,7 @@ impl Page {
             }
         };
 
-        let card = div().id(SharedString::from(format!("card-{id}"))).flex().flex_col().h(px(height))
+        let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
             .rounded(theme.length("radius-md")).border(hairline)
             .border_color(theme.color(if selected { "primary" } else { "divider" }))
             .bg(theme.color(if moving { "pressed" } else { "surface" }))
@@ -538,16 +542,16 @@ impl Page {
             let at = -(gap + px(INSERTION)) / 2.;
             let end = px(INSERTION * 3.);
             let dot = || div().absolute().top(-(end - px(INSERTION)) / 2.).size(end).rounded_full().bg(theme.color("primary"));
-            let line = div().absolute().left(gutter).right_0().h(px(INSERTION)).bg(theme.color("primary"))
+            let line = div().absolute().left_0().right_0().h(px(INSERTION)).bg(theme.color("primary"))
                 .child(dot().left(-end / 2.)).child(dot().right(-end / 2.));
             if top { line.top(at) } else { line.bottom(at) }
         };
         let last = self.blocks.len() - 1;
 
         let wrapper = div().id(SharedString::from(format!("block-{id}"))).debug_selector(|| format!("block-{place}"))
-            .group(group).relative().flex()
-            .child(gutter_el)
-            .child(div().flex_1().flex().flex_col().child(card).child(labelled(strip, Role::Splitter, format!("Resize {title}"))))
+            .group(group).relative().min_w_0().flex().flex_col()
+            .child(card)
+            .child(labelled(strip, Role::Splitter, format!("Resize {title}")))
             .children((landing == Some(place)).then(|| marker(true)))
             .children((place == last && landing == Some(last + 1)).then(|| marker(false)));
         labelled(wrapper, Role::Group, title).into_any_element()
@@ -633,7 +637,7 @@ impl Render for Page {
         div().id("plugin-page").track_focus(&self.focus).size_full().relative().flex()
             .bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
             .on_key_down(cx.listener(Self::on_key))
-            .child(div().id("plugin-page-scroll").flex_1().h_full().overflow_y_scroll().p(theme.layout("document_padding")).child(list))
+            .child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll().p(theme.layout("document_padding")).child(list))
             .children(inspector)
             .child(follow)
     }

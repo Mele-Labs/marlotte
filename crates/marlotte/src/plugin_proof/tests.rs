@@ -298,14 +298,19 @@ fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
 fn the_custom_view_owns_its_gestures_and_the_handle_sits_outside_it() {
     let mut cx = app();
     let mut open = open("plugin-view", &mut cx);
-    let gutter = open.cx.update(|_, cx| theme::current(cx).layout("drag_gutter"));
-    let (handle, frame, block) = (
+    let (gutter, padding) = open.cx.update(|_, cx| {
+        let theme = theme::current(cx);
+        (theme.layout("drag_gutter"), theme.space("3"))
+    });
+    let (handle, frame, card) = (
         open.drawn(format!("handle-{AUDIT}")),
         open.drawn(format!("frame-{AUDIT}")),
-        open.drawn(format!("block-{AUDIT}")),
+        open.drawn(format!("card-{AUDIT}")),
     );
-    assert!(handle.right() <= block.left() + gutter && handle.right() < frame.left(), "the handle is in the gutter: {handle:?} {frame:?}");
-    assert!(!handle.intersects(&frame));
+    // The handle is in the gutter reserved at the card's leading edge, inside the card and outside the custom content.
+    assert!(card.contains(&handle.origin) && card.contains(&handle.bottom_right()), "the handle is in the card: {handle:?} {card:?}");
+    assert!(handle.right() <= card.left() + padding + gutter, "the handle is in the gutter: {handle:?} {card:?}");
+    assert!(handle.bottom() <= frame.top() && !handle.intersects(&frame), "the handle is outside the custom view: {handle:?} {frame:?}");
 
     // A pointer sweep across the matrix is the plugin's: the block neither moves nor resizes, and nothing is undoable.
     let (order, heights) = (open.order(), open.heights());
