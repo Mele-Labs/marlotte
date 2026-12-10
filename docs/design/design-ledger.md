@@ -54,6 +54,7 @@ Every entry has these fields:
 | 8 | `voyage-atmosphere-art` | amendment | approved | The 1376×768 atmosphere PNG inlined in 17 specimens, standing in for the asset | `voyage-atmosphere-asset`; design's illustrations-01 package |
 | 9 | `control-roles-provisional` | open-question | open | The specimens' `primary/20` and `primary/40`, which R03 forbids; `divider` as a control's only edge, 1.24:1 at worst | Engineering proposal for the shared updater controls |
 | 10 | `ux-review-capability` | amendment | approved | `reference-index.md` §Precedence: the five-tier table as the only order of sources | Owner direction 2026-12-10 (UX review capability request, sections 3 and 4); proposal approved by the owner |
+| 11 | `expedition-crew-portraits` | amendment | approved | reference-index.md's "Marlotte ships no Expedition Crew art" | Owner's ruling 2; design's crew-01 package |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -265,6 +266,47 @@ The owner's design principles are owner direction, recorded in [principles.md](p
 The owner's five-step precedence replaces the tier table as the order of sources. [authority.md](authority.md#the-steps-and-the-reference-indexs-tiers) places each tier in a step. Native Design Lab evidence is a new step 4, below every design source, so a render never promotes itself.
 A change that alters what a person sees or does gets an independent UX review, as [ux-review-workflow.md](ux-review-workflow.md) sets out.
 Bound in `COMMIT`: `docs/design/principles.md`, `authority.md`, `ux-review.md`, `ux-review-workflow.md`, `ux-review-template.md`, `components.md`, `reviews/` and `.claude/agents/ux-reviewer.md`.
+
+## Design approval (version 11)
+
+### `expedition-crew-portraits`
+
+Design's seven Expedition Crew v1 neutral portraits ship byte for byte as the built-in crew pack `expedition-crew` 1.0.0, copied from the crew-01 package (sha256 `102b296cf99a3fdadfb6ee5c9aa11280dc9fd487c7911766931cdbf003ffbe39`). The package ZIP is not kept; the file hashes identify it.
+The pack installs with the app and is the person's pick, apart from appearance and illustration. The default crew stays none, so each role draws its monogram until the pack is picked. Thinking and working draw the role's neutral through the crew chain, and nothing animates.
+
+| Role | File in `crates/marlotte/design/packs/expedition-crew/` | Size | sha256 |
+|---|---|---|---|
+| `first-mate` | `first-mate.neutral.png` | 512×512 | `58fb537d32715da5a3ee74aad37d8d83c2899b22c7b4948e5f61c786db25821f` |
+| `navigator` | `navigator.neutral.png` | 512×512 | `cbab0cbb99b821e43e9a06cef657c8b74da938d33e9969f0e49038eb9e07f52f` |
+| `bosun` | `bosun.neutral.png` | 512×512 | `1bfcb908c679c57db6651855e8c82913b0d0be118b96de2670652d670217a3fc` |
+| `carpenter` | `carpenter.neutral.png` | 512×512 | `c82313f4ded8faf4a965340da172f5ee093de537a2f5bce00a62e1cc64f38861` |
+| `lookout` | `lookout.neutral.png` | 512×512 | `99a7933f465233221a78a7efebd5c636720709efc792b5d9f58983f61743f20c` |
+| `surveyor` | `surveyor.neutral.png` | 512×512 | `ba90e0bdc8a3de8431374be67dbb9cac15f11ece047704c5e6aad5a0c47651b1` |
+| `quartermaster` | `quartermaster.neutral.png` | 512×512 | `3025c7cd266cf4d73b225b07b9174016b1b9284b168cda84070e955e92ebddbd` |
+
+| Inventory field | `pack.json` |
+|---|---|
+| `pack` "Expedition Crew" | `label` |
+| `version` 1 | `version` "1.0.0" |
+| `role`, `state` | the asset key `role.neutral` |
+| `file` | the asset's `path` |
+| `sha256`, `width`, `height` | the same fields |
+| `fit` "contain" on every asset | the pack's `fit` |
+| `species` | `characters[role].name`, with a `description` written from the art |
+| `color` | none: the schema has no field for it, and it is not carried |
+
+Every portrait's alpha is binary, 0 or 255, with black under the transparent area, so there is no light fringe or leftover checkerboard, and straight and premultiplied colour draw alike. The opaque boxes all end at y 496 of 512. Their tops run from 61 to 133 and their alpha centroids from 290 to 330 down.
+Design's package gives no attribution or redistribution terms, and `pack.json` says so.
+Bound in `952b1f9`: the pack, its install at startup (`theme::BUILT_IN_CREWS`), the Design Lab's `crew-portraits` entry, and the tests in `crates/marlotte/src/theme/tests.rs` and `design_lab/tests.rs`.
+
+For design:
+
+1. Each role's inventory `color` (`#8FA2F7` to `#D99585`) has no place in the pack schema. Is it a per-role accent, and if so, what draws it?
+2. Attribution and redistribution terms.
+3. Confirm the seven character descriptions in `pack.json`.
+4. With binary alpha and gpui's unmipmapped sampling, outlines stair-step at 24 and 32 pt, and fine whiskers break up. Anti-aliased edges, or renditions drawn for the small sizes, would fix it.
+5. The portraits are framed differently. The opaque top varies by 72 source pixels and the centroid by 40, so heads sit at different heights in a row of avatars.
+6. Thinking and working poses, and posters, which [runtime-themes](../contracts/runtime-themes.md) asks design to supply.
 
 ## Focus validation (version 1)
 

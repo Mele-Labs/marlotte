@@ -71,7 +71,7 @@ No element uses `font-display` or `font-headline`, so Newsreader is requested an
 
 #### 10B-FN validation
 
-Measured in the offline render at 1440×900 from computed styles, element boxes and CDP platform fonts. Contrast composites every translucent layer down to the first opaque ground. Ledger version 5.
+Measured in the offline render at 1440×900 from computed styles, element boxes and CDP platform fonts. Contrast composites every translucent layer down to the first opaque ground. Measured at ledger version 5 and not re-measured since; the ledger is now at version 11.
 
 | Check | Result | Evidence |
 |---|---|---|
@@ -116,8 +116,8 @@ The Expedition Crew is the flagship crew pack, composed with Midnight. By the ow
 The crew pack manifest (format 1, `crates/marlotte/src/theme/pack.rs`) may name and describe each role's character in an optional `characters` map, keyed by registry role ID.
 The pack's `label` names the pack in the picker. `assets` maps `role.state` to a still or an animation, with media, dimensions and poster. The pack's `fit` is `contain` (the default) or `cover`; an asset may set its own.
 The accessible name is the role's registry `name`, so a screen reader hears "Bosun" whichever character a pack draws.
-An Expedition Crew pack would carry the table above in its `characters` map, as `"bosun": { "name": "Bear" }` and so on; the species stays in the pack, never in Marlotte's source.
-Marlotte ships no Expedition Crew art. The built-in crew is the role monogram.
+The Expedition Crew pack carries the table above in its `characters` map, as `"bosun": { "name": "Bear", "description": … }` and so on; the species stays in the pack, never in Marlotte's source.
+Marlotte ships the Expedition Crew's art: design's seven neutral portraits, byte for byte, in `crates/marlotte/design/packs/expedition-crew/` (`expedition-crew` 1.0.0, ledger `expedition-crew-portraits`). It installs with the app and is the person's pick. The default crew is none, so each role draws its monogram until the pack is picked. Thinking and working draw the role's neutral.
 
 ### Count per tier
 

@@ -101,6 +101,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The 2048 px pack image limit | `pack-side-limit-2400` |
 | References cut with Chromium 151 | `renderer-chromium-159` |
 | The tier table as the only precedence | This file (`ux-review-capability`) |
+| "Marlotte ships no Expedition Crew art" | `expedition-crew-portraits` |
 
 ### Missing
 
@@ -115,3 +116,4 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Honouring macOS text scaling | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
 | Whether tier-3 theme specs rank above tier-2 specimens, as step 1 places them | [The steps and the reference index's tiers](#the-steps-and-the-reference-indexs-tiers) |
 | Five disagreements between the principles and earlier decisions | [principles.md](principles.md#disagreements-to-settle) |
+| The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |

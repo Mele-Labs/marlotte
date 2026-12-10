@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 10,
+  "version": 11,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -388,6 +388,36 @@
         "docs/design/ux-review-workflow.md: triggers, dispatch, input contract and finding statuses; docs/design/reviews/ holds the records."
       ],
       "bound_in": "COMMIT: the UX review docs and .claude/agents/ux-reviewer.md."
+    },
+    {
+      "id": "expedition-crew-portraits",
+      "version": 11,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "reference-index.md, Crew packs: \"Marlotte ships no Expedition Crew art. The built-in crew is the role monogram.\" No crew art had shipped; the specimens' crew art is a remote hotlink that must not be fetched or shipped",
+      "rests_on": "Owner's ruling 2 (the crew's identities); design's crew-01 package, sha256 102b296cf99a3fdadfb6ee5c9aa11280dc9fd487c7911766931cdbf003ffbe39, its approved Expedition Crew v1 neutral portraits",
+      "decision": "Design's seven neutral portraits ship byte for byte as the built-in crew pack expedition-crew 1.0.0, contained, with a characters map. It installs with the app and is the person's pick, apart from appearance and illustration; the default crew stays none, so a role draws its monogram until it is picked. Thinking and working draw each role's neutral through the crew chain; nothing animates.",
+      "spec": [
+        "crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png: 512×512, sha256 58fb537d32715da5a3ee74aad37d8d83c2899b22c7b4948e5f61c786db25821f.",
+        "navigator.neutral.png: 512×512, sha256 cbab0cbb99b821e43e9a06cef657c8b74da938d33e9969f0e49038eb9e07f52f.",
+        "bosun.neutral.png: 512×512, sha256 1bfcb908c679c57db6651855e8c82913b0d0be118b96de2670652d670217a3fc.",
+        "carpenter.neutral.png: 512×512, sha256 c82313f4ded8faf4a965340da172f5ee093de537a2f5bce00a62e1cc64f38861.",
+        "lookout.neutral.png: 512×512, sha256 99a7933f465233221a78a7efebd5c636720709efc792b5d9f58983f61743f20c.",
+        "surveyor.neutral.png: 512×512, sha256 ba90e0bdc8a3de8431374be67dbb9cac15f11ece047704c5e6aad5a0c47651b1.",
+        "quartermaster.neutral.png: 512×512, sha256 3025c7cd266cf4d73b225b07b9174016b1b9284b168cda84070e955e92ebddbd.",
+        "Inventory to pack.json: pack becomes label; version 1 becomes 1.0.0; role and state become the asset key role.neutral; file becomes path; sha256, width and height carry over; each asset's fit contain becomes the pack's fit; species becomes characters[role].name, with a description written from the art for design to confirm; color has no field and is not carried.",
+        "Design's package gives no attribution or redistribution terms; pack.json says so.",
+        "Every portrait's alpha is binary, 0 or 255, with black under the transparent area: no light fringe, no leftover checkerboard, and straight and premultiplied draw alike. Opaque boxes all end at y 496 of 512; tops run 61 to 133 and alpha centroids 290 to 330 down.",
+        "The package ZIP is not kept in the repository; the hashes above identify its files.",
+        "For design 1: each role's inventory color (#8FA2F7 to #D99585) has no place in the pack schema. Is it a per-role accent, and if so what draws it?",
+        "For design 2: attribution and redistribution terms.",
+        "For design 3: confirm the seven character descriptions in pack.json.",
+        "For design 4: with binary alpha and gpui's unmipmapped sampling, outlines stair-step at 24 and 32 pt and fine whiskers break up. Anti-aliased edges, or renditions drawn for the small sizes, would fix it.",
+        "For design 5: the portraits are framed differently. The opaque top varies by 72 source pixels and the centroid by 40, so heads sit at different heights in a row of avatars.",
+        "For design 6: thinking and working poses, and posters, which runtime-themes asks design to supply."
+      ],
+      "bound_in": "952b1f9: the pack, its install at startup (theme::BUILT_IN_CREWS), the Design Lab's crew-portraits entry and the tests in crates/marlotte/src/theme/tests.rs and design_lab/tests.rs."
     }
   ]
 }
