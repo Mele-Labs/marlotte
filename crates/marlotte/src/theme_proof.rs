@@ -159,6 +159,11 @@ fn pick(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
+/// A built-in appearance pack, at the version it ships.
+fn built_in(id: &str) -> Option<PackRef> {
+    Some(PackRef::new(id, theme::BUILT_IN_VERSION))
+}
+
 /// A toolbar button and tab stop, with its focus ring when focused. `toggled` is a switch's state, said in its label
 /// too.
 fn button(
@@ -281,7 +286,7 @@ impl Render for ThemeProof {
             .child(button("appearance", format!("Appearance: {}", theme.appearance.manifest.label), None,
                 cx.listener(|proof, _, _, cx| {
                     let next = if theme::current(cx).appearance.manifest.id == MIDNIGHT { FIELDNOTES } else { MIDNIGHT };
-                    proof.switch(|selection| selection.explicit.appearance = pick(next), cx)
+                    proof.switch(|selection| selection.explicit.appearance = built_in(next), cx)
                 }), appearance, window, &theme))
             .child(button("crew", format!("Crew: {crew_label}"), None,
                 cx.listener(|proof, _, _, cx| proof.switch(|selection| {

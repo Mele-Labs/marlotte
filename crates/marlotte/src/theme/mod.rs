@@ -22,6 +22,9 @@ use registry::registry;
 pub const BUILT_IN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/packs");
 pub const MIDNIGHT: &str = "midnight";
 pub const FIELDNOTES: &str = "fieldnotes";
+/// The version both built-in appearance packs ship at. Bump it whenever their bindings change: the store keeps each
+/// version it has installed, and the same version with new content is refused as a Conflict.
+pub const BUILT_IN_VERSION: &str = "1.1.0";
 const PREFERENCE: &str = "appearance.json";
 /// The face drawn when none of a pack's families is available.
 const SYSTEM_UI: &str = ".SystemUIFont";
@@ -267,7 +270,7 @@ pub fn init(app_dir: &Path, cx: &mut App) -> Result<Option<Report>, Report> {
     let mut resolver = Resolver {
         store,
         decoded,
-        builtin: Picks { appearance: Some(PackRef::new(MIDNIGHT, "1.0.0")), crew: None, illustration: None },
+        builtin: Picks { appearance: Some(PackRef::new(MIDNIGHT, BUILT_IN_VERSION)), crew: None, illustration: None },
         fonts: HashSet::new(),
     };
     let text = cx.text_system().clone();

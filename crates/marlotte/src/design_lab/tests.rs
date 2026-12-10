@@ -91,7 +91,7 @@ fn the_reference_panel_shows_the_manifest_image_or_no_reference() {
     assert_eq!(shown(&mut cx), (Some(size(px(676.), px(142.))), false));
 
     // And none in Fieldnotes.
-    window.update(&mut cx, |lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx)).unwrap();
+    window.update(&mut cx, |lab, _, cx| lab.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx)).unwrap();
     assert_eq!(shown(&mut cx), (None, true));
     fs::remove_dir_all(dir).unwrap();
 }
@@ -208,14 +208,14 @@ fn a_theme_switch_redraws_the_pick_in_place() {
     let (pick, native) = lab.read(|lab, _| (lab.pick, lab.native.entity_id()));
     let midnight = lab.frame();
 
-    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx));
+    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx));
     assert_eq!(lab.read(|_, cx| theme::current(cx).appearance.manifest.id.clone()), FIELDNOTES);
     let fieldnotes = lab.frame();
     assert_eq!(lab.read(|lab, _| (lab.pick, lab.native.entity_id())), (pick, native), "the same pick, the same mounted component");
     assert_eq!(fieldnotes.dimensions(), midnight.dimensions());
     assert!(fieldnotes != midnight, "Fieldnotes draws the component differently");
 
-    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(MIDNIGHT), cx));
+    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = built_in(MIDNIGHT), cx));
     assert!(lab.frame() == midnight, "and switching back draws it as it was");
 }
 
@@ -473,7 +473,7 @@ fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_
     // A point inside the card's header, left of the handle's gutter, and one on its top edge.
     let mut at = |id: &'static str| {
         lab.update(|lab, window, cx| {
-            lab.switch(|selection| selection.explicit.appearance = pack(id), cx);
+            lab.switch(|selection| selection.explicit.appearance = built_in(id), cx);
             lab.show("block-wrapper", "rest", window, cx);
         });
         let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
@@ -531,7 +531,7 @@ fn inspect_keeps_a_divider_edge_on_a_held_card_and_holds_the_selection_fill_whil
 fn an_on_control_reads_in_primary_edged_in_primary_and_fit_reference_keeps_its_place_without_a_reference() {
     let mut lab = Lab::open("lab-toggles");
     lab.update(|lab, window, cx| {
-        lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx);
+        lab.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx);
         lab.show("crew-avatar", "neutral", window, cx);
     });
     // Each control's bounds by name, and the role nearest a point on its left edge at its middle and one inside it.

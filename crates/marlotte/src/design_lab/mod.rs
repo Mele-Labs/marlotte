@@ -212,6 +212,11 @@ fn pack(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
+/// A built-in appearance pack, at the version it ships.
+fn built_in(id: &str) -> Option<PackRef> {
+    Some(PackRef::new(id, theme::BUILT_IN_VERSION))
+}
+
 /// The id of every control the Lab draws, so each has its tab stop from the start.
 fn control_ids() -> impl Iterator<Item = SharedString> {
     let themes = [MIDNIGHT, FIELDNOTES].map(|id| format!("theme-{id}"));
@@ -319,7 +324,7 @@ impl Render for DesignLab {
 
         let themes = [(MIDNIGHT, "Midnight"), (FIELDNOTES, "Fieldnotes")].into_iter().fold(group("Theme", &theme), |row, (id, name)| {
             row.child(control(format!("theme-{id}"), name, Press::Pick(appearance == id),
-                cx.listener(move |lab, _, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(id), cx)), controls, window, &theme))
+                cx.listener(move |lab, _, _, cx| lab.switch(|selection| selection.explicit.appearance = built_in(id), cx)), controls, window, &theme))
         });
         // Fit reference keeps its place when there is no reference to fit, so the toolbar never shifts.
         let sizes = widths().into_iter().map(Width::Fixed).chain([Width::Reference])

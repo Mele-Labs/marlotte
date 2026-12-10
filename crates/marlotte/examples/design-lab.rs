@@ -34,7 +34,7 @@ fn main() {
 
         let mut selection = theme::current(cx).selection.clone();
         if let Some(id) = arg("--theme") {
-            selection.explicit.appearance = Some(PackRef::new(&id, "1.0.0"));
+            selection.explicit.appearance = Some(PackRef::new(&id, theme::BUILT_IN_VERSION));
         }
         selection.explicit.crew = match arg("--crew").as_deref() {
             Some("a") => Some(PackRef::new(CREW_A, "1.0.0")),

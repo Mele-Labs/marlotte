@@ -103,7 +103,7 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     next_frame(windows, &mut cx);
 
     let current = cx.update(|cx| theme::current(cx));
-    assert_eq!(current.selection.explicit, Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) });
+    assert_eq!(current.selection.explicit, Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) });
     let generation = current.generation;
     assert_eq!(generation, 5, "one switch per press");
     assert!(windows[0].update(&mut cx, |proof, window, _| proof.buttons[2].is_focused(window)).unwrap(), "the illustration control has focus");
@@ -234,7 +234,7 @@ fn the_top_block_stays_put_when_a_switch_reflows_the_blocks_above_it() {
             block.body = BLOCKS.iter().map(|(_, body)| *body).collect::<Vec<_>>().join("\n").into();
             cx.notify();
         });
-        proof.switch(|selection| selection.explicit.appearance = pick(FIELDNOTES), cx);
+        proof.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx);
     }).unwrap();
     cx.run_until_parked();
     next_frame(windows, &mut cx);

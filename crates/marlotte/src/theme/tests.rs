@@ -39,6 +39,10 @@ fn pick(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
+fn built_in(id: &str) -> Option<PackRef> {
+    Some(PackRef::new(id, BUILT_IN_VERSION))
+}
+
 /// Copies `source` into a scratch pack, lets `edit` change it, and imports it into a fresh store.
 fn import_edited(name: &str, source: &Path, edit: impl FnOnce(&Path, &mut Value)) -> Result<(), Refusal> {
     let dir = scratch(name);
@@ -327,8 +331,28 @@ fn a_version_installs_once() {
     copy(&midnight(), &edited);
     let text = fs::read_to_string(edited.join("pack.json")).unwrap().replace("#0D141C", "#000000");
     fs::write(edited.join("pack.json"), text).unwrap();
-    assert_eq!(store.import(&edited, &mut decoded).err(), Some(Refusal::Conflict("midnight@1.0.0".into())));
+    assert_eq!(store.import(&edited, &mut decoded).err(), Some(Refusal::Conflict(format!("midnight@{BUILT_IN_VERSION}"))));
     assert!(fs::read_dir(dir.join("store/staging")).unwrap().next().is_none(), "staging is cleared");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The built-ins changed their bindings after shipping at 1.0.0, so they ship under a new version: a store that still
+/// holds the 1.0.0 copies installs the new ones beside them and starts, rather than meeting a Conflict.
+#[gpui::test]
+fn the_built_ins_start_over_their_first_installed_copies(cx: &mut TestAppContext) {
+    let dir = scratch("upgrade");
+    let store = Store::new(dir.join("packs"));
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let old = dir.join("old").join(id);
+        copy(&Path::new(BUILT_IN).join(id), &old);
+        let mut manifest: Value = serde_json::from_slice(&fs::read(old.join("pack.json")).unwrap()).unwrap();
+        manifest["version"] = json!("1.0.0");
+        manifest["bindings"].as_object_mut().unwrap().remove("ink-decorative");
+        fs::write(old.join("pack.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        store.import(&old, &mut Decoded::new()).unwrap();
+    }
+    init_in(&dir, cx);
+    cx.update(|cx| assert_eq!(current(cx).appearance.manifest.version, BUILT_IN_VERSION));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -479,10 +503,10 @@ fn explicit_choice_beats_the_preset_which_beats_the_built_in(cx: &mut TestAppCon
     let dir = scratch("precedence");
     init_in(&dir, cx);
     import_patterns(cx);
-    let mut selection = Selection { preset: Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_A), illustration: None }, ..Default::default() };
+    let mut selection = Selection { preset: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_A), illustration: None }, ..Default::default() };
     let preset = select_ok(selection.clone(), cx);
     assert_eq!((preset.appearance.manifest.id.as_str(), preset.crew.as_ref().unwrap().manifest.id.as_str()), (FIELDNOTES, CREW_A));
-    selection.explicit = Picks { appearance: pick(MIDNIGHT), crew: pick(CREW_B), illustration: None };
+    selection.explicit = Picks { appearance: built_in(MIDNIGHT), crew: pick(CREW_B), illustration: None };
     let mixed = select_ok(selection, cx);
     assert_eq!(mixed.generation, 3);
     assert_eq!((mixed.appearance.manifest.id.as_str(), mixed.crew.as_ref().unwrap().manifest.id.as_str()), (MIDNIGHT, CREW_B));
@@ -536,7 +560,7 @@ fn appearance_and_illustration_swap_alone(cx: &mut TestAppContext) {
     import_patterns(cx);
     let mut selection = Selection { explicit: Picks { crew: pick(CREW_A), illustration: pick(ILLUSTRATION), ..Default::default() }, ..Default::default() };
     let before = select_ok(selection.clone(), cx);
-    selection.explicit.appearance = pick(FIELDNOTES);
+    selection.explicit.appearance = built_in(FIELDNOTES);
     let restyled = select_ok(selection.clone(), cx);
     assert_ne!(restyled.color("surface"), before.color("surface"));
     // The same art, decoded once, across generations.
@@ -584,7 +608,7 @@ fn the_selection_is_restored_from_the_preference(cx: &mut TestAppContext) {
     let dir = scratch("restore");
     init_in(&dir, cx);
     import_patterns(cx);
-    let chosen = Selection { explicit: Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) }, ..Default::default() };
+    let chosen = Selection { explicit: Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) }, ..Default::default() };
     select_ok(chosen.clone(), cx);
     let saved: Value = serde_json::from_slice(&fs::read(dir.join(PREFERENCE)).unwrap()).unwrap();
     assert_eq!(saved["explicit"]["crew"], json!({"id": CREW_B, "version": "1.0.0"}));
@@ -606,7 +630,7 @@ fn pack_families_resolve_to_faces_this_mac_has() {
     init_in(&dir, &mut cx);
     let midnight = cx.update(|cx| current(cx));
     assert_eq!((midnight.family("display"), midnight.family("mono")), (".SystemUIFont".into(), ".SF NS Mono".into()));
-    let fieldnotes = select_ok(Selection { explicit: Picks { appearance: pick(FIELDNOTES), ..Default::default() }, ..Default::default() }, &mut cx);
+    let fieldnotes = select_ok(Selection { explicit: Picks { appearance: built_in(FIELDNOTES), ..Default::default() }, ..Default::default() }, &mut cx);
     assert_eq!((fieldnotes.family("display"), fieldnotes.family("body")), (".New York".into(), ".SystemUIFont".into()));
     fs::remove_dir_all(dir).unwrap();
 }
