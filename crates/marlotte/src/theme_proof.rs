@@ -16,7 +16,7 @@ use gpui::{
 };
 
 use crate::labels::{label_root, labelled, Labelled};
-use crate::shared_states::{ring, tab_root};
+use crate::shared_states::{ring_around, tab_root};
 use crate::theme::pack::{Art, Fit};
 use crate::theme::{self, CrewStep, IllustrationPick, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 
@@ -225,7 +225,7 @@ fn button(
         .bg(theme.color("elevated")).text_color(theme.color("on-elevated"))
         .hover(|style| style.bg(theme.color("selection")))
         .child(label.clone())
-        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(move || format!("{id}-ring"))))
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme).debug_selector(move || format!("{id}-ring"))))
         .on_click(run);
     let button = match toggled {
         Some(on) => button.aria_toggled(Toggled::from(on)),

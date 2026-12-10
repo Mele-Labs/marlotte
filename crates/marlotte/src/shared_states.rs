@@ -224,7 +224,7 @@ pub fn button(
     let pressable = theme.text("label-md").apply(div().id(id.into())).track_focus(focus).tab_stop(true);
     self::look(pressable, look, theme)
         .child(words.into())
-        .children(focus.is_focused(window).then(|| ring(theme)))
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme)))
 }
 
 /// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description. It has no tab

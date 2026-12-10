@@ -21,7 +21,7 @@ use gpui::{
 };
 
 use crate::labels::{label_root, labelled, Labelled};
-use crate::shared_states::{ring, tab_root};
+use crate::shared_states::{ring_around, tab_root};
 use crate::theme::{self, registry::registry, IllustrationPick, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 use crate::theme_proof::{illustration_cycle, illustration_label, next_in, CREW_A, CREW_B, ILLUSTRATION};
 use catalogue::{entry, Entry, CATALOGUE};
@@ -273,7 +273,7 @@ fn control(
         .active(move |style| style.bg(pressed))
         .children(matches!(press, Press::Pick(true)).then(|| div().debug_selector(move || check_id).mr(theme.space("1")).child("✓")))
         .child(label.clone())
-        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(move || ring_id)))
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme).debug_selector(move || ring_id)))
         .on_click(run);
     let button = match press {
         Press::Pick(on) => button.aria_selected(on),

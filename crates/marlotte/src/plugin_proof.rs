@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::labels::{label_root, labelled};
 use crate::plugin_host::page::Page;
 use crate::plugin_host::{self, manifest, register, Plugin, Plugins, Refusal, Status};
-use crate::shared_states::{ring, tab_root, Outcome, OUTCOMES};
+use crate::shared_states::{ring_around, tab_root, Outcome, OUTCOMES};
 use crate::theme::{self, ThemeSnapshot};
 
 pub const STITCH: &str = "stitch.sync";
@@ -186,7 +186,7 @@ fn tool(id: &'static str, words: String, focus: &FocusHandle, window: &Window, t
         .hover(|style| style.bg(theme.color("hover")))
         .active(|style| style.bg(theme.color("pressed")))
         .child(words)
-        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(|| "tool-ring".into())))
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme).debug_selector(|| "tool-ring".into())))
 }
 
 fn outcome_words(outcome: Option<Outcome>) -> &'static str {

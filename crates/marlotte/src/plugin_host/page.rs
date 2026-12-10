@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOUNDS};
 use crate::labels::labelled;
-use crate::shared_states::{button, chip, ring, state_body, state_chip, Look, Outcome, Run, State, Why};
+use crate::shared_states::{button, chip, ring, ring_around, state_body, state_chip, Look, Outcome, Run, State, Why};
 use crate::theme::{self, ThemeSnapshot};
 use crate::toast::Toast;
 
@@ -1072,7 +1072,7 @@ impl Page {
             .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| page.on_handle_key(id, event, cx)))
             .child(grip)
             // Held, the card's primary ring is the one ring.
-            .children((handle_focused && !moving).then(|| ring(theme)));
+            .children((handle_focused && !moving).then(|| ring_around(theme.length("radius-xs"), theme)));
         // The gutter is reserved inside the card whether the handle shows or not, so the title never moves.
         let gutter_el = div().w(gutter).flex_none().flex().justify_center()
             .child(labelled(handle_el, Role::Button, format!("Move {title}")));
