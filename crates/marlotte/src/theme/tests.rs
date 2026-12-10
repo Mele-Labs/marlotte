@@ -488,6 +488,35 @@ fn decorative_ink_draws_no_text() {
     assert!(found.is_empty(), "ink-decorative is painted only as a fill or a border: {found:#?}");
 }
 
+/// Design's illustrations-01 inventory: each pack, its PNG's sha256, and the description design wrote for it.
+const VOYAGE_ART: &[(&str, &str, &str)] = &[
+    ("voyage-midnight", "641c22649d69d011071c8f444fd85696891dfef873ef4f5b83d61f3d957407ab",
+        "A small ivory sailboat on a quiet blue sea beneath a golden moon."),
+    ("voyage-fieldnotes", "23a42daf086386e44ac3306ac7ac9ccdaf86999791ad70db6d91fc1c8a33aa25",
+        "A small ivory sailboat on a sunlit blue sea framed by green coastal hills."),
+];
+
+/// Both Voyage packs ship as illustration packs whose atmosphere art is design's PNG byte for byte, at 2400x800 and
+/// covered, and both install with the app.
+#[gpui::test]
+fn the_voyage_illustration_packs_load_and_install(cx: &mut TestAppContext) {
+    assert_eq!(BUILT_IN_ILLUSTRATIONS, VOYAGE_ART.iter().map(|(id, ..)| *id).collect::<Vec<_>>());
+    let dir = scratch("voyage-packs");
+    init_in(&dir, cx);
+    for (id, sha256, description) in VOYAGE_ART {
+        let source = Path::new(BUILT_IN).join(id);
+        let manifest: Value = serde_json::from_slice(&fs::read(source.join("pack.json")).unwrap()).unwrap();
+        let png = fs::read(source.join(manifest["assets"]["voyage.atmosphere"]["path"].as_str().unwrap())).unwrap();
+        assert_eq!(Sha256::digest(&png).iter().map(|byte| format!("{byte:02x}")).collect::<String>(), *sha256, "{id}");
+        let pack = Store::new(dir.join("packs")).load(id, BUILT_IN_ILLUSTRATION_VERSION, &mut Decoded::new()).unwrap();
+        assert_eq!(pack.manifest.kind, pack::Kind::Illustration);
+        assert_eq!(pack.art.keys().collect::<Vec<_>>(), ["voyage.atmosphere"], "{id} fills the atmosphere slot alone");
+        let art = &pack.art["voyage.atmosphere"];
+        assert_eq!((art.width, art.height, art.fit, art.description.as_deref()), (2400, 800, Fit::Cover, Some(*description)), "{id}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
 fn init_in(dir: &Path, cx: &mut TestAppContext) {
     cx.update(|cx| assert_eq!(init(dir, cx), Ok(None)));
 }

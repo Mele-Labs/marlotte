@@ -8,3 +8,19 @@ unsafe_code = "forbid"
 # Backtraces, not variable inspection: gpui's debug info is large.
 [profile.dev]
 debug = "line-tables-only"
+
+# Built-in illustration art is 2400x800 PNG, decoded at every start: an unoptimised decoder makes that seconds.
+[profile.dev.package.png]
+opt-level = 3
+
+[profile.dev.package.fdeflate]
+opt-level = 3
+
+[profile.dev.package.miniz_oxide]
+opt-level = 3
+
+[profile.dev.package.crc32fast]
+opt-level = 3
+
+[profile.dev.package.image]
+opt-level = 3

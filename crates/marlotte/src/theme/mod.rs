@@ -25,6 +25,9 @@ pub const FIELDNOTES: &str = "fieldnotes";
 /// The version both built-in appearance packs ship at. Bump it whenever their bindings change: the store keeps each
 /// version it has installed, and the same version with new content is refused as a Conflict.
 pub const BUILT_IN_VERSION: &str = "1.1.0";
+/// Illustration packs that ship with Marlotte, and the version they ship at.
+pub const BUILT_IN_ILLUSTRATIONS: &[&str] = &["voyage-midnight", "voyage-fieldnotes"];
+pub const BUILT_IN_ILLUSTRATION_VERSION: &str = "1.0.0";
 const PREFERENCE: &str = "appearance.json";
 /// The face drawn when none of a pack's families is available.
 const SYSTEM_UI: &str = ".SystemUIFont";
@@ -264,6 +267,10 @@ pub fn init(app_dir: &Path, cx: &mut App) -> Result<Option<Report>, Report> {
     let mut decoded = Decoded::new();
     for id in [MIDNIGHT, FIELDNOTES] {
         store.import(&Path::new(BUILT_IN).join(id), &mut decoded).map_err(|refusal| Report { pack: id.into(), refusal })?;
+    }
+    // Illustration is optional decoration: a built-in that will not install leaves the slots it fills collapsed.
+    for id in BUILT_IN_ILLUSTRATIONS {
+        let _ = store.import(&Path::new(BUILT_IN).join(id), &mut decoded);
     }
     let preference = app_dir.join(PREFERENCE);
     let saved = fs::read(&preference).ok().and_then(|bytes| serde_json::from_slice::<Selection>(&bytes).ok());

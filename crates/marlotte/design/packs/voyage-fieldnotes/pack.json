@@ -1,0 +1,28 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "voyage-fieldnotes",
+  "version": "1.0.0",
+  "kind": "illustration",
+  "label": "Voyage Fieldnotes",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "assets": {
+    "voyage.atmosphere": {
+      "path": "voyage-atmosphere-fieldnotes.png",
+      "media_type": "image/png",
+      "width": 2400,
+      "height": 800,
+      "sha256": "23a42daf086386e44ac3306ac7ac9ccdaf86999791ad70db6d91fc1c8a33aa25",
+      "fit": "cover",
+      "description": "A small ivory sailboat on a sunlit blue sea framed by green coastal hills."
+    }
+  },
+  "author": "Marlotte design",
+  "attribution": "Voyage Fieldnotes voyage atmosphere art, Marlotte design illustrations-01. Design's package names no further attribution.",
+  "redistribution": "Not stated: design's illustrations-01 package gives no redistribution terms. It ships inside Marlotte; ask design before redistributing it on its own."
+}

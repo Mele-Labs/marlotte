@@ -1,0 +1,28 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "voyage-midnight",
+  "version": "1.0.0",
+  "kind": "illustration",
+  "label": "Voyage Midnight",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "assets": {
+    "voyage.atmosphere": {
+      "path": "voyage-atmosphere-midnight.png",
+      "media_type": "image/png",
+      "width": 2400,
+      "height": 800,
+      "sha256": "641c22649d69d011071c8f444fd85696891dfef873ef4f5b83d61f3d957407ab",
+      "fit": "cover",
+      "description": "A small ivory sailboat on a quiet blue sea beneath a golden moon."
+    }
+  },
+  "author": "Marlotte design",
+  "attribution": "Voyage Midnight voyage atmosphere art, Marlotte design illustrations-01. Design's package names no further attribution.",
+  "redistribution": "Not stated: design's illustrations-01 package gives no redistribution terms. It ships inside Marlotte; ask design before redistributing it on its own."
+}
