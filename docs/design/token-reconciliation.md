@@ -100,7 +100,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `surface` / `on-surface` | `#101923` / `#E3E9EE` | `#F7F3EA` / `#1F2421` | same | |
 | `sidebar` / `on-sidebar` | `#141F2B` / `#E3E9EE` | `#EDE6D8` / `#1F2421` | same | |
 | `elevated` / `on-elevated` | `#1B2936` / `#E3E9EE` | `#FFFFFF` / `#1F2421` | same | |
-| `selection` / `on-selection` | `#263A46` / `#E3E9EE` | `#DFEAE2` / `#1F2421` | same | |
+| `selection` / `on-selection` | `#263A46` / `#E3E9EE` | `#D5E4D9` / `#1F2421` | same | Fieldnotes `selection` was `#DFEAE2`, 1.01:1 on `sidebar`. **Approved per ledger v20** ([`fieldnotes-selection-edge`](design-ledger.md#fieldnotes-selection-edge)): `#D5E4D9`, with a 1pt inset outline in `selection-edge` (a reference to `primary`) and a semibold label. Midnight draws no outline. |
 | `divider` | `#293847` | `#D6CEC0` | same | Fails 3:1 against every surface. Usable only as a decorative separator. |
 | `primary` / `on-primary` | `#86CBBB` / `#0D141C` | `#2E5A44` / `#FFFFFF` | same | |
 | `ink-primary` | `#E3E9EE` | `#1F2421` | same | |
@@ -153,7 +153,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `fn-border-primary` | `rgba(46,90,68,…)` | 10D-FN | Do not add. Use `primary` or `divider`. |
 | `fn-*` hardcoded hexes, `rounded-lg` | various | 10D-FN | Replace with roles (acceptance §6: no hardcoded hexes) |
 | Opacity modifiers | `primary/80`, `primary/50`, `primary/40`, `primary/20`, `divider/60`, `execution/40`, `attention/40` | foundations (pressed), Study C, 10B, revisions, spatial | **Add** explicit state roles: `primary-pressed`, `primary-tint`, `execution-tint`, `attention-tint`. R03 forbids arbitrary opacity. |
-| Hover and pressed surfaces | `bg-elevated` reused for hover | Study C, collections | Registry has no `hover` or `pressed` roles. **Add** them, or document that hover = `elevated`. |
+| Hover and pressed surfaces | `bg-elevated` reused for hover | Study C, collections | Registry has no `hover` or `pressed` roles. **Add** them, or document that hover = `elevated`. Fieldnotes `hover` `#E8E1D2` and `pressed` `#E5DDCD` are approved per ledger v20 ([`fieldnotes-selection-edge`](design-ledger.md#fieldnotes-selection-edge)). |
 | Shadows | `shadow-md`, `-lg`, `-xl`, `-2xl` | spatial ×3, Study C, B1, nav shell | R03 is flat. **Remove** the shadows. The drag preview is a flat lift: `elevated` fill, 1pt `primary` edge, no rotation (ledger entries `voyage-slice-rulings-2026-12-10` D2 and `drag-preview-flat-lift-spec` in [design-ledger.md](design-ledger.md)). No `elevation-drag` role unless native usability testing shows flat lift is not enough and an amendment is approved. |
 | Inspector 340 and 320; crew rail 320; drawer 256; context sidebar 480; top bar 48 | px | 10B, 10C, 10D, nav shell | Inspector → `host.layout.inspector_width` (360). The rest are **missing**: `drawer_width`, `context_sidebar_width`, `topbar_height`. |
 | Drag gutter | 20px (markup) or 24px (text) | spatial 05, 10D | `host.layout.drag_gutter` (Invariant), 24. **Resolved by the owner's ruling 3** (ledger entry `drag-gutter-24` in [design-ledger.md](design-ledger.md)): always reserved, so content never moves with the handle's state. The spatial specimen's 20px markup is corrected to 24. |
@@ -179,7 +179,7 @@ Thresholds: text 4.5:1; focus and non-text indicators 3:1 against the adjacent c
 | on-surface / surface | 14.47 | 14.23 |
 | on-sidebar / sidebar | 13.61 | 12.69 |
 | on-elevated / elevated | 12.11 | 15.76 |
-| on-selection / selection | 9.66 | 12.76 |
+| on-selection / selection | 9.66 | 11.95 |
 | on-primary / primary | 9.94 | 7.89 |
 | on-code-surface / code-surface | 15.13 | 13.81 |
 | on-success / success | 9.94 | 7.89 |

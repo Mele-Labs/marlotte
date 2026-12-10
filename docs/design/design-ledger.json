@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 19,
+  "version": 20,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -253,7 +253,7 @@
       "version": 6,
       "date": "2026-12-10",
       "kind": "open-question",
-      "status": "open",
+      "status": "settled",
       "supersedes": "Fieldnotes hover and pressed falling back to elevated and selection, and selection #DFEAE2, which reads 1.01:1 on sidebar so a selected nav row shows only through ink and weight",
       "rests_on": "Design review 2026-12-10, which asked engineering to propose values",
       "decision": "An engineering proposal awaiting design, bound provisionally. No fill can reach 3:1 on sidebar and still hold muted ink at 4.5:1 (a fill would need relative luminance at most 0.23 and at least 0.71 at once), so the selected state's 3:1 is carried by an edge: the new optional role selection-edge, which Fieldnotes binds to primary.",
@@ -264,7 +264,8 @@
         "selection-edge ref primary #2E5A44: 6.35 on sidebar, 5.98 on selection. A component draws it as the selected row's leading or outer edge; none draws it yet.",
         "Midnight binds selection-edge to selection (no edge): its selected fill reads 1.41 on sidebar and is carried by ink and weight, as the design review approved."
       ],
-      "bound_in": "124c92d"
+      "bound_in": "124c92d",
+      "settled_by": "fieldnotes-selection-edge"
     },
     {
       "id": "code-output-inks",
@@ -558,6 +559,24 @@
         "Not built: the popover's wait message and the drawn state for a channel whose newest build is older. The state for a channel whose newest build is newer is still to be drawn (finding 8's acceptance). The Build history link, the Updates page without the count badge, and previews listed apart from channels are not built. The feedback list and the footer's report number are not built, and they depend on Marlotte's Fleet, which does not exist yet: Job 8b03ffe6 is planning its first slice."
       ],
       "bound_in": "7a9fe54: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
+    },
+    {
+      "id": "fieldnotes-selection-edge",
+      "version": 20,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in R03 or the export. It settles the open question `fieldnotes-state-surfaces` (ledger version 6): the engineering proposal's Fieldnotes `hover` #E8E1D2, `pressed` #E5DDCD, `selection` #D5E4D9 and `selection-edge` (ref `primary`) were bound provisionally and are now approved as proposed. It also supersedes the old Fieldnotes `selection` #DFEAE2, which read 1.01:1 on `sidebar`, in token-reconciliation's `selection` row",
+      "rests_on": "owner, picture takes \"Fieldnotes selected row\", question \"How should a selected row look in Fieldnotes, in the sidebar and in menus?\", 2026-12-10",
+      "decision": "The owner chose \"Light fill with a 1pt green outline\". In every Fieldnotes list and menu, the sidebar and the select menus included, a selected row or item has the `selection` fill #D5E4D9, a 1pt inset outline in the `selection-edge` role (a reference to `primary` #2E5A44, 6.35:1 on the `sidebar` #EDE6D8 and 5.98:1 on the selection fill), a semibold label in `ink` #1F2421 (11.95:1 on the selection fill), and count or meta text that stays `ink`. Hover is #E8E1D2 and pressed is #E5DDCD, the values that were proposed, now approved. Rejected: \"Light fill, bold text only\", because the fill is 1.06:1 on the sidebar, below 3:1, and \"Solid green fill, white text\", because it is louder than Midnight's selection and competes with the primary buttons. Reason: it matches Midnight's quiet selection while the state meets 3:1, through the outline.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records the ruling. The Missing row for Fieldnotes `hover`, `pressed`, `selection` and `selection-edge` is removed, and two Missing rows record what the ruling leaves open: how the outline draws when a selected row also holds keyboard focus, and whether the outline stays 1pt at other row densities.",
+        "The outline is the 3:1 carrier: `selection-edge` reads 6.35:1 on `sidebar` and 5.98:1 on `selection`. The fills carry no 3:1 of their own: `selection` is 1.06:1 on `sidebar`, and `hover` and `pressed` are 1.05:1 and 1.09:1.",
+        "Midnight is unchanged: its `selection-edge` binds to `selection`, so it draws no outline, and its selected fill is carried by ink and weight, as the design review approved. The ruling matches Fieldnotes to that quiet selection and adds the outline for the 3:1.",
+        "docs/design/token-reconciliation.md: the `selection` row names #D5E4D9, and the `bg-hover` row records the approved Fieldnotes hover. The specimens are frozen and are not edited.",
+        "Not built: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Fieldnotes versions of the menu, the select's expanded state and the text area are still to be drawn on these roles (Update channel finding 13's acceptance)."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

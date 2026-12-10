@@ -44,7 +44,7 @@ Every entry has these fields:
 | 5 | `block-height-presets` | amendment | provisional until native validation | Nothing: the 10B specimens size blocks by content | Design review 2026-12-10 |
 | 5 | `motion-curves-and-durations` | amendment | provisional until native validation | Export JSON `invariant.motion`: four durations on one curve | Design review 2026-12-10 |
 | 5 | `readable-muted-ink` | amendment | approved | `ink-muted` `#718494` in every Midnight specimen; token-reconciliation's drop of `#718494` | Design review 2026-12-10 |
-| 6 | `fieldnotes-state-surfaces` | open-question | open | Fieldnotes `hover` and `pressed` fallbacks, and `selection` `#DFEAE2` at 1.01:1 on `sidebar` | Design review 2026-12-10; engineering proposal |
+| 6 | `fieldnotes-state-surfaces` | open-question | settled by `fieldnotes-selection-edge` | Fieldnotes `hover` and `pressed` fallbacks, and `selection` `#DFEAE2` at 1.01:1 on `sidebar` | Design review 2026-12-10; engineering proposal |
 | 6 | `code-output-inks` | open-question | open | Nothing: status inks read 2.09 to 2.59 on Fieldnotes `code-surface` | Design review 2026-12-10 (gap); engineering proposal |
 | 6 | `crew-art-fit` | amendment | approved | Nothing: a crew pack had no pack-level `fit` | Design review 2026-12-10 |
 | 6 | `pack-manifest-fields` | amendment | approved | Nothing: no field for crew characters or illustration descriptions | Design review 2026-12-10 |
@@ -63,6 +63,7 @@ Every entry has these fields:
 | 17 | `drag-preview-flat-lift-spec` | amendment | approved | Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10`, which stands | Owner, 2026-12-10 |
 | 18 | `quiz-agent-pictures` | amendment | approved | Ruling 5 of `owner-rulings-2026-12-10` as recorded: rich answers from the person, and the open question of where they attach | Owner, 2026-12-10, and the take "Rich quiz answers: where they attach" |
 | 19 | `voyage-slice-rulings-2026-12-10-round-2` | amendment | approved | The owner's earlier pick of the "2 new" count badge and the Previews tab on the Updates page, and the regular-build footer wording "Saved on this Mac for the next Job working on Marlotte" | Owner, quiz Voyage slice round 2 |
+| 20 | `fieldnotes-selection-edge` | amendment | approved | Nothing in R03 or the export. It settles `fieldnotes-state-surfaces` and replaces Fieldnotes `selection` `#DFEAE2` with `#D5E4D9` and a 1pt `selection-edge` outline | Owner, picture takes "Fieldnotes selected row", 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -229,6 +230,8 @@ Fieldnotes `selection` `#DFEAE2` read 1.01:1 on `sidebar`. No fill can reach 3:1
 | `selection-edge` | ref `primary` `#2E5A44` | | | 6.35 |
 
 No component draws `selection-edge` yet. Midnight binds it to `selection`, so it draws no edge: its selected fill reads 1.41 on `sidebar` and is carried by ink and weight, as the design review approved.
+
+Settled by [`fieldnotes-selection-edge`](#fieldnotes-selection-edge), ledger version 20: the owner approved these values and the outline.
 
 ### `code-output-inks`
 
@@ -449,6 +452,37 @@ Marlotte's Fleet is not built yet. A separate Job (`8b03ffe6`) is planning its f
 Not built yet: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, and the four renders per theme. The registry roles for the limits and breakpoints are for engineering to propose. Ruling 1 waits on design's 10A layout below 1024. Also not built: the popover's wait message with a drawn state for an older channel (the state for a newer one is still to be drawn, per finding 8's acceptance), the Build history link and the page without its badge, previews listed apart from channels, and the feedback list with the footer's report number, which depends on Marlotte's Fleet.
 
 Bound in `7a9fe54`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Voyage slice and Update channel proposal reviews and the ledger.
+
+## Owner rulings (version 20)
+
+### `fieldnotes-selection-edge`
+
+One owner ruling of 10 Dec 2026, from the picture takes "Fieldnotes selected row". The question was "How should a selected row look in Fieldnotes, in the sidebar and in menus?" The owner chose "Light fill with a 1pt green outline". It settles [`fieldnotes-state-surfaces`](#fieldnotes-state-surfaces), the engineering proposal of version 6, and approves its values as proposed. It answers [Update channel finding 13](reviews/2026-12-10-update-channel-proposal.md) and the selected-nav-row half of [Voyage slice finding 8](reviews/2026-12-10-voyage-slice-proposal.md).
+
+What a selected row or item looks like in every Fieldnotes list and menu, the sidebar and the select menus included:
+
+| Part | Ruled | On `sidebar` `#EDE6D8` |
+|---|---|---|
+| Fill | `selection` `#D5E4D9` | 1.06 |
+| Outline | 1pt, inset, in the `selection-edge` role: a reference to `primary` `#2E5A44` | 6.35 (5.98 on the selection fill) |
+| Label | Semibold, `ink` `#1F2421` | 11.95 on the selection fill |
+| Count or meta text | Stays `ink` | |
+| Hover | `hover` `#E8E1D2`, as proposed, now approved | 1.05 |
+| Pressed | `pressed` `#E5DDCD`, as proposed, now approved | 1.09 |
+
+The takes the owner saw, and what he did with them:
+
+| Take | Result | Why |
+|---|---|---|
+| Light fill with a 1pt green outline | Chosen | It matches Midnight's quiet selection, and the outline carries the 3:1 for the state. |
+| Light fill, bold text only | Rejected | The fill is 1.06:1 on the sidebar, below 3:1. |
+| Solid green fill, white text | Rejected | It is louder than Midnight's selection and competes with the primary buttons. |
+
+The fills carry no 3:1 of their own, which is the point of the outline: no fill can reach 3:1 on `sidebar` and still hold muted ink at 4.5:1. Midnight is unchanged. Its `selection-edge` binds to `selection`, so it draws no outline, and ink and weight carry its selected state.
+
+Not built yet: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Left open, as two Missing rows in [authority.md](authority.md#missing): how the outline and the keyboard focus ring draw together on a selected row, and whether the outline stays 1pt at other row densities. The Fieldnotes menu, select and text area drawings that Update channel finding 13 asks for are still to be made.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

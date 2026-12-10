@@ -20,7 +20,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-10 | Major | Feedback composer: regular-build destination | resolved | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-11 | Major | Feedback composer: container, focus, draft | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-12 | Major | Lifecycle: failure states | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-13 | Major | Fieldnotes select, menu, text area | awaiting decision | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-13 | Major | Fieldnotes select, menu, text area | resolved | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-14 | Minor | Channel menu: highlight | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-15 | Minor | Status surfaces and hover colours | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-16 | Minor | Type sizes and strip height | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
