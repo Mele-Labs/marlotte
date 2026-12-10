@@ -1,0 +1,146 @@
+//! Starting `marlotte-fleetd` when no Fleet answers.
+
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::{ClientError, FleetClient, HOME_ENV};
+
+/// The service's program name.
+pub const FLEETD: &str = "marlotte-fleetd";
+/// How long a start waits for Fleet's socket.
+pub const START_WAIT: Duration = Duration::from_secs(5);
+/// How often a start looks for the socket while it waits.
+const LOOK_EVERY: Duration = Duration::from_millis(20);
+
+/// What [`FleetClient::start_if_missing`] found or did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Started {
+    /// A Fleet was already answering, or another start won the race.
+    AlreadyRunning,
+    /// This client started Fleet, as this process.
+    Spawned { pid: u32 },
+}
+
+/// `marlotte-fleetd` beside the running program, else the first on `PATH`.
+pub fn find_fleetd() -> Option<PathBuf> {
+    let beside = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(FLEETD)));
+    let on_path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|path| std::env::split_paths(&path).map(|dir| dir.join(FLEETD)).collect())
+        .unwrap_or_default();
+    beside.into_iter().chain(on_path).find(|candidate| is_executable(candidate))
+}
+
+fn is_executable(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
+}
+
+impl FleetClient {
+    /// Starts `fleetd` for this client's home unless a Fleet already answers, detached in its own
+    /// process group with its output appended to `fleet.log`, and waits up to [`START_WAIT`] for
+    /// its socket. Two starts at once are safe: the second Fleet finds the lock held and exits.
+    pub async fn start_if_missing(&self, fleetd: Option<&Path>) -> Result<Started, ClientError> {
+        if self.is_running().await {
+            return Ok(Started::AlreadyRunning);
+        }
+        let failed = |detail: String| ClientError::Unreachable(format!("Fleet isn't running and couldn't be started: {detail}"));
+        let Some(fleetd) = fleetd else {
+            return Err(failed(format!("{FLEETD} is neither beside this program nor on PATH.")));
+        };
+        let log_path = self.home.join("fleet.log");
+        let log = open_log(&self.home, &log_path)
+            .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
+        let stderr = log
+            .try_clone()
+            .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
+        let mut child = Command::new(fleetd)
+            .env(HOME_ENV, &self.home)
+            .stdin(Stdio::null())
+            .stdout(log)
+            .stderr(stderr)
+            .process_group(0)
+            .spawn()
+            .map_err(|e| failed(format!("{} did not run ({e}).", fleetd.display())))?;
+
+        let deadline = Instant::now() + START_WAIT;
+        let mut lost_race = false;
+        loop {
+            if self.is_running().await {
+                return Ok(if lost_race { Started::AlreadyRunning } else { Started::Spawned { pid: child.id() } });
+            }
+            if !lost_race {
+                match child.try_wait() {
+                    // Another Fleet holds the lock; wait for its socket.
+                    Ok(Some(status)) if status.success() => lost_race = true,
+                    Ok(Some(status)) => {
+                        return Err(failed(format!(
+                            "{} exited with {status}; {} says why.",
+                            fleetd.display(),
+                            log_path.display()
+                        )));
+                    }
+                    Ok(None) | Err(_) => {}
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(failed(format!(
+                    "its socket did not appear within {} seconds; {} says why.",
+                    START_WAIT.as_secs(),
+                    log_path.display()
+                )));
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+    }
+}
+
+/// Opens `fleet.log` for appending, making Fleet's home (mode 0700) if it is missing.
+fn open_log(home: &Path, log: &Path) -> std::io::Result<File> {
+    DirBuilder::new().recursive(true).mode(0o700).create(home)?;
+    OpenOptions::new().create(true).append(true).open(log)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn short_home() -> tempfile::TempDir {
+        tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap()
+    }
+
+    #[tokio::test]
+    async fn with_no_fleet_a_call_says_fleet_is_not_running() {
+        let dir = short_home();
+        let error = FleetClient::at(dir.path().join("h")).call(marlotte_fleet_api::Call::new("fleet.status", serde_json::json!({}))).await.unwrap_err();
+        assert!(error.is_unreachable(), "{error}");
+        assert!(error.to_string().starts_with("Fleet isn't running: nothing answers on "), "{error}");
+    }
+
+    #[tokio::test]
+    async fn with_no_program_to_run_fleet_could_not_be_started() {
+        let dir = short_home();
+        let error = FleetClient::at(dir.path().join("h")).start_if_missing(None).await.unwrap_err();
+        assert!(error.is_unreachable());
+        assert_eq!(
+            error.to_string(),
+            "Fleet isn't running and couldn't be started: marlotte-fleetd is neither beside this program nor on PATH."
+        );
+    }
+
+    #[tokio::test]
+    async fn a_program_that_fails_is_reported_with_the_log_that_says_why() {
+        let dir = short_home();
+        let home = dir.path().join("h");
+        let error = FleetClient::at(&home).start_if_missing(Some(Path::new("/usr/bin/false"))).await.unwrap_err();
+        assert!(error.is_unreachable());
+        let message = error.to_string();
+        assert!(message.starts_with("Fleet isn't running and couldn't be started: /usr/bin/false exited with"), "{message}");
+        assert!(message.ends_with(&format!("{} says why.", home.join("fleet.log").display())), "{message}");
+    }
+}

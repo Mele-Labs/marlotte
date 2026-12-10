@@ -1,0 +1,148 @@
+//! A client of Marlotte's Fleet: calls on `POST /v1/call` and the `GET /v1/events` stream, over
+//! the socket file in Fleet's home, and starting `marlotte-fleetd` when no Fleet answers. The app
+//! and the `marlotte` CLI link this crate and `marlotte-fleet-api`, never the store, so neither
+//! compiles SQLite. The design is `docs/fleet/api.md`.
+
+mod error;
+mod start;
+mod stream;
+
+use std::path::{Path, PathBuf};
+
+use http_body_util::{BodyExt, Full};
+use hyper::body::Bytes;
+use hyper::header::{CONTENT_TYPE, HOST};
+use hyper::{Request, StatusCode};
+use hyper_util::rt::TokioIo;
+use marlotte_fleet_api::{Call, Reply, CALLER_HEADER};
+use tokio::net::UnixStream;
+
+pub use error::ClientError;
+pub use start::{find_fleetd, Started, FLEETD, START_WAIT};
+pub use stream::{EventStream, StreamItem};
+
+/// The environment variable that moves Fleet's home, as tests do.
+pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
+/// The environment variable naming who calls, as `kind:id`, such as `job:8b03ffe6`.
+pub const CALLER_ENV: &str = "MARLOTTE_CALLER";
+
+/// `MARLOTTE_FLEET_HOME`, else `~/Library/Application Support/Marlotte/Fleet/`. The same rule as
+/// `marlotte_fleet::default_home`, kept here so a client links no store.
+pub fn default_home() -> Result<PathBuf, ClientError> {
+    if let Some(home) = std::env::var_os(HOME_ENV).filter(|home| !home.is_empty()) {
+        return Ok(PathBuf::from(home));
+    }
+    let user = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .ok_or_else(|| ClientError::Unreachable("Neither MARLOTTE_FLEET_HOME nor HOME is set.".to_owned()))?;
+    Ok(PathBuf::from(user).join("Library/Application Support/Marlotte/Fleet"))
+}
+
+/// Talks to the Fleet whose home is `home`. Each call opens its own connection to the socket.
+#[derive(Clone, Debug)]
+pub struct FleetClient {
+    home: PathBuf,
+    caller: Option<String>,
+}
+
+impl FleetClient {
+    /// A client of the Fleet in `home`, sending no `Marlotte-Caller` (Fleet takes `person:owner`).
+    pub fn at(home: impl Into<PathBuf>) -> Self {
+        Self {
+            home: home.into(),
+            caller: None,
+        }
+    }
+
+    /// A client of the Fleet in [`default_home`], calling as `MARLOTTE_CALLER` when it is set.
+    /// Touches nothing: the first call finds out whether Fleet runs.
+    pub fn from_env() -> Result<Self, ClientError> {
+        let caller = std::env::var(CALLER_ENV).ok().filter(|caller| !caller.is_empty());
+        Ok(Self {
+            home: default_home()?,
+            caller,
+        })
+    }
+
+    /// Calls as `caller`, `kind:id`, sent as the `Marlotte-Caller` header.
+    pub fn with_caller(mut self, caller: impl Into<String>) -> Self {
+        self.caller = Some(caller.into());
+        self
+    }
+
+    /// [`FleetClient::from_env`], once its socket accepts a connection.
+    pub async fn connect() -> Result<Self, ClientError> {
+        let client = Self::from_env()?;
+        client.open().await?;
+        Ok(client)
+    }
+
+    /// [`FleetClient::from_env`], starting `marlotte-fleetd` when no Fleet answers: the one beside
+    /// this program, else the one on `PATH`. Waits up to [`START_WAIT`] for its socket.
+    pub async fn connect_or_start() -> Result<Self, ClientError> {
+        let client = Self::from_env()?;
+        client.start_if_missing(find_fleetd().as_deref()).await?;
+        Ok(client)
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn socket_path(&self) -> PathBuf {
+        self.home.join("fleet.sock")
+    }
+
+    /// Whether a Fleet accepts connections on the socket now.
+    pub async fn is_running(&self) -> bool {
+        UnixStream::connect(self.socket_path()).await.is_ok()
+    }
+
+    pub(crate) async fn open(&self) -> Result<UnixStream, ClientError> {
+        let socket = self.socket_path();
+        UnixStream::connect(&socket).await.map_err(|e| {
+            ClientError::Unreachable(format!("Fleet isn't running: nothing answers on {} ({e}).", socket.display()))
+        })
+    }
+
+    /// Runs one operation. An error reply is `Ok`, with `ok: false`; `Err` means the call never
+    /// got a reply from Fleet.
+    pub async fn call(&self, call: Call) -> Result<Reply, ClientError> {
+        let body = serde_json::to_vec(&call).map_err(|e| ClientError::Transport(format!("The call did not encode: {e}.")))?;
+        let mut request = Request::post("/v1/call")
+            .header(HOST, "localhost")
+            .header(CONTENT_TYPE, "application/json");
+        if let Some(caller) = &self.caller {
+            request = request.header(CALLER_HEADER, caller.as_str());
+        }
+        let request = request
+            .body(Full::new(Bytes::from(body)))
+            .map_err(|e| ClientError::Transport(format!("The call could not be sent: {e}.")))?;
+
+        let stream = self.open().await?;
+        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+            .await
+            .map_err(transport)?;
+        let exchange = async move {
+            let response = sender.send_request(request).await.map_err(transport)?;
+            drop(sender);
+            let status = response.status();
+            let body = response.into_body().collect().await.map_err(transport)?.to_bytes();
+            Ok::<_, ClientError>((status, body))
+        };
+        // The connection ends once the sender is dropped and the reply is read.
+        let (outcome, _) = futures_util::future::join(exchange, connection).await;
+        let (status, body) = outcome?;
+        if status != StatusCode::OK {
+            return Err(ClientError::Rejected {
+                status: status.as_u16(),
+                message: String::from_utf8_lossy(&body).into_owned(),
+            });
+        }
+        serde_json::from_slice(&body).map_err(|e| ClientError::Transport(format!("Fleet's reply did not read: {e}.")))
+    }
+}
+
+fn transport(e: hyper::Error) -> ClientError {
+    ClientError::Transport(format!("The connection to Fleet failed: {e}."))
+}
