@@ -453,7 +453,7 @@
         "docs/contracts/runtime-themes.md: Type and motion records the in-app Reduce Motion override, not built yet.",
         "Not built: the in-app Reduce Motion setting (System, On, Off, default System) and the crew picker with the Expedition Crew as the new-install default."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "341c3bd: principles.md, authority.md, ux-review-workflow.md and runtime-themes.md."
     }
   ]
 }

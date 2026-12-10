@@ -336,7 +336,7 @@ Five owner rulings, from the quiz UX review principles round 2 and an owner mess
 4. Default crew. Once a crew picker exists, a new install shows the Expedition Crew ([`expedition-crew-portraits`](#expedition-crew-portraits)). Until a picker exists the default stays none and each role draws its monogram.
 5. Reviews use subagents, not Jobs. The owner said "Stop dispatching jobs, use subagents". Every UX review, proposal or implementation, small or substantial, uses the `ux-reviewer` subagent (in another harness, its own subagent told to read [ux-review.md](ux-review.md)). Separate Armada Jobs are no longer used for reviews. The fallback checkpoint stays, for when no subagent can run. Review records already written stay as they are. [ux-review-workflow.md](ux-review-workflow.md#dispatch) has the table.
 
-Bound in `COMMIT`.
+Bound in `341c3bd`: `principles.md`, `authority.md`, `ux-review-workflow.md` and `runtime-themes.md`.
 
 ## Focus validation (version 1)
 
