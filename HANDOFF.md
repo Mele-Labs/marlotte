@@ -20,7 +20,7 @@ Only what the Voyage row interchange proof needs, copied from Mele-Labs/armada `
 
 | Here | Copied from `crates/armada-mac/` | Changed |
 |---|---|---|
-| `crates/marlotte/src/labels.rs` | `src/labels.rs` | Nothing |
+| `crates/marlotte/src/labels.rs` | `src/labels.rs` | Its calls into Classic's `web` module (embedded web pages) are cut |
 | `crates/marlotte/src/voyage_row_fixture.rs` | `src/voyage_row_fixture.rs` | First doc line, which named Classic's parity walk |
 | `crates/marlotte/src/interchange_fixture.rs` | `src/interchange_fixture.rs` | `ipc::decode` replaced by `serde_json`, so no Classic crate is linked |
 | `crates/marlotte/design/fixtures/voyage-row/` | `design/fixtures/voyage-row/` | Nothing |
