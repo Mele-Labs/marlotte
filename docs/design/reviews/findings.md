@@ -32,6 +32,16 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-22 | Minor | Shared button (`shared-states`) | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-23 | Suggestion | Channel menu hint line, popover Later | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-24 | Suggestion | Components plan: checkbox | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-25 | Blocking | Failure cards: quiet buttons on Midnight `failure-surface` | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-26 | Major | Restart-required: automatic restart after a voyage | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-27 | Major | Go back and preview confirms: data the newer build wrote | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-28 | Minor | Build strip: "Nightly 61 installed" | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-29 | Minor | Signature failure icon | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-30 | Minor | Update and preview popovers: initial focus | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-31 | Minor | Composer footer: CLI command names and type | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-32 | Minor | Sketch: spec notes drawn as copy | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-33 | Minor | Preview: undrawn states | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-34 | Suggestion | Build strip: in-progress icon | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
 | UXR-20261210-voyage-slice-1 | Blocking | Voyage workspace 10B (shared components) | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-2 | Major | Placement toast | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-3 | Major | drag-resize (drag preview) | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
