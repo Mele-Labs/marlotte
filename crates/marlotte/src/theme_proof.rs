@@ -160,6 +160,23 @@ fn pick(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
+/// The crew control's next pick: none, the shipped crew, then the test patterns, then none again.
+fn next_crew(crew: &Option<PackRef>) -> Option<PackRef> {
+    let cycle = [None, Some(PackRef::new(theme::BUILT_IN_CREWS[0], theme::BUILT_IN_CREW_VERSION)), pick(CREW_A), pick(CREW_B), None];
+    cycle.iter().position(|pick| pick == crew).and_then(|at| cycle[at + 1].clone())
+}
+
+/// What a crew row's caption adds about where its art came from: only the test patterns' art is marked. Nothing
+/// ships as the built-in role art, so that step is always a test pattern's.
+fn source_words(step: CrewStep, theme: &ThemeSnapshot) -> &'static str {
+    let picked = theme.crew.as_ref().map(|pack| pack.manifest.id.as_str());
+    match step {
+        CrewStep::Requested | CrewStep::Neutral if matches!(picked, Some(CREW_A | CREW_B)) => " · test pattern",
+        CrewStep::BuiltIn if picked.is_some() => " · test pattern",
+        _ => "",
+    }
+}
+
 /// A built-in appearance pack, at the version it ships.
 fn built_in(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, theme::BUILT_IN_VERSION))
@@ -326,11 +343,7 @@ impl Render for ThemeProof {
                 }), appearance, window, &theme))
             .child(button("crew", format!("Crew: {crew_label}"), None,
                 cx.listener(|proof, _, _, cx| proof.switch(|selection| {
-                    selection.explicit.crew = match selection.explicit.crew.as_ref().map(|pack| pack.id.as_str()) {
-                        None => pick(CREW_A),
-                        Some(CREW_A) => pick(CREW_B),
-                        Some(_) => None,
-                    };
+                    selection.explicit.crew = next_crew(&selection.explicit.crew);
                 }, cx)), crew_focus, window, &theme))
             .child(button("illustration", format!("Illustration: {illustration_label}"), None,
                 cx.listener(|proof, _, _, cx| proof.switch(|selection| {
@@ -353,10 +366,7 @@ impl Render for ThemeProof {
 
         let crew = div().flex().flex_wrap().gap(theme.space("4")).children(CREW.iter().map(|(role, state, doing)| {
             let look = theme.crew(role, state);
-            let source = match look.step {
-                CrewStep::Requested | CrewStep::Neutral | CrewStep::BuiltIn if theme.crew.is_some() => " · test pattern",
-                _ => "",
-            };
+            let source = source_words(look.step, &theme);
             div().flex().items_center().gap(theme.space("2"))
                 .child(avatar(role, state, &theme, reduce_motion))
                 .child(div().flex().flex_col()

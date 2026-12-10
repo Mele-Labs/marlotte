@@ -92,9 +92,9 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     let roots = windows.map(|window| window.entity(&cx).unwrap().entity_id());
     assert_eq!(windows[0].update(&mut cx, |proof, _, _| proof.checks).unwrap(), Checks::Running);
 
-    // From window one's toolbar: Fieldnotes, then test pattern A and B as the crew, then Voyage Midnight picked over
-    // Fieldnotes' own. The control pressed takes focus there; the other window keeps its own.
-    for control in ["appearance", "crew", "crew", "illustration"] {
+    // From window one's toolbar: Fieldnotes, then the Expedition Crew, test pattern A and B as the crew, then Voyage
+    // Midnight picked over Fieldnotes' own. The control pressed takes focus there; the other window keeps its own.
+    for control in ["appearance", "crew", "crew", "crew", "illustration"] {
         let mut visual = VisualTestContext::from_window(windows[0].into(), &cx);
         let at = visual.debug_bounds(control).unwrap_or_else(|| panic!("{control} is drawn")).center();
         visual.simulate_click(at, gpui::Modifiers::none());
@@ -106,7 +106,7 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     assert_eq!(current.selection.explicit, Picks { appearance: built_in(FIELDNOTES), crew: pick(CREW_B), illustration: IllustrationPick::Pack(PackRef::new("voyage-midnight", "1.0.0")) });
     assert_eq!(current.illustration.as_ref().unwrap().manifest.id, "voyage-midnight");
     let generation = current.generation;
-    assert_eq!(generation, 5, "one switch per press");
+    assert_eq!(generation, 6, "one switch per press");
     assert!(windows[0].update(&mut cx, |proof, window, _| proof.buttons[2].is_focused(window)).unwrap(), "the illustration control has focus");
     for (ix, window) in windows.into_iter().enumerate() {
         assert_eq!(drawn(window, &mut cx), generation, "window {ix} draws the new generation");
@@ -182,9 +182,45 @@ fn the_draft_and_each_avatar_are_named_for_what_they_are() {
     visual.simulate_keystrokes("enter");
     visual.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
     visual.run_until_parked();
-    assert_eq!(cx.update(|cx| theme::current(cx).crew.as_ref().map(|pack| pack.manifest.id.clone())).as_deref(), Some(CREW_A));
+    assert_eq!(cx.update(|cx| theme::current(cx).crew.as_ref().map(|pack| pack.manifest.id.clone())).as_deref(), Some(theme::BUILT_IN_CREWS[0]));
     let mut visual = VisualTestContext::from_window(window.into(), &cx);
     assert_eq!(unnamed(&mut visual), Vec::<&str>::new(), "with the crew pack's art");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The crew control reaches the shipped crew first, then the test patterns, then none; each row draws its role's own
+/// portrait, and only a test pattern's art is captioned as one.
+#[test]
+fn the_crew_control_reaches_the_shipped_crew_and_captions_only_test_patterns() {
+    let mut cx = app();
+    let dir = scratch("proof-crew");
+    cx.update(|cx| {
+        assert_eq!(theme::init(&dir, cx), Ok(None));
+        install_test_patterns(cx).unwrap();
+    });
+    let window = cx.add_window(|_, cx| ThemeProof::new(ThemeProof::evidence(), cx));
+    cx.run_until_parked();
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        let mut visual = VisualTestContext::from_window(window.into(), &cx);
+        let at = visual.debug_bounds("crew").expect("the crew control is drawn").center();
+        visual.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let theme = cx.update(|cx| theme::current(cx));
+        let id = theme.crew.as_ref().map(|pack| pack.manifest.id.clone());
+        let pattern = matches!(id.as_deref(), Some(CREW_A | CREW_B));
+        for (role, state, _) in CREW {
+            let look = theme.crew(role, state);
+            let marked = source_words(look.step, &theme) == " · test pattern";
+            assert_eq!(marked, pattern && look.art.is_some(), "{id:?}: {role}.{state} drawn at {:?}", look.step);
+            if id.as_deref() == Some(theme::BUILT_IN_CREWS[0]) {
+                let own = theme.crew(role, "neutral").art.unwrap().still.clone();
+                assert!(Arc::ptr_eq(&look.art.unwrap().still, &own), "{role}.{state} draws its role's portrait");
+            }
+        }
+        seen.push(id);
+    }
+    assert_eq!(seen.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some(theme::BUILT_IN_CREWS[0]), Some(CREW_A), Some(CREW_B), None]);
     fs::remove_dir_all(dir).unwrap();
 }
 
