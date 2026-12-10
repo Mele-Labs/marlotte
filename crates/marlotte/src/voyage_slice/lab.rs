@@ -12,7 +12,7 @@ use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar,
 use super::workspace::workspace;
 use super::{at_mark, Slice, StepView};
 use crate::glyphs::{glyph, Glyph};
-use crate::shared_states::{disabled_button, focus_tip, menu, MenuItem, Run};
+use crate::shared_states::{closed_floating, disabled_button, focus_tip, menu, open_floating, MenuItem, Run};
 use crate::theme::{self, ThemeSnapshot};
 
 type Draw = fn(&str, &FocusHandle, &mut Window, &mut Context<Specimen>) -> AnyElement;
@@ -94,6 +94,9 @@ pub fn resource_row_specimen(state: &str, window: &mut Window, cx: &mut App) -> 
     }, window, cx)
 }
 
+/// More's menu, as `open_floating` knows it.
+pub const MORE_MENU: &str = "top-bar.menu";
+
 /// The navigation shell at the frame's width: the top bar over the sidebar and the Voyage header, or the top bar
 /// alone. The sidebar lies inline or over the content as the width sets, and ☰, More and Customize blocks work.
 pub struct ShellSpecimen {
@@ -165,9 +168,22 @@ impl Render for ShellSpecimen {
             }
         });
         let more: Run = Rc::new(move |window, cx| {
+            let Some(open) = this.read_with(cx, |specimen, _| !specimen.more_open).ok() else { return };
+            if open {
+                let shut = this.clone();
+                let close: Run = Rc::new(move |_, cx| {
+                    shut.update(cx, |specimen, cx| {
+                        specimen.more_open = false;
+                        cx.notify();
+                    }).ok();
+                });
+                open_floating(MORE_MENU, close, window, cx);
+            } else {
+                closed_floating(MORE_MENU, cx);
+            }
             this.update(cx, |specimen, cx| {
-                specimen.more_open = !specimen.more_open;
-                if specimen.more_open {
+                specimen.more_open = open;
+                if open {
                     window.focus(&specimen.focus.menu_customise, cx);
                 }
                 cx.notify();

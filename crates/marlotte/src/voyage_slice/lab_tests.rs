@@ -1,7 +1,9 @@
 //! The slice's shell as the Lab mounts it, driven as a person drives it: at a width, by pointer and by keyboard.
 
+use std::cell::Cell;
 use std::fs;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +11,7 @@ use gpui::{div, font, point, px, size, AnyView, Bounds, Context, Entity, FocusHa
 
 use super::*;
 use crate::labels::{label_root, Drawn, LabelBook};
-use crate::shared_states::tab_root;
+use crate::shared_states::{open_floating, tab_root, Run};
 use crate::theme::registry::registry;
 use crate::theme::tests::scratch;
 use crate::voyage_row_fixture::load_fonts;
@@ -154,6 +156,37 @@ fn more_opens_the_shared_menu_and_a_press_outside_closes_it() {
     assert!(lab.find(Role::Menu, "More").is_none(), "a press outside closes the menu");
     let more_focus = lab.cx.update(|_, cx| lab.specimen.read(cx).focus.more.clone());
     assert_eq!(lab.focused(), Some(more_focus), "focus returns to More");
+}
+
+#[test]
+fn only_one_menu_or_popover_is_open_at_a_time() {
+    let mut lab = mount("one-floating", false, "rest", 360.);
+    let more = lab.find(Role::Button, "More").expect("More is drawn at 360").bounds;
+    lab.click(more);
+    assert!(lab.find(Role::Menu, "More").is_some());
+
+    // Another popover opens: More's menu closes and focus goes to the new one.
+    let other = lab.cx.update(|_, cx| cx.focus_handle());
+    let other_open = Rc::new(Cell::new(false));
+    let close: Run = Rc::new({
+        let other_open = other_open.clone();
+        move |_, _| other_open.set(false)
+    });
+    lab.cx.update(|window, cx| {
+        open_floating("lab.other", close, window, cx);
+        other_open.set(true);
+        window.focus(&other, cx);
+    });
+    lab.cx.run_until_parked();
+    assert!(lab.find(Role::Menu, "More").is_none(), "opening another closes More's menu");
+    assert_eq!(lab.focused(), Some(other), "focus goes to the one that opened");
+
+    // More opens again: the other closes and focus moves into More's menu.
+    lab.click(more);
+    assert!(!other_open.get(), "opening More closes the other");
+    assert!(lab.find(Role::Menu, "More").is_some());
+    let first_item = lab.cx.update(|_, cx| lab.specimen.read(cx).focus.menu_customise.clone());
+    assert_eq!(lab.focused(), Some(first_item));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gpui::{
     anchored, deferred, div, ease_in_out, point, prelude::*, px, relative, Anchor, AnchoredPositionMode, Animation, AnimationExt,
-    AnyElement, App, Context, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, Pixels, Role, SharedString, Stateful,
+    AnyElement, App, Context, Div, ElementId, FocusHandle, Global, KeyDownEvent, MouseButton, Pixels, Role, SharedString, Stateful,
     Toggled, Window,
 };
 use serde::Deserialize;
@@ -337,6 +337,30 @@ pub fn dismiss_layer(close: Run, window: &Window) -> impl IntoElement {
     )).with_priority(1)
 }
 
+/// The one menu or popover open in the app, by its id, and what closes it.
+#[derive(Default)]
+struct Floating(Option<(SharedString, Run)>);
+
+impl Global for Floating {}
+
+/// Opens the menu or popover `id`: only one floats at a time, so whichever other one is open closes first, and
+/// `close` is kept to close this one when the next opens. The caller then shows it and moves focus into it.
+pub fn open_floating(id: impl Into<SharedString>, close: Run, window: &mut Window, cx: &mut App) {
+    let id = id.into();
+    let prior = cx.default_global::<Floating>().0.replace((id.clone(), close));
+    if let Some((_, close)) = prior.filter(|(open, _)| *open != id) {
+        close(window, cx);
+    }
+}
+
+/// Forgets the menu or popover `id` as it closes.
+pub fn closed_floating(id: &str, cx: &mut App) {
+    let floating = cx.default_global::<Floating>();
+    if floating.0.as_ref().is_some_and(|(open, _)| open == id) {
+        floating.0 = None;
+    }
+}
+
 /// One item of the shared menu.
 pub struct MenuItem {
     pub id: SharedString,
@@ -349,7 +373,7 @@ pub struct MenuItem {
 
 /// The shared menu, ledger v21: its items in a column on the flat `elevated` fill with a 1pt `divider` edge and no
 /// shadow. Up and Down Arrow move between the items that can be used and Escape runs `close`. The caller places it,
-/// with `menu_below` or its own anchor, and moves focus to its first usable item as it opens.
+/// with `menu_below` or its own anchor, opens it with `open_floating`, and moves focus to its first usable item.
 pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<MenuItem>, close: Run, window: &Window, theme: &ThemeSnapshot) -> Labelled {
     let usable: Vec<FocusHandle> = items.iter().filter_map(|item| item.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
     let checks = items.iter().any(|item| item.on.is_some());
