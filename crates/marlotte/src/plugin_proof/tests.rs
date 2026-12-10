@@ -515,8 +515,63 @@ fn turning_off_or_failing_a_plugin_keeps_the_block_and_draws_it_unavailable_in_p
         open.click(button);
         assert_eq!(open.cx.update(|_, cx| cx.global::<Plugins>().status(STITCH).cloned()), Some(Status::Enabled));
         assert!(open.label(Role::Region, "Contrast matrix").is_some());
+        assert_eq!(open.focused_name(), "frame-1", "{action}: focus goes to the view that came back, not nowhere");
         assert_eq!(kept(&mut open), before);
     }
+    open.close();
+}
+
+#[test]
+fn a_state_action_pressed_from_the_keyboard_leaves_focus_on_the_block_it_brought_back() {
+    let mut cx = app();
+    let mut open = open("plugin-action-focus", &mut cx);
+    let action = |page: &Page, cx: &App| page.blocks[AUDIT].read(cx).action.clone();
+    // Enable and Retry bring the plugin's view back; Retry on an error fixture clears it. Each lands on the frame.
+    for off in [0, 1, 2] {
+        open.cx.update(|_, cx| match off {
+            0 => plugin_host::set_enabled(STITCH, false, cx),
+            1 => plugin_host::fail(STITCH, "Worker exited", cx),
+            _ => {}
+        });
+        if off == 2 {
+            assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Error), cx)));
+        }
+        open.cx.run_until_parked();
+        open.focus(action);
+        assert_eq!(open.focused_name(), "action-1");
+        open.press_key("enter");
+        assert!(open.label(Role::Region, "Contrast matrix").is_some(), "case {off}: the view is back");
+        assert_eq!(open.focused_name(), "frame-1", "case {off}: focus is on the frame the action brought back");
+    }
+    open.close();
+}
+
+#[test]
+fn turning_off_or_failing_a_plugin_while_its_view_has_focus_moves_focus_to_the_state_action() {
+    let mut cx = app();
+    let mut open = open("plugin-off-focus", &mut cx);
+    for (inside, off) in [("content", false), ("frame", false), ("content", true), ("frame", true)] {
+        open.cx.update(|_, cx| plugin_host::set_enabled(STITCH, true, cx));
+        open.cx.run_until_parked();
+        open.focus(|page, cx| {
+            let block = page.blocks[AUDIT].read(cx);
+            if inside == "content" { block.content.clone() } else { block.frame.clone() }
+        });
+        assert_eq!(open.focused_name(), format!("{inside}-1"));
+        open.cx.update(|_, cx| match off {
+            false => plugin_host::set_enabled(STITCH, false, cx),
+            true => plugin_host::fail(STITCH, "Worker exited", cx),
+        });
+        open.cx.run_until_parked();
+        assert_eq!(open.focused_name(), "action-1", "from the {inside}, failed {off}: focus moves to the state's action");
+    }
+
+    // A fixture's state with no action, over the view, sends focus to the block's handle.
+    open.cx.update(|_, cx| plugin_host::set_enabled(STITCH, true, cx));
+    open.cx.run_until_parked();
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).frame.clone());
+    assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Loading), cx)));
+    assert_eq!(open.focused_name(), "handle-1");
     open.close();
 }
 

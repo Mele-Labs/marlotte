@@ -82,6 +82,20 @@ impl Block {
     pub fn view(&self) -> Option<&AnyView> {
         self.view.as_ref()?.as_ref().ok()
     }
+
+    /// The shared state drawn in place of the block's content, if any.
+    pub fn state(&self, cx: &App) -> Option<State> {
+        let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(self.kind()));
+        match found.map(|found| found.status) {
+            None => Some(State::Unavailable(Why::Missing)),
+            Some(Status::Disabled) => Some(State::Unavailable(Why::Disabled)),
+            Some(Status::Failed(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
+            Some(Status::Enabled) => match &self.view {
+                Some(Err(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
+                _ => self.outcome.map(State::from),
+            },
+        }
+    }
 }
 
 /// The legal heights of a block of `kind`: the kind's own, or the host's where no plugin registers it.
@@ -363,6 +377,20 @@ impl Page {
         }
     }
 
+    /// Focus in a block's custom view or its frame has nowhere to stay once a shared state is drawn in their place:
+    /// it moves to the state's action, or to the block's handle where the state has none.
+    fn rehome_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        for block in &self.blocks {
+            let block = block.read(cx);
+            let Some(state) = block.state(cx) else { continue };
+            if block.frame.contains_focused(window, cx) || block.content.is_focused(window) {
+                let to = if state.action("").is_some() { block.action.clone() } else { block.handle.clone() };
+                window.focus(&to, cx);
+                return;
+            }
+        }
+    }
+
     /// The block at `place` in its wrapper.
     fn wrapper(&self, place: usize, block: &Entity<Block>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
@@ -371,15 +399,7 @@ impl Page {
         let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
         let plugin: SharedString = found.as_ref().map_or_else(|| data.kind().to_owned(), |found| found.plugin.name.clone()).into();
         let plugin_id = found.as_ref().map(|found| found.plugin.id.clone());
-        let state = match found.as_ref().map(|found| found.status) {
-            None => Some(State::Unavailable(Why::Missing)),
-            Some(Status::Disabled) => Some(State::Unavailable(Why::Disabled)),
-            Some(Status::Failed(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
-            Some(Status::Enabled) => match &data.view {
-                Some(Err(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
-                _ => data.outcome.map(State::from),
-            },
-        };
+        let state = data.state(cx);
         let lines: Vec<AnyElement> = found.as_ref().map(|found| found.kind.draw.iter().filter_map(|draw| match draw {
             Draw::Text { part, field, text, color } => field_text(&data.spec["fields"], field)
                 .map(|value| theme.text(text).apply(div()).debug_selector(|| format!("{part}-{place}"))
@@ -460,20 +480,27 @@ impl Page {
             .p(theme.space("3")).rounded(theme.length("radius-md")).bg(theme.color("window")).overflow_hidden();
         let slot = match &state {
             Some(state) => {
+                // The action takes its own button away, so focus goes first to what it brings back: the custom
+                // view's frame, or the block's handle where the kind has none.
+                let back = if custom.is_some() { frame.clone() } else { handle.clone() };
                 let run: Option<Run> = match state {
                     State::Unavailable(Why::Disabled | Why::Failed(_)) => plugin_id.map(|plugin| {
                         let block = block.clone();
-                        Rc::new(move |_: &mut Window, cx: &mut App| {
+                        Rc::new(move |window: &mut Window, cx: &mut App| {
+                            window.focus(&back, cx);
                             block.update(cx, |block, _| block.view = None);
                             set_enabled(&plugin, true, cx);
                         }) as Run
                     }),
                     State::Repair | State::Error => {
                         let block = block.clone();
-                        Some(Rc::new(move |_: &mut Window, cx: &mut App| block.update(cx, |block, cx| {
-                            block.outcome = None;
-                            cx.notify();
-                        })) as Run)
+                        Some(Rc::new(move |window: &mut Window, cx: &mut App| {
+                            window.focus(&back, cx);
+                            block.update(cx, |block, cx| {
+                                block.outcome = None;
+                                cx.notify();
+                            });
+                        }) as Run)
                     }
                     _ => None,
                 };
@@ -629,6 +656,7 @@ impl Page {
 impl Render for Page {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.make_views(cx);
+        self.rehome_focus(window, cx);
         let theme = theme::current(cx);
         let wrappers: Vec<_> = self.blocks.clone().iter().enumerate()
             .map(|(place, block)| self.wrapper(place, block, &theme, window, cx))
