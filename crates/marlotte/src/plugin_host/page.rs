@@ -767,13 +767,19 @@ impl Page {
             Some(Gesture::Move { from, to, .. }) if to > from => Some(to + 1),
             _ => None,
         };
+        // As the spatial specimen draws it: a dot at each end, the line, and the words at its middle.
         let marker = |top: bool| {
-            let at = -(gap + px(INSERTION)) / 2.;
-            let end = px(INSERTION * 3.);
-            let dot = || div().absolute().top(-(end - px(INSERTION)) / 2.).size(end).rounded_full().bg(theme.color("primary"));
-            let line = div().absolute().left_0().right_0().h(px(INSERTION)).bg(theme.color("primary"))
-                .child(dot().left(-end / 2.)).child(dot().right(-end / 2.));
-            if top { line.top(at) } else { line.bottom(at) }
+            let end = theme.space("2");
+            let at = -(gap + end) / 2.;
+            let dot = || div().flex_none().size(end).rounded_full().bg(theme.color("primary"));
+            let line = || div().flex_1().h(px(INSERTION)).bg(theme.color("primary"));
+            let words = theme.text("caption-md").apply(div()).debug_selector(|| "insert-here".into()).flex_none()
+                .px(theme.space("2")).rounded(theme.length("radius-xs"))
+                .bg(theme.color("selection")).text_color(theme.color("primary")).child("Insert here");
+            let row = div().debug_selector(|| "landing".into()).absolute().left_0().right_0().h(end)
+                .flex().items_center().gap(theme.space("2"))
+                .child(dot()).child(line()).child(words).child(line()).child(dot());
+            if top { row.top(at) } else { row.bottom(at) }
         };
         let last = self.blocks.len() - 1;
 

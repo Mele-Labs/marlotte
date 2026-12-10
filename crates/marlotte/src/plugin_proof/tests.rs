@@ -923,6 +923,22 @@ fn a_focused_or_keyboard_grabbed_handle_shows_its_hint_under_the_title() {
     open.close();
 }
 
+#[test]
+fn an_aimed_block_shows_the_specimens_landing_line_with_its_end_dots_and_insert_here() {
+    let mut cx = app();
+    let mut open = open("plugin-landing", &mut cx);
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
+    open.press_key("space");
+    assert!(open.bounds("landing".into()).is_none(), "held in place, there is nowhere new to land");
+    open.press_key("up");
+    let (row, words) = (open.drawn("landing".into()), open.drawn("insert-here".into()));
+    assert_eq!(row.size.height, px(8.), "the end dots are the specimen's w-2 h-2");
+    let (middle, centre) = (row.center().x, words.center().x);
+    assert!((middle - centre).abs() < px(1.), "Insert here sits at the line's middle: {middle:?} and {centre:?}");
+    assert!((row.center().y - words.center().y).abs() < px(1.));
+    open.close();
+}
+
 /// A page on its own, for a set of plugins other than the proof's.
 struct Alone(Entity<Page>);
 
