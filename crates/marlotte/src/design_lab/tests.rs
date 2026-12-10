@@ -94,6 +94,57 @@ fn the_reference_panel_shows_the_manifest_image_or_no_reference() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn the_lab_controls_take_focus_and_press_from_the_keyboard() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-keyboard");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    cx.run_until_parked();
+    let lab = window.entity(&cx).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    let focused = |visual: &mut VisualTestContext| visual.update(|window, cx| {
+        let focused = window.focused(cx)?;
+        lab.read(cx).controls.iter().find(|(_, handle)| **handle == focused).map(|(id, _)| id.to_string())
+    });
+    let press = |visual: &mut VisualTestContext, key: &'static str| {
+        visual.simulate_keystrokes(key);
+        visual.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+        visual.run_until_parked();
+    };
+    let (midnight, fieldnotes) = (format!("theme-{MIDNIGHT}"), format!("theme-{FIELDNOTES}"));
+    let first = lab.read_with(&visual, |lab, _| lab.controls[midnight.as_str()].clone());
+    visual.update(|window, cx| window.focus(&first, cx));
+    visual.run_until_parked();
+    assert!(visual.debug_bounds(Box::leak(format!("{midnight}-ring").into_boxed_str())).is_some(), "the focused control draws its ring");
+
+    // Tab to Fieldnotes and press it with Space: the theme switches, and the picked control carries a check as well
+    // as its colour.
+    visual.simulate_keystrokes("tab");
+    assert_eq!(focused(&mut visual), Some(fieldnotes.clone()));
+    assert!(visual.debug_bounds(Box::leak(format!("{midnight}-check").into_boxed_str())).is_some());
+    press(&mut visual, "space");
+    assert_eq!(visual.update(|_, cx| theme::current(cx).appearance.manifest.id.clone()), FIELDNOTES);
+    assert!(visual.debug_bounds(Box::leak(format!("{fieldnotes}-check").into_boxed_str())).is_some());
+    assert!(visual.debug_bounds(Box::leak(format!("{midnight}-check").into_boxed_str())).is_none());
+
+    // On along the toolbar to Reduce Motion, a labelled button, and Enter turns it on.
+    for _ in 0..12 {
+        if focused(&mut visual).as_deref() == Some("reduce-motion") {
+            break;
+        }
+        visual.simulate_keystrokes("tab");
+    }
+    assert_eq!(focused(&mut visual).as_deref(), Some("reduce-motion"));
+    press(&mut visual, "enter");
+    assert!(visual.update(|_, cx| cx.reduce_motion()));
+    let labelled = visual.update(|window, cx| {
+        cx.global::<crate::labels::LabelBook>().find(window.window_handle().window_id(), gpui::Role::Button, "Reduce Motion: On").is_some()
+    });
+    assert!(labelled, "Reduce Motion is a button named for its state");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// The Lab in a window rendered by the Metal renderer, as the real app draws it.
 struct Lab {
     cx: HeadlessAppContext,

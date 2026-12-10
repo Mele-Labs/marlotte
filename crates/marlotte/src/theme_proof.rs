@@ -7,12 +7,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, img, point, prelude::*, px, Animation, AnimationExt, App, Context, Entity, FocusHandle, Image, ImageFormat,
-    ImageSource, KeyDownEvent, ObjectFit, RenderImage, ScrollHandle, SharedString, Window,
+    div, img, point, prelude::*, px, Animation, AnimationExt, App, ClickEvent, Context, Entity, FocusHandle, Image,
+    ImageFormat, ImageSource, KeyDownEvent, ObjectFit, RenderImage, Role, ScrollHandle, SharedString, Toggled, Window,
 };
 
-use crate::labels::label_root;
-use crate::shared_states::tab_root;
+use crate::labels::{label_root, labelled, Labelled};
+use crate::shared_states::{ring, tab_root};
 use crate::theme::pack::{Art, Fit};
 use crate::theme::{self, CrewStep, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 
@@ -80,6 +80,9 @@ pub enum Checks {
 pub struct ThemeProof {
     pub draft: String,
     pub draft_focus: FocusHandle,
+    /// The toolbar's tab stops, in the order it draws them: appearance, crew, illustration, character art, Reduce
+    /// Motion, Run checks.
+    pub buttons: [FocusHandle; 6],
     pub scroll: ScrollHandle,
     pub blocks: Vec<Entity<Block>>,
     pub evidence: Arc<Image>,
@@ -96,6 +99,7 @@ impl ThemeProof {
         Self {
             draft: String::new(),
             draft_focus: cx.focus_handle().tab_stop(true),
+            buttons: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             scroll: ScrollHandle::new(),
             blocks: BLOCKS.iter()
                 .map(|(title, body)| cx.new(|_| Block { title: (*title).into(), body: (*body).into() }))
@@ -155,13 +159,30 @@ fn pick(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
-fn button(id: &'static str, label: String, theme: &ThemeSnapshot) -> gpui::Stateful<gpui::Div> {
-    theme.text("label-md").apply(div().id(id))
-        .flex().items_center().h(px(registry_layout("control_height_compact"))).px(theme.space("3"))
+/// A toolbar button and tab stop, with its focus ring when focused. `toggled` is a switch's state, said in its label
+/// too.
+fn button(
+    id: &'static str,
+    label: String,
+    toggled: Option<bool>,
+    run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    focus: &FocusHandle,
+    window: &Window,
+    theme: &ThemeSnapshot,
+) -> Labelled {
+    let button = theme.text("label-md").apply(div().id(id)).track_focus(focus).debug_selector(move || id.into())
+        .relative().flex().items_center().h(px(registry_layout("control_height_compact"))).px(theme.space("3"))
         .rounded(theme.length("radius-md")).border_1().border_color(theme.color("divider"))
         .bg(theme.color("elevated")).text_color(theme.color("on-elevated"))
         .hover(|style| style.bg(theme.color("selection")))
-        .child(label)
+        .child(label.clone())
+        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(move || format!("{id}-ring"))))
+        .on_click(run);
+    let button = match toggled {
+        Some(on) => button.aria_toggled(Toggled::from(on)),
+        None => button,
+    };
+    labelled(button, Role::Button, label)
 }
 
 fn registry_layout(name: &str) -> f32 {
@@ -251,39 +272,41 @@ impl Render for ThemeProof {
         let crew_label = theme.crew.as_ref().map_or("None (monograms)".into(), |pack| pack.manifest.label.clone());
         let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
 
+        let [appearance, crew_focus, illustration_focus, art, motion, checks] = &self.buttons;
         let toolbar = div().flex().flex_wrap().gap(theme.space("2")).p(theme.space("3"))
             .bg(theme.color("sidebar")).border_b_1().border_color(theme.color("divider"))
-            .child(button("appearance", format!("Appearance: {}", theme.appearance.manifest.label), &theme)
-                .on_click(cx.listener(|proof, _, _, cx| {
+            .child(button("appearance", format!("Appearance: {}", theme.appearance.manifest.label), None,
+                cx.listener(|proof, _, _, cx| {
                     let next = if theme::current(cx).appearance.manifest.id == MIDNIGHT { FIELDNOTES } else { MIDNIGHT };
                     proof.switch(|selection| selection.explicit.appearance = pick(next), cx)
-                })))
-            .child(button("crew", format!("Crew: {crew_label}"), &theme)
-                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                }), appearance, window, &theme))
+            .child(button("crew", format!("Crew: {crew_label}"), None,
+                cx.listener(|proof, _, _, cx| proof.switch(|selection| {
                     selection.explicit.crew = match selection.explicit.crew.as_ref().map(|pack| pack.id.as_str()) {
                         None => pick(CREW_A),
                         Some(CREW_A) => pick(CREW_B),
                         Some(_) => None,
                     };
-                }, cx))))
-            .child(button("illustration", format!("Illustration: {illustration_label}"), &theme)
-                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                }, cx)), crew_focus, window, &theme))
+            .child(button("illustration", format!("Illustration: {illustration_label}"), None,
+                cx.listener(|proof, _, _, cx| proof.switch(|selection| {
                     selection.explicit.illustration = match selection.explicit.illustration {
                         None => pick(ILLUSTRATION),
                         Some(_) => None,
                     };
-                }, cx))))
-            .child(button("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }), &theme)
-                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                }, cx)), illustration_focus, window, &theme))
+            .child(button("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }),
+                Some(selection.character_art),
+                cx.listener(|proof, _, _, cx| proof.switch(|selection| {
                     selection.character_art = !selection.character_art;
-                }, cx))))
-            .child(button("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), &theme)
-                .on_click(cx.listener(|_, _, _, cx| {
+                }, cx)), art, window, &theme))
+            .child(button("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), Some(reduce_motion),
+                cx.listener(|_, _, _, cx| {
                     let reduce = !cx.reduce_motion();
                     cx.set_reduce_motion(reduce);
-                })))
-            .child(button("checks", "Run checks".into(), &theme)
-                .on_click(cx.listener(|proof, _, _, cx| proof.start_checks(cx))));
+                }), motion, window, &theme))
+            .child(button("checks", "Run checks".into(), None,
+                cx.listener(|proof, _, _, cx| proof.start_checks(cx)), checks, window, &theme));
 
         let atmosphere = illustration("voyage.atmosphere", &theme).map(|art| art.w_full().flex_none());
 

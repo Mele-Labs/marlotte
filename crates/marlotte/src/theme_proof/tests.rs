@@ -14,7 +14,7 @@ fn app() -> TestAppContext {
 }
 
 /// What a switch must leave alone in one window, and the heading it must reflow.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Kept {
     focused: bool,
     draft: String,
@@ -92,18 +92,25 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     let roots = windows.map(|window| window.entity(&cx).unwrap().entity_id());
     assert_eq!(windows[0].update(&mut cx, |proof, _, _| proof.checks).unwrap(), Checks::Running);
 
-    // From window one: Fieldnotes, with test pattern B as the crew and the illustration pack.
-    windows[0].update(&mut cx, |proof, _, cx| proof.switch(|selection| {
-        selection.explicit = Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) };
-    }, cx)).unwrap();
-    cx.run_until_parked();
+    // From window one's toolbar: Fieldnotes, then test pattern A and B as the crew, then the illustration pack. The
+    // control pressed takes focus there; the other window keeps its own.
+    for control in ["appearance", "crew", "crew", "illustration"] {
+        let mut visual = VisualTestContext::from_window(windows[0].into(), &cx);
+        let at = visual.debug_bounds(control).unwrap_or_else(|| panic!("{control} is drawn")).center();
+        visual.simulate_click(at, gpui::Modifiers::none());
+        cx.run_until_parked();
+    }
     next_frame(windows, &mut cx);
 
-    let generation = cx.update(|cx| theme::current(cx).generation);
-    assert_eq!(generation, 2);
+    let current = cx.update(|cx| theme::current(cx));
+    assert_eq!(current.selection.explicit, Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) });
+    let generation = current.generation;
+    assert_eq!(generation, 5, "one switch per press");
+    assert!(windows[0].update(&mut cx, |proof, window, _| proof.buttons[2].is_focused(window)).unwrap(), "the illustration control has focus");
     for (ix, window) in windows.into_iter().enumerate() {
         assert_eq!(drawn(window, &mut cx), generation, "window {ix} draws the new generation");
-        assert_eq!(kept(window, &evidence, &mut cx), before[ix], "window {ix} keeps focus, draft, scroll, blocks and evidence");
+        let expected = Kept { focused: ix != 0, ..before[ix].clone() };
+        assert_eq!(kept(window, &evidence, &mut cx), expected, "window {ix} keeps its draft, scroll, blocks and evidence");
         assert_eq!(window.entity(&cx).unwrap().entity_id(), roots[ix]);
         // New York replaces SF Pro for display text, and the open view reflows to it.
         let after = heading(window, &cx);
@@ -115,6 +122,35 @@ fn a_switch_in_two_windows_keeps_focus_draft_scroll_blocks_and_pending_work() {
     cx.run_until_parked();
     assert_eq!(windows[0].update(&mut cx, |proof, _, _| proof.checks).unwrap(), Checks::Passed);
     assert_eq!(windows[0].entity(&cx).unwrap().entity_id(), roots[0]);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_toolbar_controls_take_focus_and_press_from_the_keyboard() {
+    let mut cx = app();
+    let dir = scratch("proof-toolbar");
+    cx.update(|cx| assert_eq!(theme::init(&dir, cx), Ok(None)));
+    let window = cx.add_window(|_, cx| ThemeProof::new(ThemeProof::evidence(), cx));
+    window.update(&mut cx, |proof, window, cx| window.focus(&proof.draft_focus, cx)).unwrap();
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    // Shift-Tab from the draft goes back to the toolbar's last control, Run checks, which draws its ring.
+    visual.simulate_keystrokes("shift-tab");
+    visual.run_until_parked();
+    assert!(window.update(&mut cx, |proof, window, _| proof.buttons[5].is_focused(window)).unwrap());
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    assert!(visual.debug_bounds("checks-ring").is_some());
+    let named = visual.update(|window, cx| {
+        let book = cx.global::<crate::labels::LabelBook>();
+        ["Appearance: Midnight", "Crew: None (monograms)", "Illustration: None", "Character art: On", "Reduce Motion: Off", "Run checks"]
+            .into_iter().filter(|name| book.find(window.window_handle().window_id(), gpui::Role::Button, name).is_none()).collect::<Vec<_>>()
+    });
+    assert_eq!(named, Vec::<&str>::new(), "each control is a button named as it reads");
+    // Enter presses it.
+    visual.simulate_keystrokes("enter");
+    visual.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    visual.run_until_parked();
+    assert_eq!(window.update(&mut cx, |proof, _, _| proof.checks).unwrap(), Checks::Running);
     fs::remove_dir_all(dir).unwrap();
 }
 

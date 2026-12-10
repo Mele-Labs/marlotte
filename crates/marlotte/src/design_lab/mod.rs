@@ -14,12 +14,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, AnyView, App, Bounds, Context, Image, ImageFormat, ImageSource, Pixels, SharedString,
-    Window,
+    canvas, div, img, prelude::*, px, AnyView, App, Bounds, ClickEvent, Context, FocusHandle, Image, ImageFormat, ImageSource,
+    Pixels, Role, SharedString, Toggled, Window,
 };
 
-use crate::labels::label_root;
-use crate::shared_states::tab_root;
+use crate::labels::{label_root, labelled, Labelled};
+use crate::shared_states::{ring, tab_root};
 use crate::theme::{self, registry::registry, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 use crate::theme_proof::{CREW_A, CREW_B, ILLUSTRATION};
 use catalogue::{entry, Entry, CATALOGUE};
@@ -68,6 +68,8 @@ pub struct DesignLab {
     /// Reference crops read so far, by id.
     images: HashMap<&'static str, Arc<Image>>,
     report: Option<SharedString>,
+    /// Each toolbar and catalogue control's tab stop, by the control's id.
+    pub controls: HashMap<SharedString, FocusHandle>,
 }
 
 impl DesignLab {
@@ -81,6 +83,7 @@ impl DesignLab {
             frame: Rc::default(),
             images: HashMap::new(),
             report: None,
+            controls: control_ids().map(|id| (id, cx.focus_handle().tab_stop(true))).collect(),
         }
     }
 
@@ -206,18 +209,59 @@ fn pack(id: &str) -> Option<PackRef> {
     Some(PackRef::new(id, "1.0.0"))
 }
 
-fn control(id: impl Into<SharedString>, label: impl Into<SharedString>, on: bool, theme: &ThemeSnapshot) -> gpui::Stateful<gpui::Div> {
-    let id = id.into();
+/// The id of every control the Lab draws, so each has its tab stop from the start.
+fn control_ids() -> impl Iterator<Item = SharedString> {
+    let themes = [MIDNIGHT, FIELDNOTES].map(|id| format!("theme-{id}"));
+    let sizes = widths().map(|points| format!("width-{points}")).into_iter().chain(["width-reference".into()]);
+    let tools = ["reduce-motion", "crew", "character-art", "illustration", "compare"].map(String::from);
+    let states = CATALOGUE.iter().flat_map(|listed| listed.states.iter().map(|state| format!("state-{}-{state}", listed.id)));
+    themes.into_iter().chain(sizes).chain(tools).chain(states).map(SharedString::from)
+}
+
+/// What a control's state is, besides its colour: one pick of several, a switch, or neither.
+#[derive(Clone, Copy)]
+enum Press {
+    Pick(bool),
+    Switch(bool),
+    Act(bool),
+}
+
+/// A Lab control: a labelled button and tab stop, with its focus ring when focused. A pick carries a check as well
+/// as its colour; a switch says On or Off in its label.
+fn control(
+    id: impl Into<SharedString>,
+    label: impl Into<SharedString>,
+    press: Press,
+    run: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    controls: &HashMap<SharedString, FocusHandle>,
+    window: &Window,
+    theme: &ThemeSnapshot,
+) -> Labelled {
+    let (id, label) = (id.into(), label.into());
+    let focus = controls.get(&id).unwrap_or_else(|| panic!("{id} has a tab stop"));
     let (hover, pressed) = (theme.color("hover"), theme.color("pressed"));
-    theme.text("label-md").apply(div().id(id.clone()))
-        .debug_selector(move || id.to_string())
-        .flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
+    let on = match press {
+        Press::Pick(on) | Press::Switch(on) | Press::Act(on) => on,
+    };
+    let (ring_id, check_id) = (format!("{id}-ring"), format!("{id}-check"));
+    let button = theme.text("label-md").apply(div().id(id.clone())).track_focus(focus)
+        .debug_selector({ let id = id.clone(); move || id.to_string() })
+        .relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-md")).border_1().border_color(theme.color("divider"))
         .bg(theme.color(if on { "selection" } else { "elevated" }))
         .text_color(theme.color(if on { "on-selection" } else { "on-elevated" }))
         .hover(move |style| style.bg(hover))
         .active(move |style| style.bg(pressed))
-        .child(label.into())
+        .children(matches!(press, Press::Pick(true)).then(|| div().debug_selector(move || check_id).mr(theme.space("1")).child("✓")))
+        .child(label.clone())
+        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(move || ring_id)))
+        .on_click(run);
+    let button = match press {
+        Press::Pick(on) => button.aria_selected(on),
+        Press::Switch(on) => button.aria_toggled(Toggled::from(on)),
+        Press::Act(_) => button,
+    };
+    labelled(button, Role::Button, label)
 }
 
 fn group(name: &'static str, theme: &ThemeSnapshot) -> gpui::Div {
@@ -230,8 +274,9 @@ fn caption(text: impl Into<SharedString>, theme: &ThemeSnapshot) -> gpui::Div {
 }
 
 impl Render for DesignLab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
+        let controls = &self.controls;
         let reduce_motion = cx.reduce_motion();
         let selection = theme.selection.clone();
         let appearance = theme.appearance.manifest.id.clone();
@@ -240,8 +285,8 @@ impl Render for DesignLab {
         let entry = self.entry();
 
         let themes = [(MIDNIGHT, "Midnight"), (FIELDNOTES, "Fieldnotes")].into_iter().fold(group("Theme", &theme), |row, (id, name)| {
-            row.child(control(format!("theme-{id}"), name, appearance == id, &theme)
-                .on_click(cx.listener(move |lab, _, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(id), cx))))
+            row.child(control(format!("theme-{id}"), name, Press::Pick(appearance == id),
+                cx.listener(move |lab, _, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(id), cx)), controls, window, &theme))
         });
         let sizes = widths().into_iter().map(Width::Fixed).chain(reference.map(|_| Width::Reference))
             .fold(group("Width", &theme), |row, choice| {
@@ -249,8 +294,8 @@ impl Render for DesignLab {
                     Width::Fixed(points) => (format!("width-{points}"), format!("{points}")),
                     Width::Reference => ("width-reference".into(), "Fit reference".into()),
                 };
-                row.child(control(id, label, self.pick.width == choice, &theme)
-                    .on_click(cx.listener(move |lab, _, _, cx| lab.set_width(choice, cx))))
+                row.child(control(id, label, Press::Pick(self.pick.width == choice),
+                    cx.listener(move |lab, _, _, cx| lab.set_width(choice, cx)), controls, window, &theme))
             });
         let crew_label = theme.crew.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
         let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
@@ -259,31 +304,32 @@ impl Render for DesignLab {
             .child(theme.text("title-md").apply(div()).text_color(theme.color("ink-primary")).child("Design Lab"))
             .child(themes)
             .child(sizes)
-            .child(control("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), reduce_motion, &theme)
-                .on_click(cx.listener(|_, _, _, cx| {
+            .child(control("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), Press::Switch(reduce_motion),
+                cx.listener(|_, _, _, cx| {
                     let reduce = !cx.reduce_motion();
                     cx.set_reduce_motion(reduce);
                     cx.notify();
-                })))
-            .child(control("crew", format!("Crew: {crew_label}"), theme.crew.is_some(), &theme)
-                .on_click(cx.listener(|lab, _, _, cx| lab.switch(|selection| {
+                }), controls, window, &theme))
+            .child(control("crew", format!("Crew: {crew_label}"), Press::Act(theme.crew.is_some()),
+                cx.listener(|lab, _, _, cx| lab.switch(|selection| {
                     selection.explicit.crew = match selection.explicit.crew.as_ref().map(|pack| pack.id.as_str()) {
                         None => pack(CREW_A),
                         Some(CREW_A) => pack(CREW_B),
                         Some(_) => None,
                     };
-                }, cx))))
-            .child(control("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }), selection.character_art, &theme)
-                .on_click(cx.listener(|lab, _, _, cx| lab.switch(|selection| selection.character_art = !selection.character_art, cx))))
-            .child(control("illustration", format!("Illustration: {illustration_label}"), theme.illustration.is_some(), &theme)
-                .on_click(cx.listener(|lab, _, _, cx| lab.switch(|selection| {
+                }, cx)), controls, window, &theme))
+            .child(control("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }),
+                Press::Switch(selection.character_art),
+                cx.listener(|lab, _, _, cx| lab.switch(|selection| selection.character_art = !selection.character_art, cx)), controls, window, &theme))
+            .child(control("illustration", format!("Illustration: {illustration_label}"), Press::Act(theme.illustration.is_some()),
+                cx.listener(|lab, _, _, cx| lab.switch(|selection| {
                     selection.explicit.illustration = match selection.explicit.illustration {
                         None => pack(ILLUSTRATION),
                         Some(_) => None,
                     };
-                }, cx))))
-            .child(control("compare", "Compare", false, &theme)
-                .on_click(cx.listener(|lab, _, window, cx| lab.compare(window, cx))));
+                }, cx)), controls, window, &theme))
+            .child(control("compare", "Compare", Press::Act(false),
+                cx.listener(|lab, _, window, cx| lab.compare(window, cx)), controls, window, &theme));
 
         let catalogue = div().id("catalogue").flex().flex_col().flex_none().gap(theme.space("4")).w(theme.layout("sidebar_width"))
             .p(theme.space("4")).overflow_y_scroll().bg(theme.color("sidebar")).border_r_1().border_color(theme.color("divider"))
@@ -292,8 +338,8 @@ impl Render for DesignLab {
                     .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(listed.name))
                     .child(div().flex().flex_wrap().gap(theme.space("1")).children(listed.states.iter().map(|state| {
                         let on = self.pick.component == listed.id && self.pick.state == *state;
-                        control(format!("state-{}-{state}", listed.id), *state, on, &theme)
-                            .on_click(cx.listener(move |lab, _, window, cx| lab.show(listed.id, state, window, cx)))
+                        control(format!("state-{}-{state}", listed.id), *state, Press::Pick(on),
+                            cx.listener(move |lab, _, window, cx| lab.show(listed.id, state, window, cx)), controls, window, &theme)
                     })))
             }));
 

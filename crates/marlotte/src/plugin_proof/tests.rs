@@ -17,6 +17,7 @@ fn app() -> TestAppContext {
 
 /// The proof's window, drawn once, with both plugins installed.
 struct Open {
+    proof: Entity<PluginProof>,
     page: Entity<Page>,
     cx: VisualTestContext,
     dir: PathBuf,
@@ -31,7 +32,8 @@ fn open(name: &str, cx: &mut TestAppContext) -> Open {
     let window: WindowHandle<PluginProof> = cx.add_window(|_, cx| PluginProof::new(cx));
     cx.run_until_parked();
     let page = window.update(cx, |proof, _, _| proof.page.clone()).unwrap();
-    Open { page, cx: VisualTestContext::from_window(window.into(), cx), dir }
+    let proof = window.entity(cx).unwrap();
+    Open { proof, page, cx: VisualTestContext::from_window(window.into(), cx), dir }
 }
 
 impl Open {
@@ -91,11 +93,15 @@ impl Open {
         self.cx.update(|window, _| handle.is_focused(window))
     }
 
-    /// What has focus, by the host's name for it: `handle-0`, `frame-1`, `inspector-close`, `page`; `none` or `other`.
+    /// What has focus, by the host's name for it: `handle-0`, `frame-1`, `inspector-close`, `page`, `tool-2` for the
+    /// toolbar's third tool; `none` or `other`.
     fn focused_name(&mut self) -> String {
-        let page = self.page.clone();
+        let (proof, page) = (self.proof.clone(), self.page.clone());
         self.cx.update(|window, cx| {
             let Some(focused) = window.focused(cx) else { return "none".into() };
+            if let Some(place) = proof.read(cx).tools.iter().position(|tool| *tool == focused) {
+                return format!("tool-{place}");
+            }
             let page = page.read(cx);
             if focused == page.close {
                 return "inspector-close".into();
@@ -406,6 +412,35 @@ fn tab_walks_the_page_in_reading_order_and_shift_tab_walks_it_back() {
         back.push(open.focused_name());
     }
     assert_eq!(back, order.iter().rev().copied().collect::<Vec<_>>());
+    open.close();
+}
+
+#[test]
+fn the_toolbar_tools_take_focus_before_the_page_and_press_from_the_keyboard() {
+    let mut cx = app();
+    let mut open = open("plugin-tools", &mut cx);
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    let mut back = vec![];
+    for _ in 0..4 {
+        open.keys("shift-tab");
+        back.push(open.focused_name());
+    }
+    assert_eq!(back, ["tool-3", "tool-2", "tool-1", "tool-0"], "the toolbar reads before the page");
+    // Each tool is a labelled button that draws its ring while focused.
+    for name in ["Turn off Stitch Sync", "Fail Stitch Sync", "Next audit fixture", "Undo"] {
+        assert!(open.label(Role::Button, name).is_some(), "{name} is a labelled button");
+    }
+    assert!(open.bounds("tool-ring".into()).is_some(), "the focused tool draws its ring");
+
+    // Tab to Fail and press it with Enter, then Space on the toggle turns the plugin back on.
+    open.keys("tab");
+    assert_eq!(open.focused_name(), "tool-1");
+    open.press_key("enter");
+    let status = |open: &mut Open| open.cx.update(|_, cx| cx.global::<Plugins>().status(STITCH).cloned());
+    assert!(matches!(status(&mut open), Some(Status::Failed(_))), "Enter on Fail fails Stitch Sync");
+    open.keys("shift-tab");
+    open.press_key("space");
+    assert_eq!(status(&mut open), Some(Status::Enabled), "Space on the toggle turns it back on");
     open.close();
 }
 

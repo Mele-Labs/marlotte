@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::labels::{label_root, labelled};
 use crate::plugin_host::page::Page;
 use crate::plugin_host::{self, manifest, register, Plugin, Plugins, Refusal, Status};
-use crate::shared_states::{tab_root, Outcome, OUTCOMES};
+use crate::shared_states::{ring, tab_root, Outcome, OUTCOMES};
 use crate::theme::{self, ThemeSnapshot};
 
 pub const STITCH: &str = "stitch.sync";
@@ -138,11 +138,14 @@ impl Render for Matrix {
 /// The proof's window: a toolbar of plugin controls over the page.
 pub struct PluginProof {
     pub page: Entity<Page>,
+    /// The toolbar's tab stops, in the order it draws them: toggle, fail, fixture, undo.
+    pub tools: [FocusHandle; 4],
 }
 
 impl PluginProof {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self { page: cx.new(|cx| Page::new(page_specs(), cx)) }
+        let tools = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        Self { page: cx.new(|cx| Page::new(page_specs(), cx)), tools }
     }
 
     /// The fixture outcome after the audit's current one, ending on none.
@@ -156,13 +159,15 @@ impl PluginProof {
     }
 }
 
-fn tool(id: &'static str, words: String, theme: &ThemeSnapshot) -> gpui::Stateful<gpui::Div> {
-    theme.text("label-md").apply(div().id(id))
-        .flex().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
+/// A toolbar control: a tab stop that draws its focus ring while focused.
+fn tool(id: &'static str, words: String, focus: &FocusHandle, window: &Window, theme: &ThemeSnapshot) -> gpui::Stateful<gpui::Div> {
+    theme.text("label-md").apply(div().id(id)).track_focus(focus)
+        .relative().flex().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color("elevated")).text_color(theme.color("on-elevated"))
         .hover(|style| style.bg(theme.color("hover")))
         .active(|style| style.bg(theme.color("pressed")))
         .child(words)
+        .children(focus.is_focused(window).then(|| ring(theme).debug_selector(|| "tool-ring".into())))
 }
 
 fn outcome_words(outcome: Option<Outcome>) -> &'static str {
@@ -177,8 +182,9 @@ fn outcome_words(outcome: Option<Outcome>) -> &'static str {
 }
 
 impl Render for PluginProof {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
+        let [toggle_focus, fail_focus, fixture_focus, undo_focus] = &self.tools;
         let status = cx.try_global::<Plugins>().and_then(|plugins| plugins.status(STITCH)).cloned();
         let outcome = self.page.read(cx).blocks[AUDIT].read(cx).outcome;
         let toggle = match status {
@@ -186,16 +192,16 @@ impl Render for PluginProof {
             _ => "Turn on Stitch Sync",
         };
         let tools = [
-            labelled(tool("toggle", toggle.into(), &theme).on_click(cx.listener(|_, _, _, cx| {
+            labelled(tool("toggle", toggle.into(), toggle_focus, window, &theme).on_click(cx.listener(|_, _, _, cx| {
                 let enabled = cx.try_global::<Plugins>().and_then(|plugins| plugins.status(STITCH)) == Some(&Status::Enabled);
                 plugin_host::set_enabled(STITCH, !enabled, cx);
             })), Role::Button, toggle),
-            labelled(tool("fail", "Fail Stitch Sync".into(), &theme).on_click(cx.listener(|_, _, _, cx| {
+            labelled(tool("fail", "Fail Stitch Sync".into(), fail_focus, window, &theme).on_click(cx.listener(|_, _, _, cx| {
                 plugin_host::fail(STITCH, "Worker exited after a 30 s timeout", cx);
             })), Role::Button, "Fail Stitch Sync"),
-            labelled(tool("fixture", format!("Audit fixture: {}", outcome_words(outcome)), &theme)
+            labelled(tool("fixture", format!("Audit fixture: {}", outcome_words(outcome)), fixture_focus, window, &theme)
                 .on_click(cx.listener(|proof, _, _, cx| proof.next_outcome(cx))), Role::Button, "Next audit fixture"),
-            labelled(tool("undo", "Undo".into(), &theme)
+            labelled(tool("undo", "Undo".into(), undo_focus, window, &theme)
                 .on_click(cx.listener(|proof, _, _, cx| proof.page.update(cx, |page, cx| page.undo(cx)))), Role::Button, "Undo"),
         ];
         let toolbar = div().flex().flex_none().items_center().gap(theme.space("2")).px(theme.space("6")).py(theme.space("3"))
