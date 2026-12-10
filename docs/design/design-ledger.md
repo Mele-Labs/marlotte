@@ -50,6 +50,7 @@ Every entry has these fields:
 | 6 | `pack-manifest-fields` | amendment | approved | Nothing: no field for crew characters or illustration descriptions | Design review 2026-12-10 |
 | 6 | `fieldnotes-card-header` | amendment | approved | 2b4a60f's Fieldnotes card, with no header tint | Design review 2026-12-10; validation 02 and 10B-FN |
 | 7 | `renderer-chromium-159` | correction | approved | References cut with Chromium 151 (headless shell 1234), which nothing pinned | Coordinator ruling: use the pinned playwright-core's Chromium |
+| 8 | `pack-side-limit-2400` | amendment | approved | Engineering's 2048 px `MAX_SIDE`, which no design decision set | `voyage-atmosphere-asset`: source 2400×800 px |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -78,6 +79,11 @@ The production asset for the `voyage.atmosphere` illustration slot:
 - Static artwork at first.
 - The slot collapses when the asset is unavailable or invalid. Registry v1 already gives `voyage.atmosphere` the fallback `collapse`.
 - Not used in 10B.
+
+## `pack-side-limit-2400`
+
+A pack image side may be 1 to 2400 pixels, declared and decoded, for every kind. The 2048 limit was engineering's; no design decision set it, and it refused the approved 2400×800 atmosphere art. One bound for every side keeps a decoded image within 2400 × 2400 × 4 bytes, 22 MiB.
+Bound in `ddd789f` as `pack::MAX_SIDE`. `an_illustration_side_may_be_2400_pixels` in `crates/marlotte/src/theme/tests.rs` loads 2400×800 and refuses 2401, declared and decoded.
 
 ## `missing-component-sheets`
 

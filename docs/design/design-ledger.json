@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 7,
+  "version": 8,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -324,6 +324,17 @@
       "rests_on": "Coordinator ruling: take the Chromium of the pinned playwright-core; the lockfile makes the pipeline reproducible",
       "reason": "capture.cjs now loads playwright-core 1.66.0-alpha-2026-11-18 from package-lock.json, whose browsers.json asks for Chromium 159.0.8154.6 (headless shell 1255). One reference hash was re-blessed: shared-states.offline.fieldnotes, from ad367be90a40cb16bc4524c45dc2358c9adef88af1b8efdb82403a4d48afb3c8 to 1513afbf8bfed278e72da772950274e96d80cf64ceaddd6abc1566f84f096502. The cause is text rasterisation: Chromium 159 draws the same Courier and Helvetica faces, in the same text boxes, with different glyph shapes and advances (the mono header caption and the em dash in the body); the specimen, the corrections, the fonts used and the layout are unchanged. The other 19 reference hashes held. Its audit score read 37.5% before and after.",
       "bound_in": "capture.cjs and package-lock.json: playwright-core, postcss 8.5.34 and tailwindcss 3.4.17 are pinned in design/fixtures/visual-check, and setup.sh installs them with the headless shell. The two 10B compositions were re-rendered at device scale 2 in the same run."
+    },
+    {
+      "id": "pack-side-limit-2400",
+      "version": 8,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Engineering's MAX_SIDE of 2048 pixels in crates/marlotte/src/theme/pack.rs, which no design decision set and which refused the approved 2400x800 voyage.atmosphere art",
+      "rests_on": "voyage-atmosphere-asset (version 1): source 2400x800 px; design's illustrations-01 package at that size",
+      "decision": "A pack image side may be 1 to 2400 pixels, declared and decoded, for every kind. One bound keeps a decoded image within 2400 x 2400 x 4 bytes, 22 MiB.",
+      "bound_in": "ddd789f: pack::MAX_SIDE 2400; an_illustration_side_may_be_2400_pixels in crates/marlotte/src/theme/tests.rs loads 2400x800 and refuses 2401 declared and decoded; docs/contracts/runtime-themes.md states the limit."
     }
   ]
 }
