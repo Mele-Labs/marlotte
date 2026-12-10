@@ -234,7 +234,8 @@
         "Curves: standard cubic-bezier(0.2,0,0,1), enter cubic-bezier(0.2,0.8,0.2,1), exit cubic-bezier(0.4,0,1,1), and linear.",
         "Durations in ms: direct manipulation 0, feedback 80, press 100, fast 140, standard 180, navigation 220, arrival 280, Waterline 320.",
         "The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and standard. Its dependency-resolution 240 is on no step of the scale."
-      ]
+      ],
+      "bound_in": "afc1353: registry/v1.json host.motion (curves, durations_ms, transitions, unmapped_ms) replaces host.motion_ms. hover, popover and inspector sit on feedback 80, fast 140 and standard 180; pointer-resize and drag on direct-manipulation 0. dependency-resolution 240 is on no step and stays in unmapped_ms. No host transition animates yet, so none is wired."
     },
     {
       "id": "readable-muted-ink",
@@ -279,6 +280,28 @@
         "Fieldnotes code-surface #1A2023 is dark, so it takes the Midnight inks: code-success #86CBBB 8.84, code-running #83B6D9 7.58, code-failure #D98282 5.86, code-attention #E3B47D 8.70."
       ],
       "bound_in": "124c92d"
+    },
+    {
+      "id": "crew-art-fit",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: the crew manifest had no pack-level fit, only each asset's own",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "A crew pack declares fit: contain (the default when absent) or cover. Aspect ratio is always kept and art is never stretched. The host owns the frame geometry and clipping.",
+      "bound_in": "e0d8b44: pack.rs reads a crew pack's fit, contain when absent; an asset's own fit overrides it and other kinds are refused the field. design_lab/tests.rs renders the avatar with contain, cover and no field."
+    },
+    {
+      "id": "pack-manifest-fields",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: crew characters and illustration descriptions had no manifest field",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "A crew pack may name and describe the character for each registry crew role. Every illustration asset carries a non-blank accessible description. The manifest keeps deny_unknown_fields.",
+      "bound_in": "e0d8b44: pack.rs characters and description; docs/contracts/runtime-themes.md lists the fields. No component reads either yet."
     }
   ]
 }

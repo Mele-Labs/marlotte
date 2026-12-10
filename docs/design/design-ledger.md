@@ -46,6 +46,8 @@ Every entry has these fields:
 | 5 | `readable-muted-ink` | amendment | approved | `ink-muted` `#718494` in every Midnight specimen; token-reconciliation's drop of `#718494` | Design review 2026-12-10 |
 | 6 | `fieldnotes-state-surfaces` | open-question | open | Fieldnotes `hover` and `pressed` fallbacks, and `selection` `#DFEAE2` at 1.01:1 on `sidebar` | Design review 2026-12-10; engineering proposal |
 | 6 | `code-output-inks` | open-question | open | Nothing: status inks read 2.09 to 2.59 on Fieldnotes `code-surface` | Design review 2026-12-10 (gap); engineering proposal |
+| 6 | `crew-art-fit` | amendment | approved | Nothing: a crew pack had no pack-level `fit` | Design review 2026-12-10 |
+| 6 | `pack-manifest-fields` | amendment | approved | Nothing: no field for crew characters or illustration descriptions | Design review 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -147,12 +149,32 @@ Block placement offers Compact 160, Standard 280 and Tall 440. Resizing stays co
 
 Motion stays host-owned under `type-and-motion-host-owned`. Every motion can be interrupted and follows macOS Reduce Motion.
 The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and standard. Its dependency-resolution 240 is on no step of the scale.
+Bound in `afc1353` as `host.motion` in `registry/v1.json`, replacing `host.motion_ms`:
+
+| Old `motion_ms` name | ms | Step |
+|---|---|---|
+| hover | 80 | feedback |
+| popover | 140 | fast |
+| inspector | 180 | standard |
+| dependency-resolution | 240 | none: kept in `unmapped_ms` until design places it |
+
+Pointer resize and drag sit on direct manipulation (0). No host transition animates yet, so none is wired through the tokens.
 
 ### `readable-muted-ink`
 
 Midnight `ink-muted` is `#8FA3B3`, which `packs/midnight/pack.json` already holds. It reads 4.5:1 or better on every Midnight surface and state; the lowest is 4.54 on selected.
 `#718494` stays as a decorative-only role and is never used for text. It reads 3.06 on selected and 3.83 on elevated.
 Bound in `124c92d` as `ink-decorative`, optional, falling back to `ink-muted`. Fieldnotes binds `#767E78` (3.10 on pressed, its lowest). The contrast test holds it to 3:1 as a non-text mark, and `decorative_ink_draws_no_text` keeps it off every text role and out of any text paint.
+
+### `crew-art-fit`
+
+A crew pack declares `fit`: `contain`, the default when absent, or `cover`. Aspect ratio is always kept and art is never stretched. The host owns the frame geometry and clipping.
+Bound in `e0d8b44`. An asset's own `fit` overrides the pack's, and other kinds are refused the field. `crates/marlotte/src/design_lab/tests.rs` renders the avatar with `contain`, `cover` and no field.
+
+### `pack-manifest-fields`
+
+A crew pack may name and describe the character for each registry crew role (`characters`). Every illustration asset carries a non-blank accessible `description`. The manifest keeps `deny_unknown_fields`.
+Bound in `e0d8b44`; `docs/contracts/runtime-themes.md` lists the fields. No component reads either yet.
 
 ## Engineering proposals (version 6)
 
