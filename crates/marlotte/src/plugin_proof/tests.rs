@@ -1,0 +1,523 @@
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Arc;
+
+use gpui::{point, Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, WindowHandle};
+
+use super::*;
+use crate::labels::LabelBook;
+use crate::plugin_host::page::{Edit, Gesture};
+use crate::shared_states::State;
+use crate::theme::tests::scratch;
+
+/// A test app that lays text out with Core Text, as the real window does.
+fn app() -> TestAppContext {
+    TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()))
+}
+
+/// The proof's window, drawn once, with both plugins installed.
+struct Open {
+    page: Entity<Page>,
+    cx: VisualTestContext,
+    dir: PathBuf,
+}
+
+fn open(name: &str, cx: &mut TestAppContext) -> Open {
+    let dir = scratch(name);
+    cx.update(|cx| {
+        assert_eq!(theme::init(&dir, cx), Ok(None));
+        install(cx).unwrap();
+    });
+    let window: WindowHandle<PluginProof> = cx.add_window(|_, cx| PluginProof::new(cx));
+    cx.run_until_parked();
+    let page = window.update(cx, |proof, _, _| proof.page.clone()).unwrap();
+    Open { page, cx: VisualTestContext::from_window(window.into(), cx), dir }
+}
+
+impl Open {
+    fn bounds(&mut self, selector: String) -> Option<Bounds<Pixels>> {
+        self.cx.run_until_parked();
+        self.cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+    }
+
+    fn drawn(&mut self, selector: String) -> Bounds<Pixels> {
+        self.bounds(selector.clone()).unwrap_or_else(|| panic!("{selector} is drawn"))
+    }
+
+    /// The bounds of the element labelled `name` in `role`, if the last frame drew it.
+    fn label(&mut self, role: Role, name: &str) -> Option<Bounds<Pixels>> {
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| {
+            cx.global::<LabelBook>().find(window.window_handle().window_id(), role, name).map(|drawn| drawn.bounds)
+        })
+    }
+
+    fn page<R>(&mut self, read: impl FnOnce(&Page, &App) -> R) -> R {
+        let page = self.page.clone();
+        self.cx.update(|_, cx| read(page.read(cx), cx))
+    }
+
+    fn with_page<R>(&mut self, change: impl FnOnce(&mut Page, &mut Window, &mut Context<Page>) -> R) -> R {
+        let page = self.page.clone();
+        let result = self.cx.update(|window, cx| page.update(cx, |page, cx| change(page, window, cx)));
+        self.cx.run_until_parked();
+        result
+    }
+
+    fn order(&mut self) -> Vec<String> {
+        self.page(|page, cx| page.blocks.iter().map(|block| block.read(cx).spec["instance_id"].as_str().unwrap().to_owned()).collect())
+    }
+
+    fn heights(&mut self) -> Vec<f32> {
+        self.page(|page, cx| page.blocks.iter().map(|block| block.read(cx).height).collect())
+    }
+
+    fn export(&mut self) -> Vec<u8> {
+        self.page(|page, cx| serde_json::to_vec(&page.export(cx)).unwrap())
+    }
+
+    fn undo_len(&mut self) -> usize {
+        self.page(|page, _| page.undo.len())
+    }
+
+    fn focus(&mut self, handle: impl FnOnce(&Page, &App) -> FocusHandle) {
+        let handle = self.page(handle);
+        self.cx.update(|window, cx| window.focus(&handle, cx));
+        self.cx.run_until_parked();
+    }
+
+    fn focused(&mut self, handle: impl FnOnce(&Page, &App) -> FocusHandle) -> bool {
+        let handle = self.page(handle);
+        self.cx.update(|window, _| handle.is_focused(window))
+    }
+
+    fn keys(&mut self, keys: &str) {
+        self.cx.simulate_keystrokes(keys);
+        self.cx.run_until_parked();
+    }
+
+    /// Presses and lets go of one key, as a control's keyboard click needs.
+    fn press_key(&mut self, key: &'static str) {
+        self.keys(key);
+        self.cx.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse(key).unwrap() });
+        self.cx.run_until_parked();
+    }
+
+    /// A left-button drag in steps, so the host sees a stream of moves as a pointer gives it.
+    fn drag(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        self.press(from);
+        self.move_to(from, to);
+        self.release(to);
+    }
+
+    fn press(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_down(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn move_to(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        for step in 1..=4 {
+            let t = step as f32 / 4.;
+            let at = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+            self.cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+            self.cx.run_until_parked();
+        }
+    }
+
+    fn release(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, at: Point<Pixels>) {
+        self.cx.simulate_click(at, Modifiers::none());
+        self.cx.run_until_parked();
+    }
+
+    fn matrix(&mut self) -> Entity<Matrix> {
+        self.page(|page, cx| page.blocks[AUDIT].read(cx).view().cloned()).expect("the audit has its view").downcast().unwrap()
+    }
+
+    fn close(self) {
+        std::fs::remove_dir_all(self.dir).unwrap();
+    }
+}
+
+fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    inner.left() >= outer.left() && inner.right() <= outer.right() && inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
+}
+
+/// A point just past the middle of `bounds`, where a pointer drop lands after that block.
+fn past_middle(bounds: Bounds<Pixels>) -> Point<Pixels> {
+    point(bounds.center().x, bounds.center().y + px(1.))
+}
+
+const PACK_IMPORT: &str = "harbor.checks.pack-import";
+const MIDNIGHT_AUDIT: &str = "harbor.audit.midnight-contrast";
+const LIVE_SWITCH: &str = "harbor.checks.live-switch";
+
+#[test]
+fn the_host_draws_a_registered_kind_from_its_render_description() {
+    let mut cx = app();
+    let mut open = open("plugin-kind", &mut cx);
+    // Fleet registers no view at all: everything in its block is the host's drawing of the kind.
+    assert!(open.page(|page, cx| page.blocks[0].read(cx).view().is_none()));
+    for place in [0, 2] {
+        let slot = open.drawn(format!("slot-{place}"));
+        let parts = ["check-run.result", "check-run.name", "check-run.detail", "check-run.evidence"]
+            .map(|part| open.drawn(format!("{part}-{place}")));
+        assert!(parts.iter().all(|part| within(*part, slot)), "every part in the content slot: {parts:?} in {slot:?}");
+        assert!(parts.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()), "in the description's order: {parts:?}");
+    }
+    // Stitch's kind is drawn the same way, with its one custom view under the described lines.
+    let slot = open.drawn(format!("slot-{AUDIT}"));
+    let summary = open.drawn(format!("contrast-audit.summary-{AUDIT}"));
+    let frame = open.drawn(format!("frame-{AUDIT}"));
+    assert!(within(summary, slot) && within(frame, slot) && summary.bottom() <= frame.top());
+    open.close();
+}
+
+#[test]
+fn every_host_control_and_the_custom_view_have_accessible_names() {
+    let mut cx = app();
+    let mut open = open("plugin-labels", &mut cx);
+    for title in ["Pack import checks", "Midnight contrast audit", "Live switch checks"] {
+        for (role, name) in [
+            (Role::Group, title.to_owned()),
+            (Role::Button, format!("Move {title}")),
+            (Role::Button, format!("Inspect {title}")),
+            (Role::Splitter, format!("Resize {title}")),
+        ] {
+            let bounds = open.label(role, &name).unwrap_or_else(|| panic!("{role:?} {name:?} is labelled"));
+            assert!(bounds.size.width > px(0.) && bounds.size.height > px(0.), "{name} has a size");
+        }
+    }
+    assert!(open.label(Role::Region, "Contrast matrix").is_some(), "the custom view's region takes the manifest's label");
+    let cells = open.cx.update(|window, cx| {
+        cx.global::<LabelBook>().drawn(window.window_handle().window_id()).iter().filter(|drawn| drawn.role == Role::Cell).count()
+    });
+    assert_eq!(cells, 3 * 4, "the plugin names its own cells");
+    for tool in ["Turn off Stitch Sync", "Fail Stitch Sync", "Next audit fixture", "Undo"] {
+        assert!(open.label(Role::Button, tool).is_some(), "{tool}");
+    }
+    open.close();
+}
+
+#[test]
+fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() {
+    let mut cx = app();
+    let mut open = open("plugin-move", &mut cx);
+    let start = open.order();
+    assert_eq!(start, [PACK_IMPORT, MIDNIGHT_AUDIT, LIVE_SWITCH]);
+
+    for (target, down) in [(1, "down"), (2, "down down")] {
+        // The pointer: the first block's handle, past the middle of the block at `target`.
+        let handle = open.drawn("handle-0".into()).center();
+        let over = past_middle(open.drawn(format!("block-{target}")));
+        open.drag(handle, over);
+        let by_pointer = open.order();
+        assert_eq!(by_pointer[target], PACK_IMPORT);
+        assert_eq!(open.page(|page, _| page.undo.clone()).len(), 1, "one entry for the whole drag");
+        open.keys("cmd-z");
+        assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+
+        // The keyboard: Space picks it up, the arrows aim, Space lands it.
+        open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+        open.keys(&format!("space {down} space"));
+        assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
+        let block = open.page(|page, _| page.blocks[target].entity_id());
+        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: 0, to: target }]);
+        open.keys("cmd-z");
+        assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+    }
+
+    // Escape puts a held block back with no entry, from the keyboard and mid-drag from the pointer.
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down down escape");
+    assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start.clone(), 0, None));
+    let handle = open.drawn("handle-0".into()).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.press(handle);
+    open.move_to(handle, over);
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 2, pointer: true, .. })));
+    open.keys("escape");
+    open.release(over);
+    assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start, 0, None));
+    open.close();
+}
+
+#[test]
+fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
+    let mut cx = app();
+    let mut open = open("plugin-resize", &mut cx);
+    let (min, max) = open.cx.update(|_, cx| plugin_host::page::bounds("contrast-audit", cx));
+    let hit = open.cx.update(|_, cx| f32::from(theme::current(cx).layout("resize_hit_min")));
+    assert_eq!(open.heights()[AUDIT], 340.);
+
+    // Continuous: the height follows the pointer by a fraction of a point.
+    let strip = open.drawn(format!("resize-{AUDIT}")).center();
+    let by = point(strip.x, strip.y + px(37.5));
+    open.drag(strip, by);
+    assert_eq!(open.heights()[AUDIT], 377.5);
+    assert_eq!(open.drawn(format!("block-{AUDIT}")).size.height, px(377.5 + hit), "the wrapper is drawn at that height");
+    let block = open.page(|page, _| page.blocks[AUDIT].entity_id());
+    assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Resize { block, from: 340., to: 377.5 }]);
+
+    // Kept to the kind's bounds however far the pointer goes, and still one entry for the drag.
+    let strip = open.drawn(format!("resize-{AUDIT}")).center();
+    open.press(strip);
+    open.move_to(strip, point(strip.x, strip.y - px(1000.)));
+    assert_eq!(open.heights()[AUDIT], min);
+    open.move_to(point(strip.x, strip.y - px(1000.)), point(strip.x, strip.y + px(2000.)));
+    assert_eq!(open.heights()[AUDIT], max);
+    open.release(point(strip.x, strip.y + px(2000.)));
+    assert_eq!(open.undo_len(), 2);
+
+    // Escape mid-drag puts the height back with no entry.
+    let strip = open.drawn(format!("resize-{AUDIT}")).center();
+    open.press(strip);
+    open.move_to(strip, point(strip.x, strip.y - px(90.25)));
+    assert_eq!(open.heights()[AUDIT], max - 90.25);
+    open.keys("escape");
+    open.release(point(strip.x, strip.y - px(90.25)));
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
+
+    // From the keyboard, each step on the focused strip is an entry; undo walks them back.
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).resize.clone());
+    open.keys("up up");
+    let step = open.cx.update(|_, cx| f32::from(theme::current(cx).space("2")));
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (max - 2. * step, 4));
+    open.keys("down");
+    assert_eq!(open.heights()[AUDIT], max - step);
+    open.keys("cmd-z cmd-z cmd-z cmd-z cmd-z cmd-z");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (340., 0));
+    open.close();
+}
+
+#[test]
+fn the_custom_view_owns_its_gestures_and_the_handle_sits_outside_it() {
+    let mut cx = app();
+    let mut open = open("plugin-view", &mut cx);
+    let gutter = open.cx.update(|_, cx| theme::current(cx).layout("drag_gutter"));
+    let (handle, frame, block) = (
+        open.drawn(format!("handle-{AUDIT}")),
+        open.drawn(format!("frame-{AUDIT}")),
+        open.drawn(format!("block-{AUDIT}")),
+    );
+    assert!(handle.right() <= block.left() + gutter && handle.right() < frame.left(), "the handle is in the gutter: {handle:?} {frame:?}");
+    assert!(!handle.intersects(&frame));
+
+    // A pointer sweep across the matrix is the plugin's: the block neither moves nor resizes, and nothing is undoable.
+    let (order, heights) = (open.order(), open.heights());
+    let (from, to) = (open.drawn("cell-0-0".into()).center(), open.drawn("cell-2-3".into()).center());
+    open.drag(from, to);
+    let matrix = open.matrix();
+    assert_eq!(open.cx.update(|_, cx| matrix.read(cx).sweep), Some(((0, 0), (2, 3))));
+    assert_eq!((open.order(), open.heights(), open.undo_len()), (order.clone(), heights.clone(), 0));
+    assert_eq!(open.page(|page, _| page.gesture.clone()), None);
+
+    // So are its arrow keys, once focus is inside it.
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).frame.clone());
+    open.keys("enter right down");
+    assert_eq!(open.cx.update(|_, cx| matrix.read(cx).cursor), (1, 1));
+    assert_eq!((open.order(), open.heights(), open.undo_len()), (order, heights, 0));
+    open.close();
+}
+
+#[test]
+fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opened_the_inspector() {
+    let mut cx = app();
+    let mut open = open("plugin-focus", &mut cx);
+    let frame = |page: &Page, cx: &App| page.blocks[AUDIT].read(cx).frame.clone();
+    let content = |page: &Page, cx: &App| page.blocks[AUDIT].read(cx).content.clone();
+    let inspect = |page: &Page, cx: &App| page.blocks[AUDIT].read(cx).inspect.clone();
+
+    open.focus(frame);
+    open.keys("enter");
+    assert!(open.focused(content), "Enter on the frame moves focus into the content");
+    open.keys("escape");
+    assert!(open.focused(frame), "Escape in the content gives focus back to the frame");
+
+    // Opened by pointer: focus goes to the inspector and, on Escape, back to the Inspect button.
+    let button = open.drawn(format!("inspect-{AUDIT}")).center();
+    open.click(button);
+    assert!(open.focused(|page, _| page.close.clone()));
+    assert!(open.label(Role::Region, "Inspector: Midnight contrast audit").is_some());
+    assert!(open.label(Role::Button, "Close inspector").is_some());
+    open.keys("escape");
+    assert!(open.page(|page, _| page.inspecting.is_none()));
+    assert!(open.focused(inspect), "Escape returns focus to the Inspect button");
+    assert!(open.label(Role::Region, "Inspector: Midnight contrast audit").is_none());
+
+    // Opened from the keyboard and closed by its Close button: the same return.
+    open.press_key("enter");
+    assert!(open.focused(|page, _| page.close.clone()));
+    let close = open.label(Role::Button, "Close inspector").unwrap().center();
+    open.click(close);
+    assert!(open.page(|page, _| page.inspecting.is_none()));
+    assert!(open.focused(inspect));
+    open.close();
+}
+
+/// What a plugin's state must leave alone: the block, its place and size, its instance and its export.
+#[derive(Debug, PartialEq)]
+struct Kept {
+    ids: Vec<gpui::EntityId>,
+    order: Vec<String>,
+    heights: Vec<f32>,
+    block: Bounds<Pixels>,
+    slot: Bounds<Pixels>,
+    specs: Vec<Value>,
+    export: Vec<u8>,
+}
+
+fn kept(open: &mut Open) -> Kept {
+    Kept {
+        ids: open.page(|page, _| page.blocks.iter().map(|block| block.entity_id()).collect()),
+        order: open.order(),
+        heights: open.heights(),
+        block: open.drawn(format!("block-{AUDIT}")),
+        slot: open.drawn(format!("slot-{AUDIT}")),
+        specs: open.page(|page, cx| page.blocks.iter().map(|block| block.read(cx).spec.clone()).collect()),
+        export: open.export(),
+    }
+}
+
+#[test]
+fn turning_off_or_failing_a_plugin_keeps_the_block_and_draws_it_unavailable_in_place() {
+    let mut cx = app();
+    let mut open = open("plugin-disable", &mut cx);
+    let before = kept(&mut open);
+
+    for (off, headline, action) in [
+        (None, "Stitch Sync is turned off for this project", "Enable Stitch Sync"),
+        (Some("Worker exited after a 30 s timeout"), "Stitch Sync failed", "Retry Stitch Sync"),
+    ] {
+        open.cx.update(|_, cx| match off {
+            None => plugin_host::set_enabled(STITCH, false, cx),
+            Some(why) => plugin_host::fail(STITCH, why, cx),
+        });
+        let state = open.label(Role::Status, headline).unwrap_or_else(|| panic!("{headline} is drawn"));
+        assert_eq!(kept(&mut open), before, "{headline}: the block keeps its identity, place, size, instance and export");
+        assert!(within(state, before.slot), "{headline}: drawn in the content slot");
+        assert!(open.label(Role::Region, "Contrast matrix").is_none(), "the plugin's view is gone");
+        assert!(open.page(|page, cx| page.blocks[AUDIT].read(cx).view().is_none()));
+        assert!(open.bounds("check-run.name-0".into()).is_some(), "Fleet's blocks draw on");
+
+        // The state's one action turns the plugin back on, and its view returns in the same frame.
+        let button = open.label(Role::Button, action).unwrap_or_else(|| panic!("{action} is drawn")).center();
+        open.click(button);
+        assert_eq!(open.cx.update(|_, cx| cx.global::<Plugins>().status(STITCH).cloned()), Some(Status::Enabled));
+        assert!(open.label(Role::Region, "Contrast matrix").is_some());
+        assert_eq!(kept(&mut open), before);
+    }
+    open.close();
+}
+
+#[test]
+fn each_shared_state_a_fixture_names_draws_in_the_blocks_content_slot() {
+    let mut cx = app();
+    let mut open = open("plugin-states", &mut cx);
+    let before = kept(&mut open);
+    for outcome in OUTCOMES {
+        assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(outcome), cx)));
+        let state = State::from(outcome);
+        let (headline, _) = state.words("Stitch Sync");
+        let role = if state == State::Loading { Role::ProgressIndicator } else { Role::Status };
+        let drawn = open.label(role, &headline).unwrap_or_else(|| panic!("{outcome:?}: {headline} is drawn"));
+        assert!(within(drawn, before.slot), "{outcome:?} draws in the content slot: {drawn:?} in {:?}", before.slot);
+        assert_eq!(kept(&mut open), before, "{outcome:?} keeps the block");
+        assert!(open.label(Role::Region, "Contrast matrix").is_none());
+    }
+    assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, None, cx)));
+    assert!(open.label(Role::Region, "Contrast matrix").is_some());
+
+    // A kind names the states its fixtures can show; it cannot ask for one it does not name.
+    assert!(!open.with_page(|page, _, cx| page.set_outcome(0, Some(Outcome::Repair), cx)));
+    assert_eq!(open.page(|page, cx| page.blocks[0].read(cx).outcome), None);
+    assert!(open.with_page(|page, _, cx| page.set_outcome(0, Some(Outcome::Offline), cx)));
+    let offline = open.label(Role::Status, "Provider unreachable").expect("Fleet's block shows the same shared state");
+    assert!(within(offline, open.drawn("slot-0".into())));
+    open.close();
+}
+
+/// A page on its own, for a set of plugins other than the proof's.
+struct Alone(Entity<Page>);
+
+impl Render for Alone {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        label_root(div().size_full().child(self.0.clone()))
+    }
+}
+
+#[test]
+fn a_block_whose_plugin_is_missing_or_cannot_draw_keeps_its_instance() {
+    let mut cx = app();
+    let dir = scratch("plugin-missing");
+    cx.update(|cx| {
+        assert_eq!(theme::init(&dir, cx), Ok(None));
+        register(Plugin { manifest: manifest(FLEET_MANIFEST).unwrap(), view: None }, cx).unwrap();
+    });
+    let mut broken = page_specs();
+    broken[AUDIT]["fields"]["inks"] = serde_json::json!([]);
+    let mut pages = Vec::new();
+    for specs in [page_specs(), broken] {
+        let window = cx.add_window(|_, cx| Alone(cx.new(|cx| Page::new(specs, cx))));
+        pages.push((window, window.update(&mut cx, |alone, _, _| alone.0.clone()).unwrap()));
+    }
+    cx.run_until_parked();
+    let (window, page) = pages[0].clone();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    let found = visual.update(|window, cx| {
+        cx.global::<LabelBook>().find(window.window_handle().window_id(), Role::Status, "No installed plugin draws contrast-audit").is_some()
+    });
+    assert!(found, "the host draws a block no plugin registers");
+    // Nobody moved or resized anything, so the export is the instance as loaded, byte for byte.
+    let exported = cx.update(|cx| page.read(cx).export(cx));
+    assert_eq!(serde_json::to_vec(&exported).unwrap(), serde_json::to_vec(&page_specs()).unwrap());
+
+    // Stitch installed after all, but its view cannot be made from these fields: failed, in place.
+    cx.update(|cx| register(Plugin { manifest: manifest(STITCH_MANIFEST).unwrap(), view: Some(matrix) }, cx).unwrap());
+    cx.update(|cx| cx.refresh_windows());
+    cx.run_until_parked();
+    let (window, page) = pages[1].clone();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    let found = visual.update(|window, cx| {
+        cx.global::<LabelBook>().find(window.window_handle().window_id(), Role::Status, "Stitch Sync failed").is_some()
+    });
+    assert!(found);
+    assert_eq!(cx.update(|cx| cx.global::<Plugins>().status(STITCH).cloned()), Some(Status::Enabled), "one block failing fails only it");
+    let exported = cx.update(|cx| page.read(cx).export(cx));
+    assert_eq!(exported[AUDIT]["fields"]["inks"], serde_json::json!([]));
+    assert_eq!(exported[AUDIT]["extensions"], page_specs()[AUDIT]["extensions"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn check(spec: &Value) -> (bool, Value) {
+    let path = std::env::temp_dir().join(format!("marlotte-plugin-check-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::to_vec(spec).unwrap()).unwrap();
+    let output = Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/interchange/check.py"))
+        .arg(&path).args(["--operation", "contrast-audit.inspect-pair"]).output().unwrap();
+    std::fs::remove_file(path).unwrap();
+    (output.status.success(), serde_json::from_slice(&output.stdout).expect("check.py reports JSON"))
+}
+
+#[test]
+fn the_exported_instances_pass_the_interchange_checker_after_a_move_and_a_resize() {
+    let mut cx = app();
+    let mut open = open("plugin-check", &mut cx);
+    let handle = open.drawn(format!("handle-{AUDIT}")).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.drag(handle, over);
+    let strip = open.drawn("resize-2".into()).center();
+    open.drag(strip, point(strip.x, strip.y + px(12.5)));
+    let exported = open.page(|page, cx| page.export(cx));
+    assert_eq!(exported[2]["instance_id"], MIDNIGHT_AUDIT);
+    assert_eq!(exported[2]["extensions"]["marlotte.host"], serde_json::json!({ "placement": { "column": "main", "index": 2 }, "size": { "height": 352.5 } }));
+    for spec in &exported {
+        let (passed, report) = check(spec);
+        assert!(passed && report["issues"] == serde_json::json!([]), "{report}");
+    }
+    open.close();
+}

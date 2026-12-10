@@ -1,0 +1,640 @@
+//! The page the host lays blocks out on, and the wrapper every block is drawn in.
+//!
+//! The wrapper is the host's: a drag gutter outside the card with the block's one handle, the card's header with
+//! the title, the plugin as its source and the Host Actions, the content slot, and a resize strip under the card.
+//! The plugin draws only in the content slot, from its render description, and in its custom-view frame, whose
+//! gestures are its own. Placement and size go through gestures that land the same from pointer and keyboard, with
+//! one undo entry per committed gesture and none for a cancelled one.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use gpui::{
+    canvas, div, prelude::*, px, transparent_black, AnyElement, AnyView, App, Bounds, Context, DispatchPhase, Entity,
+    EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Role,
+    SharedString, Window,
+};
+use serde_json::{json, Value};
+
+use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOUNDS};
+use crate::labels::labelled;
+use crate::shared_states::{button, chip, ring, state_body, state_chip, Outcome, Run, State, Why};
+use crate::theme::{self, ThemeSnapshot};
+
+/// The insertion indicator's thickness, in points: a line, not a control, so not the focus ring's width.
+const INSERTION: f32 = 2.;
+
+/// One block: the instance it was loaded from, and the host's state for it. The instance is kept whole whatever the
+/// plugin does; only placement and size are the host's to change, and they are written on export.
+pub struct Block {
+    pub spec: Value,
+    pub height: f32,
+    /// The shared state a fixture asked for, drawn while the plugin is otherwise able to draw.
+    pub outcome: Option<Outcome>,
+    pub handle: FocusHandle,
+    pub resize: FocusHandle,
+    /// The custom-view part's region, which focus enters the content from and returns to.
+    pub frame: FocusHandle,
+    /// The plugin's content, which tracks this handle.
+    pub content: FocusHandle,
+    pub inspect: FocusHandle,
+    /// The shared state's one action.
+    pub action: FocusHandle,
+    view: Option<Result<AnyView, String>>,
+}
+
+impl Block {
+    pub fn new(spec: Value, cx: &mut App) -> Self {
+        let kind = spec["kind"].as_str().unwrap_or_default().to_owned();
+        let (min, max) = bounds(&kind, cx);
+        let default = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(&kind)).map_or(min, |found| found.kind.size.default);
+        let height = spec["extensions"][HOST_NS]["size"]["height"].as_f64().map_or(default, |height| height as f32);
+        Self {
+            spec,
+            height: height.clamp(min, max),
+            outcome: None,
+            handle: cx.focus_handle(),
+            resize: cx.focus_handle(),
+            frame: cx.focus_handle(),
+            content: cx.focus_handle(),
+            inspect: cx.focus_handle(),
+            action: cx.focus_handle(),
+            view: None,
+        }
+    }
+
+    pub fn kind(&self) -> &str {
+        self.spec["kind"].as_str().unwrap_or_default()
+    }
+
+    pub fn title(&self) -> SharedString {
+        self.spec["label"].as_str().unwrap_or(self.kind()).to_owned().into()
+    }
+
+    pub fn evidence(&self) -> Option<SharedString> {
+        field_text(&self.spec["fields"], "evidence.summary").map(Into::into)
+    }
+
+    /// The plugin's custom view, while it has one.
+    pub fn view(&self) -> Option<&AnyView> {
+        self.view.as_ref()?.as_ref().ok()
+    }
+}
+
+/// The legal heights of a block of `kind`: the kind's own, or the host's where no plugin registers it.
+pub fn bounds(kind: &str, cx: &App) -> (f32, f32) {
+    cx.try_global::<Plugins>().and_then(|plugins| plugins.find(kind)).map_or(MISSING_BOUNDS, |found| (found.kind.size.min, found.kind.size.max))
+}
+
+/// A gesture in progress. `Move` carries the place the block would land on if dropped now.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Gesture {
+    Move { block: EntityId, from: usize, to: usize, pointer: bool },
+    /// `start` is where the pointer went down; a keyboard resize commits each step and is never in progress.
+    Resize { block: EntityId, from: f32, start: Pixels },
+}
+
+/// One undo entry.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Edit {
+    Move { block: EntityId, from: usize, to: usize },
+    Resize { block: EntityId, from: f32, to: f32 },
+}
+
+pub struct Page {
+    pub blocks: Vec<Entity<Block>>,
+    pub undo: Vec<Edit>,
+    pub gesture: Option<Gesture>,
+    pub selected: Option<EntityId>,
+    pub inspecting: Option<Entity<Block>>,
+    /// The inspector's close button, which focus moves to when it opens.
+    pub close: FocusHandle,
+    pub focus: FocusHandle,
+    /// Each block's bounds as last laid out, in place order: what a pointer drag aims at.
+    laid_out: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+}
+
+impl Page {
+    pub fn new(specs: Vec<Value>, cx: &mut Context<Self>) -> Self {
+        let blocks: Vec<_> = specs.into_iter().map(|spec| cx.new(|cx| Block::new(spec, cx))).collect();
+        for block in &blocks {
+            cx.observe(block, |_, _, cx| cx.notify()).detach();
+        }
+        Self {
+            blocks,
+            undo: Vec::new(),
+            gesture: None,
+            selected: None,
+            inspecting: None,
+            close: cx.focus_handle(),
+            focus: cx.focus_handle(),
+            laid_out: Rc::default(),
+        }
+    }
+
+    pub fn place(&self, block: EntityId) -> Option<usize> {
+        self.blocks.iter().position(|known| known.entity_id() == block)
+    }
+
+    /// Every instance as it stands, with its place and size under the host's extension. Nothing about the plugin's
+    /// state is written, so a disabled or failed plugin exports the same instance, and a block nobody moved or
+    /// resized exports as it was loaded: a whole height is written as a whole number.
+    pub fn export(&self, cx: &App) -> Vec<Value> {
+        self.blocks.iter().enumerate().map(|(index, block)| {
+            let block = block.read(cx);
+            let mut spec = block.spec.clone();
+            let height = if block.height.fract() == 0. { json!(block.height as i64) } else { json!(block.height) };
+            spec["extensions"][HOST_NS] = json!({ "placement": { "column": "main", "index": index }, "size": { "height": height } });
+            spec
+        }).collect()
+    }
+
+    /// Shows a shared state in place of a block's content, where its kind's fixtures name it. `None` clears it.
+    pub fn set_outcome(&mut self, place: usize, outcome: Option<Outcome>, cx: &mut Context<Self>) -> bool {
+        let block = self.blocks[place].clone();
+        let named = outcome.is_none_or(|outcome| {
+            cx.try_global::<Plugins>().and_then(|plugins| plugins.find(block.read(cx).kind()))
+                .is_some_and(|found| found.kind.fixtures.contains(&outcome))
+        });
+        if named {
+            block.update(cx, |block, cx| {
+                block.outcome = outcome;
+                cx.notify();
+            });
+        }
+        named
+    }
+
+    /// Picks a block up, from the pointer or the keyboard.
+    pub fn grab(&mut self, block: EntityId, pointer: bool, cx: &mut Context<Self>) {
+        if let Some(from) = self.place(block) {
+            self.gesture = Some(Gesture::Move { block, from, to: from, pointer });
+            self.selected = Some(block);
+            cx.notify();
+        }
+    }
+
+    /// Moves the held block's landing place, kept to the page.
+    pub fn aim(&mut self, place: usize, cx: &mut Context<Self>) {
+        let last = self.blocks.len() - 1;
+        if let Some(Gesture::Move { to, .. }) = &mut self.gesture {
+            *to = place.min(last);
+            cx.notify();
+        }
+    }
+
+    /// Lands the held block, with one undo entry if it moved.
+    pub fn drop_block(&mut self, cx: &mut Context<Self>) {
+        if let Some(Gesture::Move { block, from, to, .. }) = self.gesture.take() {
+            if from != to {
+                let moved = self.blocks.remove(from);
+                self.blocks.insert(to, moved);
+                self.undo.push(Edit::Move { block, from, to });
+            }
+            cx.notify();
+        }
+    }
+
+    pub fn start_resize(&mut self, block: EntityId, start: Pixels, cx: &mut Context<Self>) {
+        if let Some(place) = self.place(block) {
+            let from = self.blocks[place].read(cx).height;
+            self.gesture = Some(Gesture::Resize { block, from, start });
+            self.selected = Some(block);
+            cx.notify();
+        }
+    }
+
+    /// Sets a block's height, continuously, kept to its kind's legal bounds.
+    fn set_height(&mut self, block: EntityId, height: f32, cx: &mut Context<Self>) -> Option<f32> {
+        let block = self.blocks[self.place(block)?].clone();
+        let (min, max) = bounds(block.read(cx).kind(), cx);
+        Some(block.update(cx, |block, cx| {
+            block.height = height.clamp(min, max);
+            cx.notify();
+            block.height
+        }))
+    }
+
+    fn finish_resize(&mut self, cx: &mut Context<Self>) {
+        if let Some(Gesture::Resize { block, from, .. }) = self.gesture.take() {
+            let to = self.place(block).map_or(from, |place| self.blocks[place].read(cx).height);
+            if to != from {
+                self.undo.push(Edit::Resize { block, from, to });
+            }
+            cx.notify();
+        }
+    }
+
+    /// One keyboard resize step: one undo entry if the height changed.
+    pub fn step_resize(&mut self, block: EntityId, by: f32, cx: &mut Context<Self>) {
+        let Some(from) = self.place(block).map(|place| self.blocks[place].read(cx).height) else { return };
+        if let Some(to) = self.set_height(block, from + by, cx).filter(|to| *to != from) {
+            self.undo.push(Edit::Resize { block, from, to });
+        }
+    }
+
+    /// Puts back whatever the gesture in progress changed, with no undo entry.
+    pub fn cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(Gesture::Resize { block, from, .. }) = self.gesture.take() {
+            self.set_height(block, from, cx);
+        }
+        cx.notify();
+    }
+
+    pub fn undo(&mut self, cx: &mut Context<Self>) {
+        match self.undo.pop() {
+            Some(Edit::Move { block, from, .. }) => {
+                if let Some(place) = self.place(block) {
+                    let moved = self.blocks.remove(place);
+                    self.blocks.insert(from, moved);
+                }
+            }
+            Some(Edit::Resize { block, from, .. }) => {
+                self.set_height(block, from, cx);
+            }
+            None => return,
+        }
+        cx.notify();
+    }
+
+    /// The place a pointer at `y` would drop the held block on: past every other block whose middle is above it.
+    fn destination(&self, held: usize, y: Pixels) -> usize {
+        self.laid_out.borrow().iter().enumerate()
+            .filter(|(place, bounds)| *place != held && bounds.center().y < y)
+            .count()
+    }
+
+    /// Follows the pointer for a pointer gesture. True when the host took the move.
+    fn pointer_moved(&mut self, y: Pixels, cx: &mut Context<Self>) -> bool {
+        match self.gesture.clone() {
+            Some(Gesture::Move { from, pointer: true, .. }) => self.aim(self.destination(from, y), cx),
+            Some(Gesture::Resize { block, from, start }) => {
+                self.set_height(block, from + f32::from(y - start), cx);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    fn pointer_up(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.gesture {
+            Some(Gesture::Move { pointer: true, .. }) => self.drop_block(cx),
+            Some(Gesture::Resize { .. }) => self.finish_resize(cx),
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn inspect(&mut self, block: Entity<Block>, window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(block.entity_id());
+        self.inspecting = Some(block);
+        window.focus(&self.close, cx);
+        cx.notify();
+    }
+
+    /// Closes the inspector and gives focus back to the Inspect button that opened it.
+    pub fn close_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(block) = self.inspecting.take() {
+            let inspect = block.read(cx).inspect.clone();
+            window.focus(&inspect, cx);
+            cx.notify();
+        }
+    }
+
+    fn on_handle_key(&mut self, block: EntityId, event: &KeyDownEvent, cx: &mut Context<Self>) {
+        let held = match self.gesture {
+            Some(Gesture::Move { block: moving, to, .. }) if moving == block => Some(to),
+            _ => None,
+        };
+        match (event.keystroke.key.as_str(), held) {
+            ("space", None) => self.grab(block, false, cx),
+            ("space" | "enter", Some(_)) => self.drop_block(cx),
+            ("up", Some(to)) => self.aim(to.saturating_sub(1), cx),
+            ("down", Some(to)) => self.aim(to + 1, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.key == "escape" && self.gesture.is_some() {
+            self.cancel(cx);
+            cx.stop_propagation();
+        } else if keystroke.key == "z" && keystroke.modifiers.platform && !keystroke.modifiers.shift {
+            self.undo(cx);
+            cx.stop_propagation();
+        }
+    }
+
+    /// Makes each enabled block's custom view once, and lets go of a view whose plugin can no longer draw it.
+    fn make_views(&mut self, cx: &mut Context<Self>) {
+        for block in self.blocks.clone() {
+            let (enabled, make) = match cx.try_global::<Plugins>().and_then(|plugins| plugins.find(block.read(cx).kind())) {
+                Some(found) => (*found.status == Status::Enabled, found.view),
+                None => (false, None),
+            };
+            block.update(cx, |block, cx| match make {
+                Some(make) if enabled && block.view.is_none() => {
+                    block.view = Some(make(&block.spec["fields"], block.content.clone(), cx));
+                }
+                _ if !enabled => block.view = None,
+                _ => {}
+            });
+        }
+    }
+
+    /// The block at `place` in its wrapper.
+    fn wrapper(&self, place: usize, block: &Entity<Block>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let id = block.entity_id();
+        let data = block.read(cx);
+        let title = data.title();
+        let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
+        let plugin: SharedString = found.as_ref().map_or_else(|| data.kind().to_owned(), |found| found.plugin.name.clone()).into();
+        let plugin_id = found.as_ref().map(|found| found.plugin.id.clone());
+        let state = match found.as_ref().map(|found| found.status) {
+            None => Some(State::Unavailable(Why::Missing)),
+            Some(Status::Disabled) => Some(State::Unavailable(Why::Disabled)),
+            Some(Status::Failed(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
+            Some(Status::Enabled) => match &data.view {
+                Some(Err(why)) => Some(State::Unavailable(Why::Failed(why.clone()))),
+                _ => data.outcome.map(State::from),
+            },
+        };
+        let lines: Vec<AnyElement> = found.as_ref().map(|found| found.kind.draw.iter().filter_map(|draw| match draw {
+            Draw::Text { part, field, text, color } => field_text(&data.spec["fields"], field)
+                .map(|value| theme.text(text).apply(div()).debug_selector(|| format!("{part}-{place}"))
+                    .text_color(theme.color(color)).child(value).into_any_element()),
+            Draw::Chip { part, field, tones } => field_text(&data.spec["fields"], field)
+                .and_then(|value| tones.get(&value).map(|tone| div().debug_selector(|| format!("{part}-{place}")).flex()
+                    .child(chip(value.clone(), tone, theme)).into_any_element())),
+        }).collect()).unwrap_or_default();
+        let custom = found.as_ref().and_then(|found| found.kind.custom_view.as_ref().map(|part| SharedString::from(part.label.clone())));
+        let view = match &data.view {
+            Some(Ok(view)) => Some(view.clone()),
+            _ => None,
+        };
+        let (height, saved) = (data.height, data.evidence());
+        let [handle, resize, frame, content, inspect, action] =
+            [&data.handle, &data.resize, &data.frame, &data.content, &data.inspect, &data.action].map(Clone::clone);
+
+        let gutter = theme.layout("drag_gutter");
+        let hairline = theme.layout("hairline");
+        let group = SharedString::from(format!("block-{id}"));
+        let moving = matches!(self.gesture, Some(Gesture::Move { block, .. }) if block == id);
+        let resizing = matches!(self.gesture, Some(Gesture::Resize { block, .. }) if block == id);
+        let selected = self.selected == Some(id);
+        let handle_focused = handle.is_focused(window);
+
+        // The handle: hidden at rest, shown on hover, focus, selection and while held.
+        let shown = moving || handle_focused || selected;
+        let dot_color = theme.color(if moving || handle_focused { "primary" } else { "ink-muted" });
+        let dot = || {
+            let dot = div().size(theme.space("0.5")).rounded_full();
+            match shown {
+                true => dot.bg(dot_color),
+                false => dot.bg(transparent_black()).group_hover(group.clone(), |style| style.bg(dot_color)),
+            }
+        };
+        let grip = div().flex().flex_col().gap(theme.space("0.5"))
+            .children((0..3).map(|_| div().flex().gap(theme.space("0.5")).child(dot()).child(dot())));
+        let grab_focus = handle.clone();
+        let handle_el = div().id(SharedString::from(format!("handle-{id}"))).debug_selector(|| format!("handle-{place}"))
+            .track_focus(&handle).tab_stop(true)
+            .relative().flex().items_center().justify_center()
+            .w(gutter - theme.space("1")).h(theme.space("6")).rounded(theme.length("radius-xs"))
+            .when(moving || handle_focused, |el| el.bg(theme.color("selection")))
+            .cursor_grab()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |page, _: &MouseDownEvent, window, cx| {
+                page.grab(id, true, cx);
+                window.focus(&grab_focus, cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| page.on_handle_key(id, event, cx)))
+            .child(grip)
+            .children(handle_focused.then(|| ring(theme)));
+        let gutter_el = div().w(gutter).flex_none().flex().justify_center().pt(theme.space("2"))
+            .child(labelled(handle_el, Role::Button, format!("Move {title}")));
+
+        // The header: title, source, state, and the Host Actions.
+        let inspected = block.clone();
+        let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, false, window, theme)
+            .debug_selector(|| format!("inspect-{place}"))
+            .on_click(cx.listener(move |page, _, window, cx| page.inspect(inspected.clone(), window, cx)));
+        let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
+            .bg(theme.color("window")).text_color(theme.color("primary"))
+            .child(format!("Plugin: {plugin}"));
+        let header = div().flex().flex_none().items_center().gap(theme.space("2"))
+            .h(theme.layout("control_height_standard") + theme.space("2")).px(theme.space("3"))
+            .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(title.clone()))
+            .child(source)
+            .children(state.as_ref().map(|state| state_chip(state, theme)))
+            .child(div().ml_auto().child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
+
+        // The content slot: the shared state in place of the content, or the host-drawn lines and the custom view.
+        let slot = div().id(SharedString::from(format!("slot-{id}"))).debug_selector(|| format!("slot-{place}"))
+            .flex_1().min_h(px(0.)).flex().flex_col().gap(theme.space("2"))
+            .px(theme.space("3")).pb(theme.space("3")).overflow_hidden();
+        let slot = match &state {
+            Some(state) => {
+                let run: Option<Run> = match state {
+                    State::Unavailable(Why::Disabled | Why::Failed(_)) => plugin_id.map(|plugin| {
+                        let block = block.clone();
+                        Rc::new(move |_: &mut Window, cx: &mut App| {
+                            block.update(cx, |block, _| block.view = None);
+                            set_enabled(&plugin, true, cx);
+                        }) as Run
+                    }),
+                    State::Repair | State::Error => {
+                        let block = block.clone();
+                        Some(Rc::new(move |_: &mut Window, cx: &mut App| block.update(cx, |block, cx| {
+                            block.outcome = None;
+                            cx.notify();
+                        })) as Run)
+                    }
+                    _ => None,
+                };
+                let body = state_body(format!("state-{id}").into(), state, &plugin, saved, run.map(|run| (&action, run)), window, theme);
+                slot.child(body)
+            }
+            None => {
+                let frame_el = custom.zip(view).map(|(label, view)| {
+                    let (enter, exit) = (frame.clone(), frame.clone());
+                    let (inner, held) = (content.clone(), content.clone());
+                    let focused = frame.is_focused(window);
+                    let region = div().id(SharedString::from(format!("frame-{id}"))).debug_selector(|| format!("frame-{place}"))
+                        .track_focus(&frame).tab_stop(true)
+                        .relative().flex_1().min_h(px(0.)).rounded(theme.length("radius-sm"))
+                        .bg(theme.color("window")).border(hairline).border_color(theme.color("divider"))
+                        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                            if event.keystroke.key == "enter" && enter.is_focused(window) {
+                                window.focus(&inner, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                        .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                            if event.keystroke.key == "escape" && held.contains_focused(window, cx) {
+                                window.focus(&exit, cx);
+                                cx.stop_propagation();
+                            }
+                        })
+                        .child(div().size_full().overflow_hidden().rounded(theme.length("radius-sm")).child(view))
+                        .children(focused.then(|| ring(theme)));
+                    labelled(region, Role::Region, label)
+                });
+                slot.children(lines).children(frame_el)
+            }
+        };
+
+        let card = div().id(SharedString::from(format!("card-{id}"))).flex().flex_col().h(px(height))
+            .rounded(theme.length("radius-md")).border(hairline)
+            .border_color(theme.color(if selected { "primary" } else { "divider" }))
+            .bg(theme.color(if moving { "pressed" } else { "surface" }))
+            .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
+            .capture_any_mouse_down(cx.listener(move |page, _, _, cx| {
+                page.selected = Some(id);
+                cx.notify();
+            }))
+            .child(header)
+            .child(slot);
+
+        // The resize strip: a hairline in a hit target the registry sizes.
+        let hit = theme.layout("resize_hit_min");
+        let strip_group = SharedString::from(format!("resize-{id}"));
+        let strip_focused = resize.is_focused(window);
+        let strip_focus = resize.clone();
+        let step = f32::from(theme.space("2"));
+        let line = div().absolute().left_0().right_0().top((hit - hairline) / 2.).h(hairline)
+            .bg(theme.color(if resizing || strip_focused { "focus" } else { "divider" }))
+            .group_hover(strip_group.clone(), |style| style.bg(theme.color("focus")));
+        let strip = div().id(strip_group.clone()).debug_selector(|| format!("resize-{place}")).group(strip_group)
+            .track_focus(&resize).tab_stop(true)
+            .relative().h(hit).w_full().cursor_row_resize()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |page, event: &MouseDownEvent, window, cx| {
+                page.start_resize(id, event.position.y, cx);
+                window.focus(&strip_focus, cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(move |page, event: &KeyDownEvent, _, cx| {
+                let by = match event.keystroke.key.as_str() {
+                    "up" => -step,
+                    "down" => step,
+                    _ => return,
+                };
+                page.step_resize(id, by, cx);
+                cx.stop_propagation();
+            }))
+            .child(line)
+            .children(strip_focused.then(|| ring(theme)));
+
+        // Where the held block would land: a line in the gap above this block, or below the last.
+        let gap = theme.space("2");
+        let landing = match self.gesture {
+            Some(Gesture::Move { from, to, .. }) if to < from => Some(to),
+            Some(Gesture::Move { from, to, .. }) if to > from => Some(to + 1),
+            _ => None,
+        };
+        let marker = |top: bool| {
+            let at = -(gap + px(INSERTION)) / 2.;
+            let end = px(INSERTION * 3.);
+            let dot = || div().absolute().top(-(end - px(INSERTION)) / 2.).size(end).rounded_full().bg(theme.color("primary"));
+            let line = div().absolute().left(gutter).right_0().h(px(INSERTION)).bg(theme.color("primary"))
+                .child(dot().left(-end / 2.)).child(dot().right(-end / 2.));
+            if top { line.top(at) } else { line.bottom(at) }
+        };
+        let last = self.blocks.len() - 1;
+
+        let wrapper = div().id(SharedString::from(format!("block-{id}"))).debug_selector(|| format!("block-{place}"))
+            .group(group).relative().flex()
+            .child(gutter_el)
+            .child(div().flex_1().flex().flex_col().child(card).child(labelled(strip, Role::Splitter, format!("Resize {title}"))))
+            .children((landing == Some(place)).then(|| marker(true)))
+            .children((place == last && landing == Some(last + 1)).then(|| marker(false)));
+        labelled(wrapper, Role::Group, title).into_any_element()
+    }
+
+    fn inspector(&self, block: &Entity<Block>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let data = block.read(cx);
+        let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
+        let plugin = found.as_ref().map_or("Not installed".into(), |found| format!("{} {}", found.plugin.name, found.plugin.version));
+        let status = match found.as_ref().map(|found| found.status) {
+            None => "Not installed".into(),
+            Some(Status::Enabled) => "Enabled".into(),
+            Some(Status::Disabled) => "Disabled".into(),
+            Some(Status::Failed(why)) => format!("Failed: {why}"),
+        };
+        let place = self.place(block.entity_id()).map_or(String::new(), |place| format!("{} of {}", place + 1, self.blocks.len()));
+        let fields = &data.spec["fields"];
+        let rows = [
+            ("Kind", data.kind().to_owned()),
+            ("Plugin", plugin),
+            ("Status", status),
+            ("Instance", data.spec["instance_id"].as_str().unwrap_or_default().to_owned()),
+            ("Place", place),
+            ("Height", format!("{:.0} pt", data.height)),
+            ("Evidence", field_text(fields, "evidence.summary").unwrap_or_default()),
+            ("Resource", field_text(fields, "evidence.resource").unwrap_or_default()),
+        ];
+        let title = data.title();
+        let close = button("inspector-close", "Close", &self.close, false, window, theme)
+            .on_click(cx.listener(|page, _, window, cx| page.close_inspector(window, cx)));
+        let panel = div().id("inspector").debug_selector(|| "inspector".into())
+            .w(theme.layout("inspector_width")).flex_none().h_full().flex().flex_col().gap(theme.space("3")).p(theme.space("4"))
+            .bg(theme.color("sidebar")).border_l(theme.layout("hairline")).border_color(theme.color("divider"))
+            .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    page.close_inspector(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(div().flex().items_center().gap(theme.space("2"))
+                .child(theme.text("title-md").apply(div()).text_color(theme.color("on-sidebar")).child(title.clone()))
+                .child(div().ml_auto().child(labelled(close, Role::Button, "Close inspector"))))
+            .children(rows.into_iter().map(|(name, value)| div().flex().flex_col()
+                .child(theme.text("caption-md").apply(div()).text_color(theme.color("ink-muted")).child(name))
+                .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-primary")).child(value))));
+        labelled(panel, Role::Region, format!("Inspector: {title}")).into_any_element()
+    }
+}
+
+impl Render for Page {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.make_views(cx);
+        let theme = theme::current(cx);
+        let wrappers: Vec<_> = self.blocks.clone().iter().enumerate()
+            .map(|(place, block)| self.wrapper(place, block, &theme, window, cx))
+            .collect();
+        let inspector = self.inspecting.clone().map(|block| self.inspector(&block, &theme, window, cx));
+        let laid_out = self.laid_out.clone();
+        let list = div().flex().flex_col().gap(theme.space("2"))
+            .on_children_prepainted(move |bounds, _, _| *laid_out.borrow_mut() = bounds)
+            .children(wrappers);
+
+        // A pointer gesture follows the pointer anywhere in the window, over a plugin's content too, which does not
+        // see the moves the host takes.
+        let page = cx.entity().downgrade();
+        let follow = canvas(|_, _, _| (), move |_, _, window, _| {
+            let moved = page.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && moved.update(cx, |page, cx| page.pointer_moved(event.position.y, cx)).unwrap_or(false) {
+                    cx.stop_propagation();
+                }
+            });
+            let released = page.clone();
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && event.button == MouseButton::Left
+                    && released.update(cx, |page, cx| page.pointer_up(cx)).unwrap_or(false)
+                {
+                    cx.stop_propagation();
+                }
+            });
+        }).absolute().size_full();
+
+        div().id("plugin-page").track_focus(&self.focus).size_full().relative().flex()
+            .bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
+            .on_key_down(cx.listener(Self::on_key))
+            .child(div().id("plugin-page-scroll").flex_1().h_full().overflow_y_scroll().p(theme.layout("document_padding")).child(list))
+            .children(inspector)
+            .child(follow)
+    }
+}

@@ -1,0 +1,19 @@
+{
+  "id": "fleet.checks",
+  "name": "Fleet checks",
+  "version": "0.4.0",
+  "kinds": [
+    {
+      "id": "check-run",
+      "label": "Check run",
+      "size": { "min": 200, "default": 210, "max": 400 },
+      "draw": [
+        { "draw": "chip", "part": "check-run.result", "field": "result", "tones": { "passed": "success", "failed": "failure", "running": "execution" } },
+        { "draw": "text", "part": "check-run.name", "field": "name", "text": "title-md", "color": "ink-primary" },
+        { "draw": "text", "part": "check-run.detail", "field": "detail", "text": "body-sm", "color": "ink-secondary" },
+        { "draw": "text", "part": "check-run.evidence", "field": "evidence.resource", "text": "mono-sm", "color": "primary" }
+      ],
+      "fixtures": ["unavailable", "offline", "loading", "error"]
+    }
+  ]
+}

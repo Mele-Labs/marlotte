@@ -1,0 +1,18 @@
+{
+  "id": "stitch.sync",
+  "name": "Stitch Sync",
+  "version": "1.2.0",
+  "kinds": [
+    {
+      "id": "contrast-audit",
+      "label": "Contrast audit",
+      "size": { "min": 280, "default": 340, "max": 560 },
+      "draw": [
+        { "draw": "chip", "part": "contrast-audit.status", "field": "status", "tones": { "passing": "success", "failing": "failure", "running": "execution" } },
+        { "draw": "text", "part": "contrast-audit.summary", "field": "summary", "text": "body-sm", "color": "ink-secondary" }
+      ],
+      "custom_view": { "part": "contrast-audit.matrix", "label": "Contrast matrix" },
+      "fixtures": ["unavailable", "offline", "repair", "loading", "error"]
+    }
+  ]
+}

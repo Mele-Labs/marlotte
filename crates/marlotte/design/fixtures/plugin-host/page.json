@@ -1,0 +1,80 @@
+[
+  {
+    "spec_version": 1,
+    "kind": "check-run",
+    "instance_id": "harbor.checks.pack-import",
+    "label": "Pack import checks",
+    "parts": {
+      "check-run.result": { "role": "status" },
+      "check-run.name": { "role": "heading" },
+      "check-run.detail": { "role": "text" },
+      "check-run.evidence": { "role": "text" }
+    },
+    "slots": {},
+    "tokens": { "background": "surface", "accent": "success" },
+    "focus": [],
+    "fields": {
+      "result": "passed",
+      "name": "Pack import refuses bad manifests",
+      "detail": "Staging, digests, decoded sizes and limits are checked before a pack is installed.",
+      "evidence": { "summary": "Run 41 passed, 9 Dec", "resource": "evidence/pack-import-41.json" }
+    },
+    "extensions": {
+      "fleet.checks": { "run": 41 },
+      "marlotte.host": { "placement": { "column": "main", "index": 0 }, "size": { "height": 210 } }
+    }
+  },
+  {
+    "spec_version": 1,
+    "kind": "contrast-audit",
+    "instance_id": "harbor.audit.midnight-contrast",
+    "label": "Midnight contrast audit",
+    "parts": {
+      "contrast-audit.status": { "role": "status" },
+      "contrast-audit.summary": { "role": "text" },
+      "contrast-audit.matrix": {
+        "role": "grid",
+        "label": "Contrast matrix",
+        "operation": "contrast-audit.inspect-pair",
+        "keys": ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
+      }
+    },
+    "slots": {},
+    "tokens": { "background": "surface", "accent": "success" },
+    "focus": ["contrast-audit.matrix"],
+    "fields": {
+      "status": "passing",
+      "summary": "Ink roles against the surfaces they sit on, measured in the current appearance.",
+      "inks": ["ink-primary", "ink-secondary", "ink-muted"],
+      "surfaces": ["window", "surface", "sidebar", "elevated"],
+      "evidence": { "summary": "Contrast run 12, every pair at 4.5:1 or better", "resource": "evidence/contrast-run.png" }
+    },
+    "extensions": {
+      "marlotte.host": { "placement": { "column": "main", "index": 1 }, "size": { "height": 340 } }
+    }
+  },
+  {
+    "spec_version": 1,
+    "kind": "check-run",
+    "instance_id": "harbor.checks.live-switch",
+    "label": "Live switch checks",
+    "parts": {
+      "check-run.result": { "role": "status" },
+      "check-run.name": { "role": "heading" },
+      "check-run.detail": { "role": "text" },
+      "check-run.evidence": { "role": "text" }
+    },
+    "slots": {},
+    "tokens": { "background": "surface", "accent": "execution" },
+    "focus": [],
+    "fields": {
+      "result": "running",
+      "name": "Live switch in two windows",
+      "detail": "Focus, the unsent draft, scroll position and pending checks survive an appearance change.",
+      "evidence": { "summary": "Run 42 in progress", "resource": "evidence/live-switch-42.json" }
+    },
+    "extensions": {
+      "marlotte.host": { "placement": { "column": "main", "index": 2 }, "size": { "height": 210 } }
+    }
+  }
+]
