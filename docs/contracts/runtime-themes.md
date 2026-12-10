@@ -1,14 +1,14 @@
 # Runtime themes for Marlotte
 
 **Owner requirement.** Install, mix, preview, switch and export declarative visual packs without rebuilding Marlotte.
-Midnight and the illustrated animal crew are the flagship built-in composition.
+Midnight and the Expedition Crew are the flagship built-in composition.
 Other packs can change how a role or state looks.
 Fleet retains authority over what that role can do.
 The [9 December design reply](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/design/engineering-handoff-v3/design-reply-2026-12-09.md) records the following design decisions. Implementation and proof remain pending.
 
 Personal application-wide selection is the initial scope. Mix appearance, crew and illustration packs independently. Preview in isolation with optional full-window preview. Switching preserves focus, selection, drafts, scroll anchors, block identities and running work. Preserve captured evidence in its original appearance. Typography, geometry and motion remain subject to accessibility and layout bounds. Operations, permissions, roles and project state remain host-owned.
 
-For Midnight, First mate is a fox, Navigator an owl, Lookout a rabbit, Quartermaster an otter and Carpenter a beaver. Bosun and Surveyor await artwork assignments. Design supplies neutral, thinking and working stills with transparent edges, crop-safe framing and posters. Runtime event mapping and animation encoding await the native playback and resource-budget proof.
+Marlotte defines the crew roles (First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor and Quartermaster) and their presentation states (neutral, thinking and working). A crew pack defines each character's identity; the Expedition Crew's characters are recorded in [the design reference index](../design/reference-index.md#crew-packs). Design supplies neutral, thinking and working stills with transparent edges, crop-safe framing and posters. Runtime event mapping and animation encoding await the native playback and resource-budget proof.
 Runtime support and the acceptance checks below are pending.
 
 

@@ -435,3 +435,39 @@ fn pack_families_resolve_to_faces_this_mac_has() {
     assert_eq!((fieldnotes.family("display"), fieldnotes.family("body")), (".New York".into(), ".SystemUIFont".into()));
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// Crew roles are the host's; what each character is belongs to its pack. So no source file names a species: this is
+/// the one file that lists them. Words are split at case changes and underscores, so `FoxArt` and `fox_art` count.
+#[test]
+fn the_source_names_no_species() {
+    const SPECIES: [&str; 7] = ["fox", "owl", "bear", "beaver", "rabbit", "badger", "otter"];
+    fn walk(dir: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+                continue;
+            }
+            if path.ends_with("theme/tests.rs") {
+                continue;
+            }
+            let text = String::from_utf8_lossy(&fs::read(&path).unwrap()).into_owned();
+            let spaced = text.chars().fold(String::new(), |mut out, c| {
+                if c.is_uppercase() && out.chars().last().is_some_and(char::is_lowercase) {
+                    out.push(' ');
+                }
+                out.push(c);
+                out
+            });
+            for word in spaced.split(|c: char| !c.is_ascii_alphabetic()).map(str::to_ascii_lowercase) {
+                let singular = word.strip_suffix("es").filter(|stem| *stem == "fox").or(word.strip_suffix('s')).unwrap_or(&word);
+                if SPECIES.contains(&word.as_str()) || SPECIES.contains(&singular) {
+                    found.push(format!("{}: {word}", path.display()));
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+    assert!(found.is_empty(), "the source names a species: {found:?}");
+}

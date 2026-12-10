@@ -29,8 +29,31 @@ The design lead's order applies. It overrides the export's own generated docs.
 
 R03 and the ZIP are historical baselines. An approved later decision supersedes them only through an entry in the [design ledger](design-ledger.md), which records amendments to the design and corrections to specimens.
 
-The crew roster is seven roles: First mate fox, Navigator owl, Bosun bear, Carpenter beaver, Lookout rabbit, Surveyor badger and Quartermaster otter.
+The crew roster is seven roles. The Expedition Crew's characters for them are under [Crew packs](#crew-packs).
 The six-character sheet (with Engineer and Communications) is superseded wherever it appears.
+
+## Crew packs
+
+Marlotte owns the crew roles and their presentation states: registry v1 `crew.roles` gives each role its name and monogram, and `crew.states` gives `neutral`, `thinking` and `working`.
+A role's ID, accessible name and allowed operations are the same whatever a pack draws for it.
+A crew pack defines each character's identity, and only its art carries it. Marlotte's source names no species: `the_source_names_no_species` in `crates/marlotte/src/theme/tests.rs` fails if a source file does.
+
+The Expedition Crew is the flagship crew pack, composed with Midnight. By the owner's ruling 2, its identities are:
+
+| Role | Registry ID | Expedition Crew character |
+|---|---|---|
+| First mate | `first-mate` | fox |
+| Navigator | `navigator` | owl |
+| Bosun | `bosun` | bear |
+| Carpenter | `carpenter` | beaver |
+| Lookout | `lookout` | rabbit |
+| Surveyor | `surveyor` | badger |
+| Quartermaster | `quartermaster` | otter |
+
+The crew pack manifest (format 1, `crates/marlotte/src/theme/pack.rs`) has no field for a character's name or description.
+The pack's `label` names the pack in the picker. `assets` maps `role.state` to a still or an animation, with media, dimensions, fit and poster.
+The accessible name is the role's registry `name`, so a screen reader hears "Bosun" whichever character a pack draws.
+Marlotte ships no Expedition Crew art. The built-in crew is the role monogram.
 
 ### Count per tier
 
