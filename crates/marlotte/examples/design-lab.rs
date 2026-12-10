@@ -9,7 +9,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{point, px, size, App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
+use gpui::{point, px, size, App, AppContext, Bounds, MouseMoveEvent, PlatformInput, TitlebarOptions, WindowBounds, WindowOptions};
 use marlotte::design_lab::{catalogue, compare, render_now, Comparing, DesignLab, Width};
 use marlotte::plugin_proof;
 use marlotte::theme::{self, PackRef};
@@ -58,6 +58,7 @@ fn main() {
             points => Width::Fixed(points.parse().expect("a width in points, or reference")),
         });
         let (compare_now, report, shot) = (arg("--compare").is_some(), arg("--report"), arg("--shot"));
+        let scripted = report.is_some() || shot.is_some();
         let handle = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(40.)), size(px(1440.), px(900.))))),
@@ -72,6 +73,12 @@ fn main() {
                 }
                 if let Some(width) = width {
                     lab.set_width(width, cx);
+                }
+                if scripted {
+                    // The window opens wherever the person's pointer is, so a scripted view moves it to the window's
+                    // corner, off the native frame, and draws the component as it is when not hovered.
+                    let away = MouseMoveEvent { position: point(px(0.), px(0.)), ..Default::default() };
+                    window.dispatch_event(PlatformInput::MouseMove(away), cx);
                 }
                 if compare_now {
                     // After the first frame, so the native frame has bounds to capture.
