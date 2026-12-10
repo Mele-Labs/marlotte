@@ -61,6 +61,7 @@ Every entry has these fields:
 | 15 | `text-size-setting` | amendment | approved | principles.md disagreement 3, once built; until then its holding stays | Owner, quiz UX review principles round 3 |
 | 16 | `voyage-slice-rulings-2026-12-10` | amendment | approved | The accepted_05 specimens' drag preview shadow and rotation; conflict D for the drag preview; the Missing row for a drag preview elevation token | Owner, quiz Voyage slice round 1 |
 | 17 | `drag-preview-flat-lift-spec` | amendment | approved | Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10`, which stands | Owner, 2026-12-10 |
+| 18 | `quiz-agent-pictures` | amendment | approved | Ruling 5 of `owner-rulings-2026-12-10` as recorded: rich answers from the person, and the open question of where they attach | Owner, 2026-12-10, and the take "Rich quiz answers: where they attach" |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -326,6 +327,8 @@ Five owner rulings, from the quiz UX review principles round 1 and an owner mess
 4. Implementation review of substantial UI uses the `ux-reviewer` subagent. [ux-review-workflow.md](ux-review-workflow.md) has the row.
 5. Quiz answers. Marlotte's quiz, the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.
 
+Corrected by ledger v18, [`quiz-agent-pictures`](#quiz-agent-pictures): the owner meant the agent asking a quiz attaching pictures to its options, not the person attaching images to an answer. The text above is kept as it was recorded.
+
 Bound in `24f69ca`: `authority.md`, `principles.md`, `ux-review-workflow.md` and the `reference-index.md` row for the clarification card.
 
 ## Owner rulings (version 13)
@@ -406,6 +409,28 @@ Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings
 Not built yet: the preview as the block's actual representation, the Move or Copy indicator, the insertion target and the pointer-locked preview. The native validation in both themes is open. Role names for the preview's fill and edge pair stay for engineering to propose.
 
 Bound in `57f7e8d`: `authority.md`, `reference-index.md`, the Voyage slice proposal review and the ledger.
+
+## Owner rulings (version 18)
+
+### `quiz-agent-pictures`
+
+One owner ruling of 10 Dec 2026. It corrects how ruling 5 of [`owner-rulings-2026-12-10`](#owner-rulings-2026-12-10) was recorded, and settles the question that ruling left open. The ledger's `correction` kind patches a specimen's markup, so this is an amendment. The owner said the ruling misread him. In his words: "I think its interesting allowing me to provide images or paste, but honestly I was talking more about the agent that proposed the quiz and asked me the questions could attach assets to the answers to help me when reading and answering quizzes."
+
+1. The agent asking a quiz may attach pictures (images, screenshots, mocks) to its options, to help the person read and answer. This is the agent's side, not the person's answer. It applies to the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2).
+2. Placement. The owner chose it from three takes in "Rich quiz answers: where they attach", picking "A large picture on each option". He rejected "A thumbnail beside each option" and "One picture for the whole question". Each option is a card with a large picture above its label and cost. The cards sit side by side in a grid, three columns in the take at 600pt wide. The recommended option comes first and is marked. A picture opens full size on click.
+3. Person-side images and pasted screenshots in an answer were not asked for. They are not part of this ruling, which neither rules for nor against them. The specimen's optional plain-text field stays as it is.
+
+Open, for design:
+
+| Item | Question |
+|---|---|
+| Narrow widths and option counts | How the grid behaves at narrow widths, and with two or four options |
+| Accessible name | A picture's accessible name or alt text |
+| Option without a picture | What an option without a picture looks like in a question where others have one |
+
+Not built yet: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

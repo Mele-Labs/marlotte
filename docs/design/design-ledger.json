@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 17,
+  "version": 18,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -522,6 +522,24 @@
         "Open validation items: the edge and the preview's separation from the surface behind it are to be validated in both themes in the native app, and the contrast test for the preview's edge pair (named in v16) must cover them. Not built: the preview as the block's actual representation, the Move/Copy indicator, the insertion target, and a preview that follows the pointer with no easing or lag. Role names for the preview's fill and edge pair are still for engineering to propose; this entry names only the pack's existing `elevated` and `primary`."
       ],
       "bound_in": "57f7e8d: authority.md, reference-index.md, the Voyage slice proposal review and the ledger."
+    },
+    {
+      "id": "quiz-agent-pictures",
+      "version": 18,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Ruling 5 of `owner-rulings-2026-12-10` (ledger v12), as recorded: that the quiz must take rich answers from the person, typed text plus images and screenshots, and that where a rich answer attaches is open. The owner has said it misread him. authority.md, the Approved row's \"quiz answers take text plus images and screenshots\" and the Missing row \"Where a rich quiz answer attaches\"; reference-index.md, the `accepted_04_action_card_collaborative_clarification` row's \"answers take text plus images and screenshots\"",
+      "rests_on": "owner-rulings-2026-12-10; owner, 2026-12-10, and the take \"Rich quiz answers: where they attach\"",
+      "decision": "This corrects how ruling 5 of `owner-rulings-2026-12-10` was recorded and settles the question it left open. The owner, 10 Dec 2026, in his words: \"I think its interesting allowing me to provide images or paste, but honestly I was talking more about the agent that proposed the quiz and asked me the questions could attach assets to the answers to help me when reading and answering quizzes.\" 1. The agent asking a quiz may attach pictures (images, screenshots, mocks) to its options, to help the person read and answer. This is the agent's side, not the person's answer. It applies to the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2). 2. Placement, chosen by the owner from three takes in \"Rich quiz answers: where they attach\": \"A large picture on each option\". Rejected: \"A thumbnail beside each option\" and \"One picture for the whole question\". Each option is a card with a large picture above its label and cost. The cards sit side by side in a grid (three columns in the take, at 600pt wide). The recommended option comes first and is marked. A picture opens full size on click. 3. Person-side images and pasted screenshots in an answer were not asked for. They are not part of this ruling, which neither rules for nor against them. The specimen's optional plain-text field stays as it is.",
+      "spec": [
+        "docs/design/authority.md: the Approved row for v12 says what the owner meant and points at this entry. The Missing row on where a rich quiz answer attaches is removed, because this entry settles it. Three Missing rows record the open items below. The Superseded table gains a row for the v12 wording.",
+        "docs/design/reference-index.md: the accepted_04_action_card_collaborative_clarification row records the agent's pictures on options instead of rich answers from the person. The specimen is frozen and is not edited.",
+        "docs/design/design-ledger.md: a note under v12 ruling 5 points here. The v12 entry text and its JSON stay as recorded.",
+        "Open, for design: how the grid behaves at narrow widths and with two or four options; a picture's accessible name or alt text; what an option without a picture looks like in a question where others have one.",
+        "Not built: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }
