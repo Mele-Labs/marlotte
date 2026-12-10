@@ -12,6 +12,8 @@ How clients talk to Marlotte's Fleet: the operation catalogue, the wire, the eve
 | Startup | Always on as a login item; the CLI starts Fleet when it is missing |
 | Report numbers | One count across all of Fleet |
 
+Fleet has no worktree or slot system (no slot pool, leases, write guard, or worktree creation and cleanup), because agents and their harness manage their own worktrees, as the owner ruled on 10 Dec 2026 in [the Fleet contract](../contracts/fleet.md).
+
 ## Quality targets
 
 | Attribute | Target | Held by |
@@ -21,7 +23,7 @@ How clients talk to Marlotte's Fleet: the operation catalogue, the wire, the eve
 | Evolvable | A new listener, operation or version adds to the API and changes nothing that exists | Versions on each operation; listeners only resolve the caller |
 | Private | Only your account on this Mac can reach the socket. Every call records who made it | 0700 folder, 0600 socket, peer uid check; receipts |
 | Ordered and resumable | A subscriber gets missed events in order with the same ids, then live ones. A gap is said, never hidden | Cursor replay; `subscription.gap` |
-| Always there | Runs with the app closed, comes back if it dies, one instance at a time | launchd `KeepAlive`; start on first use; a lock file |
+| Always there | Runs with the app closed, comes back if it dies, one instance at a time | launchd `KeepAlive` after a failure; start on first use; a lock file |
 | Bounded | Disk stays under the retention limits; Fleet uses no CPU when idle | Retention sweep; no polling |
 | Fast | `reports.list` and `reports.show` answer in under 50 ms; `reports.create` with a 5 MB screenshot in under 250 ms | Local socket; files outside the database |
 | Readable | Every error has a stable code and a plain sentence. `--json` gives agents the reply exactly as the API sends it | Reply envelope |
@@ -54,7 +56,7 @@ The app links `marlotte-fleet-api` and `marlotte-fleet-client` only.
 
 ## The operation catalogue
 
-An operation is a name, a version, a permission, a JSON Schema for its input and one for its result. `catalogue.list` returns them all, and the CLI and agent tools are built from that list.
+An operation is a name, a version, a permission, a JSON Schema for its input and one for its result. `catalogue.list` returns them all, and the CLI and agent tools are built from that list. Each entry is `{ name, v, permission, mutating, input_schema, result_schema }`; `mutating` is true for an operation that changes something, and `permission` is null for one that needs none.
 
 | Operation | Version | Permission | Does |
 |---|---|---|---|
@@ -96,8 +98,7 @@ Content-Type: application/json
 `v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something. A repeat with the same key and the same caller returns the first reply and its receipt, writes no new receipt and changes nothing.
 
 - Only a successful reply is remembered. A call that failed runs again when sent again.
-- The key decides. Fleet does not compare the repeat's input with the first call's.
-- A key first used for another operation, or another version of it, is `refused` with `reason` `idempotency_key_reused`.
+- Fleet compares the repeat with the first call: `op`, `v` and `input`, as canonical JSON with every object's keys sorted, so key order does not matter. A repeat that differs in any of them is `refused` with `reason` `idempotency_key_reused`. A key Fleet stored before it kept the input (schema version 1) is compared on `op` and `v` only.
 - Fleet forgets a key after 90 days.
 
 The reply always has this shape, whatever happened:
@@ -110,7 +111,17 @@ The reply always has this shape, whatever happened:
 
 The receipt's `outcome` is `ok`, or the error's `code`.
 
-HTTP status is 200 for any reply Fleet produced, including errors, so a client reads one shape. Transport faults (a body that is not JSON) are 400.
+HTTP status is 200 for any reply Fleet produced, including errors, so a client reads one shape.
+
+A request Fleet refuses before `dispatch` gets the same error object with no receipt, since nothing ran, under another status: `{ "ok": false, "error": { "code", "message", … } }`.
+
+| Status | Code | When |
+|---|---|---|
+| 400 | `bad_input` | The body is not JSON, or not a call. The `Marlotte-Caller` header cannot be read. A stream's cursor is not in Fleet's form or is past the newest event (`field` `cursor`). A stream asks for `?voyage=`, which waits for the Voyage slice (`field` `voyage`). `GET /v1/events` without a WebSocket upgrade |
+| 403 | `forbidden` | Another macOS user on the socket. A stream caller without `events.read` |
+| 404 | `bad_input` | No such route, or the wrong method on one. Fleet serves `POST /v1/call`, `GET /v1/events` and `GET /v1/health` |
+| 413 | `too_large` | A call body over 40 MB: a 25 MB attachment after base64, with room for the rest of the call |
+| 500 | `internal` | Fleet failed while running the call or opening the stream |
 
 An error object may carry details beside `code` and `message`: `field` and `reason` below, and `current_revision` and `prior_decision` on `stale_revision`.
 
@@ -137,7 +148,7 @@ Each listener resolves who is calling before `dispatch` sees the call.
 | `uid` | The macOS user, from the socket's peer credentials |
 | `device` | A paired device's id; network only |
 
-On the socket, a connection from another macOS user is refused before any call. The `Marlotte-Caller` header names the kind and id (`person:owner` when absent). A socket caller holds every permission. Permissions exist from the start so the network listener can grant less.
+On the socket, a connection from another macOS user is refused before any call, with 403 `forbidden`. The `Marlotte-Caller` header names the kind and id (`person:owner` when absent). A socket caller holds every permission. Permissions exist from the start so the network listener can grant less.
 
 `dispatch` checks in this order: the operation exists, the caller holds its permission, the idempotency key, then the input. A caller without the permission gets `forbidden` whatever its input, so it learns nothing about the input's shape.
 
@@ -173,7 +184,9 @@ The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fl
 | `retention.attachments_max_bytes` | 2147483648 (2 GB) | Past it, the oldest reports' screenshots and logs are removed, oldest first, until the total is under the limit |
 | `retention.report_max_age_days` | 90 | A report older than this is removed whole |
 
-Fleet sweeps after each `reports.create` and once an hour. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from Fleet's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
+`settings.get` returns `{ settings: [{ key, value, default }] }`. `settings.set { key, value }` changes one setting. `value` is a whole number from 1, and `retention.report_max_age_days` takes at most 36500; anything else is `bad_input` with `field` `value`, and a key Fleet does not have is `bad_input` with `field` `key`. The result is `{ key, value, previous }`, the same data as the `settings.changed` event.
+
+Fleet sweeps after each `reports.create` and once an hour. The sweep also deletes events older than `retention.report_max_age_days`, oldest first. That is the only way events leave the log, and it is what gives a subscriber a gap. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from Fleet's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
 
 A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
 
@@ -194,14 +207,16 @@ Every change Fleet makes is an event in one ordered log.
 | `at` | RFC 3339, UTC |
 | `type` | A singular noun and a past verb |
 | `v` | The version of that type's `data` |
-| `voyage` | The Voyage it belongs to, or null |
+| `voyage` | The Voyage it belongs to, as a reference `{ kind, id, title? }`, or null |
 | `data` | The payload. Envelope fields never sit beside it |
 
 ### Reading events
 
 `events.since { cursor?, limit? }` returns `{ events, next_cursor, gap? }`. With no cursor it starts at the oldest event kept. `limit` is 500 by default and at most 5000; a value outside 1 to 5000 is `bad_input`. A cursor that is not in Fleet's form, or is past the newest event, is `bad_input` with `field` `cursor`.
 
-The stream is a WebSocket:
+`next_cursor` is the cursor of the last event on the page. On an empty page it is the cursor that was sent, or `resume_cursor` after a gap (with no cursor sent, the cursor just before the oldest event kept), so a client can always send it back.
+
+The stream is a WebSocket. It needs `events.read`, as `events.since` does:
 
 ```http
 GET /v1/events?cursor=c_000000000000001f
@@ -209,6 +224,15 @@ Upgrade: websocket
 ```
 
 Fleet sends every event after the cursor in order, then live events as they happen. Each message is one event envelope, or a control message.
+
+Fleet refuses to open a stream with the error shape above: 400 `bad_input` for a bad cursor or `?voyage=`, 403 `forbidden` without `events.read`. Once open, Fleet closes it with:
+
+| Close code | Reason | When |
+|---|---|---|
+| 1013 | "This stream fell behind; resume from your last cursor." | More than 256 live events waited for this subscriber |
+| 1001 | "Fleet is stopping; resume from your last cursor." | Fleet is shutting down |
+
+Either way, open a new stream from the last cursor seen. Replay sends what was missed, with the same ids.
 
 When retention has removed events after the cursor, Fleet sends this first, then continues from `resume_cursor`:
 
@@ -280,6 +304,10 @@ Designed now so adding it changes no operation.
 | `marlotte fleet status` | Says whether Fleet runs, where, and how full it is |
 
 A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Fleet finds the lock held and exits.
+
+The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts Fleet only after it fails. A Fleet that finds the lock held exits 0. With a plain `KeepAlive true`, launchd would restart that Fleet about every 10 seconds for as long as a client-started Fleet held the lock, and each restart would write to `fleet.log`. In exchange, a Fleet stopped cleanly stays down until the next login or the next client that starts it.
+
+`GET /v1/health` answers `{ "ok": true }` while Fleet runs. It writes no receipt and needs no permission.
 
 ## The CLI
 
