@@ -1,0 +1,344 @@
+//! The runtime theme's vertical slice: a crew row with status and art, a surface with type, an empty state and an
+//! atmosphere band, an unsent draft, a scrolled list of blocks, a pending check and an evidence image. The content
+//! is Marlotte's own redesign Voyage. Everything is styled from the current snapshot, read once per render.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{
+    div, img, point, prelude::*, px, Animation, AnimationExt, App, Context, Entity, FocusHandle, Image, ImageFormat,
+    ImageSource, KeyDownEvent, ObjectFit, RenderImage, ScrollHandle, SharedString, Window,
+};
+
+use crate::theme::pack::{Art, Fit};
+use crate::theme::{self, CrewStep, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
+
+pub const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
+pub const CREW_A: &str = "test-pattern-crew-a";
+pub const CREW_B: &str = "test-pattern-crew-b";
+pub const ILLUSTRATION: &str = "test-pattern-illustration";
+pub const EVIDENCE: &[u8] = include_bytes!("../design/fixtures/test-pattern/evidence.png");
+const CHECKS: Duration = Duration::from_millis(1500);
+
+const CREW: &[(&str, &str, &str)] = &[
+    ("first-mate", "working", "Wiring the resolver into the Voyage row"),
+    ("navigator", "thinking", "Ordering the migration steps"),
+    ("bosun", "neutral", "Waiting on design review"),
+    ("lookout", "working", "Watching the contrast checks"),
+];
+
+const BLOCKS: &[(&str, &str)] = &[
+    ("Agree the semantic registry", "Colour roles come from the accepted Midnight and Fieldnotes tokens; the type scale, spacing and motion stay with the host."),
+    ("Resolver publishes numbered snapshots", "Every window reads one generation per frame, and a refused pack leaves the last one drawn."),
+    ("Pack import refuses bad manifests", "Staging, digests, decoded sizes and limits are checked before a pack is installed."),
+    ("Crew fallback ends at the role monogram", "Requested pose, the pack's neutral pose, built-in art, then initials on a token-coloured disc."),
+    ("Illustration slots collapse when empty", "voyage.atmosphere and workspace.empty draw nothing until a pack fills them."),
+    ("Live switch in two windows", "Focus, the unsent draft, scroll position and pending checks survive an appearance change."),
+    ("Voyage row exports unchanged", "The interchange spec exported after a switch matches the one exported before it."),
+    ("Fieldnotes headings in New York", "Display text changes face on the switch, and open views reflow."),
+    ("Character art preference", "With character art off, every crew member shows the role monogram."),
+    ("Reduce Motion shows posters", "Animated poses hold their poster while Reduce Motion is on, and the state stays in words."),
+    ("Record timings on the target Mac", "CPU, memory and frame time come before any numeric budget."),
+    ("Design and engineering review", "Both sign off this proof before shared components are finalised."),
+];
+
+/// Installs the test-pattern crew and illustration packs the proof switches between.
+pub fn install_test_patterns(cx: &mut App) -> Result<(), Report> {
+    for id in [CREW_A, CREW_B, ILLUSTRATION] {
+        theme::import(&Path::new(PATTERNS).join(id), cx)?;
+    }
+    Ok(())
+}
+
+/// A block of the Voyage plan. Its own entity, so a switch can be shown to keep it.
+pub struct Block {
+    pub title: SharedString,
+    pub body: SharedString,
+}
+
+impl Render for Block {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        div().flex().flex_col().gap(theme.space("1")).p(theme.space("3"))
+            .rounded(theme.length("radius-md")).border_1().border_color(theme.color("divider"))
+            .bg(theme.color("surface")).text_color(theme.color("on-surface"))
+            .child(theme.text("title-md").apply(div()).child(self.title.clone()))
+            .child(theme.text("body-md").apply(div()).text_color(theme.color("ink-secondary")).child(self.body.clone()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Checks {
+    Idle,
+    Running,
+    Passed,
+}
+
+pub struct ThemeProof {
+    pub draft: String,
+    pub draft_focus: FocusHandle,
+    pub scroll: ScrollHandle,
+    pub blocks: Vec<Entity<Block>>,
+    pub evidence: Arc<Image>,
+    pub checks: Checks,
+    /// The generation this view last drew with.
+    pub drawn: u64,
+    /// The top block and its offset, taken from the layout before a switch and restored from the one after.
+    anchor: Option<(usize, gpui::Pixels)>,
+    report: Option<SharedString>,
+}
+
+impl ThemeProof {
+    pub fn new(evidence: Arc<Image>, cx: &mut Context<Self>) -> Self {
+        Self {
+            draft: String::new(),
+            draft_focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
+            blocks: BLOCKS.iter()
+                .map(|(title, body)| cx.new(|_| Block { title: (*title).into(), body: (*body).into() }))
+                .collect(),
+            evidence,
+            checks: Checks::Idle,
+            drawn: 0,
+            anchor: None,
+            report: None,
+        }
+    }
+
+    pub fn evidence() -> Arc<Image> {
+        Arc::new(Image::from_bytes(ImageFormat::Png, EVIDENCE.to_vec()))
+    }
+
+    /// Runs the Voyage's checks in the background; the result lands in this view whatever the theme does meanwhile.
+    pub fn start_checks(&mut self, cx: &mut Context<Self>) {
+        self.checks = Checks::Running;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CHECKS).await;
+            this.update(cx, |proof, cx| {
+                proof.checks = Checks::Passed;
+                cx.notify();
+            }).ok();
+        }).detach();
+        cx.notify();
+    }
+
+    fn switch(&mut self, change: impl FnOnce(&mut theme::Selection), cx: &mut Context<Self>) {
+        let mut selection = theme::current(cx).selection.clone();
+        change(&mut selection);
+        self.report = theme::select(selection, cx).err().map(|report| report.to_string().into());
+    }
+
+    fn on_draft_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let keystroke = &event.keystroke;
+        if keystroke.modifiers.platform || keystroke.modifiers.control {
+            return;
+        }
+        match keystroke.key.as_str() {
+            "backspace" => {
+                self.draft.pop();
+            }
+            "space" => self.draft.push(' '),
+            key => match keystroke.key_char.as_deref() {
+                Some(typed) => self.draft.push_str(typed),
+                None if key.chars().count() == 1 => self.draft.push_str(key),
+                None => return,
+            },
+        }
+        cx.notify();
+    }
+}
+
+fn pick(id: &str) -> Option<PackRef> {
+    Some(PackRef::new(id, "1.0.0"))
+}
+
+fn button(id: &'static str, label: String, theme: &ThemeSnapshot) -> gpui::Stateful<gpui::Div> {
+    theme.text("label-md").apply(div().id(id))
+        .flex().items_center().h(px(registry_layout("control_height_compact"))).px(theme.space("3"))
+        .rounded(theme.length("radius-md")).border_1().border_color(theme.color("divider"))
+        .bg(theme.color("elevated")).text_color(theme.color("on-elevated"))
+        .hover(|style| style.bg(theme.color("selection")))
+        .child(label)
+}
+
+fn registry_layout(name: &str) -> f32 {
+    theme::registry::registry().host.layout[name]
+}
+
+/// `image` at `height`, at the art's own aspect.
+fn art_image(art: &Art, image: Arc<RenderImage>, height: f32) -> gpui::Img {
+    img(ImageSource::Render(image)).h(px(height)).w(px(height * aspect(art))).object_fit(object_fit(art.fit))
+}
+
+fn object_fit(fit: Fit) -> ObjectFit {
+    match fit {
+        Fit::Contain => ObjectFit::Contain,
+        Fit::Cover => ObjectFit::Cover,
+    }
+}
+
+fn aspect(art: &Art) -> f32 {
+    art.width as f32 / art.height as f32
+}
+
+/// The crew member's art at its own aspect, animated only while drawn and not under Reduce Motion, or the monogram.
+fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
+    const SIDE: f32 = 48.;
+    let look = theme.crew(role, state);
+    match look.art {
+        Some(art) if !art.frames.is_empty() && !reduce_motion => {
+            let frames = art.frames.clone();
+            let count = frames.len();
+            let (width, fit) = (SIDE * aspect(art), art.fit);
+            div().w(px(width)).h(px(SIDE)).with_animation(
+                SharedString::from(format!("{role}-{state}")),
+                Animation::new(art.frame * count as u32).repeat(),
+                move |el, delta| {
+                    let ix = ((delta * count as f32) as usize).min(count - 1);
+                    el.child(img(ImageSource::Render(frames[ix].clone())).size_full().object_fit(object_fit(fit)))
+                },
+            ).into_any_element()
+        }
+        Some(art) => art_image(art, art.still.clone(), SIDE).into_any_element(),
+        None => theme.text("label-md").apply(div())
+            .flex().flex_none().items_center().justify_center().size(px(SIDE)).rounded_full()
+            .bg(theme.color("selection")).text_color(theme.color("on-selection"))
+            .child(look.monogram)
+            .into_any_element(),
+    }
+}
+
+fn state_words(state: &str) -> &'static str {
+    match state {
+        "working" => "Working",
+        "thinking" => "Thinking",
+        _ => "Idle",
+    }
+}
+
+impl Render for ThemeProof {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        if let Some((ix, delta)) = self.anchor.take() {
+            if let Some(item) = self.scroll.bounds_for_item(ix) {
+                let offset = self.scroll.offset();
+                self.scroll.set_offset(point(offset.x, self.scroll.bounds().top() + delta - item.top()));
+            }
+        }
+        if theme.generation != self.drawn {
+            if self.drawn != 0 {
+                // The child bounds are still the old layout's: note the anchor now, restore it once the new one is laid out.
+                self.anchor = Some(self.scroll.logical_scroll_top());
+                window.request_animation_frame();
+            }
+            self.drawn = theme.generation;
+        }
+        let reduce_motion = cx.reduce_motion();
+        let selection = &theme.selection;
+        let crew_label = theme.crew.as_ref().map_or("None (monograms)".into(), |pack| pack.manifest.label.clone());
+        let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
+
+        let toolbar = div().flex().flex_wrap().gap(theme.space("2")).p(theme.space("3"))
+            .bg(theme.color("sidebar")).border_b_1().border_color(theme.color("divider"))
+            .child(button("appearance", format!("Appearance: {}", theme.appearance.manifest.label), &theme)
+                .on_click(cx.listener(|proof, _, _, cx| {
+                    let next = if theme::current(cx).appearance.manifest.id == MIDNIGHT { FIELDNOTES } else { MIDNIGHT };
+                    proof.switch(|selection| selection.explicit.appearance = pick(next), cx)
+                })))
+            .child(button("crew", format!("Crew: {crew_label}"), &theme)
+                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                    selection.explicit.crew = match selection.explicit.crew.as_ref().map(|pack| pack.id.as_str()) {
+                        None => pick(CREW_A),
+                        Some(CREW_A) => pick(CREW_B),
+                        Some(_) => None,
+                    };
+                }, cx))))
+            .child(button("illustration", format!("Illustration: {illustration_label}"), &theme)
+                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                    selection.explicit.illustration = match selection.explicit.illustration {
+                        None => pick(ILLUSTRATION),
+                        Some(_) => None,
+                    };
+                }, cx))))
+            .child(button("character-art", format!("Character art: {}", if selection.character_art { "On" } else { "Off" }), &theme)
+                .on_click(cx.listener(|proof, _, _, cx| proof.switch(|selection| {
+                    selection.character_art = !selection.character_art;
+                }, cx))))
+            .child(button("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), &theme)
+                .on_click(cx.listener(|_, _, _, cx| {
+                    let reduce = !cx.reduce_motion();
+                    cx.set_reduce_motion(reduce);
+                })))
+            .child(button("checks", "Run checks".into(), &theme)
+                .on_click(cx.listener(|proof, _, _, cx| proof.start_checks(cx))));
+
+        let atmosphere = theme.illustration("voyage.atmosphere")
+            .map(|art| art_image(art, art.still.clone(), 56.).w_full().flex_none());
+
+        let crew = div().flex().flex_wrap().gap(theme.space("4")).children(CREW.iter().map(|(role, state, doing)| {
+            let look = theme.crew(role, state);
+            let source = match look.step {
+                CrewStep::Requested | CrewStep::Neutral | CrewStep::BuiltIn if theme.crew.is_some() => " · test pattern",
+                _ => "",
+            };
+            div().flex().items_center().gap(theme.space("2"))
+                .child(avatar(role, state, &theme, reduce_motion))
+                .child(div().flex().flex_col()
+                    .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(look.name))
+                    .child(theme.text("caption-md").apply(div()).text_color(theme.color("ink-secondary"))
+                        .child(format!("{}: {doing}{source}", state_words(state)))))
+        }));
+
+        let blocks = div().id("blocks").debug_selector(|| "blocks".into()).flex().flex_col().gap(theme.space("2")).h(px(180.)).flex_none().overflow_y_scroll()
+            .track_scroll(&self.scroll).children(self.blocks.iter().cloned());
+
+        let empty = div().flex().items_center().gap(theme.space("3")).p(theme.space("3"))
+            .rounded(theme.length("radius-md")).bg(theme.color("canvas")).border_1().border_color(theme.color("divider"))
+            .children(theme.illustration("workspace.empty").map(|art| art_image(art, art.still.clone(), 64.)))
+            .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary"))
+                .child("No open questions on this Voyage."));
+
+        let focused = self.draft_focus.is_focused(window);
+        let draft = div().id("draft").track_focus(&self.draft_focus).tab_stop(true)
+            .on_key_down(cx.listener(Self::on_draft_key))
+            .p(theme.space("2")).rounded(theme.length("radius-sm"))
+            .border(theme.focus_width()).border_color(if focused { theme.color("focus") } else { theme.color("divider") })
+            .bg(theme.color("elevated"))
+            .child(if self.draft.is_empty() {
+                theme.text("body-md").apply(div()).text_color(theme.color("ink-muted")).child("Write to the First mate…")
+            } else {
+                theme.text("body-md").apply(div()).text_color(theme.color("on-elevated")).child(self.draft.clone())
+            });
+
+        let evidence = div().flex().items_center().gap(theme.space("3"))
+            .child(img(ImageSource::Image(self.evidence.clone())).w(px(80.)).h(px(50.)).object_fit(ObjectFit::Contain))
+            .child(theme.text("mono-md").apply(div()).text_color(theme.color("primary")).child("evidence/contrast-run.png"))
+            .child(theme.text("caption-md").apply(div()).text_color(theme.color("ink-secondary"))
+                .child(format!("Checks: {:?}", self.checks)));
+
+        let body = div().flex().flex_col().gap(theme.space("4")).p(theme.space("6"))
+            .child(div().flex().child(theme.text("display-lg").apply(div()).debug_selector(|| "heading".into())
+                .text_color(theme.color("ink-primary")).child("Marlotte redesign")))
+            .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary"))
+                .child(format!("Voyage · Runtime theme proof · generation {}", theme.generation)))
+            .children(self.report.clone().map(|report| {
+                theme.text("body-sm").apply(div()).p(theme.space("2")).rounded(theme.length("radius-sm"))
+                    .bg(theme.color("failure")).text_color(theme.color("on-failure")).child(report)
+            }))
+            .child(crew)
+            .child(blocks)
+            .child(empty)
+            .child(draft)
+            .child(evidence);
+
+        div().size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window"))
+            .font_family(theme.family("body"))
+            .child(toolbar)
+            .children(atmosphere)
+            .child(body)
+    }
+}
+
+#[cfg(test)]
+mod tests;

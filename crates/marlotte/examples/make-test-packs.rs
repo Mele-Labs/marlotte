@@ -1,5 +1,6 @@
 //! Writes the test-pattern packs under `design/fixtures/test-pattern/`: abstract shapes and pip counts that prove
-//! mixing, intrinsic aspect, bounded animation with a poster, and every fallback step. They are not crew art.
+//! mixing, intrinsic aspect, bounded animation with a poster, and every fallback step. They are not crew art. Also
+//! writes `evidence.png`, the captured image the theme proof keeps byte for byte across a switch.
 //!
 //! `cargo run --example make-test-packs`
 
@@ -132,4 +133,5 @@ fn main() {
             "voyage.atmosphere": still(dir, "voyage-atmosphere.png", draw(640, 120, 6, Mark::Bar(0.25)), "cover"),
         })
     });
+    draw(160, 100, 2, Mark::Ring).save(PathBuf::from(ROOT).join("evidence.png")).expect("the evidence saves");
 }

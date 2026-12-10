@@ -2,6 +2,7 @@
 
 pub mod labels;
 pub mod theme;
+pub mod theme_proof;
 pub mod voyage_row_fixture;
 
 #[cfg(test)]
