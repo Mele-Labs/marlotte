@@ -36,6 +36,8 @@
     "focus": { "type": "color", "required": true },
     "hover": { "type": "color", "required": false, "fallback": "elevated" },
     "pressed": { "type": "color", "required": false, "fallback": "selection" },
+    "card": { "type": "color", "required": false, "fallback": "sidebar" },
+    "card-border": { "type": "color", "required": false, "fallback": "card" },
     "family.display": { "type": "family", "required": true },
     "family.body": { "type": "family", "required": true },
     "family.mono": { "type": "family", "required": true },

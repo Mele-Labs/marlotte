@@ -383,6 +383,35 @@ fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and
 }
 
 #[test]
+fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_divider_border_in_fieldnotes() {
+    let mut lab = Lab::open("lab-card-roles");
+    let inset = registry().host.layout["document_padding"];
+    // A point inside the card's header, left of the handle's gutter, and one on its top edge.
+    let mut at = |id: &'static str| {
+        lab.update(|lab, window, cx| {
+            lab.switch(|selection| selection.explicit.appearance = pack(id), cx);
+            lab.show("block-wrapper", "rest", window, cx);
+        });
+        let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
+        let frame = lab.frame();
+        let pixel = |x: f32, y: f32| {
+            let pixel = frame.get_pixel(((inset + x) * scale) as u32, ((inset + y) * scale) as u32).0;
+            [pixel[0], pixel[1], pixel[2]].map(i32::from)
+        };
+        let near = move |seen: [i32; 3], role: &str| {
+            let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
+            seen.iter().zip([r, g, b]).all(|(a, b)| (a - (b * 255.).round() as i32).abs() <= 2)
+        };
+        (pixel(6., 20.), pixel(40., 0.25), near)
+    };
+    let (inside, edge, near) = at(MIDNIGHT);
+    assert!(near(inside, "sidebar") && near(edge, "sidebar"), "Midnight keeps A1's card, its fill alone: {inside:?} {edge:?}");
+    let (inside, edge, near) = at(FIELDNOTES);
+    assert!(near(inside, "elevated"), "a Fieldnotes card is elevated: {inside:?}");
+    assert!(near(edge, "divider"), "in a divider border: {edge:?}");
+}
+
+#[test]
 fn each_state_draws_differently() {
     let mut lab = Lab::open("lab-state");
     for component in ["block-wrapper", "shared-states", "drag-resize"] {

@@ -635,13 +635,14 @@ impl Page {
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
             .p(theme.space("4")).gap(theme.space("3"))
             .rounded(theme.length("radius-md")).border(hairline)
-            // No border but selection's: studies A1 and A2 and the spatial rows draw the card by its fill alone, and a
-            // held card's ring is its own.
-            .border_color(if selected && !moving { theme.color("primary") } else { transparent_black() })
+            // The card's own border, or selection's: studies A1 and A2 draw the Midnight card by its fill alone, and
+            // Midnight binds its card border to none; Fieldnotes binds an elevated card in a divider border, as
+            // validation 02 draws it. A held card's ring is its own.
+            .border_color(theme.color(if selected && !moving { "primary" } else { "card-border" }))
             // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
             // primary ring while it is held.
             .relative()
-            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "sidebar" }))
+            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "card" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
             .when(moving, |el| el.child(held_ring(theme)))
             .capture_any_mouse_down(cx.listener(move |page, _, _, cx| page.select(id, cx)))

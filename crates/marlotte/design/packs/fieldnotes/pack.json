@@ -45,6 +45,12 @@
     "failure": "#9B3F2D",
     "on-failure": "#FFFFFF",
     "focus": "#2E5A44",
+    "card": {
+      "ref": "elevated"
+    },
+    "card-border": {
+      "ref": "divider"
+    },
     "family.display": [
       "New York",
       "Newsreader",

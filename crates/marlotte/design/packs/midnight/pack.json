@@ -45,6 +45,7 @@
     "failure": "#D98282",
     "on-failure": "#0D141C",
     "focus": "#8FA2F7",
+    "card-border": "#00000000",
     "family.display": [
       "SF Pro",
       "Inter",

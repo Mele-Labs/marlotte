@@ -231,7 +231,7 @@ fn contrast(a: Hsla, b: Hsla) -> f32 {
 #[test]
 fn both_appearances_meet_the_contrast_minimums() {
     let host = &registry().host.accessibility;
-    let surfaces = ["window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed"];
+    let surfaces = ["window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed", "card"];
     for id in [MIDNIGHT, FIELDNOTES] {
         let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
         let color = |role: &str| match pack.tokens[role] {
