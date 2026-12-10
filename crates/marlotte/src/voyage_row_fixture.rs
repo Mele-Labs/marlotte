@@ -1,17 +1,19 @@
-//! The Voyage row renderer the interchange proof draws.
+//! The Voyage row renderer the interchange proof draws. Its colours, lengths and weight come from the current theme
+//! snapshot; the faces stay the fixture's own, so the HTML and gpui rows set the same glyphs.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 
-use gpui::{div, prelude::*, px, rgb, Context, FocusHandle, FontWeight, Hsla, Pixels, Role, SharedString, Window};
+use gpui::{div, prelude::*, px, Context, FocusHandle, Hsla, Role, SharedString, Window};
 use serde_json::Value;
 
 use crate::labels::labelled;
+use crate::theme::{self, registry::registry};
 
 const ACTION: &str = "voyage-row.action";
 const LABEL: &str = "voyage-row.label";
 pub const REVIEW_WIDTH: f32 = 360.;
-pub const CSS: &str = include_str!("../design/fixtures/voyage-row/row.css");
+/// The registry has no hairline role yet; the row border is 1 px in every appearance.
+const HAIRLINE: gpui::Pixels = px(1.);
 pub const EDITED: &str = include_str!("../design/fixtures/voyage-row/edited.json");
 
 pub fn load_fonts(cx: &mut gpui::App) -> Result<(), String> {
@@ -25,32 +27,19 @@ pub struct VoyageRow {
     pub spec: Value,
     pub focus: FocusHandle,
     pub invoked: Option<String>,
-    tokens: BTreeMap<&'static str, &'static str>,
 }
 
 impl VoyageRow {
     pub fn new(spec: Value, cx: &mut Context<Self>) -> Self {
-        let tokens = CSS.lines().filter_map(|line| {
-            let (name, value) = line.trim().strip_prefix("--")?.split_once(':')?;
-            Some((name, value.trim().strip_suffix(';')?))
-        }).collect();
-        Self { spec, focus: cx.focus_handle(), invoked: None, tokens }
-    }
-
-    fn color(&self, name: &str) -> Hsla {
-        self.tokens.get(name).and_then(|value| value.strip_prefix('#'))
-            .and_then(|value| u32::from_str_radix(value, 16).ok())
-            .map_or(Hsla::default(), |color| rgb(color).into())
-    }
-
-    fn length(&self, name: &str) -> Pixels {
-        self.tokens.get(name).and_then(|value| value.strip_suffix("px"))
-            .and_then(|value| value.parse().ok()).map_or(Pixels::ZERO, px)
+        Self { spec, focus: cx.focus_handle(), invoked: None }
     }
 }
 
 impl Render for VoyageRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        let (label_style, action_style) = (theme.text("body-md"), theme.text("label-md"));
+        let weight = theme.weight("row-font-weight");
         let action = &self.spec["parts"][ACTION];
         let operation = action["operation"].as_str().unwrap_or_default().to_owned();
         let key = action["keys"][0].as_str().unwrap_or_default().to_ascii_lowercase();
@@ -58,12 +47,12 @@ impl Render for VoyageRow {
         let action_text = SharedString::from(action["text"].as_str().unwrap_or_default().to_owned());
         let mut button = div().id(ACTION)
             .flex().items_center().justify_center().flex_none()
-            .h(self.length("action-height")).px(self.length("action-padding"))
-            .rounded(self.length("action-radius")).border(self.length("focus-width"))
-            .border_color(if self.focus.is_focused(window) { self.color("on-primary") } else { Hsla::default() })
-            .bg(self.color("primary")).text_color(self.color("on-primary"))
-            .font_family("Voyage Action").font_weight(FontWeight::SEMIBOLD)
-            .text_size(self.length("action-size")).line_height(self.length("action-line"))
+            .h(px(registry().host.layout["control_height_standard"])).px(theme.space("3"))
+            .rounded(theme.length("radius-md")).border(theme.focus_width())
+            .border_color(if self.focus.is_focused(window) { theme.color("on-primary") } else { Hsla::default() })
+            .bg(theme.color("primary")).text_color(theme.color("on-primary"))
+            .font_family("Voyage Action").font_weight(weight)
+            .text_size(action_style.size).line_height(action_style.line_height)
             .child(action_text)
             .on_click(cx.listener({
                 let operation = operation.clone();
@@ -86,11 +75,12 @@ impl Render for VoyageRow {
         let text = SharedString::from(self.spec["parts"][LABEL]["text"].as_str().unwrap_or_default().to_owned());
         let label = div().id(LABEL).child(text);
         let background = self.spec["tokens"]["background"].as_str().unwrap_or_default();
-        let row = div().flex().items_center().gap(self.length("row-gap")).p(self.length("row-padding"))
-            .rounded(self.length("row-radius")).border(self.length("row-hairline"))
-            .border_color(self.color("outline-variant")).bg(self.color(background)).text_color(self.color("fg"))
-            .font_family("Voyage Label").font_weight(FontWeight::SEMIBOLD)
-            .text_size(self.length("label-size")).line_height(self.length("label-line"));
+        let row = div().flex().items_center().gap(theme.space("3")).p(theme.space("3"))
+            .rounded(theme.length("radius-md")).border(HAIRLINE)
+            .border_color(theme.color("outline-variant")).bg(theme.try_color(background).unwrap_or_default())
+            .text_color(theme.color("fg"))
+            .font_family("Voyage Label").font_weight(weight)
+            .text_size(label_style.size).line_height(label_style.line_height);
         if self.spec["slots"]["primary"]["children"][0] == action["instance_id"] {
             row.child(button).child(label)
         } else {

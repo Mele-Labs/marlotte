@@ -7,6 +7,8 @@ use gpui::{prelude::*, Context, Entity, Role, TestAppContext, Window};
 use serde_json::Value;
 
 use crate::labels::{label_root, LabelBook};
+use crate::theme::{self, tests::scratch, PackRef, Picks, Selection, FIELDNOTES, MIDNIGHT};
+use crate::theme_proof::{install_test_patterns, CREW_A};
 use crate::voyage_row_fixture::{load_fonts, VoyageRow, EDITED};
 
 const ACTION: &str = "voyage-row.action";
@@ -67,9 +69,12 @@ fn voyage_row_interchange_round_trip(cx: &mut TestAppContext) {
         spec["parts"][ACTION]["instance_id"]
     );
 
+    let dir = scratch("interchange");
     cx.update(|cx| {
         gpui_component::init(cx);
         load_fonts(cx).unwrap();
+        assert_eq!(theme::init(&dir, cx), Ok(None));
+        install_test_patterns(cx).unwrap();
     });
     let row = cx.new(|cx| VoyageRow::new(spec, cx));
     let native = row.clone();
@@ -88,6 +93,25 @@ fn voyage_row_interchange_round_trip(cx: &mut TestAppContext) {
         assert_eq!(rendered.invoked.as_deref(), Some("voyage.review"));
         serde_json::to_vec(&rendered.spec).unwrap()
     });
+
+    // Switch appearance and crew under the drawn row: the spec names roles, so its export does not move.
+    cx.update(|_, cx| {
+        assert_eq!(theme::current(cx).appearance.manifest.id, MIDNIGHT);
+        let selection = Selection {
+            explicit: Picks { appearance: Some(PackRef::new(FIELDNOTES, "1.0.0")), crew: Some(PackRef::new(CREW_A, "1.0.0")), illustration: None },
+            ..Default::default()
+        };
+        assert_eq!(theme::select(selection, cx), Ok(2));
+    });
+    cx.run_until_parked();
+    let switched = cx.update(|window, cx| {
+        cx.global::<LabelBook>()
+            .find(window.window_handle().window_id(), Role::Button, "Review Voyage")
+            .expect("the action is drawn after the switch");
+        serde_json::to_vec(&row.read(cx).spec).unwrap()
+    });
+    assert_eq!(switched, exported);
+    std::fs::remove_dir_all(dir).unwrap();
 
     let mut verification = exchange().arg("verify").stdin(Stdio::piped()).spawn().unwrap();
     verification.stdin.take().unwrap().write_all(&exported).unwrap();
