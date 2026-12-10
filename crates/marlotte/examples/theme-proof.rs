@@ -28,6 +28,7 @@ fn main() {
                 },
                 |window, cx| cx.new(|cx| {
                     let proof = ThemeProof::new(evidence, cx);
+                    theme::follow_reduce_motion(window, cx);
                     window.focus(&proof.draft_focus, cx);
                     proof
                 }),

@@ -67,6 +67,7 @@ fn main() {
             },
             move |window, cx| cx.new(|cx| {
                 let mut lab = DesignLab::new(window, cx);
+                theme::follow_reduce_motion(window, cx);
                 if let Some(component) = component {
                     let entry = catalogue::entry(&component).unwrap_or_else(|| panic!("{component} is not in the catalogue"));
                     lab.show(entry.id, state.as_deref().unwrap_or(entry.states[0]), window, cx);

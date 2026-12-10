@@ -3638,6 +3638,7 @@ dependencies = [
 name = "marlotte"
 version = "0.0.0"
 dependencies = [
+ "gpui-base",
  "gpui-component",
  "gpui-pre",
  "gpui-pre-apple",

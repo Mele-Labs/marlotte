@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{px, App, BorrowAppContext, FontWeight, Global, Hsla, Pixels, SharedString, Styled, TextSystem};
+use gpui::{px, App, BorrowAppContext, Context, FontWeight, Global, Hsla, Pixels, SharedString, Styled, TextSystem, Window};
 use serde::{Deserialize, Serialize};
 
 use pack::{Art, Decoded, Kind, Pack, Refusal, Store, Token};
@@ -276,7 +276,19 @@ pub fn init(app_dir: &Path, cx: &mut App) -> Result<Option<Report>, Report> {
         Err(report) => (resolver.build(Selection::default(), 1, &text)?, Some(report)),
     };
     cx.set_global(Theme { current: Arc::new(snapshot), preference, resolver });
+    gpui_base::apply_system_reduce_motion(cx);
     Ok(report)
+}
+
+/// Reads macOS Reduce Motion again each time `window` becomes active: macOS posts no change notification gpui-base
+/// can hear, so a change made while the app runs lands when the person comes back to it. A toolbar toggle wins
+/// until the app quits, since gpui-base leaves alone a flag it did not write last.
+pub fn follow_reduce_motion<V: 'static>(window: &mut Window, cx: &mut Context<V>) {
+    cx.observe_window_activation(window, |_, window, cx| {
+        if window.is_window_active() {
+            gpui_base::apply_system_reduce_motion(cx);
+        }
+    }).detach();
 }
 
 /// The snapshot to draw this frame with. Take it once at the top of `render`.

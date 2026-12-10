@@ -20,6 +20,8 @@ gpui = { package = "gpui-pre", version = "=0.3.11", features = ["test-support"] 
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["runtime_shaders", "font-kit", "test-support"] }
 # `gpui_component::init` sets up the focus and key handling the Voyage row proof presses through.
 gpui-component = "=0.9.0"
+# Reads macOS Reduce Motion into gpui's flag; gpui-component already links this version.
+gpui-base = "=0.9.0"
 # Component specs are JSON. gpui already links this version.
 serde_json = "1"
 # Theme pack manifests and the appearance preference.
