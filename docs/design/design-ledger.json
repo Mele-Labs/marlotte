@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 6,
+  "version": 7,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -313,6 +313,17 @@
       "rests_on": "Design review 2026-12-10: the approved card, as validation 02 and 10B-FN draw it",
       "decision": "A Fieldnotes block card is elevated in a divider border under a sidebar-tinted header strip with a divider rule below it. Midnight keeps A1's borderless card of one fill.",
       "bound_in": "c8e94ed: registry role card-header (optional, falls back to card); Fieldnotes refs sidebar. page.rs fills an absolute strip behind the header, 49pt, ruled in card-border, following the card's fill on hover, focus and hold. design_lab/tests.rs holds both themes; all seven Midnight design-lab shots are byte-identical."
+    },
+    {
+      "id": "renderer-chromium-159",
+      "version": 7,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "The reference renders cut with Chromium 151.0.7922.34 (headless shell 1234), which no file in the repository pinned",
+      "rests_on": "Coordinator ruling: take the Chromium of the pinned playwright-core; the lockfile makes the pipeline reproducible",
+      "reason": "capture.cjs now loads playwright-core 1.66.0-alpha-2026-11-18 from package-lock.json, whose browsers.json asks for Chromium 159.0.8154.6 (headless shell 1255). One reference hash was re-blessed: shared-states.offline.fieldnotes, from ad367be90a40cb16bc4524c45dc2358c9adef88af1b8efdb82403a4d48afb3c8 to 1513afbf8bfed278e72da772950274e96d80cf64ceaddd6abc1566f84f096502. The cause is text rasterisation: Chromium 159 draws the same Courier and Helvetica faces, in the same text boxes, with different glyph shapes and advances (the mono header caption and the em dash in the body); the specimen, the corrections, the fonts used and the layout are unchanged. The other 19 reference hashes held. Its audit score read 37.5% before and after.",
+      "bound_in": "capture.cjs and package-lock.json: playwright-core, postcss 8.5.34 and tailwindcss 3.4.17 are pinned in design/fixtures/visual-check, and setup.sh installs them with the headless shell. The two 10B compositions were re-rendered at device scale 2 in the same run."
     }
   ]
 }

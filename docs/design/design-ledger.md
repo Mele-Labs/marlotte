@@ -49,6 +49,7 @@ Every entry has these fields:
 | 6 | `crew-art-fit` | amendment | approved | Nothing: a crew pack had no pack-level `fit` | Design review 2026-12-10 |
 | 6 | `pack-manifest-fields` | amendment | approved | Nothing: no field for crew characters or illustration descriptions | Design review 2026-12-10 |
 | 6 | `fieldnotes-card-header` | amendment | approved | 2b4a60f's Fieldnotes card, with no header tint | Design review 2026-12-10; validation 02 and 10B-FN |
+| 7 | `renderer-chromium-159` | correction | approved | References cut with Chromium 151 (headless shell 1234), which nothing pinned | Coordinator ruling: use the pinned playwright-core's Chromium |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 

@@ -3,13 +3,13 @@
   "zip": "design/reference/marlotte-design-system-v1.zip",
   "zip_sha256": "27d2b04e9f8465e7836b817447d510364410b0e1b2076858a13981c1a2fc190a",
   "renderer": {
-    "browser": "chromium 151.0.7922.34",
+    "browser": "chromium 159.0.8154.6",
     "playwright": "1.66.0-alpha-2026-11-18",
     "tailwind": "3.4.17",
     "script": "design/fixtures/visual-check/capture.cjs",
     "ledger": {
       "path": "../../docs/design/design-ledger.json",
-      "version": 5
+      "version": 7
     }
   },
   "offline": {
@@ -441,7 +441,7 @@
         "height": 83
       },
       "png": "shared-states.offline.fieldnotes.png",
-      "png_sha256": "ad367be90a40cb16bc4524c45dc2358c9adef88af1b8efdb82403a4d48afb3c8",
+      "png_sha256": "1513afbf8bfed278e72da772950274e96d80cf64ceaddd6abc1566f84f096502",
       "text_boxes": [
         [
           13,
@@ -995,7 +995,7 @@
         "width": 1440,
         "height": 900
       },
-      "device_scale": 1,
+      "device_scale": 2,
       "document": {
         "width": 1440,
         "height": 900
@@ -1011,7 +1011,7 @@
         "Menlo": 2
       },
       "png": "workspace-10b.midnight.png",
-      "png_sha256": "fad2b17873992900ed5ed2a7b70d2f5030909490a20916ed019413d040a75b0a"
+      "png_sha256": "f9c8b80fc046f3546a05945af562bf8b33fe9723418320c53c0adfae11955afd"
     },
     {
       "id": "workspace-10b.fieldnotes",
@@ -1024,7 +1024,7 @@
         "width": 1440,
         "height": 900
       },
-      "device_scale": 1,
+      "device_scale": 2,
       "document": {
         "width": 1440,
         "height": 900
@@ -1041,7 +1041,7 @@
         "Menlo": 2
       },
       "png": "workspace-10b.fieldnotes.png",
-      "png_sha256": "bfd022f06ef7b927eba17eab079ad758f292869803683a590a8f2ab933722fe3"
+      "png_sha256": "581f1f0978d9657be81b70b98254db47c50ba25cf1fb81f1c1bbcff296848319"
     }
   ]
 }
