@@ -63,6 +63,9 @@ fn main() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(40.)), size(px(1440.), px(900.))))),
                 titlebar: Some(TitlebarOptions { title: Some("Marlotte Design Lab".into()), ..Default::default() }),
+                // A scripted run renders offscreen: it never shows a window or takes focus from the person.
+                focus: !scripted,
+                show: !scripted,
                 ..Default::default()
             },
             move |window, cx| cx.new(|cx| {
@@ -88,8 +91,10 @@ fn main() {
                 lab
             }),
         ).expect("the window opens");
-        cx.activate(true);
-        if report.is_some() || shot.is_some() {
+        if !scripted {
+            cx.activate(true);
+        }
+        if scripted {
             cx.spawn(async move |cx| {
                 // Compare has started by now if it was asked for; wait for it to finish.
                 cx.background_executor().timer(Duration::from_millis(500)).await;
