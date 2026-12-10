@@ -539,7 +539,7 @@
         "Open, for design: how the grid behaves at narrow widths and with two or four options; a picture's accessible name or alt text; what an option without a picture looks like in a question where others have one.",
         "Not built: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "fa4ed8a: authority.md, reference-index.md and the ledger."
     }
   ]
 }

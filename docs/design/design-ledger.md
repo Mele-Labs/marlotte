@@ -430,7 +430,7 @@ Open, for design:
 
 Not built yet: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them.
 
-Bound in `COMMIT`.
+Bound in `fa4ed8a`: `authority.md`, `reference-index.md` and the ledger.
 
 ## Focus validation (version 1)
 
