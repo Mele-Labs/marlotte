@@ -8,7 +8,7 @@ use std::rc::Rc;
 use gpui::{div, prelude::*, App, Div, FocusHandle, KeyDownEvent, Role, SharedString, Stateful, Window};
 use serde::Deserialize;
 
-use crate::labels::labelled;
+use crate::labels::{labelled, Labelled};
 use crate::theme::ThemeSnapshot;
 
 /// A shared state a kind's fixtures can ask for.
@@ -192,12 +192,7 @@ pub fn state_body(
     };
     let recover = recover.zip(state.recover()).map(|(action, (words, look))| pressable("action", words, look, action));
     let read = read.zip(state.read()).map(|(action, words)| pressable("read", words, Look::Quiet, action));
-    // Drawn as A2 draws it, but no tab stop: there is nothing it can do here.
-    let unusable = state.unusable().map(|(words, why)| {
-        let recessed = look(theme.text("label-md").apply(div().id(SharedString::from(format!("{id}.unusable")))), Look::Recessed, theme)
-            .aria_description(why).child(words);
-        labelled(recessed, Role::Button, words)
-    });
+    let unusable = state.unusable().map(|(words, why)| unusable_button(SharedString::from(format!("{id}.unusable")), words, why, theme));
     let buttons = (recover.is_some() || read.is_some() || unusable.is_some()).then(|| {
         div().flex().flex_wrap().gap(theme.space("2")).pt(theme.space("1")).children(recover).children(read).children(unusable)
     });
@@ -226,6 +221,20 @@ pub fn button(
     self::look(pressable, look, theme)
         .child(words.into())
         .children(focus.is_focused(window).then(|| ring(theme)))
+}
+
+/// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description. It has no tab
+/// stop: there is nothing it can do.
+pub fn unusable_button(
+    id: impl Into<gpui::ElementId>,
+    words: impl Into<SharedString>,
+    why: impl Into<SharedString>,
+    theme: &ThemeSnapshot,
+) -> Labelled {
+    let words = words.into();
+    let recessed = look(theme.text("label-md").apply(div().id(id.into())), Look::Recessed, theme)
+        .aria_description(why.into()).child(words.clone());
+    labelled(recessed, Role::Button, words)
 }
 
 /// A host button's box and colours in `look`. A recessed one has no hover or press: it cannot be used.

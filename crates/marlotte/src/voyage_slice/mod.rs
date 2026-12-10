@@ -3,6 +3,8 @@
 //! already seen is dropped, so a replay changes nothing. Nothing here reads a clock or guesses: what Fleet has not
 //! said, the slice does not show.
 
+pub mod lab;
+pub mod rows;
 pub mod workspace;
 
 use std::collections::HashSet;

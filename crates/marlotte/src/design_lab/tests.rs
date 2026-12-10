@@ -33,6 +33,9 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("crew-portraits", &["window", "sidebar", "card", "fallbacks", "alignment"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
         ("voyage-atmosphere", &["banner", "banner-safe-area", "thumbnail", "thumbnail-safe-area"]),
+        ("nav-row", &["rest", "hover", "pressed", "selected", "focused", "selected-focused", "disabled"]),
+        ("plan-step-row", &["rest", "running", "selected", "running-selected", "focused", "done", "failed"]),
+        ("resource-row", &["rest", "hover", "focused"]),
     ]);
     for listed in CATALOGUE {
         assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));

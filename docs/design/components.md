@@ -19,6 +19,9 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `crew-portraits` | Crew portraits | window, sidebar, card, fallbacks, alignment | `crates/marlotte/src/design_lab/portraits.rs`, drawing `theme_proof.rs`'s `avatar` | The Design Lab only |
 | `illustration-slot` | Illustration slot | voyage.atmosphere, workspace.empty | `crates/marlotte/src/theme_proof.rs`, `illustration` | The theme proof |
 | `voyage-atmosphere` | Voyage atmosphere | banner, banner-safe-area, thumbnail, thumbnail-safe-area | `crates/marlotte/src/design_lab/illustrations.rs`, framing `theme_proof.rs`'s `illustration` | The Design Lab only |
+| `nav-row` | Nav row | rest, hover, pressed, selected, focused, selected-focused, disabled | `crates/marlotte/src/voyage_slice/rows.rs`, `nav_row` | The Design Lab only |
+| `plan-step-row` | Plan-step row | rest, running, selected, running-selected, focused, done, failed | `crates/marlotte/src/voyage_slice/rows.rs`, `plan_step_row` | The Design Lab only |
+| `resource-row` | Resource row | rest, hover, focused | `crates/marlotte/src/voyage_slice/rows.rs`, `resource_row` | The Design Lab only |
 <!-- catalogue-index: end -->
 
 ## Shared helpers
@@ -28,6 +31,7 @@ Small controls and plumbing the components above share. Use these rather than dr
 | Helper | Source | What it gives |
 |---|---|---|
 | `button`, `Look` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open), with its focus ring when focused |
+| `unusable_button` | `crates/marlotte/src/shared_states.rs` | A recessed button the person can't press yet, with no tab stop, whose description says why |
 | `chip`, `state_chip`, `ink_on` | `crates/marlotte/src/shared_states.rs` | A status chip in a role and its ink pair; a block state's chip |
 | `ring` | `crates/marlotte/src/shared_states.rs` | The focus ring at the registry's width and offset ([`focus-ring-offset`](design-ledger.md#entries)) |
 | `tab_root` | `crates/marlotte/src/shared_states.rs` | Tab and Shift-Tab through a window's tab stops in drawn order |

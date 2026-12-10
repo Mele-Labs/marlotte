@@ -435,6 +435,10 @@ fn both_appearances_meet_the_contrast_minimums() {
             ])
             .chain(["code-success", "code-running", "code-failure", "code-attention"].map(|ink| (ink, "code-surface")))
             .chain([("primary", "primary-tint"), ("ink-primary", "primary-tint")])
+            // A plan step's status word on its card and on the selection. A selected failed step's word takes
+            // on-selection, since Midnight's failure ink is under the minimum there.
+            .chain(["success", "execution", "failure", "attention"].map(|ink| (ink, "card")))
+            .chain(["success", "execution", "attention"].map(|ink| (ink, "selection")))
         {
             let ratio = contrast(color(ink), color(ground));
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");

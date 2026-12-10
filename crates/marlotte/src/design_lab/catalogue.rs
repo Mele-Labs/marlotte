@@ -97,6 +97,30 @@ pub const CATALOGUE: &[Entry] = &[
         inset: None,
         mount: voyage_atmosphere,
     },
+    Entry {
+        id: "nav-row",
+        name: "Nav row",
+        states: &["rest", "hover", "pressed", "selected", "focused", "selected-focused", "disabled"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet", "accepted_03_collection_compact_list_rows"],
+        inset: None,
+        mount: crate::voyage_slice::lab::nav_row_specimen,
+    },
+    Entry {
+        id: "plan-step-row",
+        name: "Plan-step row",
+        states: &["rest", "running", "selected", "running-selected", "focused", "done", "failed"],
+        specimens: &["accepted_03_collection_compact_list_rows", "accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::plan_step_row_specimen,
+    },
+    Entry {
+        id: "resource-row",
+        name: "Resource row",
+        states: &["rest", "hover", "focused"],
+        specimens: &["accepted_03_durable_resource_references_study_1", "accepted_03_collection_compact_list_rows"],
+        inset: None,
+        mount: crate::voyage_slice::lab::resource_row_specimen,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {
