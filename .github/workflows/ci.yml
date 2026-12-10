@@ -20,7 +20,7 @@ jobs:
         run: |
           if ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md)$'; then
+          elif grep -qvE '^(docs/.*|.*\.md)$' <<< "$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "Only docs changed; skipping the build"
