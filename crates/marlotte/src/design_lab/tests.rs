@@ -260,7 +260,7 @@ fn the_block_card_reflows_to_fit_the_narrowest_frame() {
     let (frame, card) = (drawn("native-frame"), drawn("card-0"));
     assert_eq!(frame.size.width, px(360.));
     let inside = |outer: Bounds<Pixels>, inner: Bounds<Pixels>| {
-        inner.left() >= outer.left() && inner.right() <= outer.right() && inner.top() >= outer.top()
+        inner.left() >= outer.left() && inner.right() <= outer.right() && inner.top() >= outer.top() && inner.bottom() <= outer.bottom()
     };
     assert!(inside(frame, card), "the card fits the frame: {card:?} in {frame:?}");
     // Nothing in the header is pushed past the card, and it still reads handle, title, then Inspect.
@@ -270,6 +270,12 @@ fn the_block_card_reflows_to_fit_the_narrowest_frame() {
     }
     assert!(handle.right() <= title.left(), "the handle comes before the title");
     assert!(title.top() < inspect.top() || title.right() <= inspect.left(), "the title comes before Inspect");
+    // The content stays in the card under the header, and reads in the description's order, the custom view last.
+    let slot = drawn("slot-0");
+    assert!(inside(card, slot) && inspect.bottom() <= slot.top(), "the content {slot:?} is in the card {card:?}, under the header");
+    let parts = ["contrast-audit.status-0", "contrast-audit.summary-0", "frame-0"].map(&mut drawn);
+    assert!(parts.iter().all(|part| inside(slot, *part)), "every part in the content: {parts:?} in {slot:?}");
+    assert!(parts.windows(2).all(|pair| pair[0].bottom() <= pair[1].top()), "in the description's order: {parts:?}");
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -400,10 +406,33 @@ fn reduce_motion_draws_the_poster_in_place_of_the_motion() {
         lab.switch(|selection| selection.explicit.crew = pack(CREW_A), cx);
         lab.show("crew-avatar", "working", window, cx);
     });
-    let moving = lab.frame();
+    // One frame of the Lab per frame of the motion, each caught halfway through its turn.
+    let step = lab.read(|_, cx| theme::current(cx).crew("first-mate", "working").art.unwrap().frame);
+    lab.cx.advance_clock(step / 2);
+    let mut moving = Vec::new();
+    for _ in 0..6 {
+        moving.push(lab.frame());
+        lab.cx.advance_clock(step);
+    }
+    for (a, first) in moving.iter().enumerate() {
+        assert!(moving[a + 1..].iter().all(|later| later != first), "frame {a} of the motion was caught twice");
+    }
     lab.update(|_, _, cx| cx.set_reduce_motion(true));
     let still = lab.frame();
-    assert!(still != moving, "the poster, not a frame of the motion");
+    assert!(moving.iter().all(|frame| *frame != still), "the poster, not a frame of the motion");
+    // What it draws is the poster: the art is fitted whole and centred, so the avatar's centre is the poster's.
+    let poster = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern/test-pattern-crew-a/first-mate-working-poster.png"))
+        .unwrap().to_rgba8();
+    let want = *poster.get_pixel(poster.width() / 2, poster.height() / 2);
+    let drawn = lab.cx.update_window(lab.window.into(), |_, window, cx| {
+        let image = render_now(window, cx).unwrap();
+        let book = cx.global::<crate::labels::LabelBook>();
+        let avatar = book.find(window.window_handle().window_id(), gpui::Role::Image, "First mate").unwrap().bounds;
+        let pixels = |points: Pixels| (f32::from(points) * window.scale_factor()).round() as u32;
+        *image.get_pixel(pixels(avatar.center().x), pixels(avatar.center().y))
+    }).unwrap();
+    let near = want.0.iter().zip(drawn.0).all(|(a, b)| a.abs_diff(b) <= 8);
+    assert!(near, "the avatar's centre is {drawn:?}, the poster's {want:?}");
     // The poster stays put: it draws the same however long the Lab is open.
     lab.cx.advance_clock(Duration::from_millis(500));
     assert!(lab.frame() == still);

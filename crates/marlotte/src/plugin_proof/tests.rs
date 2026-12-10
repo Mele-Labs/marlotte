@@ -261,6 +261,26 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
         assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
     }
 
+    // And up: the last block, before the middle of the block at `target`.
+    for (target, up) in [(1, "up"), (0, "up up")] {
+        let handle = open.drawn("handle-2".into()).center();
+        let over = open.drawn(format!("block-{target}")).center() - point(px(0.), px(1.));
+        open.drag(handle, over);
+        let by_pointer = open.order();
+        assert_eq!(by_pointer[target], LIVE_SWITCH);
+        assert_eq!(open.undo_len(), 1, "one entry for the whole drag");
+        open.keys("cmd-z");
+        assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+
+        open.focus(|page, cx| page.blocks[2].read(cx).handle.clone());
+        open.keys(&format!("space {up} space"));
+        assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
+        let block = open.page(|page, _| page.blocks[target].entity_id());
+        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: 2, to: target }]);
+        open.keys("cmd-z");
+        assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+    }
+
     // Escape puts a held block back with no entry, from the keyboard and mid-drag from the pointer.
     open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
     open.keys("space down down escape");
