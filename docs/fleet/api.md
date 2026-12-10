@@ -320,8 +320,58 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 | `marlotte reports send --note … --screenshot shot.png` | `reports.create` |
 | `marlotte reports list` | `reports.list` |
 | `marlotte reports show 142` | `reports.show` |
-| `marlotte events follow [--cursor c_…]` | The WebSocket stream |
+| `marlotte events follow [--cursor c_… \| --from-start]` | The WebSocket stream |
 | `marlotte fleet status` | `fleet.status` |
 | `marlotte call <op> --input '{…}'` | Any operation |
 
-Output is written for people. `--json` prints the reply exactly as the API sent it, for agents. Exit status is 0 when `ok` is true, 1 for an error reply, 2 when Fleet could not be reached.
+Output is written for people. `--json` prints the reply exactly as the API sent it, for agents.
+
+### Exit status and failures
+
+| Status | Meaning |
+|---|---|
+| 0 | `ok` is true, or `events follow` was stopped with Ctrl-C |
+| 1 | An error reply, or Fleet refused the request before running it |
+| 2 | Fleet could not be reached or started, or `events follow` lost its stream because Fleet stopped |
+| 64 | The command was wrong and nothing was sent: an unknown flag, a missing value, a `--caller` that is not `KIND:ID` |
+
+Under `--json`, every failure is one object on stdout and stderr stays empty. An error reply or a refusal is printed as Fleet sent it. A failure that never reached Fleet is the same shape with a code only the CLI uses:
+
+```json
+{"ok":false,"error":{"code":"usage","message":"--caller must be KIND:ID, such as job:8b03ffe6. KIND is person, agent, job, app or service."}}
+```
+
+| `error.code` | Where it comes from | Status |
+|---|---|---|
+| a Fleet code, such as `not_found` | Fleet | 1 |
+| `usage` | The CLI, CLI-only | 64 |
+| `unreachable` | The CLI, CLI-only: no home folder, Fleet not running and not startable, or the stream ended because Fleet stopped | 2 |
+
+`usage` and `unreachable` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr.
+
+A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 before any call is made. An error that names an input field names the flag instead for typed commands, such as `--limit must be from 1 to 1000.`; `marlotte call` keeps the API's sentence and adds a `Field:` line.
+
+### Reports
+
+- `marlotte reports send` has no build unless one is given: `--build-version` and `--channel` go together, `--commit` is optional, and an empty value is refused with status 64. A report with no build shows no `Build` line and no `Build` column in `list`.
+- After a send it prints `Saved as report N in Marlotte's Fleet. Read it: marlotte reports show N`. The API's `message` is unchanged.
+- `list` says how to read the next page only when older rows exist: `Older reports: marlotte reports list --before N --limit L --channel C`, carrying the `--limit` and `--channel` of the page just shown. It reads `next_before` from the reply.
+- A row of an expired report shows the note `reports.list` returned for it. The CLI makes no extra `reports.show` call.
+- A row with a screenshot and no note reads `Screenshot, no note.`
+- Under 80 columns `list` drops the `Build` column, shows only the time for today, and cuts `From` to 16 characters with `…`.
+- `show` for a number that does not exist says `There is no report 999. The newest is 19: marlotte reports list`, or just the list hint when there are no reports.
+
+### Following events
+
+- With no `--cursor`, `events follow` starts live: it reads the head from `fleet.status` (`cursor`) and opens the stream after it, so nothing older is printed.
+- `--from-start` replays every event Fleet still keeps, then prints a dim `Live from here.` (to stderr under `--json`) before the first new event. `--cursor` and `--from-start` are exclusive.
+- A time on an earlier day reads `10 Dec 16:45:39`; one from today is the time alone.
+- Ctrl-C ends it with status 0. Either way it ends, it prints on stderr where to pick up: `Stopped after c_…. To pick up from here: marlotte events follow --cursor c_…`. If no event arrived, the cursor is the one it started from.
+- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
+- A cursor Fleet refuses gets the sentence Fleet sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
+
+### Other commands
+
+- `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
+- `marlotte fleet status` with no Fleet running prints `Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. A command that tried to start Fleet and could not leaves the `install` hint out, since installing would not help.
+- Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
