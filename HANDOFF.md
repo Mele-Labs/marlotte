@@ -29,27 +29,26 @@ Only what the Voyage row interchange proof needs, copied from Mele-Labs/armada `
 `Cargo.toml`, `build.rs` (the two fixture fonts only), `src/lib.rs` and `.github/workflows/ci.yml` are new.
 
 **None of it has been compiled.** The Job that seeded it could not build outside Classic's slots.
-CI (`macos-15`, `cargo build --tests` then `cargo test`) runs on the push.
-Read the first run: the one test is `voyage_row_interchange_round_trip`, which needs `python3` for `exchange.py`.
+CI (`macos-15`, `cargo build --tests` then `cargo test`) runs on every push and pull request.
+The seed merged before its first run finished, so the first job here is to read `gh run list --repo Mele-Labs/marlotte` and fix what it found: the one test is `voyage_row_interchange_round_trip`, which needs `python3` for `exchange.py`.
 Then commit the pruned `Cargo.lock` the first build writes.
 
-Not here yet: a README, a CLAUDE.md, contracts, a licence.
+Not here yet: a README, a CLAUDE.md, a licence.
 
-## What arrives next
+## The direction and contracts
 
-The Job "New Armada - Round 3" (address `s-7f6add35`) is preparing a transfer pull request to this repository.
-It carries a Marlotte direction brief and five contracts, and keeps Fleet, Voyage, Skiff, Sitting and First mate as product terms.
-It handles decision provenance and public-safe links.
-Read that pull request before writing any rule of your own; it is the source of truth for the direction.
+`docs/DIRECTION.md` and the five contracts in `docs/contracts/` came over from the Job "New Armada - Round 3"
+in pull request 2. Read them before writing any rule of your own; they are the source of truth for the direction.
+They keep Fleet, Voyage, Skiff, Sitting and First mate as product terms.
 
-Until it lands, the direction docs are readable in Mele-Labs/armada at the tag `armada-mac-v3-final`
+Round 3's longer documents are readable in Mele-Labs/armada at the tag `armada-mac-v3-final`
 (`crates/armada-mac/{PRODUCT-PLAN,FOUNDATIONS,WORKING-MODEL,TERMINOLOGY,VOYAGE-DISCOVERY-HANDOFF}.md`).
 These are Round 3's documents, not Classic rules.
 
 Design's reply of 9 Dec 2026, verbatim:
 https://github.com/Mele-Labs/armada/blob/main/crates/armada-mac/design/engineering-handoff-v3/design-reply-2026-12-09.md
-Round 3's draft runtime-theme contract with design's rulings (its section "Minimum proof before finalizing shared components" is the proof's spec):
-https://github.com/Mele-Labs/armada/blob/f3766b3acc/docs/contracts/runtime-themes.md
+The runtime-theme contract with design's rulings is `docs/contracts/runtime-themes.md`;
+its section "Minimum proof before finalizing shared components" is the proof's spec.
 
 ## The work design asked for
 
@@ -95,4 +94,3 @@ In Mele-Labs/armada, `git show armada-mac-v3-final:<path>`. Take code, never the
 ## Open for Nick
 
 - A licence. The repository is public, and without one it is all rights reserved.
-- `~/Development/marlotte` holds a stray clone with copied files from a first attempt at this commit. Delete it and clone again.
