@@ -48,6 +48,7 @@ Every entry has these fields:
 | 6 | `code-output-inks` | open-question | open | Nothing: status inks read 2.09 to 2.59 on Fieldnotes `code-surface` | Design review 2026-12-10 (gap); engineering proposal |
 | 6 | `crew-art-fit` | amendment | approved | Nothing: a crew pack had no pack-level `fit` | Design review 2026-12-10 |
 | 6 | `pack-manifest-fields` | amendment | approved | Nothing: no field for crew characters or illustration descriptions | Design review 2026-12-10 |
+| 6 | `fieldnotes-card-header` | amendment | approved | 2b4a60f's Fieldnotes card, with no header tint | Design review 2026-12-10; validation 02 and 10B-FN |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -175,6 +176,11 @@ Bound in `e0d8b44`. An asset's own `fit` overrides the pack's, and other kinds a
 
 A crew pack may name and describe the character for each registry crew role (`characters`). Every illustration asset carries a non-blank accessible `description`. The manifest keeps `deny_unknown_fields`.
 Bound in `e0d8b44`; `docs/contracts/runtime-themes.md` lists the fields. No component reads either yet.
+
+### `fieldnotes-card-header`
+
+A Fieldnotes block card is elevated in a divider border, under a header strip tinted `sidebar` with a `divider` rule below it, as validation 02 and 10B-FN draw it. Midnight keeps A1's borderless card of one fill.
+Bound in `c8e94ed` as the optional role `card-header` (fallback `card`; Fieldnotes refs `sidebar`). The strip sits behind the header, 49pt tall, so nothing moves. It takes the card's fill on hover, focus and hold. All seven Midnight design-lab shots are byte-identical before and after.
 
 ## Engineering proposals (version 6)
 

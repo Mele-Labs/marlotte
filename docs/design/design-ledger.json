@@ -302,6 +302,17 @@
       "rests_on": "Design review 2026-12-10",
       "decision": "A crew pack may name and describe the character for each registry crew role. Every illustration asset carries a non-blank accessible description. The manifest keeps deny_unknown_fields.",
       "bound_in": "e0d8b44: pack.rs characters and description; docs/contracts/runtime-themes.md lists the fields. No component reads either yet."
+    },
+    {
+      "id": "fieldnotes-card-header",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "2b4a60f's Fieldnotes card, elevated in a divider border with no header tint",
+      "rests_on": "Design review 2026-12-10: the approved card, as validation 02 and 10B-FN draw it",
+      "decision": "A Fieldnotes block card is elevated in a divider border under a sidebar-tinted header strip with a divider rule below it. Midnight keeps A1's borderless card of one fill.",
+      "bound_in": "c8e94ed: registry role card-header (optional, falls back to card); Fieldnotes refs sidebar. page.rs fills an absolute strip behind the header, 49pt, ruled in card-border, following the card's fill on hover, focus and hold. design_lab/tests.rs holds both themes; all seven Midnight design-lab shots are byte-identical."
     }
   ]
 }
