@@ -41,6 +41,9 @@ Not here yet: a README, a CLAUDE.md, a licence.
 in pull request 2. Read them before writing any rule of your own; they are the source of truth for the direction.
 They keep Fleet, Voyage, Skiff, Sitting and First mate as product terms.
 
+`docs/DECISIONS.md` holds Nick's earlier decisions for the new app (6 to 9 Dec), as he reviewed them for Marlotte on 10 Dec.
+Read it with the direction; where the two disagree, Round 3's docs win.
+
 Round 3's longer documents are readable in Mele-Labs/armada at the tag `armada-mac-v3-final`
 (`crates/armada-mac/{PRODUCT-PLAN,FOUNDATIONS,WORKING-MODEL,TERMINOLOGY,VOYAGE-DISCOVERY-HANDOFF}.md`).
 These are Round 3's documents, not Classic rules.
