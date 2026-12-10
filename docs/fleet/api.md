@@ -25,6 +25,20 @@ How clients talk to Marlotte's Fleet: the operation catalogue, the wire, the eve
 | Bounded | Disk stays under the retention limits; Fleet uses no CPU when idle | Retention sweep; no polling |
 | Fast | `reports.list` and `reports.show` answer in under 50 ms; `reports.create` with a 5 MB screenshot in under 250 ms | Local socket; files outside the database |
 | Readable | Every error has a stable code and a plain sentence. `--json` gives agents the reply exactly as the API sends it | Reply envelope |
+| Modular | Small crates, so a code edit rebuilds and tests in seconds. No Fleet crate links gpui. A client links the wire types without compiling SQLite or the server | The crates below; warm rebuild-and-test of one crate under 15 s |
+| Lean | Under 25 MB resident when idle and no CPU at all: Fleet wakes only for a call, an event to send or the hourly sweep. Nothing loads a whole table or log | No polling; paged reads; attachments written straight to file; cached statements; one database connection |
+
+## Crates
+
+| Crate | Holds | Depends on |
+|---|---|---|
+| `marlotte-fleet-api` | Wire types: call, reply, receipt, errors, caller, event envelope, each operation's name, version, permission and typed input and result with its schema | serde, schemars |
+| `marlotte-fleet` | The store, `dispatch`, retention and the event log | `marlotte-fleet-api`, rusqlite |
+| `marlotte-fleet-client` | Calls and the event stream over the socket, and starting Fleet when it is missing | `marlotte-fleet-api`, tokio, hyper |
+| `marlotte-fleetd` | The service: listeners, the hourly sweep, the login item | `marlotte-fleet`, tokio, axum |
+| `marlotte-cli` | The `marlotte` command | `marlotte-fleet-api`, `marlotte-fleet-client`, clap |
+
+The app links `marlotte-fleet-api` and `marlotte-fleet-client` only.
 
 ## Where Fleet lives
 
