@@ -219,22 +219,25 @@ pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: boo
     let look = theme.crew(role, state);
     let frame = div().id(SharedString::from(format!("avatar-{role}-{state}"))).flex().flex_none().items_center().justify_center().size(px(SIDE)).overflow_hidden()
         .rounded(theme.length("radius-md")).border(theme.layout("hairline")).border_color(theme.color("divider"));
+    // The still and each frame of the motion are laid out alike, centred in one box and clipped to the frame's inner radius.
+    let inner = theme.length("radius-md") - theme.layout("hairline");
     let drawn = match look.art {
-        Some(art) if !art.frames.is_empty() && !reduce_motion => {
-            let frames = art.frames.clone();
-            let count = frames.len();
+        Some(art) => {
             let fit = art.fit;
-            frame.bg(theme.color("window")).child(div().size_full().with_animation(
-                SharedString::from(format!("{role}-{state}")),
-                Animation::new(art.frame * count as u32).repeat(),
-                move |el, delta| {
-                    let ix = ((delta * count as f32) as usize).min(count - 1);
-                    el.child(img(ImageSource::Render(frames[ix].clone())).size_full().object_fit(object_fit(fit)))
-                },
-            ))
+            let picture = move |image: Arc<RenderImage>| img(ImageSource::Render(image)).size_full().object_fit(object_fit(fit)).rounded(inner);
+            let frame = frame.bg(theme.color("window"));
+            if art.frames.is_empty() || reduce_motion {
+                frame.child(picture(art.still.clone()))
+            } else {
+                let frames = art.frames.clone();
+                let count = frames.len();
+                frame.child(div().size_full().flex().items_center().justify_center().with_animation(
+                    SharedString::from(format!("{role}-{state}")),
+                    Animation::new(art.frame * count as u32).repeat(),
+                    move |el, delta| el.child(picture(frames[((delta * count as f32) as usize).min(count - 1)].clone())),
+                ))
+            }
         }
-        Some(art) => frame.bg(theme.color("window"))
-            .child(img(ImageSource::Render(art.still.clone())).size_full().object_fit(object_fit(art.fit))),
         None => theme.text("mono-md").apply(frame)
             .bg(theme.color("selection")).text_color(theme.color("primary"))
             .child(look.monogram),

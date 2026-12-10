@@ -519,6 +519,42 @@ fn reduce_motion_draws_the_poster_in_place_of_the_motion() {
 }
 
 #[test]
+fn the_still_and_the_motion_draw_in_one_box_inside_the_avatars_rounded_border() {
+    let mut lab = Lab::open("lab-avatar-box");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.crew = pack(CREW_A), cx);
+        lab.show("crew-avatar", "working", window, cx);
+    });
+    let window = lab.read(|_, cx| theme::current(cx).color("window"));
+    let window = window.to_rgb();
+    let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
+    // Where the art lies along the avatar's middle row, and what is drawn just inside its frame's top-left corner.
+    let look = |lab: &mut Lab| lab.cx.update_window(lab.window.into(), |_, window_, cx| {
+        let image = render_now(window_, cx).unwrap();
+        let book = cx.global::<crate::labels::LabelBook>();
+        let avatar = book.find(window_.window_handle().window_id(), gpui::Role::Image, "First mate").unwrap().bounds;
+        let pixels = |points: Pixels| (f32::from(points) * window_.scale_factor()).round() as u32;
+        let row = pixels(avatar.center().y);
+        let inside = pixels(avatar.left() + px(2.))..pixels(avatar.right() - px(2.));
+        let art: Vec<u32> = inside.filter(|&x| image.get_pixel(x, row).0[..3].iter().zip(window).any(|(a, b)| a.abs_diff(b) > 8)).collect();
+        let corner = *image.get_pixel(pixels(avatar.left() + px(1.)), pixels(avatar.top() + px(1.)));
+        ((art[0], art[art.len() - 1]), corner)
+    }).unwrap();
+    let (moving, moving_corner) = look(&mut lab);
+    lab.update(|_, _, cx| cx.set_reduce_motion(true));
+    let (still, still_corner) = look(&mut lab);
+    assert_eq!(moving, still, "the motion spans {moving:?} of the avatar's middle row, the still {still:?}");
+    // The art's own light edge never reaches the frame's rounded corner.
+    let poster = image::open(concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern/test-pattern-crew-a/first-mate-working-poster.png"))
+        .unwrap().to_rgba8();
+    let edge = *poster.get_pixel(1, poster.height() / 2);
+    for corner in [moving_corner, still_corner] {
+        let far = edge.0[..3].iter().zip(corner.0).any(|(a, b)| a.abs_diff(b) > 24);
+        assert!(far, "the frame's corner draws {corner:?}, the art's edge {edge:?}");
+    }
+}
+
+#[test]
 fn the_comparator_scores_a_known_pair() {
     let dir = scratch("lab-golden");
     let golden = Path::new(GOLDEN);
