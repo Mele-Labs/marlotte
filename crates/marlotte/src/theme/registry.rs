@@ -53,8 +53,21 @@ pub struct TextStep {
 pub struct Host {
     pub spacing: BTreeMap<String, f32>,
     pub layout: BTreeMap<String, f32>,
-    pub motion_ms: BTreeMap<String, u64>,
+    pub motion: Motion,
     pub accessibility: Accessibility,
+}
+
+/// Host transitions: named curves and a duration scale. Every motion can be interrupted, and under Reduce Motion it
+/// does not move. Crew and illustration playback runs on the pack's own `frame_ms`, not on this.
+#[derive(Deserialize)]
+pub struct Motion {
+    /// Cubic-bezier control points `[x1, y1, x2, y2]`; `linear` is `[0, 0, 1, 1]`.
+    pub curves: BTreeMap<String, [f32; 4]>,
+    pub durations_ms: BTreeMap<String, u64>,
+    /// Each host transition's step on the duration scale. Pointer resize and drag are direct manipulation, at 0.
+    pub transitions: BTreeMap<String, String>,
+    /// Export durations on no step of the scale, kept until design maps them.
+    pub unmapped_ms: BTreeMap<String, u64>,
 }
 
 #[derive(Deserialize)]

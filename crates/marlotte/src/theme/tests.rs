@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -140,10 +140,36 @@ fn refuses_a_pack_that_sets_the_type_scale_line_heights_or_motion() {
         let refusal = refused(&format!("bind-{role}"), &midnight(), |_, m| m["bindings"][role] = json!(14));
         assert_eq!(refusal, Refusal::Unknown(role.into()));
     }
-    for key in ["text", "motion_ms", "host"] {
+    for key in ["text", "motion_ms", "motion", "host"] {
         let refusal = refused(&format!("set-{key}"), &midnight(), |_, m| m[key] = json!({"body-md": {"size": 20, "line_height": 28}}));
         assert!(matches!(&refusal, Refusal::Unreadable(why) if why.contains(key)), "{key}: {refusal:?}");
     }
+}
+
+/// The host's motion: named curves, a duration scale, and each host transition's step on it. The export's hover,
+/// popover and inspector map to feedback, fast and standard; its dependency-resolution 240 is on no step and is kept
+/// apart until design maps it. Pointer resize and drag are direct manipulation, so they move at once.
+#[test]
+fn the_host_motion_names_curves_a_duration_scale_and_each_transitions_step() {
+    let motion = &registry().host.motion;
+    assert_eq!(motion.curves["standard"], [0.2, 0., 0., 1.]);
+    assert_eq!(motion.curves["enter"], [0.2, 0.8, 0.2, 1.]);
+    assert_eq!(motion.curves["exit"], [0.4, 0., 1., 1.]);
+    assert_eq!(motion.curves["linear"], [0., 0., 1., 1.]);
+    assert!(motion.curves.values().all(|[x1, _, x2, _]| (0. ..=1.).contains(x1) && (0. ..=1.).contains(x2)), "x stays in time");
+    let scale: Vec<(&str, u64)> = motion.durations_ms.iter().map(|(name, ms)| (name.as_str(), *ms)).collect();
+    let mut want = vec![
+        ("direct-manipulation", 0), ("feedback", 80), ("press", 100), ("fast", 140), ("standard", 180),
+        ("navigation", 220), ("arrival", 280), ("waterline", 320),
+    ];
+    want.sort();
+    assert_eq!(scale, want);
+    let step = |transition: &str| motion.durations_ms[&motion.transitions[transition]];
+    assert_eq!([step("hover"), step("popover"), step("inspector")], [80, 140, 180]);
+    assert_eq!([step("pointer-resize"), step("drag")], [0, 0]);
+    assert!(motion.transitions.values().all(|step| motion.durations_ms.contains_key(step)));
+    assert_eq!(motion.unmapped_ms, BTreeMap::from([("dependency-resolution".to_owned(), 240)]));
+    assert!(!motion.durations_ms.values().any(|ms| *ms == 240), "240 is on no step");
 }
 
 /// Copies `source` into a scratch pack, lets `edit` change its manifest, and loads it in place.

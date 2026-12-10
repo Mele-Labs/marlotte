@@ -87,7 +87,18 @@
       "resize_hit_min": 8,
       "drag_gutter": 24
     },
-    "motion_ms": { "hover": 80, "popover": 140, "inspector": 180, "dependency-resolution": 240 },
+    "motion": {
+      "curves": { "standard": [0.2, 0, 0, 1], "enter": [0.2, 0.8, 0.2, 1], "exit": [0.4, 0, 1, 1], "linear": [0, 0, 1, 1] },
+      "durations_ms": {
+        "direct-manipulation": 0, "feedback": 80, "press": 100, "fast": 140, "standard": 180,
+        "navigation": 220, "arrival": 280, "waterline": 320
+      },
+      "transitions": {
+        "hover": "feedback", "popover": "fast", "inspector": "standard",
+        "pointer-resize": "direct-manipulation", "drag": "direct-manipulation"
+      },
+      "unmapped_ms": { "dependency-resolution": 240 }
+    },
     "accessibility": { "min_text_contrast": 4.5, "min_ui_contrast": 3.0, "focus_ring_width": 2, "focus_ring_offset": 2 }
   },
   "crew": {

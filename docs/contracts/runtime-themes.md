@@ -40,11 +40,13 @@ Previously captured screenshots and evidence keep their original bytes.
 
 ## Type and motion
 
-Registry v1 keeps the type scale, line heights and `host.motion_ms` host-owned. An appearance pack binds the font families (`family.display`, `family.body` and `family.mono`) and the other appearance roles the registry lists, and nothing else. The loader refuses a binding the registry does not name and a manifest field that v1 does not define, so a pack cannot set a text size, a line height or a duration. Registry v2 can add bounded overrides additively, such as new optional roles that adjust the scale or line heights within limits the host sets, without changing what a v1 pack means.
+Registry v1 keeps the type scale, line heights and `host.motion` host-owned. An appearance pack binds the font families (`family.display`, `family.body` and `family.mono`) and the other appearance roles the registry lists, and nothing else. The loader refuses a binding the registry does not name and a manifest field that v1 does not define, so a pack cannot set a text size, a line height or a duration. Registry v2 can add bounded overrides additively, such as new optional roles that adjust the scale or line heights within limits the host sets, without changing what a v1 pack means.
 
 macOS accessibility settings apply on top of the host's defaults, never on top of a pack's values. Reduce Motion is honoured: Marlotte follows the system setting and shows the poster or still in place of an animation. macOS text scaling is not honoured yet. Text roles are drawn at the registry's fixed point sizes, and neither Marlotte nor GPUI reads a system text size.
 
-Crew and illustration asset playback is timed by the pack: each animation's `frame_ms`, with the whole sequence bounded by the host's animation duration limit. That timing is separate from `host.motion_ms`, which times host transitions, and nothing reads `motion_ms` for playback.
+Crew and illustration asset playback is timed by the pack: each animation's `frame_ms`, with the whole sequence bounded by the host's animation duration limit. That timing is separate from `host.motion`, which times host transitions, and nothing reads `host.motion` for playback.
+
+`host.motion` names four curves (`standard`, `enter`, `exit` and `linear`, each as cubic-bezier control points) and a duration scale: direct manipulation 0, feedback 80, press 100, fast 140, standard 180, navigation 220, arrival 280 and Waterline 320 ms. `transitions` puts each host transition on a step: hover on feedback, popover on fast, inspector on standard, and pointer resize and drag on direct manipulation. A duration from the export on no step stays in `unmapped_ms` until design places it; dependency resolution at 240 is the one. Every motion can be interrupted. Under Reduce Motion it does not move. The values are provisional until native validation (ledger entry `motion-curves-and-durations`).
 
 Use [component interchange v1](component-interchange.md) for component instances.
 A kind can declare a typed semantic media reference in its fields and an asset-bearing part; its token and motion bindings refer to registered roles.
