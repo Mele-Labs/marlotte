@@ -5,7 +5,7 @@
 //! --reduce-motion --character-art off --crew expedition|gap|a|b|none --illustration [follow|none|PACK-ID] --compare]` sets up one view.
 //! A bare `--illustration` picks the test pattern; `--crew gap` is the shipped crew with one portrait taken out. `--report PATH` writes
 //! Compare's score as JSON, and `--shot PATH` renders the window to a PNG once it has settled (and Compare has
-//! finished) and quits.
+//! finished) and quits. `--help`, or a flag it does not know, prints the flags and quits without opening a window.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -17,8 +17,53 @@ use marlotte::theme::{self, IllustrationPick, PackRef};
 use marlotte::theme_proof::{install_test_patterns, CREW_A, CREW_B, ILLUSTRATION};
 use marlotte::voyage_row_fixture::load_fonts;
 
+const USAGE: &str = "cargo run -p marlotte --example design-lab -- [flags]
+
+  --component ID           a catalogue entry
+  --state NAME             one of its states
+  --theme midnight|fieldnotes
+  --width POINTS|reference
+  --crew expedition|gap|a|b|none
+                           gap is the shipped crew with one portrait taken out
+  --illustration [follow|none|PACK-ID]
+                           bare, the test pattern
+  --character-art off
+  --reduce-motion
+  --compare                score the native component against its reference
+  --report PATH            write Compare's score as JSON, hidden, and quit
+  --shot PATH              render to a PNG, hidden, and quit
+  --help                   print this and quit
+
+Without --report or --shot the Lab opens a window and takes focus.";
+
+/// The flags that take a value, and those that take none.
+const VALUED: &[&str] = &["--component", "--state", "--theme", "--width", "--crew", "--character-art", "--report", "--shot"];
+const BARE: &[&str] = &["--reduce-motion", "--compare"];
+
+/// Why `args` can't set up a view, if it can't: `--help`, or the first argument the Lab does not know.
+fn refused(args: &[String]) -> Option<String> {
+    let mut at = 0;
+    while let Some(arg) = args.get(at) {
+        match arg.as_str() {
+            "--help" | "-h" => return Some(String::new()),
+            flag if VALUED.contains(&flag) => at += 1,
+            "--illustration" if args.get(at + 1).is_some_and(|next| !next.starts_with("--")) => at += 1,
+            flag if flag == "--illustration" || BARE.contains(&flag) => {}
+            unknown => return Some(format!("design-lab: unknown argument {unknown}\n\n")),
+        }
+        at += 1;
+    }
+    None
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(why) = refused(&args) {
+        // Before the application starts, so nothing opens.
+        let code = if why.is_empty() { 0 } else { 2 };
+        eprintln!("{why}{USAGE}");
+        std::process::exit(code);
+    }
     let arg = move |name: &str| args.iter().position(|arg| arg == name).map(|at| args.get(at + 1).cloned().unwrap_or_default());
     gpui_platform::application().run(move |cx: &mut App| {
         // A fresh preference each launch, so a view set up from the flags is the same every time.
