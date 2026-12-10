@@ -1,5 +1,7 @@
 //! The login item: `~/Library/LaunchAgents/com.marlotte.fleet.plist`, run by launchd at login and
-//! again whenever Fleet exits.
+//! again whenever Fleet exits on a failure. A clean exit stays down: a Fleet that found the lock
+//! held exits 0 and would otherwise be started again every few seconds, and after a clean stop the
+//! next client starts Fleet on first use.
 
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -19,7 +21,7 @@ pub fn plist_path(user_home: &Path) -> PathBuf {
     user_home.join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
 }
 
-/// The login item: run `exe` at login and keep it running, logging to `<fleet_home>/fleet.log`.
+/// The login item: run `exe` at login and again after a failure, logging to `<fleet_home>/fleet.log`.
 /// `moved_home` is `MARLOTTE_FLEET_HOME` when it is set, passed on to Fleet.
 pub fn plist(exe: &Path, fleet_home: &Path, moved_home: Option<&Path>) -> String {
     let log = escape(&fleet_home.join("fleet.log"));
@@ -44,7 +46,10 @@ pub fn plist(exe: &Path, fleet_home: &Path, moved_home: Option<&Path>) -> String
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<true/>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>StandardOutPath</key>
 	<string>{log}</string>
 	<key>StandardErrorPath</key>
@@ -133,7 +138,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_login_item_runs_fleet_at_login_keeps_it_alive_and_logs_to_its_home() {
+    fn the_login_item_runs_fleet_at_login_restarts_it_after_a_failure_and_logs_to_its_home() {
         let fleet_home = Path::new("/Users/nick/Library/Application Support/Marlotte/Fleet");
         let plist = plist(Path::new("/Applications/Marlotte.app/Contents/MacOS/marlotte-fleetd"), fleet_home, None);
         assert_eq!(
@@ -151,7 +156,10 @@ mod tests {
 	<key>RunAtLoad</key>
 	<true/>
 	<key>KeepAlive</key>
-	<true/>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
 	<key>StandardOutPath</key>
 	<string>/Users/nick/Library/Application Support/Marlotte/Fleet/fleet.log</string>
 	<key>StandardErrorPath</key>
