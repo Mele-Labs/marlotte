@@ -240,6 +240,30 @@ fn drag_and_resize_frames_the_block_it_acts_on() {
 }
 
 #[test]
+fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and_when_it_is_held() {
+    let mut lab = Lab::open("lab-held");
+    let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
+    let rgb = |role: &str| {
+        let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
+        [r, g, b].map(|channel| (channel * 255.).round() as i32)
+    };
+    let inset = registry().host.layout["document_padding"];
+    // In the card's header, left of the handle's gutter; and one point above the card, clear of its corner.
+    let mut at = |state: &str, x: f32, y: f32| {
+        lab.update(|lab, window, cx| lab.show("drag-resize", state, window, cx));
+        let pixel = lab.frame().get_pixel(((inset + x) * scale) as u32, ((inset + y) * scale) as u32).0;
+        [pixel[0], pixel[1], pixel[2]].map(i32::from)
+    };
+    let near = |seen: [i32; 3], role: &str| seen.iter().zip(rgb(role)).all(|(a, b)| (a - b).abs() <= 2);
+    let (focused, above_focused) = (at("handle-focused", 6., 20.), at("handle-focused", 40., -1.));
+    let (held, above_held) = (at("grabbed", 6., 20.), at("grabbed", 40., -1.));
+    assert!(near(focused, "hover"), "a focused handle reveals the card as hover does: {focused:?}");
+    assert!(near(above_focused, "window"), "with no ring round the card: {above_focused:?}");
+    assert!(near(held, "elevated"), "a held card is elevated: {held:?}");
+    assert!(near(above_held, "primary"), "in a primary ring: {above_held:?}");
+}
+
+#[test]
 fn each_state_draws_differently() {
     let mut lab = Lab::open("lab-state");
     for component in ["block-wrapper", "shared-states", "drag-resize"] {

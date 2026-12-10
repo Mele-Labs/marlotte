@@ -86,6 +86,14 @@ pub fn bounds(kind: &str, cx: &App) -> (f32, f32) {
     cx.try_global::<Plugins>().and_then(|plugins| plugins.find(kind)).map_or(MISSING_BOUNDS, |found| (found.kind.size.min, found.kind.size.max))
 }
 
+/// The ring round a held card: the specimens' `ring-2 ring-primary`, as wide as the focus ring and flush with the card.
+fn held_ring(theme: &ThemeSnapshot) -> gpui::Div {
+    let out = -theme.focus_width();
+    div().absolute().top(out).left(out).right(out).bottom(out)
+        .border(theme.focus_width()).border_color(theme.color("primary"))
+        .rounded(theme.length("radius-md") + theme.focus_width())
+}
+
 /// A gesture in progress. `Move` carries the place the block would land on if dropped now.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Gesture {
@@ -493,8 +501,12 @@ impl Page {
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
             .rounded(theme.length("radius-md")).border(hairline)
             .border_color(theme.color(if selected { "primary" } else { "divider" }))
-            .bg(theme.color(if moving { "pressed" } else { "surface" }))
+            // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
+            // primary ring while it is held.
+            .relative()
+            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "surface" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
+            .when(moving, |el| el.child(held_ring(theme)))
             .capture_any_mouse_down(cx.listener(move |page, _, _, cx| {
                 page.selected = Some(id);
                 cx.notify();
