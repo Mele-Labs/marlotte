@@ -46,6 +46,10 @@ pub struct Kind {
     /// What the host draws in the content slot, top to bottom, before any custom view.
     pub draw: Vec<Draw>,
     pub custom_view: Option<CustomPart>,
+    /// Whether a block of this kind can have a second live view of its source, which Option-drag makes. A view draws
+    /// the same source; it runs nothing again and makes no second resource.
+    #[serde(default)]
+    pub multi_view: bool,
     /// The shared states this kind's fixtures can ask for, named without declaring them again.
     #[serde(default)]
     pub fixtures: Vec<Outcome>,

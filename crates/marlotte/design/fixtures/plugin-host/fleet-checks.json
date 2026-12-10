@@ -7,6 +7,7 @@
       "id": "check-run",
       "label": "Check run",
       "size": { "min": 200, "default": 210, "max": 400 },
+      "multi_view": true,
       "draw": [
         { "draw": "chip", "part": "check-run.result", "field": "result", "tones": { "passed": "success", "failed": "failure", "running": "execution" } },
         { "draw": "text", "part": "check-run.name", "field": "name", "text": "title-md", "color": "ink-primary" },

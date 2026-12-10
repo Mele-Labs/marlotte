@@ -28,6 +28,9 @@ fn the_proofs_plugins_register_enabled_and_their_kinds_are_found(cx: &mut TestAp
         assert_eq!(audit.kind.custom_view.as_ref().unwrap().label, "Contrast matrix");
         assert!(plugins.find("check-run").unwrap().view.is_none(), "check-run is drawn by the host alone");
         assert!(plugins.find("nobody.kind").is_none());
+        // Option-drag makes a second view only of a kind that declares it can have one.
+        assert!(plugins.find("check-run").unwrap().kind.multi_view);
+        assert!(!audit.kind.multi_view, "a kind that says nothing has one view");
     });
 }
 
