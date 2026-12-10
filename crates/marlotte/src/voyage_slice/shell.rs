@@ -364,9 +364,8 @@ impl TopBarFocus {
     }
 }
 
-/// Below this width Customize blocks and Delegate Step move into More's menu. Provisional, and not a registry role:
-/// the registry's breakpoints stop at `sidebar_overlay_below`.
-pub const MORE_BELOW: f32 = 768.;
+/// The least the Voyage crumb narrows to in the compact top bar before Marlotte gives way: room for "Voyage · G…".
+pub const VOYAGE_CRUMB_MIN: f32 = 96.;
 
 const SEARCH_WHY: &str = "Search arrives with the command palette.";
 const DELEGATE_WHY: &str = "Delegating needs Marlotte's Fleet.";
@@ -391,8 +390,10 @@ pub struct TopBarState {
 /// It is `control_height_standard` tall inside the 8pt inset above and below: the navigation shell's 48pt project bar.
 ///
 /// Narrower, nothing overlaps: the project and Voyage crumbs ellipsize (Marlotte stays) and the crumbs clip, so ☰ is
-/// always whole and first. Below `sidebar_overlay_below` the search field becomes its ⌕ button, and below
-/// [`MORE_BELOW`] Customize blocks and Delegate Step move into More's menu.
+/// always whole and first. Below `sidebar_overlay_below` the search field becomes its ⌕ button. Below
+/// `top_bar_compact_below` Customize blocks and Delegate Step move into More's menu, and the project crumb goes, so
+/// the current place reads: the Voyage crumb keeps [`VOYAGE_CRUMB_MIN`], and Marlotte gives way whole, with its "/",
+/// before the Voyage narrows past it.
 pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, window: &Window, theme: &ThemeSnapshot) -> Labelled {
     let TopBarState { width, sidebar_open, customising, fixture, more_open, toggle, customise, more } = state;
     let mut sidebar = icon_button("top-bar.sidebar", Glyph::Sidebar, &focus.toggle, Look::Quiet, window, theme)
@@ -400,23 +401,37 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
     if let Some(toggle) = toggle {
         sidebar = sidebar.on_click(move |_, window, cx| toggle(window, cx));
     }
+    let compact = width < host("top_bar_compact_below");
     let voyage = format!("Voyage · {}", workspace.voyage.name);
     let crumbs = [workspace.app.as_str(), workspace.project.as_str(), voyage.as_str()];
-    let crumb_row = crumbs.iter().enumerate().fold(div().flex().items_center().gap(theme.space("2")).min_w_0(), |row, (at, crumb)| {
-        let ink = if at == 1 { "ink-secondary" } else { "ink-primary" };
-        let words = theme.text("body-md").apply(div()).text_color(theme.color(ink))
-            .map(|words| match at {
-                0 => words.flex_none().font_weight(FontWeight::SEMIBOLD),
-                _ => words.min_w_0().truncate(),
-            })
-            .child(crumb.to_string());
-        let row = if at > 0 { row.child(theme.text("body-md").apply(div()).flex_none().text_color(theme.color("ink-muted")).child("/")) } else { row };
-        row.child(words)
-    });
+    let crumb = |words: &str, ink: &str| theme.text("body-md").apply(div()).text_color(theme.color(ink)).child(words.to_owned());
+    let slash = || theme.text("body-md").apply(div()).flex_none().text_color(theme.color("ink-muted")).child("/");
+    let marlotte = crumb(crumbs[0], "ink-primary").flex_none().font_weight(FontWeight::SEMIBOLD);
+    let crumb_row = if compact {
+        // Laid out from the right and wrapping onto a clipped second line: the Voyage, at its least, takes the line
+        // first; Marlotte and its "/" follow whole or wrap out of sight; then the Voyage grows into what is left.
+        let marlotte = div().debug_selector(|| "top-bar.crumb.app".into()).flex().flex_none().items_center()
+            .gap(theme.space("2")).child(marlotte).child(slash());
+        let voyage = crumb(crumbs[2], "ink-primary").debug_selector(|| "top-bar.crumb.voyage".into())
+            .flex_basis(px(VOYAGE_CRUMB_MIN)).flex_grow(1.).min_w(px(VOYAGE_CRUMB_MIN)).truncate();
+        div().flex().flex_row_reverse().flex_wrap().flex_1().items_center().gap(theme.space("2")).min_w_0()
+            .h(theme.text("body-md").line_height).overflow_hidden()
+            .child(voyage).child(marlotte)
+    } else {
+        // Marlotte stays whole; the project and Voyage crumbs ellipsize.
+        div().flex().items_center().gap(theme.space("2")).min_w_0()
+            .child(marlotte)
+            .child(slash())
+            .child(crumb(crumbs[1], "ink-secondary").debug_selector(|| "top-bar.crumb.project".into()).min_w_0().truncate())
+            .child(slash())
+            .child(crumb(crumbs[2], "ink-primary").debug_selector(|| "top-bar.crumb.voyage".into()).min_w_0().truncate())
+    };
     let path = crumbs.join(" / ");
     // The crumbs clip, rather than the whole left group, so ☰'s focus ring is never cut.
-    let crumb_group = with_tip(div().id("top-bar.crumbs").flex().min_w_0().overflow_hidden(), path.clone()).child(crumb_row);
-    let left = div().flex().items_center().gap(theme.space("4")).min_w_0()
+    // The compact row measures the Voyage at its least, so there the crumbs take the bar's free width to grow into.
+    let crumb_group = with_tip(div().id("top-bar.crumbs").debug_selector(|| "top-bar.crumbs".into()).flex().min_w_0().overflow_hidden(), path.clone())
+        .when(compact, |group| group.flex_1()).child(crumb_row);
+    let left = div().flex().items_center().gap(theme.space("4")).min_w_0().when(compact, |left| left.flex_1())
         .child(labelled(sidebar, Role::Button, "Sidebar"))
         .child(labelled(crumb_group, Role::Group, path));
     let search = if width < host("sidebar_overlay_below") { search_button(theme) } else { search_field(theme) };
@@ -425,7 +440,7 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
     let right = div().flex().flex_none().items_center().gap(theme.space("2"))
         .child(search)
         .children(fixture.then(|| labelled(div().id("top-bar.fixture").child(chip("Fixture", "elevated", theme)), Role::Status, "Fixture feed")));
-    let right = if width < MORE_BELOW {
+    let right = if compact {
         let more = more.unwrap_or(nothing);
         let (more_focus, shut) = (focus.more.clone(), more.clone());
         let close: Run = Rc::new(move |window, cx| {

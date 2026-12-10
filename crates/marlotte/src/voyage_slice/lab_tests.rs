@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{div, point, px, size, AnyView, Bounds, Context, Entity, FocusHandle, FontWeight, Modifiers, Pixels, Role, TestAppContext, VisualTestContext, Window};
+use gpui::{div, font, point, px, size, AnyView, Bounds, Context, Entity, FocusHandle, Font, FontWeight, Hsla, Modifiers, Pixels, Role, TestAppContext, TextRun, VisualTestContext, Window};
 
 use super::*;
-use super::super::shell::MORE_BELOW;
 use crate::labels::{label_root, Drawn, LabelBook};
 use crate::shared_states::tab_root;
+use crate::theme::registry::registry;
 use crate::theme::tests::scratch;
 use crate::voyage_row_fixture::load_fonts;
 
@@ -111,10 +111,31 @@ fn the_top_bars_controls_never_overlap_and_the_sidebar_toggle_stays_first() {
         let toggle = children.iter().find(|drawn| drawn.name.as_ref() == "Sidebar").expect("☰ is drawn");
         assert!(children.iter().all(|drawn| drawn.bounds.left() >= toggle.bounds.left()), "at {width}: ☰ is first");
         assert_eq!(toggle.shown, toggle.bounds, "at {width}: ☰ is whole");
-        // Below `MORE_BELOW` the right controls fold into More; at it they stand in the bar.
+        // Below `top_bar_compact_below` the right controls fold into More; at it they stand in the bar.
+        let compact = width < registry().host.layout["top_bar_compact_below"];
         let more = names.contains(&"More");
-        assert_eq!(more, width < MORE_BELOW, "at {width}: More stands in for Customize blocks and Delegate Step: {names:?}");
+        assert_eq!(more, compact, "at {width}: More stands in for Customize blocks and Delegate Step: {names:?}");
         assert_eq!(names.contains(&"Customize blocks"), !more, "at {width}");
+
+        // The compact bar drops the project crumb, so the Voyage, the current place, reads.
+        let crumbs = lab.cx.debug_bounds("top-bar.crumbs").expect("the crumbs are drawn");
+        let voyage = lab.cx.debug_bounds("top-bar.crumb.voyage").expect("the Voyage crumb is drawn");
+        let project = lab.cx.debug_bounds("top-bar.crumb.project");
+        assert_eq!(project.is_none(), compact, "at {width}: the project crumb shows only in the full bar");
+        if compact {
+            let shown = voyage.intersect(&crumbs).size.width;
+            let least = lab.cx.update(|window, cx| {
+                let text = theme::current(cx).text("body-md");
+                let run = |len| TextRun { len, font: Font { weight: text.weight, ..font(text.family.clone()) }, color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+                let six = "Voyage…";
+                window.text_system().shape_line(six.into(), text.size, &[run(six.len())], None).width
+            });
+            assert!(shown >= least, "at {width}: the Voyage crumb shows at least six characters: {shown:?} of {least:?}");
+            // Marlotte gives way whole, with its "/": shown entire or not at all, never a stub.
+            let app = lab.cx.debug_bounds("top-bar.crumb.app").expect("Marlotte is laid out");
+            let seen = app.intersect(&crumbs).size;
+            assert!(seen == app.size || seen.width <= px(0.) || seen.height <= px(0.), "at {width}: Marlotte is whole or gone: {app:?} in {crumbs:?}");
+        }
     }
 }
 
