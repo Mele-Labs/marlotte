@@ -3779,6 +3779,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "marlotte-app"
+version = "0.0.0"
+dependencies = [
+ "gpui-pre",
+ "gpui-pre-platform",
+ "serde_json",
+]
+
+[[package]]
 name = "marlotte-cli"
 version = "0.1.0"
 dependencies = [
