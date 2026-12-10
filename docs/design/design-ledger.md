@@ -53,6 +53,7 @@ Every entry has these fields:
 | 8 | `pack-side-limit-2400` | amendment | approved | Engineering's 2048 px `MAX_SIDE`, which no design decision set | `voyage-atmosphere-asset`: source 2400×800 px |
 | 8 | `voyage-atmosphere-art` | amendment | approved | The 1376×768 atmosphere PNG inlined in 17 specimens, standing in for the asset | `voyage-atmosphere-asset`; design's illustrations-01 package |
 | 9 | `control-roles-provisional` | open-question | open | The specimens' `primary/20` and `primary/40`, which R03 forbids; `divider` as a control's only edge, 1.24:1 at worst | Engineering proposal for the shared updater controls |
+| 10 | `ux-review-capability` | amendment | approved | `reference-index.md` §Precedence: the five-tier table as the only order of sources | Owner direction 2026-12-10 (UX review capability request, sections 3 and 4); proposal approved by the owner |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -255,6 +256,15 @@ On the Fieldnotes tint `ink-muted` reads 4.24 and focus 3.09, so muted text does
 
 On the state fills it reads under 3:1: Midnight hover 2.94, pressed 2.62, selection 2.41; Fieldnotes 2.88, 2.78 and 2.84.
 `both_appearances_meet_the_contrast_minimums` holds `primary` and `ink-primary` at 4.5:1 on `primary-tint`, and `control-border` at 3:1 on the six grounds. Both appearance packs ship at 1.3.0.
+
+## Owner direction (version 10)
+
+### `ux-review-capability`
+
+The owner's design principles are owner direction, recorded in [principles.md](principles.md). They rank in step 1 and supersede nothing by name: where one disagrees with an earlier decision, the earlier decision holds until the owner rules. principles.md lists each disagreement.
+The owner's five-step precedence replaces the tier table as the order of sources. [authority.md](authority.md#the-steps-and-the-reference-indexs-tiers) places each tier in a step. Native Design Lab evidence is a new step 4, below every design source, so a render never promotes itself.
+A change that alters what a person sees or does gets an independent UX review, as [ux-review-workflow.md](ux-review-workflow.md) sets out.
+Bound in `COMMIT`: `docs/design/principles.md`, `authority.md`, `ux-review.md`, `ux-review-workflow.md`, `ux-review-template.md`, `components.md`, `reviews/` and `.claude/agents/ux-reviewer.md`.
 
 ## Focus validation (version 1)
 

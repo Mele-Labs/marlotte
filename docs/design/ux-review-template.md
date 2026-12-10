@@ -1,0 +1,88 @@
+# UX review template
+
+Copy everything below the line into `docs/design/reviews/YYYY-MM-DD-SURFACE-STAGE.md` ([reviews/README.md](reviews/README.md)) and fill it in. Keep every heading; write "None" under one that has nothing. The copy lives one folder down, so it names other docs as plain paths, not links.
+What each part asks of the reviewer is in [ux-review.md](ux-review.md).
+
+---
+
+# UX review: SURFACE, STAGE
+
+| | |
+|---|---|
+| Date | YYYY-MM-DD |
+| Stage | `proposal` or `implementation` |
+| Owning Job | |
+| Build | Branch, and commit or build |
+| Reviewer | The Job, subagent or checkpoint that wrote this |
+| Input | Where the review input is |
+
+## Summary
+
+The overall quality of the experience, and whether its direction is consistent with Marlotte. Three sentences at most.
+
+## Verdict
+
+One of:
+
+- Approved
+- Approved with nonblocking refinements
+- Changes required
+- Design decision required
+- Insufficient evidence
+
+## Findings
+
+One block per finding, Blocking first.
+
+### UXR-YYYYMMDD-SURFACE-N: short title
+
+| | |
+|---|---|
+| Kind | Compliance, Quality or Evidence (`ux-review.md`, What you judge) |
+| Severity | Blocking (serious usability, accessibility, correctness or design-system violation), Major (significant experience quality), Minor (localised refinement) or Suggestion (optional) |
+| Surface | The surface or component, with its `CATALOGUE` id if it has one |
+| Issue | What you observed |
+| Evidence | The render, report, test or file and line you saw it in |
+| Authority | The spec, ledger entry or principle, and its step in `authority.md` |
+| User impact | Why it matters to the person |
+| Correction | What to change |
+| Acceptance criteria | How the owning Job and a re-review know it is fixed |
+| Design system gap | Yes, with the earlier finding's id, or No |
+
+## Shared component assessment
+
+- Reused:
+- Missing shared components:
+- Bespoke where a shared one exists:
+
+## Design decisions
+
+- Existing approved requirements applied:
+- Proposed refinements (not approved until the owner says so):
+- New decisions needing the owner's approval:
+
+## Validation coverage
+
+| Area | Checked | How | Not checked, and why |
+|---|---|---|---|
+| Themes | | | |
+| Widths | | | |
+| Interaction states | | | |
+| Contrast | | | |
+| Keyboard and focus | | | |
+| Names and roles | | | |
+| Screen reader | | | Unverified unless the owner checked it with VoiceOver |
+| Text scaling | | | Unavailable: not honoured yet |
+| Reduce Motion | | | |
+
+## Engineering handoff
+
+What the owning Job does next, in order, so it can act without rereading the review.
+
+## Independence
+
+The mechanism used (separate Job, subagent or checkpoint, from `ux-review-workflow.md`, Dispatch) and what the reviewer could not see of the implementer's reasoning. A checkpoint says: "No independent review: written by the implementing agent."
+
+## Resolution
+
+Filled in by the owning Job: each finding's status, the commit that fixed it or the ruling that settled it.

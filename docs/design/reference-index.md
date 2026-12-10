@@ -17,17 +17,7 @@ Token reconciliation lives in [token-reconciliation.md](token-reconciliation.md)
 
 ## Precedence
 
-The design lead's order applies. It overrides the export's own generated docs.
-
-| Tier | Meaning | Wins over |
-|---|---|---|
-| 1 | Invariant component and interaction contracts | 2–5 |
-| 2 | Accepted individual specimens | 3–5 |
-| 3 | Appearance theme and pack specs | 4–5 |
-| 4 | Representative compositions. They must not redefine components. | 5 |
-| 5 | Exploratory or historical | none |
-
-R03 and the ZIP are historical baselines. An approved later decision supersedes them only through an entry in the [design ledger](design-ledger.md), which records amendments to the design and corrections to specimens.
+Which design source wins is in [authority.md](authority.md#precedence): the owner's five steps, and a table placing each tier used in this index in one of them. That order overrides the export's own generated docs. R03 and the ZIP are historical baselines; an approved later decision supersedes them only through an entry in the [design ledger](design-ledger.md).
 
 The crew roster is seven roles. The Expedition Crew's characters for them are under [Crew packs](#crew-packs).
 The six-character sheet (with Engineer and Communications) is superseded wherever it appears.
@@ -51,7 +41,7 @@ Design inputs received after the v1 freeze. Each is kept byte for byte in `crate
 |---|---|---|---|
 | `README.md` | Design's note on the addendum. It says 10B-FN keeps 10B's content in the Fieldnotes JSON colours, with an 8pt radius, a 360pt inspector, 24pt handle space, an 8pt separator, elevated cards with tinted headers, provisional focus `#586FD5`, a monogram in place of the remote crew art and neutral code ink "pending semantic code status tokens". It says the page still loads the Tailwind CDN and web fonts, is static, and has had no browser visual validation. | Received | Index: sets no rule of its own |
 | `component-reconciliation.md` | Maps the ten missing `components/*.html` paths to accepted studies in the v1 ZIP | Adopted by ledger entry [`component-sheets-reconciled`](design-ledger.md#component-sheets-reconciled); every path checked, see [The ten missing component sheets](#the-ten-missing-component-sheets) | Index: it points at specimens and sets no rule of its own |
-| `10b-fieldnotes.html` | "Marlotte — Voyage Workspace (10B-FN)": the 10B Voyage workspace in Fieldnotes at 1440×900 | **Review candidate** until its visual validation is accepted | A composition: layout and content only, and it must not redefine a component. That is step 3 of the approved precedence (R03, then tier-2 specimens, then compositions), and tier 4 in the table above. |
+| `10b-fieldnotes.html` | "Marlotte — Voyage Workspace (10B-FN)": the 10B Voyage workspace in Fieldnotes at 1440×900 | **Review candidate** until its visual validation is accepted | A composition: layout and content only, and it must not redefine a component. That is step 3 of the approved precedence (R03, then tier-2 specimens, then compositions), and tier 4 in [authority.md](authority.md#the-steps-and-the-reference-indexs-tiers). |
 
 The README says the addendum is "derived from the uploaded 120-entry Stitch archive". The v1 ZIP has 120 entries (64 files and 56 folders), so the count matches.
 

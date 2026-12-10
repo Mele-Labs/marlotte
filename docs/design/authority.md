@@ -1,0 +1,117 @@
+# Design authority
+
+Which design source wins, what nobody may change, and where each spec stands. The owner set this order on 2026-12-10; ledger entry `ux-review-capability` adopts it.
+The specimens themselves, with their paths and tiers, are in [reference-index.md](reference-index.md). Every amendment is in the [design ledger](design-ledger.md).
+
+## Precedence
+
+Where two sources disagree, the higher step wins. Name the conflict in the work or the review record, and say which step decided it.
+
+1. R03 plus explicitly approved, versioned design amendments.
+2. Canonical tier-2 component specimens.
+3. Composition specimens for layout, hierarchy and content.
+4. Native Design Lab implementation and validation evidence.
+5. Exploratory mockups and unapproved prototypes.
+
+## The steps and the reference index's tiers
+
+[reference-index.md](reference-index.md#index-by-family) gives every specimen a tier from 1 to 5. Each tier sits in one step:
+
+| Step | Tiers it holds | What the tier means |
+|---|---|---|
+| 1 | Tier 1, tier 3, and every ledger amendment and correction | Tier 1: invariant component and interaction contracts (R03, the consolidation inventory). Tier 3: appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)). |
+| 2 | Tier 2 | Accepted individual specimens (`accepted_02_*` to `accepted_07_*`), as the ledger corrects them |
+| 3 | Tier 4 | Representative compositions (`final_10*`, `accepted_09_*`, and 10B-FN once accepted). They never redefine a component. |
+| 4 | None: new | Design Lab renders, `--report` scores and tests. Evidence that an implementation conforms, never a source of a decision. |
+| 5 | Tier 5 | Exploratory and historical specimens |
+
+Within step 1, a ledger entry wins over the source its `supersedes` names, and otherwise tier 1 wins over tier 3, as the tier table always had it.
+The tier table ranked tier 2 above tier 3. This order puts tier 3 in step 1, above tier-2 specimens. Until the owner confirms that, the row in [Missing](#missing) stands open.
+
+## Where these principles sit
+
+The owner's [design principles](principles.md) are owner direction, recorded in the ledger. They rank in step 1.
+A ledger entry supersedes only what it names, so where a principle and an earlier approved decision disagree and the entry does not name that decision, the earlier decision holds on that point and the disagreement goes to the owner. [principles.md](principles.md#disagreements-to-settle) lists each one.
+
+## What never changes
+
+- R03 (`accepted_01_marlotte_midnight_r03_design_system.md`) and the frozen design-system ZIP (`crates/marlotte/design/reference/marlotte-design-system-v1.zip`, hash in the `.sha256` beside it) are historical baselines. Nobody edits them.
+- Addenda in `crates/marlotte/design/reference/addenda/` are kept byte for byte, the same way.
+- An approved amendment can supersede part of a baseline only by a ledger entry that names it.
+
+## Nothing is promoted silently
+
+None of these becomes an approved decision without the owner's approval, recorded as a ledger entry:
+
+- an exploratory mockup or prototype (step 5);
+- a reviewer's suggestion, or a design a reviewer proposes;
+- a value whose ledger status is `provisional until native validation`, `open` or `review candidate`;
+- a Design Lab render or score (step 4).
+
+A role bound provisionally in `registry/v1.json` stays provisional though code draws it.
+
+## When a decision is missing
+
+A decision is missing when no step answers the question, or when two sources at the same step disagree and no entry settles it.
+
+1. Don't invent the answer, and don't build on a guess. A review in this state returns the verdict "Design decision required".
+2. Ask the owner, with the options and what each costs. Design's rulings reach the repository through him, as the ledger's "design lead approval, relayed by the owner" entries show.
+3. The design system owner (see [ux-review-workflow.md](ux-review-workflow.md#who-owns-what)) records the question as an `open-question` ledger entry, saying what holds until it is decided, and the ruling as an `amendment` that settles it.
+
+A routine question the design system already answers is not escalated. Point to the entry or specimen that answers it.
+
+## Status index
+
+Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-index.md](reference-index.md). The ledger is the record; this is the map.
+
+### Approved
+
+| Spec | Source |
+|---|---|
+| R03 design system and the consolidation inventory, tier 1, as amended below | [reference-index.md](reference-index.md#foundations), [inventory](reference-index.md#inventory) |
+| Tier-2 accepted specimens, as corrected | [reference-index.md](reference-index.md#index-by-family), [corrections](reference-index.md#corrections-applied-to-specimens) |
+| Appearance tokens JSON, tier 3, as reconciled | [token-reconciliation.md](token-reconciliation.md) |
+| Seven crew roles and the Expedition Crew's characters (owner's ruling 2) | [reference-index.md](reference-index.md#crew-packs) |
+| `focus-ring-offset`, `drag-gutter-24`, `type-and-motion-host-owned`, `component-sheets-reconciled`, `readable-muted-ink`, `crew-art-fit`, `pack-manifest-fields`, `fieldnotes-card-header` | [design-ledger.md](design-ledger.md#entries) |
+| `voyage-atmosphere-asset`, `voyage-atmosphere-art`, `pack-side-limit-2400` | [design-ledger.md](design-ledger.md#voyage-atmosphere-asset) |
+| Corrections `focus-spatial-handle`, `focus-collection-row-offset`, `gutter-spatial-24`, `gutter-keyboard-24`, `renderer-chromium-159` | [reference-index.md](reference-index.md#corrections-applied-to-specimens) |
+| The owner's design principles and this precedence (`ux-review-capability`) | [principles.md](principles.md), this file |
+
+### Provisional
+
+| Spec | Status | Source |
+|---|---|---|
+| `fieldnotes-focus-colour` | provisional until native validation | [design-ledger.md](design-ledger.md#focus-validation-version-1) |
+| `midnight-state-surfaces`, `error-chip-status-surfaces`, `motion-curves-and-durations` | provisional until native validation | [design-ledger.md](design-ledger.md#design-review-amendments-version-5) |
+| `block-height-presets` | provisional until native validation; not bound yet | [design-ledger.md](design-ledger.md#block-height-presets) |
+| `addendum-01`, its 10B-FN composition | review candidate | [reference-index.md](reference-index.md#addendum-01) |
+
+### Superseded
+
+| Superseded | By |
+|---|---|
+| The six-character crew sheet, and the Engineer and Communications roles | The seven-role roster, [reference-index.md](reference-index.md#crew-packs) |
+| START_HERE's ten `components/*.html` sheets | `component-sheets-reconciled` |
+| R03's focus ring with no offset; the export's Fieldnotes focus `#2E5A44` | `focus-ring-offset`; `fieldnotes-focus-colour` (provisional) |
+| Spatial 05's 20px gutter | `drag-gutter-24` |
+| The export's type scale and motion as appearance values | `type-and-motion-host-owned` |
+| The export's four durations on one curve | `motion-curves-and-durations` (provisional) |
+| `ink-muted` `#718494` as text | `readable-muted-ink` |
+| `images/voyage_atmosphere_horizon.jpg`, its 1920×1080 caption, and the inlined 1376×768 PNG | `voyage-atmosphere-asset`, `voyage-atmosphere-art` |
+| The 2048 px pack image limit | `pack-side-limit-2400` |
+| References cut with Chromium 151 | `renderer-chromium-159` |
+| The tier table as the only precedence | This file (`ux-review-capability`) |
+
+### Missing
+
+| Decision owed | Source |
+|---|---|
+| Fieldnotes `hover`, `pressed` and `selection`, and `selection-edge` (open question) | [`fieldnotes-state-surfaces`](design-ledger.md#fieldnotes-state-surfaces) |
+| Status inks on `code-surface` (open question) | [`code-output-inks`](design-ledger.md#code-output-inks) |
+| `primary-tint` and `control-border` for the shared updater controls | [`control-roles-provisional`](design-ledger.md#control-roles-provisional), ledger version 9 |
+| General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
+| An elevation token for the drag preview: none exists | [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflict D |
+| Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
+| Honouring macOS text scaling | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
+| Whether tier-3 theme specs rank above tier-2 specimens, as step 1 places them | [The steps and the reference index's tiers](#the-steps-and-the-reference-indexs-tiers) |
+| Five disagreements between the principles and earlier decisions | [principles.md](principles.md#disagreements-to-settle) |

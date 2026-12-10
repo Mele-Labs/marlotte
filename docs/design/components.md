@@ -1,0 +1,61 @@
+# Components
+
+What Marlotte's shared component library holds today, what is planned, and what is specified but not built. Check here before building a button, dropdown, menu, card, chip, composer, popover, inspector, progress indicator or any other reusable control.
+Their specimens are in [reference-index.md](reference-index.md#index-by-family). Marlotte has no app screen yet: every component below is drawn by a proof example and by the Design Lab.
+
+## In the Design Lab
+
+Each row is one entry of `CATALOGUE` in `crates/marlotte/src/design_lab/catalogue.rs`, in its order. The ids between the markers must equal `CATALOGUE`'s.
+Render one with `cargo run -p marlotte --example design-lab -- --component ID --state STATE --shot PATH.png` ([ux-review.md](ux-review.md#evidence) gives the other flags).
+
+<!-- catalogue-index: begin -->
+| Id | Name | States | Source | Drawn by |
+|---|---|---|---|---|
+| `voyage-row` | Voyage row | rest, focused | `crates/marlotte/src/voyage_row_fixture.rs` | The interchange proof |
+| `block-wrapper` | Block wrapper | rest, selected, content-focused, inspecting | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
+| `shared-states` | Shared states | unavailable, disabled, offline, repair, loading, error | `crates/marlotte/src/shared_states.rs`, in the wrapper of `plugin_host/page.rs` | The plugin proof |
+| `drag-resize` | Drag and resize | handle-focused, hover, grabbed, pointer-held, aimed, resizing | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
+| `crew-avatar` | Crew avatar | neutral, thinking, working | `crates/marlotte/src/theme_proof.rs`, `avatar` | The theme proof |
+| `illustration-slot` | Illustration slot | voyage.atmosphere, workspace.empty | `crates/marlotte/src/theme_proof.rs`, `illustration` | The theme proof |
+| `voyage-atmosphere` | Voyage atmosphere | banner, banner-safe-area, thumbnail, thumbnail-safe-area | `crates/marlotte/src/design_lab/illustrations.rs`, framing `theme_proof.rs`'s `illustration` | The Design Lab only |
+<!-- catalogue-index: end -->
+
+## Shared helpers
+
+Small controls and plumbing the components above share. Use these rather than drawing your own.
+
+| Helper | Source | What it gives |
+|---|---|---|
+| `button`, `Look` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open), with its focus ring when focused |
+| `chip`, `state_chip`, `ink_on` | `crates/marlotte/src/shared_states.rs` | A status chip in a role and its ink pair; a block state's chip |
+| `ring` | `crates/marlotte/src/shared_states.rs` | The focus ring at the registry's width and offset ([`focus-ring-offset`](design-ledger.md#entries)) |
+| `tab_root` | `crates/marlotte/src/shared_states.rs` | Tab and Shift-Tab through a window's tab stops in drawn order |
+| `state_body`, `State`, `Outcome` | `crates/marlotte/src/shared_states.rs` | A block's shared state, its copy and recovery buttons, drawn in the content slot |
+| `labelled`, `label_root`, `note`, `cover`, `kept` | `crates/marlotte/src/labels.rs` | Accessible role and name for VoiceOver, recorded in the `LabelBook` that tests and walks read |
+
+## Planned
+
+| Component | Status | Owner |
+|---|---|---|
+| Build strip | In progress | Shared Updater Components Job (paused) |
+| Update popover | In progress | Shared Updater Components Job (paused) |
+| Shared dropdown (the channel select) | In progress | Shared Updater Components Job (paused) |
+| Preview lifecycle | In progress | Shared Updater Components Job (paused) |
+| Feedback composer | In progress | Shared Updater Components Job (paused) |
+| Screenshots | In progress | Shared Updater Components Job (paused) |
+
+None of these is on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
+
+## Specified, not built
+
+Alert, badge, button, card, dropdown menu, input field, list, tabs, typography and action card have reference specimens. Beyond the block wrapper, the Voyage row and the helpers above, none is built natively. [reference-index.md](reference-index.md#the-ten-missing-component-sheets) maps each to its specimen and the work it still needs; the alert reference is Partial.
+
+## Adding a component
+
+In the same commit:
+
+1. Add an `Entry` to `CATALOGUE` with its id, name, every state, its specimens and a `mount` that draws it as production code does.
+2. Add its row to the table above, between the markers.
+3. Render each state in Midnight and Fieldnotes with `--shot`.
+
+A new shared component needs a UX review ([ux-review-workflow.md](ux-review-workflow.md#when-a-review-is-required)).

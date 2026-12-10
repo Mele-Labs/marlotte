@@ -1,0 +1,190 @@
+# Design principles
+
+**Owner direction, 2026-12-10.** The owner wrote the principles below as Marlotte's design direction. Each section quotes him word for word, then says how it reads against the existing docs.
+Ledger entry `ux-review-capability` records them. Where they rank, and what holds when they disagree with an earlier decision, is in [authority.md](authority.md#where-these-principles-sit).
+Each disagreement is numbered under [Disagreements to settle](#disagreements-to-settle).
+
+## Product identity
+
+> Marlotte is a serious native macOS workspace for human and AI collaboration, with a playful and distinctive expedition identity.
+>
+> Playful in identity. Serious in utility. Sophisticated in motion.
+>
+> The nautical metaphor should influence the application's organization, personality and interaction language without turning the application into a ship simulator.
+>
+> Avoid literal ship interiors, ocean backgrounds throughout working surfaces, decorative machinery, excessive glowing effects, gamification and theatrical animation.
+>
+> Illustrations and crew characters are intentional moments of personality, not substitutes for functional interface design.
+
+Agrees with [DIRECTION.md](../DIRECTION.md) (Midnight is the flagship; Fleet, Voyage, Skiff, Sitting and First mate stay as product terms) and with the illustration slots, which hold art in named places and collapse when it is absent ([`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)).
+See disagreements 1 and 5.
+
+## Above Deck and Below Deck
+
+> Above Deck is the approachable, expressive everyday workspace where people organize work, collaborate with crew, make decisions and review outcomes.
+>
+> Below Deck is the technical presentation layer, including the dedicated Engine Room, where users inspect execution, terminals, runtime events, diagnostics, system vitals and underlying machinery.
+>
+> These are two presentations of the same underlying work and operational state.
+>
+> Above Deck: work with your crew.
+>
+> Below Deck: work with the machine.
+>
+> Technical depth should be available through contextual inspection without overwhelming the everyday workspace.
+
+Agrees with the [Fleet contract](../contracts/fleet.md#observation-and-delivery), which exposes a Voyage's processes, sessions, logs and diagnostic records to clients. Above Deck, Below Deck and Engine Room are new terms; no earlier doc uses them.
+See disagreement 2.
+
+## Native craftsmanship
+
+> Marlotte should feel like a carefully crafted native macOS application.
+>
+> Prioritize:
+>
+> - Responsive interaction.
+> - Clear information hierarchy.
+> - Thoughtful density.
+> - Consistent geometry.
+> - Comfortable typography.
+> - Strong keyboard support.
+> - Predictable navigation.
+> - Accessible controls.
+> - Excellent direct manipulation.
+> - Restrained and purposeful motion.
+>
+> Do not accept generic browser-style controls simply because they use Marlotte's colors.
+
+Agrees with R03 (system fonts first, SF Symbols, flat: [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflicts D, F and H), with Rust, with a fast loop from data and Keys and macros in `docs/DECISIONS.md` (on `main`), and with the [app contract](../contracts/app.md#components-and-extensions)'s keyboard and pointer parity.
+
+## Shared design system
+
+> Features consume the shared Marlotte component library.
+>
+> They do not establish their own visual language.
+>
+> Before introducing a new button, dropdown, menu, card, status chip, composer, popover, inspector, progress indicator or other reusable control, inspect the existing component library and canonical specimens.
+>
+> If a shared component is missing, coordinate its implementation with the design system owner and register it in Design Lab.
+>
+> Avoid competing implementations across Jobs.
+
+Agrees with the [app contract](../contracts/app.md#components-and-extensions) ("Reuse registered components across pages") and with Blocks of a kind in `docs/DECISIONS.md`. The library is [components.md](components.md); the canonical specimens are in [reference-index.md](reference-index.md#index-by-family). The design system owner is named in [ux-review-workflow.md](ux-review-workflow.md#who-owns-what).
+
+## Human-centered agent activity
+
+> Users should never have to wonder whether Marlotte received their action.
+>
+> Distinguish:
+>
+> - Immediate local interaction acknowledgment.
+> - Pending dispatch.
+> - Confirmed Fleet acceptance.
+> - Actual execution.
+> - Thinking or available reasoning summaries.
+> - Tool activity.
+> - Streaming responses.
+> - Completion.
+> - Failure.
+> - Cancellation.
+> - Reconnection.
+> - Requests for human input.
+>
+> Do not claim operational states that are not supported by runtime evidence.
+>
+> Do not fabricate progress percentages, activity or success.
+
+Agrees with the [Fleet contract](../contracts/fleet.md#observation-and-delivery) (resume from a cursor; surface an unresolved outcome rather than guess) and with the tier-2 streaming study, where live progress goes to interrupted or reconnecting and then to a durable receipt ([reference-index.md](reference-index.md#live-and-streaming)).
+
+## Living threads
+
+> Agent conversations are rich workspaces, not merely text transcripts.
+>
+> Where appropriate, present images, diagrams, documents, plans, code diffs, source excerpts, tool results, interactive questions, approvals and other artifacts directly in the thread.
+>
+> Meaningful intermediate results should become visible as work progresses.
+>
+> Tool-specific presentations should communicate the nature of the operation rather than using a generic spinner for every tool.
+>
+> Completed tool activity should settle into a durable, compact and inspectable record.
+>
+> Artifacts should be reusable across the workspace rather than trapped inside a conversation.
+
+Agrees with the [app contract](../contracts/app.md#workspace) ("Render live results, inline images, durable resource links and saved evidence in threads") and with Artifacts are never lost and Crew talk as a chat in `docs/DECISIONS.md`.
+
+## Evidence and source references
+
+> When an agent references a file, line number, document, design or previous decision, the supporting evidence should be within reach.
+>
+> Prefer structured references with source identity, revision information, preserved excerpts and highlighted regions.
+>
+> Support contextual previews, embedded excerpts, navigation and deeper execution inspection.
+>
+> Distinguish original referenced evidence from subsequently modified source content.
+
+Agrees with the durable references and revision history studies ([durable references](reference-index.md#resource-collections-and-durable-references), [revision history](reference-index.md#revision-history-and-evidence)), the [app contract](../contracts/app.md#workspace) (receipts open at the reviewed revision with a link to current) and [runtime themes](../contracts/runtime-themes.md#one-resolver-below-the-shared-component-library) (captured evidence keeps its original bytes).
+
+## Motion
+
+> Motion must never get in the way of work.
+>
+> Use motion to communicate acknowledgment, spatial relationships, state changes, content arrival and continuity.
+>
+> Prefer short, interruptible transitions and stable layouts.
+>
+> Direct manipulation follows the pointer immediately.
+>
+> Respect system and user Reduce Motion preferences.
+>
+> Avoid excessive looping, bouncing, confetti, artificial activity, repeated character reactions and unnecessary cinematic transitions.
+>
+> Character artwork is primarily static in the initial Expedition Crew release. Operational feedback belongs to native interface components.
+
+Agrees with [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) (every motion interruptible, direct manipulation 0 ms; provisional) and [`type-and-motion-host-owned`](design-ledger.md#type-and-motion-host-owned) (macOS Reduce Motion is honoured).
+See disagreements 1 and 4.
+
+## Themes and assets
+
+> Appearance, crew and illustration packs are independently selectable.
+>
+> Theme switching preserves work, identity, drafts, focus, scroll position and user-selected layout.
+>
+> Host behavior depends on semantic roles and asset slots, not character species or specific artwork.
+>
+> Validate new components in both Midnight and Fieldnotes.
+>
+> Use canonical semantic tokens rather than hardcoded theme-specific colors.
+
+Agrees with [runtime themes](../contracts/runtime-themes.md) (mix packs independently; a switch keeps focus, selection, drafts, scroll anchors, block identities and running work), with [crew packs](reference-index.md#crew-packs) (no species in Marlotte's source) and with Everything is a setting in `docs/DECISIONS.md` (every style value is a named token).
+
+## Accessibility
+
+> Accessibility is part of design quality, not a final optional pass.
+>
+> Validate:
+>
+> - Text and meaningful non-text contrast.
+> - Visible keyboard focus.
+> - Keyboard navigation.
+> - Accessible names and roles.
+> - Screen reader behavior.
+> - Text scaling.
+> - Reduce Motion.
+> - Non-color state distinctions.
+> - Focus restoration.
+> - Appropriate hit areas.
+>
+> Preserve the approved reserved 24pt drag gutter and separate minimum 8pt resize hit area.
+
+Agrees with [`drag-gutter-24`](design-ledger.md#drag-gutter-24) (the 24pt gutter is always reserved; `resize_hit_min` stays 8), `focus-ring-offset` in the [ledger](design-ledger.md#entries), the contrast minimums in [runtime themes](../contracts/runtime-themes.md#runtime-and-accessibility-budgets), and the [app contract](../contracts/app.md#components-and-extensions) (focus returns to the control that opened an inspector).
+See disagreement 3.
+
+## Disagreements to settle
+
+Each holds as stated until the owner rules, and the ruling is recorded in the [design ledger](design-ledger.md). The rule that decides what holds is in [authority.md](authority.md#where-these-principles-sit).
+
+1. **Crew art motion.** Here: character artwork is primarily static, with no repeated character reactions. Crew art in `docs/DECISIONS.md`: an avatar plays a small loop while working. [Runtime themes](../contracts/runtime-themes.md#minimum-proof-before-finalizing-shared-components) asks the proof for a real bounded animation. Holds: the earlier decision, which the ledger entry does not name as superseded.
+2. **Engine Room and the Debug place.** Here: Below Deck includes a dedicated Engine Room for execution, terminals, runtime events and diagnostics. Debugging from day one in `docs/DECISIONS.md`: a Debug place lists every session and opens its raw thread, tool calls, wire events, terminal, Checks and log. Whether they are one place is not decided. Holds: both terms, neither renamed.
+3. **Text scaling.** Here: validate text scaling. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): macOS text scaling is not honoured yet. Holds: a reviewer records text scaling as unavailable evidence, never as a pass.
+4. **An in-app Reduce Motion preference.** Here: respect system and user Reduce Motion preferences. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): Marlotte follows the system setting. No in-app preference exists. Holds: the system setting.
+5. **The Voyage pane's ship.** Crew art in `docs/DECISIONS.md`: the ship shows its place on the route from the plan's steps done. Here: no ship simulator and no gamification. It reports real plan progress, so it is not fabricated; whether it reads as gamification is the owner's call. Holds: the earlier decision.

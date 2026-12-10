@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 9,
+  "version": 10,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -371,6 +371,23 @@
         "No component draws either role yet. Both appearance packs ship at 1.3.0."
       ],
       "bound_in": "e13455a: registry/v1.json primary-tint and control-border; both appearance packs bind them at 1.3.0 (theme::BUILT_IN_VERSION). both_appearances_meet_the_contrast_minimums in crates/marlotte/src/theme/tests.rs holds primary and ink-primary at 4.5:1 on primary-tint and control-border at 3:1 on the six grounds."
+    },
+    {
+      "id": "ux-review-capability",
+      "version": 10,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "docs/design/reference-index.md §Precedence: the design lead's five-tier table as the only order of design sources",
+      "rests_on": "Owner direction 2026-12-10: the request establishing Marlotte's UX review capability, sections 3 and 4; the ux-review-capability proposal, approved by the owner as written",
+      "decision": "The owner's design principles are owner direction and rank in step 1; they supersede nothing by name, so an earlier decision they disagree with holds until the owner rules. The owner's five-step precedence replaces the tier table: R03 and approved amendments, tier-2 specimens, compositions, native Design Lab evidence, exploratory work. A user-facing change gets an independent UX review.",
+      "spec": [
+        "docs/design/principles.md: the principles word for word, and the disagreements to settle.",
+        "docs/design/authority.md: the five steps, each tier's step, and the status index.",
+        "Tier 3 (appearance theme and pack specs) sits in step 1, above tier-2 specimens; open until the owner confirms.",
+        "docs/design/ux-review-workflow.md: triggers, dispatch, input contract and finding statuses; docs/design/reviews/ holds the records."
+      ],
+      "bound_in": "COMMIT: the UX review docs and .claude/agents/ux-reviewer.md."
     }
   ]
 }
