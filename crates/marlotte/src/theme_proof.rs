@@ -182,8 +182,14 @@ fn aspect(art: &Art) -> f32 {
     art.width as f32 / art.height as f32
 }
 
+/// The art filling an illustration slot at the height it is drawn at, or nothing: an empty slot collapses.
+pub fn illustration(slot: &str, theme: &ThemeSnapshot) -> Option<gpui::Img> {
+    let height = if slot == "voyage.atmosphere" { 56. } else { 64. };
+    theme.illustration(slot).map(|art| art_image(art, art.still.clone(), height))
+}
+
 /// The crew member's art at its own aspect, animated only while drawn and not under Reduce Motion, or the monogram.
-fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
+pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
     const SIDE: f32 = 48.;
     let look = theme.crew(role, state);
     match look.art {
@@ -209,7 +215,7 @@ fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -
     }
 }
 
-fn state_words(state: &str) -> &'static str {
+pub fn state_words(state: &str) -> &'static str {
     match state {
         "working" => "Working",
         "thinking" => "Thinking",
@@ -273,8 +279,7 @@ impl Render for ThemeProof {
             .child(button("checks", "Run checks".into(), &theme)
                 .on_click(cx.listener(|proof, _, _, cx| proof.start_checks(cx))));
 
-        let atmosphere = theme.illustration("voyage.atmosphere")
-            .map(|art| art_image(art, art.still.clone(), 56.).w_full().flex_none());
+        let atmosphere = illustration("voyage.atmosphere", &theme).map(|art| art.w_full().flex_none());
 
         let crew = div().flex().flex_wrap().gap(theme.space("4")).children(CREW.iter().map(|(role, state, doing)| {
             let look = theme.crew(role, state);
@@ -295,7 +300,7 @@ impl Render for ThemeProof {
 
         let empty = div().flex().items_center().gap(theme.space("3")).p(theme.space("3"))
             .rounded(theme.length("radius-md")).bg(theme.color("canvas")).border_1().border_color(theme.color("divider"))
-            .children(theme.illustration("workspace.empty").map(|art| art_image(art, art.still.clone(), 64.)))
+            .children(illustration("workspace.empty", &theme))
             .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary"))
                 .child("No open questions on this Voyage."));
 

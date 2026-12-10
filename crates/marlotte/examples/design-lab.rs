@@ -1,0 +1,115 @@
+//! The Design Lab in a real window: pick a component and state in the catalogue, a theme, width, Reduce Motion and
+//! packs in the toolbar, and press Compare to score the native component against its reference.
+//!
+//! `cargo run --example design-lab [-- --component ID --state NAME --theme midnight|fieldnotes --width POINTS|reference
+//! --reduce-motion --character-art off --crew a|b --illustration --compare]` sets up one view. `--report PATH` writes
+//! Compare's score as JSON, and `--shot PATH` renders the window to a PNG once it has settled (and Compare has
+//! finished) and quits.
+
+use std::path::PathBuf;
+use std::time::Duration;
+
+use gpui::{point, px, size, App, AppContext, Bounds, TitlebarOptions, WindowBounds, WindowOptions};
+use marlotte::design_lab::{catalogue, compare, render_now, Comparing, DesignLab, Width};
+use marlotte::plugin_proof;
+use marlotte::theme::{self, PackRef};
+use marlotte::theme_proof::{install_test_patterns, CREW_A, CREW_B, ILLUSTRATION};
+use marlotte::voyage_row_fixture::load_fonts;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let arg = move |name: &str| args.iter().position(|arg| arg == name).map(|at| args.get(at + 1).cloned().unwrap_or_default());
+    gpui_platform::application().run(move |cx: &mut App| {
+        // A fresh preference each launch, so a view set up from the flags is the same every time.
+        let app_dir = PathBuf::from(compare::OUT).join("app");
+        std::fs::remove_dir_all(&app_dir).ok();
+        match theme::init(&app_dir, cx) {
+            Ok(None) => {}
+            Ok(Some(report)) => eprintln!("{report}"),
+            Err(report) => panic!("{report}"),
+        }
+        install_test_patterns(cx).expect("the test-pattern packs install");
+        plugin_proof::install(cx).expect("the proof's plugins register");
+        load_fonts(cx).expect("the Voyage row's fonts load");
+
+        let mut selection = theme::current(cx).selection.clone();
+        if let Some(id) = arg("--theme") {
+            selection.explicit.appearance = Some(PackRef::new(&id, "1.0.0"));
+        }
+        selection.explicit.crew = match arg("--crew").as_deref() {
+            Some("a") => Some(PackRef::new(CREW_A, "1.0.0")),
+            Some("b") => Some(PackRef::new(CREW_B, "1.0.0")),
+            _ => selection.explicit.crew,
+        };
+        if arg("--illustration").is_some() {
+            selection.explicit.illustration = Some(PackRef::new(ILLUSTRATION, "1.0.0"));
+        }
+        if arg("--character-art").as_deref() == Some("off") {
+            selection.character_art = false;
+        }
+        theme::select(selection, cx).expect("the selection resolves");
+        if arg("--reduce-motion").is_some() {
+            cx.set_reduce_motion(true);
+        }
+
+        let (component, state) = (arg("--component"), arg("--state"));
+        let width = arg("--width").map(|width| match width.as_str() {
+            "reference" => Width::Reference,
+            points => Width::Fixed(points.parse().expect("a width in points, or reference")),
+        });
+        let (compare_now, report, shot) = (arg("--compare").is_some(), arg("--report"), arg("--shot"));
+        let handle = cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(40.)), size(px(1440.), px(900.))))),
+                titlebar: Some(TitlebarOptions { title: Some("Marlotte Design Lab".into()), ..Default::default() }),
+                ..Default::default()
+            },
+            move |window, cx| cx.new(|cx| {
+                let mut lab = DesignLab::new(window, cx);
+                if let Some(component) = component {
+                    let entry = catalogue::entry(&component).unwrap_or_else(|| panic!("{component} is not in the catalogue"));
+                    lab.show(entry.id, state.as_deref().unwrap_or(entry.states[0]), window, cx);
+                }
+                if let Some(width) = width {
+                    lab.set_width(width, cx);
+                }
+                if compare_now {
+                    // After the first frame, so the native frame has bounds to capture.
+                    cx.on_next_frame(window, |lab, window, cx| lab.compare(window, cx));
+                }
+                lab
+            }),
+        ).expect("the window opens");
+        cx.activate(true);
+        if report.is_some() || shot.is_some() {
+            cx.spawn(async move |cx| {
+                // Compare has started by now if it was asked for; wait for it to finish.
+                cx.background_executor().timer(Duration::from_millis(500)).await;
+                while handle.read_with(cx, |lab, _| matches!(lab.comparing, Some(Comparing::Running))).unwrap_or(false) {
+                    cx.background_executor().timer(Duration::from_millis(250)).await;
+                }
+                if let Some(path) = &report {
+                    let json = handle.read_with(cx, |lab, _| match &lab.comparing {
+                        Some(Comparing::Scored { score, .. }) => serde_json::to_value(score).expect("a score is JSON"),
+                        Some(Comparing::Failed(why)) => serde_json::json!({ "error": why.to_string() }),
+                        _ => serde_json::json!({ "error": "not compared" }),
+                    }).expect("the window is open");
+                    std::fs::write(path, json.to_string()).expect("the report saves");
+                }
+                if let Some(path) = &shot {
+                    // One draw starts the images loading, the second draws them.
+                    for _ in 0..2 {
+                        cx.update_window(handle.into(), |_, window, cx| render_now(window, cx).map(drop)).expect("the window is open").expect("the window renders");
+                        cx.background_executor().timer(Duration::from_millis(500)).await;
+                    }
+                    cx.update_window(handle.into(), |_, window, cx| {
+                        let image = render_now(window, cx).expect("the window renders");
+                        image.save(path).expect("the shot saves");
+                        eprintln!("{path}: {}x{} at scale {}", image.width(), image.height(), window.scale_factor());
+                    }).expect("the window is open");
+                }
+                cx.update(|cx| cx.quit());
+            }).detach();
+        }
+    });
+}

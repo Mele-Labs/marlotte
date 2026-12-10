@@ -71,6 +71,7 @@
       "row_height_min": 32,
       "hairline": 1,
       "inspector_width": 360,
+      "narrow_min_width": 360,
       "resize_hit_min": 8,
       "drag_gutter": 24
     },

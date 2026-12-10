@@ -1,5 +1,6 @@
 //! Marlotte: the Mac app, drawn with gpui. For now it holds the Voyage row and its interchange proof.
 
+pub mod design_lab;
 pub mod labels;
 pub mod plugin_host;
 pub mod plugin_proof;

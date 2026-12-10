@@ -1,0 +1,243 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use gpui::{size, HeadlessAppContext, TestAppContext, VisualTestContext, WindowHandle};
+use image::RgbaImage;
+
+use super::*;
+use crate::plugin_proof;
+use crate::theme::tests::scratch;
+use crate::theme_proof::install_test_patterns;
+use crate::voyage_row_fixture::load_fonts;
+
+const GOLDEN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/visual-check/golden");
+
+/// Everything the Lab draws from: the built-in appearances, the test-pattern packs, the proof's plugins and fonts.
+fn install(dir: &Path, cx: &mut App) {
+    assert_eq!(theme::init(dir, cx), Ok(None));
+    install_test_patterns(cx).unwrap();
+    plugin_proof::install(cx).unwrap();
+    load_fonts(cx).unwrap();
+}
+
+#[test]
+fn the_catalogue_lists_each_component_with_its_states() {
+    let listed: Vec<(&str, &[&str])> = CATALOGUE.iter().map(|entry| (entry.id, entry.states)).collect();
+    assert_eq!(listed, [
+        ("voyage-row", &["rest", "focused"][..]),
+        ("block-wrapper", &["rest", "selected", "content-focused", "inspecting"]),
+        ("shared-states", &["unavailable", "offline", "repair", "loading", "error"]),
+        ("drag-resize", &["handle-focused", "grabbed", "aimed", "resizing"]),
+        ("crew-avatar", &["neutral", "thinking", "working"]),
+        ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
+    ]);
+    for listed in CATALOGUE {
+        assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));
+        if let Some(inset) = listed.inset {
+            assert!(registry().host.layout.contains_key(inset), "{} insets by {inset}, a host layout length", listed.id);
+        }
+    }
+    assert_eq!(widths(), [1440., 1024., 768., 360.]);
+}
+
+#[test]
+fn every_reference_is_a_catalogued_state_cut_from_its_specimens_at_its_crop() {
+    let manifest = references::manifest();
+    assert_eq!(manifest.references.len(), 15);
+    assert!(manifest.offline.blocked.iter().any(|url| url.starts_with("https://fonts.googleapis.com")), "the fonts were blocked");
+    for reference in &manifest.references {
+        let entry = entry(&reference.component).unwrap_or_else(|| panic!("{} is not in the catalogue", reference.id));
+        assert!(entry.states.contains(&reference.state.as_str()), "{}", reference.id);
+        assert!(entry.specimens.iter().any(|specimen| reference.specimen.contains(specimen)), "{}", reference.id);
+        assert!([MIDNIGHT, FIELDNOTES].contains(&reference.theme.as_str()), "{}", reference.id);
+        let (width, height) = image::image_dimensions(reference.path()).unwrap();
+        let scaled = |points: f32| (points * reference.device_scale).round() as u32;
+        assert_eq!((width, height), (scaled(reference.crop.width), scaled(reference.crop.height)), "{}", reference.id);
+    }
+}
+
+#[test]
+fn a_reference_is_found_by_component_state_theme_and_character_art() {
+    let id = |component, state, theme, art| references::find(component, state, theme, art).map(|found| found.id.as_str());
+    assert_eq!(id("block-wrapper", "rest", MIDNIGHT, true), Some("block-wrapper.rest.midnight"));
+    // No reference has a theme of its own unless the manifest says so.
+    assert_eq!(id("block-wrapper", "rest", FIELDNOTES, true), None);
+    assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, true), Some("crew-avatar.neutral.midnight"));
+    assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, false), Some("crew-avatar.neutral.midnight.monogram"));
+    assert_eq!(id("crew-avatar", "neutral", FIELDNOTES, false), None);
+    assert_eq!(id("voyage-row", "rest", MIDNIGHT, true), None);
+}
+
+#[test]
+fn the_reference_panel_shows_the_manifest_image_or_no_reference() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-reference");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    let shown = |cx: &mut TestAppContext| {
+        cx.run_until_parked();
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        (visual.debug_bounds("reference-image").map(|bounds| bounds.size), visual.debug_bounds("no-reference").is_some())
+    };
+
+    // The Voyage row has no reference.
+    assert_eq!(shown(&mut cx), (None, true));
+
+    // The block wrapper at rest has a Midnight one, drawn at its crop's size in points.
+    window.update(&mut cx, |lab, window, cx| lab.show("block-wrapper", "rest", window, cx)).unwrap();
+    assert_eq!(shown(&mut cx), (Some(size(px(676.), px(142.))), false));
+
+    // And none in Fieldnotes.
+    window.update(&mut cx, |lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx)).unwrap();
+    assert_eq!(shown(&mut cx), (None, true));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// The Lab in a window rendered by the Metal renderer, as the real app draws it.
+struct Lab {
+    cx: HeadlessAppContext,
+    window: WindowHandle<DesignLab>,
+    dir: PathBuf,
+}
+
+impl Lab {
+    fn open(name: &str) -> Self {
+        let mut cx = HeadlessAppContext::with_platform(
+            Arc::new(gpui_apple::AppleTextSystem::new()),
+            Arc::new(()),
+            gpui_platform::current_headless_renderer,
+        );
+        let dir = scratch(name);
+        cx.update(|cx| install(&dir, cx));
+        let window = cx.open_window(size(px(1440.), px(900.)), |window, cx| cx.new(|cx| DesignLab::new(window, cx))).unwrap();
+        cx.run_until_parked();
+        Self { cx, window, dir }
+    }
+
+    fn update<R>(&mut self, change: impl FnOnce(&mut DesignLab, &mut Window, &mut Context<DesignLab>) -> R) -> R {
+        let result = self.window.update(&mut self.cx, change).unwrap();
+        self.cx.run_until_parked();
+        result
+    }
+
+    fn read<R>(&mut self, read: impl FnOnce(&DesignLab, &App) -> R) -> R {
+        self.window.read_with(&self.cx, read).unwrap()
+    }
+
+    /// What the native frame shows: the window drawn and rendered now, cropped to the frame's bounds.
+    fn frame(&mut self) -> RgbaImage {
+        self.cx.update_window(self.window.into(), |view, window, cx| {
+            let image = render_now(window, cx).unwrap();
+            let frame = view.downcast::<DesignLab>().unwrap().read(cx).frame.get();
+            let pixels = |points: Pixels| (f32::from(points) * window.scale_factor()).round() as u32;
+            let (x, y) = (pixels(frame.origin.x), pixels(frame.origin.y));
+            let width = pixels(frame.size.width).min(image.width() - x);
+            let height = pixels(frame.size.height).min(image.height() - y);
+            image::imageops::crop_imm(&image, x, y, width, height).to_image()
+        }).unwrap()
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.dir).ok();
+    }
+}
+
+#[test]
+fn a_theme_switch_redraws_the_pick_in_place() {
+    let mut lab = Lab::open("lab-theme");
+    lab.update(|lab, window, cx| {
+        lab.show("block-wrapper", "selected", window, cx);
+        lab.set_width(Width::Fixed(768.), cx);
+    });
+    let (pick, native) = lab.read(|lab, _| (lab.pick, lab.native.entity_id()));
+    let midnight = lab.frame();
+
+    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(FIELDNOTES), cx));
+    assert_eq!(lab.read(|_, cx| theme::current(cx).appearance.manifest.id.clone()), FIELDNOTES);
+    let fieldnotes = lab.frame();
+    assert_eq!(lab.read(|lab, _| (lab.pick, lab.native.entity_id())), (pick, native), "the same pick, the same mounted component");
+    assert_eq!(fieldnotes.dimensions(), midnight.dimensions());
+    assert!(fieldnotes != midnight, "Fieldnotes draws the component differently");
+
+    lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = pack(MIDNIGHT), cx));
+    assert!(lab.frame() == midnight, "and switching back draws it as it was");
+}
+
+#[test]
+fn the_width_sizes_the_native_frame() {
+    let mut lab = Lab::open("lab-width");
+    lab.update(|lab, window, cx| lab.show("shared-states", "error", window, cx));
+    let scale = lab.cx.update_window(lab.window.into(), |_, window, _| window.scale_factor()).unwrap();
+    let sized = |points: f32| (points * scale) as u32;
+    // 1440 points is wider than the stage beside the catalogue; the frame scrolls.
+    assert_eq!(lab.read(|lab, cx| lab.frame_size(&theme::current(cx))), (1440., FRAME_HEIGHT));
+
+    lab.update(|lab, _, cx| lab.set_width(Width::Fixed(1024.), cx));
+    let laptop = lab.frame();
+    assert_eq!(laptop.dimensions(), (sized(1024.), sized(FRAME_HEIGHT)));
+
+    lab.update(|lab, _, cx| lab.set_width(Width::Fixed(widths()[3]), cx));
+    let narrow = lab.frame();
+    assert_eq!(narrow.dimensions(), (sized(360.), sized(FRAME_HEIGHT)));
+
+    // Fit reference sizes the frame to the crop and the page's padding either side.
+    lab.update(|lab, _, cx| lab.set_width(Width::Reference, cx));
+    let padding = 2. * registry().host.layout["document_padding"];
+    assert_eq!(lab.frame().dimensions(), (sized(448. + padding), sized(140. + padding)));
+}
+
+#[test]
+fn each_state_draws_differently() {
+    let mut lab = Lab::open("lab-state");
+    for component in ["block-wrapper", "shared-states", "drag-resize"] {
+        let states = entry(component).unwrap().states;
+        let drawn: Vec<RgbaImage> = states.iter().map(|state| {
+            lab.update(|lab, window, cx| lab.show(component, state, window, cx));
+            lab.frame()
+        }).collect();
+        for (a, first) in drawn.iter().enumerate() {
+            for (b, second) in drawn.iter().enumerate().skip(a + 1) {
+                assert!(first != second, "{component} draws {} and {} alike", states[a], states[b]);
+            }
+        }
+    }
+}
+
+#[test]
+fn reduce_motion_draws_the_poster_in_place_of_the_motion() {
+    let mut lab = Lab::open("lab-motion");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.crew = pack(CREW_A), cx);
+        lab.show("crew-avatar", "working", window, cx);
+    });
+    let moving = lab.frame();
+    lab.update(|_, _, cx| cx.set_reduce_motion(true));
+    let still = lab.frame();
+    assert!(still != moving, "the poster, not a frame of the motion");
+    // The poster stays put: it draws the same however long the Lab is open.
+    lab.cx.advance_clock(Duration::from_millis(500));
+    assert!(lab.frame() == still);
+}
+
+#[test]
+fn the_comparator_scores_a_known_pair() {
+    let dir = scratch("lab-golden");
+    let golden = Path::new(GOLDEN);
+    let boxes: Vec<[f32; 4]> = serde_json::from_slice(&fs::read(golden.join("boxes.json")).unwrap()).unwrap();
+    assert_eq!(boxes, [[10., 2., 4., 4.]]);
+    let score = compare::run(&golden.join("reference.png"), 2., &golden.join("native.png"), 2., &boxes, &dir.join("diff.png")).unwrap();
+    // 16 by 8 points at scale 2. The text box, grown by 2 points, masks the right half; of the 256 pixels left, the
+    // 8 by 8 block of the wrong colour differs, and fills a quarter of the first 8-point cell. The white glyph in the
+    // box changes its mean colour, so the box is listed, though it is not scored.
+    assert_eq!(score, compare::Score {
+        score: 75.,
+        layout_colour: compare::LayoutColour { compared: 256, different: 64 },
+        text: compare::Text { boxes: 1, pixels: 256, different: 64, ink_differs: vec![[10., 2., 4., 4.]] },
+        regions: vec![[0., 0., 8., 8.]],
+        diff: Some(dir.join("diff.png")),
+    });
+    assert!(image::image_dimensions(dir.join("diff.png")).is_ok());
+    fs::remove_dir_all(dir).unwrap();
+}
