@@ -1,11 +1,11 @@
 //! What the Design Lab can draw. A component joins with one entry: its states, the specimens its references are cut
 //! from, and how production code mounts it in a state. The shell reads nothing else.
 
-use gpui::{div, prelude::*, AnyView, App, Context, MouseMoveEvent, PlatformInput, Window};
+use gpui::{div, point, prelude::*, px, AnyView, App, Context, Entity, Modifiers, MouseButton, MouseMoveEvent, PlatformInput, Window};
 
 use super::{illustrations, portraits};
-use crate::plugin_host::page::Page;
-use crate::plugin_proof::{page_specs, AUDIT};
+use crate::plugin_host::page::{Page, Spot};
+use crate::plugin_proof::{column_specs, page_specs, AUDIT};
 use crate::shared_states::Outcome;
 use crate::theme;
 use crate::theme_proof::{avatar, illustration};
@@ -57,10 +57,14 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "drag-resize",
         name: "Drag and resize",
-        states: &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"],
+        states: &[
+            "handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing",
+            "preview-move", "preview-copy", "placeholder", "copy-unavailable", "column-aimed",
+        ],
         specimens: &[
             "accepted_05_spatial_drag_handles_previews_insertion_indicators",
             "accepted_05_keyboard_reordering_resize_handle_specs",
+            "accepted_05_spatial_drop_targets_modifiers_placement_lifecycle",
         ],
         inset: Some("document_padding"),
         mount: drag_resize,
@@ -121,6 +125,22 @@ pub const CATALOGUE: &[Entry] = &[
         inset: None,
         mount: crate::voyage_slice::lab::resource_row_specimen,
     },
+    Entry {
+        id: "toast",
+        name: "Toast",
+        states: &["shown", "focused-undo", "undone", "dismissed"],
+        specimens: &["accepted_05_spatial_drop_targets_modifiers_placement_lifecycle"],
+        inset: Some("document_padding"),
+        mount: toast,
+    },
+    Entry {
+        id: "column-layout",
+        name: "Column layout",
+        states: &["rest", "focused", "split-4-8", "split-8-4"],
+        specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_05_keyboard_reordering_resize_handle_specs"],
+        inset: Some("document_padding"),
+        mount: column_layout,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {
@@ -162,6 +182,7 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     // block above it, for the landing line.
     let (specs, audit_place) = match state {
         "aimed" => (page_specs(), AUDIT),
+        "preview-move" | "preview-copy" | "placeholder" | "copy-unavailable" | "column-aimed" => (column_specs(), 0),
         _ => (vec![page_specs().remove(AUDIT)], 0),
     };
     let page = cx.new(|cx| Page::new(specs, cx));
@@ -201,8 +222,90 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
                 window.focus(&audit.read(cx).resize.clone(), cx);
                 page.selected = Some(id);
             }
+            // On the two-column page, so the preview stays in the frame. The lower check run carried up over the
+            // upper one; the upper one carried down over itself as a copy, which lands below it; the audit, whose kind
+            // has one view, carried as a copy; the audit carried into the left column, so its place shows empty.
+            "preview-move" | "preview-copy" | "placeholder" | "copy-unavailable" => {
+                let (lifted, over, up) = match state {
+                    "preview-move" => (Spot::new(0, 1), Spot::new(0, 0), true),
+                    "preview-copy" => (Spot::new(0, 0), Spot::new(0, 0), false),
+                    "placeholder" => (Spot::new(1, 0), Spot::new(0, 0), false),
+                    _ => (Spot::new(1, 0), Spot::new(1, 0), false),
+                };
+                let copy = matches!(state, "preview-copy" | "copy-unavailable");
+                if let (Some(lifted), Some(over)) = (place_at(page, lifted), place_at(page, over)) {
+                    page.pick_up(page.blocks[lifted].entity_id(), true, copy, cx);
+                    carry(&cx.entity(), lifted, over, up, copy, window);
+                }
+            }
+            // The top block on the left, held from the keyboard and aimed at the top of the right column.
+            "column-aimed" => {
+                if let Some(top) = place_at(page, Spot::new(0, 0)) {
+                    window.focus(&page.blocks[top].read(cx).handle.clone(), cx);
+                    page.grab(page.blocks[top].entity_id(), false, cx);
+                    page.aim_at(Spot::new(1, 0), cx);
+                }
+            }
             _ => window.focus(&audit.read(cx).handle.clone(), cx),
         }
+    });
+    page.into()
+}
+
+/// The place in the page's blocks of the block at `spot`.
+fn place_at(page: &Page, spot: Spot) -> Option<usize> {
+    (0..page.blocks.len()).find(|&place| page.spot(page.blocks[place].entity_id()) == Some(spot))
+}
+
+/// Carries the pointer-held block at `place` from near its top-left to just above or below the middle of the block at
+/// `over`, near its left edge, with the left button down, and Option with `alt`, once a frame has laid the page out. As
+/// with pointer-held, the person's next move has no button down, so it lands where it is aimed.
+fn carry(page: &Entity<Page>, place: usize, over: usize, up: bool, alt: bool, window: &mut Window) {
+    let page = page.clone();
+    window.on_next_frame(move |window, cx| {
+        let (Some(lifted), Some(over)) = (page.read(cx).laid_out(place), page.read(cx).laid_out(over)) else { return };
+        let start = lifted.origin + point(px(24.), px(24.));
+        let at = point(over.left() + px(56.), over.center().y + px(if up { -8. } else { 8. }));
+        let modifiers = Modifiers { alt, ..Default::default() };
+        for position in [start, at] {
+            let moved = MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers };
+            window.dispatch_event(PlatformInput::MouseMove(moved), cx);
+        }
+    });
+}
+
+/// A page after a block moved to the other column, with the toast that says so, its Undo focused, after its Undo, or
+/// once it has gone.
+fn toast(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = cx.new(|cx| Page::new(column_specs(), cx));
+    page.update(cx, |page, cx| {
+        let moved = page.blocks[0].entity_id();
+        page.grab(moved, false, cx);
+        page.aim_at(Spot::new(1, 1), cx);
+        page.drop_block(cx);
+        match state {
+            // After a frame, so the toast is drawn and watching its Undo's focus, which holds it.
+            "focused-undo" => {
+                let undo = page.toast.read(cx).undo.clone();
+                window.on_next_frame(move |window, cx| window.focus(&undo, cx));
+            }
+            "undone" => page.undo(cx),
+            "dismissed" => page.toast.update(cx, |toast, cx| toast.dismiss(cx)),
+            _ => {}
+        }
+    });
+    page.into()
+}
+
+/// Two columns of the page on its 12-column grid, at the 7/5 default, with the divider focused, or at either end of
+/// the splits.
+fn column_layout(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = cx.new(|cx| Page::new(column_specs(), cx));
+    page.update(cx, |page, cx| match state {
+        "focused" => window.focus(&page.divider.clone(), cx),
+        "split-4-8" => page.split = 4,
+        "split-8-4" => page.split = 8,
+        _ => {}
     });
     page.into()
 }

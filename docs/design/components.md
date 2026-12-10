@@ -14,7 +14,7 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `voyage-row` | Voyage row | rest, focused | `crates/marlotte/src/voyage_row_fixture.rs` | The interchange proof |
 | `block-wrapper` | Block wrapper | rest, selected, content-focused, inspecting | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
 | `shared-states` | Shared states | unavailable, disabled, offline, repair, loading, error | `crates/marlotte/src/shared_states.rs`, in the wrapper of `plugin_host/page.rs` | The plugin proof |
-| `drag-resize` | Drag and resize | handle-focused, hover, grabbed, pointer-held, aimed, resizing | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
+| `drag-resize` | Drag and resize | handle-focused, hover, grabbed, pointer-held, aimed, resizing, preview-move, preview-copy, placeholder, copy-unavailable, column-aimed | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
 | `crew-avatar` | Crew avatar | neutral, thinking, working | `crates/marlotte/src/theme_proof.rs`, `avatar` | The theme proof |
 | `crew-portraits` | Crew portraits | window, sidebar, card, fallbacks, alignment | `crates/marlotte/src/design_lab/portraits.rs`, drawing `theme_proof.rs`'s `avatar` | The Design Lab only |
 | `illustration-slot` | Illustration slot | voyage.atmosphere, workspace.empty | `crates/marlotte/src/theme_proof.rs`, `illustration` | The theme proof |
@@ -22,6 +22,8 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `nav-row` | Nav row | rest, hover, pressed, selected, focused, selected-focused, disabled | `crates/marlotte/src/voyage_slice/rows.rs`, `nav_row` | The Design Lab only |
 | `plan-step-row` | Plan-step row | rest, running, selected, running-selected, focused, done, failed | `crates/marlotte/src/voyage_slice/rows.rs`, `plan_step_row` | The Design Lab only |
 | `resource-row` | Resource row | rest, hover, focused | `crates/marlotte/src/voyage_slice/rows.rs`, `resource_row` | The Design Lab only |
+| `toast` | Toast | shown, focused-undo, undone, dismissed | `crates/marlotte/src/toast.rs`, shown by `plugin_host/page.rs` after a move or copy | The plugin proof |
+| `column-layout` | Column layout | rest, focused, split-4-8, split-8-4 | `crates/marlotte/src/plugin_host/page.rs`, its columns and `divider` | The plugin proof |
 <!-- catalogue-index: end -->
 
 ## Shared helpers

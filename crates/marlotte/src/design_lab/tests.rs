@@ -28,7 +28,10 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("voyage-row", &["rest", "focused"][..]),
         ("block-wrapper", &["rest", "selected", "content-focused", "inspecting"]),
         ("shared-states", &["unavailable", "disabled", "offline", "repair", "loading", "error"]),
-        ("drag-resize", &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"]),
+        ("drag-resize", &[
+            "handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing",
+            "preview-move", "preview-copy", "placeholder", "copy-unavailable", "column-aimed",
+        ]),
         ("crew-avatar", &["neutral", "thinking", "working"]),
         ("crew-portraits", &["window", "sidebar", "card", "fallbacks", "alignment"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
@@ -36,6 +39,8 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("nav-row", &["rest", "hover", "pressed", "selected", "focused", "selected-focused", "disabled"]),
         ("plan-step-row", &["rest", "running", "selected", "running-selected", "focused", "done", "failed"]),
         ("resource-row", &["rest", "hover", "focused"]),
+        ("toast", &["shown", "focused-undo", "undone", "dismissed"]),
+        ("column-layout", &["rest", "focused", "split-4-8", "split-8-4"]),
     ]);
     for listed in CATALOGUE {
         assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));

@@ -1226,10 +1226,11 @@ impl Page {
             .bg(theme.color(if lift.is_some() { "drag-preview-fill" } else if moving { "elevated" } else if handle_focused { "hover" } else { "card" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
             .when(moving && lift.is_none(), |el| el.child(held_ring(if refused { "attention" } else { "primary" }, theme)))
-            .children(badge)
             .capture_any_mouse_down(cx.listener(move |page, _, _, cx| page.select(id, cx)))
             .child(header)
-            .child(slot);
+            .child(slot)
+            // Last, so the header does not draw over it.
+            .children(badge);
 
         // The resize strip: a hit target the registry sizes, holding the keyboard spec's 48 × 8 primary grip at its
         // centre, shown on hover, focus and while resizing. The focus ring wraps the grip alone.

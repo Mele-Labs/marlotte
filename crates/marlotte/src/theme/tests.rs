@@ -439,6 +439,8 @@ fn both_appearances_meet_the_contrast_minimums() {
             // on-selection, since Midnight's failure ink is under the minimum there.
             .chain(["success", "execution", "failure", "attention"].map(|ink| (ink, "card")))
             .chain(["success", "execution", "attention"].map(|ink| (ink, "selection")))
+            // A drag badge's + Copy on its `window` fill.
+            .chain([("success", "window")])
         {
             let ratio = contrast(color(ink), color(ground));
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");
