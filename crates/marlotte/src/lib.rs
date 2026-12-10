@@ -8,6 +8,7 @@ pub mod plugin_proof;
 pub mod shared_states;
 pub mod theme;
 pub mod theme_proof;
+pub mod toast;
 pub mod voyage_row_fixture;
 pub mod voyage_slice;
 
