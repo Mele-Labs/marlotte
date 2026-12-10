@@ -30,6 +30,12 @@ fn a_switch_snapshots_saves_the_session_swaps_and_relaunches() {
     let launches = world.launches.0.borrow();
     assert_eq!(launches.relaunched, [world.app()], "relaunched the installed app, through the fake");
     assert_eq!(launches.exits, 1);
+    let [script] = launches.watched.as_slice() else { panic!("one watchdog: {:?}", launches.watched) };
+    let script = fs::read_to_string(script).unwrap();
+    assert!(script.contains(&format!("EXE_DIR='{}/Contents/MacOS/'", world.app().display())));
+    assert!(script.contains(&format!("OLD_PID={}", std::process::id())));
+    assert!(script.contains("LIMIT=90"));
+    assert!(script.contains(&format!("open -n '{}'", world.app().display())));
     drop(launches);
 
     let updater = world.updater("build-61-abcdef0");
@@ -59,6 +65,7 @@ fn a_new_build_that_confirms_it_is_healthy_stays() {
     assert_eq!(updater.on_launch().unwrap(), Launch::Normal);
     assert_eq!(world.installed(), "build-61-abcdef0");
     assert_eq!(world.launches.0.borrow().exits, 1, "only the switch relaunched");
+    assert_eq!(updater.previous_build().as_deref(), Some("build-60-abcdef0"), "kept for Revert");
 }
 
 #[test]
@@ -73,6 +80,7 @@ fn a_new_build_that_never_confirms_is_rolled_back_and_skipped() {
     assert_eq!(world.installed(), "build-60-abcdef0");
     assert_eq!(world.launches.0.borrow().relaunched.len(), 2);
     assert_eq!(world.launches.0.borrow().exits, 2);
+    assert_eq!(world.launches.0.borrow().watched.len(), 1, "a rollback leaves no watchdog");
 
     let updater = world.updater("build-60-abcdef0");
     assert_eq!(updater.on_launch().unwrap(), Launch::Normal);
@@ -104,10 +112,16 @@ fn revert_goes_back_to_the_previous_build_and_skips_the_one_left() {
     updater.revert(vec![WindowState { kind: "voyage".into(), id: "v-2".into() }]).unwrap();
     assert_eq!(world.installed(), "build-60-abcdef0");
     assert_eq!(world.launches.0.borrow().exits, 2);
+    assert_eq!(world.launches.0.borrow().watched.len(), 2, "the revert left a watchdog too");
 
     let updater = world.updater("build-60-abcdef0");
     assert_eq!(updater.skipped(), ["build-61-abcdef0"]);
     assert_eq!(updater.previous_build(), None);
+    let kept = world.dir.path().join("Applications/.Marlotte-updates/previous/Marlotte.app");
+    assert!(kept.is_dir(), "61 is kept until 60 confirms it started");
+    assert_eq!(updater.on_launch().unwrap(), Launch::Pending);
+    updater.confirm_healthy().unwrap();
+    assert!(!kept.exists(), "then removed");
     let session = updater.take_session().unwrap();
     assert_eq!((session.from.as_str(), session.to.as_str()), ("build-61-abcdef0", "build-60-abcdef0"));
     assert_eq!(updater.snapshots().len(), 2);
@@ -120,12 +134,30 @@ fn revert_goes_back_to_the_previous_build_and_skips_the_one_left() {
 }
 
 #[test]
+fn a_build_reverted_to_that_never_confirms_is_rolled_back_to_the_one_left() {
+    let world = switched_to_61();
+    let updater = world.updater("build-61-abcdef0");
+    updater.on_launch().unwrap();
+    updater.confirm_healthy().unwrap();
+    updater.revert(Vec::new()).unwrap();
+
+    let updater = world.updater("build-60-abcdef0");
+    assert_eq!(updater.on_launch().unwrap(), Launch::Pending);
+    let Launch::RolledBack(recovery) = updater.on_launch().unwrap() else { panic!("expected a rollback") };
+    assert_eq!(recovery.message(), "Build 60 didn't start", "a revert's build has no channel to name");
+    assert_eq!(world.installed(), "build-61-abcdef0");
+    assert_eq!(updater.skipped(), ["build-61-abcdef0", "build-60-abcdef0"]);
+    assert_eq!(updater.previous_build(), None);
+}
+
+#[test]
 fn revert_with_no_previous_build_changes_nothing() {
     let world = World::new("build-60-abcdef0");
     let updater = world.updater("build-60-abcdef0");
     assert_eq!(updater.revert(windows()), Err(UpdateError::NoPreviousBuild));
     assert_eq!(world.installed(), "build-60-abcdef0");
     assert_eq!(world.launches.0.borrow().exits, 0);
+    assert!(world.launches.0.borrow().watched.is_empty());
     let record = updater.records().pop().unwrap();
     assert_eq!((record.op, record.outcome), (Op::Revert, Outcome::Failed));
 }

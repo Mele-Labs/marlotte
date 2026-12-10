@@ -3,12 +3,14 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::Command;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::feed::{run_number, Channel};
+use crate::log::{Op, Outcome, Record};
 
 /// One open window, as the app describes it. Both strings are the app's own and opaque here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,17 +35,18 @@ pub struct Session {
 pub struct Recovery {
     /// The build that did not start, now skipped.
     pub failed: String,
-    pub channel: Channel,
+    /// The failed build's channel; none when it was the build a revert went back to.
+    pub channel: Option<Channel>,
     /// The build put back.
     pub restored: String,
     pub time: String,
 }
 
 impl Recovery {
-    /// `Nightly 61 didn't start`.
+    /// `Nightly 61 didn't start`, or `Build 60 didn't start` with no channel.
     pub fn message(&self) -> String {
         let run = run_number(&self.failed).map_or_else(|| self.failed.clone(), |run| run.to_string());
-        format!("{} {run} didn't start", self.channel.label())
+        format!("{} {run} didn't start", self.channel.map_or("Build", Channel::label))
     }
 }
 
@@ -63,10 +66,43 @@ pub enum Launch {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Pending {
     pub build: String,
-    pub channel: Channel,
+    pub channel: Option<Channel>,
+    /// The build in the previous slot, put back if `build` does not start.
     pub previous: String,
     /// Launches of `build` that have seen this marker. A second one means the first never confirmed it was healthy.
     pub launches: u32,
+    /// `build` is the one a revert went back to, and the previous slot holds the build reverted from only until
+    /// `build` confirms it started.
+    #[serde(default)]
+    pub revert: bool,
+}
+
+impl Pending {
+    /// `state` once `build` is rolled back: skipped, with nothing kept for Revert.
+    pub fn rolled_back(&self, mut state: State) -> State {
+        state.skip(&self.build);
+        state.previous = None;
+        state
+    }
+
+    pub fn recovery(&self, time: String) -> Recovery {
+        Recovery { failed: self.build.clone(), channel: self.channel, restored: self.previous.clone(), time }
+    }
+
+    /// The log records of a rollback: `build` failed, `previous` recovered.
+    pub fn rollback_records(&self, time: &str) -> [Record; 2] {
+        let record = |op, build: &str, outcome, cause: Option<&str>| Record {
+            op,
+            build: Some(build.to_string()),
+            time: time.to_string(),
+            outcome,
+            cause: cause.map(str::to_string),
+        };
+        [
+            record(Op::Failed, &self.build, Outcome::Failed, Some("it never confirmed it started")),
+            record(Op::Recovered, &self.previous, Outcome::Ok, None),
+        ]
+    }
 }
 
 /// What the updater remembers between launches.
@@ -86,16 +122,18 @@ impl State {
     }
 }
 
-/// Starting the installed app again, and quitting this one. `OpenNew` is the real one; tests pass their own so they
-/// never launch anything.
+/// Starting the installed app again, the watchdog, and quitting this one. `OpenNew` is the real one; tests pass their
+/// own so they never launch anything.
 pub trait Relaunch {
     /// Starts a new instance of `app`.
     fn relaunch(&self, app: &Path) -> io::Result<()>;
+    /// Starts the watchdog `script` detached, so it outlives this process. It does not wait for it.
+    fn watch(&self, script: &Path) -> io::Result<()>;
     /// Quits this process. The real one does not return.
     fn exit(&self);
 }
 
-/// `open -n <app>`, then exits this process.
+/// `open -n <app>`, the watchdog under `/bin/sh` in its own process group, then exits this process.
 pub struct OpenNew;
 
 impl Relaunch for OpenNew {
@@ -106,6 +144,12 @@ impl Relaunch for OpenNew {
         } else {
             Err(io::Error::other(format!("open -n {} exited with {status}", app.display())))
         }
+    }
+
+    fn watch(&self, script: &Path) -> io::Result<()> {
+        let mut command = Command::new("/bin/sh");
+        command.arg(script).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
+        command.spawn().map(drop)
     }
 
     fn exit(&self) {
@@ -156,8 +200,11 @@ mod tests {
 
     #[test]
     fn a_recovery_names_the_channel_and_run() {
-        let recovery = Recovery { failed: "build-61-abcdef0".into(), channel: Channel::Nightly, restored: "build-60-abcdef0".into(), time: String::new() };
+        let mut recovery =
+            Recovery { failed: "build-61-abcdef0".into(), channel: Some(Channel::Nightly), restored: "build-60-abcdef0".into(), time: String::new() };
         assert_eq!(recovery.message(), "Nightly 61 didn't start");
+        recovery.channel = None;
+        assert_eq!(recovery.message(), "Build 61 didn't start");
     }
 
     #[test]

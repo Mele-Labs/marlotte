@@ -95,6 +95,8 @@ impl Verify for AcceptAll {
 #[derive(Default)]
 pub struct Launches {
     pub relaunched: Vec<PathBuf>,
+    /// Watchdog scripts started, never run.
+    pub watched: Vec<PathBuf>,
     pub exits: usize,
 }
 
@@ -104,6 +106,11 @@ pub struct FakeRelaunch(pub Rc<RefCell<Launches>>);
 impl Relaunch for FakeRelaunch {
     fn relaunch(&self, app: &Path) -> io::Result<()> {
         self.0.borrow_mut().relaunched.push(app.to_path_buf());
+        Ok(())
+    }
+
+    fn watch(&self, script: &Path) -> io::Result<()> {
+        self.0.borrow_mut().watched.push(script.to_path_buf());
         Ok(())
     }
 

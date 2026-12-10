@@ -85,6 +85,16 @@ impl Layout {
     pub fn leaving(&self) -> PathBuf {
         self.beside.join("leaving/Marlotte.app")
     }
+
+    /// Where a revert moves the previous build, so the build it leaves can take the previous slot.
+    pub fn returning(&self) -> PathBuf {
+        self.beside.join("returning/Marlotte.app")
+    }
+
+    /// The watchdog script a switch or revert leaves running.
+    pub fn watchdog(&self) -> PathBuf {
+        self.updates.join("watchdog.sh")
+    }
 }
 
 #[cfg(test)]

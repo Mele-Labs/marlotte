@@ -12,8 +12,10 @@ mod log;
 mod paths;
 mod snapshot;
 mod stage;
+mod watchdog;
 
 use std::fs;
+use std::io;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -104,20 +106,22 @@ impl Updater {
     }
 
     /// Switches to a staged build: snapshots the data, writes the session to restore and the launch-pending marker,
-    /// keeps the installed app as the previous build, moves the staged one in, relaunches it and exits.
+    /// keeps the installed app as the previous build, moves the staged one in, relaunches it, leaves the watchdog
+    /// running and exits.
     pub fn switch(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {
         let result = self.install(staged, windows);
         self.note(Op::Install, Some(&staged.build.tag), &result);
         result?;
-        self.restart(Op::Install, &staged.build.tag)
+        self.restart(Op::Install, &staged.build.tag, true)
     }
 
-    /// Goes back to the kept previous build, and skips the one being left so it is never offered again.
+    /// Goes back to the kept previous build, and skips the one being left so it is never offered again. The build left
+    /// is kept until the one gone back to confirms it started, so a rollback can still put it back.
     pub fn revert(&self, windows: Vec<WindowState>) -> Result<(), UpdateError> {
         let result = self.go_back(windows);
         self.note(Op::Revert, Some(&self.running), &result);
         let previous = result?;
-        self.restart(Op::Revert, &previous)
+        self.restart(Op::Revert, &previous, true)
     }
 
     /// Call first thing at launch, before any window opens. A new build's second launch without
@@ -138,14 +142,19 @@ impl Updater {
             self.note::<()>(Op::Recovered, Some(&pending.previous), &Err(error.clone()));
         }
         let recovery = result?;
-        self.restart(Op::Recovered, &recovery.restored)?;
+        self.restart(Op::Recovered, &recovery.restored, false)?;
         Ok(Launch::RolledBack(recovery))
     }
 
-    /// The running build has started and is healthy: clears its launch-pending marker.
+    /// The running build has started and is healthy: clears its launch-pending marker, and after a revert removes
+    /// the build reverted from.
     pub fn confirm_healthy(&self) -> Result<(), UpdateError> {
-        if read_json::<Pending>(&self.layout.pending()).is_some_and(|pending| pending.build == self.running) {
-            remove(&self.layout.pending())?;
+        let Some(pending) = read_json::<Pending>(&self.layout.pending()).filter(|pending| pending.build == self.running) else {
+            return Ok(());
+        };
+        remove(&self.layout.pending())?;
+        if pending.revert {
+            let _ = fs::remove_dir_all(self.layout.previous());
         }
         Ok(())
     }
@@ -191,7 +200,8 @@ impl Updater {
         let to = &staged.build.tag;
         self.snapshot()?;
         write_json(&layout.session(), &self.session(to, windows))?;
-        let pending = Pending { build: to.clone(), channel: staged.build.channel, previous: self.running.clone(), launches: 0 };
+        let pending =
+            Pending { build: to.clone(), channel: Some(staged.build.channel), previous: self.running.clone(), launches: 0, revert: false };
         write_json(&layout.pending(), &pending)?;
         if let Err(error) = install::swap(&layout.app, &staged.app, &layout.previous()) {
             let _ = remove(&layout.pending());
@@ -213,9 +223,19 @@ impl Updater {
         let previous = self.previous_build().ok_or(UpdateError::NoPreviousBuild)?;
         self.snapshot()?;
         write_json(&layout.session(), &self.session(&previous, windows))?;
-        remove(&layout.pending())?;
-        install::swap(&layout.app, &layout.previous(), &layout.leaving())?;
-        let _ = fs::remove_dir_all(layout.leaving());
+        let pending = Pending { build: previous.clone(), channel: None, previous: self.running.clone(), launches: 0, revert: true };
+        write_json(&layout.pending(), &pending)?;
+        // The previous build steps aside so the one left can take its slot.
+        let returning = layout.returning();
+        let moved = returning.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::rename(layout.previous(), &returning));
+        if let Err(error) = moved.and_then(|()| install::swap(&layout.app, &returning, &layout.previous())) {
+            if returning.is_dir() {
+                let _ = fs::rename(&returning, layout.previous());
+            }
+            let _ = remove(&layout.pending());
+            let _ = remove(&layout.session());
+            return Err(error.into());
+        }
         let mut state = self.state();
         state.skip(&self.running);
         state.previous = None;
@@ -231,33 +251,44 @@ impl Updater {
         }
         install::swap(&layout.app, &layout.previous(), &layout.leaving())?;
         let _ = fs::remove_dir_all(layout.leaving());
-        let mut state = self.state();
-        state.skip(&pending.build);
-        state.previous = None;
-        write_json(&layout.state(), &state)?;
-        let recovery = Recovery {
-            failed: pending.build.clone(),
-            channel: pending.channel,
-            restored: pending.previous.clone(),
-            time: log::utc(SystemTime::now()),
-        };
+        write_json(&layout.state(), &pending.rolled_back(self.state()))?;
+        let now = log::utc(SystemTime::now());
+        let recovery = pending.recovery(now.clone());
         write_json(&layout.recovery(), &recovery)?;
         remove(&layout.pending())?;
-        let cause = Some("it never confirmed it started".to_string());
-        self.append(Record::now(Op::Failed, Some(&pending.build), Outcome::Failed, cause));
-        self.append(Record::now(Op::Recovered, Some(&pending.previous), Outcome::Ok, None));
+        for record in pending.rollback_records(&now) {
+            self.append(record);
+        }
         Ok(recovery)
     }
 
-    /// Relaunches the installed app and exits. A relaunch that fails is logged against `op` and returned.
-    fn restart(&self, op: Op, build: &str) -> Result<(), UpdateError> {
+    /// Relaunches the installed app, starts the watchdog if `watch`, and exits. A relaunch that fails is logged against
+    /// `op` and returned, with no watchdog: this process is still running.
+    fn restart(&self, op: Op, build: &str, watch: bool) -> Result<(), UpdateError> {
         if let Err(error) = self.parts.relaunch.relaunch(&self.layout.app) {
             let error = UpdateError::Io { cause: format!("relaunch: {error}") };
             self.note::<()>(op, Some(build), &Err(error.clone()));
             return Err(error);
         }
+        // The next launch still rolls back a build that never confirms, so a watchdog that fails is only logged.
+        if watch {
+            if let Err(error) = self.watch() {
+                self.note::<()>(op, Some(build), &Err(UpdateError::Io { cause: format!("watchdog: {error}") }));
+            }
+        }
         self.parts.relaunch.exit();
         Ok(())
+    }
+
+    /// Writes the watchdog for the launch-pending marker and starts it.
+    fn watch(&self) -> io::Result<()> {
+        let layout = &self.layout;
+        let pending: Pending = read_json(&layout.pending()).ok_or_else(|| io::Error::other("no launch-pending marker"))?;
+        let rolled_back = pending.rolled_back(self.state());
+        let relaunch = watchdog::open_new(&layout.app);
+        let script = watchdog::script(layout, &pending, &rolled_back, std::process::id(), watchdog::LIMIT_SECS, &relaunch)?;
+        fs::write(layout.watchdog(), script)?;
+        self.parts.relaunch.watch(&layout.watchdog())
     }
 
     fn snapshot(&self) -> Result<PathBuf, UpdateError> {
