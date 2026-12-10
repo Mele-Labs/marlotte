@@ -47,13 +47,38 @@ impl Record {
     }
 }
 
+/// The log is trimmed once it passes this size...
+const CAP: u64 = 2 * 1024 * 1024;
+/// ...to at most this many bytes of its newest whole lines.
+const KEEP: usize = 1024 * 1024;
+
 pub(crate) fn append(path: &Path, record: &Record) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
     let mut line = serde_json::to_string(record).map_err(io::Error::other)?;
     line.push('\n');
-    OpenOptions::new().create(true).append(true).open(path)?.write_all(line.as_bytes())
+    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+    file.write_all(line.as_bytes())?;
+    if file.metadata()?.len() > CAP {
+        trim(path)?;
+    }
+    Ok(())
+}
+
+/// Keeps the newest `KEEP` bytes of whole lines, through a temporary file and a rename.
+fn trim(path: &Path) -> io::Result<()> {
+    let bytes = fs::read(path)?;
+    let cut = bytes.len().saturating_sub(KEEP);
+    // A cut just after a newline starts a whole line; anywhere else, the partial line is dropped too.
+    let start = if cut == 0 || bytes[cut - 1] == b'\n' {
+        cut
+    } else {
+        bytes[cut..].iter().position(|&b| b == b'\n').map_or(bytes.len(), |at| cut + at + 1)
+    };
+    let temporary = path.with_extension("jsonl.new");
+    fs::write(&temporary, &bytes[start..])?;
+    fs::rename(temporary, path)
 }
 
 /// Every record in the log, oldest first. A line that does not parse is left out.
@@ -120,5 +145,26 @@ mod tests {
         assert_eq!(first["cause"], "offline");
         assert!(!text.lines().nth(1).unwrap().contains("cause"));
         assert_eq!(read(&path).len(), 2);
+    }
+
+    #[test]
+    fn a_log_past_two_megabytes_keeps_its_newest_megabyte_of_whole_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log.jsonl");
+        let old = Record::now(Op::Check, Some("build-1-abcdef0"), Outcome::Ok, Some("x".repeat(300)));
+        let line = serde_json::to_string(&old).unwrap() + "\n";
+        let lines = (CAP as usize) / line.len();
+        fs::write(&path, line.repeat(lines - 1)).unwrap();
+        append(&path, &old).unwrap();
+        assert!(fs::metadata(&path).unwrap().len() <= CAP, "not trimmed at 2 MB or under");
+        assert_eq!(read(&path).len(), lines);
+
+        let newest = Record::now(Op::Install, Some("build-2-abcdef0"), Outcome::Ok, Some("y".repeat(300)));
+        append(&path, &newest).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.len() <= KEEP, "{} bytes kept", text.len());
+        assert!(text.len() > KEEP - line.len(), "as many whole lines as fit");
+        assert!(text.lines().all(|line| serde_json::from_str::<Record>(line).is_ok()), "every line is whole");
+        assert_eq!(read(&path).last(), Some(&newest));
     }
 }
