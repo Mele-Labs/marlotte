@@ -17,11 +17,10 @@ pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
             return Err(Failure::Unreachable(format!("Fleet isn't running: nothing answers on {}.", socket.display())));
         }
         let style = ctx.style;
-        out::line(&style.field("Fleet", "not running"));
+        out::line(&format!("Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: {FLEETD} install"));
+        out::line("");
         out::line(&style.field("Home", &client.home().display().to_string()));
         out::line(&style.field("Socket", &socket.display().to_string()));
-        out::line("");
-        out::line(&format!("To start Fleet and keep it running, run `{FLEETD} install`."));
         return Err(Failure::Silent(2));
     }
     let Some(status) = ctx.op::<FleetStatusOp>(&client, Call::of::<FleetStatusOp>(&NoInput {})).await? else {

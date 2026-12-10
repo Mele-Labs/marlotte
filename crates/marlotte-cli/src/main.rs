@@ -1,7 +1,8 @@
 //! `marlotte`: Marlotte's Fleet from a terminal. `marlotte call` runs any operation in the
 //! catalogue; `reports`, `events` and `fleet` are typed wrappers over the operations they name.
-//! Output is written for people; `--json` prints the reply exactly as the API sent it, for agents.
-//! The design is `docs/fleet/api.md`, "The CLI".
+//! Output is written for people; `--json` prints the reply exactly as the API sent it, for agents,
+//! and every failure as one `{"ok":false,"error":{"code","message"}}` object on stdout. The design
+//! is `docs/fleet/api.md`, "The CLI".
 //!
 //! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when Fleet could not be reached
 //! or started, 64 when the command itself was wrong and nothing was sent.
@@ -16,8 +17,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use marlotte_fleet_api::{parse_caller_header, Call, FleetError, Operation, Reply};
-use marlotte_fleet_client::{find_fleetd, ClientError, FleetClient, FLEETD};
+use marlotte_fleet_api::{parse_caller_header, Call, Catalogue, CatalogueList, FleetError, Operation, Reply};
+use marlotte_fleet_client::{find_fleetd, ClientError, FleetClient, CALLER_ENV};
 use serde_json::Value;
 
 use crate::out::Style;
@@ -26,12 +27,17 @@ use crate::out::Style;
 const USAGE: u8 = 64;
 
 #[derive(Parser)]
-#[command(name = "marlotte", version, about = "Marlotte's Fleet from a terminal.")]
+#[command(
+    name = "marlotte",
+    version,
+    about = "Send feedback reports about Marlotte and read them back.",
+    after_help = "Examples:\n  marlotte reports send --note \"The footer overlaps the Save button\"\n  marlotte reports list\n  marlotte events follow"
+)]
 struct Cli {
-    /// Print the reply exactly as the API sent it, on one line, for agents.
+    /// Print Fleet's reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
     #[arg(long, global = true)]
     json: bool,
-    /// Call as KIND:ID, such as job:8b03ffe6. Overrides MARLOTTE_CALLER.
+    /// Act as this caller, such as job:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
     #[arg(long, global = true, value_name = "KIND:ID")]
     caller: Option<String>,
     #[command(subcommand)]
@@ -40,55 +46,55 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Send, list and read reports about Marlotte.
+    /// Send, list and read feedback reports.
     Reports {
         #[command(subcommand)]
         verb: ReportsVerb,
     },
-    /// Watch what Fleet changes, as it happens.
+    /// Watch what changes in Fleet as it happens.
     Events {
         #[command(subcommand)]
         verb: EventsVerb,
     },
-    /// Fleet itself.
+    /// Check that Fleet, the local service that keeps reports, is running.
     Fleet {
         #[command(subcommand)]
         verb: FleetVerb,
     },
-    /// Run any operation in Fleet's catalogue.
+    /// Run any Fleet operation by name, for scripts. List them with `marlotte call catalogue.list`.
     Call(CallArgs),
 }
 
 #[derive(Subcommand)]
 enum ReportsVerb {
-    /// Save a report in Fleet (reports.create).
+    /// Save a report in Fleet.
     Send(Box<reports::SendArgs>),
-    /// Reports, newest first (reports.list).
+    /// List reports, newest first.
     List(reports::ListArgs),
-    /// One report in full (reports.show).
+    /// Show one report in full.
     Show(reports::ShowArgs),
 }
 
 #[derive(Subcommand)]
 enum EventsVerb {
-    /// Print Fleet's events from a cursor, then live ones, until Ctrl-C.
+    /// Print events as they happen, until Ctrl-C. Starts from now unless told otherwise.
     Follow(events::FollowArgs),
 }
 
 #[derive(Subcommand)]
 enum FleetVerb {
-    /// Whether Fleet runs, where, and how full it is (fleet.status).
+    /// Show whether Fleet is running, where it keeps its files, and how full they are.
     Status,
 }
 
 #[derive(Args)]
 struct CallArgs {
-    /// The operation, such as reports.show. `marlotte call catalogue.list` lists them all.
+    /// The operation, such as reports.show.
     op: String,
     /// The operation's version; the newest when left out.
     #[arg(long = "v", value_name = "N")]
     v: Option<u32>,
-    /// The input as JSON, or `-` to read it from stdin.
+    /// What to give the operation, as JSON, or `-` to read it from stdin.
     #[arg(long, value_name = "JSON", default_value = "{}")]
     input: String,
 }
@@ -96,14 +102,25 @@ struct CallArgs {
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(e) => {
+        Err(e) if !e.use_stderr() => {
             let _ = e.print();
-            return if e.use_stderr() { ExitCode::from(USAGE) } else { ExitCode::SUCCESS };
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            // The flags did not parse, so whether `--json` was given is read from the arguments.
+            if std::env::args_os().any(|arg| arg == "--json") {
+                out::line(&failure_json("usage", &usage_sentence(&e)));
+            } else {
+                let _ = e.print();
+            }
+            return ExitCode::from(USAGE);
         }
     };
     let ctx = Ctx {
         json: cli.json,
         caller: cli.caller,
+        // Flags are named in errors, except where the input is the caller's own JSON.
+        flags: !matches!(cli.command, Command::Call(_)),
         style: Style::detect(),
     };
     let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
@@ -115,14 +132,40 @@ fn main() -> ExitCode {
     };
     match runtime.block_on(run(&ctx, cli.command)) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(failure) => failure.report(ctx.json),
+        Err(failure) => failure.report(&ctx),
+    }
+}
+
+/// A clap error's first sentence, without `error: `, for a JSON failure.
+fn usage_sentence(error: &clap::Error) -> String {
+    let rendered = error.render().to_string();
+    let first = rendered.split("\n\n").next().unwrap_or_default();
+    first.trim().trim_start_matches("error:").trim().to_owned()
+}
+
+fn failure_json(code: &str, message: &str) -> String {
+    serde_json::json!({ "ok": false, "error": { "code": code, "message": message } }).to_string()
+}
+
+/// Whoever is calling must be KIND:ID, from `--caller` or else `MARLOTTE_CALLER`, before anything
+/// is sent.
+fn check_caller(ctx: &Ctx) -> Result<(), Failure> {
+    const EXAMPLE: &str = "KIND:ID, such as job:8b03ffe6";
+    match &ctx.caller {
+        Some(caller) => parse_caller_header(Some(caller)).map(drop).map_err(|_| {
+            Failure::Usage(format!("--caller must be {EXAMPLE}. KIND is person, agent, job, app or service."))
+        }),
+        None => match std::env::var(CALLER_ENV).ok().filter(|caller| !caller.is_empty()) {
+            Some(caller) => parse_caller_header(Some(&caller))
+                .map(drop)
+                .map_err(|_| Failure::Usage(format!("{CALLER_ENV} is \"{caller}\"; it must be {EXAMPLE}."))),
+            None => Ok(()),
+        },
     }
 }
 
 async fn run(ctx: &Ctx, command: Command) -> Result<(), Failure> {
-    if let Some(caller) = &ctx.caller {
-        parse_caller_header(Some(caller)).map_err(|e| Failure::Usage(format!("--caller: {e}")))?;
-    }
+    check_caller(ctx)?;
     match command {
         Command::Reports { verb: ReportsVerb::Send(args) } => reports::send(ctx, *args).await,
         Command::Reports { verb: ReportsVerb::List(args) } => reports::list(ctx, args).await,
@@ -146,21 +189,56 @@ async fn call(ctx: &Ctx, args: CallArgs) -> Result<(), Failure> {
     };
     let input: Value =
         serde_json::from_str(&text).map_err(|e| Failure::Usage(format!("The input is not JSON: {e}.")))?;
-    let mut call = Call::new(args.op, input);
+    let op = args.op;
+    let mut call = Call::new(op.clone(), input);
     call.v = args.v;
     let client = ctx.connect().await?;
     let reply = ctx.send(&client, call).await?;
     if !ctx.json {
         let result = reply.result.unwrap_or(Value::Null);
-        out::line(&serde_json::to_string_pretty(&result).unwrap_or_default());
+        match serde_json::from_value::<Catalogue>(result.clone()).ok().filter(|_| op == CatalogueList::NAME) {
+            Some(catalogue) => catalogue_rows(&catalogue).iter().for_each(|row| out::line(row)),
+            None => out::line(&serde_json::to_string_pretty(&result).unwrap_or_default()),
+        }
     }
     Ok(())
+}
+
+/// One line per operation: `reports.create  v1  writes  reports.write`.
+fn catalogue_rows(catalogue: &Catalogue) -> Vec<String> {
+    let rows: Vec<[String; 4]> = catalogue
+        .operations
+        .iter()
+        .map(|op| {
+            [
+                op.name.clone(),
+                format!("v{}", op.v),
+                if op.mutating { "writes" } else { "reads" }.to_owned(),
+                op.permission.map_or("none", |permission| permission.as_str()).to_owned(),
+            ]
+        })
+        .collect();
+    let width = |column: usize| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0);
+    let widths = [width(0), width(1), width(2)];
+    rows.iter()
+        .map(|row| {
+            format!(
+                "{}  {}  {}  {}",
+                out::pad(&row[0], widths[0]),
+                out::pad(&row[1], widths[1]),
+                out::pad(&row[2], widths[2]),
+                row[3]
+            )
+        })
+        .collect()
 }
 
 /// What every command shares: the global flags and how to style output.
 pub struct Ctx {
     pub json: bool,
     caller: Option<String>,
+    /// Whether an error names the flag that caused it, rather than the API's input field.
+    flags: bool,
     pub style: Style,
 }
 
@@ -235,60 +313,88 @@ impl From<ClientError> for Failure {
 }
 
 impl Failure {
-    pub fn usage(path: &std::path::Path, what: &str, e: impl std::fmt::Display) -> Self {
-        Failure::Usage(format!("{} {what}: {e}.", path.display()))
-    }
-
-    fn report(self, json: bool) -> ExitCode {
+    /// Says why on stderr, or under `--json` as one error object on stdout, and gives the exit status.
+    fn report(self, ctx: &Ctx) -> ExitCode {
+        let say = |code: &str, message: &str, status: u8| {
+            if ctx.json {
+                out::line(&failure_json(code, message));
+            } else {
+                eprintln!("{message}");
+            }
+            ExitCode::from(status)
+        };
         match self {
             Failure::Reply(reply) => {
-                if json {
+                if ctx.json {
                     out::line(&serde_json::to_string(&reply).unwrap_or_default());
                 } else if let Some(error) = &reply.error {
-                    say_error(error);
+                    say_error(error, ctx.flags);
                 }
                 ExitCode::FAILURE
             }
             Failure::Rejected(error) => {
-                if json {
+                if ctx.json {
                     // What Fleet sent: a reply's shape with no receipt, since nothing ran.
                     out::line(&serde_json::json!({ "ok": false, "error": error }).to_string());
                 } else {
-                    say_error(&error);
+                    say_error(&error, ctx.flags);
                 }
                 ExitCode::FAILURE
             }
-            Failure::Client(message) => {
-                eprintln!("{message}");
-                ExitCode::FAILURE
-            }
-            Failure::Unreachable(message) => {
-                eprintln!("{message}");
-                eprintln!("To start Fleet and keep it running, run `{FLEETD} install`.");
-                ExitCode::from(2)
-            }
-            Failure::NoHome(message) => {
-                eprintln!("{message}");
-                ExitCode::from(2)
-            }
-            Failure::Usage(message) => {
-                eprintln!("{message}");
-                ExitCode::from(USAGE)
-            }
+            Failure::Client(message) => say("internal", &message, 1),
+            Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
+            Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Silent(status) => ExitCode::from(status),
         }
     }
 }
 
-/// An error's sentence on stderr, then the input field it is about, when it names one.
-fn say_error(error: &FleetError) {
-    eprintln!("{}", error.message);
-    if let Some(field) = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty()) {
-        eprintln!("Field: {field}");
+/// The API's input fields as the flags that set them.
+const FLAGS: [(&str, &str); 8] = [
+    ("limit", "--limit"),
+    ("before", "--before"),
+    ("channel", "--channel"),
+    ("cursor", "--cursor"),
+    ("screenshot", "--screenshot"),
+    ("screenshot.data", "--screenshot"),
+    ("wire_events", "--wire-events"),
+    ("fleet_log", "--fleet-log"),
+];
+
+/// An error's sentence on stderr. For a typed command it names the flag, such as `--limit must be
+/// from 1 to 1000.`; for `marlotte call` it names the input field on a line of its own.
+fn say_error(error: &FleetError, flags: bool) {
+    let field = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty());
+    match (field, flags) {
+        (Some(field), true) => {
+            let flag = FLAGS.iter().find(|(name, _)| *name == field).map_or(field, |(_, flag)| flag);
+            eprintln!("{}", error.message.replace(&format!("`{field}`"), flag));
+        }
+        (Some(field), false) => {
+            eprintln!("{}", error.message);
+            eprintln!("Field: {field}");
+        }
+        (None, _) => eprintln!("{}", error.message),
     }
 }
 
 /// A file named on the command line, read whole.
 pub fn read_file(path: &PathBuf) -> Result<Vec<u8>, Failure> {
-    std::fs::read(path).map_err(|e| Failure::usage(path, "could not be read", e))
+    std::fs::read(path).map_err(|e| {
+        let shown = path.display();
+        Failure::Usage(match e.kind() {
+            std::io::ErrorKind::NotFound => format!("There is no file at {shown}."),
+            std::io::ErrorKind::PermissionDenied => format!("Can't read {shown}: permission denied."),
+            _ if path.is_dir() => format!("{shown} is a folder, not a file."),
+            _ => format!("Can't read {shown}: {}.", reason(&e)),
+        })
+    })
+}
+
+/// An I/O error's reason in lower case, without its `(os error 5)` tail.
+fn reason(e: &std::io::Error) -> String {
+    let text = e.to_string();
+    let text = text.split(" (os error").next().unwrap_or_default();
+    let mut chars = text.chars();
+    chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }

@@ -102,13 +102,21 @@ fn local(at: &str) -> Option<(OffsetDateTime, &'static str)> {
     })
 }
 
-/// Short: `10 Dec 21:04`, with the year when it is not this year's.
-pub fn when(at: &str) -> String {
+/// Whether `time` falls on today's date in its own offset.
+fn is_today(time: OffsetDateTime) -> bool {
+    OffsetDateTime::now_utc().to_offset(time.offset()).date() == time.date()
+}
+
+/// Short: `10 Dec 21:04`, with the year when it is not this year's. With `time_only_today`, a time
+/// on today's date is just `21:04`.
+pub fn when(at: &str, time_only_today: bool) -> String {
     let Some((time, zone)) = local(at) else {
         return at.to_owned();
     };
     let this_year = OffsetDateTime::now_utc().to_offset(time.offset()).year();
-    let text = if time.year() == this_year {
+    let text = if time_only_today && is_today(time) {
+        time.format(format_description!("[hour]:[minute]"))
+    } else if time.year() == this_year {
         time.format(format_description!("[day padding:none] [month repr:short] [hour]:[minute]"))
     } else {
         time.format(format_description!("[day padding:none] [month repr:short] [year] [hour]:[minute]"))
@@ -126,13 +134,21 @@ pub fn date(at: &str) -> String {
         .unwrap_or_else(|_| at.to_owned())
 }
 
-/// The time of day: `21:04:11`.
-pub fn clock(at: &str) -> String {
+/// When an event happened: `21:04:11` today, `10 Dec 16:45:39` on an earlier day, with the year
+/// when it is not this year's.
+pub fn stamp(at: &str) -> String {
     let Some((time, _)) = local(at) else {
         return at.to_owned();
     };
-    time.format(format_description!("[hour]:[minute]:[second]"))
-        .unwrap_or_else(|_| at.to_owned())
+    let this_year = OffsetDateTime::now_utc().to_offset(time.offset()).year();
+    let text = if is_today(time) {
+        time.format(format_description!("[hour]:[minute]:[second]"))
+    } else if time.year() == this_year {
+        time.format(format_description!("[day padding:none] [month repr:short] [hour]:[minute]:[second]"))
+    } else {
+        time.format(format_description!("[day padding:none] [month repr:short] [year] [hour]:[minute]:[second]"))
+    };
+    text.unwrap_or_else(|_| at.to_owned())
 }
 
 /// A size as Fleet's own notes write it: `512 B`, `12 KB`, `1.4 MB`, `2 GB` (1024-based).
@@ -190,6 +206,18 @@ mod tests {
     }
 
     #[test]
+    fn an_earlier_day_shows_its_date_and_today_only_its_time() {
+        let now = OffsetDateTime::now_utc();
+        let today = now.format(&Rfc3339).unwrap();
+        let earlier = (now - time::Duration::days(3)).format(&Rfc3339).unwrap();
+        assert_eq!(stamp(&today).len(), 8, "{}", stamp(&today));
+        assert!(stamp(&earlier).len() > 8, "{}", stamp(&earlier));
+        assert_eq!(when(&today, true).len(), 5);
+        assert!(when(&today, false).len() > 5);
+        assert!(when(&earlier, true).len() > 5);
+    }
+
+    #[test]
     fn fit_cuts_with_an_ellipsis() {
         assert_eq!(fit("abcdef", Some(4)), "abc…");
         assert_eq!(fit("abcd", Some(4)), "abcd");
@@ -198,6 +226,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_time_is_shown_as_sent() {
-        assert_eq!(when("yesterday"), "yesterday");
+        assert_eq!(when("yesterday", false), "yesterday");
+        assert_eq!(stamp("yesterday"), "yesterday");
     }
 }
