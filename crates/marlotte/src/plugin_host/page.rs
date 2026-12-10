@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 
 use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOUNDS};
 use crate::labels::labelled;
-use crate::shared_states::{button, chip, ring, state_body, state_chip, Outcome, Run, State, Why};
+use crate::shared_states::{button, chip, ring, state_body, state_chip, Look, Outcome, Run, State, Why};
 use crate::theme::{self, ThemeSnapshot};
 
 /// The insertion indicator's thickness, in points: a line, not a control, so not the focus ring's width.
@@ -38,8 +38,10 @@ pub struct Block {
     /// The plugin's content, which tracks this handle.
     pub content: FocusHandle,
     pub inspect: FocusHandle,
-    /// The shared state's one action.
+    /// The shared state's action that brings the plugin back.
     pub action: FocusHandle,
+    /// The shared state's action that reads what the block saved.
+    pub read: FocusHandle,
     view: Option<Result<AnyView, String>>,
 }
 
@@ -62,6 +64,7 @@ impl Block {
             content: cx.focus_handle(),
             inspect: stop(cx),
             action: stop(cx),
+            read: stop(cx),
             view: None,
         }
     }
@@ -466,13 +469,17 @@ impl Page {
     }
 
     /// Focus in a block's custom view or its frame has nowhere to stay once a shared state is drawn in their place:
-    /// it moves to the state's action, or to the block's handle where the state has none.
+    /// it moves to the state's action, then to its read action, or to the block's handle where the state has neither.
     fn rehome_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         for block in &self.blocks {
             let block = block.read(cx);
             let Some(state) = block.state(cx) else { continue };
             if block.frame.contains_focused(window, cx) || block.content.is_focused(window) {
-                let to = if state.action("").is_some() { block.action.clone() } else { block.handle.clone() };
+                let to = match (state.recover(), state.read()) {
+                    (Some(_), _) => block.action.clone(),
+                    (None, Some(_)) => block.read.clone(),
+                    (None, None) => block.handle.clone(),
+                };
                 window.focus(&to, cx);
                 return;
             }
@@ -502,8 +509,8 @@ impl Page {
             _ => None,
         };
         let (height, saved) = (data.height, data.evidence());
-        let [handle, resize, frame, content, inspect, action] =
-            [&data.handle, &data.resize, &data.frame, &data.content, &data.inspect, &data.action].map(Clone::clone);
+        let [handle, resize, frame, content, inspect, action, read] =
+            [&data.handle, &data.resize, &data.frame, &data.content, &data.inspect, &data.action, &data.read].map(Clone::clone);
 
         let gutter = theme.layout("drag_gutter");
         let hairline = theme.layout("hairline");
@@ -553,9 +560,9 @@ impl Page {
         let gutter_el = div().w(gutter).flex_none().flex().justify_center()
             .child(labelled(handle_el, Role::Button, format!("Move {title}")));
 
-        // The header: title, source, state, and the Host Actions.
+        // The header: title and source, then the state's chip and the Host Actions pushed right, as A2 draws them.
         let inspected = block.clone();
-        let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, false, window, theme)
+        let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, Look::Quiet, window, theme)
             .debug_selector(|| format!("inspect-{place}"))
             .on_click(cx.listener(move |page, _, window, cx| page.inspect(inspected.clone(), window, cx)));
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
@@ -567,8 +574,9 @@ impl Page {
             .child(theme.text("label-md").apply(div()).min_w_0().debug_selector(|| format!("title-{place}"))
                 .text_color(theme.color("ink-primary")).child(title.clone()))
             .child(source)
-            .children(state.as_ref().map(|state| state_chip(state, theme)))
-            .child(div().ml_auto().child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
+            .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
+                .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
+                .child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
 
         // The content slot, a window-coloured panel as studies A1 and A2 draw it: the shared state in place of the
         // content, or the host-drawn lines and the custom view.
@@ -585,11 +593,14 @@ impl Page {
                         let block = block.clone();
                         Rc::new(move |window: &mut Window, cx: &mut App| {
                             window.focus(&back, cx);
-                            block.update(cx, |block, _| block.view = None);
+                            block.update(cx, |block, _| {
+                                block.view = None;
+                                block.outcome = None;
+                            });
                             set_enabled(&plugin, true, cx);
                         }) as Run
                     }),
-                    State::Repair | State::Error => {
+                    State::Repair | State::Error(_) => {
                         let block = block.clone();
                         Some(Rc::new(move |window: &mut Window, cx: &mut App| {
                             window.focus(&back, cx);
@@ -601,7 +612,12 @@ impl Page {
                     }
                     _ => None,
                 };
-                let body = state_body(format!("state-{id}").into(), state, &plugin, saved, run.map(|run| (&action, run)), window, theme);
+                let (page, inspected) = (cx.entity().downgrade(), block.clone());
+                let open: Run = Rc::new(move |window: &mut Window, cx: &mut App| {
+                    page.update(cx, |page, cx| page.inspect(inspected.clone(), window, cx)).ok();
+                });
+                let (recover, read) = (run.map(|run| (&action, run)), Some((&read, open)));
+                let body = state_body(format!("state-{id}").into(), state, &plugin, saved, recover, read, window, theme);
                 slot.child(body)
             }
             None => {
@@ -745,7 +761,7 @@ impl Page {
             ("Resource", field_text(fields, "evidence.resource").unwrap_or_default()),
         ];
         let title = data.title();
-        let close = button("inspector-close", "Close", &self.close, false, window, theme)
+        let close = button("inspector-close", "Close", &self.close, Look::Quiet, window, theme)
             .on_click(cx.listener(|page, _, window, cx| page.close_inspector(window, cx)));
         let close = labelled(close, Role::Button, "Close inspector");
         let heading = theme.text("title-md").apply(div()).min_w_0().text_color(theme.color("on-sidebar")).child(title.clone());

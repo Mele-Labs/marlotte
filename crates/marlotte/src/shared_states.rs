@@ -1,5 +1,6 @@
-//! The shared states a block shows in place of its content: unavailable, offline, repair, loading and error. The
-//! host draws them, the same for every kind, in the block's own content slot; a kind's fixtures only name them.
+//! The shared states a block shows in place of its content: unavailable, disabled, offline, repair, loading and
+//! error. The host draws them, the same for every kind, in the block's own content slot, with the chips, copy and
+//! buttons of study A2; a kind's fixtures only name them.
 //! Also the host's small controls they and the block wrapper share: a status chip, a button and the focus ring.
 
 use std::rc::Rc;
@@ -15,13 +16,19 @@ use crate::theme::ThemeSnapshot;
 #[serde(rename_all = "lowercase")]
 pub enum Outcome {
     Unavailable,
+    /// The plugin turned off for the project, as study A2 draws it.
+    Disabled,
     Offline,
     Repair,
     Loading,
     Error,
 }
 
-pub const OUTCOMES: [Outcome; 5] = [Outcome::Unavailable, Outcome::Offline, Outcome::Repair, Outcome::Loading, Outcome::Error];
+pub const OUTCOMES: [Outcome; 6] =
+    [Outcome::Unavailable, Outcome::Disabled, Outcome::Offline, Outcome::Repair, Outcome::Loading, Outcome::Error];
+
+/// The cause an error fixture names, study A2's.
+pub const FIXTURE_CAUSE: &str = "Worker exited (timeout 30s)";
 
 /// Why a block's plugin cannot draw it.
 #[derive(Clone, Debug, PartialEq)]
@@ -39,35 +46,47 @@ pub enum State {
     Offline,
     Repair,
     Loading,
-    Error,
+    /// The error's cause, in words.
+    Error(String),
 }
 
 impl From<Outcome> for State {
     fn from(outcome: Outcome) -> Self {
         match outcome {
             Outcome::Unavailable => State::Unavailable(Why::Missing),
+            Outcome::Disabled => State::Unavailable(Why::Disabled),
             Outcome::Offline => State::Offline,
             Outcome::Repair => State::Repair,
             Outcome::Loading => State::Loading,
-            Outcome::Error => State::Error,
+            Outcome::Error => State::Error(FIXTURE_CAUSE.into()),
         }
     }
 }
 
-/// What a state's one action does when pressed.
+/// What a state's button does when pressed.
 pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
+/// How a host button looks, as study A2 draws them: filled only for the action that turns a plugin on or grants it
+/// access, accent for a recovery, quiet for the rest, and recessed for one the state cannot use.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Look {
+    Filled,
+    Accent,
+    Quiet,
+    Recessed,
+}
+
 impl State {
-    /// The chip's words and its background role; the text is the role's ink pair, [`ink_on`].
+    /// The chip's words and their ink role, drawn quiet on the `window` tint.
     pub fn chip(&self) -> (&'static str, &'static str) {
         match self {
-            State::Unavailable(Why::Disabled) => ("Disabled", "disabled-surface"),
+            State::Unavailable(Why::Disabled) => ("Disabled", "ink-secondary"),
             State::Unavailable(Why::Failed(_)) => ("Failed", "attention"),
-            State::Unavailable(Why::Missing) => ("Not installed", "attention"),
+            State::Unavailable(Why::Missing) => ("Missing", "attention"),
             State::Offline => ("Offline", "attention"),
             State::Repair => ("Needs repair", "attention"),
-            State::Loading => ("Loading", "selection"),
-            State::Error => ("Error", "attention"),
+            State::Loading => ("Loading", "primary"),
+            State::Error(_) => ("Error", "attention"),
         }
     }
 
@@ -82,26 +101,46 @@ impl State {
             State::Offline => ("Provider unreachable".into(), "The cached result stays readable.".into()),
             State::Repair => (format!("{plugin} needs repair"), "Its API version no longer matches the host's.".into()),
             State::Loading => (format!("Loading {plugin}"), String::new()),
-            State::Error => (format!("{plugin} hit an error"), "The previous snapshot is intact.".into()),
+            State::Error(cause) => (cause.clone(), "The previous snapshot is intact.".into()),
         }
     }
 
-    /// The words on the state's action, where it has one.
-    pub fn action(&self, plugin: &str) -> Option<String> {
+    /// The button that brings the plugin back, where the state has one, and its look.
+    pub fn recover(&self) -> Option<(&'static str, Look)> {
         match self {
-            State::Unavailable(Why::Disabled) => Some(format!("Enable {plugin}")),
-            State::Unavailable(Why::Failed(_)) => Some(format!("Retry {plugin}")),
-            State::Repair => Some("Repair and reconnect".into()),
-            State::Error => Some("Retry".into()),
+            State::Unavailable(Why::Disabled) => Some(("Enable plugin", Look::Filled)),
+            State::Unavailable(Why::Failed(_)) | State::Error(_) => Some(("Retry", Look::Accent)),
+            State::Repair => Some(("Repair and reconnect", Look::Accent)),
             State::Unavailable(Why::Missing) | State::Offline | State::Loading => None,
+        }
+    }
+
+    /// The button that reads what the block saved, where the state has one. It opens the block's inspector.
+    pub fn read(&self) -> Option<&'static str> {
+        match self {
+            State::Offline => Some("View cached"),
+            State::Unavailable(Why::Disabled | Why::Failed(_)) => Some("Saved receipt"),
+            State::Unavailable(Why::Missing) => Some("Read saved summary"),
+            State::Repair | State::Loading | State::Error(_) => None,
+        }
+    }
+
+    /// A button study A2 draws for the state that it cannot use yet, recessed, and why.
+    pub fn unusable(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            State::Offline => Some(("Sync", "Unavailable while the provider is unreachable.")),
+            State::Error(_) => Some(("View log", "Unavailable: the host keeps no worker log yet.")),
+            _ => None,
         }
     }
 }
 
-/// The state's chip, for the block's header.
+/// The state's chip, for the block's header: quiet, its words in the state's ink on the `window` tint.
 pub fn state_chip(state: &State, theme: &ThemeSnapshot) -> Div {
-    let (words, tone) = state.chip();
-    chip(words, tone, theme)
+    let (words, ink) = state.chip();
+    theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
+        .bg(theme.color("window")).text_color(theme.color(ink))
+        .child(words)
 }
 
 /// The ink role the registry pairs with the background role `tone`: `disabled-ink` on `disabled-surface`, otherwise
@@ -121,13 +160,15 @@ pub fn chip(words: impl Into<SharedString>, tone: &str, theme: &ThemeSnapshot) -
 }
 
 /// The state's body, drawn in the content slot. `saved` is the block's saved evidence summary, shown wherever the
-/// content itself is not; `action` is the focus handle and behaviour of the state's one button.
+/// content itself is not; `recover` and `read` are the focus handle and behaviour of the state's buttons.
+#[allow(clippy::too_many_arguments)]
 pub fn state_body(
     id: SharedString,
     state: &State,
     plugin: &str,
     saved: Option<SharedString>,
-    action: Option<(&FocusHandle, Run)>,
+    recover: Option<(&FocusHandle, Run)>,
+    read: Option<(&FocusHandle, Run)>,
     window: &Window,
     theme: &ThemeSnapshot,
 ) -> impl IntoElement {
@@ -140,10 +181,21 @@ pub fn state_body(
         let skeleton = body.child(bar("3", 0.75, "elevated")).child(bar("3", 0.5, "elevated")).child(bar("8", 1., "sidebar"));
         return labelled(skeleton, Role::ProgressIndicator, headline);
     }
-    let action = action.zip(state.action(plugin)).map(|((focus, run), words)| {
-        let pressed = button(SharedString::from(format!("{id}.action")), words.clone(), focus, true, window, theme)
+    let pressable = |part: &str, words: &'static str, look: Look, (focus, run): (&FocusHandle, Run)| {
+        let pressed = button(SharedString::from(format!("{id}.{part}")), words, focus, look, window, theme)
             .on_click(move |_, window, cx| run(window, cx));
         labelled(pressed, Role::Button, words)
+    };
+    let recover = recover.zip(state.recover()).map(|(action, (words, look))| pressable("action", words, look, action));
+    let read = read.zip(state.read()).map(|(action, words)| pressable("read", words, Look::Quiet, action));
+    // Drawn as A2 draws it, but no tab stop: there is nothing it can do here.
+    let unusable = state.unusable().map(|(words, why)| {
+        let recessed = look(theme.text("label-md").apply(div().id(SharedString::from(format!("{id}.unusable")))), Look::Recessed, theme)
+            .aria_description(why).child(words);
+        labelled(recessed, Role::Button, words)
+    });
+    let buttons = (recover.is_some() || read.is_some() || unusable.is_some()).then(|| {
+        div().flex().flex_wrap().gap(theme.space("2")).pt(theme.space("1")).children(recover).children(read).children(unusable)
     });
     labelled(
         body
@@ -151,32 +203,39 @@ pub fn state_body(
             .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(detail))
             .children(saved.map(|saved| theme.text("caption-md").apply(div()).text_color(theme.color("ink-muted"))
                 .child(format!("Saved evidence: {saved}"))))
-            .children(action.map(|action| div().flex().pt(theme.space("1")).child(action))),
+            .children(buttons),
         Role::Status,
         headline,
     )
 }
 
-/// A button the host draws, with its focus ring when focused. `primary` fills it with the primary role.
+/// A button the host draws in `look`, with its focus ring when focused.
 pub fn button(
     id: impl Into<gpui::ElementId>,
     words: impl Into<SharedString>,
     focus: &FocusHandle,
-    primary: bool,
+    look: Look,
     window: &Window,
     theme: &ThemeSnapshot,
 ) -> Stateful<Div> {
-    let (bg, ink, hover, pressed) = match primary {
-        true => ("primary", "on-primary", "primary", "primary"),
-        false => ("elevated", "on-elevated", "hover", "pressed"),
+    let pressable = theme.text("label-md").apply(div().id(id.into())).track_focus(focus).tab_stop(true);
+    self::look(pressable, look, theme)
+        .child(words.into())
+        .children(focus.is_focused(window).then(|| ring(theme)))
+}
+
+/// A host button's box and colours in `look`. A recessed one has no hover or press: it cannot be used.
+fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<Div> {
+    let (bg, ink, hover, pressed) = match look {
+        Look::Filled => ("primary", "on-primary", "primary", "primary"),
+        Look::Accent => ("elevated", "primary", "hover", "pressed"),
+        Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
+        Look::Recessed => ("disabled-surface", "disabled-ink", "disabled-surface", "disabled-surface"),
     };
-    theme.text("label-md").apply(div().id(id.into())).track_focus(focus).tab_stop(true)
-        .relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
+    element.relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color(bg)).text_color(theme.color(ink))
         .hover(|style| style.bg(theme.color(hover)))
         .active(|style| style.bg(theme.color(pressed)))
-        .child(words.into())
-        .children(focus.is_focused(window).then(|| ring(theme)))
 }
 
 /// A window's outermost element, taking Tab and Shift-Tab to move focus through the window's tab stops in the order

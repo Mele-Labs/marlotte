@@ -42,7 +42,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "shared-states",
         name: "Shared states",
-        states: &["unavailable", "offline", "repair", "loading", "error"],
+        states: &["unavailable", "disabled", "offline", "repair", "loading", "error"],
         specimens: &[
             "accepted_03_extensible_plugin_provider_states_study_a2",
             // Its loading block: study C names the loading state but draws only a caption card for it.

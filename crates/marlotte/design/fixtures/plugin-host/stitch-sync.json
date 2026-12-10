@@ -12,7 +12,7 @@
         { "draw": "text", "part": "contrast-audit.summary", "field": "summary", "text": "body-sm", "color": "ink-secondary" }
       ],
       "custom_view": { "part": "contrast-audit.matrix", "label": "Contrast matrix" },
-      "fixtures": ["unavailable", "offline", "repair", "loading", "error"]
+      "fixtures": ["unavailable", "disabled", "offline", "repair", "loading", "error"]
     }
   ]
 }

@@ -174,6 +174,7 @@ fn outcome_words(outcome: Option<Outcome>) -> &'static str {
     match outcome {
         None => "None",
         Some(Outcome::Unavailable) => "Unavailable",
+        Some(Outcome::Disabled) => "Disabled",
         Some(Outcome::Offline) => "Offline",
         Some(Outcome::Repair) => "Repair",
         Some(Outcome::Loading) => "Loading",

@@ -26,7 +26,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
     assert_eq!(listed, [
         ("voyage-row", &["rest", "focused"][..]),
         ("block-wrapper", &["rest", "selected", "content-focused", "inspecting"]),
-        ("shared-states", &["unavailable", "offline", "repair", "loading", "error"]),
+        ("shared-states", &["unavailable", "disabled", "offline", "repair", "loading", "error"]),
         ("drag-resize", &["handle-focused", "grabbed", "aimed", "resizing"]),
         ("crew-avatar", &["neutral", "thinking", "working"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
@@ -43,7 +43,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
 #[test]
 fn every_reference_is_a_catalogued_state_cut_from_its_specimens_at_its_crop() {
     let manifest = references::manifest();
-    assert_eq!(manifest.references.len(), 16);
+    assert_eq!(manifest.references.len(), 17);
     assert!(manifest.offline.blocked.iter().any(|url| url.starts_with("https://fonts.googleapis.com")), "the fonts were blocked");
     for reference in &manifest.references {
         let entry = entry(&reference.component).unwrap_or_else(|| panic!("{} is not in the catalogue", reference.id));

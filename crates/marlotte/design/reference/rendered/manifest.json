@@ -19,9 +19,9 @@
       "JetBrains Mono"
     ],
     "fonts_used": {
-      ".SF NS": 1335,
+      ".SF NS": 1517,
       "Apple Symbols": 12,
-      "Courier": 96,
+      "Courier": 126,
       "Helvetica": 294
     }
   },
@@ -252,6 +252,65 @@
       "state": "unavailable",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_03_extensible_plugin_provider_states_study_a2/code.html",
+      "selector": "section > :nth-child(3)",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 960,
+        "y": 133,
+        "width": 448,
+        "height": 140
+      },
+      "png": "shared-states.unavailable.midnight.png",
+      "png_sha256": "4a777d783c425f8a1550523e275be2c2c9f617616da92a4559436871e7cb61da",
+      "text_boxes": [
+        [
+          16,
+          18,
+          122.14,
+          16
+        ],
+        [
+          380.81,
+          18,
+          43.19,
+          15
+        ],
+        [
+          28,
+          60,
+          38.33,
+          15
+        ],
+        [
+          66.33,
+          61,
+          108.03,
+          14
+        ],
+        [
+          174.36,
+          60,
+          233.22,
+          15
+        ],
+        [
+          38,
+          90,
+          120.36,
+          15
+        ]
+      ]
+    },
+    {
+      "id": "shared-states.disabled.midnight",
+      "component": "shared-states",
+      "state": "disabled",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/accepted_03_extensible_plugin_provider_states_study_a2/code.html",
       "selector": "section > :nth-child(2)",
       "viewport": {
         "width": 1440,
@@ -264,7 +323,7 @@
         "width": 448,
         "height": 140
       },
-      "png": "shared-states.unavailable.midnight.png",
+      "png": "shared-states.disabled.midnight.png",
       "png_sha256": "0de53596a27d56c5860f08b3e367a68e6b065752925f4f67f9c91d297fc1cdf7",
       "text_boxes": [
         [

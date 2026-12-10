@@ -7,7 +7,7 @@ use gpui::{point, Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestCo
 use super::*;
 use crate::labels::LabelBook;
 use crate::plugin_host::page::{Edit, Gesture};
-use crate::shared_states::State;
+use crate::shared_states::{State, FIXTURE_CAUSE};
 use crate::theme::tests::scratch;
 
 /// A test app that lays text out with Core Text, as the real window does.
@@ -112,7 +112,7 @@ impl Open {
             for (place, block) in page.blocks.iter().enumerate() {
                 let block = block.read(cx);
                 let handles = [("handle", &block.handle), ("resize", &block.resize), ("frame", &block.frame),
-                    ("content", &block.content), ("inspect", &block.inspect), ("action", &block.action)];
+                    ("content", &block.content), ("inspect", &block.inspect), ("action", &block.action), ("read", &block.read)];
                 if let Some((name, _)) = handles.iter().find(|(_, handle)| **handle == focused) {
                     return format!("{name}-{place}");
                 }
@@ -720,8 +720,8 @@ fn turning_off_or_failing_a_plugin_keeps_the_block_and_draws_it_unavailable_in_p
     let before = kept(&mut open);
 
     for (off, headline, action) in [
-        (None, "Stitch Sync is turned off for this project", "Enable Stitch Sync"),
-        (Some("Worker exited after a 30 s timeout"), "Stitch Sync failed", "Retry Stitch Sync"),
+        (None, "Stitch Sync is turned off for this project", "Enable plugin"),
+        (Some("Worker exited after a 30 s timeout"), "Stitch Sync failed", "Retry"),
     ] {
         open.cx.update(|_, cx| match off {
             None => plugin_host::set_enabled(STITCH, false, cx),
@@ -823,6 +823,42 @@ fn each_shared_state_a_fixture_names_draws_in_the_blocks_content_slot() {
     assert!(open.with_page(|page, _, cx| page.set_outcome(0, Some(Outcome::Offline), cx)));
     let offline = open.label(Role::Status, "Provider unreachable").expect("Fleet's block shows the same shared state");
     assert!(within(offline, open.drawn("slot-0".into())));
+    open.close();
+}
+
+#[test]
+fn each_shared_state_draws_a2s_quiet_chip_beside_inspect_and_a2s_buttons() {
+    let mut cx = app();
+    let mut open = open("plugin-a2", &mut cx);
+    let block = open.drawn(format!("block-{AUDIT}"));
+    for (outcome, buttons) in [
+        (Outcome::Unavailable, &["Read saved summary"][..]),
+        (Outcome::Disabled, &["Enable plugin", "Saved receipt"]),
+        (Outcome::Offline, &["View cached", "Sync"]),
+        (Outcome::Repair, &["Repair and reconnect"]),
+        (Outcome::Error, &["Retry", "View log"]),
+    ] {
+        assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(outcome), cx)));
+        let (chip, inspect) = (open.drawn(format!("state-chip-{AUDIT}")), open.drawn(format!("inspect-{AUDIT}")));
+        assert!(chip.right() <= inspect.left() && chip.left() > block.center().x, "{outcome:?}: the chip sits right, before Inspect");
+        for words in buttons {
+            assert!(open.label(Role::Button, words).is_some(), "{outcome:?}: {words} is drawn");
+        }
+    }
+    assert!(open.label(Role::Status, FIXTURE_CAUSE).is_some(), "the error names its cause");
+    assert_eq!(State::from(Outcome::Disabled).chip(), ("Disabled", "ink-secondary"));
+    assert!(OUTCOMES.iter().all(|&outcome| ["attention", "primary", "ink-secondary"].contains(&State::from(outcome).chip().1)));
+
+    // A read action opens the block's inspector; Enable plugin brings the view back.
+    assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Offline), cx)));
+    let cached = open.label(Role::Button, "View cached").unwrap().center();
+    open.click(cached);
+    assert!(open.bounds("inspector".into()).is_some(), "View cached opens the inspector");
+    open.press_key("escape");
+    assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Disabled), cx)));
+    let enable = open.label(Role::Button, "Enable plugin").unwrap().center();
+    open.click(enable);
+    assert!(open.label(Role::Region, "Contrast matrix").is_some(), "Enable plugin brings the view back");
     open.close();
 }
 
