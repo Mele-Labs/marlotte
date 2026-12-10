@@ -243,4 +243,9 @@ Tests: `cargo test -p marlotte --lib voyage_slice` at `71bfa01`, 7 passed.
 
 ## Resolution
 
-Filled in by the owning Job.
+Fixed in `80378b5`, and checked in [the batch 3 review](2026-12-10-voyage-slice-batch-3-implementation.md#fixes-35-to-45), which found 36 to 45 met and 35 partial at 360.
+
+| Finding | Status | How |
+|---|---|---|
+| 35 | resolved | `80378b5` for 1440, 1024 and 768. `344a970` for 360: below 768 the project crumb is dropped, and the voyage crumb keeps at least about 96pt and shows at least 6 characters, with a test. Lead engineer checked the 360 render in both themes. |
+| 36 to 45 | resolved | `80378b5`, met in the batch 3 review. Fix 44 left the wrapped heading starting with "·", raised as finding 58. |
