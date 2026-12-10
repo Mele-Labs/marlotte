@@ -45,7 +45,7 @@ Design decision required
 | Evidence | `accepted_05_spatial_drop_targets_modifiers_placement_lifecycle/code.html` (lifecycle "4 · Placed"); `crates/marlotte/src/plugin_host/page.rs` (Edit undo stack, status announcement) |
 | Authority | `authority.md`, "When a decision is missing": general alert anatomy and dismiss behaviour (alert reference Partial). Tier-2 specimen for content, step 2. |
 | User impact | A toast that vanishes before a keyboard or VoiceOver user can reach Undo turns an undoable action into one that only pointer users can undo. One that stays and stacks covers the workspace. |
-| Correction | Ask the owner to rule on toast behaviour (timing, dismissal, focus reachability, announcement, stacking, relation to ⌘Z) as a ledger entry, then build the toast as a shared component. Keep the existing status announcement as the screen-reader path. |
+| Correction | Ask the owner to rule on D1 (toast behaviour timing, dismissal, focus reachability, announcement, stacking, relation to ⌘Z) as a ledger entry, then build the toast as a shared component. Keep the existing status announcement as the screen-reader path. |
 | Acceptance criteria | A ledger entry covers each item above. The shared toast's Lab states include shown, focused Undo, undone and dismissed in both themes. A test shows ⌘Z and the toast's Undo reverse the same edit once. |
 | Design system gap | No |
 
@@ -56,11 +56,11 @@ Design decision required
 | Kind | Evidence |
 | Severity | Major |
 | Surface | Drag preview (`drag-resize` today draws only the held ring and the insertion line) |
-| Issue | The slice lists a preview that follows the pointer. The specimens draw one lifted off the page, and R03 is flat with no shadow role. The built page draws a `held_ring` on the block where it sat and an `INSERTION` line with "insert here". It has no preview, and no placeholder separate from the held card. |
-| Evidence | `crates/marlotte/src/plugin_host/page.rs` (`held_ring`, `INSERTION`, `destination()`); Spatial 05 drag handles and drop-target specimens |
+| Issue | The slice lists a preview that follows the pointer. The accepted_05 specimens do draw one: the drag-handles specimen lifts it with `shadow-2xl` and `rotate-1`, and the drop-target specimen uses `shadow-lg`. R03 is flat with no drop shadows, so the specimen's look can't be taken as drawn (`reference-index.md`, conflict D). The built page draws a `held_ring` on the block where it sat and an `INSERTION` line with "insert here". It has no preview, and no placeholder separate from the held card. |
+| Evidence | `crates/marlotte/src/plugin_host/page.rs` (`held_ring`, `INSERTION`, `destination()`); `accepted_05_spatial_drag_handles_previews_insertion_indicators` (`shadow-2xl`, `rotate-1`) and `accepted_05_spatial_drop_targets_modifiers_placement_lifecycle` (`shadow-lg`) |
 | Authority | `authority.md`, "When a decision is missing": "An elevation token for the drag preview: none exists" (`reference-index.md`, conflict D) |
 | User impact | Without a clear preview, a person dragging a block can't tell what they carry or whether it is a move or a copy. Separating the preview from the placeholder is what makes the gesture readable. |
-| Correction | Get a ruling on how the preview separates from the page (an elevation role, or a flat treatment such as a border and fill pair), then add the preview, its Move/Copy badge and the placeholder to `drag-resize` as states. |
+| Correction | Get a ruling on missing decision D2 below, then add the preview, its Move/Copy badge and the placeholder to `drag-resize` as states. |
 | Acceptance criteria | A ledger entry names the treatment. `drag-resize` gains `preview-move`, `preview-copy`, `placeholder` and `refused` states, rendered in both themes. The contrast test covers the preview's edge against both surfaces. |
 | Design system gap | No |
 
@@ -75,7 +75,7 @@ Design decision required
 | Evidence | `workspace-10b.*.png`; `accepted_05_keyboard_reordering_resize_handles` ("Snaps to 4, 6, 8, or 12 grid columns · ⌥← / ⌥→"); `crates/marlotte/src/plugin_host/page.rs` (`placement`, `destination()`) |
 | Authority | Tier-2 keyboard and resize specimen and Nav shell, step 2, which override the tier-4 composition (step 3, layout and content only) |
 | User impact | A divider that drags freely to 55% but steps by grid columns from the keyboard gives two people two different layouts for the same action. A block that only the pointer can move between columns breaks keyboard parity. |
-| Correction | Put the column split on the 12-column grid (7/5 is closest to 10B), with pointer and keyboard landing on the same values. Name columns in the slice's scope. Ask the owner how the keyboard moves a held block between columns (for example ←/→ while held). |
+| Correction | Put the column split on the 12-column grid (7/5 is closest to 10B), with pointer and keyboard landing on the same values. Name columns in the slice's scope. Ask the owner how the keyboard moves a held block between columns (D3). |
 | Acceptance criteria | The slice's input states the column model and the keyboard move between columns. A test like `pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each` covers moves and column resizes between columns. |
 | Design system gap | No |
 
@@ -90,7 +90,7 @@ Design decision required
 | Evidence | Spatial 05 drop targets ("Copy (Hold ⌥) Duplicates into target"; "Invalid destination ... ∅ Blocked"); 10B inspector "Source binding"; `crates/marlotte/src/plugin_host/page.rs` (`Gesture::Move` and `Gesture::Resize` only) |
 | Authority | Tier-2 specimen for the gesture, step 2. Its meaning for live and plugin blocks is missing, so `authority.md`, "When a decision is missing", applies. |
 | User impact | A person who copies a live block expects either a second view of the same thing or an independent one. Getting it wrong duplicates running work, or shows two blocks that silently disagree. |
-| Correction | Ask the owner what a copied live or plugin block is, and which placements refuse a copy. Add a keyboard copy, such as ⌥ held with Space, so copying doesn't need a pointer. Otherwise take copy out of the slice until it is decided. |
+| Correction | Ask the owner what a copied live or plugin block is, and which placements refuse a copy (D4). Add a keyboard copy, such as ⌥ held with Space, so copying doesn't need a pointer. Otherwise take copy out of the slice until it is decided. |
 | Acceptance criteria | A ledger entry defines copy for live and plugin blocks and the refused cases. Tests cover copy by pointer and keyboard with one undo entry, and a refused drop that leaves the page and undo stack unchanged. |
 | Design system gap | No |
 
@@ -109,18 +109,18 @@ Design decision required
 | Acceptance criteria | The slice's input has the event-to-state table. Lab states exist for pending, streaming, interrupted, reconnecting, complete, failed and cancelled, plus approval pending, confirmed and stale. A test replays an event log into the block and reads each state. |
 | Design system gap | No |
 
-### UXR-20261210-voyage-slice-7: Only 1440 is specified; the sidebar's limits and collapse are undefined
+### UXR-20261210-voyage-slice-7: Nothing says what the workspace does below 1440, and the sidebar's limits and collapse are undefined
 
 | | |
 |---|---|
 | Kind | Evidence |
 | Severity | Major |
 | Surface | Workspace shell: sidebar, columns, inspector |
-| Issue | The proposal fixes 1440×900. Sidebar 240, two columns with a 24pt gutter, and the 360 inspector need roughly 1100pt. The page makes the inspector a sheet when `width < inspector_width + narrow_min_width`, which leaves out the sidebar. The slice makes sidebar width a preference "within host limits", but registry v1 has only `sidebar_width` 240, with no minimum, maximum or store. R03 calls the sidebar collapsible, and no collapse behaviour is specified. |
+| Issue | The plan settles a 240 default saved as a preference within host limits, and screenshots at 1440×900 and the Lab's narrower widths (1024, 768, 360). It doesn't say what the layout does at those widths, and design has no 10A layout below 1024 (already queued). Sidebar 240, two columns with a 24pt gutter, and the 360 inspector need roughly 1100pt. The page makes the inspector a sheet when `width < inspector_width + narrow_min_width`, which leaves out the sidebar. The slice makes sidebar width a preference "within host limits", but registry v1 has only `sidebar_width` 240, with no minimum, maximum or store. R03 calls the sidebar collapsible, and no collapse behaviour is specified. |
 | Evidence | `crates/marlotte/design/registry/v1.json` (`host.layout`); `crates/marlotte/src/plugin_host/page.rs` (sheet threshold); proposal, pushback 4; validation_05 (360 pane) |
 | Authority | `ux-review.md`, H (supported widths 1440, 1024, 768, 360); R03 sidebar preference, step 1 |
 | User impact | At 1024, a common laptop window, the workspace either squeezes columns under their minimum or clips the inspector. A sidebar dragged wide with no limit takes the room the work needs. |
-| Correction | Ask the owner for the sidebar's minimum, maximum and collapse behaviour, and what the workspace does at 1024, 768 and 360 (stack the columns, collapse the sidebar, inspector as sheet). Then add the registry roles and count the sidebar in the sheet threshold. |
+| Correction | Ask the owner (D5) for the sidebar's minimum, maximum and collapse behaviour, and what the workspace does at 1024, 768 and 360 (stack the columns, collapse the sidebar, inspector as sheet). Then add the registry roles and count the sidebar in the sheet threshold. |
 | Acceptance criteria | A ledger entry and registry roles define sidebar bounds and collapse. `--shot` renders exist at 1440, 1024, 768 and 360 in both themes. A test shows the inspector becomes a sheet when the sidebar plus content plus inspector won't fit, and that the saved width is clamped and kept. |
 | Design system gap | No |
 
@@ -135,7 +135,7 @@ Design decision required
 | Evidence | `docs/design/design-ledger.md`, version 6 entries and their status rows; `workspace-10b.fieldnotes.png` |
 | Authority | Ledger `fieldnotes-state-surfaces` and `code-output-inks` (open-question); `addendum-01` (10B-FN a review candidate, ranking as a composition, step 3) |
 | User impact | In Fieldnotes the selected nav row and the status of a live result are the two things a person scans for, and as drawn today both are unreadable. |
-| Correction | Add both questions to the design checkpoint before the slice draws those surfaces, or build with the engineering proposals and mark the Fieldnotes renders provisional. |
+| Correction | Settled by the owning Job on 2026-12-10: both join the engineering-to-design checkpoint (plan task #24). Until design rules, the slice draws these two surfaces with the engineering proposals and marks its Fieldnotes renders provisional. |
 | Acceptance criteria | Both entries are ruled on, or the slice's input lists them as provisional. The contrast test covers `selection-edge` on `sidebar` and each code ink on `code-surface`. |
 | Design system gap | No |
 
@@ -239,7 +239,58 @@ Design decision required
 
 - Existing approved requirements applied: `focus-ring-offset` (2pt offset; no composition draws focus); `drag-gutter-24` (24pt gutter, 20pt handle, 8pt resize minimum, so 10B's 6pt divider needs an 8pt hit area around a 1pt line, as pushback 1 says); `readable-muted-ink` (#8FA3B3, pushback 2); `voyage-atmosphere-asset` (not used in 10B, finding 9); `fieldnotes-card-header`; inspector width 360 from R03, not 10B's 340; tier-2 specimens over tier-4 compositions (`authority.md` precedence), which settles the column grid (finding 4).
 - Proposed refinements (not approved until the owner says so): content height as the default with presets offered (finding 10); running drawn as a status and not as selection (finding 11); layout values moved out of the everyday header (finding 12); copy taken out of the slice if not decided in time (finding 5).
-- New decisions needing the owner's approval: toast behaviour (finding 2); drag-preview elevation or a flat substitute (finding 3); moving a held block between columns by keyboard (finding 4); what a copied live or plugin block is (finding 5); sidebar bounds, collapse, and the workspace at 1024, 768 and 360 (finding 7); `fieldnotes-state-surfaces` and `code-output-inks` added to the checkpoint (finding 8). Already queued, not re-raised: error chip tone, Midnight hover, Fieldnotes wrapper header, block heights for keyboard resize, control borders below 3:1 on hover and selection fills.
+- New decisions needing the owner's approval: D1 to D5 below, each missing under `authority.md`, "When a decision is missing", so the verdict is "Design decision required". The pick is the reviewer's and is not approved. Already on the engineering-to-design checkpoint (plan task #24), by ledger id: `fieldnotes-state-surfaces` and `code-output-inks` (finding 8). Already queued, not re-raised: error chip tone, Midnight hover, Fieldnotes wrapper header, block heights for keyboard resize, control borders below 3:1 on hover and selection fills, and a 10A layout below 1024.
+
+### D1: How the undo toast behaves after a move (finding 2)
+
+Settled: an undoable toast after a move, worded as the accepted_05 drop-target specimen draws it ("Moved “…” to Side Column · Undo ⌘Z"). Missing: timing, placement, stacking, and what Undo restores.
+
+| Option | Cost |
+|---|---|
+| **Pick.** It stays until the next placement, Escape or a click elsewhere, never on a timer. It sits bottom centre of the workspace, above the content. One toast at a time: a new move replaces it. Undo restores the block's place and size, the same single edit as ⌘Z. It is reachable by F6 or Tab after the page and announced once through the existing status region. | It covers part of the workspace until dismissed. It needs a focus path into a transient surface. |
+| It hides after 5 s, or stays while hovered or focused. Otherwise the same as the pick. | Matches common Mac practice. A keyboard or VoiceOver user can lose Undo before reaching it, so ⌘Z must stay the guaranteed path. |
+| No toast. Keep the status announcement and ⌘Z only. | Nothing new to build. It drops the tier-2 placement feedback and the plan's "undoable toast", so sighted pointer users get no visible confirmation. |
+
+### D2: How the drag preview stands out from the page (finding 3)
+
+The accepted_05 specimens draw the preview with `shadow-2xl` and `rotate-1` (`shadow-lg` on the drop-target sheet). R03 forbids drop shadows, and no elevation token exists (conflict D).
+
+| Option | Cost |
+|---|---|
+| **Pick.** Flat lift: the preview takes the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, and shows the Move or Copy badge. The origin shows a dashed placeholder at the block's size. | Keeps R03 flat. Adds one role pair per theme, and the contrast test has to cover it. It looks less lifted than the specimen. |
+| An approved elevation token: one shadow role, used only by the drag preview. | Closest to the specimen. It is the first shadow in a flat system, and Fieldnotes and Midnight each need a value. |
+| No floating preview: the block stays in place with the held ring, and only the insertion line and a pointer badge follow the pointer. | Least to build, close to today's page. The person can't see what they carry once the pointer is far from the origin, which fails the plan's "preview". |
+
+### D3: How the keyboard moves a held block to the other column (finding 4)
+
+accepted_05_keyboard_reordering_resize_handle_specs specifies Space to pick up, Up and Down to aim, Enter to drop, Escape to cancel, and ⌥←/⌥→ for column width. It doesn't specify moving between columns.
+
+| Option | Cost |
+|---|---|
+| **Pick.** While held, ← and → move the aim to the same position in the next column (clamped to its end). The live region says "Column Right, position 2 of 3". | Mirrors Up and Down, so it's easy to learn. It needs a spec line, a test and an announcement string. ← and → mean nothing else while a block is held, so there's no clash. |
+| A "Move to column…" item in the block's menu, then Up and Down to place it. | Easy to discover and to read. It's a second path that differs from the pointer gesture and takes more steps. |
+| Moves within a column only. Changing column needs the pointer. | Nothing to build. It breaks keyboard parity, which the plan requires ("moves work by keyboard"). |
+
+### D4: What a copy of a live or plugin block is (finding 5)
+
+Settled: copy by Option-drag (accepted_05 drop targets, "Copy (Hold ⌥) Duplicates into target"). Missing: what the copy is.
+
+| Option | Cost |
+|---|---|
+| **Pick.** A second live instance on the same source binding: same data, its own size, place and view settings, nothing re-run. A plugin that declares itself single-instance refuses the drop with the blocked state. Keyboard: ⌥ held with Space picks up a copy. | Nothing runs twice, and the two never disagree about data. It needs a per-plugin flag and the refused state. Changing the source in one changes it in both, which needs saying in the inspector. |
+| A snapshot: a static copy of what the block shows now, labelled with its time. | Safe and simple. It isn't live, so it reads as a stale twin of the original next to it. |
+| A link, the specimen's ⌘⌥ gesture, so ⌥ becomes a full duplicate with its own binding. | Clear meanings for both gestures. A full duplicate can start duplicate work, and it brings Link into the slice. |
+| Leave copy out of the slice until this is ruled. | Unblocks the slice. Option-drag does nothing yet, against the plan. |
+
+### D5: What the sidebar and workspace do below 1440 (finding 7)
+
+Settled: sidebar 240 by default, saved as a preference within host limits, and screenshots at 1440, 1024, 768 and 360. Missing: the layout at those widths and the host limits.
+
+| Option | Cost |
+|---|---|
+| **Pick.** Sidebar drag limits 200 to 320. At 1440 there are two columns and an inline inspector. Below about 1100 the inspector becomes a sheet (counting the sidebar). Below 1024 the sidebar collapses to an overlay, restored by its toggle, keeping the saved width. At 768 and 360 the columns stack in reading order: left column first. | Readable at every Lab width. It needs registry roles for the limits and breakpoints, and four renders per theme. It waits on design's 10A layout below 1024. |
+| Same columns at every width. The sidebar collapses below 1024, and the columns scroll sideways when they don't fit. | Less layout logic. Sideways scrolling of a workspace is poor on a Mac and hides the right column. |
+| A fixed 240 sidebar with no collapse. Only the inspector adapts, becoming a sheet. | Least to build. It drops R03's collapsible sidebar, and at 768 and 360 the columns fall under their minimum. |
 
 ## Validation coverage
 
@@ -257,7 +308,7 @@ Design decision required
 
 ## Engineering handoff
 
-1. Take the decisions under "New decisions needing the owner's approval" to the design checkpoint, together with the already-queued five. Hold findings 2, 3, 4 (keyboard between columns), 5 and 7 until he rules.
+1. Take D1 to D5 to the owner and design with the checkpoint set (plan task #24), which already holds `fieldnotes-state-surfaces` and `code-output-inks`. Hold findings 2, 3, 4 (keyboard between columns), 5 and 7 until he rules.
 2. Write the Fleet event-to-state map for the live output, receipt, approval and First mate presence (findings 6, 13).
 3. Build the missing shared components from their tier-2 specimens, register each in `CATALOGUE` with both themes, add each to `components.md`, and get each a component review (finding 1). Put the running and selected states in the plan-step row (finding 11).
 4. Extend `drag-resize` with preview, placeholder, copy and refused states once finding 3 is ruled. Put the column split on the 12-column grid (finding 4).
