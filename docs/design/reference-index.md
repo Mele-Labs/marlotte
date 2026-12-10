@@ -121,9 +121,10 @@ The Expedition Crew is the flagship crew pack, composed with Midnight. By the ow
 | Surveyor | `surveyor` | badger |
 | Quartermaster | `quartermaster` | otter |
 
-The crew pack manifest (format 1, `crates/marlotte/src/theme/pack.rs`) has no field for a character's name or description.
-The pack's `label` names the pack in the picker. `assets` maps `role.state` to a still or an animation, with media, dimensions, fit and poster.
+The crew pack manifest (format 1, `crates/marlotte/src/theme/pack.rs`) may name and describe each role's character in an optional `characters` map, keyed by registry role ID.
+The pack's `label` names the pack in the picker. `assets` maps `role.state` to a still or an animation, with media, dimensions and poster. The pack's `fit` is `contain` (the default) or `cover`; an asset may set its own.
 The accessible name is the role's registry `name`, so a screen reader hears "Bosun" whichever character a pack draws.
+An Expedition Crew pack would carry the table above in its `characters` map, as `"bosun": { "name": "Bear" }` and so on; the species stays in the pack, never in Marlotte's source.
 Marlotte ships no Expedition Crew art. The built-in crew is the role monogram.
 
 ### Count per tier

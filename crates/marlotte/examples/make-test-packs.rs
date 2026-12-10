@@ -76,6 +76,13 @@ fn still(dir: &Path, name: &str, image: RgbaImage, fit: &str) -> Value {
     entry.into()
 }
 
+/// An illustration's still, with the accessible description every illustration asset carries.
+fn described(dir: &Path, name: &str, image: RgbaImage, fit: &str, description: &str) -> Value {
+    let mut entry = still(dir, name, image, fit);
+    entry["description"] = description.into();
+    entry
+}
+
 fn write_pack(id: &str, label: &str, kind: &str, features: &[&str], assets: impl FnOnce(&Path) -> Value) {
     let dir = PathBuf::from(ROOT).join(id);
     let _ = std::fs::remove_dir_all(&dir);
@@ -129,8 +136,10 @@ fn main() {
     });
     write_pack("test-pattern-illustration", "Test pattern illustration", "illustration", &[], |dir| {
         json!({
-            "workspace.empty": still(dir, "workspace-empty.png", draw(320, 160, 4, Mark::Ring), "contain"),
-            "voyage.atmosphere": still(dir, "voyage-atmosphere.png", draw(640, 120, 6, Mark::Bar(0.25)), "cover"),
+            "workspace.empty": described(dir, "workspace-empty.png", draw(320, 160, 4, Mark::Ring), "contain",
+                "Test pattern: a ring on bands, standing in for an empty-workspace illustration"),
+            "voyage.atmosphere": described(dir, "voyage-atmosphere.png", draw(640, 120, 6, Mark::Bar(0.25)), "cover",
+                "Test pattern: a bar on bands, standing in for a voyage atmosphere banner"),
         })
     });
     draw(160, 100, 2, Mark::Ring).save(PathBuf::from(ROOT).join("evidence.png")).expect("the evidence saves");

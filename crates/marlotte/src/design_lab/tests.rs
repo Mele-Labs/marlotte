@@ -676,6 +676,53 @@ fn the_still_and_the_motion_draw_in_one_box_inside_the_avatars_rounded_border() 
     }
 }
 
+/// The avatar honours the crew pack's `fit` in the square frame the host owns. Test pattern A is 3:4 portrait art:
+/// contained, it is drawn whole and the frame's sides show the window; covered, it spans the frame and is clipped top
+/// and bottom. A pack that names no fit is contained.
+#[test]
+fn the_avatar_contains_or_covers_its_art_as_the_crew_pack_declares() {
+    let mut lab = Lab::open("lab-avatar-fit");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("design/fixtures/test-pattern").join(CREW_A);
+    let mut span = |fit: Option<&str>| {
+        let id = format!("crew-fit-{}", fit.unwrap_or("absent"));
+        let dir = lab.dir.join(&id);
+        fs::create_dir_all(&dir).unwrap();
+        for entry in fs::read_dir(&source).unwrap() {
+            let entry = entry.unwrap();
+            fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+        }
+        let mut manifest: serde_json::Value = serde_json::from_slice(&fs::read(dir.join("pack.json")).unwrap()).unwrap();
+        manifest["id"] = id.clone().into();
+        manifest["assets"].as_object_mut().unwrap().values_mut().for_each(|asset| drop(asset.as_object_mut().unwrap().remove("fit")));
+        if let Some(fit) = fit {
+            manifest["fit"] = fit.into();
+        }
+        fs::write(dir.join("pack.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        lab.update(|lab, window, cx| {
+            theme::import(&dir, cx).unwrap();
+            lab.switch(|selection| selection.explicit.crew = pack(&id), cx);
+            lab.show("crew-avatar", "neutral", window, cx);
+        });
+        let window = lab.read(|_, cx| theme::current(cx).color("window")).to_rgb();
+        let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
+        lab.cx.update_window(lab.window.into(), |_, window_, cx| {
+            let image = render_now(window_, cx).unwrap();
+            let book = cx.global::<crate::labels::LabelBook>();
+            let avatar = book.find(window_.window_handle().window_id(), gpui::Role::Image, "First mate").unwrap().bounds;
+            let pixels = |points: Pixels| (f32::from(points) * window_.scale_factor()).round() as u32;
+            let row = pixels(avatar.center().y);
+            let inside = pixels(avatar.left() + px(2.))..pixels(avatar.right() - px(2.));
+            let width = inside.len();
+            let art = inside.filter(|&x| image.get_pixel(x, row).0[..3].iter().zip(window).any(|(a, b)| a.abs_diff(b) > 8)).count();
+            art as f32 / width as f32
+        }).unwrap()
+    };
+    let (contain, cover, absent) = (span(Some("contain")), span(Some("cover")), span(None));
+    assert!(contain < 0.85, "contained 3:4 art leaves the frame's sides to the window: {contain}");
+    assert!(cover > 0.98, "covered art spans the frame: {cover}");
+    assert_eq!(absent, contain, "no fit is contain");
+}
+
 #[test]
 fn the_comparator_scores_a_known_pair() {
     let dir = scratch("lab-golden");

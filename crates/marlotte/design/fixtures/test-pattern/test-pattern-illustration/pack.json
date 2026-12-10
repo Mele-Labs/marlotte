@@ -18,7 +18,8 @@
       "width": 320,
       "height": 160,
       "sha256": "00841464b2a394b2eace5bea2e547745374759c6bff56f07778ca1141094b441",
-      "fit": "contain"
+      "fit": "contain",
+      "description": "Test pattern: a ring on bands, standing in for an empty-workspace illustration"
     },
     "voyage.atmosphere": {
       "path": "voyage-atmosphere.png",
@@ -26,7 +27,8 @@
       "width": 640,
       "height": 120,
       "sha256": "fa0e419e0b0bba92ee24b321094fadd15040199c8f92a59c1ccc0fb95c05f7bb",
-      "fit": "cover"
+      "fit": "cover",
+      "description": "Test pattern: a bar on bands, standing in for a voyage atmosphere banner"
     }
   },
   "author": "Marlotte engineering",

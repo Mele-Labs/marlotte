@@ -35,7 +35,7 @@ Previously captured screenshots and evidence keep their original bytes.
 | --- | --- |
 | Appearance | Semantic foreground/background pairs, focus rings, borders, shape, elevation, surfaces, and the font family of each host text role. The type scale, line heights and motion are host-owned (see Type and motion). A surface treatment may use approved declarative paint primitives. Controls keep accessible hit targets and labels. |
 | Crew | Role plus presentation state, such as `first-mate.working` or `first-mate.thinking`. The pack supplies an image or bounded animation and a still poster, with an intrinsic aspect ratio and fit rule. A robot and a fox share the same role ID, accessible name and allowed operations. |
-| Illustration | Purpose-based slots such as `workspace.empty` or `boot.background`, with bounds, crop policy, decorative meaning and optional variants. The component owns meaningful alternative text. |
+| Illustration | Purpose-based slots such as `workspace.empty` or `boot.background`, with bounds, crop policy, decorative meaning and optional variants. Each asset carries an accessible description of what it shows (see Manifest fields). |
 | Icons and motion | Reserve semantic action glyphs and transition roles now. Keep accessible action names and reduced-motion outcomes in the component. Admit extra icon or animation formats only after both renderers support and validate them. |
 
 ## Type and motion
@@ -60,6 +60,22 @@ Reject unsupported interpretations instead of silently stashing essential semant
 Proposed v1: a local bundle with one JSON manifest and package-relative media.
 Specify package format major/minor, stable pack ID, pack release version, kind (appearance, crew or illustration), supported semantic-registry versions, required features, token bindings or asset mappings, media type, dimensions, poster and digest.
 Include author, media attribution and redistribution terms for export.
+
+### Manifest fields
+
+Format 1 (`crates/marlotte/src/theme/pack.rs`) refuses any manifest field it does not define (`deny_unknown_fields`).
+On top of the identity, compatibility and attribution fields above:
+
+| Field | Kind | Required | Meaning |
+| --- | --- | --- | --- |
+| `bindings` | appearance | per registry role | Role to value, or `{ "ref": role }` |
+| `assets` | crew, illustration | yes | `role.state` or slot to a still (`path`, `media_type`, `width`, `height`, `sha256`, optional `poster`) or an animation (`frames`, `frame_ms`, `poster`) |
+| `fit` | crew | no, `contain` when absent | How the pack's art sits in the host's frame: `contain` or `cover`. An asset's own `fit` overrides it. |
+| `characters` | crew | no | Registry role ID to `{ "name", "description"? }`: the character the pack draws for the role. The role's accessible name stays its registry name. |
+| asset `fit` | illustration (crew: optional) | yes | `contain` or `cover` for that asset |
+| asset `description` | illustration | yes, not blank | The accessible description of what the art shows |
+
+Both fits keep the art's aspect ratio; nothing stretches it. The host owns the frame's geometry, its radius and the clipping. Any other kind of pack is refused `fit` and `characters`.
 A theme preset pins an independently selectable version of each pack.
 Export the manifest and permitted dependencies by value so a fresh offline install can resolve it; identify anything that cannot be redistributed.
 The package contains no executable code, scripts, arbitrary CSS, GPUI objects, provider keys or remote loaders.

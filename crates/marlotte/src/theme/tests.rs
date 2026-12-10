@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -6,7 +7,7 @@ use gpui::{px, Hsla, Rgba, TestAppContext};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::pack::{load_dir, Decoded, Refusal, Store, Token};
+use super::pack::{self, load_dir, Decoded, Fit, Refusal, Store, Token};
 use super::*;
 
 const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
@@ -142,6 +143,82 @@ fn refuses_a_pack_that_sets_the_type_scale_line_heights_or_motion() {
     for key in ["text", "motion_ms", "host"] {
         let refusal = refused(&format!("set-{key}"), &midnight(), |_, m| m[key] = json!({"body-md": {"size": 20, "line_height": 28}}));
         assert!(matches!(&refusal, Refusal::Unreadable(why) if why.contains(key)), "{key}: {refusal:?}");
+    }
+}
+
+/// Copies `source` into a scratch pack, lets `edit` change its manifest, and loads it in place.
+fn load_edited(name: &str, source: &Path, edit: impl FnOnce(&mut Value)) -> Result<pack::Pack, Refusal> {
+    let dir = scratch(name);
+    copy(source, &dir);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(dir.join("pack.json")).unwrap()).unwrap();
+    edit(&mut manifest);
+    fs::write(dir.join("pack.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let loaded = load_dir(&dir, &mut Decoded::new());
+    fs::remove_dir_all(dir).unwrap();
+    loaded
+}
+
+/// A crew pack declares one `fit` for its art: `contain` when it says nothing, or `cover`. An asset's own `fit`
+/// overrides it. Every other kind of pack is refused the field.
+#[test]
+fn a_crew_pack_declares_its_fit_and_contain_is_the_default() {
+    let fits = |pack: &pack::Pack| pack.art.values().map(|art| art.fit).collect::<HashSet<_>>();
+    let unfitted = |m: &mut Value| m["assets"].as_object_mut().unwrap().values_mut().for_each(|a| drop(a.as_object_mut().unwrap().remove("fit")));
+    let absent = load_edited("fit-absent", &pattern(CREW_A), unfitted).unwrap();
+    assert_eq!(fits(&absent), HashSet::from([Fit::Contain]));
+    for (declared, want) in [("contain", Fit::Contain), ("cover", Fit::Cover)] {
+        let pack = load_edited(&format!("fit-{declared}"), &pattern(CREW_A), |m| {
+            unfitted(m);
+            m["fit"] = declared.into();
+        }).unwrap();
+        assert_eq!(fits(&pack), HashSet::from([want]), "{declared}");
+    }
+    let own = load_edited("fit-own", &pattern(CREW_A), |m| {
+        m["fit"] = "cover".into();
+        m["assets"]["first-mate.neutral"]["fit"] = "contain".into();
+    }).unwrap();
+    assert_eq!(own.art["first-mate.neutral"].fit, Fit::Contain, "an asset's own fit wins");
+    let stretched = load_edited("fit-fill", &pattern(CREW_A), |m| m["fit"] = "fill".into()).err().unwrap();
+    assert!(matches!(&stretched, Refusal::Unreadable(why) if why.contains("fill")), "art is never stretched: {stretched:?}");
+    for source in [midnight(), pattern(ILLUSTRATION)] {
+        assert_eq!(load_edited("fit-kind", &source, |m| m["fit"] = "cover".into()).err(), Some(Refusal::Unknown("fit".into())));
+    }
+}
+
+/// A crew pack may name and describe the character it draws for each role. The role keeps its registry name.
+#[test]
+fn a_crew_pack_may_name_and_describe_each_roles_character() {
+    let pack = load_edited("characters", &pattern(CREW_A), |m| {
+        m["characters"] = json!({
+            "first-mate": {"name": "Ring", "description": "A ring of test-pattern bands"},
+            "bosun": {"name": "Square"},
+        });
+    }).unwrap();
+    let first = &pack.manifest.characters["first-mate"];
+    assert_eq!((first.name.as_str(), first.description.as_deref()), ("Ring", Some("A ring of test-pattern bands")));
+    assert_eq!(pack.manifest.characters["bosun"].description, None);
+    assert!(load_dir(&pattern(CREW_A), &mut Decoded::new()).unwrap().manifest.characters.is_empty(), "optional");
+    let unknown = load_edited("character-role", &pattern(CREW_A), |m| m["characters"] = json!({"helmsman": {"name": "Wheel"}}));
+    assert_eq!(unknown.err(), Some(Refusal::Unknown("helmsman".into())));
+    let unnamed = load_edited("character-name", &pattern(CREW_A), |m| m["characters"] = json!({"bosun": {"name": " "}}));
+    assert!(matches!(unnamed.err(), Some(Refusal::WrongValue(why)) if why.contains("bosun")));
+    let extra = load_edited("character-field", &pattern(CREW_A), |m| m["characters"] = json!({"bosun": {"name": "Square", "species": "x"}}));
+    assert!(matches!(extra.err(), Some(Refusal::Unreadable(why)) if why.contains("species")));
+    let kind = load_edited("character-kind", &pattern(ILLUSTRATION), |m| m["characters"] = json!({"bosun": {"name": "Square"}}));
+    assert_eq!(kind.err(), Some(Refusal::Unknown("characters".into())));
+}
+
+/// Each illustration asset carries the accessible description of what it shows; an asset without one is refused.
+#[test]
+fn an_illustration_asset_requires_an_accessible_description() {
+    let pack = load_dir(&pattern(ILLUSTRATION), &mut Decoded::new()).unwrap();
+    assert!(pack.art.values().all(|art| art.description.as_ref().is_some_and(|words| !words.trim().is_empty())));
+    for (name, edit) in [("description-missing", None), ("description-empty", Some(""))] {
+        let refusal = load_edited(name, &pattern(ILLUSTRATION), |m| match edit {
+            None => drop(m["assets"]["workspace.empty"].as_object_mut().unwrap().remove("description")),
+            Some(words) => m["assets"]["workspace.empty"]["description"] = words.into(),
+        });
+        assert!(matches!(refusal.err(), Some(Refusal::WrongValue(why)) if why.starts_with("workspace.empty")), "{name}");
     }
 }
 

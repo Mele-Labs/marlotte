@@ -65,9 +65,23 @@ pub struct Manifest {
     /// Crew and illustration only: `role.state` or slot to a still or an animation.
     #[serde(default)]
     pub assets: BTreeMap<String, Value>,
+    /// Crew only: how the pack's art sits in the host's frame, `contain` when absent. An asset's own `fit` overrides it.
+    #[serde(default)]
+    pub fit: Option<Fit>,
+    /// Crew only: the character the pack draws for each registry role. The role's accessible name stays its own.
+    #[serde(default)]
+    pub characters: BTreeMap<String, Character>,
     pub author: String,
     pub attribution: String,
     pub redistribution: String,
+}
+
+#[derive(Deserialize, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Character {
+    pub name: String,
+    #[serde(default)]
+    pub description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,8 +97,9 @@ struct Media {
 struct Still {
     #[serde(flatten)]
     media: Media,
-    fit: Fit,
+    fit: Option<Fit>,
     poster: Option<Media>,
+    description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -92,10 +107,12 @@ struct Animation {
     frames: Vec<Media>,
     frame_ms: u32,
     poster: Media,
-    fit: Fit,
+    fit: Option<Fit>,
+    description: Option<String>,
 }
 
-#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+/// How art sits in the frame the host gives it. Both keep the art's aspect: nothing is stretched.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum Fit {
     Contain,
@@ -107,6 +124,8 @@ pub struct Art {
     pub width: u32,
     pub height: u32,
     pub fit: Fit,
+    /// Illustration only: the accessible description of what the art shows.
+    pub description: Option<SharedString>,
     /// The still, or an animation's poster: what Reduce Motion shows.
     pub still: Arc<RenderImage>,
     /// Empty for a still.
@@ -299,6 +318,20 @@ pub fn load_dir(dir: &Path, decoded: &mut Decoded) -> Result<Pack, Refusal> {
     if let Some(feature) = manifest.required_features.iter().find(|feature| !FEATURES.contains(&feature.as_str())) {
         return Err(Refusal::UnknownFeature(feature.clone()));
     }
+    if manifest.kind != Kind::Crew {
+        let crew_only = [("fit", manifest.fit.is_some()), ("characters", !manifest.characters.is_empty())];
+        if let Some((field, _)) = crew_only.into_iter().find(|(_, set)| *set) {
+            return Err(Refusal::Unknown(field.into()));
+        }
+    }
+    for (role, character) in &manifest.characters {
+        if !registry().crew.roles.contains_key(role) {
+            return Err(Refusal::Unknown(role.clone()));
+        }
+        if character.name.trim().is_empty() {
+            return Err(Refusal::WrongValue(format!("{role}: a character needs a name")));
+        }
+    }
     let (tokens, art) = match manifest.kind {
         Kind::Appearance => {
             if let Some(name) = manifest.assets.keys().next() {
@@ -372,7 +405,7 @@ fn arts(dir: &Path, manifest: &Manifest, decoded: &mut Decoded) -> Result<BTreeM
             return Err(Refusal::Unknown(key.clone()));
         }
         let bad = |why: serde_json::Error| Refusal::WrongValue(format!("{key}: {why}"));
-        let (media, poster, fit, frame_ms) = if value.get("frames").is_some() {
+        let (media, poster, fit, description, frame_ms) = if value.get("frames").is_some() {
             let animation: Animation = serde_json::from_value(value.clone()).map_err(bad)?;
             let frames = animation.frames.len();
             if frames == 0 || frames > MAX_FRAMES {
@@ -382,12 +415,20 @@ fn arts(dir: &Path, manifest: &Manifest, decoded: &mut Decoded) -> Result<BTreeM
             if animation.frame_ms == 0 || duration > MAX_ANIMATION_MS {
                 return Err(Refusal::TooLarge(format!("{key} runs {duration} ms; an animation may run {MAX_ANIMATION_MS} ms")));
             }
-            (animation.frames, animation.poster, animation.fit, animation.frame_ms)
+            (animation.frames, animation.poster, animation.fit, animation.description, animation.frame_ms)
         } else {
             let still: Still = serde_json::from_value(value.clone()).map_err(bad)?;
             let poster = still.poster.unwrap_or(Media { ..still.media });
-            (Vec::new(), poster, still.fit, 0)
+            (Vec::new(), poster, still.fit, still.description, 0)
         };
+        let fit = match (fit, manifest.kind) {
+            (Some(fit), _) => fit,
+            (None, Kind::Crew) => manifest.fit.unwrap_or(Fit::Contain),
+            (None, _) => return Err(Refusal::WrongValue(format!("{key}: missing field `fit`"))),
+        };
+        if manifest.kind == Kind::Illustration && description.as_deref().is_none_or(|words| words.trim().is_empty()) {
+            return Err(Refusal::WrongValue(format!("{key}: an illustration needs an accessible description")));
+        }
         for item in media.iter().chain([&poster]) {
             check_path(&item.path)?;
             if let Some(other) = paths.insert(item.path.to_lowercase(), item.path.clone()) {
@@ -403,6 +444,7 @@ fn arts(dir: &Path, manifest: &Manifest, decoded: &mut Decoded) -> Result<BTreeM
             width: poster.width,
             height: poster.height,
             fit,
+            description: description.map(Into::into),
             still: image(dir, &poster, decoded)?,
             frames: media.iter().map(|frame| image(dir, frame, decoded)).collect::<Result<_, _>>()?,
             frame: Duration::from_millis(frame_ms.into()),
