@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds, Context,
+    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds, Context,
     DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, Window,
 };
@@ -42,6 +42,8 @@ pub struct Block {
     pub action: FocusHandle,
     /// The shared state's action that reads what the block saved.
     pub read: FocusHandle,
+    /// The custom view's sideways scroll, which also measures whether the view is clipped at the bottom.
+    pub scroll: ScrollHandle,
     view: Option<Result<AnyView, String>>,
 }
 
@@ -65,6 +67,7 @@ impl Block {
             inspect: stop(cx),
             action: stop(cx),
             read: stop(cx),
+            scroll: ScrollHandle::new(),
             view: None,
         }
     }
@@ -113,6 +116,13 @@ fn held_ring(theme: &ThemeSnapshot) -> gpui::Div {
     div().absolute().top(out).left(out).right(out).bottom(out)
         .border(theme.focus_width()).border_color(theme.color("primary"))
         .rounded(theme.length("radius-md") + theme.focus_width())
+}
+
+/// The fade over a custom view's bottom edge where the slot cuts it: from clear to the slot's own `window` fill.
+fn fade(theme: &ThemeSnapshot) -> gpui::Div {
+    let window = theme.color("window");
+    div().absolute().left_0().right_0().bottom_0().h(theme.space("6")).rounded_b(theme.length("radius-sm"))
+        .bg(linear_gradient(180., linear_color_stop(window.opacity(0.), 0.), linear_color_stop(window, 1.)))
 }
 
 /// A gesture in progress. `Move` carries the place the block would land on if dropped now.
@@ -511,6 +521,7 @@ impl Page {
         let (height, saved) = (data.height, data.evidence());
         let [handle, resize, frame, content, inspect, action, read] =
             [&data.handle, &data.resize, &data.frame, &data.content, &data.inspect, &data.action, &data.read].map(Clone::clone);
+        let scroll = data.scroll.clone();
 
         let gutter = theme.layout("drag_gutter");
         let hairline = theme.layout("hairline");
@@ -585,19 +596,21 @@ impl Page {
                 .bg(theme.color("selection")).text_color(theme.color("primary"))
                 .child(format!("{} pt", height.round()))
         });
-        // At a narrow width the header wraps rather than pushing the card past the page.
-        let header = div().flex().flex_wrap().flex_none().items_center().gap(theme.space("2"))
+        // At a narrow width the header wraps rather than pushing the card past the page, and its wrapped lines start
+        // under the title, past the gutter.
+        let header = div().flex().flex_none().items_center().gap(theme.space("2"))
             .child(gutter_el)
-            .child(div().min_w_0().flex().flex_col()
-                .child(theme.text("label-md").apply(div()).debug_selector(|| format!("title-{place}"))
-                    .text_color(theme.color("ink-primary")).child(title.clone()))
-                .children(hint.map(|hint| theme.text("caption-md").apply(div()).debug_selector(|| format!("hint-{place}"))
-                    .text_color(theme.color("ink-secondary")).child(hint))))
-            .child(source)
-            .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
-                .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
-                .children(readout)
-                .child(labelled(inspect_el, Role::Button, format!("Inspect {title}"))));
+            .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(theme.space("2"))
+                .child(div().min_w_0().flex().flex_col()
+                    .child(theme.text("label-md").apply(div()).debug_selector(|| format!("title-{place}"))
+                        .text_color(theme.color("ink-primary")).child(title.clone()))
+                    .children(hint.map(|hint| theme.text("caption-md").apply(div()).debug_selector(|| format!("hint-{place}"))
+                        .text_color(theme.color("ink-secondary")).child(hint))))
+                .child(source.debug_selector(|| format!("source-{place}")))
+                .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
+                    .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
+                    .children(readout)
+                    .child(labelled(inspect_el, Role::Button, format!("Inspect {title}")))));
 
         // The content slot, a window-coloured panel as studies A1 and A2 draw it: the shared state in place of the
         // content, or the host-drawn lines and the custom view.
@@ -646,6 +659,7 @@ impl Page {
                     let (enter, exit) = (frame.clone(), frame.clone());
                     let (inner, held) = (content.clone(), content.clone());
                     let focused = frame.is_focused(window);
+                    let (clipped, measured) = (scroll.max_offset().y > px(0.), scroll.clone());
                     let region = div().id(SharedString::from(format!("frame-{id}"))).debug_selector(|| format!("frame-{place}"))
                         .track_focus(&frame).tab_stop(true)
                         .relative().flex_1().min_h(px(0.)).rounded(theme.length("radius-sm"))
@@ -661,7 +675,19 @@ impl Page {
                                 cx.stop_propagation();
                             }
                         })
-                        .child(div().size_full().overflow_hidden().rounded(theme.length("radius-sm")).child(view))
+                        // A view wider than the slot scrolls sideways rather than squeezing its columns, and one
+                        // taller than the slot fades out at the bottom edge where it is cut.
+                        .child(div().id(SharedString::from(format!("view-{id}"))).track_scroll(&scroll).size_full().flex().items_start()
+                            .overflow_hidden().overflow_x_scroll().rounded(theme.length("radius-sm"))
+                            .child(div().flex().flex_none().min_w_full().min_h_full().child(view)))
+                        .children(clipped.then(|| fade(theme).debug_selector(|| format!("fade-{place}"))))
+                        // The clip is measured in layout, after this frame was built; a frame that finds it changed
+                        // draws again once it is done, as a refresh while drawing is dropped.
+                        .child(canvas(move |_, window, cx| {
+                            if (measured.max_offset().y > px(0.)) != clipped {
+                                window.defer(cx, |window, _| window.refresh());
+                            }
+                        }, |_, _, _, _| {}).absolute().size_full())
                         .children(focused.then(|| ring(theme)));
                     labelled(region, Role::Region, label)
                 });

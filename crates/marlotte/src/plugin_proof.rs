@@ -88,13 +88,16 @@ impl Render for Matrix {
         let theme = theme::current(cx);
         let focused = self.focus.is_focused(window);
         let min = crate::theme::registry::registry().host.accessibility.min_text_contrast;
-        let head = |text: String| theme.text("mono-sm").apply(div()).flex_1().text_color(theme.color("ink-muted")).child(text);
+        // Every column is at least as wide as its longest ink name, so the columns line up and a narrow block scrolls
+        // the matrix sideways rather than squeezing it.
+        let column = theme.space("12") * 2.;
+        let head = |text: String| theme.text("mono-sm").apply(div()).flex_1().min_w(column).text_color(theme.color("ink-muted")).child(text);
         let rows = self.inks.iter().enumerate().map(|(row, ink)| {
             let cells = self.surfaces.iter().enumerate().map(|(col, surface)| {
                 let ratio = contrast(theme.color(ink), theme.color(surface));
                 let cursor = focused && self.cursor == (row, col);
                 let cell = div().id(("cell", row * self.surfaces.len() + col)).debug_selector(|| format!("cell-{row}-{col}"))
-                    .flex_1().flex().items_center().gap(theme.space("2")).h(theme.space("8")).px(theme.space("2"))
+                    .flex_1().min_w(column).flex().items_center().gap(theme.space("2")).h(theme.space("8")).px(theme.space("2"))
                     .rounded(theme.length("radius-xs")).bg(theme.color(surface))
                     .border(theme.focus_width())
                     .border_color(theme.color(if cursor { "focus" } else if self.swept((row, col)) { "primary" } else { surface }))
@@ -121,7 +124,7 @@ impl Render for Matrix {
         let (row, col) = self.cursor;
         let pair = format!("{} on {}", self.inks[row], self.surfaces[col]);
         let swept = self.sweep.map_or(0, |(a, b)| (a.0.abs_diff(b.0) + 1) * (a.1.abs_diff(b.1) + 1));
-        div().id("contrast-matrix").track_focus(&self.focus).size_full().flex().flex_col().gap(theme.space("1")).p(theme.space("2"))
+        div().id("contrast-matrix").track_focus(&self.focus).min_w_full().h_full().flex().flex_col().gap(theme.space("1")).p(theme.space("2"))
             .on_key_down(cx.listener(Self::on_key))
             .on_mouse_up(MouseButton::Left, cx.listener(|matrix, _, _, cx| {
                 matrix.sweeping = false;

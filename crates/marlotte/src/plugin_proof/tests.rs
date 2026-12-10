@@ -461,6 +461,30 @@ fn below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_wit
 }
 
 #[test]
+fn a_narrow_header_wraps_under_the_title_and_a_wide_view_scrolls_sideways_and_fades_where_it_is_cut() {
+    let mut cx = app();
+    let mut open = open("plugin-narrow", &mut cx);
+    let scroll = |open: &mut Open| open.page(|page, cx| page.blocks[AUDIT].read(cx).scroll.max_offset());
+    open.cx.simulate_resize(gpui::size(px(360.), px(800.)));
+    open.cx.run_until_parked();
+
+    let (title, source) = (open.drawn(format!("title-{AUDIT}")), open.drawn(format!("source-{AUDIT}")));
+    assert!(source.top() >= title.bottom(), "at 360 the source wraps onto its own line");
+    assert_eq!(source.left(), title.left(), "and starts under the title, past the gutter");
+    let cut = scroll(&mut open);
+    assert!(cut.x > px(0.), "the matrix keeps its columns and scrolls sideways");
+    assert!(cut.y > px(0.), "the slot cuts the matrix at the bottom");
+    let (fade, frame) = (open.drawn(format!("fade-{AUDIT}")), open.drawn(format!("frame-{AUDIT}")));
+    assert_eq!(fade.bottom(), frame.bottom(), "the fade sits on the frame's bottom edge");
+
+    open.cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    open.cx.run_until_parked();
+    assert_eq!(scroll(&mut open), Point::default(), "wide, the whole matrix shows");
+    assert!(open.bounds(format!("fade-{AUDIT}")).is_none(), "and nothing fades");
+    open.close();
+}
+
+#[test]
 fn tab_walks_the_page_in_reading_order_and_shift_tab_walks_it_back() {
     let mut cx = app();
     let mut open = open("plugin-tab", &mut cx);
