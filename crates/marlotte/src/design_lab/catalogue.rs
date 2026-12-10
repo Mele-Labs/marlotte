@@ -99,7 +99,7 @@ fn block_wrapper(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
         let block = page.blocks[0].clone();
         match state {
             "selected" => page.selected = Some(block.entity_id()),
-            "content-focused" => window.focus(&block.read(cx).frame.clone(), cx),
+            "content-focused" => window.focus(&block.read(cx).content.clone(), cx),
             "inspecting" => page.inspect(block, window, cx),
             _ => {}
         }
@@ -136,10 +136,11 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
                 // One place up, so the landing place shows near the top of the frame.
                 page.aim(audit_place - 1, cx);
             }
+            // Drawn as a resize shows, with its strip focused and the block selected, but nothing in progress: no
+            // pointer is down, so a live gesture would wait on a release that never comes.
             "resizing" => {
                 window.focus(&audit.read(cx).resize.clone(), cx);
-                let height = audit.read(cx).height;
-                page.start_resize(id, gpui::px(height), cx);
+                page.selected = Some(id);
             }
             _ => window.focus(&audit.read(cx).handle.clone(), cx),
         }

@@ -313,6 +313,40 @@ fn drag_and_resize_frames_the_block_it_acts_on() {
 }
 
 #[test]
+fn the_content_focused_state_focuses_the_content_and_the_resizing_state_holds_no_live_gesture() {
+    use crate::plugin_host::page::Page;
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-focus-states");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    let show = |state: &str, cx: &mut TestAppContext| {
+        let component = if state == "content-focused" { "block-wrapper" } else { "drag-resize" };
+        window.update(cx, |lab, window, cx| lab.show(component, state, window, cx)).unwrap();
+        cx.run_until_parked();
+        window.update(cx, |lab, _, _| lab.native.clone().downcast::<Page>().unwrap()).unwrap()
+    };
+
+    let page = show("content-focused", &mut cx);
+    let (content, frame) = cx.read(|cx| {
+        let block = page.read(cx).blocks[0].read(cx);
+        (block.content.clone(), block.frame.clone())
+    });
+    let focused = window.update(&mut cx, |_, window, _| (content.is_focused(window), frame.is_focused(window))).unwrap();
+    assert_eq!(focused, (true, false), "the plugin's content has focus, not the frame round it");
+
+    // The strip is focused and the block selected, as a resize shows, with nothing in progress for a stray release
+    // or pointer move to finish.
+    let page = show("resizing", &mut cx);
+    let (gesture, selected, audit, resize) = cx.read(|cx| {
+        let page = page.read(cx);
+        (page.gesture.clone(), page.selected, page.blocks[0].entity_id(), page.blocks[0].read(cx).resize.clone())
+    });
+    assert_eq!((gesture, selected), (None, Some(audit)));
+    assert!(window.update(&mut cx, |_, window, _| resize.is_focused(window)).unwrap());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and_when_it_is_held() {
     let mut lab = Lab::open("lab-held");
     let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
