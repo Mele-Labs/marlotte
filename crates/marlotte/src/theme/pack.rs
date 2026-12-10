@@ -27,7 +27,9 @@ pub const FORMAT_MAJOR: u32 = 1;
 pub const FEATURES: &[&str] = &["crew.animation"];
 pub const FILE_BYTES: u64 = 4 << 20;
 pub const PACK_BYTES: u64 = 32 << 20;
-pub const MAX_SIDE: u32 = 2048;
+/// Design's approved `voyage.atmosphere` spec is 2400x800 (ledger `pack-side-limit-2400`). One bound for every side
+/// keeps a decoded image within 2400 x 2400 x 4 bytes, 22 MiB.
+pub const MAX_SIDE: u32 = 2400;
 pub const MAX_FRAMES: usize = 24;
 pub const MAX_ANIMATION_MS: u32 = 4000;
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";

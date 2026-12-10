@@ -320,6 +320,30 @@ fn refuses_packs_over_the_limits() {
     assert!(matches!(long, Refusal::TooLarge(why) if why.contains("6000 ms")));
 }
 
+/// Gives the test pattern's atmosphere art a generated PNG of `width` by `height`, declared as `declared`.
+fn atmosphere_of(pack: &Path, manifest: &mut Value, (width, height): (u32, u32), declared: (u32, u32)) {
+    let mut bytes = Vec::new();
+    image::RgbaImage::new(width, height).write_to(&mut std::io::Cursor::new(&mut bytes), image::ImageFormat::Png).unwrap();
+    fs::write(pack.join("voyage-atmosphere.png"), &bytes).unwrap();
+    let asset = &mut manifest["assets"]["voyage.atmosphere"];
+    asset["width"] = declared.0.into();
+    asset["height"] = declared.1.into();
+    asset["sha256"] = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>().into();
+}
+
+/// Design's approved atmosphere spec is 2400x800, so a side may be 2400 pixels and no more.
+#[test]
+fn an_illustration_side_may_be_2400_pixels() {
+    assert_eq!(pack::MAX_SIDE, 2400);
+    let spec = (2400, 800);
+    import_edited("side-spec", &pattern(ILLUSTRATION), |pack, m| atmosphere_of(pack, m, spec, spec)).expect("2400x800 loads");
+    let over = (2401, 800);
+    let declared = refused("side-declared", &pattern(ILLUSTRATION), |pack, m| atmosphere_of(pack, m, over, over));
+    assert!(matches!(declared, Refusal::TooLarge(why) if why.contains("2401x800")));
+    let decoded = refused("side-decoded", &pattern(ILLUSTRATION), |pack, m| atmosphere_of(pack, m, over, spec));
+    assert!(matches!(decoded, Refusal::TooLarge(why) if why.contains("decodes to 2401x800")));
+}
+
 #[test]
 fn a_version_installs_once() {
     let dir = scratch("conflict");

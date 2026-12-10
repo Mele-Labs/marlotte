@@ -92,6 +92,7 @@ Namespaced plugin slots use the same registry and must declare a usable fallback
 
 Stage imports under an app-owned directory.
 Enforce path confinement, reject symlinks, duplicate paths and traversal, limit archive and expanded bytes, pixel dimensions, frame count, animation duration and font count before activation.
+Format 1 allows an image side of 1 to 2400 pixels, declared and decoded (`pack::MAX_SIDE`), so design's 2400×800 `voyage.atmosphere` art fits and one decoded image stays within 22 MiB (ledger `pack-side-limit-2400`).
 Verify digests and decoded types; digests establish integrity, not authorship.
 Start with allowlisted raster formats and vetted font handling; any vector support needs a constrained parser without scripts or external references.
 Validate in staging, then publish a versioned installation and atomically replace the selected preset.
