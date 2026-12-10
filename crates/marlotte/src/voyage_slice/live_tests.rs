@@ -101,8 +101,8 @@ fn the_status_line_says_each_run_state_in_words_from_fleets_times() {
     assert_eq!(words("queued"), Some(("Queued".into(), "ink-secondary")));
     assert_eq!(words("executing"), Some(("Running · 10s".into(), "execution")));
     assert_eq!(words("rest"), Some(("Streaming · 25s".into(), "execution")));
-    assert_eq!(words("interrupted"), Some(("Interrupted · last update 14:22:26".into(), "attention")));
-    assert_eq!(words("reconnecting"), Some(("Reconnecting… · last update 14:22:26".into(), "attention")));
+    assert_eq!(words("interrupted"), Some(("Interrupted · last update 14:22:39".into(), "attention")));
+    assert_eq!(words("reconnecting"), Some(("Reconnecting… · last update 14:22:39".into(), "attention")));
     assert_eq!(words("gap"), Some(("Streaming · 52s".into(), "execution")));
     assert_eq!(words("unresolved"), Some(("Outcome not known yet. Fleet is checking.".into(), "attention")));
     for ended in ["failed", "cancelled", "receipt"] {
@@ -252,13 +252,13 @@ fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
     assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 25s"), "never less than Fleet's latest time");
     wait(&mut lab, 3);
     assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 28s"));
-    set(&mut lab, &|slice| slice.at = Some("2026-12-10T14:22:27Z".into()));
+    set(&mut lab, &|slice| slice.at = Some("2026-12-10T14:22:40Z".into()));
     assert_eq!(status(&mut lab).as_deref(), Some("Streaming · 28s"), "the count never runs backwards");
 
     // While the feed is down it stops, and says when Fleet last spoke.
     set(&mut lab, &|slice| *slice = at_mark("interrupted"));
     let stopped = status(&mut lab);
-    assert_eq!(stopped.as_deref(), Some("Interrupted · last update 14:22:26"));
+    assert_eq!(stopped.as_deref(), Some("Interrupted · last update 14:22:39"));
     wait(&mut lab, 3);
     assert_eq!(status(&mut lab), stopped, "no tick while interrupted");
 }
@@ -316,4 +316,15 @@ fn a_stale_or_offline_approval_disables_approve_and_says_why() {
         let specimen = lab.entity::<ActionSpecimen>();
         assert!(!lab.cx.update(|_, cx| specimen.update(cx, |specimen, _| specimen.slice.press_approve())), "no press goes through {state}");
     }
+}
+
+#[test]
+fn the_approved_line_reads_fleets_recorded_time() {
+    let mut lab = mount("action-approved", |window, cx| action_card_specimen("approved", window, cx));
+    let specimen = lab.entity::<ActionSpecimen>();
+    let line = lab.cx.update(|_, cx| match specimen.read(cx).slice.approval.as_ref().map(|view| &view.state) {
+        Some(ApprovalState::Approved { by, at, revision }) => format!("Approved by {} · {} · rev {revision}", by.label(), clock(at)),
+        other => panic!("the fixture approves: {other:?}"),
+    });
+    assert_eq!(line, "Approved by you · 14:23 · rev 4");
 }
