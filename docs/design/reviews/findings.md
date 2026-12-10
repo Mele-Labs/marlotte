@@ -33,10 +33,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-23 | Suggestion | Channel menu hint line, popover Later | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-24 | Suggestion | Components plan: checkbox | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-voyage-slice-1 | Blocking | Voyage workspace 10B (shared components) | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
-| UXR-20261210-voyage-slice-2 | Major | Placement toast | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
-| UXR-20261210-voyage-slice-3 | Major | drag-resize (drag preview) | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
-| UXR-20261210-voyage-slice-4 | Major | Two-column layout and divider | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
-| UXR-20261210-voyage-slice-5 | Major | drag-resize (copy) | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-2 | Major | Placement toast | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-3 | Major | drag-resize (drag preview) | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-4 | Major | Two-column layout and divider | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-5 | Major | drag-resize (copy) | resolved | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-6 | Major | Live Verification, receipt, approval | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-7 | Major | Workspace shell widths, sidebar | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
 | UXR-20261210-voyage-slice-8 | Major | Fieldnotes nav selection, code output | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |

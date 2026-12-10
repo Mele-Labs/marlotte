@@ -59,6 +59,7 @@ Every entry has these fields:
 | 13 | `owner-rulings-2026-12-10-round-2` | amendment | approved | principles.md disagreements 4 and 5; the system-only Reduce Motion in `type-and-motion-host-owned`; the default crew of none in `expedition-crew-portraits`; the Dispatch rows in `ux-review-workflow.md` that start a separate Job for a review | Owner, quiz UX review principles round 2, and owner message |
 | 14 | `design-lead-clarifications-2026-12-10` | clarification | approved | Nothing: the precedence is unchanged | `ux-review-capability`, `owner-rulings-2026-12-10`, `owner-rulings-2026-12-10-round-2`; design lead approval, relayed by the owner |
 | 15 | `text-size-setting` | amendment | approved | principles.md disagreement 3, once built; until then its holding stays | Owner, quiz UX review principles round 3 |
+| 16 | `voyage-slice-rulings-2026-12-10` | amendment | approved | The accepted_05 specimens' drag preview shadow and rotation; conflict D for the drag preview; the Missing row for a drag preview elevation token | Owner, quiz Voyage slice round 1 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -363,6 +364,21 @@ One owner ruling, from the quiz UX review principles round 3, 10 Dec 2026. Asked
 4. Disagreement 3. This settles [principles.md](principles.md#disagreements-to-settle) disagreement 3 (text scaling), the last open one. Its holding line, that a reviewer records text scaling as unavailable evidence and never as a pass, is superseded only once the setting is built. Until then that holding stays. Whether Marlotte also reads the macOS text size is still open.
 
 Bound in `f1c513c`: `principles.md`, `authority.md`, `runtime-themes.md` and the ledger.
+
+## Owner rulings (version 16)
+
+### `voyage-slice-rulings-2026-12-10`
+
+Four owner rulings, from the quiz Voyage slice round 1, 10 Dec 2026. They answer D1 to D4 of the [Voyage slice proposal review](reviews/2026-12-10-voyage-slice-proposal.md#design-decisions), which settles findings 2 to 5.
+
+1. D1, the undo toast after a move (finding 2). The owner chose the second option, not the reviewer's pick: the toast hides after 5 s, and stays while hovered or focused. Otherwise as the pick: it sits at the bottom centre of the workspace, one at a time (a new move replaces it), and its Undo restores the block's place and size as the same single edit as ⌘Z, announced once through the status region. ⌘Z stays the guaranteed path, because a keyboard or VoiceOver user can lose the toast before reaching it. The words stay as the accepted_05 drop-target specimen draws them.
+2. D2, the drag preview (finding 3). Flat lift: the preview takes the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, with the Move or Copy badge. The origin shows a dashed placeholder at the block's size. No shadow token. This supersedes the accepted_05 specimens' `shadow-2xl`, `rotate-1` and `shadow-lg` preview, and settles conflict D in [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts) for the drag preview.
+3. D3, the keyboard move between columns (finding 4). While a block is held, ← and → move the aim to the same position in the next column, clamped to its end. The live region says, for example, "Column Right, position 2 of 3". This adds to `accepted_05_keyboard_reordering_resize_handle_specs`, which specifies Space, ↑, ↓, Enter, Escape and ⌥← and ⌥→ for column width, and nothing for moving between columns.
+4. D4, Option-drag copy (finding 5). In the owner's words: "Option-drag creates a second live view of the same underlying source, with a new block identity and independent placement, dimensions and view configuration. It must not restart execution, duplicate Jobs or create duplicate underlying resources. Respect plugin-declared multi-view capability. For unsupported plugins, communicate that copying is unavailable before drop. The inspector should identify the shared source. Removing either view must not implicitly delete the underlying source or cancel its execution. Static snapshots and independent source duplication should be separate explicit operations, outside the first slice." Keyboard: ⌥ held with Space picks up a copy, from the reviewer's pick, which the owner chose.
+
+Not built yet: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the copy with its per-plugin multi-view capability, its unavailable state shown before drop and the inspector's shared-source line. The role names for the preview's fill and edge pair, and the contrast test that covers them, are for engineering to propose.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

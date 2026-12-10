@@ -90,6 +90,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | An in-app Reduce Motion override (System, On, Off; default System; not built); the Voyage ship moves only from real plan steps done; the Small or substantial definition confirmed; a new install shows the Expedition Crew once a crew picker exists; every UX review uses a subagent, never a separate Job (`owner-rulings-2026-12-10-round-2`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10-round-2) |
 | The design lead's two clarifications: tier-2 specimens govern component appearance, geometry and interaction states, and tier-3 theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation, with the precedence unchanged; small work is classified by impact, the reviewer may reclassify it as substantial, and routine classifications never go to the owner (`design-lead-clarifications-2026-12-10`) | [design-ledger.md](design-ledger.md#design-lead-clarifications-2026-12-10) |
 | An in-app text size setting, like the Reduce Motion override, scales Marlotte's text roles, with browser-style zoom shortcuts (Command+ and Command=, Command-, Command 0); not built, and until it is a reviewer still records text scaling as unavailable evidence (`text-size-setting`) | [design-ledger.md](design-ledger.md#text-size-setting) |
+| The Voyage slice rulings: the undo toast after a move hides after 5 s and stays while hovered or focused, bottom centre, one at a time, with Undo as the same single edit as ⌘Z; the drag preview is a flat lift (`elevated` fill, 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, Move or Copy badge, dashed placeholder at the origin) with no shadow token; ← and → move a held block's aim to the next column; Option-drag makes a second live view of the same source, never a second run, and Option with Space picks up a copy (`voyage-slice-rulings-2026-12-10`) | [design-ledger.md](design-ledger.md#voyage-slice-rulings-2026-12-10) |
 
 ### Provisional
 
@@ -108,6 +109,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | START_HERE's ten `components/*.html` sheets | `component-sheets-reconciled` |
 | R03's focus ring with no offset; the export's Fieldnotes focus `#2E5A44` | `focus-ring-offset`; `fieldnotes-focus-colour` (provisional) |
 | Spatial 05's 20px gutter | `drag-gutter-24` |
+| The accepted_05 drag preview's `shadow-2xl`, `rotate-1` and `shadow-lg` | `voyage-slice-rulings-2026-12-10` (flat lift, no shadow token) |
 | The export's type scale and motion as appearance values | `type-and-motion-host-owned` |
 | The export's four durations on one curve | `motion-curves-and-durations` (provisional) |
 | `ink-muted` `#718494` as text | `readable-muted-ink` |
@@ -126,7 +128,6 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Status inks on `code-surface` (open question) | [`code-output-inks`](design-ledger.md#code-output-inks) |
 | `primary-tint` and `control-border` for the shared updater controls | [`control-roles-provisional`](design-ledger.md#control-roles-provisional), ledger version 9 |
 | General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
-| An elevation token for the drag preview: none exists | [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflict D |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling: the in-app text size setting is ruled (`text-size-setting`), but whether Marlotte also reads the macOS text size is open | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |

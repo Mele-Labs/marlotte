@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 15,
+  "version": 16,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -487,6 +487,23 @@
         "Not built: the in-app text size setting and the zoom shortcuts (Command+ and Command=, Command-, Command 0). Open, for design: its steps, minimum and maximum, and persistence scope."
       ],
       "bound_in": "f1c513c: principles.md, authority.md, runtime-themes.md and the ledger."
+    },
+    {
+      "id": "voyage-slice-rulings-2026-12-10",
+      "version": 16,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The accepted_05 specimens' drag preview: `shadow-2xl` and `rotate-1` in accepted_05_spatial_drag_handles_previews_insertion_indicators, and `shadow-lg` on the preview in accepted_05_spatial_drop_targets_modifiers_placement_lifecycle. reference-index.md conflict D (shadows), for the drag preview only: the elevation token it said the preview needed is not needed. authority.md, the Missing row \"An elevation token for the drag preview: none exists\"",
+      "rests_on": "drag-gutter-24, focus-ring-offset, ux-review-capability; owner, quiz Voyage slice round 1, 2026-12-10",
+      "decision": "Four owner rulings, answering D1 to D4 of docs/design/reviews/2026-12-10-voyage-slice-proposal.md (findings 2 to 5). 1. D1, the undo toast after a move (finding 2): the second option, not the reviewer's pick. The toast hides after 5 s, and stays while hovered or focused. Otherwise as the reviewer's pick: it sits at the bottom centre of the workspace, one at a time (a new move replaces it), and its Undo restores the block's place and size as the same single edit as Command-Z, announced once through the status region. Command-Z stays the guaranteed path, because a keyboard or VoiceOver user can lose the toast before reaching it. 2. D2, the drag preview (finding 3): flat lift. The preview takes the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, with the Move or Copy badge. The origin shows a dashed placeholder at the block's size. No shadow token. This supersedes the accepted_05 specimens' `shadow-2xl`, `rotate-1` and `shadow-lg` preview, and settles conflict D in reference-index.md for the drag preview. 3. D3, the keyboard move between columns (finding 4): while a block is held, Left and Right move the aim to the same position in the next column, clamped to its end, and the live region says, for example, \"Column Right, position 2 of 3\". This adds to accepted_05_keyboard_reordering_resize_handle_specs, which specifies Space, Up, Down, Enter, Escape and Option-Left and Option-Right for column width, and nothing for moving between columns. 4. D4, Option-drag copy (finding 5), in the owner's words: \"Option-drag creates a second live view of the same underlying source, with a new block identity and independent placement, dimensions and view configuration. It must not restart execution, duplicate Jobs or create duplicate underlying resources. Respect plugin-declared multi-view capability. For unsupported plugins, communicate that copying is unavailable before drop. The inspector should identify the shared source. Removing either view must not implicitly delete the underlying source or cancel its execution. Static snapshots and independent source duplication should be separate explicit operations, outside the first slice.\" Keyboard: Option held with Space picks up a copy, from the reviewer's pick, which the owner chose.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records these rulings; the Missing row on an elevation token for the drag preview is removed, because flat lift needs none.",
+        "docs/design/reference-index.md: conflict D records that this entry settles it for the drag preview, and the accepted_05 keyboard row notes the column move. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the Voyage slice proposal review's Resolution: findings 2, 3, 4 and 5 are resolved by this ruling. D5 (finding 7) and the other findings stay open.",
+        "Not built: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the Option-drag and Option-Space copy with the per-plugin multi-view capability, the unavailable state shown before drop, and the inspector's shared-source line. Role names for the preview's fill and edge pair and the contrast test that covers them are for engineering to propose."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

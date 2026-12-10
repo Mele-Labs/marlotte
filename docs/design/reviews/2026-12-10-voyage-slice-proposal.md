@@ -321,4 +321,13 @@ Separate Armada Job (`08b5532d`), with its own session, slot and context, per `u
 
 ## Resolution
 
-Filled in by the owning Job.
+Filled in by the owning Job, session 3cffcbec. The owner answered D1 to D4 in the quiz "Voyage slice", round 1, on 10 Dec 2026. The rulings are ledger version 16, `voyage-slice-rulings-2026-12-10`.
+
+| Finding | Status | Commit | What changed |
+|---|---|---|---|
+| UXR-20261210-voyage-slice-2 | resolved | | Resolved by ruling: ledger v16 `voyage-slice-rulings-2026-12-10`, D1. The owner chose the second option, not the reviewer's pick: the toast hides after 5 s and stays while hovered or focused. It sits at the bottom centre of the workspace, one at a time, and Undo restores place and size as the same single edit as ⌘Z, announced once through the status region. ⌘Z stays the guaranteed path. The toast itself is not built. |
+| UXR-20261210-voyage-slice-3 | resolved | | Resolved by ruling: ledger v16 `voyage-slice-rulings-2026-12-10`, D2, the reviewer's pick. Flat lift: the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, with the Move or Copy badge, and a dashed placeholder at the origin. No shadow token. Not built. |
+| UXR-20261210-voyage-slice-4 | resolved | | Resolved by ruling: ledger v16 `voyage-slice-rulings-2026-12-10`, D3, the reviewer's pick. While a block is held, ← and → move the aim to the same position in the next column, clamped to its end, announced as "Column Right, position 2 of 3". The finding's other correction, the split on the 12-column grid, is settled by the precedence in `authority.md` and is built with the slice. Not built. |
+| UXR-20261210-voyage-slice-5 | resolved | | Resolved by ruling: ledger v16 `voyage-slice-rulings-2026-12-10`, D4, in the owner's own words, not one of the listed options. Option-drag makes a second live view of the same source, with a new block identity. It restarts and duplicates nothing, respects the plugin's multi-view capability, says before the drop when copying is unavailable, and shows the shared source in the inspector. Snapshots and source duplication are outside the first slice. ⌥ held with Space picks up a copy. Not built. |
+
+Still open: D5 (finding 7, the workspace below 1440 and the sidebar's limits), which the owner has not answered, and findings 1, 6 and 8 to 14.
