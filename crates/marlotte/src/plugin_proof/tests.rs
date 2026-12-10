@@ -363,6 +363,13 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
     assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (7, 0));
     assert_eq!(open.announced().as_deref(), Some("Column Left, 7 of 12"), "so does its undoing");
     open.focus(|page, _| page.divider.clone());
+    // Its focus ring stands clear of both columns' cards by a whole spacing step.
+    let (reach, clear) = open.cx.update(|_, cx| {
+        let theme = theme::current(cx);
+        (theme.focus_offset() + theme.focus_width(), theme.space("2"))
+    });
+    let (left, hit, right) = (open.drawn("column-0".into()), open.drawn("column-divider".into()), open.drawn("column-1".into()));
+    assert!(hit.left() - reach - left.right() >= clear && right.left() - (hit.right() + reach) >= clear, "{left:?} {hit:?} {right:?}");
     open.keys("alt-left");
     assert_eq!(open.announced().as_deref(), Some("Column Left, 6 of 12"), "and each step");
     open.keys("alt-left");
@@ -389,7 +396,7 @@ fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
     assert_eq!(open.heights()[AUDIT], 377.5);
     assert_eq!(open.drawn(format!("block-{AUDIT}")).size.height, px(377.5 + hit), "the wrapper is drawn at that height");
     let block = open.page(|page, _| page.blocks[AUDIT].entity_id());
-    assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Resize { block, from: 340., to: 377.5 }]);
+    assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Resize { block, from: 340., to: 377.5, fitted: false }]);
 
     // Kept to the kind's bounds however far the pointer goes, and still one entry for the drag.
     let strip = open.drawn(format!("resize-{AUDIT}")).center();
@@ -418,7 +425,7 @@ fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
     open.keys("up up alt-up");
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (max - 12., 3));
     open.keys("down home");
-    assert_eq!((open.heights()[AUDIT], last(&mut open)), (min, Some(Edit::Resize { block, from: max, to: min })));
+    assert_eq!((open.heights()[AUDIT], last(&mut open)), (min, Some(Edit::Resize { block, from: max, to: min, fitted: false })));
     open.keys("end");
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
 
@@ -426,7 +433,7 @@ fn resize_is_continuous_kept_to_the_kinds_bounds_and_one_entry_per_drag() {
     open.keys("up cmd-z");
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (max, 2));
     open.keys("up");
-    assert_eq!(last(&mut open), Some(Edit::Resize { block, from: max, to: max - 4. }));
+    assert_eq!(last(&mut open), Some(Edit::Resize { block, from: max, to: max - 4., fitted: false }));
 
     // So does the strip losing focus.
     open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
@@ -1289,7 +1296,9 @@ fn a_copy_by_pointer_and_by_keyboard_adds_one_undo_entry_each_and_undo_removes_o
 
     // The keyboard: Option-Space picks up a copy aimed under the source, Down aims on, Space lands it.
     open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
-    open.keys("alt-space down down space");
+    open.keys("alt-space");
+    assert!(open.bounds("drag-badge".into()).is_some(), "the keyboard's copy says Copy too");
+    open.keys("down down space");
     assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
     assert_eq!(open.undo_len(), 1);
     open.keys("cmd-z");
@@ -1338,7 +1347,10 @@ fn a_lifted_block_leaves_a_dashed_placeholder_and_its_preview_follows_the_pointe
     let first = point(handle.x + px(10.), handle.y + px(30.));
     let preview = open.drawn("card-0".into());
     assert_eq!(preview.origin - card.origin, to - first);
-    assert!(open.bounds("drag-badge".into()).is_some());
+    // The badge sits clear above the preview's top-right corner, its right edge on the preview's.
+    let badge = open.drawn("drag-badge".into());
+    let gap = open.cx.update(|_, cx| theme::current(cx).space("1"));
+    assert_eq!((badge.right(), badge.bottom() + gap), (preview.right(), preview.top()));
     open.keys("escape");
     assert!(open.bounds("placeholder-0".into()).is_none());
     assert_eq!(open.drawn("card-0".into()), card);
@@ -1396,5 +1408,23 @@ fn a_block_with_no_saved_height_starts_at_its_content_height_and_a_custom_view_a
     open.drag(strip, point(strip.x, strip.y + px(20.)));
     assert_eq!(open.heights()[0], f32::from(card) + 20.);
     assert_eq!(open.page(|page, cx| page.export(cx))[0]["extensions"]["marlotte.host"]["size"]["height"], f32::from(card) + 20.);
+
+    // Undo gives back exactly what was there: a block that fitted its content fits it again, and exports no height.
+    // So do a keyboard run back to where it began and an undone preset.
+    let fitted = |open: &mut Open| {
+        let (fits, export) = open.page(|page, cx| (page.blocks[0].read(cx).fits, page.export(cx)));
+        fits && export[0]["extensions"]["marlotte.host"].get("size").is_none() && open.drawn("card-0".into()).size.height == card
+    };
+    open.keys("cmd-z");
+    assert!(fitted(&mut open), "the drag undone");
+    open.focus(|page, cx| page.blocks[0].read(cx).resize.clone());
+    open.keys("down up");
+    assert!(fitted(&mut open) && open.undo_len() == 0, "a run back to its start");
+    open.keys("down cmd-z");
+    assert!(fitted(&mut open), "a step undone");
+    let block = open.page(|page, _| page.blocks[0].entity_id());
+    open.with_page(|page, _, cx| page.set_preset(block, "Standard", cx)).unwrap();
+    open.keys("cmd-z");
+    assert!(fitted(&mut open), "a preset undone");
     open.close();
 }

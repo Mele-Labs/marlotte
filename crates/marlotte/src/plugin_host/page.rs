@@ -238,7 +238,8 @@ pub enum Edit {
     Move { block: EntityId, from: Spot, to: Spot },
     /// A second view of `source`, made at `to`. Undoing it takes the view away and leaves the source alone.
     Copy { block: EntityId, source: EntityId, to: Spot },
-    Resize { block: EntityId, from: f32, to: f32 },
+    /// `fitted` is whether the block fitted its content before, which undoing it gives back.
+    Resize { block: EntityId, from: f32, to: f32, fitted: bool },
     Split { from: u8, to: u8 },
 }
 
@@ -597,6 +598,13 @@ impl Page {
         }))
     }
 
+    /// Gives a block back whether it fits its content, as it was before a resize that is undone or comes to nothing.
+    fn set_fits(&mut self, block: EntityId, fits: bool, cx: &mut Context<Self>) {
+        if let Some(place) = self.place(block) {
+            self.blocks[place].update(cx, |block, _| block.fits = fits);
+        }
+    }
+
     /// Sets a block to the preset `name`, with one undo entry, or says why its kind cannot take that height.
     pub fn set_preset(&mut self, block: EntityId, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
         let (_, to) = PRESETS.into_iter().find(|(preset, _)| *preset == name).ok_or_else(|| format!("No preset is called {name}"))?;
@@ -604,20 +612,23 @@ impl Page {
         if let Some(why) = preset_refusal(to, bounds(self.blocks[place].read(cx).kind(), cx)) {
             return Err(why);
         }
-        let from = self.blocks[place].read(cx).shown_height();
+        let (from, fitted) = (self.blocks[place].read(cx).shown_height(), self.blocks[place].read(cx).fits);
         self.stepping = None;
         self.set_height(block, to, cx);
         if from != to {
-            self.push(Edit::Resize { block, from, to }, cx);
+            self.push(Edit::Resize { block, from, to, fitted }, cx);
+        } else {
+            self.set_fits(block, fitted, cx);
         }
         Ok(())
     }
 
     fn finish_resize(&mut self, cx: &mut Context<Self>) {
-        if let Some(Gesture::Resize { block, from, .. }) = self.gesture.take() {
+        if let Some(Gesture::Resize { block, from, fits, .. }) = self.gesture.take() {
             let to = self.place(block).map_or(from, |place| self.blocks[place].read(cx).height);
-            if to != from {
-                self.push(Edit::Resize { block, from, to }, cx);
+            match to != from {
+                true => self.push(Edit::Resize { block, from, to, fitted: fits }, cx),
+                false => self.set_fits(block, fits, cx),
             }
             cx.notify();
         }
@@ -626,19 +637,22 @@ impl Page {
     /// One keyboard resize step. Steps in a row on one block are one undo entry, which ends when its strip loses focus
     /// or another action is taken; a run that comes back to where it began leaves no entry.
     pub fn step_resize(&mut self, block: EntityId, by: f32, cx: &mut Context<Self>) {
-        let Some(now) = self.place(block).map(|place| self.blocks[place].read(cx).shown_height()) else { return };
+        let Some((now, fitted)) = self.place(block).map(|place| (self.blocks[place].read(cx).shown_height(), self.blocks[place].read(cx).fits))
+        else { return };
         let Some(to) = self.set_height(block, now + by, cx) else { return };
         let open = self.stepping.take() == Some(block);
         match self.undo.last_mut() {
-            Some(Edit::Resize { block: last, from, to: end }) if open && *last == block => {
+            Some(Edit::Resize { block: last, from, to: end, fitted }) if open && *last == block => {
                 if *from == to {
+                    let fitted = *fitted;
                     self.undo.pop();
+                    self.set_fits(block, fitted, cx);
                     return;
                 }
                 *end = to;
             }
-            _ if to == now => return,
-            _ => self.push(Edit::Resize { block, from: now, to }, cx),
+            _ if to == now => return self.set_fits(block, fitted, cx),
+            _ => self.push(Edit::Resize { block, from: now, to, fitted }, cx),
         }
         self.stepping = Some(block);
     }
@@ -689,9 +703,7 @@ impl Page {
         match self.gesture.take() {
             Some(Gesture::Resize { block, from, fits, .. }) => {
                 self.set_height(block, from, cx);
-                if let Some(place) = self.place(block) {
-                    self.blocks[place].update(cx, |block, _| block.fits = fits);
-                }
+                self.set_fits(block, fits, cx);
             }
             Some(Gesture::Split { from }) => self.split = from,
             _ => {}
@@ -730,8 +742,9 @@ impl Page {
                 }
                 Some(format!("Removed the copy of “{}”", title(self, source, cx)))
             }
-            Some(Edit::Resize { block, from, .. }) => {
+            Some(Edit::Resize { block, from, fitted, .. }) => {
                 self.set_height(block, from, cx);
+                self.set_fits(block, fitted, cx);
                 None
             }
             Some(Edit::Split { from, .. }) => {
@@ -1203,19 +1216,23 @@ impl Page {
             }
         };
 
-        // The badge over a lifted card's top edge, or a copy held from the keyboard: what letting go does.
+        // The badge for a lifted card, or a copy held from the keyboard: what letting go does. It sits clear above the
+        // card's top-right corner, its right edge on the card's, so it never covers the header or the content. The
+        // shared chip fills with its tone; this one keeps the lift's fill and edge, so it is drawn here in the chip's
+        // shape.
         let badge = (lift.is_some() || copy).then(|| {
             let (words, ink) = match (copy, refused) {
-                (_, true) => ("Copying unavailable", "attention"),
+                (_, true) => ("⊘ Copying unavailable", "attention"),
                 (true, false) => ("+ Copy", "success"),
-                (false, _) => ("Move", "ink-primary"),
+                (false, _) => ("↕ Move", "ink-primary"),
             };
-            theme.text("caption-md").apply(div()).debug_selector(|| "drag-badge".into()).font_family(theme.family("mono"))
-                .absolute().top(-theme.space("3")).right(theme.space("4"))
-                .px(theme.space("2")).py(theme.space("1")).rounded(theme.length("radius-xs")).bg(theme.color("drag-preview-fill"))
-                .text_color(theme.color(ink))
+            let badge = theme.text("label-md").apply(div()).debug_selector(|| "drag-badge".into()).flex_none().whitespace_nowrap()
+                .px(theme.space("2")).rounded(theme.length("radius-xs")).bg(theme.color("drag-preview-fill"))
                 .border(hairline).border_color(theme.color(if refused { "attention" } else { "drag-edge" }))
-                .child(words)
+                .text_color(theme.color(ink))
+                .child(words);
+            // Placed from inside the card's border, so the border is added back to land on its outer edges.
+            div().absolute().bottom_full().right(-hairline).pb(theme.space("1") + hairline).child(badge)
         });
         // A block with no saved height is as tall as its content, kept to its kind's bounds.
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col()
@@ -1351,6 +1368,8 @@ impl Page {
                 narrower.update(cx, |page, cx| page.step_split(-1, cx)).ok();
             })
             .relative().flex_none().w(theme.layout("resize_hit_min")).flex().justify_center().cursor_col_resize()
+            // A gutter its focus ring's reach wider on each side, so the ring stands clear of the cards.
+            .mx(theme.focus_offset() + theme.focus_width())
             .on_mouse_down(MouseButton::Left, cx.listener(move |page, _: &MouseDownEvent, window, cx| {
                 page.start_split(cx);
                 window.focus(&focus, cx);
