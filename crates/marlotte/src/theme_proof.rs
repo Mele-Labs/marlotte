@@ -32,7 +32,7 @@ const BLOCKS: &[(&str, &str)] = &[
     ("Agree the semantic registry", "Colour roles come from the accepted Midnight and Fieldnotes tokens; the type scale, spacing and motion stay with the host."),
     ("Resolver publishes numbered snapshots", "Every window reads one generation per frame, and a refused pack leaves the last one drawn."),
     ("Pack import refuses bad manifests", "Staging, digests, decoded sizes and limits are checked before a pack is installed."),
-    ("Crew fallback ends at the role monogram", "Requested pose, the pack's neutral pose, built-in art, then initials on a token-coloured disc."),
+    ("Crew fallback ends at the role monogram", "Requested pose, the pack's neutral pose, built-in art, then the role initials in a token-coloured square."),
     ("Illustration slots collapse when empty", "voyage.atmosphere and workspace.empty draw nothing until a pack fills them."),
     ("Live switch in two windows", "Focus, the unsent draft, scroll position and pending checks survive an appearance change."),
     ("Voyage row exports unchanged", "The interchange spec exported after a switch matches the one exported before it."),
@@ -188,28 +188,32 @@ pub fn illustration(slot: &str, theme: &ThemeSnapshot) -> Option<gpui::Img> {
     theme.illustration(slot).map(|art| art_image(art, art.still.clone(), height))
 }
 
-/// The crew member's art at its own aspect, animated only while drawn and not under Reduce Motion, or the monogram.
+/// The crew member in a square framed as the artwork-pack specimen frames it: its art at its own aspect on the window,
+/// animated only while drawn and not under Reduce Motion, or the role monogram on the selection.
 pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
     const SIDE: f32 = 48.;
     let look = theme.crew(role, state);
+    let frame = div().flex().flex_none().items_center().justify_center().size(px(SIDE)).overflow_hidden()
+        .rounded(theme.length("radius-md")).border(theme.layout("hairline")).border_color(theme.color("divider"));
     match look.art {
         Some(art) if !art.frames.is_empty() && !reduce_motion => {
             let frames = art.frames.clone();
             let count = frames.len();
-            let (width, fit) = (SIDE * aspect(art), art.fit);
-            div().w(px(width)).h(px(SIDE)).with_animation(
+            let fit = art.fit;
+            frame.bg(theme.color("window")).child(div().size_full().with_animation(
                 SharedString::from(format!("{role}-{state}")),
                 Animation::new(art.frame * count as u32).repeat(),
                 move |el, delta| {
                     let ix = ((delta * count as f32) as usize).min(count - 1);
                     el.child(img(ImageSource::Render(frames[ix].clone())).size_full().object_fit(object_fit(fit)))
                 },
-            ).into_any_element()
+            )).into_any_element()
         }
-        Some(art) => art_image(art, art.still.clone(), SIDE).into_any_element(),
-        None => theme.text("label-md").apply(div())
-            .flex().flex_none().items_center().justify_center().size(px(SIDE)).rounded_full()
-            .bg(theme.color("selection")).text_color(theme.color("on-selection"))
+        Some(art) => frame.bg(theme.color("window"))
+            .child(img(ImageSource::Render(art.still.clone())).size_full().object_fit(object_fit(art.fit)))
+            .into_any_element(),
+        None => theme.text("mono-md").apply(frame)
+            .bg(theme.color("selection")).text_color(theme.color("primary"))
             .child(look.monogram)
             .into_any_element(),
     }

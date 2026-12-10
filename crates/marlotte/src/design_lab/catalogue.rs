@@ -6,8 +6,8 @@ use gpui::{div, prelude::*, AnyView, App, Context, Window};
 use crate::plugin_host::page::Page;
 use crate::plugin_proof::{page_specs, AUDIT};
 use crate::shared_states::Outcome;
-use crate::theme::{self, registry::registry};
-use crate::theme_proof::{avatar, illustration, state_words};
+use crate::theme;
+use crate::theme_proof::{avatar, illustration};
 use crate::voyage_row_fixture::{VoyageRow, EDITED};
 
 pub struct Entry {
@@ -163,20 +163,9 @@ fn drawn(state: &str, draw: fn(&str, &mut Window, &mut Context<Drawn>) -> gpui::
     cx.new(|_| Drawn { state: state.to_owned(), draw }).into()
 }
 
-/// Every crew role in the state: its avatar, name and what it is doing in words.
+/// The first mate in the state, the role the artwork-pack specimen draws, as its avatar alone.
 fn crew_avatar(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, |state, _, cx| {
-        let theme = theme::current(cx);
-        let reduce_motion = cx.reduce_motion();
-        div().flex().flex_col().gap(theme.space("3")).children(registry().crew.roles.keys().map(|role| {
-            let look = theme.crew(role, state);
-            div().flex().items_center().gap(theme.space("3"))
-                .child(avatar(role, state, &theme, reduce_motion))
-                .child(div().flex().flex_col()
-                    .child(theme.text("body-md").apply(div()).text_color(theme.color("ink-primary")).child(look.name))
-                    .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(state_words(state))))
-        })).into_any_element()
-    }, cx)
+    drawn(state, |state, _, cx| avatar("first-mate", state, &theme::current(cx), cx.reduce_motion()), cx)
 }
 
 /// The slot's art, or nothing at all: an empty slot collapses.
