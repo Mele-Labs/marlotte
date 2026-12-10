@@ -19,15 +19,150 @@
       "JetBrains Mono"
     ],
     "fonts_used": {
-      ".SF NS": 1698,
-      "Apple Symbols": 8,
-      "Courier": 676,
-      "Georgia": 70,
-      "Helvetica": 724,
-      "Menlo": 6
+      ".SF NS": 1335,
+      "Apple Symbols": 12,
+      "Courier": 96,
+      "Helvetica": 294
     }
   },
   "references": [
+    {
+      "id": "voyage-row.rest.midnight",
+      "component": "voyage-row",
+      "state": "rest",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/accepted_03_collection_compact_list_rows/code.html",
+      "selector": "ul > li:nth-child(4)",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 32,
+        "y": 244,
+        "width": 816,
+        "height": 40
+      },
+      "png": "voyage-row.rest.midnight.png",
+      "png_sha256": "8fdb2059fdaea03a7002f8aabf1f06661c0678801f429ff8c22aa2f4a241bec2",
+      "text_boxes": [
+        [
+          8,
+          11.5,
+          77.38,
+          18
+        ],
+        [
+          32,
+          12.5,
+          162.58,
+          15
+        ],
+        [
+          340,
+          13.5,
+          54.7,
+          14
+        ],
+        [
+          440,
+          13.5,
+          98.72,
+          14
+        ],
+        [
+          588,
+          13.5,
+          32.69,
+          14
+        ],
+        [
+          723.66,
+          13.5,
+          28.69,
+          14
+        ],
+        [
+          786,
+          11.5,
+          80.03,
+          18
+        ]
+      ]
+    },
+    {
+      "id": "voyage-row.focused.midnight",
+      "component": "voyage-row",
+      "state": "focused",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/accepted_03_collection_compact_list_rows/code.html",
+      "selector": "ul > li:nth-child(3)",
+      "outset": 2,
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 2,
+      "crop": {
+        "x": 30,
+        "y": 202,
+        "width": 820,
+        "height": 44
+      },
+      "png": "voyage-row.focused.midnight.png",
+      "png_sha256": "0db064574d280e60d62b978520e3406a49b60b75254c6175bbe2271a221cb06c",
+      "text_boxes": [
+        [
+          10,
+          13.5,
+          88.95,
+          18
+        ],
+        [
+          34,
+          14.5,
+          68.64,
+          15
+        ],
+        [
+          110.64,
+          15.5,
+          50.42,
+          14
+        ],
+        [
+          342,
+          15.5,
+          57.36,
+          14
+        ],
+        [
+          442,
+          15.5,
+          72.72,
+          14
+        ],
+        [
+          590,
+          15.5,
+          46.03,
+          14
+        ],
+        [
+          731.09,
+          15.5,
+          17.8,
+          14
+        ],
+        [
+          788,
+          13.5,
+          80.03,
+          18
+        ]
+      ]
+    },
     {
       "id": "block-wrapper.rest.midnight",
       "component": "block-wrapper",
@@ -47,7 +182,7 @@
         "height": 142
       },
       "png": "block-wrapper.rest.midnight.png",
-      "png_sha256": "966d7538f671d0911875f3f43df17da362b29a9bd869f13cff02f88d324b2d49",
+      "png_sha256": "770a91fd4cc597a674987cedd1c9cc414f13b7de12711d3d42a696a9f2fd8c75",
       "text_boxes": [
         [
           16,
@@ -130,7 +265,7 @@
         "height": 140
       },
       "png": "shared-states.unavailable.midnight.png",
-      "png_sha256": "fb46c455bcf6806a56a17811884edfe46070be432004fe2dd05e3ad9e9945be4",
+      "png_sha256": "0de53596a27d56c5860f08b3e367a68e6b065752925f4f67f9c91d297fc1cdf7",
       "text_boxes": [
         [
           16,
@@ -183,7 +318,7 @@
         "height": 140
       },
       "png": "shared-states.offline.midnight.png",
-      "png_sha256": "aeddf6a386375164001af01f40021e30d4280578dc56b464d7c202f1a3f721fe",
+      "png_sha256": "e33a55af59585e69699f1c356ed9b1065d490ba03252d116004eb4be53290b22",
       "text_boxes": [
         [
           16,
@@ -236,7 +371,7 @@
         "height": 140
       },
       "png": "shared-states.repair.midnight.png",
-      "png_sha256": "22b7a70777ac9cecdd20b85fc8dfe42ab593e502753438622ff76b3f824083ab",
+      "png_sha256": "d827bce7e416e879ec3f62ba90f4a6a3605c976c350ba11115de057b29d319cf",
       "text_boxes": [
         [
           16,
@@ -269,8 +404,8 @@
       "component": "shared-states",
       "state": "loading",
       "theme": "midnight",
-      "specimen": "stitch_armada_midnight_design_system/accepted_02_shared_interaction_states_built_in_plugin_study_c/code.html",
-      "selector": "section:nth-of-type(1) > :nth-child(5)",
+      "specimen": "stitch_armada_midnight_design_system/accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1/code.html",
+      "selector": "section:nth-of-type(2) > .grid > :nth-child(1)",
       "viewport": {
         "width": 1440,
         "height": 900
@@ -278,29 +413,29 @@
       "device_scale": 2,
       "crop": {
         "x": 32,
-        "y": 231,
-        "width": 335,
-        "height": 86
+        "y": 379,
+        "width": 448,
+        "height": 164
       },
       "png": "shared-states.loading.midnight.png",
-      "png_sha256": "8ae2b6c35771a152ff188f424cc9ac12427165bee4103cd1d9e26cb492e6173c",
+      "png_sha256": "273507f2991cf3dd6127a220a4a2d9b0da2a72539e599ce0ad482d62afe8a1f6",
       "text_boxes": [
         [
-          14,
-          14,
-          62.63,
-          15
+          16,
+          19,
+          13.14,
+          18
         ],
         [
-          14,
-          35,
-          94.7,
+          37.14,
+          20,
+          96.39,
           16
         ],
         [
-          14,
-          56,
-          94.78,
+          377.45,
+          20,
+          54.55,
           15
         ]
       ]
@@ -324,7 +459,7 @@
         "height": 140
       },
       "png": "shared-states.error.midnight.png",
-      "png_sha256": "71568de7d38d5d3982ba6b4e6d0dd296e3fc3daf2844d870930b74e87fbbddac",
+      "png_sha256": "88c21363af0f5b2ed420e3dd5dbc2ce0d7bcaad553e3204d3af80150ef55d054",
       "text_boxes": [
         [
           16,
@@ -364,48 +499,36 @@
       "state": "handle-focused",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_05_spatial_drag_handles_previews_insertion_indicators/code.html",
-      "selector": "section:nth-of-type(1) > .grid > :nth-child(3)",
+      "selector": "section:nth-of-type(1) > .grid > :nth-child(3) > .bg-elevated",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 960,
-        "y": 169,
-        "width": 448,
-        "height": 112
+        "x": 976,
+        "y": 211,
+        "width": 416,
+        "height": 54
       },
       "png": "drag-resize.handle-focused.midnight.png",
-      "png_sha256": "d30ac2a7374850672498966391e4612d067af0ffb7f2a871ad347ddecf15bf35",
+      "png_sha256": "753d4eed064fef30e84416aeb86eac24e59293cf8a887d6def1f1db7b852afb7",
       "text_boxes": [
         [
-          16,
-          16,
-          104.36,
-          15
-        ],
-        [
-          359.94,
-          17,
-          72.06,
-          14
-        ],
-        [
-          31.42,
-          60,
+          15.42,
+          18,
           13.14,
           18
         ],
         [
-          56,
-          53,
+          40,
+          11,
           114.16,
           16
         ],
         [
-          56,
-          70,
+          40,
+          28,
           200.67,
           15
         ]
@@ -417,48 +540,37 @@
       "state": "grabbed",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_05_keyboard_reordering_resize_handle_specs/code.html",
-      "selector": "section:nth-of-type(1) > .grid > :nth-child(1)",
+      "selector": "section:nth-of-type(1) > .grid > :nth-child(1) > .bg-elevated",
+      "outset": 2,
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 32,
-        "y": 169,
-        "width": 448,
-        "height": 132
+        "x": 46,
+        "y": 211,
+        "width": 420,
+        "height": 62
       },
       "png": "drag-resize.grabbed.midnight.png",
-      "png_sha256": "385cad6e51fa35769b521b28e5de2b9c371e723f607c8e3f86152b74fdcd18f3",
+      "png_sha256": "9d7f6fb352d5ccb2e85cffcfce3f33ff7cb2d99a8451369dcc6be163eb93261d",
       "text_boxes": [
         [
-          16,
-          16,
-          94.02,
-          15
-        ],
-        [
-          352.75,
-          17,
-          79.25,
-          14
-        ],
-        [
-          31.42,
-          64,
+          17.42,
+          22,
           13.14,
           18
         ],
         [
-          58,
-          57,
+          44,
+          15,
           77.05,
           16
         ],
         [
-          58,
-          74,
+          44,
+          32,
           153.03,
           15
         ]
@@ -470,42 +582,36 @@
       "state": "aimed",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_05_spatial_drag_handles_previews_insertion_indicators/code.html",
-      "selector": "section:nth-of-type(3) > .grid > :nth-child(1)",
+      "selector": "section:nth-of-type(3) > .grid > :nth-child(1) > :not(:first-child)",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 32,
-        "y": 613,
-        "width": 676,
-        "height": 194
+        "x": 52,
+        "y": 659,
+        "width": 636,
+        "height": 128
       },
       "png": "drag-resize.aimed.midnight.png",
-      "png_sha256": "58edc1702bd706085471962dc2fdb0a0d9d3a2a6e06c17423d4d40f2c9dd0fc4",
+      "png_sha256": "9b906a8718658466b825ddf9f90af93d232a8fe65448e67ad2c0ddf87bf9a5d0",
       "text_boxes": [
         [
-          20,
-          20,
-          259.31,
-          15
-        ],
-        [
-          34,
-          58,
+          14,
+          12,
           125.58,
           16
         ],
         [
-          306.7,
-          102,
+          286.7,
+          56,
           62.58,
           15
         ],
         [
-          34,
-          146,
+          14,
+          100,
           75.17,
           16
         ]
@@ -517,54 +623,37 @@
       "state": "resizing",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/accepted_05_keyboard_reordering_resize_handle_specs/code.html",
-      "selector": "section:nth-of-type(2) > .grid > :nth-child(2)",
+      "selector": "section:nth-of-type(2) > .grid > :nth-child(2) > .relative",
+      "outset": 8,
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 732,
-        "y": 369,
-        "width": 676,
-        "height": 156
+        "x": 744,
+        "y": 431,
+        "width": 652,
+        "height": 82
       },
       "png": "drag-resize.resizing.midnight.png",
-      "png_sha256": "8146b0a77eac7dacabaed35c23c419a1e35159d7fc2a0e7040cbfbbb55313044",
+      "png_sha256": "e53a90625fabdda0049004d0e13f46a2acc1137942816d3bc5fb3b460e7d48b9",
       "text_boxes": [
         [
-          20,
-          21,
-          138.14,
-          16
-        ],
-        [
-          20,
-          38,
-          266.48,
-          15
-        ],
-        [
-          604.78,
-          30,
-          43.22,
-          14
-        ],
-        [
-          36,
-          87,
+          24,
+          25,
           167.27,
           16
         ],
         [
-          36,
-          104,
+          24,
+          42,
           158.38,
           15
         ],
         [
-          612.92,
-          95,
+          600.92,
+          33,
           19.08,
           15
         ]
@@ -577,46 +666,21 @@
       "theme": "midnight",
       "character_art": true,
       "specimen": "stitch_armada_midnight_design_system/validation_08_independent_artwork_packs_fallbacks/code.html",
-      "selector": ".p-6 > .grid:nth-of-type(1) > :nth-child(1)",
+      "selector": ".p-6 > .grid:nth-of-type(1) > :nth-child(1) > :nth-child(2) > :first-child",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 233,
-        "y": 124,
-        "width": 479,
-        "height": 136
+        "x": 263,
+        "y": 182,
+        "width": 48,
+        "height": 48
       },
       "png": "crew-avatar.neutral.midnight.png",
-      "png_sha256": "07388677d4f7b79df7cb1056a8f0fa8f0b30c23dc95a4d52c78c945e2c4260df",
-      "text_boxes": [
-        [
-          17,
-          18,
-          223.25,
-          14
-        ],
-        [
-          382.78,
-          18,
-          79.22,
-          14
-        ],
-        [
-          90,
-          66,
-          98.78,
-          16
-        ],
-        [
-          90,
-          85,
-          248.81,
-          14
-        ]
-      ]
+      "png_sha256": "3402de01f736164fa1ac2823ca5d1b1048d302c636b642c843af8fce545fb97a",
+      "text_boxes": []
     },
     {
       "id": "crew-avatar.neutral.fieldnotes",
@@ -625,46 +689,21 @@
       "theme": "fieldnotes",
       "character_art": true,
       "specimen": "stitch_armada_midnight_design_system/validation_08_independent_artwork_packs_fallbacks/code.html",
-      "selector": ".p-6 > .grid:nth-of-type(1) > :nth-child(2)",
+      "selector": ".p-6 > .grid:nth-of-type(1) > :nth-child(2) > :nth-child(2) > :first-child",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 728,
-        "y": 124,
-        "width": 479,
-        "height": 136
+        "x": 758,
+        "y": 182,
+        "width": 48,
+        "height": 48
       },
       "png": "crew-avatar.neutral.fieldnotes.png",
-      "png_sha256": "6666e96cd0d2c807eb9aa4b37e06349281f4334ee2ce3f1295a7d737c1e9f51c",
-      "text_boxes": [
-        [
-          17,
-          18,
-          237.64,
-          14
-        ],
-        [
-          382.78,
-          18,
-          79.22,
-          14
-        ],
-        [
-          90,
-          66,
-          116.66,
-          16
-        ],
-        [
-          90,
-          85,
-          248.81,
-          14
-        ]
-      ]
+      "png_sha256": "b03b5d5592eec485d8bb6812fc8f278dcbc2f41de74db416708ad7599c6b6a71",
+      "text_boxes": []
     },
     {
       "id": "crew-avatar.neutral.midnight.monogram",
@@ -673,56 +712,26 @@
       "theme": "midnight",
       "character_art": false,
       "specimen": "stitch_armada_midnight_design_system/validation_08_independent_artwork_packs_fallbacks/code.html",
-      "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(1)",
+      "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(1) > :nth-child(2) > :first-child",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 233,
-        "y": 468,
-        "width": 479,
-        "height": 140
+        "x": 263,
+        "y": 528,
+        "width": 48,
+        "height": 48
       },
       "png": "crew-avatar.neutral.midnight.monogram.png",
-      "png_sha256": "993851284e9de73c64c7507ae17800c30a99353ab145c43a573edb19aedf34ed",
+      "png_sha256": "64f7279e10f0949d3bddb6d340fc170b70c725b649c645ef615807cb94a64b7a",
       "text_boxes": [
         [
-          17,
-          18,
-          273.66,
-          14
-        ],
-        [
-          353.97,
-          18,
-          108.03,
-          14
-        ],
-        [
-          45.59,
-          76,
+          15.59,
+          16,
           16.81,
           16
-        ],
-        [
-          90,
-          60,
-          158.72,
-          16
-        ],
-        [
-          90,
-          79,
-          325.47,
-          14
-        ],
-        [
-          90,
-          95,
-          51.38,
-          14
         ]
       ]
     },
@@ -732,111 +741,21 @@
       "state": "voyage.atmosphere",
       "theme": "midnight",
       "specimen": "stitch_armada_midnight_design_system/validation_08_independent_artwork_packs_fallbacks/code.html",
-      "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(2)",
+      "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(2) > :nth-child(2) > img",
       "viewport": {
         "width": 1440,
         "height": 900
       },
       "device_scale": 2,
       "crop": {
-        "x": 728,
-        "y": 468,
-        "width": 479,
-        "height": 140
+        "x": 754,
+        "y": 522,
+        "width": 112,
+        "height": 56
       },
       "png": "illustration-slot.voyage.atmosphere.midnight.png",
-      "png_sha256": "cd66f83da97fabb93580c8f6e278f2c7bb382a1d693b8723530ec9b775557f13",
-      "text_boxes": [
-        [
-          17,
-          18,
-          280.86,
-          14
-        ],
-        [
-          361.17,
-          18,
-          100.83,
-          14
-        ],
-        [
-          150,
-          59,
-          106.72,
-          14
-        ],
-        [
-          150,
-          75,
-          257.47,
-          14
-        ],
-        [
-          150,
-          91,
-          98.06,
-          14
-        ]
-      ]
-    },
-    {
-      "id": "illustration-slot.voyage.atmosphere.fieldnotes",
-      "component": "illustration-slot",
-      "state": "voyage.atmosphere",
-      "theme": "fieldnotes",
-      "specimen": "stitch_armada_midnight_design_system/validation_08_independent_artwork_packs_fallbacks/code.html",
-      "selector": ".p-6 > .grid:nth-of-type(2) > :nth-child(2)",
-      "viewport": {
-        "width": 1440,
-        "height": 900
-      },
-      "device_scale": 2,
-      "crop": {
-        "x": 728,
-        "y": 280,
-        "width": 479,
-        "height": 168
-      },
-      "png": "illustration-slot.voyage.atmosphere.fieldnotes.png",
-      "png_sha256": "674bd9fd93109b8477a23c1ebcf83ddd7ff1af6fe78321e0753017543d9b9e0a",
-      "text_boxes": [
-        [
-          17,
-          18,
-          273.66,
-          14
-        ],
-        [
-          303.56,
-          18,
-          158.44,
-          14
-        ],
-        [
-          30,
-          59,
-          151.23,
-          14
-        ],
-        [
-          30,
-          80,
-          168.86,
-          19
-        ],
-        [
-          30,
-          107,
-          405.55,
-          14
-        ],
-        [
-          30,
-          123,
-          32.02,
-          14
-        ]
-      ]
+      "png_sha256": "2b5c7f9e67132014a0672d60cc289749d66ddd1f111aab6d0fd3b2521a0a5902",
+      "text_boxes": []
     }
   ]
 }

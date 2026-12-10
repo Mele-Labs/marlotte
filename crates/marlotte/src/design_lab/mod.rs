@@ -335,6 +335,12 @@ impl Render for DesignLab {
                             score.layout_colour.different, score.layout_colour.compared,
                             score.text.boxes, score.text.different, score.text.pixels, score.text.ink_differs.len(),
                         )))
+                        .children(score.explained.iter().map(|(role, explained)| {
+                            theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(format!(
+                                "Explained by {role}, whose specimen colour the registry has since changed: {} pixels, {} text boxes.",
+                                explained.pixels, explained.ink.len(),
+                            ))
+                        }))
                         .child(theme.text("mono-sm").apply(div()).text_color(theme.color("ink-secondary")).child(format!(
                             "Regions (pt): {}{}",
                             score.regions.iter().take(REGIONS_LISTED).map(|[x, y, w, h]| format!("{x},{y} {w}×{h}")).collect::<Vec<_>>().join(" · "),

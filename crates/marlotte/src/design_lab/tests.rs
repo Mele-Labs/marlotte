@@ -43,7 +43,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
 #[test]
 fn every_reference_is_a_catalogued_state_cut_from_its_specimens_at_its_crop() {
     let manifest = references::manifest();
-    assert_eq!(manifest.references.len(), 15);
+    assert_eq!(manifest.references.len(), 16);
     assert!(manifest.offline.blocked.iter().any(|url| url.starts_with("https://fonts.googleapis.com")), "the fonts were blocked");
     for reference in &manifest.references {
         let entry = entry(&reference.component).unwrap_or_else(|| panic!("{} is not in the catalogue", reference.id));
@@ -65,7 +65,8 @@ fn a_reference_is_found_by_component_state_theme_and_character_art() {
     assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, true), Some("crew-avatar.neutral.midnight"));
     assert_eq!(id("crew-avatar", "neutral", MIDNIGHT, false), Some("crew-avatar.neutral.midnight.monogram"));
     assert_eq!(id("crew-avatar", "neutral", FIELDNOTES, false), None);
-    assert_eq!(id("voyage-row", "rest", MIDNIGHT, true), None);
+    assert_eq!(id("voyage-row", "rest", MIDNIGHT, true), Some("voyage-row.rest.midnight"));
+    assert_eq!(id("illustration-slot", "voyage.atmosphere", FIELDNOTES, true), None);
 }
 
 #[test]
@@ -80,8 +81,8 @@ fn the_reference_panel_shows_the_manifest_image_or_no_reference() {
         (visual.debug_bounds("reference-image").map(|bounds| bounds.size), visual.debug_bounds("no-reference").is_some())
     };
 
-    // The Voyage row has no reference.
-    assert_eq!(shown(&mut cx), (None, true));
+    // The Voyage row's is one row of the compact list.
+    assert_eq!(shown(&mut cx), (Some(size(px(816.), px(40.))), false));
 
     // The block wrapper at rest has a Midnight one, drawn at its crop's size in points.
     window.update(&mut cx, |lab, window, cx| lab.show("block-wrapper", "rest", window, cx)).unwrap();
@@ -236,8 +237,34 @@ fn the_comparator_scores_a_known_pair() {
         layout_colour: compare::LayoutColour { compared: 256, different: 64 },
         text: compare::Text { boxes: 1, pixels: 256, different: 64, ink_differs: vec![[10., 2., 4., 4.]] },
         regions: vec![[0., 0., 8., 8.]],
+        explained: Default::default(),
         diff: Some(dir.join("diff.png")),
     });
     assert!(image::image_dimensions(dir.join("diff.png")).is_ok());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_comparator_skips_what_lies_outside_the_component_and_lists_the_ink_muted_substitution_apart() {
+    let dir = scratch("lab-outside");
+    // Two 8-point cells at scale 1. The left one is ink-muted as the specimens draw it; the right one is black, with
+    // its top row outside the component's rounded corner, so transparent.
+    let reference = RgbaImage::from_fn(16, 8, |x, y| match (x, y) {
+        (0..8, _) => image::Rgba([0x71, 0x84, 0x94, 255]),
+        (_, 0) => image::Rgba([0, 0, 0, 0]),
+        _ => image::Rgba([0, 0, 0, 255]),
+    });
+    // Natively the left is ink-muted as the registry has it, and the right is white.
+    let native = RgbaImage::from_fn(16, 8, |x, _| if x < 8 { image::Rgba([0x8F, 0xA3, 0xB3, 255]) } else { image::Rgba([255; 4]) });
+    reference.save(dir.join("reference.png")).unwrap();
+    native.save(dir.join("native.png")).unwrap();
+    let score = compare::run(&dir.join("reference.png"), 1., &dir.join("native.png"), 1., &[], &dir.join("diff.png")).unwrap();
+    // The 8 transparent pixels are not compared. The 64 ink-muted ones are explained, not different; the 56 white
+    // ones differ.
+    assert_eq!(score.layout_colour, compare::LayoutColour { compared: 120, different: 56 });
+    assert_eq!(score.score, 53.3);
+    assert_eq!(score.regions, [[8., 0., 8., 8.]]);
+    assert_eq!(score.explained.keys().collect::<Vec<_>>(), ["ink-muted"]);
+    assert_eq!(score.explained["ink-muted"], compare::Explained { pixels: 64, ink: vec![], regions: vec![[0., 0., 8., 8.]] });
     fs::remove_dir_all(dir).unwrap();
 }

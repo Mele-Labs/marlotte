@@ -2,6 +2,7 @@
 //! The comparator scores layout and colour outside the reference's text and reports the text apart; its own
 //! docstring says how.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,7 +20,18 @@ pub struct Score {
     pub text: Text,
     /// Where layout and colour differ, as `[x, y, width, height]` in points from the crop's top-left.
     pub regions: Vec<[f32; 4]>,
+    /// What differs only by a known substitution, by role: the specimens' stale colour against the registry's.
+    #[serde(default)]
+    pub explained: BTreeMap<String, Explained>,
     pub diff: Option<PathBuf>,
+}
+
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct Explained {
+    pub pixels: u64,
+    /// Text boxes whose ink differs only by the substitution.
+    pub ink: Vec<[f32; 4]>,
+    pub regions: Vec<[f32; 4]>,
 }
 
 #[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]

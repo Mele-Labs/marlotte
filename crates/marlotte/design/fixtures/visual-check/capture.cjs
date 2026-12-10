@@ -6,6 +6,10 @@
 // fixed, motion is reduced and animations and transitions are off, and the page waits for document.fonts.ready.
 // Blocking Google Fonts means Inter and JetBrains Mono fall back to the system faces; the manifest records which.
 //
+// Each crop is the component alone: the elements a case's selector matches, grown by its `outset` where a ring or
+// handle draws past them. Everything else is hidden and the page behind is transparent, so the crop keeps the
+// component's own rounded corners and the comparator skips what lies outside them.
+//
 // Needs, and never fetches:
 //   MARLOTTE_NODE_MODULES  a node_modules holding tailwindcss@3.4.17 and postcss, e.g. made with
 //                          `npm install --offline tailwindcss@3.4.17` in target/visual-check-node
@@ -80,32 +84,58 @@ async function main() {
       });
       const page = await context.newPage();
       await page.setContent(html, { waitUntil: 'load' });
-      const found = await page.evaluate(async selector => {
+      const found = await page.evaluate(async ([selector, outset]) => {
         await document.fonts.ready;
-        const element = document.querySelector(selector);
-        if (!element) return null;
-        const box = element.getBoundingClientRect();
+        // The component alone: every element the selector matches, and the outset its ring or handle draws past them.
+        const elements = [...document.querySelectorAll(selector)];
+        if (!elements.length) return null;
+        const boxes = elements.map(element => element.getBoundingClientRect());
+        const left = Math.floor(Math.min(...boxes.map(box => box.left)) + scrollX - outset);
+        const top = Math.floor(Math.min(...boxes.map(box => box.top)) + scrollY - outset);
         const crop = {
-          x: Math.floor(box.left + scrollX), y: Math.floor(box.top + scrollY),
-          width: Math.ceil(box.right + scrollX) - Math.floor(box.left + scrollX),
-          height: Math.ceil(box.bottom + scrollY) - Math.floor(box.top + scrollY),
+          x: left, y: top,
+          width: Math.ceil(Math.max(...boxes.map(box => box.right)) + scrollX + outset) - left,
+          height: Math.ceil(Math.max(...boxes.map(box => box.bottom)) + scrollY + outset) - top,
         };
         // Where the reference sets text, relative to the crop: the comparator scores these apart.
         const text = [];
-        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          if (!node.textContent.trim()) continue;
-          range.selectNodeContents(node);
-          for (const rect of range.getClientRects()) {
-            if (rect.width && rect.height) {
-              const round = value => Math.round(value * 100) / 100;
-              text.push([round(rect.left + scrollX - crop.x), round(rect.top + scrollY - crop.y), round(rect.width), round(rect.height)]);
+        for (const element of elements) {
+          const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.trim()) continue;
+            range.selectNodeContents(node);
+            for (const rect of range.getClientRects()) {
+              if (rect.width && rect.height) {
+                const round = value => Math.round(value * 100) / 100;
+                text.push([round(rect.left + scrollX - crop.x), round(rect.top + scrollY - crop.y), round(rect.width), round(rect.height)]);
+              }
             }
           }
         }
+        // Nothing but the component is drawn: the specimen card around it, its neighbours and anything overlapping it
+        // are hidden and the page behind it is transparent, so the comparator skips what lies outside its rounded
+        // corners. A component with no fill of its own keeps the colour it sits on.
+        const opaque = colour => colour !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(colour);
+        const ancestors = new Set();
+        for (const element of elements) {
+          for (let up = element.parentElement; up; up = up.parentElement) ancestors.add(up);
+        }
+        if (elements.length === 1 && !opaque(getComputedStyle(elements[0]).backgroundColor)) {
+          let up = elements[0].parentElement;
+          while (up && !opaque(getComputedStyle(up).backgroundColor)) up = up.parentElement;
+          if (up) elements[0].style.setProperty('background-color', getComputedStyle(up).backgroundColor, 'important');
+        }
+        for (const element of document.querySelectorAll('body *')) {
+          if (ancestors.has(element) || elements.some(kept => kept.contains(element))) continue;
+          element.style.setProperty('visibility', 'hidden', 'important');
+        }
+        for (const element of ancestors) {
+          element.style.setProperty('background', 'transparent', 'important');
+          element.style.setProperty('box-shadow', 'none', 'important');
+        }
         return { crop, text };
-      }, spec.selector);
+      }, [spec.selector, spec.outset || 0]);
       if (!found) throw new Error(`${id}: ${spec.selector} matches nothing in ${spec.specimen}`);
       const cdp = await context.newCDPSession(page);
       await cdp.send('DOM.enable');
@@ -119,11 +149,12 @@ async function main() {
       const png = `${id}.png`;
       const image = await page.screenshot({
         path: path.join(rendered, png), clip: found.crop, fullPage: true, animations: 'disabled', caret: 'hide',
+        omitBackground: true,
       });
       references.push({
         id, component: spec.component, state: spec.state, theme: spec.theme,
         ...(spec.character_art === undefined ? {} : { character_art: spec.character_art }),
-        specimen, selector: spec.selector, viewport: cases.viewport, device_scale: cases.device_scale,
+        specimen, selector: spec.selector, ...(spec.outset ? { outset: spec.outset } : {}), viewport: cases.viewport, device_scale: cases.device_scale,
         crop: found.crop, png, png_sha256: sha256(image), text_boxes: found.text,
       });
       await context.close();

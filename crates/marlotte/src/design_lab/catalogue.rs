@@ -27,7 +27,7 @@ pub const CATALOGUE: &[Entry] = &[
         id: "voyage-row",
         name: "Voyage row",
         states: &["rest", "focused"],
-        specimens: &[],
+        specimens: &["accepted_03_collection_compact_list_rows"],
         inset: None,
         mount: voyage_row,
     },
@@ -45,7 +45,8 @@ pub const CATALOGUE: &[Entry] = &[
         states: &["unavailable", "offline", "repair", "loading", "error"],
         specimens: &[
             "accepted_03_extensible_plugin_provider_states_study_a2",
-            "accepted_02_shared_interaction_states_built_in_plugin_study_c",
+            // Its loading block: study C names the loading state but draws only a caption card for it.
+            "accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1",
         ],
         inset: Some("document_padding"),
         mount: shared_states,
