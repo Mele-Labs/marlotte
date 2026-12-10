@@ -557,7 +557,7 @@
         "Not built: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, the registry roles for the limits and breakpoints (for engineering to propose), and the four renders per theme. Ruling 1 waits on design's 10A layout below 1024.",
         "Not built: the popover's wait message and the drawn state for a channel whose newest build is older. The state for a channel whose newest build is newer is still to be drawn (finding 8's acceptance). The Build history link, the Updates page without the count badge, and previews listed apart from channels are not built. The feedback list and the footer's report number are not built, and they depend on Marlotte's Fleet, which does not exist yet: Job 8b03ffe6 is planning its first slice."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "7a9fe54: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
     }
   ]
 }

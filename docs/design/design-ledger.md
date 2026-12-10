@@ -448,7 +448,7 @@ Marlotte's Fleet is not built yet. A separate Job (`8b03ffe6`) is planning its f
 
 Not built yet: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, and the four renders per theme. The registry roles for the limits and breakpoints are for engineering to propose. Ruling 1 waits on design's 10A layout below 1024. Also not built: the popover's wait message with a drawn state for an older channel (the state for a newer one is still to be drawn, per finding 8's acceptance), the Build history link and the page without its badge, previews listed apart from channels, and the feedback list with the footer's report number, which depends on Marlotte's Fleet.
 
-Bound in `COMMIT`.
+Bound in `7a9fe54`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Voyage slice and Update channel proposal reviews and the ledger.
 
 ## Focus validation (version 1)
 
