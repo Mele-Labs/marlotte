@@ -1,0 +1,186 @@
+//! The login item: `~/Library/LaunchAgents/com.marlotte.fleet.plist`, run by launchd at login and
+//! again whenever Fleet exits.
+
+use std::fs::{self, DirBuilder};
+use std::io;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use marlotte_fleet::{default_home, HOME_ENV};
+
+use crate::log::log;
+
+/// The login item's launchd label.
+pub const LABEL: &str = "com.marlotte.fleet";
+
+/// Where the login item lives for the user whose home folder is `user_home`.
+pub fn plist_path(user_home: &Path) -> PathBuf {
+    user_home.join("Library/LaunchAgents").join(format!("{LABEL}.plist"))
+}
+
+/// The login item: run `exe` at login and keep it running, logging to `<fleet_home>/fleet.log`.
+/// `moved_home` is `MARLOTTE_FLEET_HOME` when it is set, passed on to Fleet.
+pub fn plist(exe: &Path, fleet_home: &Path, moved_home: Option<&Path>) -> String {
+    let log = escape(&fleet_home.join("fleet.log"));
+    let environment = match moved_home {
+        Some(home) => format!(
+            "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>{HOME_ENV}</key>\n\t\t<string>{}</string>\n\t</dict>\n",
+            escape(home)
+        ),
+        None => String::new(),
+    };
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{LABEL}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{exe}</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>{log}</string>
+	<key>StandardErrorPath</key>
+	<string>{log}</string>
+{environment}</dict>
+</plist>
+"#,
+        exe = escape(exe),
+    )
+}
+
+fn escape(path: &Path) -> String {
+    path.to_string_lossy()
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+fn user_home() -> io::Result<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| io::Error::other("HOME is not set."))
+}
+
+/// `gui/<uid>`, the launchd domain of the user who owns the home folder.
+fn domain(user_home: &Path) -> io::Result<String> {
+    Ok(format!("gui/{}", fs::metadata(user_home)?.uid()))
+}
+
+fn launchctl(args: &[&str], quiet: bool) -> io::Result<bool> {
+    let mut command = Command::new("launchctl");
+    command.args(args);
+    if quiet {
+        command.stdout(Stdio::null()).stderr(Stdio::null());
+    }
+    Ok(command.status()?.success())
+}
+
+/// `marlotte-fleetd install`: writes the login item for this program and starts it through
+/// launchd, replacing one already loaded. Returns the plist's path.
+pub fn install() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?.canonicalize()?;
+    let fleet_home = std::path::absolute(default_home().map_err(|e| io::Error::other(e.message))?)?;
+    DirBuilder::new().recursive(true).mode(0o700).create(&fleet_home)?;
+    let moved = std::env::var_os(HOME_ENV).filter(|home| !home.is_empty()).map(|_| fleet_home.as_path());
+
+    let user_home = user_home()?;
+    let path = plist_path(&user_home);
+    if let Some(agents) = path.parent() {
+        fs::create_dir_all(agents)?;
+    }
+    fs::write(&path, plist(&exe, &fleet_home, moved))?;
+
+    let domain = domain(&user_home)?;
+    let service = format!("{domain}/{LABEL}");
+    if launchctl(&["print", &service], true)? {
+        launchctl(&["bootout", &service], false)?;
+    }
+    let plist_arg = path.to_string_lossy();
+    if !launchctl(&["bootstrap", &domain, &plist_arg], false)? {
+        return Err(io::Error::other(format!("launchctl bootstrap {domain} {plist_arg} failed.")));
+    }
+    Ok(path)
+}
+
+/// `marlotte-fleetd uninstall`: stops the login item through launchd and removes it. Returns the
+/// plist's path.
+pub fn uninstall() -> io::Result<PathBuf> {
+    let user_home = user_home()?;
+    let service = format!("{}/{LABEL}", domain(&user_home)?);
+    if !launchctl(&["bootout", &service], false)? {
+        log(format!("launchd had no {service} running."));
+    }
+    let path = plist_path(&user_home);
+    match fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_login_item_runs_fleet_at_login_keeps_it_alive_and_logs_to_its_home() {
+        let fleet_home = Path::new("/Users/nick/Library/Application Support/Marlotte/Fleet");
+        let plist = plist(Path::new("/Applications/Marlotte.app/Contents/MacOS/marlotte-fleetd"), fleet_home, None);
+        assert_eq!(
+            plist,
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.marlotte.fleet</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/Applications/Marlotte.app/Contents/MacOS/marlotte-fleetd</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/Users/nick/Library/Application Support/Marlotte/Fleet/fleet.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/nick/Library/Application Support/Marlotte/Fleet/fleet.log</string>
+</dict>
+</plist>
+"#
+        );
+    }
+
+    #[test]
+    fn a_moved_home_is_passed_on_and_paths_are_escaped() {
+        let home = Path::new("/tmp/mf-a&b");
+        let plist = plist(Path::new("/opt/<fleet>/marlotte-fleetd"), home, Some(home));
+        assert!(plist.contains("<string>/opt/&lt;fleet&gt;/marlotte-fleetd</string>"), "{plist}");
+        assert!(plist.contains("<key>StandardErrorPath</key>\n\t<string>/tmp/mf-a&amp;b/fleet.log</string>"), "{plist}");
+        assert!(
+            plist.ends_with(
+                "\t<key>EnvironmentVariables</key>\n\t<dict>\n\t\t<key>MARLOTTE_FLEET_HOME</key>\n\t\t<string>/tmp/mf-a&amp;b</string>\n\t</dict>\n</dict>\n</plist>\n"
+            ),
+            "{plist}"
+        );
+    }
+
+    #[test]
+    fn the_login_item_lives_in_launch_agents() {
+        assert_eq!(
+            plist_path(Path::new("/Users/nick")),
+            Path::new("/Users/nick/Library/LaunchAgents/com.marlotte.fleet.plist")
+        );
+    }
+}
