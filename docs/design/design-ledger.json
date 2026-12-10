@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 20,
+  "version": 21,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -577,6 +577,25 @@
         "Not built: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Fieldnotes versions of the menu, the select's expanded state and the text area are still to be drawn on these roles (Update channel finding 13's acceptance)."
       ],
       "bound_in": "741e170: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
+    },
+    {
+      "id": "popover-divider-edge",
+      "version": 21,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in R03 or the export. It answers the popover and floating-menu edge part of the open question `control-roles-provisional` (ledger version 9), and Update channel finding 20: the engineering pick of `control-border` as the edge of floating surfaces, which the components plan (`updater-components-brief.md`) also uses. The owner overrode that pick. The rest of `control-roles-provisional` stands",
+      "rests_on": "owner, picture takes \"Popover edge\", question \"Which edge should floating popovers use, given R03 allows no shadow?\", 2026-12-10",
+      "decision": "The owner chose \"The divider edge, as in the specimens\", and overrode the engineering pick, \"The 3:1 control edge\". Every popover and floating menu, in both themes, is flat (no shadow, per R03), with the `elevated` fill (Midnight #1B2936, Fieldnotes #FFFFFF) and a 1pt edge in the `divider` role (Midnight #293847, Fieldnotes #D6CEC0). `control-border` (Midnight #617382, Fieldnotes #82857D) stays the 3:1 edge for controls such as inputs and selects, and is not used for a popover's edge. A select menu is a floating menu: its panel takes the `divider` edge, and the select control itself keeps `control-border`. The owner accepted the known trade-off: the edge reads about 1.4 to 1.5:1 against the page (Midnight 1.48 on canvas, Fieldnotes 1.41), under 3:1, so a popover is separated by the `elevated` fill and the edge together, not by a 3:1 boundary.",
+      "spec": [
+        "Edge: 1pt, `divider`, on the popover or floating menu panel. Fill: `elevated`. No shadow token. Both themes.",
+        "Contrast, computed 10 Dec 2026: the edge against the page reads 1.48:1 on Midnight canvas and 1.41:1 on Fieldnotes canvas; the `elevated` fill against canvas reads 1.20 and 1.11; the edge against the `elevated` fill reads 1.24 and 1.56. The owner knew these numbers and accepted them.",
+        "`control-border` is unchanged and still the 3:1 edge for a select, text area, checkbox or similar control. The rest of `control-roles-provisional` (the `primary-tint` and `control-border` roles themselves) stays an open question.",
+        "docs/design/authority.md: an Approved row records the ruling, and the `control-roles-provisional` Missing row names what is settled and what is not. docs/design/token-reconciliation.md: the `divider` row and the failures table record the popover edge. docs/design/reference-index.md: conflict D records the popover edge. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the Update channel proposal's Resolution: finding 20 is resolved by ruling. Finding 2 stays open: its menu edge now means the panel's `divider` edge, and its select and text-area edges stay `control-border`.",
+        "Not built: no shared popover or menu component draws this edge yet (docs/design/components.md). The Update popover and preview popover sketches already draw `divider`."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

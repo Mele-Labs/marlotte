@@ -64,6 +64,7 @@ Every entry has these fields:
 | 18 | `quiz-agent-pictures` | amendment | approved | Ruling 5 of `owner-rulings-2026-12-10` as recorded: rich answers from the person, and the open question of where they attach | Owner, 2026-12-10, and the take "Rich quiz answers: where they attach" |
 | 19 | `voyage-slice-rulings-2026-12-10-round-2` | amendment | approved | The owner's earlier pick of the "2 new" count badge and the Previews tab on the Updates page, and the regular-build footer wording "Saved on this Mac for the next Job working on Marlotte" | Owner, quiz Voyage slice round 2 |
 | 20 | `fieldnotes-selection-edge` | amendment | approved | Nothing in R03 or the export. It settles `fieldnotes-state-surfaces` and replaces Fieldnotes `selection` `#DFEAE2` with `#D5E4D9` and a 1pt `selection-edge` outline | Owner, picture takes "Fieldnotes selected row", 2026-12-10 |
+| 21 | `popover-divider-edge` | amendment | approved | Nothing in R03 or the export. It answers the popover and floating-menu edge part of `control-roles-provisional` and Update channel finding 20, and overrides the engineering pick of `control-border` | Owner, picture takes "Popover edge", 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -483,6 +484,38 @@ The fills carry no 3:1 of their own, which is the point of the outline: no fill 
 Not built yet: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Left open, as two Missing rows in [authority.md](authority.md#missing): how the outline and the keyboard focus ring draw together on a selected row, and whether the outline stays 1pt at other row densities. The Fieldnotes menu, select and text area drawings that Update channel finding 13 asks for are still to be made.
 
 Bound in `741e170`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Voyage slice and Update channel proposal reviews and the ledger.
+
+## Owner rulings (version 21)
+
+### `popover-divider-edge`
+
+One owner ruling of 10 Dec 2026, from the picture takes "Popover edge". The question was "Which edge should floating popovers use, given R03 allows no shadow?" The owner chose "The divider edge, as in the specimens". It answers [Update channel finding 20](reviews/2026-12-10-update-channel-proposal.md) and the popover and floating-menu edge part of [`control-roles-provisional`](#control-roles-provisional).
+
+The engineering pick was "The 3:1 control edge", `control-border`. The owner overrode it.
+
+| Part | Ruled | Midnight | Fieldnotes |
+|---|---|---|---|
+| Surface | Flat: no shadow, per R03 | | |
+| Fill | `elevated` | `#1B2936` | `#FFFFFF` |
+| Edge | 1pt, `divider` | `#293847` | `#D6CEC0` |
+| Not used for a popover's edge | `control-border`, which stays the 3:1 edge for controls such as inputs and selects | `#617382` | `#82857D` |
+
+The takes the owner saw, and what he did with them:
+
+| Take | Result |
+|---|---|
+| The divider edge, as in the specimens | Chosen |
+| The 3:1 control edge (`control-border`) | Rejected. This was the engineering pick. |
+
+A select menu is a floating menu. Its panel takes the `divider` edge. The select control itself keeps `control-border`. The takes for [`fieldnotes-selection-edge`](#fieldnotes-selection-edge) drew the Fieldnotes menu with an `#82857D` border; under this ruling that panel edge is `#D6CEC0`.
+
+The known trade-off, which the owner accepted: the edge reads about 1.4 to 1.5:1 against the page, which is under 3:1. Against canvas the edge is 1.48:1 in Midnight and 1.41:1 in Fieldnotes, and the `elevated` fill is 1.20:1 and 1.11:1. Against the `elevated` fill the edge is 1.24:1 and 1.56:1. A popover's separation comes from the `elevated` fill and the edge together. It is not a 3:1 boundary.
+
+The rest of `control-roles-provisional` stays open: `primary-tint`, and `control-border` as the edge of controls. Update channel finding 2, which asks for control edges on `control-border`, stays open. Its select and text-area edges keep `control-border`.
+
+Not built yet: no shared popover or menu component draws this edge ([components.md](components.md)).
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

@@ -101,7 +101,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `sidebar` / `on-sidebar` | `#141F2B` / `#E3E9EE` | `#EDE6D8` / `#1F2421` | same | |
 | `elevated` / `on-elevated` | `#1B2936` / `#E3E9EE` | `#FFFFFF` / `#1F2421` | same | |
 | `selection` / `on-selection` | `#263A46` / `#E3E9EE` | `#D5E4D9` / `#1F2421` | same | Fieldnotes `selection` was `#DFEAE2`, 1.01:1 on `sidebar`. **Approved per ledger v20** ([`fieldnotes-selection-edge`](design-ledger.md#fieldnotes-selection-edge)): `#D5E4D9`, with a 1pt inset outline in `selection-edge` (a reference to `primary`) and a semibold label. Midnight draws no outline. |
-| `divider` | `#293847` | `#D6CEC0` | same | Fails 3:1 against every surface. Usable only as a decorative separator. |
+| `divider` | `#293847` | `#D6CEC0` | same | Fails 3:1 against every surface. Usable only as a decorative separator, and as the 1pt edge of popovers and floating menus, which the owner approved at about 1.4 to 1.5:1 against the page in ledger v21 ([`popover-divider-edge`](design-ledger.md#popover-divider-edge)). |
 | `primary` / `on-primary` | `#86CBBB` / `#0D141C` | `#2E5A44` / `#FFFFFF` | same | |
 | `ink-primary` | `#E3E9EE` | `#1F2421` | same | |
 | `ink-secondary` | `#A4B6C4` | `#4C544F` | same | |
@@ -222,7 +222,7 @@ Failures:
 
 | Failure | Consequence |
 |---|---|
-| `divider` is below 3:1 on every surface in both themes | Fine for decorative separators. It fails wherever the divider is the only cue for a control: the idle resize line in foundations and 10B, and input borders if they use `divider`. Those need a stronger role or a ≥3:1 grip at rest. |
+| `divider` is below 3:1 on every surface in both themes | Fine for decorative separators. It fails wherever the divider is the only cue for a control: the idle resize line in foundations and 10B, and input borders if they use `divider`. Those need a stronger role or a ≥3:1 grip at rest. **Exception, ruled by the owner in ledger v21** ([`popover-divider-edge`](design-ledger.md#popover-divider-edge)): the 1pt edge of a popover or floating menu is `divider`, flat, on an `elevated` fill, at 1.48:1 (Midnight) and 1.41:1 (Fieldnotes) against canvas. `control-border` stays the control edge. |
 | Fieldnotes `focus` on `code-surface` was 2.09 | **Resolved by the owner's ruling 1.** Fieldnotes `focus` is now `#586FD5`: 3.65 on `code-surface`, and 3.64 on `sidebar`, its lowest surface. `disabled-surface` is 3.41. The theme tests hold focus to 3:1 on `code-surface` as well as every surface. |
 | `focus` against a `primary` fill: Midnight 1.30, Fieldnotes 1.75 | A ring drawn flush on a primary button disappears. **Resolved by the owner's ruling 1:** the ring stands 2pt off the control, so it sits against the surface, where it passes. The voyage row's inset `on-primary` border (9.94 and 7.89) remains a fixture-only conflict. |
 

@@ -27,7 +27,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-17 | Minor | Preview popover header | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-18 | Minor | Build strip, preview state: Job name | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-19 | Minor | Build strip: targets and names | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-20 | Minor | Popover edge role | awaiting decision | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-update-channel-20 | Minor | Popover edge role | resolved | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-21 | Minor | All surfaces: motion, keyboard, focus, names | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-22 | Minor | Shared button (`shared-states`) | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-23 | Suggestion | Channel menu hint line, popover Later | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
