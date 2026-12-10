@@ -49,14 +49,10 @@ impl FleetClient {
         let stream = self.open().await?;
         match tokio_tungstenite::client_async(request, stream).await {
             Ok((socket, _)) => Ok(EventStream { socket }),
-            Err(tungstenite::Error::Http(response)) => Err(ClientError::Rejected {
-                status: response.status().as_u16(),
-                message: response
-                    .body()
-                    .as_deref()
-                    .map(|body| String::from_utf8_lossy(body).into_owned())
-                    .unwrap_or_default(),
-            }),
+            Err(tungstenite::Error::Http(response)) => Err(crate::error::rejected(
+                response.status().as_u16(),
+                response.body().as_deref().unwrap_or_default(),
+            )),
             Err(e) => Err(ClientError::Transport(format!("The event stream did not open: {e}."))),
         }
     }

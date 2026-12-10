@@ -11,11 +11,13 @@ use axum::extract::connect_info::Connected;
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::serve::IncomingStream;
 use axum::Router;
-use marlotte_fleet::api::{parse_caller_header, Caller, CALLER_HEADER};
+use marlotte_fleet::api::{parse_caller_header, Caller, ErrorCode, FleetError, CALLER_HEADER};
 use tokio::net::UnixListener;
+
+use crate::routes::refuse;
 
 /// The bound socket, removed when it stops serving.
 pub(crate) struct SocketListener {
@@ -86,24 +88,29 @@ async fn resolve(
             request.extensions_mut().insert(caller);
             next.run(request).await
         }
-        Err(refusal) => refusal.into_response(),
+        Err((status, error)) => refuse(status, error),
     }
 }
 
 /// The socket's caller: another macOS user is refused before any call; the `Marlotte-Caller`
 /// header names the kind and id, `person:owner` when absent.
-fn caller(fleet_uid: u32, peer_uid: Option<u32>, header: Option<&HeaderValue>) -> Result<Caller, (StatusCode, String)> {
+fn caller(
+    fleet_uid: u32,
+    peer_uid: Option<u32>,
+    header: Option<&HeaderValue>,
+) -> Result<Caller, (StatusCode, FleetError)> {
     if peer_uid != Some(fleet_uid) {
         return Err((
             StatusCode::FORBIDDEN,
-            "Fleet answers only the macOS user who runs it.".to_owned(),
+            FleetError::new(ErrorCode::Forbidden, "Fleet answers only the macOS user who runs it."),
         ));
     }
+    let bad = |message: String| (StatusCode::BAD_REQUEST, FleetError::new(ErrorCode::BadInput, message));
     let header = header
         .map(|value| value.to_str())
         .transpose()
-        .map_err(|_| (StatusCode::BAD_REQUEST, format!("The {CALLER_HEADER} header must be plain text.")))?;
-    let (kind, id) = parse_caller_header(header).map_err(|e| (StatusCode::BAD_REQUEST, e.0))?;
+        .map_err(|_| bad(format!("The {CALLER_HEADER} header must be plain text.")))?;
+    let (kind, id) = parse_caller_header(header).map_err(|e| bad(e.0))?;
     Ok(Caller::socket(kind, id, peer_uid))
 }
 
@@ -116,9 +123,9 @@ mod tests {
     #[test]
     fn another_user_is_refused_before_any_call() {
         let header = HeaderValue::from_static("job:8b03ffe6");
-        let (status, message) = caller(501, Some(502), Some(&header)).unwrap_err();
+        let (status, error) = caller(501, Some(502), Some(&header)).unwrap_err();
         assert_eq!(status, StatusCode::FORBIDDEN);
-        assert_eq!(message, "Fleet answers only the macOS user who runs it.");
+        assert_eq!(error, FleetError::new(ErrorCode::Forbidden, "Fleet answers only the macOS user who runs it."));
         assert_eq!(caller(501, None, None).unwrap_err().0, StatusCode::FORBIDDEN);
     }
 
@@ -136,8 +143,9 @@ mod tests {
     #[test]
     fn a_header_fleet_cannot_read_is_a_bad_request() {
         let header = HeaderValue::from_static("robot:x");
-        let (status, message) = caller(501, Some(501), Some(&header)).unwrap_err();
+        let (status, error) = caller(501, Some(501), Some(&header)).unwrap_err();
         assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert!(message.contains("not a caller kind"), "{message}");
+        assert_eq!(error.code, ErrorCode::BadInput);
+        assert!(error.message.contains("not a caller kind"), "{}", error.message);
     }
 }

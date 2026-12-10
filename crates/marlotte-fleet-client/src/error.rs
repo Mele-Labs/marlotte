@@ -3,14 +3,19 @@
 
 use std::fmt;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+use marlotte_fleet_api::FleetError;
+
+#[derive(Clone, Debug, PartialEq)]
 pub enum ClientError {
+    /// Neither `MARLOTTE_FLEET_HOME` nor `HOME` is set, so there is no Fleet to look for.
+    NoHome,
     /// No Fleet answers on the socket, and none could be started. The CLI exits 2.
     Unreachable(String),
-    /// Fleet answered with an HTTP status other than 200 before running anything: a body that is
-    /// not a call, a caller header it cannot read, a stream it will not open. `message` is Fleet's
-    /// plain sentence.
-    Rejected { status: u16, message: String },
+    /// Fleet refused the request before running anything, with an HTTP status other than 200 and
+    /// an error in a reply's shape but no receipt: another macOS user (`forbidden`), a body that
+    /// is not a call, a caller header it cannot read, a stream it will not open (`bad_input`).
+    /// Print `error.message`, as for an error reply.
+    Rejected { status: u16, error: FleetError },
     /// The connection broke, or what came back was not a reply.
     Transport(String),
     /// Fleet closed the event stream, such as when the client fell behind or Fleet stopped. Open
@@ -28,11 +33,57 @@ impl ClientError {
 impl fmt::Display for ClientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ClientError::NoHome => f.write_str("Can't find a home folder: set MARLOTTE_FLEET_HOME."),
             ClientError::Unreachable(message) | ClientError::Transport(message) => f.write_str(message),
-            ClientError::Rejected { status, message } => write!(f, "Fleet refused the request ({status}): {message}"),
+            ClientError::Rejected { error, .. } => f.write_str(&error.message),
             ClientError::Closed { code, reason } => write!(f, "Fleet closed the event stream ({code}): {reason}"),
         }
     }
 }
 
 impl std::error::Error for ClientError {}
+
+/// Fleet's answer to a request it refused before running it: the `error` of
+/// `{"ok": false, "error": …}`. Anything else under that status is a transport fault.
+pub(crate) fn rejected(status: u16, body: &[u8]) -> ClientError {
+    let error = serde_json::from_slice::<serde_json::Value>(body)
+        .ok()
+        .and_then(|mut refusal| serde_json::from_value::<FleetError>(refusal.get_mut("error")?.take()).ok());
+    match error {
+        Some(error) => ClientError::Rejected { status, error },
+        None => ClientError::Transport(format!(
+            "Fleet answered HTTP {status} with no error it could read: {}",
+            String::from_utf8_lossy(body)
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use marlotte_fleet_api::ErrorCode;
+
+    use super::*;
+
+    #[test]
+    fn a_refusal_carries_fleets_error_and_prints_its_sentence() {
+        let body = br#"{"ok":false,"error":{"code":"forbidden","message":"Fleet answers only the macOS user who runs it."}}"#;
+        let error = rejected(403, body);
+        assert_eq!(
+            error,
+            ClientError::Rejected {
+                status: 403,
+                error: FleetError::new(ErrorCode::Forbidden, "Fleet answers only the macOS user who runs it."),
+            }
+        );
+        assert_eq!(error.to_string(), "Fleet answers only the macOS user who runs it.");
+        assert!(!error.is_unreachable());
+    }
+
+    #[test]
+    fn a_status_without_an_error_is_a_transport_fault() {
+        assert_eq!(
+            rejected(502, b"Bad Gateway"),
+            ClientError::Transport("Fleet answered HTTP 502 with no error it could read: Bad Gateway".to_owned())
+        );
+    }
+}

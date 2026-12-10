@@ -67,25 +67,31 @@ impl FleetClient {
             .process_group(0)
             .spawn()
             .map_err(|e| failed(format!("{} did not run ({e}).", fleetd.display())))?;
+        let pid = child.id();
+        let (exited, exit) = std::sync::mpsc::channel();
+        // Reaps Fleet whenever it exits, so a long-lived client leaves no zombie behind.
+        std::thread::spawn(move || {
+            let _ = exited.send(child.wait());
+        });
 
         let deadline = Instant::now() + START_WAIT;
         let mut lost_race = false;
         loop {
             if self.is_running().await {
-                return Ok(if lost_race { Started::AlreadyRunning } else { Started::Spawned { pid: child.id() } });
+                return Ok(if lost_race { Started::AlreadyRunning } else { Started::Spawned { pid } });
             }
             if !lost_race {
-                match child.try_wait() {
+                match exit.try_recv() {
                     // Another Fleet holds the lock; wait for its socket.
-                    Ok(Some(status)) if status.success() => lost_race = true,
-                    Ok(Some(status)) => {
+                    Ok(Ok(status)) if status.success() => lost_race = true,
+                    Ok(Ok(status)) => {
                         return Err(failed(format!(
                             "{} exited with {status}; {} says why.",
                             fleetd.display(),
                             log_path.display()
                         )));
                     }
-                    Ok(None) | Err(_) => {}
+                    Ok(Err(_)) | Err(_) => {}
                 }
             }
             if Instant::now() >= deadline {

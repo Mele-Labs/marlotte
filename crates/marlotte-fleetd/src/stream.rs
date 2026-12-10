@@ -9,10 +9,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use axum::Extension;
 use marlotte_fleet::api::{
     Caller, ControlMessage, Cursor, ErrorCode, Event, EventsPage, FleetError, Permission,
@@ -23,7 +24,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 
 use crate::log::log;
-use crate::routes::AppState;
+use crate::routes::{refuse, AppState};
 
 /// Live events one subscriber may have waiting before its stream is closed.
 pub(crate) const BUFFERED_EVENTS: usize = 256;
@@ -63,27 +64,39 @@ pub(crate) async fn events(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Query(query): Query<EventsQuery>,
-    upgrade: WebSocketUpgrade,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
     if query.voyage.is_some() {
         return refuse(
             StatusCode::BAD_REQUEST,
-            "Fleet cannot stream one Voyage yet; leave out ?voyage= to follow all of Fleet.",
+            FleetError::bad_input(
+                "voyage",
+                "Fleet cannot stream one Voyage yet; leave out ?voyage= to follow all of Fleet.",
+            ),
         );
     }
     if !caller.grants.allows(Permission::EventsRead) {
-        return refuse(
-            StatusCode::FORBIDDEN,
-            "The event stream needs the permission events.read, which this caller does not hold.",
-        );
+        return refuse(StatusCode::FORBIDDEN, FleetError::forbidden("The event stream", Permission::EventsRead.as_str()));
     }
+    let upgrade = match upgrade {
+        Ok(upgrade) => upgrade,
+        Err(rejection) => {
+            return refuse(
+                rejection.status(),
+                FleetError::new(
+                    ErrorCode::BadInput,
+                    format!("/v1/events is a WebSocket: {}.", rejection.body_text()),
+                ),
+            );
+        }
+    };
     let cursor = match query.cursor.as_deref().map(|text| Cursor::parse(text).ok_or(text)) {
         None => None,
         Some(Ok(cursor)) => Some(cursor),
         Some(Err(text)) => {
             return refuse(
                 StatusCode::BAD_REQUEST,
-                &format!("`{text}` is not a Fleet cursor; send back one Fleet gave you."),
+                FleetError::bad_input("cursor", format!("`{text}` is not a Fleet cursor; send back one Fleet gave you.")),
             );
         }
     };
@@ -117,19 +130,20 @@ pub(crate) async fn events(
     .await;
     let start = match started {
         Ok(Ok(start)) => start,
-        Ok(Err(error)) if error.code == ErrorCode::BadInput => return refuse(StatusCode::BAD_REQUEST, &error.message),
+        Ok(Err(error)) if error.code == ErrorCode::BadInput => return refuse(StatusCode::BAD_REQUEST, error),
         Ok(Err(error)) => {
             log(format!("An event stream did not start: {error}"));
-            return refuse(StatusCode::INTERNAL_SERVER_ERROR, &error.message);
+            return refuse(StatusCode::INTERNAL_SERVER_ERROR, error);
         }
-        Err(_) => return refuse(StatusCode::INTERNAL_SERVER_ERROR, "Fleet failed while opening the stream."),
+        Err(_) => {
+            return refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                FleetError::internal("Fleet failed while opening the stream."),
+            );
+        }
     };
     let stopping = state.stopping;
     upgrade.on_upgrade(move |socket| stream(socket, start, stopping))
-}
-
-fn refuse(status: StatusCode, message: &str) -> Response {
-    (status, message.to_owned()).into_response()
 }
 
 async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::watch::Receiver<bool>) {

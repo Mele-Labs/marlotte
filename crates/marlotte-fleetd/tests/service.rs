@@ -8,7 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use marlotte_fleet::api::{Call, Caller, CallerKind, ControlMessage, Cursor, Event, Reply};
+use marlotte_fleet::api::{Call, Caller, CallerKind, ControlMessage, Cursor, Event, FleetError, Reply};
 use marlotte_fleet::{Fleet, ManualClock};
 use marlotte_fleet_client::{ClientError, EventStream, FleetClient, Started, StreamItem};
 use marlotte_fleetd::{Instance, Server};
@@ -147,6 +147,13 @@ async fn raw(socket: &Path, request: &str) -> String {
     }
 }
 
+/// A raw response's HTTP status and its body as JSON.
+fn status_and_body(response: &str) -> (u16, Value) {
+    let (head, body) = response.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {response}")))
+}
+
 #[tokio::test]
 async fn a_call_over_the_socket_equals_the_same_call_through_dispatch() {
     let running = Running::start();
@@ -229,31 +236,37 @@ async fn the_socket_and_home_are_private_and_only_a_call_is_a_call() {
     assert_eq!(mode(&running.home), 0o700);
 
     let health = raw(&running.socket(), "GET /v1/health HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
-    assert!(health.starts_with("HTTP/1.1 200"), "{health}");
-    assert!(health.ends_with(r#"{"ok":true}"#), "{health}");
+    assert_eq!(status_and_body(&health), (200, json!({ "ok": true })));
 
+    // Refused before dispatch: the error in a reply's shape, with no receipt.
+    let refused = |response: &str, status: u16, code: &str| {
+        let (got, body) = status_and_body(response);
+        assert_eq!(got, status, "{response}");
+        assert_eq!(body["ok"], false, "{response}");
+        assert_eq!(body["error"]["code"], code, "{response}");
+        assert!(body.get("receipt").is_none(), "{response}");
+        body["error"]["message"].as_str().unwrap().to_owned()
+    };
     let not_json = raw(
         &running.socket(),
         "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 5\r\n\r\nhello",
     )
     .await;
-    assert!(not_json.starts_with("HTTP/1.1 400"), "{not_json}");
-    assert!(not_json.contains("The body is not a Fleet call"), "{not_json}");
+    assert!(refused(&not_json, 400, "bad_input").starts_with("The body is not a Fleet call: "));
 
     let not_a_call = raw(
         &running.socket(),
         "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 11\r\n\r\n{\"op\": 42 }",
     )
     .await;
-    assert!(not_a_call.starts_with("HTTP/1.1 400"), "{not_a_call}");
+    assert!(refused(&not_a_call, 400, "bad_input").starts_with("The body is not a Fleet call: "));
 
     let bad_caller = raw(
         &running.socket(),
         "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nMarlotte-Caller: robot:x\r\nContent-Length: 2\r\n\r\n{}",
     )
     .await;
-    assert!(bad_caller.starts_with("HTTP/1.1 400"), "{bad_caller}");
-    assert!(bad_caller.contains("not a caller kind"), "{bad_caller}");
+    assert!(refused(&bad_caller, 400, "bad_input").contains("not a caller kind"));
 
     // A Fleet error is still HTTP 200, with the reply.
     let unknown = raw(
@@ -261,8 +274,9 @@ async fn the_socket_and_home_are_private_and_only_a_call_is_a_call() {
         "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 14\r\n\r\n{\"op\":\"no.op\"}",
     )
     .await;
-    assert!(unknown.starts_with("HTTP/1.1 200"), "{unknown}");
-    assert!(unknown.contains(r#""code":"unknown_op""#), "{unknown}");
+    let (status, body) = status_and_body(&unknown);
+    assert_eq!((status, &body["error"]["code"]), (200, &json!("unknown_op")));
+    assert!(body["receipt"]["id"].is_string());
 
     let voyage = raw(
         &running.socket(),
@@ -270,8 +284,21 @@ async fn the_socket_and_home_are_private_and_only_a_call_is_a_call() {
          Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
     )
     .await;
-    assert!(voyage.starts_with("HTTP/1.1 400"), "{voyage}");
-    assert!(voyage.contains("Fleet cannot stream one Voyage yet"), "{voyage}");
+    assert_eq!(
+        refused(&voyage, 400, "bad_input"),
+        "Fleet cannot stream one Voyage yet; leave out ?voyage= to follow all of Fleet."
+    );
+
+    let not_upgraded = raw(&running.socket(), "GET /v1/events HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert!(refused(&not_upgraded, 400, "bad_input").starts_with("/v1/events is a WebSocket: "));
+
+    let no_route = raw(&running.socket(), "GET /v2/call HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert_eq!(
+        refused(&no_route, 404, "bad_input"),
+        "Fleet has no route GET /v2/call; it serves POST /v1/call, GET /v1/events and GET /v1/health."
+    );
+    let wrong_method = raw(&running.socket(), "GET /v1/call HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert!(refused(&wrong_method, 404, "bad_input").starts_with("Fleet has no route GET /v1/call;"));
     running.stop().await;
 }
 
@@ -309,9 +336,10 @@ async fn the_stream_replays_from_a_cursor_in_order_with_stable_ids_then_goes_liv
         beyond,
         ClientError::Rejected {
             status: 400,
-            message: "The cursor c_0000000000000063 is not one this Fleet issued.".to_owned(),
+            error: FleetError::bad_input("cursor", "The cursor c_0000000000000063 is not one this Fleet issued."),
         }
     );
+    assert_eq!(beyond.to_string(), "The cursor c_0000000000000063 is not one this Fleet issued.");
     running.stop().await;
 }
 
@@ -468,4 +496,15 @@ async fn start_if_missing_starts_the_built_binary_which_stops_cleanly_on_sigterm
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(client.call(Call::new("fleet.status", json!({}))).await.unwrap_err().is_unreachable());
+
+    // The client reaped it: no zombie is left in the process table.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let ps = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        if !ps.status.success() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "Fleet was left as {}", String::from_utf8_lossy(&ps.stdout).trim());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }

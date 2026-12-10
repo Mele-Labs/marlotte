@@ -34,7 +34,7 @@ pub fn default_home() -> Result<PathBuf, ClientError> {
     }
     let user = std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
-        .ok_or_else(|| ClientError::Unreachable("Neither MARLOTTE_FLEET_HOME nor HOME is set.".to_owned()))?;
+        .ok_or(ClientError::NoHome)?;
     Ok(PathBuf::from(user).join("Library/Application Support/Marlotte/Fleet"))
 }
 
@@ -134,10 +134,7 @@ impl FleetClient {
         let (outcome, _) = futures_util::future::join(exchange, connection).await;
         let (status, body) = outcome?;
         if status != StatusCode::OK {
-            return Err(ClientError::Rejected {
-                status: status.as_u16(),
-                message: String::from_utf8_lossy(&body).into_owned(),
-            });
+            return Err(error::rejected(status.as_u16(), &body));
         }
         serde_json::from_slice(&body).map_err(|e| ClientError::Transport(format!("Fleet's reply did not read: {e}.")))
     }
@@ -145,4 +142,34 @@ impl FleetClient {
 
 fn transport(e: hyper::Error) -> ClientError {
     ClientError::Transport(format!("The connection to Fleet failed: {e}."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_no_home_folder_there_is_no_fleet_to_look_for() {
+        let saved = (std::env::var_os(HOME_ENV), std::env::var_os("HOME"));
+        std::env::remove_var(HOME_ENV);
+        std::env::remove_var("HOME");
+        let found = default_home();
+        let client = FleetClient::from_env();
+        std::env::set_var("HOME", "/Users/someone");
+        let fallback = default_home();
+        std::env::set_var(HOME_ENV, "/tmp/mf-moved");
+        let moved = default_home();
+        for (name, value) in [(HOME_ENV, saved.0), ("HOME", saved.1)] {
+            match value {
+                Some(value) => std::env::set_var(name, value),
+                None => std::env::remove_var(name),
+            }
+        }
+
+        assert_eq!(found, Err(ClientError::NoHome));
+        assert_eq!(client.unwrap_err().to_string(), "Can't find a home folder: set MARLOTTE_FLEET_HOME.");
+        assert!(!ClientError::NoHome.is_unreachable());
+        assert_eq!(fallback, Ok(PathBuf::from("/Users/someone/Library/Application Support/Marlotte/Fleet")));
+        assert_eq!(moved, Ok(PathBuf::from("/tmp/mf-moved")));
+    }
 }
