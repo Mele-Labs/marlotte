@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use marlotte_fleet_api::{parse_caller_header, Call, Operation, Reply};
+use marlotte_fleet_api::{parse_caller_header, Call, FleetError, Operation, Reply};
 use marlotte_fleet_client::{find_fleetd, ClientError, FleetClient, FLEETD};
 use serde_json::Value;
 
@@ -209,10 +209,14 @@ impl Ctx {
 pub enum Failure {
     /// Fleet replied with an error. Exit 1.
     Reply(Box<Reply>),
+    /// Fleet refused the request before running it, so there is no receipt. Exit 1.
+    Rejected(FleetError),
     /// Fleet answered, but the exchange went wrong. Exit 1.
     Client(String),
     /// Fleet could not be reached or started. Exit 2.
     Unreachable(String),
+    /// There is no home folder to look for Fleet in. Exit 2.
+    NoHome(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
     /// The command already said why; exit with this status.
@@ -221,10 +225,11 @@ pub enum Failure {
 
 impl From<ClientError> for Failure {
     fn from(e: ClientError) -> Self {
-        if e.is_unreachable() {
-            Failure::Unreachable(e.to_string())
-        } else {
-            Failure::Client(e.to_string())
+        match e {
+            ClientError::NoHome => Failure::NoHome(e.to_string()),
+            ClientError::Unreachable(message) => Failure::Unreachable(message),
+            ClientError::Rejected { error, .. } => Failure::Rejected(error),
+            other => Failure::Client(other.to_string()),
         }
     }
 }
@@ -240,10 +245,16 @@ impl Failure {
                 if json {
                     out::line(&serde_json::to_string(&reply).unwrap_or_default());
                 } else if let Some(error) = &reply.error {
-                    eprintln!("{}", error.message);
-                    if let Some(field) = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty()) {
-                        eprintln!("Field: {field}");
-                    }
+                    say_error(error);
+                }
+                ExitCode::FAILURE
+            }
+            Failure::Rejected(error) => {
+                if json {
+                    // What Fleet sent: a reply's shape with no receipt, since nothing ran.
+                    out::line(&serde_json::json!({ "ok": false, "error": error }).to_string());
+                } else {
+                    say_error(&error);
                 }
                 ExitCode::FAILURE
             }
@@ -256,12 +267,24 @@ impl Failure {
                 eprintln!("To start Fleet and keep it running, run `{FLEETD} install`.");
                 ExitCode::from(2)
             }
+            Failure::NoHome(message) => {
+                eprintln!("{message}");
+                ExitCode::from(2)
+            }
             Failure::Usage(message) => {
                 eprintln!("{message}");
                 ExitCode::from(USAGE)
             }
             Failure::Silent(status) => ExitCode::from(status),
         }
+    }
+}
+
+/// An error's sentence on stderr, then the input field it is about, when it names one.
+fn say_error(error: &FleetError) {
+    eprintln!("{}", error.message);
+    if let Some(field) = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty()) {
+        eprintln!("Field: {field}");
     }
 }
 

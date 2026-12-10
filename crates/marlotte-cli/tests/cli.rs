@@ -295,6 +295,32 @@ fn an_error_reply_exits_1_with_its_sentence() {
 }
 
 #[test]
+fn a_request_fleet_refuses_before_running_it_exits_1_with_its_sentence() {
+    let fleet = Running::start();
+    let refused = fleet.command(&["reports", "list"]).env("MARLOTTE_CALLER", "robot:x").output().unwrap();
+    assert_eq!(refused.status.code(), Some(1));
+    assert_eq!(text(&refused.stderr), "`robot` is not a caller kind; use person, agent, job, app or service.\n");
+
+    let json = fleet.command(&["--json", "reports", "list"]).env("MARLOTTE_CALLER", "robot:x").output().unwrap();
+    assert_eq!(json.status.code(), Some(1));
+    let refusal: Value = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!(refusal["ok"], json!(false));
+    assert_eq!(refusal["error"]["code"], json!("bad_input"));
+    assert!(refusal.get("receipt").is_none(), "nothing ran, so nothing was recorded");
+}
+
+#[test]
+fn with_no_home_folder_fleet_cannot_be_reached_so_it_exits_2() {
+    let output = marlotte(Path::new("/unused"), &["reports", "list"])
+        .env_remove("MARLOTTE_FLEET_HOME")
+        .env_remove("HOME")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stderr), "Can't find a home folder: set MARLOTTE_FLEET_HOME.\n");
+}
+
+#[test]
 fn an_unreachable_fleet_exits_2_and_says_how_to_start_it() {
     // The binary alone in a folder, with an empty PATH, finds no marlotte-fleetd to start.
     let dir = short_dir();
