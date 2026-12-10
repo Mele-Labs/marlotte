@@ -431,6 +431,36 @@ fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opene
 }
 
 #[test]
+fn below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_with_close_at_its_top_left() {
+    let mut cx = app();
+    let mut open = open("plugin-sheet", &mut cx);
+    let inspect = |page: &Page, cx: &App| page.blocks[AUDIT].read(cx).inspect.clone();
+    open.cx.simulate_resize(gpui::size(px(400.), px(800.)));
+    open.cx.run_until_parked();
+
+    let button = open.drawn(format!("inspect-{AUDIT}")).center();
+    open.click(button);
+    let sheet = open.drawn("inspector".into());
+    let page = open.drawn("plugin-page".into());
+    assert_eq!((sheet.left(), sheet.right()), (page.left(), page.right()), "the sheet takes the page's whole width");
+    assert!(open.bounds(format!("card-{AUDIT}")).is_none(), "the sheet replaces the blocks");
+    let close = open.label(Role::Button, "Close inspector").unwrap();
+    let heading = open.label(Role::Region, "Inspector: Midnight contrast audit").unwrap();
+    assert!(close.left() - heading.left() < px(20.) && close.top() - heading.top() < px(20.), "Close is at the sheet's top left");
+
+    open.keys("escape");
+    assert!(open.focused(inspect), "closing the sheet returns focus to the Inspect button");
+    assert!(open.bounds(format!("card-{AUDIT}")).is_some(), "the blocks are back");
+
+    // Wide enough for both, the inspector sits beside the blocks.
+    open.cx.simulate_resize(gpui::size(px(1200.), px(800.)));
+    open.press_key("enter");
+    let panel = open.drawn("inspector".into());
+    assert!(open.drawn(format!("card-{AUDIT}")).right() <= panel.left());
+    open.close();
+}
+
+#[test]
 fn tab_walks_the_page_in_reading_order_and_shift_tab_walks_it_back() {
     let mut cx = app();
     let mut open = open("plugin-tab", &mut cx);

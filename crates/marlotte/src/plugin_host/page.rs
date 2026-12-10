@@ -6,13 +6,13 @@
 //! gestures are its own. Placement and size go through gestures that land the same from pointer and keyboard, with
 //! one undo entry per committed gesture and none for a cancelled one.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
     canvas, div, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds, Context,
     DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Orientation, Pixels, Point, Role, SharedString, Subscription, Toggled, Window,
+    Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, Window,
 };
 use serde_json::{json, Value};
 
@@ -144,6 +144,10 @@ pub struct Page {
     stepping: Option<EntityId>,
     /// What the last landed move did, in words, kept in a status for a screen reader to read.
     pub announced: Option<SharedString>,
+    /// The page's width as last laid out, which says whether the inspector sits beside the blocks or replaces them.
+    width: Rc<Cell<Option<Pixels>>>,
+    /// The blocks' scroll, kept while a sheet inspector draws in their place.
+    scroll: ScrollHandle,
 }
 
 impl Page {
@@ -164,6 +168,8 @@ impl Page {
             watching: Vec::new(),
             stepping: None,
             announced: None,
+            width: Rc::default(),
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -714,7 +720,8 @@ impl Page {
         labelled(wrapper, Role::Group, title).into_any_element()
     }
 
-    fn inspector(&self, block: &Entity<Block>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
+    fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let data = block.read(cx);
         let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
         let plugin = found.as_ref().map_or("Not installed".into(), |found| format!("{} {}", found.plugin.name, found.plugin.version));
@@ -739,18 +746,25 @@ impl Page {
         let title = data.title();
         let close = button("inspector-close", "Close", &self.close, false, window, theme)
             .on_click(cx.listener(|page, _, window, cx| page.close_inspector(window, cx)));
+        let close = labelled(close, Role::Button, "Close inspector");
+        let heading = theme.text("title-md").apply(div()).min_w_0().text_color(theme.color("on-sidebar")).child(title.clone());
         let panel = div().id("inspector").debug_selector(|| "inspector".into())
-            .w(theme.layout("inspector_width")).flex_none().h_full().flex().flex_col().gap(theme.space("3")).p(theme.space("4"))
-            .bg(theme.color("sidebar")).border_l(theme.layout("hairline")).border_color(theme.color("divider"))
+            .flex_none().h_full().flex().flex_col().gap(theme.space("3")).p(theme.space("4")).overflow_y_scroll()
+            .bg(theme.color("sidebar"))
+            .map(|panel| match sheet {
+                true => panel.w_full(),
+                false => panel.w(theme.layout("inspector_width")).border_l(theme.layout("hairline")).border_color(theme.color("divider")),
+            })
             .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     page.close_inspector(window, cx);
                     cx.stop_propagation();
                 }
             }))
-            .child(div().flex().items_center().gap(theme.space("2"))
-                .child(theme.text("title-md").apply(div()).text_color(theme.color("on-sidebar")).child(title.clone()))
-                .child(div().ml_auto().child(labelled(close, Role::Button, "Close inspector"))))
+            .child(match sheet {
+                true => div().flex().flex_col().items_start().gap(theme.space("3")).child(close).child(heading),
+                false => div().flex().items_center().gap(theme.space("2")).child(heading).child(div().ml_auto().child(close)),
+            })
             .children(rows.into_iter().map(|(name, value)| div().flex().flex_col()
                 .child(theme.text("caption-md").apply(div()).text_color(theme.color("ink-muted")).child(name))
                 .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-primary")).child(value))));
@@ -767,7 +781,11 @@ impl Render for Page {
         let wrappers: Vec<_> = self.blocks.clone().iter().enumerate()
             .map(|(place, block)| self.wrapper(place, block, &theme, window, cx))
             .collect();
-        let inspector = self.inspecting.clone().map(|block| self.inspector(&block, &theme, window, cx));
+        // Below the width the blocks and the inspector both need, the inspector is a sheet that replaces the blocks.
+        let least = theme.layout("inspector_width") + theme.layout("narrow_min_width");
+        let narrow = self.width.get().is_some_and(|width| width < least);
+        let sheet = narrow && self.inspecting.is_some();
+        let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
         let laid_out = self.laid_out.clone();
         let list = div().flex().flex_col().gap(theme.space("2"))
             .on_children_prepainted(move |bounds, _, _| *laid_out.borrow_mut() = bounds)
@@ -775,8 +793,13 @@ impl Render for Page {
 
         // A pointer gesture follows the pointer anywhere in the window, over a plugin's content too, which does not
         // see the moves the host takes.
-        let page = cx.entity().downgrade();
-        let follow = canvas(|_, _, _| (), move |_, _, window, _| {
+        let (page, width) = (cx.entity().downgrade(), self.width.clone());
+        let follow = canvas(move |bounds, window, _| {
+            // The first frame lays out wide; one that finds the page on the other side of the line draws again.
+            if width.replace(Some(bounds.size.width)).is_some_and(|was| was < least) != (bounds.size.width < least) {
+                window.refresh();
+            }
+        }, move |_, _, window, _| {
             let moved = page.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                 let left = event.pressed_button == Some(MouseButton::Left);
@@ -800,10 +823,11 @@ impl Render for Page {
             });
         }).absolute().size_full();
 
-        div().id("plugin-page").track_focus(&self.focus).size_full().relative().flex()
+        div().id("plugin-page").debug_selector(|| "plugin-page".into()).track_focus(&self.focus).size_full().relative().flex()
             .bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
             .on_key_down(cx.listener(Self::on_key))
-            .child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll().p(theme.layout("document_padding")).child(list))
+            .when(!sheet, |page| page.child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll()
+                .track_scroll(&self.scroll).p(theme.layout("document_padding")).child(list)))
             .children(inspector)
             .children(self.announced.clone().map(|said| labelled(
                 div().id("announced").absolute().size_0().overflow_hidden().child(said.clone()), Role::Status, said)))
