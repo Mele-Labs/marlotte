@@ -49,6 +49,8 @@
     "code-running": { "type": "color", "required": false, "fallback": "execution" },
     "code-failure": { "type": "color", "required": false, "fallback": "failure" },
     "code-attention": { "type": "color", "required": false, "fallback": "attention" },
+    "primary-tint": { "type": "color", "required": false, "fallback": "selection" },
+    "control-border": { "type": "color", "required": false, "fallback": "divider" },
     "family.display": { "type": "family", "required": true },
     "family.body": { "type": "family", "required": true },
     "family.mono": { "type": "family", "required": true },

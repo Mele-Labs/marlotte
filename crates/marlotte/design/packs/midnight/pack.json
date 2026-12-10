@@ -4,7 +4,7 @@
     "minor": 0
   },
   "id": "midnight",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "kind": "appearance",
   "label": "Midnight",
   "registry": [
@@ -68,6 +68,8 @@
     "code-attention": {
       "ref": "attention"
     },
+    "primary-tint": "#1E2E35",
+    "control-border": "#617382",
     "family.display": [
       "SF Pro",
       "Inter",

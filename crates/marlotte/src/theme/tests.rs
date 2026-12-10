@@ -401,6 +401,8 @@ fn contrast(a: Hsla, b: Hsla) -> f32 {
 /// indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6). `ink-decorative` is never text, so it is exempt
 /// from 4.5:1 and held to 3:1 as a non-text mark. A status ink reads at 4.5:1 on its own status surface, and the code
 /// output inks on `code-surface`. Where a pack draws the selected state with an edge of its own, that edge holds 3:1.
+/// `primary` and `ink-primary` read at 4.5:1 on `primary-tint`, and `control-border` holds 3:1 on every ground a
+/// control sits on, since it is a control's only edge.
 #[test]
 fn both_appearances_meet_the_contrast_minimums() {
     let host = &registry().host.accessibility;
@@ -431,6 +433,7 @@ fn both_appearances_meet_the_contrast_minimums() {
                 ("attention", "attention-surface"), ("failure", "failure-surface"),
             ])
             .chain(["code-success", "code-running", "code-failure", "code-attention"].map(|ink| (ink, "code-surface")))
+            .chain([("primary", "primary-tint"), ("ink-primary", "primary-tint")])
         {
             let ratio = contrast(color(ink), color(ground));
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");
@@ -441,6 +444,10 @@ fn both_appearances_meet_the_contrast_minimums() {
                 let ratio = contrast(color(indicator), color(ground));
                 assert!(ratio >= host.min_ui_contrast, "{id}: {indicator} against {ground} is {ratio:.2}:1");
             }
+        }
+        for ground in ["window", "canvas", "surface", "sidebar", "elevated", "card"] {
+            let ratio = contrast(color("control-border"), color(ground));
+            assert!(ratio >= host.min_ui_contrast, "{id}: control-border against {ground} is {ratio:.2}:1");
         }
         if color("selection-edge") != color("selection") {
             for ground in ["sidebar", "surface", "selection"] {

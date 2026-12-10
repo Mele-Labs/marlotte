@@ -24,7 +24,7 @@ pub const MIDNIGHT: &str = "midnight";
 pub const FIELDNOTES: &str = "fieldnotes";
 /// The version both built-in appearance packs ship at. Bump it whenever their bindings change: the store keeps each
 /// version it has installed, and the same version with new content is refused as a Conflict.
-pub const BUILT_IN_VERSION: &str = "1.2.0";
+pub const BUILT_IN_VERSION: &str = "1.3.0";
 /// Illustration packs that ship with Marlotte, and the version they ship at.
 pub const BUILT_IN_ILLUSTRATIONS: &[&str] = &["voyage-midnight", "voyage-fieldnotes"];
 pub const BUILT_IN_ILLUSTRATION_VERSION: &str = "1.0.0";
