@@ -595,7 +595,7 @@
         "docs/design/reviews/findings.md and the Update channel proposal's Resolution: finding 20 is resolved by ruling. Finding 2 stays open: its menu edge now means the panel's `divider` edge, and its select and text-area edges stay `control-border`.",
         "Not built: no shared popover or menu component draws this edge yet (docs/design/components.md). The Update popover and preview popover sketches already draw `divider`."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "5a2497a: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Update channel proposal review and the ledger."
     }
   ]
 }

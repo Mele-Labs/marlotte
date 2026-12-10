@@ -515,7 +515,7 @@ The rest of `control-roles-provisional` stays open: `primary-tint`, and `control
 
 Not built yet: no shared popover or menu component draws this edge ([components.md](components.md)).
 
-Bound in `COMMIT`.
+Bound in `5a2497a`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Update channel proposal review and the ledger.
 
 ## Focus validation (version 1)
 
