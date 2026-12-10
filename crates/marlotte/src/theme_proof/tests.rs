@@ -146,7 +146,7 @@ fn a_refused_switch_leaves_the_generation_and_both_windows_alone() {
         assert_eq!(heading(window, &cx), headings[ix]);
     }
     let report = windows[0].update(&mut cx, |proof, _, _| proof.report.clone()).unwrap();
-    assert_eq!(report.as_deref(), Some("test-pattern-crew-a@1.0.0: test-pattern-crew-a@1.0.0 is not a Appearance pack; the previous appearance stays"));
+    assert_eq!(report.as_deref(), Some("test-pattern-crew-a@1.0.0: test-pattern-crew-a@1.0.0 is not an appearance pack; the previous appearance stays"));
     fs::remove_dir_all(dir).unwrap();
 }
 

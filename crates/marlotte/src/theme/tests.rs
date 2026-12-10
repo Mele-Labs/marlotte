@@ -386,7 +386,7 @@ fn a_refused_selection_changes_nothing(cx: &mut TestAppContext) {
     cx.update(|cx| {
         assert_eq!(select(missing, cx).unwrap_err().refusal, Refusal::NotInstalled("harbour@1.0.0".into()));
         let report = select(wrong_kind, cx).unwrap_err();
-        assert_eq!(report.to_string(), "test-pattern-crew-b@1.0.0: test-pattern-crew-b@1.0.0 is not a Appearance pack; the previous appearance stays");
+        assert_eq!(report.to_string(), "test-pattern-crew-b@1.0.0: test-pattern-crew-b@1.0.0 is not an appearance pack; the previous appearance stays");
         let bad = scratch("refused-import");
         copy(&midnight(), &bad);
         fs::write(bad.join("pack.json"), b"{\"format\": {\"major\": 9}}").unwrap();

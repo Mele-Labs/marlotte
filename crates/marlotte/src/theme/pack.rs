@@ -170,7 +170,7 @@ impl fmt::Display for Refusal {
             Self::WrongValue(why) => write!(f, "{why}"),
             Self::MissingBinding(name) => write!(f, "the required role {name:?} has no binding"),
             Self::AliasCycle(chain) => write!(f, "aliases loop: {}", chain.join(" -> ")),
-            Self::WrongKind { pack, expected } => write!(f, "{pack} is not a {expected:?} pack"),
+            Self::WrongKind { pack, expected } => write!(f, "{pack} is not {} pack", match expected { Kind::Appearance => "an appearance", Kind::Crew => "a crew", Kind::Illustration => "an illustration" }),
             Self::AbsolutePath(path) => write!(f, "{path:?} is absolute; name files relative to pack.json"),
             Self::Traversal(path) => write!(f, "{path:?} leaves the pack or is not a plain relative path"),
             Self::Symlink(path) => write!(f, "{path:?} is a symbolic link; copy the file into the pack"),

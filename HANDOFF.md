@@ -33,7 +33,7 @@ CI (`macos-15`, `cargo build --tests` then `cargo test`) runs on every push and 
 Its one test is `voyage_row_interchange_round_trip`, which needs `python3` for `exchange.py`.
 Commit the pruned `Cargo.lock` your first local build writes.
 
-Not here yet: a README, a CLAUDE.md, a licence.
+Not here yet: a README, a CLAUDE.md. The licence is MIT or Apache-2.0, at the user's option.
 
 ## The direction and contracts
 
@@ -93,4 +93,4 @@ In Mele-Labs/armada, `git show armada-mac-v3-final:<path>`. Take code, never the
 
 ## Open for Nick
 
-- A licence. The repository is public, and without one it is all rights reserved.
+Nothing. The licence is settled: MIT or Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE`).
