@@ -458,7 +458,7 @@ fn a_block_shows_as_the_spatial_specimens_draw_it_when_its_handle_is_focused_and
 
 #[test]
 fn the_hover_state_puts_the_pointer_over_the_card_and_pointer_held_holds_it_by_the_pointer() {
-    use crate::plugin_host::page::{Gesture, Page};
+    use crate::plugin_host::page::{Gesture, Page, Spot};
     let mut lab = Lab::open("lab-hover-held");
     let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
     let near = |seen: [i32; 3], role: &str| {
@@ -491,7 +491,7 @@ fn the_hover_state_puts_the_pointer_over_the_card_and_pointer_held_holds_it_by_t
     assert_eq!((gesture, focused), (None, false), "nothing is held or focused: the pointer alone reveals the card");
     assert!(near(hovered, "hover"), "the card under the pointer: {hovered:?}");
     let (gesture, focused, above) = show("pointer-held", 40., -1.);
-    assert!(matches!(gesture, Some(Gesture::Move { from: 0, pointer: true, .. })), "held by the pointer: {gesture:?}");
+    assert!(matches!(gesture, Some(Gesture::Move { from: Spot { index: 0, .. }, pointer: true, .. })), "held by the pointer: {gesture:?}");
     assert!(focused, "its handle has focus, as a press on it leaves it");
     assert!(near(above, "primary"), "in a primary ring: {above:?}");
 }

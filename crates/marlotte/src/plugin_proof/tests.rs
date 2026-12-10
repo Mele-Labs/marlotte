@@ -6,7 +6,8 @@ use gpui::{point, Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestCo
 
 use super::*;
 use crate::labels::LabelBook;
-use crate::plugin_host::page::{Edit, Gesture};
+use crate::plugin_host::page::{Edit, Gesture, Spot, PRESETS};
+use crate::toast::HIDE_AFTER;
 use crate::shared_states::{State, Why, FIXTURE_CAUSE};
 use crate::theme::tests::scratch;
 
@@ -146,10 +147,15 @@ impl Open {
     }
 
     fn move_to(&mut self, from: Point<Pixels>, to: Point<Pixels>) {
+        self.move_holding(from, to, Modifiers::none());
+    }
+
+    /// A left-button move in steps with `modifiers` held, Option for a copy.
+    fn move_holding(&mut self, from: Point<Pixels>, to: Point<Pixels>, modifiers: Modifiers) {
         for step in 1..=4 {
             let t = step as f32 / 4.;
             let at = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
-            self.cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+            self.cx.simulate_mouse_move(at, MouseButton::Left, modifiers);
             self.cx.run_until_parked();
         }
     }
@@ -157,6 +163,35 @@ impl Open {
     fn release(&mut self, at: Point<Pixels>) {
         self.cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
         self.cx.run_until_parked();
+    }
+
+    /// Puts `specs` on the proof's page in place of its own.
+    fn reload(&mut self, specs: Vec<Value>) {
+        let proof = self.proof.clone();
+        self.page = self.cx.update(|_, cx| proof.update(cx, |proof, cx| {
+            proof.page = cx.new(|cx| Page::new(specs, cx));
+            cx.notify();
+            proof.page.clone()
+        }));
+        self.cx.run_until_parked();
+    }
+
+    fn spot(&mut self, instance: &str) -> Spot {
+        self.page(|page, cx| {
+            let block = page.blocks.iter().find(|block| block.read(cx).spec["instance_id"] == instance).unwrap();
+            page.spot(block.entity_id()).unwrap()
+        })
+    }
+
+    fn announced(&mut self) -> Option<String> {
+        self.page(|page, _| page.announced.as_ref().map(ToString::to_string))
+    }
+
+    fn toast(&mut self) -> (Option<String>, bool) {
+        self.page(|page, cx| {
+            let toast = page.toast.read(cx);
+            (toast.words().map(ToString::to_string), toast.offers_undo())
+        })
     }
 
     fn click(&mut self, at: Point<Pixels>) {
@@ -256,7 +291,7 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
         open.keys(&format!("space {down} space"));
         assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
         let block = open.page(|page, _| page.blocks[target].entity_id());
-        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: 0, to: target }]);
+        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: Spot::new(0, 0), to: Spot::new(0, target) }]);
         open.keys("cmd-z");
         assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
     }
@@ -276,7 +311,7 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
         open.keys(&format!("space {up} space"));
         assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
         let block = open.page(|page, _| page.blocks[target].entity_id());
-        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: 2, to: target }]);
+        assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: Spot::new(0, 2), to: Spot::new(0, target) }]);
         open.keys("cmd-z");
         assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
     }
@@ -289,10 +324,49 @@ fn pointer_and_keyboard_moves_land_on_the_same_place_with_one_undo_entry_each() 
     let over = past_middle(open.drawn("block-2".into()));
     open.press(handle);
     open.move_to(handle, over);
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 2, pointer: true, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: Spot { index: 2, .. }, pointer: true, .. })));
     open.keys("escape");
     open.release(over);
     assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start, 0, None));
+
+    // Between columns: the pointer over the right column, past the middle of its block, and the keyboard's Right then
+    // Down land the block in the same place, each in one entry.
+    open.reload(column_specs());
+    let start = open.order();
+    let handle = open.drawn("handle-0".into()).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.drag(handle, over);
+    let by_pointer = open.order();
+    assert_eq!((open.spot(PACK_IMPORT), open.undo_len()), (Spot::new(1, 1), 1));
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space right");
+    assert_eq!(open.announced().as_deref(), Some("Column Right, position 1 of 2"));
+    open.keys("down");
+    assert_eq!(open.announced().as_deref(), Some("Column Right, position 2 of 2"));
+    open.keys("space");
+    assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
+    let block = open.page(|page, cx| page.blocks.iter().find(|block| block.read(cx).spec["instance_id"] == PACK_IMPORT).unwrap().entity_id());
+    assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Move { block, from: Spot::new(0, 0), to: Spot::new(1, 1) }]);
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (start, 0));
+
+    // The column split: the divider dragged to the grid's fifth column, and Option-Left twice, land on 5/7.
+    let (left, right) = (open.drawn("column-0".into()), open.drawn("column-1".into()));
+    let divider = open.drawn("column-divider".into()).center();
+    let fifth = left.left() + (right.right() - left.left()) * (5. / 12.);
+    open.drag(divider, point(fifth, divider.y));
+    assert_eq!(open.page(|page, _| (page.split, page.undo.clone())), (5, vec![Edit::Split { from: 7, to: 5 }]));
+    open.keys("cmd-z");
+    assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (7, 0));
+    open.focus(|page, _| page.divider.clone());
+    open.keys("alt-left alt-left");
+    assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (5, 2), "one entry for each step");
+    open.keys("alt-left alt-left");
+    assert_eq!(open.page(|page, _| (page.split, page.undo.len())), (4, 3), "kept to 4/8");
+    let narrow = open.drawn("column-0".into()).size.width / open.drawn("column-1".into()).size.width;
+    assert!((narrow - 0.5).abs() < 0.01, "4/8 of the grid: {narrow}");
     open.close();
 }
 
@@ -609,7 +683,7 @@ fn a_keyboard_grab_is_cancelled_when_focus_leaves_the_handle_or_the_pointer_goes
     // Tab away while held: cancelled, nothing moved, no entry.
     open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
     open.keys("space down");
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: Spot { index: 1, .. }, pointer: false, .. })));
     open.keys("tab");
     assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start.clone(), 0, None));
 
@@ -635,7 +709,7 @@ fn a_pointer_move_with_no_button_down_lands_the_move_a_lost_release_left_open_wh
     let over = past_middle(open.drawn("block-2".into()));
     open.press(handle);
     open.move_to(handle, over);
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 2, pointer: true, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: Spot { index: 2, .. }, pointer: true, .. })));
     open.cx.simulate_mouse_move(handle, None, Modifiers::none());
     open.cx.run_until_parked();
     assert_eq!(open.page(|page, _| page.gesture.clone()), None, "the drag is over");
@@ -666,7 +740,7 @@ fn a_press_inside_the_held_block_keeps_a_keyboard_grab() {
     open.press(inside);
     open.release(inside);
     assert_eq!(open.focused_name(), "handle-0", "the press left focus on the handle");
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: Spot { index: 1, .. }, pointer: false, .. })));
     open.keys("space");
     assert_eq!(open.order(), [MIDNIGHT_AUDIT, PACK_IMPORT, LIVE_SWITCH]);
     open.close();
@@ -682,7 +756,7 @@ fn a_keyboard_grab_outlasts_the_window_going_inactive() {
     open.keys("space down");
     open.cx.deactivate_window();
     open.cx.run_until_parked();
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })), "still held");
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: Spot { index: 1, .. }, pointer: false, .. })), "still held");
     open.cx.update(|window, _| window.activate_window());
     open.cx.run_until_parked();
     assert_eq!(open.focused_name(), "handle-0");
@@ -725,7 +799,7 @@ fn a_landed_move_is_announced_and_the_handles_press_picks_up_and_places() {
     // The press an assistive tool sends the handle, with no key: it picks the block up, then places it.
     let block = open.page(|page, _| page.blocks[1].entity_id());
     open.with_page(|page, _, cx| page.press_handle(block, cx));
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: 1, to: 1, pointer: false, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: Spot { index: 1, .. }, to: Spot { index: 1, .. }, pointer: false, .. })));
     open.with_page(|page, _, cx| {
         page.aim(2, cx);
         page.press_handle(block, cx);
@@ -749,7 +823,7 @@ fn undo_while_a_block_is_held_leaves_the_held_block_to_land_where_it_was_aimed()
     open.focus(|page, cx| page.blocks[1].read(cx).handle.clone());
     open.keys("space down cmd-z");
     assert_eq!((open.order(), open.undo_len()), (moved, 1));
-    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: 1, to: 2, .. })));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: Spot { index: 1, .. }, to: Spot { index: 2, .. }, .. })));
     open.keys("space");
     assert_eq!(open.order(), [MIDNIGHT_AUDIT, PACK_IMPORT, LIVE_SWITCH], "the held block lands where it was aimed");
     assert_eq!(open.undo_len(), 2);
@@ -1066,5 +1140,229 @@ fn the_exported_instances_pass_the_interchange_checker_after_a_move_and_a_resize
         let (passed, report) = check(spec);
         assert!(passed && report["issues"] == serde_json::json!([]), "{report}");
     }
+    open.close();
+}
+
+#[test]
+fn the_toasts_undo_and_command_z_reverse_the_same_edit_once() {
+    let mut cx = app();
+    let mut open = open("plugin-toast-undo", &mut cx);
+    let start = open.order();
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down space");
+    assert_eq!(open.toast(), (Some("Moved “Pack import checks” to position 2 of 3".into()), true));
+    assert_eq!(open.announced().as_deref(), Some("Moved Pack import checks to position 2 of 3"));
+
+    // The toast's Undo: the move goes back once, the status says so, and focus goes to the block it moved.
+    let undo = open.drawn("toast-undo".into()).center();
+    open.click(undo);
+    assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+    assert_eq!(open.announced().as_deref(), Some("Moved “Pack import checks” back to position 1 of 3"));
+    assert_eq!(open.toast(), (Some("Moved “Pack import checks” back to position 1 of 3".into()), false), "nothing left to undo");
+    assert!(open.bounds("toast-undo".into()).is_none());
+    assert_eq!(open.focused_name(), "handle-0");
+
+    // Command-Z is the same single edit: the toast stops offering it, and a second Command-Z walks back nothing more.
+    open.keys("space down space");
+    let moved = open.order();
+    open.keys("down space down space");
+    assert_eq!(open.undo_len(), 2);
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (moved, 1));
+    assert!(!open.toast().1, "the toast's edit is undone");
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (start.clone(), 0));
+
+    // A toast whose edit is no longer the last one goes, so its Undo can never undo another edit.
+    open.keys("space down space");
+    assert!(open.toast().1);
+    let strip = open.drawn("resize-0".into()).center();
+    open.drag(strip, point(strip.x, strip.y + px(8.)));
+    assert_eq!((open.toast().0, open.undo_len()), (None, 2));
+    open.close();
+}
+
+#[test]
+fn the_toast_hides_after_five_seconds_and_stays_while_hovered_or_its_undo_has_focus() {
+    let mut cx = app();
+    let mut open = open("plugin-toast-timer", &mut cx);
+    // Focus is only said to move in an active window.
+    open.cx.update(|window, _| window.activate_window());
+    let wait = |open: &mut Open, ms: u64| {
+        open.cx.executor().advance_clock(std::time::Duration::from_millis(ms));
+        open.cx.run_until_parked();
+    };
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down space");
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 - 100);
+    assert!(open.toast().0.is_some());
+    wait(&mut open, 200);
+    assert_eq!(open.toast(), (None, false));
+
+    // Hovered, it stays; let go, it has the time it had left.
+    open.keys("space up space");
+    wait(&mut open, 1_000);
+    let toast = open.drawn("toast".into()).center();
+    open.cx.simulate_mouse_move(toast, None, Modifiers::none());
+    open.cx.run_until_parked();
+    wait(&mut open, 20_000);
+    assert!(open.toast().0.is_some(), "held while hovered");
+    open.cx.simulate_mouse_move(point(toast.x, px(1.)), None, Modifiers::none());
+    open.cx.run_until_parked();
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 - 1_100);
+    assert!(open.toast().0.is_some());
+    wait(&mut open, 200);
+    assert!(open.toast().0.is_none());
+
+    // Its Undo focused, it stays.
+    open.keys("space down space");
+    open.focus(|page, cx| page.toast.read(cx).undo.clone());
+    wait(&mut open, 20_000);
+    assert!(open.toast().1, "held while its Undo has focus");
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    wait(&mut open, HIDE_AFTER.as_millis() as u64 + 100);
+    assert!(open.toast().0.is_none());
+    open.close();
+}
+
+#[test]
+fn a_copy_by_pointer_and_by_keyboard_adds_one_undo_entry_each_and_undo_removes_only_the_copy() {
+    let mut cx = app();
+    let mut open = open("plugin-copy", &mut cx);
+    let start = open.order();
+    let source = open.page(|page, _| page.blocks[0].entity_id());
+    let exported = open.export();
+
+    // The pointer with Option held: a second view past the last block, the source where it was.
+    let handle = open.drawn("handle-0".into()).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.press(handle);
+    open.move_holding(handle, over, Modifiers { alt: true, ..Modifiers::none() });
+    assert!(open.drawn("drag-badge".into()).size.width > px(0.), "the badge says Copy");
+    open.release(over);
+    let by_pointer = open.order();
+    assert_eq!(by_pointer, [PACK_IMPORT, MIDNIGHT_AUDIT, LIVE_SWITCH, "harbor.checks.pack-import.view-1"]);
+    let view = open.page(|page, _| page.blocks[3].entity_id());
+    assert_ne!(view, source, "a new identity");
+    assert_eq!(open.page(|page, _| page.undo.clone()), [Edit::Copy { block: view, source, to: Spot::new(0, 3) }]);
+    assert_eq!(open.toast().0.as_deref(), Some("Copied “Pack import checks” to position 4 of 4"));
+    // Its size is its own from here on.
+    open.with_page(|page, _, cx| page.step_resize(view, 40., cx));
+    assert_eq!(open.heights(), [210., 340., 210., 250.]);
+    let fields = open.page(|page, cx| (page.blocks[0].read(cx).spec["fields"].clone(), page.blocks[3].read(cx).spec["fields"].clone()));
+    assert_eq!(fields.0, fields.1, "the same instance's fields, nothing run again");
+    open.keys("cmd-z cmd-z");
+    assert_eq!((open.order(), open.export(), open.undo_len()), (start.clone(), exported.clone(), 0), "the source untouched");
+    assert_eq!(open.page(|page, _| page.blocks[0].entity_id()), source);
+
+    // The keyboard: Option-Space picks up a copy aimed under the source, Down aims on, Space lands it.
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("alt-space down down space");
+    assert_eq!(open.order(), by_pointer, "the keyboard lands where the pointer did");
+    assert_eq!(open.undo_len(), 1);
+    open.keys("cmd-z");
+    assert_eq!((open.order(), open.export(), open.undo_len()), (start, exported, 0));
+    open.close();
+}
+
+#[test]
+fn a_copy_its_kind_refuses_shows_unavailable_before_the_drop_and_changes_nothing() {
+    let mut cx = app();
+    let mut open = open("plugin-copy-refused", &mut cx);
+    let (start, exported) = (open.order(), open.export());
+
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
+    open.keys("alt-space");
+    assert_eq!(open.announced().as_deref(), Some("Copying is unavailable for Midnight contrast audit"));
+    assert!(open.bounds("drag-badge".into()).is_some(), "said on the block before the drop");
+    open.keys("down");
+    assert!(open.bounds("landing".into()).is_none(), "nowhere to land");
+    open.keys("space");
+    assert_eq!((open.order(), open.export(), open.undo_len()), (start.clone(), exported.clone(), 0));
+
+    let handle = open.drawn(format!("handle-{AUDIT}")).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.press(handle);
+    open.move_holding(handle, over, Modifiers { alt: true, ..Modifiers::none() });
+    assert!(open.bounds("drag-badge".into()).is_some() && open.bounds("landing".into()).is_none());
+    open.release(over);
+    assert_eq!((open.order(), open.export(), open.undo_len()), (start, exported, 0));
+    assert_eq!(open.toast().0, None);
+    open.close();
+}
+
+#[test]
+fn a_lifted_block_leaves_a_dashed_placeholder_and_its_preview_follows_the_pointer_until_escape() {
+    let mut cx = app();
+    let mut open = open("plugin-lift", &mut cx);
+    let card = open.drawn("card-0".into());
+    let handle = open.drawn("handle-0".into()).center();
+    let to = point(handle.x + px(40.), handle.y + px(120.));
+    open.press(handle);
+    open.move_to(handle, to);
+    let placeholder = open.drawn("placeholder-0".into());
+    assert_eq!(placeholder, card, "the placeholder keeps the block's place and size");
+    // The preview follows from the first move, locked to the pointer.
+    let first = point(handle.x + px(10.), handle.y + px(30.));
+    let preview = open.drawn("card-0".into());
+    assert_eq!(preview.origin - card.origin, to - first);
+    assert!(open.bounds("drag-badge".into()).is_some());
+    open.keys("escape");
+    assert!(open.bounds("placeholder-0".into()).is_none());
+    assert_eq!(open.drawn("card-0".into()), card);
+    open.release(to);
+    assert_eq!(open.undo_len(), 0);
+    open.close();
+}
+
+#[test]
+fn a_preset_is_one_undo_entry_and_one_outside_the_kinds_bounds_is_refused_with_why() {
+    let mut cx = app();
+    let mut open = open("plugin-presets", &mut cx);
+    assert_eq!(PRESETS.map(|(name, height)| (name, height as u32)), [("Compact", 160), ("Standard", 280), ("Tall", 440)]);
+    let (check, audit) = open.page(|page, _| (page.blocks[0].entity_id(), page.blocks[AUDIT].entity_id()));
+    let set = |open: &mut Open, block, name: &'static str| open.with_page(|page, _, cx| page.set_preset(block, name, cx));
+
+    assert_eq!(set(&mut open, check, "Compact"), Err("This block's shortest is 200".into()));
+    assert_eq!(set(&mut open, check, "Tall"), Err("This block's tallest is 400".into()));
+    assert_eq!(open.undo_len(), 0, "a refused preset leaves no entry");
+    assert_eq!(set(&mut open, check, "Standard"), Ok(()));
+    assert_eq!(set(&mut open, audit, "Tall"), Ok(()));
+    assert_eq!(set(&mut open, audit, "Tall"), Ok(()));
+    assert_eq!(set(&mut open, audit, "Compact"), Err("This block's shortest is 280".into()));
+    assert_eq!((open.heights(), open.undo_len()), (vec![280., 440., 210.], 2), "one entry each, none for no change");
+    // Continuous resizing stays: a drag lands between the presets.
+    let strip = open.drawn("resize-0".into()).center();
+    open.drag(strip, point(strip.x, strip.y + px(13.)));
+    assert_eq!(open.heights()[0], 293.);
+    open.keys("cmd-z cmd-z cmd-z");
+    assert_eq!((open.heights(), open.undo_len()), (vec![210., 340., 210.], 0));
+    open.close();
+}
+
+#[test]
+fn a_block_with_no_saved_height_starts_at_its_content_height_and_a_custom_view_at_its_default() {
+    let mut cx = app();
+    let mut open = open("plugin-fits", &mut cx);
+    let mut specs = page_specs();
+    for spec in &mut specs {
+        spec["extensions"]["marlotte.host"].as_object_mut().unwrap().remove("size");
+    }
+    open.reload(specs);
+    let (card, fits) = (open.drawn("card-0".into()).size.height, open.page(|page, cx| page.blocks[0].read(cx).fits));
+    let shown = open.page(|page, cx| page.blocks[0].read(cx).shown_height());
+    assert!(fits && card >= px(200.) && card <= px(400.), "kept to check-run's bounds: {card:?}");
+    assert_eq!(px(shown), card, "the readout and inspector say the height it is drawn at");
+    let content = open.drawn("check-run.evidence-0".into()).bottom() - open.drawn("card-0".into()).top();
+    assert!(card - content <= px(40.), "no taller than its content and padding: {card:?} for {content:?}");
+    assert_eq!(open.drawn(format!("card-{AUDIT}")).size.height, px(340.), "the audit's declared default");
+
+    // A block that fits exports no height until it is sized.
+    let exported = open.page(|page, cx| page.export(cx));
+    assert!(exported[0]["extensions"]["marlotte.host"].get("size").is_none());
+    let strip = open.drawn("resize-0".into()).center();
+    open.drag(strip, point(strip.x, strip.y + px(20.)));
+    assert_eq!(open.heights()[0], f32::from(card) + 20.);
+    assert_eq!(open.page(|page, cx| page.export(cx))[0]["extensions"]["marlotte.host"]["size"]["height"], f32::from(card) + 20.);
     open.close();
 }

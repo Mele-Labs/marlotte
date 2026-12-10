@@ -30,6 +30,22 @@ pub fn page_specs() -> Vec<Value> {
     serde_json::from_str(PAGE).expect("the plugin host page fixture is JSON")
 }
 
+/// The same blocks in two columns: the two check runs on the left, the audit on the right.
+pub fn column_specs() -> Vec<Value> {
+    let mut specs = page_specs();
+    for spec in &mut specs {
+        let (column, index) = match spec["instance_id"].as_str() {
+            Some("harbor.checks.pack-import") => ("left", 0),
+            Some("harbor.audit.midnight-contrast") => ("right", 0),
+            _ => ("left", 1),
+        };
+        let placement = &mut spec["extensions"][plugin_host::HOST_NS]["placement"];
+        placement["column"] = column.into();
+        placement["index"] = index.into();
+    }
+    specs
+}
+
 /// Stitch Sync's custom view: ink roles down, surfaces across, each cell the pair's contrast in the current theme.
 /// Arrow keys move the cursor; a pointer sweep selects a range of cells.
 pub struct Matrix {

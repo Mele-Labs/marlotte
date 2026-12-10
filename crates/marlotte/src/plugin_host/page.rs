@@ -5,13 +5,18 @@
 //! The plugin draws only in the content slot, from its render description, and in its custom-view frame, whose
 //! gestures are its own. Placement and size go through gestures that land the same from pointer and keyboard, with
 //! one undo entry per committed gesture and none for a cancelled one.
+//!
+//! Blocks sit in the columns their placement names, side by side on a 12-column grid whose split between two columns
+//! moves by whole grid columns. A block moves within and between columns, and Option makes a second view of it
+//! where its kind allows one (ledger `voyage-slice-rulings-2026-12-10`, D2 to D4). A landed move or copy shows a
+//! toast whose Undo is the same single edit as Command-Z (D1).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, linear_color_stop, linear_gradient, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds, Context,
-    DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    canvas, deferred, div, linear_color_stop, linear_gradient, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds,
+    Context, DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, Window,
 };
 use serde_json::{json, Value};
@@ -20,9 +25,27 @@ use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOU
 use crate::labels::labelled;
 use crate::shared_states::{button, chip, ring, state_body, state_chip, Look, Outcome, Run, State, Why};
 use crate::theme::{self, ThemeSnapshot};
+use crate::toast::Toast;
 
 /// The insertion indicator's thickness, in points: a line, not a control, so not the focus ring's width.
 const INSERTION: f32 = 2.;
+
+/// The grid two columns share, and the splits between them: 4/8 to 8/4, 7/5 until the person moves it.
+pub const GRID: u8 = 12;
+pub const SPLITS: std::ops::RangeInclusive<u8> = 4..=8;
+pub const SPLIT: u8 = 7;
+
+/// The named heights a block can be set to, in points (ledger `block-height-presets`). Resize stays continuous.
+pub const PRESETS: [(&str, f32); 3] = [("Compact", 160.), ("Standard", 280.), ("Tall", 440.)];
+
+/// Why a block whose kind takes `bounds` cannot be set to `height`, if it cannot.
+pub fn preset_refusal(height: f32, (min, max): (f32, f32)) -> Option<String> {
+    match height {
+        _ if height < min => Some(format!("This block's shortest is {min}")),
+        _ if height > max => Some(format!("This block's tallest is {max}")),
+        _ => None,
+    }
+}
 
 /// One block: the instance it was loaded from, and the host's state for it. The instance is kept whole whatever the
 /// plugin does; only placement and size are the host's to change, and they are written on export.
@@ -45,19 +68,30 @@ pub struct Block {
     /// The custom view's sideways scroll, which also measures whether the view is clipped at the bottom.
     pub scroll: ScrollHandle,
     view: Option<Result<AnyView, String>>,
+    /// Whether the block takes its content's height, kept to its kind's bounds: one with no saved height and no
+    /// custom view, until the person sizes it.
+    pub fits: bool,
+    /// The card's height as last laid out, which a block that fits its content shows.
+    measured: Rc<Cell<f32>>,
 }
 
 impl Block {
     pub fn new(spec: Value, cx: &mut App) -> Self {
         let kind = spec["kind"].as_str().unwrap_or_default().to_owned();
         let (min, max) = bounds(&kind, cx);
-        let default = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(&kind)).map_or(min, |found| found.kind.size.default);
-        let height = spec["extensions"][HOST_NS]["size"]["height"].as_f64().map_or(default, |height| height as f32);
+        let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(&kind));
+        let default = found.as_ref().map_or(min, |found| found.kind.size.default);
+        // A custom view has no content height of its own to take, so its kind's default stands in.
+        let custom = found.as_ref().is_some_and(|found| found.kind.custom_view.is_some());
+        let saved = spec["extensions"][HOST_NS]["size"]["height"].as_f64();
+        let height = saved.map_or(default, |height| height as f32);
         // A tab stop is the handle's to say: an element's `tab_stop` only reaches a handle the element makes itself.
         let stop = |cx: &mut App| cx.focus_handle().tab_stop(true);
         Self {
             spec,
             height: height.clamp(min, max),
+            fits: saved.is_none() && !custom,
+            measured: Rc::default(),
             outcome: None,
             handle: stop(cx),
             resize: stop(cx),
@@ -82,6 +116,14 @@ impl Block {
 
     pub fn evidence(&self) -> Option<SharedString> {
         field_text(&self.spec["fields"], "evidence.summary").map(Into::into)
+    }
+
+    /// The height the block shows: its content's, where it fits its content and has been laid out.
+    pub fn shown_height(&self) -> f32 {
+        match self.measured.get() {
+            measured if self.fits && measured > 0. => measured,
+            _ => self.height,
+        }
     }
 
     /// The plugin's custom view, while it has one.
@@ -111,10 +153,10 @@ pub fn bounds(kind: &str, cx: &App) -> (f32, f32) {
 
 /// The ring round a held card: the specimens' `ring-2 ring-primary`, as wide as the focus ring and flush with the card.
 /// An absolute child is placed from inside the card's hairline border, so the ring reaches past that too.
-fn held_ring(theme: &ThemeSnapshot) -> gpui::Div {
+fn held_ring(color: &str, theme: &ThemeSnapshot) -> gpui::Div {
     let out = -(theme.focus_width() + theme.layout("hairline"));
     div().absolute().top(out).left(out).right(out).bottom(out)
-        .border(theme.focus_width()).border_color(theme.color("primary"))
+        .border(theme.focus_width()).border_color(theme.color(color))
         .rounded(theme.length("radius-md") + theme.focus_width())
 }
 
@@ -125,23 +167,95 @@ fn fade(theme: &ThemeSnapshot) -> gpui::Div {
         .bg(linear_gradient(180., linear_color_stop(window.opacity(0.), 0.), linear_color_stop(window, 1.)))
 }
 
-/// A gesture in progress. `Move` carries the place the block would land on if dropped now.
+/// Where the held block would land, as the spatial specimen draws it: a dot at each end, the line, and the words at
+/// its middle, in the gap above a block (`top`) or below it.
+fn insertion(top: bool, theme: &ThemeSnapshot) -> gpui::Div {
+    let end = theme.space("2");
+    let at = -(theme.space("2") + end) / 2.;
+    let dot = || div().flex_none().size(end).rounded_full().bg(theme.color("primary"));
+    let line = || div().flex_1().h(px(INSERTION)).bg(theme.color("primary"));
+    let words = theme.text("caption-md").apply(div()).debug_selector(|| "insert-here".into()).flex_none()
+        .px(theme.space("2")).rounded(theme.length("radius-xs"))
+        .bg(theme.color("selection")).text_color(theme.color("primary")).child("Insert here");
+    let row = div().debug_selector(|| "landing".into()).absolute().left_0().right_0().h(end)
+        .flex().items_center().gap(theme.space("2"))
+        .child(dot()).child(line()).child(words).child(line()).child(dot());
+    if top { row.top(at) } else { row.bottom(at) }
+}
+
+/// A place on the page: a column, and a place in it from the top.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub column: usize,
+    pub index: usize,
+}
+
+impl Spot {
+    pub const fn new(column: usize, index: usize) -> Self {
+        Self { column, index }
+    }
+}
+
+/// One of the page's columns: the name its blocks' placement gives it, and how many blocks it holds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub id: SharedString,
+    pub len: usize,
+}
+
+impl Column {
+    /// Its name as the page says it: "Column Right" for `right`.
+    pub fn name(&self) -> String {
+        let mut letters = self.id.chars();
+        let id = letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect());
+        format!("Column {id}")
+    }
+}
+
+/// A pointer move lifted off the page: where the pointer was when it began following, and where it is now. The
+/// preview is drawn that far from the block's own place, locked to the pointer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lift {
+    pub start: Point<Pixels>,
+    pub at: Point<Pixels>,
+}
+
+/// A gesture in progress. `Move` carries the place the block, or with `copy` a second view of it, would land on if
+/// dropped now; `lift` is the pointer's, once it has moved.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Gesture {
-    Move { block: EntityId, from: usize, to: usize, pointer: bool },
-    /// `start` is where the pointer went down; a keyboard resize commits each step and is never in progress.
-    Resize { block: EntityId, from: f32, start: Pixels },
+    Move { block: EntityId, from: Spot, to: Spot, pointer: bool, copy: bool, lift: Option<Lift> },
+    /// `start` is where the pointer went down; a keyboard resize commits each step and is never in progress. `fits`
+    /// is whether the block fitted its content before, which a cancelled resize gives back.
+    Resize { block: EntityId, from: f32, start: Pixels, fits: bool },
+    /// The split between two columns, from the pointer.
+    Split { from: u8 },
 }
 
 /// One undo entry.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Edit {
-    Move { block: EntityId, from: usize, to: usize },
+    Move { block: EntityId, from: Spot, to: Spot },
+    /// A second view of `source`, made at `to`. Undoing it takes the view away and leaves the source alone.
+    Copy { block: EntityId, source: EntityId, to: Spot },
     Resize { block: EntityId, from: f32, to: f32 },
+    Split { from: u8, to: u8 },
+}
+
+/// Where the held block would land, drawn as the insertion line: above or below a block, or in an empty column.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Landing {
+    Above(EntityId),
+    Below(EntityId),
+    Empty(usize),
 }
 
 pub struct Page {
+    /// Every block, column by column, each column top to bottom.
     pub blocks: Vec<Entity<Block>>,
+    pub columns: Vec<Column>,
+    /// The first column's share of the grid, where there are two.
+    pub split: u8,
     pub undo: Vec<Edit>,
     pub gesture: Option<Gesture>,
     pub selected: Option<EntityId>,
@@ -149,10 +263,19 @@ pub struct Page {
     /// The inspector's close button, which focus moves to when it opens.
     pub close: FocusHandle,
     pub focus: FocusHandle,
-    /// Each block's bounds as last laid out, in place order: what a pointer drag aims at.
-    laid_out: Rc<RefCell<Vec<Bounds<Pixels>>>>,
-    /// What each block's handle and resize strip losing focus does, made in the first frame, which has the window.
+    /// The divider between two columns, which moves the split.
+    pub divider: FocusHandle,
+    pub toast: Entity<Toast>,
+    /// The undo stack's length just after the edit the toast offers to undo, while it offers it.
+    toasted: Option<usize>,
+    /// Each column's blocks' bounds as last laid out: what a pointer drag aims at.
+    laid_out: Rc<RefCell<Vec<Vec<Bounds<Pixels>>>>>,
+    /// Each column's bounds as last laid out, which say the column a pointer is over and the split it is at.
+    columns_laid_out: Rc<RefCell<Vec<Bounds<Pixels>>>>,
+    /// What each block's handle and resize strip losing focus does, made in the frame after the block arrives, which
+    /// has the window.
     watching: Vec<Subscription>,
+    watched: Vec<EntityId>,
     /// The block whose keyboard resize steps are still being gathered into the last undo entry.
     stepping: Option<EntityId>,
     /// What the last landed move did, in words, kept in a status for a screen reader to read.
@@ -164,21 +287,48 @@ pub struct Page {
 }
 
 impl Page {
+    /// The page for `specs`, each block in the column its placement names, in order of its placement's index. Columns
+    /// come in the order their names first appear; a block with no placement is in `main`.
     pub fn new(specs: Vec<Value>, cx: &mut Context<Self>) -> Self {
-        let blocks: Vec<_> = specs.into_iter().map(|spec| cx.new(|cx| Block::new(spec, cx))).collect();
+        let mut columns: Vec<Column> = Vec::new();
+        let mut placed: Vec<(usize, usize, Value)> = specs.into_iter().enumerate().map(|(order, spec)| {
+            let placement = &spec["extensions"][HOST_NS]["placement"];
+            let id = placement["column"].as_str().unwrap_or("main");
+            let column = columns.iter().position(|column| column.id == id).unwrap_or_else(|| {
+                columns.push(Column { id: id.to_owned().into(), len: 0 });
+                columns.len() - 1
+            });
+            columns[column].len += 1;
+            let index = placement["index"].as_u64().map_or(order, |index| index as usize);
+            (column, index, spec)
+        }).collect();
+        placed.sort_by_key(|(column, index, _)| (*column, *index));
+        if columns.is_empty() {
+            columns.push(Column { id: "main".into(), len: 0 });
+        }
+        let blocks: Vec<_> = placed.into_iter().map(|(_, _, spec)| cx.new(|cx| Block::new(spec, cx))).collect();
         for block in &blocks {
             cx.observe(block, |_, _, cx| cx.notify()).detach();
         }
+        let toast = cx.new(Toast::new);
+        cx.observe(&toast, |_, _, cx| cx.notify()).detach();
         Self {
             blocks,
+            columns,
+            split: SPLIT,
             undo: Vec::new(),
             gesture: None,
             selected: None,
             inspecting: None,
             close: cx.focus_handle().tab_stop(true),
             focus: cx.focus_handle(),
+            divider: cx.focus_handle().tab_stop(true),
+            toast,
+            toasted: None,
             laid_out: Rc::default(),
+            columns_laid_out: Rc::default(),
             watching: Vec::new(),
+            watched: Vec::new(),
             stepping: None,
             announced: None,
             width: Rc::default(),
@@ -190,20 +340,69 @@ impl Page {
         self.blocks.iter().position(|known| known.entity_id() == block)
     }
 
+    /// Where `block` sits: its column, and its place in it.
+    pub fn spot(&self, block: EntityId) -> Option<Spot> {
+        self.place(block).map(|place| self.spot_at(place))
+    }
+
+    fn spot_at(&self, mut place: usize) -> Spot {
+        for (column, held) in self.columns.iter().enumerate() {
+            if place < held.len {
+                return Spot::new(column, place);
+            }
+            place -= held.len;
+        }
+        Spot::new(self.columns.len() - 1, self.columns[self.columns.len() - 1].len + place)
+    }
+
+    fn place_of(&self, spot: Spot) -> usize {
+        self.columns[..spot.column].iter().map(|column| column.len).sum::<usize>() + spot.index
+    }
+
+    /// `spot` in words, in a column of `of` blocks: "Column Right, position 2 of 3", or the position alone on a page
+    /// of one column.
+    fn describe(&self, spot: Spot, of: usize) -> String {
+        let at = format!("position {} of {of}", spot.index + 1);
+        match self.columns.len() {
+            1 => at,
+            _ => format!("{}, {at}", self.columns[spot.column].name()),
+        }
+    }
+
+    /// Where a block went, for the toast: its column, or its position on a page of one column.
+    fn toward(&self, spot: Spot) -> String {
+        match self.columns.len() {
+            1 => self.describe(spot, self.columns[spot.column].len),
+            _ => self.columns[spot.column].name(),
+        }
+    }
+
     /// The block at `place` where the last frame laid it out, in window coordinates.
     pub fn laid_out(&self, place: usize) -> Option<Bounds<Pixels>> {
-        self.laid_out.borrow().get(place).copied()
+        let spot = self.spot_at(place);
+        self.laid_out.borrow().get(spot.column)?.get(spot.index).copied()
+    }
+
+    /// The column at `column` where the last frame laid it out.
+    pub fn column_laid_out(&self, column: usize) -> Option<Bounds<Pixels>> {
+        self.columns_laid_out.borrow().get(column).copied()
     }
 
     /// Every instance as it stands, with its place and size under the host's extension. Nothing about the plugin's
     /// state is written, so a disabled or failed plugin exports the same instance, and a block nobody moved or
-    /// resized exports as it was loaded: a whole height is written as a whole number.
+    /// resized exports as it was loaded: a whole height is written as a whole number, and a block that fits its
+    /// content writes no height.
     pub fn export(&self, cx: &App) -> Vec<Value> {
-        self.blocks.iter().enumerate().map(|(index, block)| {
+        self.blocks.iter().enumerate().map(|(place, block)| {
+            let spot = self.spot_at(place);
             let block = block.read(cx);
             let mut spec = block.spec.clone();
-            let height = if block.height.fract() == 0. { json!(block.height as i64) } else { json!(block.height) };
-            spec["extensions"][HOST_NS] = json!({ "placement": { "column": "main", "index": index }, "size": { "height": height } });
+            let mut host = json!({ "placement": { "column": self.columns[spot.column].id.as_ref(), "index": spot.index } });
+            if !block.fits {
+                let height = if block.height.fract() == 0. { json!(block.height as i64) } else { json!(block.height) };
+                host["size"] = json!({ "height": height });
+            }
+            spec["extensions"][HOST_NS] = host;
             spec
         }).collect()
     }
@@ -224,68 +423,201 @@ impl Page {
         named
     }
 
+    /// Whether a second view of `block` can be made: its kind says it can have one.
+    pub fn can_copy(&self, block: EntityId, cx: &App) -> bool {
+        self.place(block).is_some_and(|place| {
+            cx.try_global::<Plugins>().and_then(|plugins| plugins.find(self.blocks[place].read(cx).kind()))
+                .is_some_and(|found| found.kind.multi_view)
+        })
+    }
+
+    fn unavailable(&self, block: EntityId, cx: &App) -> SharedString {
+        let title = self.place(block).map(|place| self.blocks[place].read(cx).title()).unwrap_or_default();
+        format!("Copying is unavailable for {title}").into()
+    }
+
     /// Picks a block up, from the pointer or the keyboard.
     pub fn grab(&mut self, block: EntityId, pointer: bool, cx: &mut Context<Self>) {
-        if let Some(from) = self.place(block) {
-            self.gesture = Some(Gesture::Move { block, from, to: from, pointer });
+        self.pick_up(block, pointer, false, cx);
+    }
+
+    /// Picks a block up, or with `copy` a second view of it, which is aimed just under it to start.
+    pub fn pick_up(&mut self, block: EntityId, pointer: bool, copy: bool, cx: &mut Context<Self>) {
+        if let Some(from) = self.spot(block) {
+            let to = if copy { Spot::new(from.column, from.index + 1) } else { from };
+            self.gesture = Some(Gesture::Move { block, from, to, pointer, copy, lift: None });
             self.selected = Some(block);
             self.stepping = None;
-            self.announced = None;
+            // A copy that cannot land says so as it is picked up, before any drop.
+            self.announced = (copy && !self.can_copy(block, cx)).then(|| self.unavailable(block, cx));
             cx.notify();
         }
     }
 
-    /// Moves the held block's landing place, kept to the page.
-    pub fn aim(&mut self, place: usize, cx: &mut Context<Self>) {
-        let last = self.blocks.len() - 1;
-        if let Some(Gesture::Move { to, .. }) = &mut self.gesture {
-            *to = place.min(last);
+    /// The last place in `column` the held block can land on: past every block there, less itself when it moves
+    /// within its own column.
+    fn last_in(&self, column: usize) -> usize {
+        match self.gesture {
+            Some(Gesture::Move { from, copy: false, .. }) if from.column == column => self.columns[column].len - 1,
+            _ => self.columns[column].len,
+        }
+    }
+
+    /// Moves the held block's landing place within the column it is aimed at, kept to the column.
+    pub fn aim(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(Gesture::Move { to, .. }) = self.gesture {
+            self.aim_at(Spot::new(to.column, index), cx);
+        }
+    }
+
+    /// Moves the held block's landing place, kept to the page: a column past the last is the last, and a place past
+    /// a column's end is its end.
+    pub fn aim_at(&mut self, spot: Spot, cx: &mut Context<Self>) {
+        let column = spot.column.min(self.columns.len() - 1);
+        let to = Spot::new(column, spot.index.min(self.last_in(column)));
+        if let Some(Gesture::Move { to: aimed, .. }) = &mut self.gesture {
+            *aimed = to;
             cx.notify();
         }
     }
 
-    /// Lands the held block, with one undo entry if it moved. The block is found by its identity, not the place it
-    /// was picked up from.
+    /// The held block's landing place in words, as the column will count it once landed.
+    fn aimed_words(&self) -> Option<String> {
+        let Some(Gesture::Move { from, to, copy, .. }) = self.gesture else { return None };
+        let of = self.columns[to.column].len + usize::from(copy || to.column != from.column);
+        Some(self.describe(to, of))
+    }
+
+    /// Lands the held block, with one undo entry if it moved, or makes its second view, with one entry. The block is
+    /// found by its identity, not the place it was picked up from. A copy its kind refuses lands nothing.
     pub fn drop_block(&mut self, cx: &mut Context<Self>) {
-        if let Some(Gesture::Move { block, to, .. }) = self.gesture.take() {
-            let Some(from) = self.place(block) else { return };
-            if from != to {
-                let moved = self.blocks.remove(from);
-                let title = moved.read(cx).title();
-                self.blocks.insert(to, moved);
-                self.undo.push(Edit::Move { block, from, to });
-                self.announced = Some(format!("Moved {title} to position {} of {}", to + 1, self.blocks.len()).into());
-            }
-            cx.notify();
+        let Some(Gesture::Move { block, to, copy, .. }) = self.gesture.take() else { return };
+        let Some(from) = self.spot(block) else { return };
+        let Some(title) = self.place(block).map(|place| self.blocks[place].read(cx).title()) else { return };
+        if copy && !self.can_copy(block, cx) {
+            self.announced = Some(self.unavailable(block, cx));
+        } else if copy {
+            let view = self.copy_block(block, to, cx);
+            self.push(Edit::Copy { block: view, source: block, to }, cx);
+            self.landed(format!("Copied {title} to {}", self.describe(to, self.columns[to.column].len)),
+                format!("Copied “{title}” to {}", self.toward(to)), cx);
+        } else if from != to {
+            self.relocate(from, to);
+            self.push(Edit::Move { block, from, to }, cx);
+            self.landed(format!("Moved {title} to {}", self.describe(to, self.columns[to.column].len)),
+                format!("Moved “{title}” to {}", self.toward(to)), cx);
+        }
+        cx.notify();
+    }
+
+    /// Takes the block at `from` out and puts it in at `to`, a place counted without it.
+    fn relocate(&mut self, from: Spot, to: Spot) {
+        let moved = self.blocks.remove(self.place_of(from));
+        self.columns[from.column].len -= 1;
+        self.blocks.insert(self.place_of(to), moved);
+        self.columns[to.column].len += 1;
+    }
+
+    /// Makes a second view of `source` at `to`: the same instance under a new identity, with its own place, size and
+    /// state from here on. Nothing runs again and no resource is made; a custom view draws the same fields.
+    fn copy_block(&mut self, source: EntityId, to: Spot, cx: &mut Context<Self>) -> EntityId {
+        let source = self.blocks[self.place(source).expect("the source is on the page")].clone();
+        let (mut spec, height, fits, outcome) = {
+            let source = source.read(cx);
+            (source.spec.clone(), source.height, source.fits, source.outcome)
+        };
+        let base = spec["instance_id"].as_str().unwrap_or_default().to_owned();
+        let taken: Vec<Value> = self.blocks.iter().map(|block| block.read(cx).spec["instance_id"].clone()).collect();
+        let id = (1..).map(|n| format!("{base}.view-{n}")).find(|id| !taken.iter().any(|taken| taken == id.as_str())).unwrap_or(base);
+        spec["instance_id"] = id.into();
+        let view = cx.new(|cx| Block { height, fits, outcome, ..Block::new(spec, cx) });
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        let id = view.entity_id();
+        self.blocks.insert(self.place_of(to), view);
+        self.columns[to.column].len += 1;
+        id
+    }
+
+    /// Adds an undo entry. Whatever the toast offered to undo is no longer the last edit, so it goes.
+    fn push(&mut self, edit: Edit, cx: &mut Context<Self>) {
+        self.undo.push(edit);
+        if self.toasted.take().is_some() {
+            self.toast.update(cx, |toast, cx| toast.dismiss(cx));
+        }
+    }
+
+    /// Says what a landed move or copy did: once in the status, and in the toast, whose Undo undoes it.
+    fn landed(&mut self, said: String, shown: String, cx: &mut Context<Self>) {
+        self.announced = Some(said.into());
+        self.toasted = Some(self.undo.len());
+        let page = cx.entity().downgrade();
+        let undo: Run = Rc::new(move |window: &mut Window, cx: &mut App| {
+            page.update(cx, |page, cx| page.undo_toasted(window, cx)).ok();
+        });
+        self.toast.update(cx, |toast, cx| toast.show(shown, Some(undo), cx));
+    }
+
+    /// The toast's Undo: the same single edit as Command-Z, while it is still the last one. Its button goes with it,
+    /// so focus goes to the block it moved, or the one it copied.
+    fn undo_toasted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.gesture.is_some() || self.toasted != Some(self.undo.len()) {
+            return;
+        }
+        let back = match self.undo.last() {
+            Some(Edit::Move { block, .. } | Edit::Copy { source: block, .. }) => *block,
+            _ => return,
+        };
+        self.undo(cx);
+        if let Some(place) = self.place(back) {
+            let handle = self.blocks[place].read(cx).handle.clone();
+            window.focus(&handle, cx);
         }
     }
 
     pub fn start_resize(&mut self, block: EntityId, start: Pixels, cx: &mut Context<Self>) {
         if let Some(place) = self.place(block) {
-            let from = self.blocks[place].read(cx).height;
-            self.gesture = Some(Gesture::Resize { block, from, start });
+            let block_data = self.blocks[place].read(cx);
+            let (from, fits) = (block_data.shown_height(), block_data.fits);
+            self.gesture = Some(Gesture::Resize { block, from, start, fits });
             self.selected = Some(block);
             self.stepping = None;
             cx.notify();
         }
     }
 
-    /// Sets a block's height, continuously, kept to its kind's legal bounds.
+    /// Sets a block's height, continuously, kept to its kind's legal bounds. A sized block no longer fits its content.
     fn set_height(&mut self, block: EntityId, height: f32, cx: &mut Context<Self>) -> Option<f32> {
         let block = self.blocks[self.place(block)?].clone();
         let (min, max) = bounds(block.read(cx).kind(), cx);
         Some(block.update(cx, |block, cx| {
             block.height = height.clamp(min, max);
+            block.fits = false;
             cx.notify();
             block.height
         }))
+    }
+
+    /// Sets a block to the preset `name`, with one undo entry, or says why its kind cannot take that height.
+    pub fn set_preset(&mut self, block: EntityId, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let (_, to) = PRESETS.into_iter().find(|(preset, _)| *preset == name).ok_or_else(|| format!("No preset is called {name}"))?;
+        let place = self.place(block).ok_or("The block is not on the page")?;
+        if let Some(why) = preset_refusal(to, bounds(self.blocks[place].read(cx).kind(), cx)) {
+            return Err(why);
+        }
+        let from = self.blocks[place].read(cx).shown_height();
+        self.stepping = None;
+        self.set_height(block, to, cx);
+        if from != to {
+            self.push(Edit::Resize { block, from, to }, cx);
+        }
+        Ok(())
     }
 
     fn finish_resize(&mut self, cx: &mut Context<Self>) {
         if let Some(Gesture::Resize { block, from, .. }) = self.gesture.take() {
             let to = self.place(block).map_or(from, |place| self.blocks[place].read(cx).height);
             if to != from {
-                self.undo.push(Edit::Resize { block, from, to });
+                self.push(Edit::Resize { block, from, to }, cx);
             }
             cx.notify();
         }
@@ -294,7 +626,7 @@ impl Page {
     /// One keyboard resize step. Steps in a row on one block are one undo entry, which ends when its strip loses focus
     /// or another action is taken; a run that comes back to where it began leaves no entry.
     pub fn step_resize(&mut self, block: EntityId, by: f32, cx: &mut Context<Self>) {
-        let Some(now) = self.place(block).map(|place| self.blocks[place].read(cx).height) else { return };
+        let Some(now) = self.place(block).map(|place| self.blocks[place].read(cx).shown_height()) else { return };
         let Some(to) = self.set_height(block, now + by, cx) else { return };
         let open = self.stepping.take() == Some(block);
         match self.undo.last_mut() {
@@ -306,69 +638,174 @@ impl Page {
                 *end = to;
             }
             _ if to == now => return,
-            _ => self.undo.push(Edit::Resize { block, from: now, to }),
+            _ => self.push(Edit::Resize { block, from: now, to }, cx),
         }
         self.stepping = Some(block);
     }
 
+    /// Moves the split by `by` grid columns, kept to 4/8 to 8/4, with one undo entry.
+    pub fn step_split(&mut self, by: i8, cx: &mut Context<Self>) {
+        let to = (self.split as i8 + by).clamp(*SPLITS.start() as i8, *SPLITS.end() as i8) as u8;
+        self.stepping = None;
+        if to != self.split {
+            self.push(Edit::Split { from: self.split, to }, cx);
+            self.split = to;
+            cx.notify();
+        }
+    }
+
+    pub fn start_split(&mut self, cx: &mut Context<Self>) {
+        self.gesture = Some(Gesture::Split { from: self.split });
+        self.stepping = None;
+        cx.notify();
+    }
+
+    /// The split a pointer at `x` asks for: the whole grid column nearest it, kept to 4/8 to 8/4.
+    fn split_at(&self, x: Pixels) -> u8 {
+        let laid_out = self.columns_laid_out.borrow();
+        let (Some(first), Some(last)) = (laid_out.first(), laid_out.last()) else { return self.split };
+        let share = (x - first.left()) / (last.right() - first.left()) * GRID as f32;
+        share.round().clamp(*SPLITS.start() as f32, *SPLITS.end() as f32) as u8
+    }
+
+    fn finish_split(&mut self, cx: &mut Context<Self>) {
+        if let Some(Gesture::Split { from }) = self.gesture.take() {
+            if self.split != from {
+                self.push(Edit::Split { from, to: self.split }, cx);
+            }
+            cx.notify();
+        }
+    }
+
     /// Puts back whatever the gesture in progress changed, with no undo entry.
     pub fn cancel(&mut self, cx: &mut Context<Self>) {
-        if let Some(Gesture::Resize { block, from, .. }) = self.gesture.take() {
-            self.set_height(block, from, cx);
+        match self.gesture.take() {
+            Some(Gesture::Resize { block, from, fits, .. }) => {
+                self.set_height(block, from, cx);
+                if let Some(place) = self.place(block) {
+                    self.blocks[place].update(cx, |block, _| block.fits = fits);
+                }
+            }
+            Some(Gesture::Split { from }) => self.split = from,
+            _ => {}
         }
         cx.notify();
     }
 
     /// Walks back the last entry. It waits for a gesture in progress to land or be cancelled, so it never moves blocks
-    /// out from under a held one.
+    /// out from under a held one. Undoing a move or copy says so once in the status, and in the toast where the toast
+    /// offered it.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
         if self.gesture.is_some() {
             return;
         }
         self.stepping = None;
-        match self.undo.pop() {
+        let toasted = self.toasted.take() == Some(self.undo.len());
+        let title = |page: &Self, block: EntityId, cx: &App| page.place(block).map(|place| page.blocks[place].read(cx).title()).unwrap_or_default();
+        let undone = match self.undo.pop() {
             Some(Edit::Move { block, from, .. }) => {
-                if let Some(place) = self.place(block) {
-                    let moved = self.blocks.remove(place);
-                    self.blocks.insert(from, moved);
+                if let Some(now) = self.spot(block) {
+                    self.relocate(now, from);
                 }
+                Some(format!("Moved “{}” back to {}", title(self, block, cx), self.toward(from)))
+            }
+            Some(Edit::Copy { block, source, .. }) => {
+                if let Some(place) = self.place(block) {
+                    let column = self.spot_at(place).column;
+                    let view = self.blocks.remove(place);
+                    self.columns[column].len -= 1;
+                    if self.inspecting.as_ref() == Some(&view) {
+                        self.inspecting = None;
+                    }
+                    if self.selected == Some(block) {
+                        self.selected = None;
+                    }
+                }
+                Some(format!("Removed the copy of “{}”", title(self, source, cx)))
             }
             Some(Edit::Resize { block, from, .. }) => {
                 self.set_height(block, from, cx);
+                None
+            }
+            Some(Edit::Split { from, .. }) => {
+                self.split = from;
+                None
             }
             None => return,
+        };
+        if let Some(undone) = undone {
+            self.announced = Some(undone.clone().into());
+            if toasted {
+                self.toast.update(cx, |toast, cx| toast.show(undone, None, cx));
+            }
         }
         cx.notify();
     }
 
-    /// The place a pointer at `y` would drop the held block on: past every other block whose middle is above it.
-    fn destination(&self, held: usize, y: Pixels) -> usize {
-        self.laid_out.borrow().iter().enumerate()
-            .filter(|(place, bounds)| *place != held && bounds.center().y < y)
-            .count()
+    /// The place a pointer at `at` would drop the held block on: the column it is over, or the nearest, and past
+    /// every block there whose middle is above it, the held block aside where it moves.
+    fn destination(&self, from: Spot, copy: bool, at: Point<Pixels>) -> Spot {
+        let away = |bounds: &Bounds<Pixels>| match at.x {
+            x if x < bounds.left() => f32::from(bounds.left() - x),
+            x if x > bounds.right() => f32::from(x - bounds.right()),
+            _ => 0.,
+        };
+        let column = self.columns_laid_out.borrow().iter().enumerate()
+            .min_by(|(_, one), (_, other)| away(one).total_cmp(&away(other)))
+            .map_or(from.column, |(column, _)| column);
+        let index = self.laid_out.borrow().get(column).map_or(0, |laid_out| laid_out.iter().enumerate()
+            .filter(|(index, bounds)| (copy || Spot::new(column, *index) != from) && bounds.center().y < at.y)
+            .count());
+        Spot::new(column, index)
     }
 
     /// Follows the pointer for a pointer gesture. True when the host took the move. A gesture the pointer moves with
     /// no left button down lost its release, to another window or app, and finishes where the button was last down: a
     /// resize at the height it reached, a move on the place it was aimed at, which is no entry where that is its own.
-    fn pointer_moved(&mut self, y: Pixels, left: bool, cx: &mut Context<Self>) -> bool {
+    /// Option held makes a move a copy, and letting it go makes it a move again.
+    fn pointer_moved(&mut self, at: Point<Pixels>, left: bool, alt: bool, cx: &mut Context<Self>) -> bool {
         match self.gesture.clone() {
             Some(Gesture::Move { pointer: true, .. }) if !left => self.drop_block(cx),
-            Some(Gesture::Move { from, pointer: true, .. }) => self.aim(self.destination(from, y), cx),
-            Some(Gesture::Resize { .. }) if !left => self.finish_resize(cx),
-            Some(Gesture::Resize { block, from, start }) => {
-                self.set_height(block, from + f32::from(y - start), cx);
+            Some(Gesture::Move { from, pointer: true, lift, .. }) => {
+                let to = self.destination(from, alt, at);
+                if let Some(Gesture::Move { to: aimed, copy, lift: lifted, .. }) = &mut self.gesture {
+                    (*aimed, *copy) = (to, alt);
+                    *lifted = Some(Lift { start: lift.map_or(at, |lift| lift.start), at });
+                }
+                cx.notify();
             }
-            _ => return false,
+            Some(Gesture::Resize { .. }) if !left => self.finish_resize(cx),
+            Some(Gesture::Resize { block, from, start, .. }) => {
+                self.set_height(block, from + f32::from(at.y - start), cx);
+            }
+            Some(Gesture::Split { .. }) if !left => self.finish_split(cx),
+            Some(Gesture::Split { .. }) => {
+                self.split = self.split_at(at.x);
+                cx.notify();
+            }
+            None | Some(Gesture::Move { pointer: false, .. }) => return false,
         }
         true
+    }
+
+    /// Option pressed or let go while a pointer move is held turns it into a copy or back, where the pointer is.
+    fn modifiers_changed(&mut self, alt: bool, cx: &mut Context<Self>) {
+        if let Some(Gesture::Move { from, pointer: true, copy, lift: Some(lift), .. }) = self.gesture.clone() {
+            if copy != alt {
+                let to = self.destination(from, alt, lift.at);
+                if let Some(Gesture::Move { to: aimed, copy, .. }) = &mut self.gesture {
+                    (*aimed, *copy) = (to, alt);
+                }
+                cx.notify();
+            }
+        }
     }
 
     /// A press anywhere outside a block held from the keyboard puts it back, with no entry. A press inside it keeps
     /// the grab, and focus on its handle: nothing under the press takes focus from it.
     fn pointer_down(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Gesture::Move { from, pointer: false, .. }) = self.gesture {
-            let inside = self.laid_out.borrow().get(from).is_some_and(|held| held.contains(&at));
+            let inside = self.laid_out(self.place_of(from)).is_some_and(|held| held.contains(&at));
             match inside {
                 true => window.prevent_default(),
                 false => self.cancel(cx),
@@ -386,12 +823,14 @@ impl Page {
         }
     }
 
+    /// Watches each block's handle, resize strip and frame once, a copy too once it arrives.
     fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.watching.is_empty() {
-            return;
-        }
         for block in self.blocks.clone() {
             let id = block.entity_id();
+            if self.watched.contains(&id) {
+                continue;
+            }
+            self.watched.push(id);
             let [handle, resize, frame] = [&block.read(cx).handle, &block.read(cx).resize, &block.read(cx).frame].map(Clone::clone);
             self.watching.push(cx.on_blur(&handle, window, move |page, window, cx| page.handle_blurred(id, window, cx)));
             self.watching.push(cx.on_blur(&resize, window, move |page, _, _| page.stepping = None));
@@ -410,6 +849,7 @@ impl Page {
         match self.gesture {
             Some(Gesture::Move { pointer: true, .. }) => self.drop_block(cx),
             Some(Gesture::Resize { .. }) => self.finish_resize(cx),
+            Some(Gesture::Split { .. }) => self.finish_split(cx),
             _ => return false,
         }
         true
@@ -440,16 +880,24 @@ impl Page {
         }
     }
 
+    /// Space picks the block up, and Option with Space a second view of it. Held, Up and Down aim it within its
+    /// column, Left and Right aim it at the same place in the next column, and each aim is said in the status.
     fn on_handle_key(&mut self, block: EntityId, event: &KeyDownEvent, cx: &mut Context<Self>) {
         let held = match self.gesture {
             Some(Gesture::Move { block: moving, to, .. }) if moving == block => Some(to),
             _ => None,
         };
+        let aim = |page: &mut Self, spot: Spot, cx: &mut Context<Self>| {
+            page.aim_at(spot, cx);
+            page.announced = page.aimed_words().map(Into::into);
+        };
         match (event.keystroke.key.as_str(), held) {
-            ("space", _) => self.press_handle(block, cx),
-            ("enter", Some(_)) => self.drop_block(cx),
-            ("up", Some(to)) => self.aim(to.saturating_sub(1), cx),
-            ("down", Some(to)) => self.aim(to + 1, cx),
+            ("space", None) => self.pick_up(block, false, event.keystroke.modifiers.alt, cx),
+            ("space" | "enter", Some(_)) => self.drop_block(cx),
+            ("up", Some(to)) => aim(self, Spot::new(to.column, to.index.saturating_sub(1)), cx),
+            ("down", Some(to)) => aim(self, Spot::new(to.column, to.index + 1), cx),
+            ("left", Some(to)) => aim(self, Spot::new(to.column.saturating_sub(1), to.index), cx),
+            ("right", Some(to)) => aim(self, Spot::new(to.column + 1, to.index), cx),
             _ => return,
         }
         cx.stop_propagation();
@@ -463,6 +911,22 @@ impl Page {
         } else if keystroke.key == "z" && keystroke.modifiers.platform && !keystroke.modifiers.shift {
             self.undo(cx);
             cx.stop_propagation();
+        }
+    }
+
+    /// Where the held block would land, for its insertion line: none where it would land on its own place, or where
+    /// it is a copy its kind refuses.
+    fn landing(&self, cx: &App) -> Option<Landing> {
+        let Some(Gesture::Move { block, from, to, copy, .. }) = self.gesture else { return None };
+        if (!copy && from == to) || (copy && !self.can_copy(block, cx)) {
+            return None;
+        }
+        let at = |index: usize| self.blocks[self.place_of(Spot::new(to.column, index))].entity_id();
+        let others: Vec<usize> = (0..self.columns[to.column].len).filter(|&index| copy || Spot::new(to.column, index) != from).collect();
+        match (others.get(to.index), others.last()) {
+            (Some(&index), _) => Some(Landing::Above(at(index))),
+            (None, Some(&index)) => Some(Landing::Below(at(index))),
+            (None, None) => Some(Landing::Empty(to.column)),
         }
     }
 
@@ -502,8 +966,9 @@ impl Page {
     }
 
     /// The block at `place` in its wrapper.
-    fn wrapper(&self, place: usize, block: &Entity<Block>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn wrapper(&self, place: usize, block: &Entity<Block>, landing: Option<Landing>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
+        let spot = self.spot_at(place);
         let data = block.read(cx);
         let title = data.title();
         let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
@@ -523,7 +988,9 @@ impl Page {
             Some(Ok(view)) => Some(view.clone()),
             _ => None,
         };
-        let (height, saved) = (data.height, data.evidence());
+        let (height, saved, fits) = (data.shown_height(), data.evidence(), data.fits);
+        let measured = data.measured.clone();
+        let (min, max) = bounds(data.kind(), cx);
         let [handle, resize, frame, content, inspect, action, read] =
             [&data.handle, &data.resize, &data.frame, &data.content, &data.inspect, &data.action, &data.read].map(Clone::clone);
         let scroll = data.scroll.clone();
@@ -531,7 +998,14 @@ impl Page {
         let gutter = theme.layout("drag_gutter");
         let hairline = theme.layout("hairline");
         let group = SharedString::from(format!("block-{id}"));
-        let moving = matches!(self.gesture, Some(Gesture::Move { block, .. }) if block == id);
+        let (moving, lift, copy) = match self.gesture {
+            Some(Gesture::Move { block, lift, copy, .. }) if block == id => (true, lift, copy),
+            _ => (false, None, false),
+        };
+        // Lifted, the pointer carries a preview and a placeholder keeps the block's place; a copy its kind refuses
+        // says so before the drop.
+        let lift = lift.filter(|lift| lift.at != lift.start);
+        let refused = moving && copy && !self.can_copy(id, cx);
         let resizing = matches!(self.gesture, Some(Gesture::Resize { block, .. }) if block == id);
         let selected = self.selected == Some(id);
         let handle_focused = handle.is_focused(window);
@@ -552,9 +1026,10 @@ impl Page {
         let (pressed, press_focus) = (cx.entity().downgrade(), handle.clone());
         let handle_el = div().id(SharedString::from(format!("handle-{id}"))).debug_selector(|| format!("handle-{place}"))
             .track_focus(&handle).tab_stop(true)
-            .aria_description("Space picks the block up. Up and Down Arrow aim it, Space or Return places it, Escape puts it back.")
-            .aria_keyshortcuts("Space")
-            .aria_position_in_set(place + 1).aria_size_of_set(self.blocks.len())
+            .aria_description("Space picks the block up, and Option-Space a copy of it. Up and Down Arrow aim it, Left and Right \
+                Arrow aim it at the next column, Space or Return places it, Escape puts it back.")
+            .aria_keyshortcuts("Space Alt+Space")
+            .aria_position_in_set(spot.index + 1).aria_size_of_set(self.columns[spot.column].len)
             .aria_toggled(Toggled::from(moving)).aria_selected(selected)
             .on_a11y_action(AccessibleAction::Click, move |_, window, cx| {
                 window.focus(&press_focus, cx);
@@ -595,6 +1070,7 @@ impl Page {
         let keyboard_grab = matches!(self.gesture, Some(Gesture::Move { block, pointer: false, .. }) if block == id);
         let hint = match (handle_focused, moving) {
             (true, false) => Some("Arrow keys reorder"),
+            (true, true) if keyboard_grab && self.columns.len() > 1 => Some("Grabbed · Press ↑↓ or ←→"),
             (true, true) if keyboard_grab => Some("Grabbed · Press ↑↓"),
             _ => None,
         };
@@ -613,7 +1089,7 @@ impl Page {
         let (pad, radius) = (theme.space("4"), theme.length("radius-md") - hairline);
         let strip = div().absolute().top(-pad).left(-pad).right(-pad).bottom(-theme.space("3") / 2.).rounded_t(radius)
             .border_b(hairline).border_color(theme.color("card-border"))
-            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "card-header" }))
+            .bg(theme.color(if lift.is_some() { "drag-preview-fill" } else if moving { "elevated" } else if handle_focused { "hover" } else { "card-header" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))));
         // At a narrow width the header wraps rather than pushing the card past the page, and its wrapped lines start
         // under the title, past the gutter.
@@ -635,7 +1111,7 @@ impl Page {
         // The content slot, a window-coloured panel as studies A1 and A2 draw it: the shared state in place of the
         // content, or the host-drawn lines and the custom view.
         let slot = div().id(SharedString::from(format!("slot-{id}"))).debug_selector(|| format!("slot-{place}"))
-            .flex_1().min_h(px(0.)).flex().flex_col().gap(theme.space("2"))
+            .map(|slot| if fits { slot.flex_auto() } else { slot.flex_1() }).min_h(px(0.)).flex().flex_col().gap(theme.space("2"))
             .p(theme.space("3")).rounded(theme.length("radius-md")).bg(theme.color("window")).overflow_hidden();
         let slot = match &state {
             Some(state) => {
@@ -715,19 +1191,42 @@ impl Page {
             }
         };
 
-        let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
+        // The badge over a lifted card's top edge, or a copy held from the keyboard: what letting go does.
+        let badge = (lift.is_some() || copy).then(|| {
+            let (words, ink) = match (copy, refused) {
+                (_, true) => ("Copying unavailable", "attention"),
+                (true, false) => ("+ Copy", "success"),
+                (false, _) => ("Move", "ink-primary"),
+            };
+            theme.text("caption-md").apply(div()).debug_selector(|| "drag-badge".into()).font_family(theme.family("mono"))
+                .absolute().top(-theme.space("3")).right(theme.space("4"))
+                .px(theme.space("2")).py(theme.space("1")).rounded(theme.length("radius-xs")).bg(theme.color("window"))
+                .text_color(theme.color(ink))
+                .when(refused, |badge| badge.border(hairline).border_color(theme.color("attention")))
+                .child(words)
+        });
+        // A block with no saved height is as tall as its content, kept to its kind's bounds.
+        let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col()
+            .map(|card| if fits { card.min_h(px(min)).max_h(px(max)) } else { card.h(px(height)) })
             .p(theme.space("4")).gap(theme.space("3"))
             .rounded(theme.length("radius-md")).border(hairline)
             // The card's own border, or selection's: studies A1 and A2 draw the Midnight card by its fill alone, and
             // Midnight binds its card border to none; Fieldnotes binds an elevated card in a divider border, as
             // validation 02 draws it. A held card's ring is its own.
-            .border_color(theme.color(if selected && !moving { "primary" } else { "card-border" }))
+            .border_color(theme.color(match () {
+                _ if lift.is_some() && refused => "attention",
+                _ if lift.is_some() => "drag-edge",
+                _ if selected && !moving => "primary",
+                _ => "card-border",
+            }))
             // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
-            // primary ring while it is held.
+            // primary ring while it is held from the keyboard. Lifted by the pointer it is the flat preview: the
+            // drag-preview fill in a 1pt drag edge, with no ring and no shadow.
             .relative()
-            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "card" }))
+            .bg(theme.color(if lift.is_some() { "drag-preview-fill" } else if moving { "elevated" } else if handle_focused { "hover" } else { "card" }))
             .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))))
-            .when(moving, |el| el.child(held_ring(theme)))
+            .when(moving && lift.is_none(), |el| el.child(held_ring(if refused { "attention" } else { "primary" }, theme)))
+            .children(badge)
             .capture_any_mouse_down(cx.listener(move |page, _, _, cx| page.select(id, cx)))
             .child(header)
             .child(slot);
@@ -739,7 +1238,6 @@ impl Page {
         let strip_focused = resize.is_focused(window);
         let strip_focus = resize.clone();
         let step = f32::from(theme.space("1"));
-        let (min, max) = bounds(data.kind(), cx);
         let grip = div().debug_selector(|| format!("grip-{place}")).relative().w(theme.space("12")).h(theme.space("2")).rounded_full()
             .map(|grip| match resizing || strip_focused {
                 true => grip.bg(theme.color("primary")),
@@ -780,37 +1278,82 @@ impl Page {
             }))
             .child(grip);
 
-        // Where the held block would land: a line in the gap above this block, or below the last.
-        let gap = theme.space("2");
-        let landing = match self.gesture {
-            Some(Gesture::Move { from, to, .. }) if to < from => Some(to),
-            Some(Gesture::Move { from, to, .. }) if to > from => Some(to + 1),
-            _ => None,
+        // Lifted, a dashed placeholder the block's height keeps its place, and the card follows the pointer, drawn
+        // over everything and locked to it, with no easing.
+        let card = match lift {
+            Some(lift) => {
+                let placeholder = div().debug_selector(|| format!("placeholder-{place}")).flex_none().h(px(height))
+                    .rounded(theme.length("radius-md")).border(hairline).border_dashed().border_color(theme.color("divider"));
+                let preview = div().absolute().top(lift.at.y - lift.start.y).left(lift.at.x - lift.start.x).w_full()
+                    .debug_selector(|| "drag-preview".into()).child(card);
+                div().child(placeholder).child(deferred(preview).with_priority(1)).into_any_element()
+            }
+            None => card.into_any_element(),
         };
-        // As the spatial specimen draws it: a dot at each end, the line, and the words at its middle.
-        let marker = |top: bool| {
-            let end = theme.space("2");
-            let at = -(gap + end) / 2.;
-            let dot = || div().flex_none().size(end).rounded_full().bg(theme.color("primary"));
-            let line = || div().flex_1().h(px(INSERTION)).bg(theme.color("primary"));
-            let words = theme.text("caption-md").apply(div()).debug_selector(|| "insert-here".into()).flex_none()
-                .px(theme.space("2")).rounded(theme.length("radius-xs"))
-                .bg(theme.color("selection")).text_color(theme.color("primary")).child("Insert here");
-            let row = div().debug_selector(|| "landing".into()).absolute().left_0().right_0().h(end)
-                .flex().items_center().gap(theme.space("2"))
-                .child(dot()).child(line()).child(words).child(line()).child(dot());
-            if top { row.top(at) } else { row.bottom(at) }
-        };
-        let last = self.blocks.len() - 1;
 
-        let wrapper = div().id(SharedString::from(format!("block-{id}"))).debug_selector(|| format!("block-{place}"))
+        // A block that fits its content keeps the height its content was laid out at, which its readout, inspector
+        // and resize start from.
+        let wrapper = div()
+            .when(fits && lift.is_none(), |el| el.on_children_prepainted(move |bounds, window, cx| {
+                if let Some(card) = bounds.first() {
+                    let laid = f32::from(card.size.height);
+                    if measured.replace(laid) != laid {
+                        window.defer(cx, |window, _| window.refresh());
+                    }
+                }
+            }))
+            .id(SharedString::from(format!("block-{id}"))).debug_selector(|| format!("block-{place}"))
             .group(group).relative().min_w_0().flex().flex_col()
             .child(card)
             .child(labelled(strip, Role::Splitter, format!("Resize {title}")))
-            .children((landing == Some(place)).then(|| marker(true)))
-            .children((place == last && landing == Some(last + 1)).then(|| marker(false)))
+            .children((landing == Some(Landing::Above(id))).then(|| insertion(true, theme)))
+            .children((landing == Some(Landing::Below(id))).then(|| insertion(false, theme)))
             .aria_selected(selected);
         labelled(wrapper, Role::Group, title).into_any_element()
+    }
+
+    /// The divider between two columns: a 1pt line in a hit area the registry sizes, which the pointer drags and Left
+    /// and Right Arrow step, with or without Option, landing on the same whole grid columns from 4/8 to 8/4.
+    fn divider(&self, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let focused = self.divider.is_focused(window);
+        let active = focused || matches!(self.gesture, Some(Gesture::Split { .. }));
+        let (wider, narrower, focus) = (cx.entity().downgrade(), cx.entity().downgrade(), self.divider.clone());
+        let line = div().w(theme.layout("hairline")).h_full()
+            .map(|line| match active {
+                true => line.bg(theme.color("primary")),
+                false => line.bg(theme.color("divider")).group_hover("column-divider", |style| style.bg(theme.color("primary"))),
+            });
+        let el = div().id("column-divider").debug_selector(|| "column-divider".into()).group("column-divider")
+            .track_focus(&self.divider).tab_stop(true)
+            .aria_orientation(Orientation::Vertical)
+            .aria_numeric_value(f64::from(self.split))
+            .aria_min_numeric_value(f64::from(*SPLITS.start())).aria_max_numeric_value(f64::from(*SPLITS.end()))
+            .aria_numeric_value_step(1.)
+            .aria_description("Left and Right Arrow move the split between the columns by one of the grid's 12 columns.")
+            .on_a11y_action(AccessibleAction::Increment, move |_, _, cx| {
+                wider.update(cx, |page, cx| page.step_split(1, cx)).ok();
+            })
+            .on_a11y_action(AccessibleAction::Decrement, move |_, _, cx| {
+                narrower.update(cx, |page, cx| page.step_split(-1, cx)).ok();
+            })
+            .relative().flex_none().w(theme.layout("resize_hit_min")).flex().justify_center().cursor_col_resize()
+            .on_mouse_down(MouseButton::Left, cx.listener(move |page, _: &MouseDownEvent, window, cx| {
+                page.start_split(cx);
+                window.focus(&focus, cx);
+                cx.stop_propagation();
+            }))
+            .on_key_down(cx.listener(|page, event: &KeyDownEvent, _, cx| {
+                let by = match event.keystroke.key.as_str() {
+                    "left" => -1,
+                    "right" => 1,
+                    _ => return,
+                };
+                page.step_split(by, cx);
+                cx.stop_propagation();
+            }))
+            .child(line)
+            .children(focused.then(|| ring(theme)));
+        labelled(el, Role::Splitter, "Resize columns").into_any_element()
     }
 
     /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
@@ -824,7 +1367,7 @@ impl Page {
             Some(Status::Disabled) => "Disabled".into(),
             Some(Status::Failed(why)) => format!("Failed: {why}"),
         };
-        let place = self.place(block.entity_id()).map_or(String::new(), |place| format!("{} of {}", place + 1, self.blocks.len()));
+        let place = self.spot(block.entity_id()).map_or(String::new(), |spot| self.describe(spot, self.columns[spot.column].len));
         let fields = &data.spec["fields"];
         let rows = [
             ("Kind", data.kind().to_owned()),
@@ -832,7 +1375,7 @@ impl Page {
             ("Status", status),
             ("Instance", data.spec["instance_id"].as_str().unwrap_or_default().to_owned()),
             ("Place", place),
-            ("Height", format!("{:.0} pt", data.height)),
+            ("Height", format!("{:.0} pt", data.shown_height())),
             ("Evidence", field_text(fields, "evidence.summary").unwrap_or_default()),
             ("Resource", field_text(fields, "evidence.resource").unwrap_or_default()),
         ];
@@ -871,18 +1414,52 @@ impl Render for Page {
         self.rehome_focus(window, cx);
         self.watch(window, cx);
         let theme = theme::current(cx);
-        let wrappers: Vec<_> = self.blocks.clone().iter().enumerate()
-            .map(|(place, block)| self.wrapper(place, block, &theme, window, cx))
-            .collect();
+        let landing = self.landing(cx);
+        let mut wrappers = self.blocks.clone().iter().enumerate()
+            .map(|(place, block)| self.wrapper(place, block, landing, &theme, window, cx))
+            .collect::<Vec<_>>().into_iter();
         // Below the width the blocks and the inspector both need, the inspector is a sheet that replaces the blocks.
         let least = theme.layout("inspector_width") + theme.layout("narrow_min_width");
         let narrow = self.width.get().is_some_and(|width| width < least);
         let sheet = narrow && self.inspecting.is_some();
         let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
-        let laid_out = self.laid_out.clone();
-        let list = div().flex().flex_col().gap(theme.space("2"))
-            .on_children_prepainted(move |bounds, _, _| *laid_out.borrow_mut() = bounds)
-            .children(wrappers);
+        // The columns side by side on the 12-column grid, the first taking `split` of it where there are two.
+        let count = self.columns.len();
+        let columns: Vec<AnyElement> = self.columns.clone().into_iter().enumerate().map(|(index, column)| {
+            let grow = match (count, index) {
+                (2, 0) => self.split,
+                (2, _) => GRID - self.split,
+                _ => 1,
+            };
+            let (laid_out, len) = (self.laid_out.clone(), column.len);
+            let el = div()
+                .on_children_prepainted(move |mut bounds, _, _| {
+                    // The insertion line an empty column draws is not a block.
+                    bounds.truncate(len);
+                    let mut laid_out = laid_out.borrow_mut();
+                    laid_out.resize(count, Vec::new());
+                    laid_out[index] = bounds;
+                })
+                .id(SharedString::from(format!("column-{}", column.id))).debug_selector(|| format!("column-{index}"))
+                .relative().min_w_0().flex_basis(px(0.)).flex_grow(f32::from(grow)).flex().flex_col().gap(theme.space("2"))
+                .children(wrappers.by_ref().take(len))
+                .children((landing == Some(Landing::Empty(index))).then(|| insertion(true, &theme)));
+            match count {
+                1 => el.into_any_element(),
+                _ => labelled(el, Role::Group, column.name()).into_any_element(),
+            }
+        }).collect();
+        let divider = (count == 2).then(|| self.divider(&theme, window, cx));
+        let columns_laid_out = self.columns_laid_out.clone();
+        let mut columns = columns.into_iter();
+        let list = div().flex().gap(theme.space("2"))
+            .on_children_prepainted(move |bounds, _, _| {
+                // Between two columns is the divider, which is not a column.
+                *columns_laid_out.borrow_mut() = bounds.into_iter().step_by(if count == 2 { 2 } else { 1 }).collect();
+            })
+            .children(columns.next())
+            .children(divider)
+            .children(columns);
 
         // A pointer gesture follows the pointer anywhere in the window, over a plugin's content too, which does not
         // see the moves the host takes.
@@ -896,9 +1473,14 @@ impl Render for Page {
             let moved = page.clone();
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
                 let left = event.pressed_button == Some(MouseButton::Left);
-                if phase == DispatchPhase::Capture && moved.update(cx, |page, cx| page.pointer_moved(event.position.y, left, cx)).unwrap_or(false) {
+                let alt = event.modifiers.alt;
+                if phase == DispatchPhase::Capture && moved.update(cx, |page, cx| page.pointer_moved(event.position, left, alt, cx)).unwrap_or(false) {
                     cx.stop_propagation();
                 }
+            });
+            let changed = page.clone();
+            window.on_modifiers_changed(move |event: &ModifiersChangedEvent, _, cx| {
+                changed.update(cx, |page, cx| page.modifiers_changed(event.modifiers.alt, cx)).ok();
             });
             let pressed = page.clone();
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
@@ -922,6 +1504,8 @@ impl Render for Page {
             .when(!sheet, |page| page.child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll()
                 .track_scroll(&self.scroll).p(theme.layout("document_padding")).child(list)))
             .children(inspector)
+            // The toast, bottom centre over the page.
+            .child(div().absolute().left_0().right_0().bottom(theme.space("6")).flex().justify_center().child(self.toast.clone()))
             .children(self.announced.clone().map(|said| labelled(
                 div().id("announced").absolute().size_0().overflow_hidden().child(said.clone()), Role::Status, said)))
             .child(follow)
