@@ -8,7 +8,7 @@ use super::workspace::{Place, Resource};
 use super::StepView;
 use crate::fleet::wire::StepStatus;
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{ring, unusable_button, Run};
+use crate::shared_states::{ring, ring_around, unusable_button, Run};
 use crate::theme::ThemeSnapshot;
 
 /// Where the pointer is. A live row passes `Away` and gpui draws hover and press as the pointer moves; a Design Lab
@@ -150,7 +150,7 @@ pub fn plan_step_row(
     let word_ink = if is_selected && status == StepStatus::Failed { ink } else { tone };
     let row = row.child(status_glyph(status, theme)).child(text)
         .child(theme.text("mono-sm").apply(div()).flex_none().text_color(theme.color(word_ink)).child(word))
-        .children(focus.is_focused(window).then(|| ring(theme)));
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme)));
     let name = [title, word.to_owned(), meta].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ");
     labelled(row, Role::ListItem, name)
 }
@@ -173,6 +173,6 @@ pub fn resource_row(resource: &Resource, focus: &FocusHandle, pointer: Pointer, 
         unusable_button(SharedString::from(format!("resource.{}.action", resource.id)), resource.action.clone(), why.clone(), theme)
     });
     let row = pointer_fill(row, pointer, theme).child(chip).child(text).children(action)
-        .children(focus.is_focused(window).then(|| ring(theme)));
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme)));
     labelled(row, Role::ListItem, format!("{} {}, {meta}", resource.reference, resource.title))
 }

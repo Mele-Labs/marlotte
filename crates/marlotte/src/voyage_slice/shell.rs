@@ -16,7 +16,7 @@ use super::workspace::{Place, Workspace};
 use super::Slice;
 use crate::fleet::wire::{clock, Ref};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{button, chip, ring, state_chip, unusable_button, Look, Run, State};
+use crate::shared_states::{button, chip, disabled_button, ring, state_chip, Look, Run, State};
 use crate::theme::registry::registry;
 use crate::theme::{self, ThemeSnapshot};
 use crate::theme_proof::avatar_at;
@@ -97,8 +97,9 @@ pub struct Layout {
 /// Where each part goes in a window `window` points wide with the sidebar at `sidebar` points.
 pub fn layout_at(window: f32, sidebar: f32) -> Layout {
     let sidebar_mode = if window < host("sidebar_overlay_below") { Sidebar::Overlay } else { Sidebar::Inline };
-    // The overlay keeps the saved width, so the sidebar counts whichever way it draws.
-    let fits = sidebar + host("content_min_width") + host("inspector_width");
+    // The overlay draws over the content and takes no layout width, so only an inline sidebar counts.
+    let beside = if sidebar_mode == Sidebar::Inline { sidebar } else { 0. };
+    let fits = beside + host("content_min_width") + host("inspector_width");
     let inspector = if window < fits { Inspector::Sheet } else { Inspector::Beside };
     let columns = if window < host("columns_stack_below") { Columns::Stacked } else { Columns::Two };
     Layout { sidebar: sidebar_mode, inspector, columns }
@@ -314,7 +315,7 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
     if let Some(toggle) = toggle {
         menu = menu.on_click(move |_, window, cx| toggle(window, cx));
     }
-    let look = if customising { Look::Open } else { Look::Quiet };
+    let look = if customising { Look::On } else { Look::Quiet };
     let mut blocks = button("top-bar.customise", "Customize blocks", &focus.customise, look, window, theme)
         .aria_toggled(if customising { Toggled::True } else { Toggled::False });
     if let Some(customise) = customise {
@@ -336,7 +337,7 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
         .child(search_field(theme))
         .children(fixture.then(|| labelled(div().id("top-bar.fixture").child(chip("Fixture", "elevated", theme)), Role::Status, "Fixture feed")))
         .child(labelled(blocks, Role::Button, "Customize blocks"))
-        .child(unusable_button("top-bar.delegate", "Delegate Step", "Delegating needs Marlotte's Fleet.", theme));
+        .child(disabled_button("top-bar.delegate", "Delegate Step", "Delegating needs Marlotte's Fleet.", theme));
     let bar = div().id("top-bar").debug_selector(|| "top-bar".into()).flex().flex_none().items_center().justify_between()
         .gap(theme.space("4")).w_full().px(theme.space("4")).py(theme.space("2")).bg(theme.color("window"))
         .border_b(theme.layout("hairline")).border_color(theme.color("divider"))

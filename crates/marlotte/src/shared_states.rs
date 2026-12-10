@@ -5,7 +5,7 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, App, Div, FocusHandle, KeyDownEvent, Role, SharedString, Stateful, Window};
+use gpui::{div, prelude::*, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, SharedString, Stateful, Window};
 use serde::Deserialize;
 
 use crate::labels::{labelled, Labelled};
@@ -68,7 +68,9 @@ pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// How a host button looks, as study A2 draws them: filled only for the action that turns a plugin on or grants it
 /// access, accent for a recovery, quiet for the rest, and recessed for one the state cannot use. An open one, such as
-/// Inspect while its inspector shows, holds the selection fill.
+/// Inspect while its inspector shows, holds the selection fill. A toggle that is on, such as Customize blocks while
+/// the bar customises, reads in `primary` on `primary-tint`, edged in `primary`. A disabled one, of any kind, takes
+/// the disabled roles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
     Filled,
@@ -76,6 +78,8 @@ pub enum Look {
     Quiet,
     Recessed,
     Open,
+    On,
+    Disabled,
 }
 
 impl State {
@@ -237,7 +241,21 @@ pub fn unusable_button(
     labelled(recessed, Role::Button, words)
 }
 
-/// A host button's box and colours in `look`. A recessed one has no hover or press: it cannot be used.
+/// A button whose kind is off for now, such as the scope's disabled Accent button: the `disabled-surface` fill and
+/// `disabled-ink` in place of its kind's colours, with `why` as its description and no tab stop.
+pub fn disabled_button(
+    id: impl Into<gpui::ElementId>,
+    words: impl Into<SharedString>,
+    why: impl Into<SharedString>,
+    theme: &ThemeSnapshot,
+) -> Labelled {
+    let words = words.into();
+    let disabled = look(theme.text("label-md").apply(div().id(id.into())), Look::Disabled, theme)
+        .aria_description(why.into()).child(words.clone());
+    labelled(disabled, Role::Button, words)
+}
+
+/// A host button's box and colours in `look`. A recessed or disabled one has no hover or press: it cannot be used.
 fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<Div> {
     let (bg, ink, hover, pressed) = match look {
         Look::Filled => ("primary", "on-primary", "primary", "primary"),
@@ -245,9 +263,14 @@ fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<D
         Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
         Look::Recessed => ("sidebar", "ink-secondary", "sidebar", "sidebar"),
         Look::Open => ("selection", "on-selection", "selection", "pressed"),
+        Look::On => ("primary-tint", "primary", "primary-tint", "pressed"),
+        Look::Disabled => ("disabled-surface", "disabled-ink", "disabled-surface", "disabled-surface"),
     };
     element.relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color(bg)).text_color(theme.color(ink))
+        // An on toggle's edge lies over its box rather than adding to it, so turning it on moves nothing beside it.
+        .when(look == Look::On, |on| on.child(div().absolute().inset_0().rounded(theme.length("radius-xs"))
+            .border(theme.layout("hairline")).border_color(theme.color("primary"))))
         .hover(|style| style.bg(theme.color(hover)))
         .active(|style| style.bg(theme.color(pressed)))
 }
@@ -269,10 +292,17 @@ pub fn tab_root<E: InteractiveElement>(element: E) -> E {
     })
 }
 
-/// The focus ring: the `focus` role at the registry's width, standing off the control by the registry's offset.
+/// The focus ring: the `focus` role at the registry's width, standing off the control by the registry's offset, around
+/// a control whose corners are `radius-sm`.
 pub fn ring(theme: &ThemeSnapshot) -> Div {
+    ring_around(theme.length("radius-sm"), theme)
+}
+
+/// The focus ring around an element whose corners are `radius`, concentric with them: its inner edge's radius is the
+/// element's plus the offset.
+pub fn ring_around(radius: Pixels, theme: &ThemeSnapshot) -> Div {
     let out = -(theme.focus_offset() + theme.focus_width());
     div().absolute().top(out).left(out).right(out).bottom(out)
         .border(theme.focus_width()).border_color(theme.color("focus"))
-        .rounded(theme.length("radius-sm") + theme.focus_offset() + theme.focus_width())
+        .rounded(radius + theme.focus_offset() + theme.focus_width())
 }

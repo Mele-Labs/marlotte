@@ -37,10 +37,11 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 | Helper | Source | What it gives |
 |---|---|---|
-| `button`, `Look` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open), with its focus ring when focused |
+| `button`, `Look` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open, On, Disabled), with its focus ring when focused |
 | `unusable_button` | `crates/marlotte/src/shared_states.rs` | A recessed button the person can't press yet, with no tab stop, whose description says why |
+| `disabled_button` | `crates/marlotte/src/shared_states.rs` | A button of any kind, such as Accent, in its disabled state: `disabled-surface` and `disabled-ink`, no tab stop, and a description that says why |
 | `chip`, `state_chip`, `ink_on` | `crates/marlotte/src/shared_states.rs` | A status chip in a role and its ink pair; a block state's chip |
-| `ring` | `crates/marlotte/src/shared_states.rs` | The focus ring at the registry's width and offset ([`focus-ring-offset`](design-ledger.md#entries)) |
+| `ring`, `ring_around` | `crates/marlotte/src/shared_states.rs` | The focus ring at the registry's width and offset ([`focus-ring-offset`](design-ledger.md#entries)), concentric with a `radius-sm` control, or with the radius `ring_around` is given |
 | `tab_root` | `crates/marlotte/src/shared_states.rs` | Tab and Shift-Tab through a window's tab stops in drawn order |
 | `state_body`, `State`, `Outcome` | `crates/marlotte/src/shared_states.rs` | A block's shared state, its copy and recovery buttons, drawn in the content slot |
 | `labelled`, `label_root`, `note`, `cover`, `kept` | `crates/marlotte/src/labels.rs` | Accessible role and name for VoiceOver, recorded in the `LabelBook` that tests and walks read |

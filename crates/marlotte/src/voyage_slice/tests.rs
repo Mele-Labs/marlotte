@@ -119,8 +119,17 @@ fn the_inspector_becomes_a_sheet_when_sidebar_content_and_inspector_dont_fit() {
     assert_eq!(at(1099., 240.).inspector, Inspector::Sheet);
     assert_eq!(at(1100., 320.).inspector, Inspector::Sheet);
     assert_eq!(at(1060., 200.).inspector, Inspector::Beside);
-    // The overlay keeps its width, so it still counts: an overlay window never fits the inspector beside.
-    assert_eq!(at(1023., 200.).inspector, Inspector::Sheet);
+    // Below 1024 the overlay takes no layout width, so only content and inspector count against the window: 860.
+    assert_eq!(at(1023., 200.).inspector, Inspector::Beside);
+    assert_eq!(at(860., 320.).inspector, Inspector::Beside);
+    assert_eq!(at(859., 200.).inspector, Inspector::Sheet);
+}
+
+#[test]
+fn the_overlay_sidebar_takes_no_width_from_the_inspector() {
+    use shell::{layout_at, Columns, Inspector, Layout, Sidebar};
+    // At 900 with the 240 saved width, 500 of content and the 360 inspector fit beside each other under the overlay.
+    assert_eq!(layout_at(900., 240.), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Beside, columns: Columns::Stacked });
 }
 
 #[test]
