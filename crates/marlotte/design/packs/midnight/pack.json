@@ -46,6 +46,28 @@
     "on-failure": "#0D141C",
     "focus": "#8FA2F7",
     "card-border": "#00000000",
+    "hover": "#1D2B38",
+    "pressed": "#223441",
+    "ink-decorative": "#718494",
+    "selection-edge": {
+      "ref": "selection"
+    },
+    "success-surface": "#22343C",
+    "execution-surface": "#213140",
+    "attention-surface": "#2D3135",
+    "failure-surface": "#2C2B35",
+    "code-success": {
+      "ref": "success"
+    },
+    "code-running": {
+      "ref": "execution"
+    },
+    "code-failure": {
+      "ref": "failure"
+    },
+    "code-attention": {
+      "ref": "attention"
+    },
     "family.display": [
       "SF Pro",
       "Inter",

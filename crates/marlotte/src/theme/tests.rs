@@ -242,11 +242,16 @@ fn contrast(a: Hsla, b: Hsla) -> f32 {
 
 /// Text pairs at 4.5:1, and focus and filled indicators at 3:1 against every surface they sit on. Focus can sit on a
 /// code block too, so it is held to 3:1 on `code-surface` as well. Dividers are decorative separators, not required
-/// indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6).
+/// indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6). `ink-decorative` is never text, so it is exempt
+/// from 4.5:1 and held to 3:1 as a non-text mark. A status ink reads at 4.5:1 on its own status surface, and the code
+/// output inks on `code-surface`. Where a pack draws the selected state with an edge of its own, that edge holds 3:1.
 #[test]
 fn both_appearances_meet_the_contrast_minimums() {
     let host = &registry().host.accessibility;
-    let surfaces = ["window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed", "card"];
+    let surfaces = [
+        "window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed", "card",
+        "success-surface", "execution-surface", "attention-surface", "failure-surface",
+    ];
     for id in [MIDNIGHT, FIELDNOTES] {
         let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
         let color = |role: &str| match pack.tokens[role] {
@@ -265,18 +270,71 @@ fn both_appearances_meet_the_contrast_minimums() {
             // A status chip's ink on its `window` tint, an accent button's on its elevated fill, and an on control's,
             // a readout's or Insert here's on the selection.
             .chain([("attention", "window"), ("primary", "window"), ("primary", "elevated"), ("primary", "selection")])
+            .chain([
+                ("success", "success-surface"), ("execution", "execution-surface"),
+                ("attention", "attention-surface"), ("failure", "failure-surface"),
+            ])
+            .chain(["code-success", "code-running", "code-failure", "code-attention"].map(|ink| (ink, "code-surface")))
         {
             let ratio = contrast(color(ink), color(ground));
             assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");
         }
-        for indicator in ["focus", "primary", "success", "execution", "coordination", "attention", "failure"] {
+        for indicator in ["focus", "primary", "success", "execution", "coordination", "attention", "failure", "ink-decorative"] {
             let code = (indicator == "focus").then_some("code-surface");
             for ground in surfaces.into_iter().chain(code) {
                 let ratio = contrast(color(indicator), color(ground));
                 assert!(ratio >= host.min_ui_contrast, "{id}: {indicator} against {ground} is {ratio:.2}:1");
             }
         }
+        if color("selection-edge") != color("selection") {
+            for ground in ["sidebar", "surface", "selection"] {
+                let ratio = contrast(color("selection-edge"), color(ground));
+                assert!(ratio >= host.min_ui_contrast, "{id}: selection-edge against {ground} is {ratio:.2}:1");
+            }
+        }
     }
+}
+
+/// `ink-decorative` is for marks that carry no meaning of their own. No text role of a built-in pack refers to it or
+/// shares its colour, and no source line that names it paints text with it.
+#[test]
+fn decorative_ink_draws_no_text() {
+    let text_role = |name: &str| {
+        name != "ink-decorative"
+            && (name.starts_with("on-") || name.starts_with("ink-") || name.starts_with("code-") && name != "code-surface"
+                || ["disabled-ink", "fg"].contains(&name))
+    };
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let dir = Path::new(BUILT_IN).join(id);
+        let manifest: Value = serde_json::from_slice(&fs::read(dir.join("pack.json")).unwrap()).unwrap();
+        let pack = load_dir(&dir, &mut Decoded::new()).unwrap();
+        let decorative = &pack.tokens["ink-decorative"];
+        let mut checked = 0;
+        for name in registry().appearance.keys().filter(|name| text_role(name)) {
+            assert_ne!(manifest["bindings"][name]["ref"], "ink-decorative", "{id}: {name} refers to ink-decorative");
+            assert_ne!(&pack.tokens[name], decorative, "{id}: {name} takes ink-decorative's colour");
+            checked += 1;
+        }
+        assert!(checked >= 20, "{id}: only {checked} text roles");
+    }
+    fn walk(dir: &Path, found: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else if !path.ends_with("theme/tests.rs") {
+                let text = fs::read_to_string(&path).unwrap();
+                for line in text.lines().filter(|line| line.contains("\"ink-decorative\"")) {
+                    if line.contains("text_color") || !(line.contains(".bg(") || line.contains(".border_color(")) {
+                        found.push(format!("{}: {}", path.display(), line.trim()));
+                    }
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+    assert!(found.is_empty(), "ink-decorative is painted only as a fill or a border: {found:#?}");
 }
 
 fn init_in(dir: &Path, cx: &mut TestAppContext) {

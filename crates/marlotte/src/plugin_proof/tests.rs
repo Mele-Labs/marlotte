@@ -7,7 +7,7 @@ use gpui::{point, Bounds, Modifiers, Pixels, Point, TestAppContext, VisualTestCo
 use super::*;
 use crate::labels::LabelBook;
 use crate::plugin_host::page::{Edit, Gesture};
-use crate::shared_states::{State, FIXTURE_CAUSE};
+use crate::shared_states::{State, Why, FIXTURE_CAUSE};
 use crate::theme::tests::scratch;
 
 /// A test app that lays text out with Core Text, as the real window does.
@@ -913,8 +913,14 @@ fn each_shared_state_draws_a2s_quiet_chip_beside_inspect_and_a2s_buttons() {
         }
     }
     assert!(open.label(Role::Status, FIXTURE_CAUSE).is_some(), "the error names its cause");
-    assert_eq!(State::from(Outcome::Disabled).chip(), ("Disabled", "ink-secondary"));
-    assert!(OUTCOMES.iter().all(|&outcome| ["attention", "primary", "ink-secondary"].contains(&State::from(outcome).chip().1)));
+    assert_eq!(State::from(Outcome::Disabled).chip(), ("Disabled", "ink-secondary", "window"));
+    // A failure reads in failure ink on the failure tint; every other state stays quiet on the window tint.
+    assert_eq!(State::from(Outcome::Error).chip(), ("Error", "failure", "failure-surface"));
+    assert_eq!(State::Unavailable(Why::Failed("Exited".into())).chip(), ("Failed", "failure", "failure-surface"));
+    for outcome in OUTCOMES.into_iter().filter(|&outcome| outcome != Outcome::Error) {
+        let (_, ink, ground) = State::from(outcome).chip();
+        assert!(["attention", "primary", "ink-secondary"].contains(&ink) && ground == "window", "{outcome:?}");
+    }
 
     // A read action opens the block's inspector; Enable plugin brings the view back.
     assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Offline), cx)));

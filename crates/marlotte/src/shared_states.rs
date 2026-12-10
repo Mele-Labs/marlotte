@@ -79,16 +79,18 @@ pub enum Look {
 }
 
 impl State {
-    /// The chip's words and their ink role, drawn quiet on the `window` tint.
-    pub fn chip(&self) -> (&'static str, &'static str) {
+    /// The chip's words, their ink role and the ground role under them. A failure reads in failure ink on the subtle
+    /// `failure-surface` tint; every other state is quiet on the `window` tint. Both failures offer Retry, so neither
+    /// is drawn stronger than the other.
+    pub fn chip(&self) -> (&'static str, &'static str, &'static str) {
         match self {
-            State::Unavailable(Why::Disabled) => ("Disabled", "ink-secondary"),
-            State::Unavailable(Why::Failed(_)) => ("Failed", "attention"),
-            State::Unavailable(Why::Missing) => ("Missing", "attention"),
-            State::Offline => ("Offline", "attention"),
-            State::Repair => ("Needs repair", "attention"),
-            State::Loading => ("Loading", "primary"),
-            State::Error(_) => ("Error", "attention"),
+            State::Unavailable(Why::Disabled) => ("Disabled", "ink-secondary", "window"),
+            State::Unavailable(Why::Failed(_)) => ("Failed", "failure", "failure-surface"),
+            State::Unavailable(Why::Missing) => ("Missing", "attention", "window"),
+            State::Offline => ("Offline", "attention", "window"),
+            State::Repair => ("Needs repair", "attention", "window"),
+            State::Loading => ("Loading", "primary", "window"),
+            State::Error(_) => ("Error", "failure", "failure-surface"),
         }
     }
 
@@ -137,11 +139,11 @@ impl State {
     }
 }
 
-/// The state's chip, for the block's header: quiet, its words in the state's ink on the `window` tint.
+/// The state's chip, for the block's header: quiet, its words in the state's ink on the state's tint.
 pub fn state_chip(state: &State, theme: &ThemeSnapshot) -> Div {
-    let (words, ink) = state.chip();
+    let (words, ink, ground) = state.chip();
     theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
-        .bg(theme.color("window")).text_color(theme.color(ink))
+        .bg(theme.color(ground)).text_color(theme.color(ink))
         .child(words)
 }
 

@@ -22,7 +22,7 @@
     "on-sidebar": "#1F2421",
     "elevated": "#FFFFFF",
     "on-elevated": "#1F2421",
-    "selection": "#DFEAE2",
+    "selection": "#D5E4D9",
     "on-selection": "#1F2421",
     "divider": "#D6CEC0",
     "primary": "#2E5A44",
@@ -51,6 +51,20 @@
     "card-border": {
       "ref": "divider"
     },
+    "hover": "#E8E1D2",
+    "pressed": "#E5DDCD",
+    "ink-decorative": "#767E78",
+    "selection-edge": {
+      "ref": "primary"
+    },
+    "success-surface": "#EEF2F0",
+    "execution-surface": "#EEF2F4",
+    "attention-surface": "#F6F1ED",
+    "failure-surface": "#F7F0EE",
+    "code-success": "#86CBBB",
+    "code-running": "#83B6D9",
+    "code-failure": "#D98282",
+    "code-attention": "#E3B47D",
     "family.display": [
       "New York",
       "Newsreader",
