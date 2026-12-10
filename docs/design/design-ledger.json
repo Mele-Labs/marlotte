@@ -503,7 +503,7 @@
         "docs/design/reviews/findings.md and the Voyage slice proposal review's Resolution: findings 2, 3, 4 and 5 are resolved by this ruling. D5 (finding 7) and the other findings stay open.",
         "Not built: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the Option-drag and Option-Space copy with the per-plugin multi-view capability, the unavailable state shown before drop, and the inspector's shared-source line. Role names for the preview's fill and edge pair and the contrast test that covers them are for engineering to propose."
       ],
-      "bound_in": "COMMIT"
+      "bound_in": "1cfd8fa: authority.md, reference-index.md, findings.md, the Voyage slice proposal review and the ledger."
     }
   ]
 }

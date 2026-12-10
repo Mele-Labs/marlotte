@@ -378,7 +378,7 @@ Four owner rulings, from the quiz Voyage slice round 1, 10 Dec 2026. They answer
 
 Not built yet: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the copy with its per-plugin multi-view capability, its unavailable state shown before drop and the inspector's shared-source line. The role names for the preview's fill and edge pair, and the contrast test that covers them, are for engineering to propose.
 
-Bound in `COMMIT`.
+Bound in `1cfd8fa`: `authority.md`, `reference-index.md`, `findings.md`, the Voyage slice proposal review and the ledger.
 
 ## Focus validation (version 1)
 
