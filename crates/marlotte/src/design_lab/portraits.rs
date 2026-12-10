@@ -106,30 +106,40 @@ fn caption(words: impl Into<gpui::SharedString>, colour: &str, theme: &ThemeSnap
     theme.text("caption-md").apply(div()).text_color(theme.color(colour)).child(words.into())
 }
 
-/// Each role's column across, its name at the head, then one row per `rows` entry: its caption, and a cell per role.
-fn grid(surface: &str, rows: Vec<(String, Vec<AnyElement>)>, theme: &ThemeSnapshot) -> AnyElement {
-    let column = px(96.);
-    let label = px(64.);
-    let header = div().flex().child(div().w(label).flex_none())
-        .children(roles().map(|role| caption(registry().crew.roles[role].name.clone(), "ink-secondary", theme).w(column).flex_none()));
-    let panel = div().flex().flex_col().gap(theme.space("3")).p(theme.space("4")).child(header)
-        .children(rows.into_iter().map(|(name, cells)| {
-            div().flex().items_center().child(caption(name, "ink-secondary", theme).w(label).flex_none())
-                .children(cells.into_iter().map(|cell| div().w(column).flex_none().child(cell)))
-        }));
+/// A column of captions, one per `rows` entry, then a column per role, its name at the head and a cell per row. Each
+/// row is `height` tall in every column, so the rows line up. On a narrow frame the columns wrap and the grid scrolls
+/// down to them, and the caption column's head counts the roles, so none goes unnoticed.
+fn grid(surface: &str, rows: Vec<(String, f32, Vec<AnyElement>)>, theme: &ThemeSnapshot) -> AnyElement {
+    let gap = theme.space("3");
+    let column = |head: AnyElement, cells: Vec<(f32, AnyElement)>, width: f32| {
+        div().flex().flex_col().gap(gap).w(px(width)).flex_none().child(head)
+            .children(cells.into_iter().map(|(height, cell)| div().flex().items_center().h(px(height)).child(cell)))
+    };
+    let head = |words: String| caption(words, "ink-secondary", theme).into_any_element();
+    let mut by_role: Vec<Vec<(f32, AnyElement)>> = roles().map(|_| Vec::new()).collect();
+    let mut labels = Vec::new();
+    for (name, height, cells) in rows {
+        labels.push((height, head(name)));
+        for (role, cell) in by_role.iter_mut().zip(cells) {
+            role.push((height, cell));
+        }
+    }
+    let panel = div().flex().flex_wrap().gap(gap).p(theme.space("4")).max_w_full()
+        .child(column(head(format!("{} roles", roles().count())), labels, 64.))
+        .children(roles().zip(by_role).map(|(role, cells)| column(head(registry().crew.roles[role].name.clone()), cells, 96.)));
     let panel = match surface {
         "card" => panel.bg(theme.color("card")).border(theme.layout("hairline")).border_color(theme.color("card-border"))
             .rounded(theme.length("radius-md")),
         "sidebar" => panel.bg(theme.color("sidebar")),
         _ => panel.bg(theme.color("window")),
     };
-    div().flex().child(panel).into_any_element()
+    div().id("crew-portraits-grid").size_full().flex().items_start().overflow_y_scroll().child(panel).into_any_element()
 }
 
 /// Every role's neutral portrait at each avatar size, on `surface`.
 fn sizes(surface: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> AnyElement {
     let rows = SIDES.iter().map(|&side| {
-        (format!("{side} pt"), roles().map(|role| avatar_at(role, "neutral", side, theme, reduce_motion)).collect())
+        (format!("{side} pt"), side, roles().map(|role| avatar_at(role, "neutral", side, theme, reduce_motion)).collect())
     }).collect();
     grid(surface, rows, theme)
 }
@@ -152,7 +162,8 @@ fn fallbacks(theme: &ThemeSnapshot, reduce_motion: bool) -> AnyElement {
                 .child(caption(step_words(theme.crew(role, state).step), "ink-muted", theme))
                 .into_any_element()
         }).collect();
-        (state.clone(), cells)
+        // The avatar and its caption.
+        (state.clone(), 48. + 24., cells)
     }).collect();
     grid("window", rows, theme)
 }

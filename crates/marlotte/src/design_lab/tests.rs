@@ -797,6 +797,50 @@ fn the_crew_portraits_are_contained_at_every_avatar_size() {
     }
 }
 
+/// At the narrowest width the portrait grid wraps, so no role runs off the frame's side, and it scrolls down to the
+/// roles below the frame's foot.
+#[test]
+fn the_crew_portraits_reach_every_role_at_the_narrowest_width() {
+    let mut lab = Lab::open("lab-portraits-narrow");
+    lab.update(|lab, window, cx| {
+        lab.switch(|selection| selection.explicit.crew = Some(portraits::shipped()), cx);
+        lab.show("crew-portraits", "window", window, cx);
+        lab.set_width(Width::Fixed(widths()[3]), cx);
+    });
+    // Each role's avatars, as drawn and as the frame lets them show, and the frame.
+    let drawn = |lab: &mut Lab| lab.cx.update_window(lab.window.into(), |view, window, cx| {
+        render_now(window, cx).unwrap();
+        let frame = view.downcast::<DesignLab>().unwrap().read(cx).frame.get();
+        let book = cx.global::<crate::labels::LabelBook>();
+        let drawn = book.drawn(window.window_handle().window_id());
+        let avatars: Vec<Vec<(Bounds<Pixels>, Bounds<Pixels>)>> = registry().crew.roles.values().map(|role| {
+            drawn.iter().filter(|drawn| drawn.role == gpui::Role::Image && drawn.name == role.name)
+                .map(|drawn| (drawn.bounds, drawn.shown)).collect()
+        }).collect();
+        (frame, avatars)
+    }).unwrap();
+    let (frame, avatars) = drawn(&mut lab);
+    for (role, avatars) in registry().crew.roles.keys().zip(&avatars) {
+        assert_eq!(avatars.len(), portraits::SIDES.len(), "{role}");
+        for (bounds, _) in avatars {
+            assert!(bounds.left() >= frame.left() && bounds.right() <= frame.right(), "{role} runs off the frame's side");
+        }
+    }
+    let last = |avatars: &[Vec<(Bounds<Pixels>, Bounds<Pixels>)>]| *avatars.last().unwrap().last().unwrap();
+    assert!(last(&avatars).0.bottom() > frame.bottom(), "the last role starts below the frame's foot");
+
+    lab.update(|_, window, cx| {
+        let over = frame.center();
+        window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent { position: over, ..Default::default() }), cx);
+        let down = gpui::ScrollDelta::Pixels(gpui::point(px(0.), -frame.size.height * 4.));
+        window.dispatch_event(gpui::PlatformInput::Scroll(gpui::ScrollEvent { position: over, delta: down, ..Default::default() }), cx);
+    });
+    let (frame, avatars) = drawn(&mut lab);
+    let (bounds, shown) = last(&avatars);
+    assert_eq!(shown, bounds, "scrolled down, the last role's largest avatar shows whole");
+    assert!(bounds.bottom() <= frame.bottom());
+}
+
 #[test]
 fn the_comparator_scores_a_known_pair() {
     let dir = scratch("lab-golden");
