@@ -89,6 +89,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Tier-3 theme and pack specs rank after tier-2 specimens; crew art may loop while working; Engine Room is the Debug place; implementation review of substantial UI uses the `ux-reviewer` subagent; quiz answers take text plus images and screenshots (`owner-rulings-2026-12-10`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10) |
 | An in-app Reduce Motion override (System, On, Off; default System; not built); the Voyage ship moves only from real plan steps done; the Small or substantial definition confirmed; a new install shows the Expedition Crew once a crew picker exists; every UX review uses a subagent, never a separate Job (`owner-rulings-2026-12-10-round-2`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10-round-2) |
 | The design lead's two clarifications: tier-2 specimens govern component appearance, geometry and interaction states, and tier-3 theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation, with the precedence unchanged; small work is classified by impact, the reviewer may reclassify it as substantial, and routine classifications never go to the owner (`design-lead-clarifications-2026-12-10`) | [design-ledger.md](design-ledger.md#design-lead-clarifications-2026-12-10) |
+| An in-app text size setting, like the Reduce Motion override, scales Marlotte's text roles, with browser-style zoom shortcuts (Command+ and Command=, Command-, Command 0); not built, and until it is a reviewer still records text scaling as unavailable evidence (`text-size-setting`) | [design-ledger.md](design-ledger.md#text-size-setting) |
 
 ### Provisional
 
@@ -127,7 +128,6 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
 | An elevation token for the drag preview: none exists | [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflict D |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
-| Honouring macOS text scaling | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
-| One disagreement (3, text scaling) between the principles and an earlier decision; 1, 2, 4 and 5 are settled | [principles.md](principles.md#disagreements-to-settle) |
+| Honouring macOS text scaling: the in-app text size setting is ruled (`text-size-setting`), but whether Marlotte also reads the macOS text size is open | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |
 | Where a rich quiz answer attaches (whole answer, each option, or in place of an option) | [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10) |

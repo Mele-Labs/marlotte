@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 14,
+  "version": 15,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -470,6 +470,23 @@
         "docs/design/ux-review.md and .claude/agents/ux-reviewer.md: the reviewer may reclassify small work as substantial and says so, and why, in its record."
       ],
       "bound_in": "0984b8e: authority.md, ux-review-workflow.md, ux-review.md, ux-reviewer.md and the ledger."
+    },
+    {
+      "id": "text-size-setting",
+      "version": 15,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "principles.md disagreement 3, now settled. Its holding line, \"a reviewer records text scaling as unavailable evidence, never as a pass\", is superseded only once the in-app text size setting is built; until then that holding stays",
+      "rests_on": "type-and-motion-host-owned, owner-rulings-2026-12-10-round-2; owner, quiz UX review principles round 3, 2026-12-10",
+      "decision": "Asked how Marlotte should handle larger text for people who need it, the owner chose an in-app text size setting, like the Reduce Motion override, and added that keyboard shortcuts for zooming like a browser should work as well. The in-app text size setting scales Marlotte's text roles on top of the registry's fixed point sizes, alongside the Reduce Motion override. Browser-style zoom shortcuts change and reset it: Command+ (and Command=) for larger, Command- for smaller, Command 0 to reset. It is not built yet. Its steps, minimum and maximum, and where the choice persists are for design and are not specified here. This settles principles.md disagreement 3, the last open one. Until the setting is built, the disagreement's holding stands: a reviewer records text scaling as unavailable evidence, never as a pass. Whether Marlotte also reads the macOS text size is still open.",
+      "spec": [
+        "docs/design/principles.md: disagreement 3 is settled, and the Accessibility list's text scaling item records the ruling. All five disagreements are now settled.",
+        "docs/design/authority.md: an Approved row records this ruling; the Missing row on the disagreements is removed, and the Missing row on honouring macOS text scaling notes the in-app setting is ruled while reading the macOS text size stays open.",
+        "docs/contracts/runtime-themes.md: Type and motion records the ruled in-app text size setting and the zoom shortcuts, not built yet.",
+        "Not built: the in-app text size setting and the zoom shortcuts (Command+ and Command=, Command-, Command 0). Open, for design: its steps, minimum and maximum, and persistence scope."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

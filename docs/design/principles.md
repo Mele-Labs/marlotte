@@ -179,6 +179,7 @@ Agrees with [runtime themes](../contracts/runtime-themes.md) (mix packs independ
 > Preserve the approved reserved 24pt drag gutter and separate minimum 8pt resize hit area.
 
 Agrees with [`drag-gutter-24`](design-ledger.md#drag-gutter-24) (the 24pt gutter is always reserved; `resize_hit_min` stays 8), `focus-ring-offset` in the [ledger](design-ledger.md#entries), the contrast minimums in [runtime themes](../contracts/runtime-themes.md#runtime-and-accessibility-budgets), and the [app contract](../contracts/app.md#components-and-extensions) (focus returns to the control that opened an inspector).
+Ruling, owner, 10 Dec 2026: Marlotte gets an in-app text size setting, like the Reduce Motion override, and browser-style zoom shortcuts (Command+ and Command=, Command-, Command 0) change and reset it. Not built yet. Until it is, a reviewer still records text scaling as unavailable evidence, never as a pass ([ledger](design-ledger.md#text-size-setting)).
 See disagreement 3.
 
 ## Disagreements to settle
@@ -187,6 +188,6 @@ Each holds as stated until the owner rules, and the ruling is recorded in the [d
 
 1. **Crew art motion.** Settled, owner, 10 Dec 2026: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
 2. **Engine Room and the Debug place.** Settled, owner, 10 Dec 2026: they are one place, named Engine Room. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
-3. **Text scaling.** Here: validate text scaling. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): macOS text scaling is not honoured yet. Holds: a reviewer records text scaling as unavailable evidence, never as a pass.
+3. **Text scaling.** Settled, owner, 10 Dec 2026: Marlotte gets an in-app text size setting, like the Reduce Motion override, with browser-style zoom shortcuts (Command+ and Command=, Command-, Command 0). Not built yet; its steps, range and persistence are for design. Until it is built, the earlier holding stands: a reviewer records text scaling as unavailable evidence, never as a pass. Recorded in [`text-size-setting`](design-ledger.md#text-size-setting).
 4. **An in-app Reduce Motion preference.** Settled, owner, 10 Dec 2026: Marlotte gets its own in-app override (System, On, Off), defaulting to System, which follows macOS. Not built yet. Recorded in [`owner-rulings-2026-12-10-round-2`](design-ledger.md#owner-rulings-2026-12-10-round-2).
 5. **The Voyage pane's ship.** Settled, owner, 10 Dec 2026: the ship stays. It moves only from real plan progress (steps done), never decoratively, and reviewers check it never moves without a real step done. Recorded in [`owner-rulings-2026-12-10-round-2`](design-ledger.md#owner-rulings-2026-12-10-round-2).
