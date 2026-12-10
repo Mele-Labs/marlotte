@@ -16,9 +16,10 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Args, Parser, Subcommand};
-use marlotte_fleet_api::{parse_caller_header, Call, Catalogue, CatalogueList, FleetError, Operation, Reply};
+use clap::{Args, CommandFactory, Parser, Subcommand};
+use marlotte_fleet_api::{parse_caller_header, Call, Catalogue, CatalogueList, Cursor, FleetError, Operation, Reply};
 use marlotte_fleet_client::{find_fleetd, ClientError, FleetClient, CALLER_ENV};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::out::Style;
@@ -35,10 +36,10 @@ const USAGE: u8 = 64;
 )]
 struct Cli {
     /// Print Fleet's reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help_heading = "Global options")]
     json: bool,
     /// Act as this caller, such as job:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
-    #[arg(long, global = true, value_name = "KIND:ID")]
+    #[arg(long, global = true, value_name = "KIND:ID", help_heading = "Global options")]
     caller: Option<String>,
     #[command(subcommand)]
     command: Command,
@@ -61,7 +62,7 @@ enum Command {
         #[command(subcommand)]
         verb: FleetVerb,
     },
-    /// Run any Fleet operation by name, for scripts. List them with `marlotte call catalogue.list`.
+    /// Run any Fleet operation by name, for scripts. List them: marlotte call catalogue.list
     Call(CallArgs),
 }
 
@@ -92,9 +93,9 @@ struct CallArgs {
     /// The operation, such as reports.show.
     op: String,
     /// The operation's version; the newest when left out.
-    #[arg(long = "v", value_name = "N")]
-    v: Option<u32>,
-    /// What to give the operation, as JSON, or `-` to read it from stdin.
+    #[arg(long = "op-version", value_name = "N", allow_negative_numbers = true)]
+    op_version: Option<u32>,
+    /// What to give the operation, as JSON, or - to read it from stdin.
     #[arg(long, value_name = "JSON", default_value = "{}")]
     input: String,
 }
@@ -109,9 +110,9 @@ fn main() -> ExitCode {
         Err(e) => {
             // The flags did not parse, so whether `--json` was given is read from the arguments.
             if std::env::args_os().any(|arg| arg == "--json") {
-                out::line(&failure_json("usage", &usage_sentence(&e)));
+                out::line(&failure_json("usage", &usage_sentence(&e), None));
             } else {
-                let _ = e.print();
+                eprintln!("{}", usage_sentence(&e));
             }
             return ExitCode::from(USAGE);
         }
@@ -136,15 +137,131 @@ fn main() -> ExitCode {
     }
 }
 
-/// A clap error's first sentence, without `error: `, for a JSON failure.
+/// A clap error as one sentence of ours: sentence case, no usage block, and where to look next.
 fn usage_sentence(error: &clap::Error) -> String {
-    let rendered = error.render().to_string();
-    let first = rendered.split("\n\n").next().unwrap_or_default();
-    first.trim().trim_start_matches("error:").trim().to_owned()
+    use clap::error::{ContextKind, ContextValue, ErrorKind};
+    let text = |kind: ContextKind| match error.get(kind) {
+        Some(ContextValue::String(text)) => Some(text.clone()),
+        Some(ContextValue::Strings(texts)) => texts.first().cloned(),
+        Some(ContextValue::StyledStr(text)) => Some(text.to_string()),
+        _ => None,
+    };
+    // `--limit <N>` is `--limit`, and `<REPORT>` is `REPORT`.
+    let name = |text: String| {
+        let first = text.split_whitespace().next().unwrap_or_default().to_owned();
+        first.trim_matches(['<', '>']).to_owned()
+    };
+    let command = command_path();
+    let see = format!("See: {command} --help");
+    let unquoted = |text: String| text.trim_matches('\'').to_owned();
+    match error.kind() {
+        ErrorKind::UnknownArgument => {
+            let arg = text(ContextKind::InvalidArg).map(name).unwrap_or_default();
+            let tip = text(ContextKind::SuggestedArg)
+                .map(|suggested| format!(" Did you mean {}?", name(suggested)))
+                .unwrap_or_default();
+            let what = if arg.starts_with('-') { "flag" } else { "word" };
+            format!("Unknown {what} {arg}.{tip} {see}")
+        }
+        ErrorKind::InvalidSubcommand => {
+            let word = text(ContextKind::InvalidSubcommand).map(unquoted).unwrap_or_default();
+            let tip = text(ContextKind::SuggestedSubcommand)
+                .map(|suggested| format!(" A similar subcommand exists: {}.", unquoted(suggested)))
+                .unwrap_or_default();
+            format!("Unknown command {word}.{tip} {see}")
+        }
+        ErrorKind::MissingSubcommand | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
+            format!("This needs a command. {see}")
+        }
+        ErrorKind::MissingRequiredArgument => {
+            let args = match error.get(ContextKind::InvalidArg) {
+                Some(ContextValue::Strings(args)) => args.iter().cloned().map(name).collect::<Vec<_>>().join(" and "),
+                _ => text(ContextKind::InvalidArg).map(name).unwrap_or_default(),
+            };
+            format!("Missing {args}. {see}")
+        }
+        ErrorKind::ArgumentConflict => {
+            let arg = text(ContextKind::InvalidArg).map(name).unwrap_or_default();
+            let prior = text(ContextKind::PriorArg).map(name).unwrap_or_default();
+            format!("{arg} and {prior} can't be used together.")
+        }
+        ErrorKind::InvalidValue if text(ContextKind::InvalidValue).is_some_and(|value| value.is_empty()) => {
+            let arg = text(ContextKind::InvalidArg).map(name).unwrap_or_default();
+            format!("{arg} needs a value. {see}")
+        }
+        ErrorKind::ValueValidation => {
+            let arg = text(ContextKind::InvalidArg).map(name).unwrap_or_default();
+            match NUMBERS.iter().find(|(flag, _, _)| *flag == arg) {
+                Some((_, what, example)) => format!("{arg} must be {what}, such as {example}."),
+                None => {
+                    use std::error::Error;
+                    let reason = error.source().map(ToString::to_string).unwrap_or_default();
+                    format!("{arg} {}.", reason.trim_end_matches('.'))
+                }
+            }
+        }
+        // Whatever else clap says, cut to its first line, without `error:` or its tips.
+        _ => {
+            let rendered = error.render().to_string();
+            let first = rendered.lines().next().unwrap_or_default().trim().trim_start_matches("error:").trim().to_owned();
+            let mut chars = first.chars();
+            let sentence: String = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+            if sentence.ends_with('.') { sentence } else { format!("{sentence}. {see}") }
+        }
+    }
 }
 
-fn failure_json(code: &str, message: &str) -> String {
-    serde_json::json!({ "ok": false, "error": { "code": code, "message": message } }).to_string()
+/// The command being run, as far as the arguments name one: `marlotte reports list`.
+fn command_path() -> String {
+    let mut command = Cli::command();
+    let mut path = vec!["marlotte".to_owned()];
+    for arg in std::env::args().skip(1).filter(|arg| !arg.starts_with('-')) {
+        match command.find_subcommand(&arg).cloned() {
+            Some(sub) => {
+                path.push(arg);
+                command = sub;
+            }
+            None => break,
+        }
+    }
+    path.join(" ")
+}
+
+/// The flags and arguments that take a number, what to call it and an example, for the sentence
+/// that says what was wrong with one.
+const NUMBERS: [(&str, &str, &str); 5] = [
+    ("--limit", "a whole number", "20"),
+    ("--before", "a report number", "142"),
+    ("REPORT", "a report number", "142"),
+    ("--part-line", "a whole number", "12"),
+    ("--op-version", "a whole number", "1"),
+];
+
+/// Every failure under `--json`: `ok` first, then the error.
+#[derive(Serialize)]
+struct Failed<E: Serialize> {
+    ok: bool,
+    error: E,
+}
+
+impl<E: Serialize> Failed<E> {
+    fn json(error: E) -> String {
+        serde_json::to_string(&Self { ok: false, error }).unwrap_or_default()
+    }
+}
+
+/// The error object of a failure the CLI found itself. `cursor` is there only for a stream that
+/// ended: the last cursor read, or null when none was.
+#[derive(Serialize)]
+struct CliError<'a> {
+    code: &'a str,
+    message: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<Option<String>>,
+}
+
+fn failure_json(code: &str, message: &str, cursor: Option<Option<String>>) -> String {
+    Failed::json(CliError { code, message, cursor })
 }
 
 /// Whoever is calling must be KIND:ID, from `--caller` or else `MARLOTTE_CALLER`, before anything
@@ -191,7 +308,7 @@ async fn call(ctx: &Ctx, args: CallArgs) -> Result<(), Failure> {
         serde_json::from_str(&text).map_err(|e| Failure::Usage(format!("The input is not JSON: {e}.")))?;
     let op = args.op;
     let mut call = Call::new(op.clone(), input);
-    call.v = args.v;
+    call.v = args.op_version;
     let client = ctx.connect().await?;
     let reply = ctx.send(&client, call).await?;
     if !ctx.json {
@@ -297,6 +414,9 @@ pub enum Failure {
     NoHome(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
+    /// A stream ended because Fleet went away, under `--json`; its last cursor, if it read any
+    /// event, is in the error. Exit 2.
+    Ended(String, Option<Cursor>),
     /// The command already said why; exit with this status.
     Silent(u8),
 }
@@ -317,7 +437,7 @@ impl Failure {
     fn report(self, ctx: &Ctx) -> ExitCode {
         let say = |code: &str, message: &str, status: u8| {
             if ctx.json {
-                out::line(&failure_json(code, message));
+                out::line(&failure_json(code, message, None));
             } else {
                 eprintln!("{message}");
             }
@@ -335,7 +455,7 @@ impl Failure {
             Failure::Rejected(error) => {
                 if ctx.json {
                     // What Fleet sent: a reply's shape with no receipt, since nothing ran.
-                    out::line(&serde_json::json!({ "ok": false, "error": error }).to_string());
+                    out::line(&Failed::json(&error));
                 } else {
                     say_error(&error, ctx.flags);
                 }
@@ -344,13 +464,18 @@ impl Failure {
             Failure::Client(message) => say("internal", &message, 1),
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
             Failure::Usage(message) => say("usage", &message, USAGE),
+            Failure::Ended(message, cursor) => {
+                out::line(&failure_json("unreachable", &message, Some(cursor.map(|cursor| cursor.to_string()))));
+                ExitCode::from(2)
+            }
             Failure::Silent(status) => ExitCode::from(status),
         }
     }
 }
 
 /// The API's input fields as the flags that set them.
-const FLAGS: [(&str, &str); 8] = [
+const FLAGS: [(&str, &str); 9] = [
+    ("note", "--note"),
     ("limit", "--limit"),
     ("before", "--before"),
     ("channel", "--channel"),
@@ -361,14 +486,18 @@ const FLAGS: [(&str, &str); 8] = [
     ("fleet_log", "--fleet-log"),
 ];
 
-/// An error's sentence on stderr. For a typed command it names the flag, such as `--limit must be
-/// from 1 to 1000.`; for `marlotte call` it names the input field on a line of its own.
+/// An error's sentence on stderr. For a typed command it names the flag where the sentence begins
+/// with the field, such as `--limit must be from 1 to 1000.`; for `marlotte call` it names the
+/// input field on a line of its own.
 fn say_error(error: &FleetError, flags: bool) {
     let field = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty());
     match (field, flags) {
         (Some(field), true) => {
             let flag = FLAGS.iter().find(|(name, _)| *name == field).map_or(field, |(_, flag)| flag);
-            eprintln!("{}", error.message.replace(&format!("`{field}`"), flag));
+            match error.message.strip_prefix(field) {
+                Some(rest) => eprintln!("{flag}{rest}"),
+                None => eprintln!("{}", error.message),
+            }
         }
         (Some(field), false) => {
             eprintln!("{}", error.message);

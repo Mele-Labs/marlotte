@@ -44,7 +44,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
         None => None,
         Some(text) => Some(Cursor::parse(text).ok_or_else(|| {
             Failure::Usage(format!(
-                "`{text}` is not a Fleet cursor; one looks like c_000000000000001f. {BAD_CURSOR_HINT}"
+                "{text} is not a Fleet cursor. One looks like c_000000000000001f. {BAD_CURSOR_HINT}"
             ))
         })?),
     };
@@ -116,7 +116,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
                 stream = client.events(cursor).await?;
             }
             Some(Err(ClientError::Closed { code: GOING_AWAY, .. })) | None => {
-                return Err(gone(ctx, &stopped(cursor)));
+                return Err(gone(ctx, cursor));
             }
             // The connection broke, such as when Fleet died: start it again if need be and resume.
             Some(Err(_)) => {
@@ -156,14 +156,15 @@ fn stopped(cursor: Option<Cursor>) -> String {
     }
 }
 
-/// Fleet went away: exit 2, after saying where to pick up.
-fn gone(ctx: &Ctx, stopped: &str) -> Failure {
-    const SENTENCE: &str = "Fleet is stopping, so the stream has ended.";
-    eprintln!("{stopped}");
+/// Fleet went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
+/// empty and the last cursor is in the error object on stdout.
+fn gone(ctx: &Ctx, cursor: Option<Cursor>) -> Failure {
+    const SENTENCE: &str = "Fleet stopped, so the stream ended.";
     if ctx.json {
-        Failure::Unreachable(SENTENCE.to_owned())
+        Failure::Ended(SENTENCE.to_owned(), cursor)
     } else {
         eprintln!("{SENTENCE}");
+        eprintln!("{}", stopped(cursor));
         Failure::Silent(2)
     }
 }
@@ -192,11 +193,9 @@ fn summary(event: &Event) -> String {
     let data = || event.data.clone();
     let text = match event.kind.as_str() {
         REPORT_CREATED => serde_json::from_value::<ReportCreatedData>(data()).ok().map(|d| {
-            let from = format!("report {} from {}", d.report, out::caller(&d.sent_by));
-            match d.summary.filter(|s| !s.is_empty()) {
-                Some(summary) => format!("{from}: {summary}"),
-                None => from,
-            }
+            let channel = d.build.map(|build| format!(" ({})", build.channel)).unwrap_or_default();
+            let summary = d.summary.filter(|s| !s.is_empty()).unwrap_or_else(|| out::no_note(d.has_screenshot).to_owned());
+            format!("report {} from {}{channel}: {summary}", d.report, out::caller(&d.sent_by))
         }),
         REPORT_PRUNED => serde_json::from_value::<ReportPrunedData>(data()).ok().map(|d| format!("report {}: {}", d.report, d.note)),
         REPORT_EXPIRED => serde_json::from_value::<ReportExpiredData>(data()).ok().map(|d| format!("report {}: {}", d.report, d.note)),

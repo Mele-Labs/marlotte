@@ -3,7 +3,7 @@
 use marlotte_fleet_api::{
     Call, FleetStatus, FleetStatusOp, NoInput, SettingsGet, ATTACHMENTS_MAX_BYTES, REPORT_MAX_AGE_DAYS,
 };
-use marlotte_fleet_client::FLEETD;
+use marlotte_fleet_client::{find_fleetd, FLEETD, FLEETD_NOT_FOUND};
 
 use crate::out::{self, Style};
 use crate::{Ctx, Failure};
@@ -13,11 +13,17 @@ pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
     let client = ctx.client()?;
     if !client.is_running().await {
         let socket = client.socket_path();
+        // With no marlotte-fleetd to start, the way to keep it running is not the next step.
+        let cannot_start = find_fleetd().is_none().then(|| format!("Fleet isn't running and can't start: {FLEETD_NOT_FOUND}"));
         if ctx.json {
-            return Err(Failure::Unreachable(format!("Fleet isn't running: nothing answers on {}.", socket.display())));
+            return Err(Failure::Unreachable(
+                cannot_start.unwrap_or_else(|| format!("Fleet isn't running: nothing answers on {}.", socket.display())),
+            ));
         }
         let style = ctx.style;
-        out::line(&format!("Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: {FLEETD} install"));
+        out::line(&cannot_start.unwrap_or_else(|| {
+            format!("Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: {FLEETD} install")
+        }));
         out::line("");
         out::line(&style.field("Home", &client.home().display().to_string()));
         out::line(&style.field("Socket", &socket.display().to_string()));

@@ -285,10 +285,14 @@ fn the_same_operation_through_the_cli_and_the_api_gives_the_same_result_and_rece
 fn an_error_reply_exits_1_with_its_sentence() {
     let fleet = Running::start();
 
+    // An empty Fleet says how to put something in it, whether asked to list or to show.
+    let empty = "No reports yet. Send one: marlotte reports send --note \"…\"\n";
     let missing = fleet.run(&["reports", "show", "99"]);
     assert_eq!(missing.status.code(), Some(1));
-    assert_eq!(text(&missing.stderr), "There is no report 99. See all reports: marlotte reports list\n");
+    assert_eq!(text(&missing.stderr), empty);
     assert!(missing.stdout.is_empty());
+    assert_eq!(fleet.ok(&["reports", "list"]), empty);
+    assert_eq!(fleet.ok(&["reports", "list", "--channel", "beta"]), "No reports match.\n");
 
     fleet.ok(&["reports", "send", "--note", "One"]);
     let missing = fleet.run(&["reports", "show", "99"]);
@@ -300,7 +304,7 @@ fn an_error_reply_exits_1_with_its_sentence() {
     assert_eq!(text(&flag.stderr), "--limit must be from 1 to 1000.\n");
     let bad = fleet.run(&["call", "reports.list", "--input", r#"{"limit":0}"#]);
     assert_eq!(bad.status.code(), Some(1));
-    assert_eq!(text(&bad.stderr), "`limit` must be from 1 to 1000.\nField: limit\n");
+    assert_eq!(text(&bad.stderr), "limit must be from 1 to 1000.\nField: limit\n");
 
     let json = fleet.run(&["--json", "reports", "show", "99"]);
     assert_eq!(json.status.code(), Some(1));
@@ -389,17 +393,25 @@ fn an_unreachable_fleet_exits_2_and_a_failed_start_leaves_out_the_install_hint()
     assert!(output.stdout.is_empty());
     assert_eq!(
         text(&output.stderr),
-        "Fleet isn't running and couldn't be started: marlotte-fleetd is neither beside this program nor on PATH.\n"
+        "Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n"
     );
 
+    // Status says the same, with where Fleet would be, and no way to keep it running.
     let status = marlotte_at(&alone, &home, &["fleet", "status"]).env("PATH", "").output().unwrap();
     assert_eq!(status.status.code(), Some(2));
+    let said = text(&status.stdout);
     assert!(
-        text(&status.stdout).starts_with(
-            "Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install\n"
-        ),
-        "{}",
-        text(&status.stdout)
+        said.starts_with("Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n\nHome "),
+        "{said}"
+    );
+    assert!(!said.contains("install"), "{said}");
+
+    let json = marlotte_at(&alone, &home, &["--json", "fleet", "status"]).env("PATH", "").output().unwrap();
+    assert_eq!(json.status.code(), Some(2));
+    assert!(json.stderr.is_empty());
+    assert_eq!(
+        text(&json.stdout),
+        "{\"ok\":false,\"error\":{\"code\":\"unreachable\",\"message\":\"Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\"}}\n"
     );
 }
 
@@ -495,8 +507,37 @@ fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
     fleet.stop();
     assert_eq!(exit_code_within(&mut follow, WAIT), Some(2));
     let stderr = stderr_of(&mut follow);
-    assert!(stderr.starts_with("Stopped after c_"), "{stderr}");
-    assert!(stderr.ends_with("Fleet is stopping, so the stream has ended.\n"), "{stderr}");
+    assert!(stderr.starts_with("Fleet stopped, so the stream ended.\nStopped after c_"), "{stderr}");
+    assert!(stderr.ends_with("marlotte events follow --cursor c_0000000000000002\n"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 2, "{stderr}");
+}
+
+#[test]
+fn events_follow_under_json_ends_with_the_last_cursor_in_the_error_and_nothing_on_stderr() {
+    let mut fleet = Running::start();
+    fleet.ok(&["reports", "send", "--note", "One"]);
+    let mut follow = fleet
+        .command(&["--json", "events", "follow", "--from-start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = lines(&mut follow);
+    let event: Value = serde_json::from_str(&lines.recv_timeout(WAIT).unwrap()).unwrap();
+    let cursor = event["cursor"].as_str().unwrap().to_owned();
+    // Under --json the "Live from here." marker goes to stderr, so wait for it to be written.
+    std::thread::sleep(Duration::from_millis(200));
+
+    fleet.stop();
+    assert_eq!(exit_code_within(&mut follow, WAIT), Some(2));
+    let ended = lines.recv_timeout(WAIT).unwrap();
+    assert_eq!(
+        ended,
+        format!(
+            "{{\"ok\":false,\"error\":{{\"code\":\"unreachable\",\"message\":\"Fleet stopped, so the stream ended.\",\"cursor\":\"{cursor}\"}}}}"
+        )
+    );
+    assert_eq!(stderr_of(&mut follow), "Live from here.\n", "only the marker, and no resume line");
 }
 
 #[test]
@@ -614,7 +655,7 @@ fn fleet_status_of_a_stopped_fleet_is_an_unreachable_failure_under_json() {
 #[test]
 fn fleet_status_says_where_and_how_full() {
     let fleet = Running::start();
-    fleet.ok(&["reports", "send"]);
+    fleet.ok(&["reports", "send", "--note", "Status"]);
     let status = fleet.ok(&["fleet", "status"]);
     let home = fleet.home.display().to_string();
     assert!(status.starts_with("Fleet        running for 0s, version "), "{status}");
@@ -623,4 +664,181 @@ fn fleet_status_says_where_and_how_full() {
     assert!(status.contains("\nReports      1 kept, the latest is report 1\n"), "{status}");
     assert!(status.contains("\nAttachments  0 B of 2 GB\n"), "{status}");
     assert!(status.ends_with("\nRetention    reports are removed after 90 days\n"), "{status}");
+}
+
+/// What a command that was wrong says on stderr, and under `--json` as the one failure object.
+fn usage_failure(fleet: &Running, args: &[&str]) -> String {
+    let plain = fleet.run(args);
+    assert_eq!(plain.status.code(), Some(64), "{args:?}: {}", text(&plain.stderr));
+    assert!(plain.stdout.is_empty());
+    let said = text(&plain.stderr);
+    assert_eq!(said.lines().count(), 1, "one line: {said}");
+
+    let mut json_args = vec!["--json"];
+    json_args.extend(args);
+    let json = fleet.run(&json_args);
+    assert_eq!(json.status.code(), Some(64));
+    assert!(json.stderr.is_empty());
+    let sentence = said.trim_end();
+    assert_eq!(
+        text(&json.stdout),
+        format!("{{\"ok\":false,\"error\":{{\"code\":\"usage\",\"message\":{}}}}}\n", json!(sentence)),
+        "{args:?}"
+    );
+    sentence.to_owned()
+}
+
+#[test]
+fn a_command_that_is_wrong_says_so_in_one_sentence_with_no_usage_block() {
+    let fleet = Running::start();
+    for (args, sentence) in [
+        (vec!["reports", "list", "--limit", "abc"], "--limit must be a whole number, such as 20."),
+        (vec!["reports", "list", "--limit", "-1"], "--limit must be a whole number, such as 20."),
+        (vec!["reports", "list", "--before", "x"], "--before must be a report number, such as 142."),
+        (vec!["reports", "show", "abc"], "REPORT must be a report number, such as 142."),
+        (vec!["reports", "show"], "Missing REPORT. See: marlotte reports show --help"),
+        (vec!["reports", "list", "--bogus"], "Unknown flag --bogus. See: marlotte reports list --help"),
+        (
+            vec!["reports", "list", "--lmit", "3"],
+            "Unknown flag --lmit. Did you mean --limit? See: marlotte reports list --help",
+        ),
+        (
+            vec!["reports", "lst"],
+            "Unknown command lst. A similar subcommand exists: list. See: marlotte reports --help",
+        ),
+        (vec!["bogus"], "Unknown command bogus. See: marlotte --help"),
+        (vec!["reports"], "This needs a command. See: marlotte reports --help"),
+        (vec!["reports", "send", "--note"], "--note needs a value. See: marlotte reports send --help"),
+        (vec!["events", "follow", "--cursor", "c_1", "--from-start"], "--cursor and --from-start can't be used together."),
+        (vec!["call", "reports.list", "--op-version", "x"], "--op-version must be a whole number, such as 1."),
+        (vec!["call", "reports.list", "--v", "1"], "Unknown flag --v. Did you mean --op-version? See: marlotte call --help"),
+    ] {
+        assert_eq!(usage_failure(&fleet, &args), sentence, "{args:?}");
+    }
+}
+
+#[test]
+fn flags_that_need_each_other_and_empty_values_are_refused_with_what_to_add() {
+    let fleet = Running::start();
+    for (args, sentence) in [
+        (vec!["reports", "send", "--note", "x", "--build-version", "1"], "--build-version needs --channel, such as --channel beta."),
+        (vec!["reports", "send", "--note", "x", "--channel", "beta"], "--channel needs --build-version, such as --build-version 0.4.2."),
+        (
+            vec!["reports", "send", "--note", "x", "--commit", "abc"],
+            "--commit needs --build-version and --channel, such as --build-version 0.4.2 --channel beta.",
+        ),
+        (
+            vec!["reports", "send", "--note", "x", "--voyage-id", "v1"],
+            "--voyage-id needs --voyage-title, such as --voyage-title Footer.",
+        ),
+        (vec!["reports", "send", "--note", "x", "--build-version", "", "--channel", "beta"], "--build-version can't be empty."),
+        (
+            vec!["reports", "send", "--note", "x", "--build-version", "1", "--channel", "beta", "--commit", ""],
+            "--commit can't be empty.",
+        ),
+        (vec!["reports", "list", "--channel", ""], "--channel can't be empty."),
+        (vec!["reports", "send"], "Say what happened: give --note, --screenshot or both."),
+        (vec!["reports", "send", "--note", "  "], "Say what happened: give --note, --screenshot or both."),
+    ] {
+        assert_eq!(usage_failure(&fleet, &args), sentence, "{args:?}");
+    }
+    assert!(fleet.ok(&["reports", "list"]).starts_with("No reports yet."), "nothing was saved");
+}
+
+#[test]
+fn help_ends_with_the_global_options_and_help_and_version_are_unchanged() {
+    let fleet = Running::start();
+    for args in [vec!["--help"], vec!["reports", "list", "--help"], vec!["call", "--help"], vec!["events", "follow", "--help"]] {
+        let help = fleet.ok(&args);
+        let options = help.find("\nOptions:\n").unwrap_or_else(|| panic!("{help}"));
+        let global = help.find("\nGlobal options:\n").unwrap_or_else(|| panic!("{help}"));
+        assert!(options < global, "{help}");
+        let after = &help[global..];
+        assert!(after.contains("--json") && after.contains("--caller"), "{help}");
+        assert!(!help[..global].contains("--json"), "{help}");
+        assert!(!help.contains('`'), "{help}");
+    }
+    assert!(fleet.ok(&["--version"]).starts_with("marlotte "));
+    assert!(fleet.ok(&["call", "--help"]).contains("--op-version <N>"));
+}
+
+#[test]
+fn a_call_takes_its_version_as_op_version() {
+    let fleet = Running::start();
+    let reply: Value = serde_json::from_str(&fleet.ok(&["--json", "call", "catalogue.list", "--op-version", "1"])).unwrap();
+    assert_eq!(reply["ok"], json!(true));
+    let refused = fleet.run(&["--json", "call", "catalogue.list", "--op-version", "99"]);
+    assert_eq!(refused.status.code(), Some(1));
+}
+
+#[test]
+fn a_failure_object_puts_ok_first_whoever_wrote_it() {
+    let fleet = Running::start();
+    // Fleet's reply as Fleet sent it, then a failure the CLI found, then one Fleet refused.
+    let reply = fleet.run(&["--json", "reports", "show", "99"]);
+    assert!(text(&reply.stdout).starts_with("{\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":"), "{}", text(&reply.stdout));
+    let cursor = fleet.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
+    assert!(
+        text(&cursor.stdout).starts_with("{\"ok\":false,\"error\":{\"code\":\"bad_input\",\"message\":"),
+        "{}",
+        text(&cursor.stdout)
+    );
+    let usage = fleet.run(&["--json", "events", "follow", "--cursor", "c_zzzz"]);
+    assert_eq!(
+        text(&usage.stdout),
+        "{\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"c_zzzz is not a Fleet cursor. One looks like c_000000000000001f. \
+         Leave out --cursor to start live, or use --from-start for the oldest kept event.\"}}\n"
+    );
+}
+
+#[test]
+fn a_narrow_terminal_lists_two_lines_per_report_and_today_shows_only_the_time() {
+    let fleet = Running::start();
+    fleet.ok(&["reports", "send", "--note", "The footer overlaps the Save button on a narrow window"]);
+    let wide = fleet.ok(&["reports", "list"]);
+    let row = wide.lines().nth(1).unwrap();
+    let time = row.split_whitespace().nth(1).unwrap();
+    assert_eq!(time.len(), 5, "today is the time alone at any width: {row}");
+
+    let narrow = fleet.command(&["reports", "list"]).env("COLUMNS", "40").output().unwrap();
+    let narrow: Vec<String> = text(&narrow.stdout).lines().map(str::to_owned).collect();
+    assert_eq!(narrow[0], "#  When   From");
+    assert_eq!(narrow[1], format!("1  {time}  person:owner"));
+    assert_eq!(narrow[2], "   The footer overlaps the Save button");
+    assert_eq!(narrow[3], "   on a narrow window");
+    assert_eq!(narrow.len(), 4, "{narrow:?}");
+}
+
+#[test]
+fn an_event_line_names_the_channel_and_a_screenshot_with_no_note() {
+    let fleet = Running::start();
+    let shot = fleet.dir.path().join("shot.png");
+    std::fs::write(&shot, PNG).unwrap();
+    fleet.ok(&[
+        "--caller", "agent:ux", "reports", "send", "--screenshot", shot.to_str().unwrap(), "--build-version", "0.2.0",
+        "--channel", "dev",
+    ]);
+    fleet.ok(&["reports", "send", "--note", "No build"]);
+    let mut follow = fleet
+        .command(&["events", "follow", "--from-start"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let lines = lines(&mut follow);
+    let first = lines.recv_timeout(WAIT).unwrap();
+    assert!(first.ends_with("  report.created    report 1 from agent:ux (dev): Screenshot, no note."), "{first}");
+    let second = lines.recv_timeout(WAIT).unwrap();
+    assert!(second.ends_with("  report.created    report 2 from person:owner: No build"), "{second}");
+    interrupt(&follow);
+    assert_eq!(exit_code_within(&mut follow, WAIT), Some(0));
+}
+
+#[test]
+fn a_note_loses_its_blank_lines_at_both_ends() {
+    let fleet = Running::start();
+    fleet.ok(&["reports", "send", "--note", "\n\n  \nFooter overlaps\nSecond line\n\n\n"]);
+    let show = fleet.ok(&["reports", "show", "1"]);
+    assert!(show.ends_with("\n\nFooter overlaps\nSecond line\n"), "{show}");
+    assert!(fleet.ok(&["reports", "list"]).trim_end().ends_with("  Footer overlaps"));
 }

@@ -20,6 +20,7 @@ getrandom = { version = "0.2", default-features = false }
 marlotte-fleet-api = { path = "../marlotte-fleet-api" }
 marlotte-fleet-client = { path = "../marlotte-fleet-client" }
 rustix = { version = "1", default-features = false, features = ["std", "termios"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 time = { version = "0.3", default-features = false, features = ["std", "formatting", "local-offset", "macros", "parsing"] }
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "signal", "time"] }

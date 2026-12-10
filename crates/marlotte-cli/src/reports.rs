@@ -21,28 +21,28 @@ pub struct SendArgs {
     #[arg(long)]
     note: Option<String>,
     /// The version of the Marlotte the report is about, such as 0.4.2. Needs --channel.
-    #[arg(long, value_name = "VERSION", value_parser = not_empty, requires = "channel")]
+    #[arg(long, value_name = "VERSION", value_parser = not_empty)]
     build_version: Option<String>,
     /// The channel of that Marlotte, such as beta. Needs --build-version.
-    #[arg(long, value_parser = not_empty, requires = "build_version")]
+    #[arg(long, value_parser = not_empty)]
     channel: Option<String>,
     /// The commit that Marlotte was built from. Needs --build-version and --channel.
-    #[arg(long, requires_all = ["build_version", "channel"])]
+    #[arg(long, value_parser = not_empty)]
     commit: Option<String>,
     /// The part of Marlotte the report is about; needs --part-file and --part-line.
-    #[arg(long, value_name = "ID", requires_all = ["part_file", "part_line"])]
+    #[arg(long, value_name = "ID")]
     part_id: Option<String>,
     /// The source file of that part.
-    #[arg(long, value_name = "FILE", requires_all = ["part_id", "part_line"])]
+    #[arg(long, value_name = "FILE")]
     part_file: Option<String>,
     /// The line of that part in its file.
-    #[arg(long, value_name = "N", requires_all = ["part_id", "part_file"])]
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
     part_line: Option<u32>,
     /// The Voyage that was in view; needs --voyage-title.
-    #[arg(long, value_name = "ID", requires = "voyage_title")]
+    #[arg(long, value_name = "ID")]
     voyage_id: Option<String>,
     /// The title of that Voyage.
-    #[arg(long, value_name = "TITLE", requires = "voyage_id")]
+    #[arg(long, value_name = "TITLE")]
     voyage_title: Option<String>,
     /// A PNG or JPEG picture to attach.
     #[arg(long, value_name = "FILE")]
@@ -61,7 +61,7 @@ pub struct SendArgs {
 /// A flag's value may not be empty or only spaces.
 fn not_empty(value: &str) -> Result<String, String> {
     if value.trim().is_empty() {
-        Err("it can't be empty".to_owned())
+        Err("can't be empty".to_owned())
     } else {
         Ok(value.to_owned())
     }
@@ -70,26 +70,66 @@ fn not_empty(value: &str) -> Result<String, String> {
 #[derive(Args)]
 pub struct ListArgs {
     /// Show at most this many reports, from 1 to 1000; 50 when left out.
-    #[arg(long, value_name = "N")]
+    #[arg(long, value_name = "N", allow_negative_numbers = true)]
     limit: Option<u32>,
     /// Only reports numbered below this one, for the next page.
-    #[arg(long, value_name = "REPORT")]
+    #[arg(long, value_name = "REPORT", allow_negative_numbers = true)]
     before: Option<u64>,
     /// Only reports sent from this channel, such as beta.
-    #[arg(long)]
+    #[arg(long, value_parser = not_empty)]
     channel: Option<String>,
 }
 
 #[derive(Args)]
 pub struct ShowArgs {
-    /// The report's number, as `marlotte reports list` shows it.
+    /// The report's number, as the list shows it: marlotte reports list
+    #[arg(allow_negative_numbers = true)]
     report: u64,
 }
 
+/// Flags that come together: if one is given the rest are needed. Each is a flag, an example value
+/// and whether it was given.
+fn together(flags: &[(&str, &str, bool)]) -> Result<(), Failure> {
+    let missing: Vec<&(&str, &str, bool)> = flags.iter().filter(|flag| !flag.2).collect();
+    match flags.iter().find(|flag| flag.2) {
+        Some((given, _, _)) if !missing.is_empty() => {
+            let names: Vec<&str> = missing.iter().map(|flag| flag.0).collect();
+            let examples: Vec<String> = missing.iter().map(|(flag, value, _)| format!("{flag} {value}")).collect();
+            Err(Failure::Usage(format!("{given} needs {}, such as {}.", names.join(" and "), examples.join(" "))))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// What is wrong with the flags themselves, before anything is read or sent.
+fn check(args: &SendArgs) -> Result<(), Failure> {
+    let given = |flag: &Option<String>| flag.is_some();
+    let build = [("--build-version", "0.4.2", given(&args.build_version)), ("--channel", "beta", given(&args.channel))];
+    together(&build)?;
+    if args.commit.is_some() {
+        together(&[("--commit", "a1b2c3d", true), build[0], build[1]])?;
+    }
+    together(&[
+        ("--part-id", "footer", given(&args.part_id)),
+        ("--part-file", "src/footer.rs", given(&args.part_file)),
+        ("--part-line", "12", args.part_line.is_some()),
+    ])?;
+    together(&[("--voyage-id", "v7", given(&args.voyage_id)), ("--voyage-title", "Footer", given(&args.voyage_title))])?;
+    let says_something = args.note.as_deref().is_some_and(|note| !note.trim().is_empty())
+        || args.screenshot.is_some()
+        || args.wire_events.is_some()
+        || args.fleet_log.is_some()
+        || !args.attached.is_empty();
+    if !says_something {
+        return Err(Failure::Usage("Say what happened: give --note, --screenshot or both.".to_owned()));
+    }
+    Ok(())
+}
+
 pub async fn send(ctx: &Ctx, args: SendArgs) -> Result<(), Failure> {
+    check(&args)?;
     let input = CreateReport {
         note: args.note,
-        // Clap has checked that a build comes with its version and channel.
         build: match (args.build_version, args.channel) {
             (Some(version), Some(channel)) => Some(Build { version, channel, commit: args.commit }),
             _ => None,
@@ -127,11 +167,11 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<(), Failure> {
         return Ok(());
     };
     if list.reports.is_empty() {
-        out::line(if args.before.is_some() || input.channel.is_some() { "No reports match." } else { "No reports yet." });
+        out::line(if args.before.is_some() || input.channel.is_some() { "No reports match." } else { NO_REPORTS });
         return Ok(());
     }
     let width = out::width();
-    let rows: Vec<Row> = list.reports.iter().map(|row| Row::of(row, is_narrow(width))).collect();
+    let rows: Vec<Row> = list.reports.iter().map(Row::of).collect();
     for line in table(&rows, ctx.style, width) {
         out::line(&line);
     }
@@ -147,6 +187,9 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<(), Failure> {
     }
     Ok(())
 }
+
+/// What an empty Fleet says to `reports list` and `reports show`.
+const NO_REPORTS: &str = "No reports yet. Send one: marlotte reports send --note \"…\"";
 
 /// `word` as one word for a shell: quoted unless it is plain.
 fn shell_word(word: &str) -> String {
@@ -179,7 +222,7 @@ pub async fn show(ctx: &Ctx, args: ShowArgs) -> Result<(), Failure> {
             let sentence = reply.error.map(|e| e.message).unwrap_or_default();
             return Err(Failure::Client(match newest {
                 Some(newest) => format!("{sentence} The newest is {newest}: marlotte reports list"),
-                None => format!("{sentence} See all reports: marlotte reports list"),
+                None => NO_REPORTS.to_owned(),
             }));
         }
         Err(failure) => return Err(failure),
@@ -198,17 +241,15 @@ struct Row {
     quiet: bool,
 }
 
-/// Terminals narrower than this lose the Build column and today's dates.
-const NARROW: usize = 80;
-
-fn is_narrow(width: Option<usize>) -> bool {
-    width.is_some_and(|width| width < NARROW)
-}
+/// Terminals narrower than this lose the Build column.
+const NO_BUILD_UNDER: usize = 80;
+/// Terminals narrower than this put each summary on a line of its own.
+const STACKED_UNDER: usize = 50;
 /// The longest From before it is cut.
 const FROM_MAX: usize = 16;
 
 impl Row {
-    fn of(row: &ReportRow, narrow: bool) -> Self {
+    fn of(row: &ReportRow) -> Self {
         let build = match (&row.channel, &row.version) {
             (Some(channel), Some(version)) => format!("{channel} {version}"),
             _ => String::new(),
@@ -217,22 +258,21 @@ impl Row {
         let summary = if row.expired { row.note.clone() } else { row.summary.clone() };
         Self {
             number: row.report.to_string(),
-            when: out::when(&row.created_at, narrow),
+            when: out::when(&row.created_at, true),
             build,
             from: out::fit(&row.sent_by.as_ref().map(out::caller).unwrap_or_default(), Some(FROM_MAX)),
             quiet: row.expired || summary.is_none(),
-            summary: summary.unwrap_or_else(|| {
-                if row.has_screenshot { "Screenshot, no note." } else { "No note." }.to_owned()
-            }),
+            summary: summary.unwrap_or_else(|| out::no_note(row.has_screenshot).to_owned()),
         }
     }
 }
 
 /// The list as aligned columns under a dim header, each summary cut to the terminal's width. Under
-/// 80 columns it drops Build and shows only the time for today's reports. Build is also left out
-/// when no row has one.
+/// 80 columns it drops Build, and under 50 it gives each report two lines: its number, time and
+/// sender, then its summary wrapped and indented. Build is also left out when no row has one.
 fn table(rows: &[Row], style: Style, width: Option<usize>) -> Vec<String> {
-    let show_build = !is_narrow(width) && rows.iter().any(|row| !row.build.is_empty());
+    let stacked = width.is_some_and(|width| width < STACKED_UNDER);
+    let show_build = !width.is_some_and(|width| width < NO_BUILD_UNDER) && rows.iter().any(|row| !row.build.is_empty());
     let header = Row {
         number: "#".to_owned(),
         when: "When".to_owned(),
@@ -256,6 +296,18 @@ fn table(rows: &[Row], style: Style, width: Option<usize>) -> Vec<String> {
         }
         line + &format!("{}{gap}", out::pad(&row.from, widths[3]))
     };
+    if stacked {
+        let indent = " ".repeat(widths[0] + gap.len());
+        let room = width.map_or(usize::MAX, |width| width.saturating_sub(indent.len()).max(12));
+        let mut lines = vec![style.dim(line(&header).trim_end())];
+        for row in rows {
+            lines.push(line(row).trim_end().to_owned());
+            for part in out::wrap(&row.summary, room) {
+                lines.push(format!("{indent}{}", if row.quiet { style.dim(&part) } else { part }));
+            }
+        }
+        return lines;
+    }
     let mut lines = vec![style.dim(&format!("{}{}", line(&header), header.summary))];
     for row in rows {
         let summary = out::fit(&row.summary, summary_width);
@@ -411,6 +463,26 @@ mod tests {
     }
 
     #[test]
+    fn under_50_columns_each_report_takes_two_lines_and_the_summary_wraps() {
+        let long = "The footer overlaps the Save button on a narrow window";
+        let lines = table(&[row(long), row("Short")], Style::detect(), Some(49));
+        assert_eq!(
+            lines,
+            [
+                "#  When          From",
+                "7  10 Dec 21:04  person:owner",
+                "   The footer overlaps the Save button on a",
+                "   narrow window",
+                "7  10 Dec 21:04  person:owner",
+                "   Short",
+            ]
+        );
+        assert!(lines.iter().all(|line| line.chars().count() <= 49));
+        // At 50 it is one line again.
+        assert_eq!(table(&[row("Short")], Style::detect(), Some(50)).len(), 2);
+    }
+
+    #[test]
     fn the_build_column_is_left_out_when_no_report_has_a_build() {
         let mut none = row("Footer");
         none.build = String::new();
@@ -433,10 +505,52 @@ mod tests {
             expired: false,
             note: None,
         };
-        let row = Row::of(&row, false);
+        let row = Row::of(&row);
         assert_eq!(row.from, "agent:job-8b03f…");
         assert_eq!(row.from.chars().count(), 16);
         assert_eq!(row.summary, "Screenshot, no note.");
+    }
+
+    fn send_args(argv: &[&str]) -> SendArgs {
+        #[derive(clap::Parser)]
+        struct Wrapper {
+            #[command(flatten)]
+            args: SendArgs,
+        }
+        let argv = ["send"].into_iter().chain(argv.iter().copied());
+        <Wrapper as clap::Parser>::try_parse_from(argv).ok().unwrap().args
+    }
+
+    fn refused(argv: &[&str]) -> String {
+        match check(&send_args(argv)) {
+            Err(Failure::Usage(message)) => message,
+            _ => panic!("{argv:?} was not refused"),
+        }
+    }
+
+    #[test]
+    fn flags_that_come_together_say_what_is_missing() {
+        assert_eq!(
+            refused(&["--note", "x", "--build-version", "1"]),
+            "--build-version needs --channel, such as --channel beta."
+        );
+        assert_eq!(
+            refused(&["--note", "x", "--commit", "abc"]),
+            "--commit needs --build-version and --channel, such as --build-version 0.4.2 --channel beta."
+        );
+        assert_eq!(
+            refused(&["--note", "x", "--part-id", "a", "--part-file", "f"]),
+            "--part-id needs --part-line, such as --part-line 12."
+        );
+        assert!(check(&send_args(&["--note", "x", "--build-version", "1", "--channel", "beta", "--commit", "abc"])).is_ok());
+    }
+
+    #[test]
+    fn a_report_that_says_nothing_is_refused() {
+        let message = "Say what happened: give --note, --screenshot or both.";
+        assert_eq!(refused(&[]), message);
+        assert_eq!(refused(&["--note", "  \n"]), message);
+        assert!(check(&send_args(&["--screenshot", "a.png"])).is_ok());
     }
 
     #[test]

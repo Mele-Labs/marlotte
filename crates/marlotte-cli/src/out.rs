@@ -88,6 +88,37 @@ pub fn fit(text: &str, max: Option<usize>) -> String {
     }
 }
 
+/// `text` broken into lines of at most `width` characters, at spaces where it can be. A word
+/// longer than a line is cut where the line ends.
+pub fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let mut word: Vec<char> = word.chars().collect();
+        if !current.is_empty() && current.chars().count() + 1 + word.len() <= width {
+            current.push(' ');
+            current.extend(word);
+            continue;
+        }
+        if !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+        }
+        while word.len() > width {
+            lines.push(word.drain(..width).collect());
+        }
+        current = word.into_iter().collect();
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// What stands for a missing note.
+pub fn no_note(has_screenshot: bool) -> &'static str {
+    if has_screenshot { "Screenshot, no note." } else { "No note." }
+}
+
 /// A caller as people write it: `job:8b03ffe6`.
 pub fn caller(caller: &Caller) -> String {
     format!("{}:{}", caller.kind.as_str(), caller.id)
@@ -215,6 +246,14 @@ mod tests {
         assert_eq!(when(&today, true).len(), 5);
         assert!(when(&today, false).len() > 5);
         assert!(when(&earlier, true).len() > 5);
+    }
+
+    #[test]
+    fn wrap_breaks_at_spaces_and_cuts_a_word_that_is_too_long() {
+        assert_eq!(wrap("one two three", 7), ["one two", "three"]);
+        assert_eq!(wrap("abcdefghij k", 4), ["abcd", "efgh", "ij k"]);
+        assert_eq!(wrap("", 4), [""]);
+        assert_eq!(wrap("fits", 40), ["fits"]);
     }
 
     #[test]
