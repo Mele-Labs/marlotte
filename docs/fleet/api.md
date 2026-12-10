@@ -163,7 +163,7 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 | Field | Required | Meaning |
 |---|---|---|
 | `note` | no | What the person wrote |
-| `build` | yes | `{ version, channel, commit }` of the Marlotte that sent it |
+| `build` | no | `{ version, channel, commit? }` of the Marlotte that sent it. `version` and `channel` are required when `build` is sent; `commit` is not. A report from no particular build, such as one sent from a terminal, leaves it out and stores none |
 | `part` | no | `{ id, file, line }` of the part the Report key was pressed on. When sent, all three are required |
 | `voyage` | no | `{ id, title }` of the Voyage in view. When sent, both are required |
 | `screenshot` | no | `{ media_type, data }`, base64 PNG or JPEG. The first bytes of `data` must be those of `media_type` (PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`), else `bad_input` with `field` `screenshot.data` |
@@ -173,9 +173,11 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 
 The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fleet." }`. The app's Feedback footer shows that sentence.
 
-`reports.show` returns the fields above plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. Fleet returns the path, never the bytes. Network clients will read an attachment's bytes through an operation added with the network listener.
+`reports.show` returns the fields above (`build` is null when the report was sent with none, and `build.commit` is null when it had no commit) plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. Fleet returns the path, never the bytes. Network clients will read an attachment's bytes through an operation added with the network listener.
 
-`reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary` (the note's first line), `has_screenshot` and `expired`. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false and `expired` true.
+`reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary`, `has_screenshot`, `expired` and `note`. `summary` is the note's first line, cut to 120 characters on a character boundary and ending in `…` when it was cut; the note itself is kept whole. `channel` and `version` are null for a report sent with no build. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false, `expired` true and `note` set to the one-line note retention left (below), so a list needs no `reports.show` call to say what happened to it. `note` is null for a report still kept.
+
+The result is `{ reports, next_before }`. `next_before` is the number to send as `before` for the next page, or null when no older report matches `channel`. Fleet reads one row more than `limit` to know, so a page that ends exactly at the oldest report has no next page.
 
 ### Retention
 
@@ -253,7 +255,7 @@ Fleet emits these now:
 
 | Type | `data` |
 |---|---|
-| `report.created` | `{ report, build, sent_by, summary }`. `summary` is the note's first line |
+| `report.created` | `{ report, build, sent_by, summary }`. `build` is null for a report sent with none. `summary` is the note's first line, cut as in `reports.list` |
 | `report.pruned` | `{ report, attachments: [kind], note }` |
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |

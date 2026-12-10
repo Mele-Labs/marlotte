@@ -26,7 +26,7 @@ pub use protocol::{Call, ErrorCode, FleetError, Receipt, Reply};
 pub use reports::{
     Attachment, AttachmentKind, Build, CreateReport, Created, ExpiredReport, ImageType, ListReports,
     Part, Pruned, Ref, Report, ReportList, ReportRow, ReportShown, Screenshot, ShowReport,
-    VoyageInView, MAX_ATTACHMENT_BYTES,
+    VoyageInView, MAX_ATTACHMENT_BYTES, SUMMARY_MAX_CHARS,
 };
 pub use settings::{
     SetSetting, Setting, SettingChanged, SettingSpec, Settings, ATTACHMENTS_MAX_BYTES,

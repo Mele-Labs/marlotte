@@ -20,9 +20,10 @@ pub const SETTINGS_CHANGED: &str = "settings.changed";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportCreatedData {
     pub report: u64,
-    pub build: Build,
+    /// Null for a report sent with no build.
+    pub build: Option<Build>,
     pub sent_by: Caller,
-    /// The note's first line.
+    /// The note's first line, at most [`crate::SUMMARY_MAX_CHARS`] characters.
     pub summary: Option<String>,
 }
 

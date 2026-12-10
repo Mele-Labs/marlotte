@@ -8,13 +8,18 @@ use crate::caller::Caller;
 /// Largest attachment Fleet keeps, after base64 decoding: 25 MB.
 pub const MAX_ATTACHMENT_BYTES: u64 = 25 * 1024 * 1024;
 
-/// The Marlotte that sent a report.
+/// Longest `summary`, in characters. A longer first line is cut and ends in `…`.
+pub const SUMMARY_MAX_CHARS: usize = 120;
+
+/// The Marlotte that sent a report. A report sent from no particular build has none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Build {
     pub version: String,
     pub channel: String,
-    pub commit: String,
+    /// Null when the sender did not say.
+    #[serde(default)]
+    pub commit: Option<String>,
 }
 
 /// The part the Report key was pressed on.
@@ -76,7 +81,9 @@ pub struct CreateReport {
     /// What the person wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
-    pub build: Build,
+    /// The Marlotte that sent it; leave out when there is none, such as a report from a terminal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<Build>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<Part>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -126,9 +133,12 @@ impl ListReports {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportList {
     pub reports: Vec<ReportRow>,
+    /// Send this as `before` for the next page; null when no older report matches.
+    pub next_before: Option<u64>,
 }
 
-/// One line of `reports.list`. A removed report has only `report`, `created_at` and `expired`.
+/// One line of `reports.list`. A removed report has only `report`, `created_at`, `expired` and
+/// its `note`. A report sent with no build has a null `channel` and `version`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ReportRow {
     pub report: u64,
@@ -136,10 +146,13 @@ pub struct ReportRow {
     pub channel: Option<String>,
     pub version: Option<String>,
     pub sent_by: Option<Caller>,
-    /// The note's first line.
+    /// The note's first line, at most [`SUMMARY_MAX_CHARS`] characters.
     pub summary: Option<String>,
     pub has_screenshot: bool,
     pub expired: bool,
+    /// What retention left in place of a removed report, such as "Report 142 was removed on 10 Mar
+    /// 2027 because it was older than 90 days."; null for a report still kept.
+    pub note: Option<String>,
 }
 
 /// `reports.show` input.
@@ -162,7 +175,8 @@ pub struct Report {
     pub report: u64,
     pub created_at: String,
     pub note: Option<String>,
-    pub build: Build,
+    /// Null for a report sent with no build.
+    pub build: Option<Build>,
     pub part: Option<Part>,
     pub voyage: Option<VoyageInView>,
     pub attached: Vec<Ref>,

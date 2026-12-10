@@ -9,7 +9,7 @@ use base64::read::DecoderReader;
 use marlotte_fleet_api::{
     Attachment, AttachmentKind, Build, Caller, CreateReport, Created, ExpiredReport, FleetError,
     ImageType, ListReports, Pruned, Report, ReportCreatedData, ReportList, ReportRow, ReportShown,
-    Screenshot, ShowReport, MAX_ATTACHMENT_BYTES, REPORT_CREATED,
+    Screenshot, ShowReport, MAX_ATTACHMENT_BYTES, REPORT_CREATED, SUMMARY_MAX_CHARS,
 };
 use rusqlite::{params, OptionalExtension, Row};
 
@@ -17,10 +17,20 @@ use crate::clock::rfc3339;
 use crate::fleet::Ctx;
 use crate::store::Internal;
 
-/// The note's first line, the one `reports.list` and `report.created` show.
+/// The note's first line, the one `reports.list` and `report.created` show: at most
+/// [`SUMMARY_MAX_CHARS`] characters, ending in `…` when it was cut.
 fn summary(note: Option<&str>) -> Option<String> {
     let line = note?.lines().next()?.trim();
-    (!line.is_empty()).then(|| line.to_owned())
+    if line.is_empty() {
+        return None;
+    }
+    Some(match line.char_indices().nth(SUMMARY_MAX_CHARS) {
+        None => line.to_owned(),
+        Some(_) => {
+            let end = line.char_indices().nth(SUMMARY_MAX_CHARS - 1).map_or(line.len(), |(end, _)| end);
+            format!("{}…", &line[..end])
+        }
+    })
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -98,6 +108,7 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, 
 
     let summary = summary(input.note.as_deref());
     let sent_by = json(ctx.caller)?;
+    let build = input.build.as_ref();
     let part = input.part.as_ref().map(json).transpose()?;
     let voyage = input.voyage.as_ref().map(json).transpose()?;
     let attached = json(&input.attached)?;
@@ -113,9 +124,9 @@ pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, 
                 sent_by,
                 input.note,
                 summary,
-                input.build.version,
-                input.build.channel,
-                input.build.commit,
+                build.map(|build| &build.version),
+                build.map(|build| &build.channel),
+                build.and_then(|build| build.commit.as_ref()),
                 part,
                 voyage,
                 attached,
@@ -196,6 +207,7 @@ fn list_row(row: &Row<'_>) -> rusqlite::Result<ReportRow> {
         summary: row.get(6)?,
         has_screenshot: row.get(7)?,
         expired,
+        note: row.get(8)?,
     })
 }
 
@@ -214,18 +226,23 @@ pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, 
         .prepare_cached(
             "SELECT number, created_at, expired_at, build_channel, build_version, sent_by, summary,
                     EXISTS (SELECT 1 FROM attachments
-                            WHERE report = number AND kind = 'screenshot' AND pruned_at IS NULL)
+                            WHERE report = number AND kind = 'screenshot' AND pruned_at IS NULL),
+                    expired_note
              FROM reports
              WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2)
              ORDER BY number DESC
              LIMIT ?3",
         )
         .internal()?;
-    let reports = stmt
-        .query_map(params![input.before.map(|n| n as i64), input.channel, limit], list_row)
+    // One more than asked for, to know whether an older report matches.
+    let mut reports: Vec<ReportRow> = stmt
+        .query_map(params![input.before.map(|n| n as i64), input.channel, limit + 1], list_row)
         .and_then(Iterator::collect)
         .internal()?;
-    Ok(ReportList { reports })
+    let more = reports.len() > limit as usize;
+    reports.truncate(limit as usize);
+    let next_before = more.then(|| reports.last().map(|row| row.report)).flatten();
+    Ok(ReportList { reports, next_before })
 }
 
 pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, FleetError> {
@@ -253,10 +270,9 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, 
                     report: number,
                     created_at: rfc3339(created_at),
                     note: row.get(3)?,
-                    build: Build {
-                        version: row.get(4)?,
-                        channel: row.get(5)?,
-                        commit: row.get(6)?,
+                    build: match (row.get::<_, Option<String>>(4)?, row.get::<_, Option<String>>(5)?) {
+                        (Some(version), Some(channel)) => Some(Build { version, channel, commit: row.get(6)? }),
+                        _ => None,
                     },
                     part: optional_json(row.get(7)?)?,
                     voyage: optional_json(row.get(8)?)?,

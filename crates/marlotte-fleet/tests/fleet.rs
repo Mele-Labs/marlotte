@@ -129,7 +129,8 @@ fn create_list_show_round_trip_with_every_field_and_a_screenshot() {
             "summary": "The Voyage row clips its title",
             "has_screenshot": true,
             "expired": false,
-        }]})
+            "note": null,
+        }], "next_before": null })
     );
 
     let shown = h.ok("reports.show", json!({ "report": 1 }));
@@ -194,6 +195,64 @@ fn list_pages_and_filters_by_channel() {
 }
 
 #[test]
+fn a_page_says_where_the_next_one_starts_only_when_older_reports_match() {
+    let h = Harness::new();
+    for channel in ["dev", "beta", "dev", "dev"] {
+        h.create(json!({ "build": { "version": "1", "channel": channel } }));
+    }
+    let next = |input: Value| h.ok("reports.list", input)["next_before"].clone();
+    assert_eq!(next(json!({})), Value::Null, "all four fit on a page");
+    assert_eq!(next(json!({ "limit": 4 })), Value::Null, "a page that is exactly full has no next");
+    assert_eq!(next(json!({ "limit": 3 })), json!(2));
+    assert_eq!(next(json!({ "limit": 3, "before": 3 })), Value::Null);
+    assert_eq!(next(json!({ "limit": 2, "channel": "dev" })), json!(3));
+    assert_eq!(next(json!({ "limit": 3, "channel": "dev" })), Value::Null, "only three are on dev");
+    let page = h.ok("reports.list", json!({ "limit": 3 }));
+    assert_eq!(page["reports"].as_array().unwrap().len(), 3, "the extra row is not returned");
+}
+
+#[test]
+fn a_summary_is_cut_to_120_characters_on_a_character_boundary() {
+    let h = Harness::new();
+    let exact = "x".repeat(120);
+    let long = "é".repeat(125);
+    for note in [exact.clone(), long.clone(), format!("{}\nsecond line", "y".repeat(121))] {
+        h.create(json!({ "note": note }));
+    }
+    let list: ReportList = serde_json::from_value(h.ok("reports.list", json!({}))).unwrap();
+    let summaries: Vec<String> = list.reports.iter().rev().map(|row| row.summary.clone().unwrap()).collect();
+    assert_eq!(summaries[0], exact, "120 characters are kept whole");
+    assert_eq!(summaries[1], format!("{}…", "é".repeat(119)), "119 characters and the ellipsis");
+    assert_eq!(summaries[2], format!("{}…", "y".repeat(119)));
+    assert!(summaries.iter().all(|summary| summary.chars().count() <= 120));
+
+    let created: Vec<Value> = h.events(None).events.into_iter().map(|event| event.data["summary"].clone()).collect();
+    assert_eq!(created[1], json!(summaries[1]), "the event carries the same cut summary");
+    let shown = h.ok("reports.show", json!({ "report": 2 }));
+    assert_eq!(shown["note"], json!(long), "the note itself is kept whole");
+}
+
+#[test]
+fn a_report_sent_with_no_build_has_none_and_one_with_no_commit_has_a_null_commit() {
+    let h = Harness::new();
+    assert_eq!(h.create(json!({ "note": "From a terminal" })), 1);
+    assert_eq!(h.create(json!({ "build": { "version": "0.4.2", "channel": "beta" } })), 2);
+
+    assert_eq!(h.ok("reports.show", json!({ "report": 1 }))["build"], Value::Null);
+    assert_eq!(
+        h.ok("reports.show", json!({ "report": 2 }))["build"],
+        json!({ "version": "0.4.2", "channel": "beta", "commit": null })
+    );
+    let list = h.ok("reports.list", json!({}));
+    assert_eq!(list["reports"][1]["channel"], Value::Null);
+    assert_eq!(list["reports"][1]["version"], Value::Null);
+    assert_eq!(list["reports"][0]["channel"], json!("beta"));
+    let events = h.events(None).events;
+    assert_eq!(events[0].data["build"], Value::Null);
+    assert_eq!(events[1].data["build"], json!({ "version": "0.4.2", "channel": "beta", "commit": null }));
+}
+
+#[test]
 fn a_number_never_issued_is_not_found() {
     let h = Harness::new();
     let (code, message, _) = error(&h.call("reports.show", json!({ "report": 9999 })));
@@ -226,11 +285,13 @@ fn numbers_are_never_reused_after_expiry_and_an_expired_report_keeps_its_note() 
         })
     );
     let list: ReportList = serde_json::from_value(h.ok("reports.list", json!({}))).unwrap();
-    let rows: Vec<(u64, bool, Option<String>)> =
-        list.reports.into_iter().map(|row| (row.report, row.expired, row.channel)).collect();
+    let rows: Vec<(u64, bool, Option<String>, Option<String>)> =
+        list.reports.into_iter().map(|row| (row.report, row.expired, row.channel, row.note)).collect();
+    let removed = |n: u64| Some(format!("Report {n} was removed on 10 Mar 2027 because it was older than 90 days."));
     assert_eq!(
         rows,
-        [(3, false, Some("dev".into())), (2, true, None), (1, true, None)]
+        [(3, false, Some("dev".into()), None), (2, true, None, removed(2)), (1, true, None, removed(1))],
+        "a removed report's row carries its note, so a list needs no show for it"
     );
 
     let expired: Vec<Value> = h
@@ -328,8 +389,8 @@ fn a_caller_without_the_grant_is_forbidden() {
 fn bad_input_names_the_field() {
     let h = Harness::new();
     let cases = [
-        ("reports.create", json!({}), "build"),
-        ("reports.create", json!({ "build": { "version": "1", "channel": "dev" } }), "build.commit"),
+        ("reports.create", json!({ "build": { "version": "1" } }), "build.channel"),
+        ("reports.create", json!({ "build": "0.1.0" }), "build"),
         (
             "reports.create",
             json!({ "build": build(), "part": { "id": "p", "file": "f", "line": "forty" } }),
@@ -427,7 +488,8 @@ fn catalogue_lists_every_operation_with_schemas() {
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];
-    assert_eq!(create["required"], json!(["build"]));
+    assert!(create.get("required").is_none(), "a report needs nothing: {create}");
+    assert_eq!(create["$defs"]["Build"]["required"], json!(["version", "channel"]));
 }
 
 #[test]
