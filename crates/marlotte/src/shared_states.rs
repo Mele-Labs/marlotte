@@ -67,13 +67,15 @@ impl From<Outcome> for State {
 pub type Run = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// How a host button looks, as study A2 draws them: filled only for the action that turns a plugin on or grants it
-/// access, accent for a recovery, quiet for the rest, and recessed for one the state cannot use.
+/// access, accent for a recovery, quiet for the rest, and recessed for one the state cannot use. An open one, such as
+/// Inspect while its inspector shows, holds the selection fill.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Look {
     Filled,
     Accent,
     Quiet,
     Recessed,
+    Open,
 }
 
 impl State {
@@ -231,6 +233,7 @@ fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<D
         Look::Accent => ("elevated", "primary", "hover", "pressed"),
         Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
         Look::Recessed => ("sidebar", "ink-secondary", "sidebar", "sidebar"),
+        Look::Open => ("selection", "on-selection", "selection", "pressed"),
     };
     element.relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color(bg)).text_color(theme.color(ink))

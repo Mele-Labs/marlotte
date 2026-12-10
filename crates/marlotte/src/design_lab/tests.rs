@@ -412,6 +412,38 @@ fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_
 }
 
 #[test]
+fn inspect_keeps_a_divider_edge_on_a_held_card_and_holds_the_selection_fill_while_its_inspector_is_open() {
+    let mut lab = Lab::open("lab-inspect");
+    lab.update(|lab, _, cx| lab.set_width(Width::Fixed(1024.), cx));
+    // A point on Inspect's left edge, at its middle, and one inside it, clear of its words.
+    let mut at = |component: &str, state: &str| {
+        lab.update(|lab, window, cx| lab.show(component, state, window, cx));
+        lab.cx.update_window(lab.window.into(), |_, window, cx| {
+            let theme = theme::current(cx);
+            let inspect = cx.global::<crate::labels::LabelBook>()
+                .find(window.window_handle().window_id(), gpui::Role::Button, "Inspect Midnight contrast audit").unwrap().bounds;
+            let image = render_now(window, cx).unwrap();
+            let pixel = |x: Pixels, y: Pixels| {
+                let at = |points: Pixels| (f32::from(points) * window.scale_factor()) as u32;
+                let pixel = image.get_pixel(at(x), at(y)).0;
+                [pixel[0], pixel[1], pixel[2]].map(i32::from)
+            };
+            let near = |seen: [i32; 3], role: &str| {
+                let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
+                seen.iter().zip([r, g, b]).all(|(a, b)| (a - (b * 255.).round() as i32).abs() <= 2)
+            };
+            let (edge, fill) = (pixel(inspect.left() + px(0.5), inspect.center().y), pixel(inspect.left() + px(4.), inspect.top() + px(4.)));
+            (near(edge, "divider"), ["elevated", "selection"].map(|role| near(fill, role)), edge, fill)
+        }).unwrap()
+    };
+    let (edge, [elevated, _], seen, _) = at("drag-resize", "grabbed");
+    assert!(edge, "on a held card Inspect keeps its divider edge: {seen:?}");
+    assert!(elevated, "and the card's elevated fill");
+    let (edge, [_, selection], _, fill) = at("block-wrapper", "inspecting");
+    assert!(edge && selection, "open, it holds the selection fill: {fill:?}");
+}
+
+#[test]
 fn a_block_at_rest_draws_no_divider_line_under_it() {
     let mut lab = Lab::open("lab-no-rule");
     lab.update(|lab, window, cx| lab.show("block-wrapper", "rest", window, cx));

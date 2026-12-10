@@ -574,8 +574,13 @@ impl Page {
 
         // The header: title and source, then the state's chip and the Host Actions pushed right, as A2 draws them.
         let inspected = block.clone();
-        let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, Look::Quiet, window, theme)
+        // Inspect keeps a divider edge, so it still reads as a button on a held card's elevated fill, and takes the
+        // selection fill while its inspector is open.
+        let open = self.inspecting.as_ref() == Some(block);
+        let look = if open { Look::Open } else { Look::Quiet };
+        let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, look, window, theme)
             .debug_selector(|| format!("inspect-{place}"))
+            .border(hairline).border_color(theme.color("divider"))
             .on_click(cx.listener(move |page, _, window, cx| page.inspect(inspected.clone(), window, cx)));
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
             .bg(theme.color("window")).text_color(theme.color("primary"))
