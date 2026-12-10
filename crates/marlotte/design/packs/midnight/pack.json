@@ -1,0 +1,84 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "midnight",
+  "version": "1.0.0",
+  "kind": "appearance",
+  "label": "Midnight",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "bindings": {
+    "window": "#0D141C",
+    "on-window": "#E3E9EE",
+    "canvas": "#101923",
+    "on-canvas": "#E3E9EE",
+    "surface": "#101923",
+    "on-surface": "#E3E9EE",
+    "sidebar": "#141F2B",
+    "on-sidebar": "#E3E9EE",
+    "elevated": "#1B2936",
+    "on-elevated": "#E3E9EE",
+    "selection": "#263A46",
+    "on-selection": "#E3E9EE",
+    "divider": "#293847",
+    "primary": "#86CBBB",
+    "on-primary": "#0D141C",
+    "ink-primary": "#E3E9EE",
+    "ink-secondary": "#A4B6C4",
+    "ink-muted": "#8FA3B3",
+    "disabled-surface": "#1B2936",
+    "disabled-ink": "#8FA3B3",
+    "code-surface": "#0D141C",
+    "on-code-surface": "#E3E9EE",
+    "success": "#86CBBB",
+    "on-success": "#0D141C",
+    "execution": "#83B6D9",
+    "on-execution": "#0D141C",
+    "coordination": "#8FA2F7",
+    "on-coordination": "#0D141C",
+    "attention": "#E3B47D",
+    "on-attention": "#0D141C",
+    "failure": "#D98282",
+    "on-failure": "#0D141C",
+    "focus": "#8FA2F7",
+    "family.display": [
+      "SF Pro",
+      "Inter",
+      "sans-serif"
+    ],
+    "family.body": [
+      "SF Pro",
+      "Inter",
+      "sans-serif"
+    ],
+    "family.mono": [
+      "SF Mono",
+      "JetBrains Mono",
+      "monospace"
+    ],
+    "radius-xs": 2,
+    "radius-sm": 4,
+    "radius-md": 6,
+    "radius-full": 9999,
+    "bg-base": {
+      "ref": "surface"
+    },
+    "bg-hover": {
+      "ref": "elevated"
+    },
+    "fg": {
+      "ref": "on-surface"
+    },
+    "outline-variant": {
+      "ref": "divider"
+    },
+    "row-font-weight": 600
+  },
+  "author": "Marlotte design",
+  "attribution": "Midnight appearance tokens, accepted design system export 01",
+  "redistribution": "Ships with Marlotte under MIT or Apache-2.0"
+}

@@ -1,0 +1,85 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "fieldnotes",
+  "version": "1.0.0",
+  "kind": "appearance",
+  "label": "Fieldnotes",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "bindings": {
+    "window": "#EFEAE0",
+    "on-window": "#1F2421",
+    "canvas": "#F7F3EA",
+    "on-canvas": "#1F2421",
+    "surface": "#F7F3EA",
+    "on-surface": "#1F2421",
+    "sidebar": "#EDE6D8",
+    "on-sidebar": "#1F2421",
+    "elevated": "#FFFFFF",
+    "on-elevated": "#1F2421",
+    "selection": "#DFEAE2",
+    "on-selection": "#1F2421",
+    "divider": "#D6CEC0",
+    "primary": "#2E5A44",
+    "on-primary": "#FFFFFF",
+    "ink-primary": "#1F2421",
+    "ink-secondary": "#4C544F",
+    "ink-muted": "#5B635E",
+    "disabled-surface": "#E6DFD1",
+    "disabled-ink": "#5B635E",
+    "code-surface": "#1A2023",
+    "on-code-surface": "#E6ECEF",
+    "success": "#2E5A44",
+    "on-success": "#FFFFFF",
+    "execution": "#2C5E7A",
+    "on-execution": "#FFFFFF",
+    "coordination": "#5B4B7D",
+    "on-coordination": "#FFFFFF",
+    "attention": "#8A5218",
+    "on-attention": "#FFFFFF",
+    "failure": "#9B3F2D",
+    "on-failure": "#FFFFFF",
+    "focus": "#2E5A44",
+    "family.display": [
+      "New York",
+      "Newsreader",
+      "Georgia",
+      "serif"
+    ],
+    "family.body": [
+      "SF Pro",
+      "Inter",
+      "sans-serif"
+    ],
+    "family.mono": [
+      "SF Mono",
+      "JetBrains Mono",
+      "monospace"
+    ],
+    "radius-xs": 2,
+    "radius-sm": 4,
+    "radius-md": 8,
+    "radius-full": 9999,
+    "bg-base": {
+      "ref": "surface"
+    },
+    "bg-hover": {
+      "ref": "elevated"
+    },
+    "fg": {
+      "ref": "on-surface"
+    },
+    "outline-variant": {
+      "ref": "divider"
+    },
+    "row-font-weight": 600
+  },
+  "author": "Marlotte design",
+  "attribution": "Fieldnotes appearance tokens, accepted design system export 01",
+  "redistribution": "Ships with Marlotte under MIT or Apache-2.0"
+}

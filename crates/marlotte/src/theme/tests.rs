@@ -1,0 +1,432 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gpui::{px, Hsla, Rgba, TestAppContext};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+use super::pack::{load_dir, Decoded, Refusal, Store, Token};
+use super::*;
+
+const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
+const CREW_A: &str = "test-pattern-crew-a";
+const CREW_B: &str = "test-pattern-crew-b";
+const ILLUSTRATION: &str = "test-pattern-illustration";
+
+/// An empty directory of its own under the system temp directory.
+pub(crate) fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("marlotte-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), to.join(entry.file_name())).unwrap();
+    }
+}
+
+fn pattern(id: &str) -> PathBuf {
+    Path::new(PATTERNS).join(id)
+}
+
+fn pick(id: &str) -> Option<PackRef> {
+    Some(PackRef::new(id, "1.0.0"))
+}
+
+/// Copies `source` into a scratch pack, lets `edit` change it, and imports it into a fresh store.
+fn import_edited(name: &str, source: &Path, edit: impl FnOnce(&Path, &mut Value)) -> Result<(), Refusal> {
+    let dir = scratch(name);
+    let pack = dir.join("pack");
+    copy(source, &pack);
+    let mut manifest: Value = serde_json::from_slice(&fs::read(pack.join("pack.json")).unwrap()).unwrap();
+    edit(&pack, &mut manifest);
+    fs::write(pack.join("pack.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+    let imported = Store::new(dir.join("store")).import(&pack, &mut Decoded::new()).map(drop);
+    assert!(imported.is_ok() || !dir.join("store/installed").exists(), "a refused pack is not installed");
+    fs::remove_dir_all(dir).unwrap();
+    imported
+}
+
+fn refused(name: &str, source: &Path, edit: impl FnOnce(&Path, &mut Value)) -> Refusal {
+    import_edited(name, source, edit).expect_err("the pack is refused")
+}
+
+fn midnight() -> PathBuf {
+    Path::new(BUILT_IN).join(MIDNIGHT)
+}
+
+#[test]
+fn the_built_in_and_test_pattern_packs_load() {
+    let mut decoded = Decoded::new();
+    let midnight = load_dir(&midnight(), &mut decoded).unwrap();
+    assert_eq!(midnight.tokens["window"], Token::Color(Rgba::try_from("#0D141C").unwrap().into()));
+    assert_eq!(midnight.tokens["bg-hover"], midnight.tokens["elevated"]);
+    assert_eq!(midnight.tokens["radius-md"], Token::Length(px(6.)));
+    let fieldnotes = load_dir(&Path::new(BUILT_IN).join(FIELDNOTES), &mut decoded).unwrap();
+    assert_eq!(fieldnotes.tokens["radius-md"], Token::Length(px(8.)));
+    let crew = load_dir(&pattern(CREW_A), &mut decoded).unwrap();
+    let working = &crew.art["first-mate.working"];
+    assert_eq!((working.width, working.height, working.frames.len()), (96, 128, 6));
+    assert!(crew.manifest.attribution.starts_with("Test pattern"));
+    assert!(load_dir(&pattern(ILLUSTRATION), &mut decoded).unwrap().art.contains_key("voyage.atmosphere"));
+}
+
+#[test]
+fn refuses_an_incompatible_major() {
+    assert_eq!(refused("major", &midnight(), |_, m| m["format"]["major"] = 2.into()), Refusal::IncompatibleMajor(2));
+}
+
+#[test]
+fn refuses_an_unsupported_registry_version() {
+    assert_eq!(refused("registry", &midnight(), |_, m| m["registry"] = json!([2])), Refusal::UnsupportedRegistry(vec![2]));
+}
+
+#[test]
+fn refuses_an_unknown_required_feature() {
+    let refusal = refused("feature", &pattern(CREW_A), |_, m| m["required_features"] = json!(["crew.video"]));
+    assert_eq!(refusal, Refusal::UnknownFeature("crew.video".into()));
+}
+
+#[test]
+fn refuses_unknown_roles_states_and_slots() {
+    let role = refused("role", &midnight(), |_, m| m["bindings"]["maritime-deck"] = "#000000".into());
+    assert_eq!(role, Refusal::Unknown("maritime-deck".into()));
+    let state = refused("state", &pattern(CREW_B), |_, m| {
+        m["assets"]["first-mate.dancing"] = m["assets"]["first-mate.neutral"].clone();
+    });
+    assert_eq!(state, Refusal::Unknown("first-mate.dancing".into()));
+    let slot = refused("slot", &pattern(ILLUSTRATION), |_, m| {
+        m["assets"]["boot.background"] = m["assets"]["workspace.empty"].clone();
+    });
+    assert_eq!(slot, Refusal::Unknown("boot.background".into()));
+}
+
+#[test]
+fn refuses_a_missing_required_binding() {
+    let refusal = refused("missing", &midnight(), |_, m| {
+        m["bindings"].as_object_mut().unwrap().remove("surface");
+    });
+    assert_eq!(refusal, Refusal::MissingBinding("surface".into()));
+}
+
+#[test]
+fn refuses_an_alias_cycle() {
+    let refusal = refused("cycle", &midnight(), |_, m| {
+        m["bindings"]["bg-base"] = json!({"ref": "bg-hover"});
+        m["bindings"]["bg-hover"] = json!({"ref": "bg-base"});
+    });
+    assert_eq!(refusal, Refusal::AliasCycle(vec!["bg-base".into(), "bg-hover".into(), "bg-base".into()]));
+}
+
+#[test]
+fn refuses_a_value_of_the_wrong_type() {
+    let refusal = refused("value", &midnight(), |_, m| m["bindings"]["radius-md"] = "6px".into());
+    assert!(matches!(refusal, Refusal::WrongValue(why) if why.starts_with("radius-md")));
+    let alias = refused("alias-type", &midnight(), |_, m| m["bindings"]["fg"] = json!({"ref": "radius-md"}));
+    assert!(matches!(alias, Refusal::WrongValue(why) if why.contains("radius-md")));
+}
+
+fn first_path(m: &mut Value) -> &mut Value {
+    &mut m["assets"]["first-mate.neutral"]["path"]
+}
+
+#[test]
+fn refuses_absolute_and_escaping_paths() {
+    let absolute = refused("absolute", &pattern(CREW_B), |_, m| *first_path(m) = "/etc/hosts".into());
+    assert_eq!(absolute, Refusal::AbsolutePath("/etc/hosts".into()));
+    let up = refused("traversal", &pattern(CREW_B), |_, m| *first_path(m) = "../first-mate-neutral.png".into());
+    assert_eq!(up, Refusal::Traversal("../first-mate-neutral.png".into()));
+}
+
+#[test]
+fn refuses_a_symlink() {
+    let refusal = refused("symlink", &pattern(CREW_B), |pack, _| {
+        std::os::unix::fs::symlink("/etc/hosts", pack.join("hosts.png")).unwrap();
+    });
+    assert_eq!(refusal, Refusal::Symlink("hosts.png".into()));
+}
+
+#[test]
+fn refuses_two_paths_to_one_file() {
+    let refusal = refused("duplicate", &pattern(CREW_B), |_, m| {
+        m["assets"]["first-mate.thinking"]["path"] = "First-Mate-Neutral.png".into();
+    });
+    assert_eq!(refusal, Refusal::DuplicatePath("First-Mate-Neutral.png".into()));
+}
+
+#[test]
+fn refuses_a_digest_mismatch() {
+    let refusal = refused("digest", &pattern(CREW_B), |_, m| {
+        m["assets"]["first-mate.neutral"]["sha256"] = "00".repeat(32).into();
+    });
+    assert_eq!(refusal, Refusal::DigestMismatch("first-mate-neutral.png".into()));
+}
+
+#[test]
+fn refuses_media_that_is_not_the_declared_png() {
+    let jpeg = refused("jpeg", &pattern(CREW_B), |_, m| m["assets"]["first-mate.neutral"]["media_type"] = "image/jpeg".into());
+    assert_eq!(jpeg, Refusal::NotPng("first-mate-neutral.png".into()));
+    let text = refused("not-png", &pattern(CREW_B), |pack, m| {
+        fs::write(pack.join("note.png"), b"not an image").unwrap();
+        let digest = Sha256::digest(b"not an image").iter().map(|b| format!("{b:02x}")).collect::<String>();
+        m["assets"]["first-mate.neutral"]["path"] = "note.png".into();
+        m["assets"]["first-mate.neutral"]["sha256"] = digest.into();
+    });
+    assert_eq!(text, Refusal::NotPng("note.png".into()));
+    let size = refused("dimensions", &pattern(CREW_B), |_, m| m["assets"]["first-mate.neutral"]["width"] = 113.into());
+    assert_eq!(size, Refusal::Dimensions("first-mate-neutral.png".into()));
+}
+
+#[test]
+fn refuses_packs_over_the_limits() {
+    let big = refused("bytes", &pattern(CREW_B), |pack, _| {
+        fs::write(pack.join("filler.bin"), vec![0; pack::FILE_BYTES as usize + 1]).unwrap();
+    });
+    assert!(matches!(big, Refusal::TooLarge(why) if why.starts_with("filler.bin")));
+    let side = refused("side", &pattern(CREW_B), |_, m| m["assets"]["first-mate.neutral"]["width"] = 4096.into());
+    assert!(matches!(side, Refusal::TooLarge(why) if why.contains("4096x112")));
+    let frames = refused("frames", &pattern(CREW_A), |_, m| {
+        let frame = m["assets"]["first-mate.working"]["frames"][0].clone();
+        m["assets"]["first-mate.working"]["frames"] = Value::Array(vec![frame; pack::MAX_FRAMES + 1]);
+    });
+    assert!(matches!(frames, Refusal::TooLarge(why) if why.contains("25 frames")));
+    let long = refused("duration", &pattern(CREW_A), |_, m| m["assets"]["first-mate.working"]["frame_ms"] = 1000.into());
+    assert!(matches!(long, Refusal::TooLarge(why) if why.contains("6000 ms")));
+}
+
+#[test]
+fn a_version_installs_once() {
+    let dir = scratch("conflict");
+    let store = Store::new(dir.join("store"));
+    let mut decoded = Decoded::new();
+    store.import(&midnight(), &mut decoded).unwrap();
+    store.import(&midnight(), &mut decoded).expect("the same pack again is a no-op");
+    let edited = dir.join("edited");
+    copy(&midnight(), &edited);
+    let text = fs::read_to_string(edited.join("pack.json")).unwrap().replace("#0D141C", "#000000");
+    fs::write(edited.join("pack.json"), text).unwrap();
+    assert_eq!(store.import(&edited, &mut decoded).err(), Some(Refusal::Conflict("midnight@1.0.0".into())));
+    assert!(fs::read_dir(dir.join("store/staging")).unwrap().next().is_none(), "staging is cleared");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn relative_luminance(color: Hsla) -> f32 {
+    let Rgba { r, g, b, .. } = color.to_rgb();
+    let linear = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+}
+
+fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let (a, b) = (relative_luminance(a), relative_luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// Text pairs at 4.5:1, and focus and filled indicators at 3:1 against every surface they sit on. Dividers are
+/// decorative separators, not required indicators, so they are not held to 3:1 (they sit at 1.2 to 1.6).
+#[test]
+fn both_appearances_meet_the_contrast_minimums() {
+    let host = &registry().host.accessibility;
+    let surfaces = ["window", "canvas", "surface", "sidebar", "elevated", "selection"];
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
+        let color = |role: &str| match pack.tokens[role] {
+            Token::Color(color) => color,
+            _ => unreachable!(),
+        };
+        let mut checked = 0;
+        for role in registry().appearance.keys().filter_map(|name| name.strip_prefix("on-")) {
+            let ratio = contrast(color(&format!("on-{role}")), color(role));
+            assert!(ratio >= host.min_text_contrast, "{id}: on-{role} on {role} is {ratio:.2}:1");
+            checked += 1;
+        }
+        assert_eq!(checked, 13);
+        for (ink, ground) in ["ink-primary", "ink-secondary", "ink-muted"].iter().flat_map(|ink| surfaces.map(|s| (*ink, s)))
+            .chain([("disabled-ink", "disabled-surface")])
+        {
+            let ratio = contrast(color(ink), color(ground));
+            assert!(ratio >= host.min_text_contrast, "{id}: {ink} on {ground} is {ratio:.2}:1");
+        }
+        for indicator in ["focus", "primary", "success", "execution", "coordination", "attention", "failure"] {
+            for ground in surfaces {
+                let ratio = contrast(color(indicator), color(ground));
+                assert!(ratio >= host.min_ui_contrast, "{id}: {indicator} against {ground} is {ratio:.2}:1");
+            }
+        }
+    }
+}
+
+fn init_in(dir: &Path, cx: &mut TestAppContext) {
+    cx.update(|cx| assert_eq!(init(dir, cx), Ok(None)));
+}
+
+fn import_patterns(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        for id in [CREW_A, CREW_B, ILLUSTRATION] {
+            assert_eq!(import(&pattern(id), cx), Ok(PackRef::new(id, "1.0.0")));
+        }
+    });
+}
+
+fn select_ok(selection: Selection, cx: &mut TestAppContext) -> Arc<ThemeSnapshot> {
+    cx.update(|cx| {
+        select(selection, cx).unwrap();
+        current(cx)
+    })
+}
+
+#[gpui::test]
+fn midnight_is_built_in_and_generation_one(cx: &mut TestAppContext) {
+    let dir = scratch("built-in");
+    init_in(&dir, cx);
+    let snapshot = cx.update(|cx| current(cx));
+    assert_eq!(snapshot.generation, 1);
+    assert_eq!(snapshot.appearance.manifest.id, MIDNIGHT);
+    assert_eq!(snapshot.color("bg-base"), snapshot.color("surface"));
+    assert_eq!(snapshot.text("title-md").line_height, px(24.));
+    assert!(snapshot.crew.is_none() && snapshot.illustration("workspace.empty").is_none());
+    let look = snapshot.crew("first-mate", "working");
+    assert_eq!((look.step, look.monogram, look.name), (CrewStep::Monogram, "FM", "First mate"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn explicit_choice_beats_the_preset_which_beats_the_built_in(cx: &mut TestAppContext) {
+    let dir = scratch("precedence");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let mut selection = Selection { preset: Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_A), illustration: None }, ..Default::default() };
+    let preset = select_ok(selection.clone(), cx);
+    assert_eq!((preset.appearance.manifest.id.as_str(), preset.crew.as_ref().unwrap().manifest.id.as_str()), (FIELDNOTES, CREW_A));
+    selection.explicit = Picks { appearance: pick(MIDNIGHT), crew: pick(CREW_B), illustration: None };
+    let mixed = select_ok(selection, cx);
+    assert_eq!(mixed.generation, 3);
+    assert_eq!((mixed.appearance.manifest.id.as_str(), mixed.crew.as_ref().unwrap().manifest.id.as_str()), (MIDNIGHT, CREW_B));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn crew_art_falls_back_requested_neutral_built_in_monogram(cx: &mut TestAppContext) {
+    let dir = scratch("fallback");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let selection = Selection { explicit: Picks { crew: pick(CREW_A), ..Default::default() }, ..Default::default() };
+    let snapshot = select_ok(selection.clone(), cx);
+    let working = snapshot.crew("first-mate", "working");
+    assert_eq!(working.step, CrewStep::Requested);
+    assert_eq!(working.art.unwrap().frames.len(), 6);
+    assert_eq!(snapshot.crew("navigator", "thinking").step, CrewStep::Requested);
+    let neutral = snapshot.crew("navigator", "working");
+    assert_eq!(neutral.step, CrewStep::Neutral);
+    assert!(Arc::ptr_eq(&neutral.art.unwrap().still, &snapshot.crew("navigator", "neutral").art.unwrap().still));
+    assert_eq!(snapshot.crew("bosun", "working").step, CrewStep::Monogram);
+
+    cx.update(|cx| set_builtin_crew(pick(CREW_B), cx));
+    let snapshot = select_ok(selection, cx);
+    let built_in = snapshot.crew("bosun", "working");
+    assert_eq!((built_in.step, built_in.art.unwrap().width), (CrewStep::BuiltIn, 112));
+    let monogram = snapshot.crew("quartermaster", "thinking");
+    assert_eq!((monogram.step, monogram.monogram), (CrewStep::Monogram, "QM"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn character_art_off_goes_straight_to_the_monogram(cx: &mut TestAppContext) {
+    let dir = scratch("no-art");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    cx.update(|cx| set_builtin_crew(pick(CREW_B), cx));
+    let selection = Selection { explicit: Picks { crew: pick(CREW_A), ..Default::default() }, character_art: false, ..Default::default() };
+    let snapshot = select_ok(selection, cx);
+    for (role, state) in [("first-mate", "working"), ("navigator", "working"), ("bosun", "neutral")] {
+        let look = snapshot.crew(role, state);
+        assert_eq!((look.step, look.art.is_none()), (CrewStep::Monogram, true), "{role}.{state}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn appearance_and_illustration_swap_alone(cx: &mut TestAppContext) {
+    let dir = scratch("swap");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let mut selection = Selection { explicit: Picks { crew: pick(CREW_A), illustration: pick(ILLUSTRATION), ..Default::default() }, ..Default::default() };
+    let before = select_ok(selection.clone(), cx);
+    selection.explicit.appearance = pick(FIELDNOTES);
+    let restyled = select_ok(selection.clone(), cx);
+    assert_ne!(restyled.color("surface"), before.color("surface"));
+    // The same art, decoded once, across generations.
+    let still = |s: &ThemeSnapshot| s.crew("first-mate", "working").art.unwrap().still.clone();
+    assert!(Arc::ptr_eq(&still(&before), &still(&restyled)));
+    let empty = |s: &ThemeSnapshot| s.illustration("workspace.empty").unwrap().still.clone();
+    assert!(Arc::ptr_eq(&empty(&before), &empty(&restyled)));
+
+    selection.explicit.illustration = None;
+    let collapsed = select_ok(selection, cx);
+    assert!(collapsed.illustration("workspace.empty").is_none() && collapsed.illustration("voyage.atmosphere").is_none());
+    assert_eq!(collapsed.color("surface"), restyled.color("surface"));
+    assert!(Arc::ptr_eq(&still(&collapsed), &still(&restyled)));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn a_refused_selection_changes_nothing(cx: &mut TestAppContext) {
+    let dir = scratch("refused");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let good = Selection { explicit: Picks { crew: pick(CREW_A), ..Default::default() }, ..Default::default() };
+    select_ok(good.clone(), cx);
+    let saved = fs::read(dir.join(PREFERENCE)).unwrap();
+    let missing = Selection { explicit: Picks { appearance: pick("harbour"), ..good.explicit.clone() }, ..good.clone() };
+    let wrong_kind = Selection { explicit: Picks { appearance: pick(CREW_B), ..good.explicit.clone() }, ..good.clone() };
+    cx.update(|cx| {
+        assert_eq!(select(missing, cx).unwrap_err().refusal, Refusal::NotInstalled("harbour@1.0.0".into()));
+        let report = select(wrong_kind, cx).unwrap_err();
+        assert_eq!(report.to_string(), "test-pattern-crew-b@1.0.0: test-pattern-crew-b@1.0.0 is not a Appearance pack; the previous appearance stays");
+        let bad = scratch("refused-import");
+        copy(&midnight(), &bad);
+        fs::write(bad.join("pack.json"), b"{\"format\": {\"major\": 9}}").unwrap();
+        assert_eq!(import(&bad, cx).unwrap_err().refusal, Refusal::IncompatibleMajor(9));
+        fs::remove_dir_all(bad).unwrap();
+        let snapshot = current(cx);
+        assert_eq!((snapshot.generation, &snapshot.selection), (2, &good));
+    });
+    assert_eq!(fs::read(dir.join(PREFERENCE)).unwrap(), saved);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn the_selection_is_restored_from_the_preference(cx: &mut TestAppContext) {
+    let dir = scratch("restore");
+    init_in(&dir, cx);
+    import_patterns(cx);
+    let chosen = Selection { explicit: Picks { appearance: pick(FIELDNOTES), crew: pick(CREW_B), illustration: pick(ILLUSTRATION) }, ..Default::default() };
+    select_ok(chosen.clone(), cx);
+    let saved: Value = serde_json::from_slice(&fs::read(dir.join(PREFERENCE)).unwrap()).unwrap();
+    assert_eq!(saved["explicit"]["crew"], json!({"id": CREW_B, "version": "1.0.0"}));
+    let mut later = TestAppContext::single();
+    init_in(&dir, &mut later);
+    let restored = later.update(|cx| current(cx));
+    assert_eq!((restored.generation, &restored.selection), (1, &chosen));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn pack_families_resolve_to_faces_this_mac_has() {
+    let mut cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        None,
+        Arc::new(gpui_apple::AppleTextSystem::new()),
+    );
+    let dir = scratch("faces");
+    init_in(&dir, &mut cx);
+    let midnight = cx.update(|cx| current(cx));
+    assert_eq!((midnight.family("display"), midnight.family("mono")), (".SystemUIFont".into(), ".SF NS Mono".into()));
+    let fieldnotes = select_ok(Selection { explicit: Picks { appearance: pick(FIELDNOTES), ..Default::default() }, ..Default::default() }, &mut cx);
+    assert_eq!((fieldnotes.family("display"), fieldnotes.family("body")), (".New York".into(), ".SystemUIFont".into()));
+    fs::remove_dir_all(dir).unwrap();
+}

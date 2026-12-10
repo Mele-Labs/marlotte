@@ -1,0 +1,51 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "test-pattern-crew-b",
+  "version": "1.0.0",
+  "kind": "crew",
+  "label": "Test pattern B",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "assets": {
+    "first-mate.neutral": {
+      "path": "first-mate-neutral.png",
+      "media_type": "image/png",
+      "width": 112,
+      "height": 112,
+      "sha256": "b086ae0ace4cfb360c5604c703d4c1266a748315064ed80e28b7a12975dad877",
+      "fit": "contain"
+    },
+    "first-mate.thinking": {
+      "path": "first-mate-thinking.png",
+      "media_type": "image/png",
+      "width": 112,
+      "height": 112,
+      "sha256": "51c81d81bf1034f1ef851e1e979410cfe1e6d6a0578a1118513fb4d1f81c6c46",
+      "fit": "contain"
+    },
+    "bosun.neutral": {
+      "path": "bosun-neutral.png",
+      "media_type": "image/png",
+      "width": 112,
+      "height": 112,
+      "sha256": "483a7e17f3e6069453683c5e6321ef3056e775ab8d516e159d6994b0970a3225",
+      "fit": "contain"
+    },
+    "lookout.neutral": {
+      "path": "lookout-neutral.png",
+      "media_type": "image/png",
+      "width": 112,
+      "height": 112,
+      "sha256": "254f54e4f2b1dee2de3e40d1a5fd2b3aefec95de7f40b2167552cbf110c22a40",
+      "fit": "contain"
+    }
+  },
+  "author": "Marlotte engineering",
+  "attribution": "Test pattern: generated geometric shapes, not crew or illustration art",
+  "redistribution": "Test fixture only; do not ship"
+}

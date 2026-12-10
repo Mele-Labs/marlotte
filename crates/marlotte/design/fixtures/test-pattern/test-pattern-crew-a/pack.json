@@ -1,0 +1,100 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "test-pattern-crew-a",
+  "version": "1.0.0",
+  "kind": "crew",
+  "label": "Test pattern A",
+  "registry": [
+    1
+  ],
+  "required_features": [
+    "crew.animation"
+  ],
+  "assets": {
+    "first-mate.neutral": {
+      "path": "first-mate-neutral.png",
+      "media_type": "image/png",
+      "width": 96,
+      "height": 128,
+      "sha256": "4cddb250ad9dc01fefbf895c73e11212637be815a0c320f35ed47f4bb70c2428",
+      "fit": "contain"
+    },
+    "first-mate.working": {
+      "frames": [
+        {
+          "path": "first-mate-working-0.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "bead5be85b38f2351dc3e556ff6b0ffc5b8808c6546ce28d8dd07b4fcfb71804"
+        },
+        {
+          "path": "first-mate-working-1.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "a444054f6f0d56ea35125a869d7c072be76975ceffacc26f5ca883bc3ca7cf1c"
+        },
+        {
+          "path": "first-mate-working-2.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "37285a756ff69ffeeac63b2992cb3de910a733c1962312868dfd24bd3d324fa5"
+        },
+        {
+          "path": "first-mate-working-3.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "b9503b5b0fb9000a474d90e89abb81b491c8bebc26ac4170da402cbd7f494e14"
+        },
+        {
+          "path": "first-mate-working-4.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "2605f7abcc8f88173551502ea3b806d3cec011dfe92ecc1ac4037a9024cf7dcb"
+        },
+        {
+          "path": "first-mate-working-5.png",
+          "media_type": "image/png",
+          "width": 96,
+          "height": 128,
+          "sha256": "7170c939be1bebac22a40bd901400093868a983ab4f891d1f15a6e1f34d705dc"
+        }
+      ],
+      "frame_ms": 120,
+      "poster": {
+        "path": "first-mate-working-poster.png",
+        "media_type": "image/png",
+        "width": 96,
+        "height": 128,
+        "sha256": "76c4da877dfd91ade3af287616f3c61d2ae4eef7dbe2ed86ff83d2da673fca58"
+      },
+      "fit": "contain"
+    },
+    "navigator.neutral": {
+      "path": "navigator-neutral.png",
+      "media_type": "image/png",
+      "width": 96,
+      "height": 128,
+      "sha256": "760f265141885d4e6fc749867bc293a4d423dc94a6ddfd7e355fc68ea6424e8e",
+      "fit": "contain"
+    },
+    "navigator.thinking": {
+      "path": "navigator-thinking.png",
+      "media_type": "image/png",
+      "width": 96,
+      "height": 128,
+      "sha256": "3c405924f0a77afc0a1e3e36c557032212b11ebc47ec7c7ab932328ea7244f0e",
+      "fit": "contain"
+    }
+  },
+  "author": "Marlotte engineering",
+  "attribution": "Test pattern: generated geometric shapes, not crew or illustration art",
+  "redistribution": "Test fixture only; do not ship"
+}

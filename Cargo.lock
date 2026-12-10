@@ -3640,8 +3640,12 @@ version = "0.0.0"
 dependencies = [
  "gpui-component",
  "gpui-pre",
+ "gpui-pre-apple",
  "gpui-pre-platform",
+ "image",
+ "serde",
  "serde_json",
+ "sha2 0.11.1",
  "wuff",
 ]
 

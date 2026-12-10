@@ -1,0 +1,35 @@
+{
+  "format": {
+    "major": 1,
+    "minor": 0
+  },
+  "id": "test-pattern-illustration",
+  "version": "1.0.0",
+  "kind": "illustration",
+  "label": "Test pattern illustration",
+  "registry": [
+    1
+  ],
+  "required_features": [],
+  "assets": {
+    "workspace.empty": {
+      "path": "workspace-empty.png",
+      "media_type": "image/png",
+      "width": 320,
+      "height": 160,
+      "sha256": "00841464b2a394b2eace5bea2e547745374759c6bff56f07778ca1141094b441",
+      "fit": "contain"
+    },
+    "voyage.atmosphere": {
+      "path": "voyage-atmosphere.png",
+      "media_type": "image/png",
+      "width": 640,
+      "height": 120,
+      "sha256": "fa0e419e0b0bba92ee24b321094fadd15040199c8f92a59c1ccc0fb95c05f7bb",
+      "fit": "cover"
+    }
+  },
+  "author": "Marlotte engineering",
+  "attribution": "Test pattern: generated geometric shapes, not crew or illustration art",
+  "redistribution": "Test fixture only; do not ship"
+}
