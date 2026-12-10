@@ -132,3 +132,14 @@ Mechanism: the `ux-reviewer` subagent of the implementing Job (`ux-review-workfl
 
 ## Resolution
 
+
+Filled in by the owning Job, session 3cffcbec.
+
+| Finding | Status | Commit | What changed |
+|---|---|---|---|
+| UXR-20261210-crew-portraits-1 | resolved | f7c6214 | The avatar draws each still from a copy area-averaged in premultiplied colour to the frame's device pixels (box side times the window's scale), cached by the decoded image, output width and height, and dropped past 256 renditions. The art is unchanged. `design_lab::tests::the_crew_portraits_draw_at_their_frames_pixel_size` checks every role at 24, 32, 48 and 64 pt draws from a rendition no larger than its frame's device pixels; the containment test still holds. Illustration art takes the same path in `art_image` and isn't resampled yet. Renders were 2x only: the headless renderer takes this Mac's scale, so 1x wasn't rendered. |
+| UXR-20261210-crew-portraits-2 | resolved | eccf24b | The theme proof's Crew control cycles none, Expedition Crew, test pattern A, test pattern B. Only the test-pattern packs are captioned "test pattern". `theme_proof::tests::the_crew_control_reaches_the_shipped_crew_and_captions_only_test_patterns`. |
+| UXR-20261210-crew-portraits-3 | open | | Left for design: ledger `expedition-crew-portraits`, design question 5. No host offsets. |
+| UXR-20261210-crew-portraits-4 | resolved | 95543b6 | The role columns wrap on a narrow frame, the grid scrolls down to the lines below the frame's foot, and the caption column's head counts the roles. `design_lab::tests::the_crew_portraits_reach_every_role_at_the_narrowest_width`. The `alignment` state keeps its single row. |
+
+Process note: the Design Lab now prints its flags and quits on `--help`, `-h` or an unknown flag, before the application starts (b15290b).
