@@ -32,3 +32,17 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-22 | Minor | Shared button (`shared-states`) | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-23 | Suggestion | Channel menu hint line, popover Later | open | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-24 | Suggestion | Components plan: checkbox | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
+| UXR-20261210-voyage-slice-1 | Blocking | Voyage workspace 10B (shared components) | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-2 | Major | Placement toast | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-3 | Major | drag-resize (drag preview) | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-4 | Major | Two-column layout and divider | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-5 | Major | drag-resize (copy) | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-6 | Major | Live Verification, receipt, approval | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-7 | Major | Workspace shell widths, sidebar | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-8 | Major | Fieldnotes nav selection, code output | awaiting decision | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-9 | Minor | illustration-slot voyage.atmosphere | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-10 | Minor | drag-resize (height presets) | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-11 | Minor | Plan-step row | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-12 | Minor | Voyage header chips | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-13 | Minor | First mate presence, crew-avatar | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
+| UXR-20261210-voyage-slice-14 | Minor | Slice scope | open | Armada session 3cffcbec | [2026-12-10-voyage-slice-proposal](2026-12-10-voyage-slice-proposal.md) |
