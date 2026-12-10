@@ -465,6 +465,49 @@ fn both_appearances_meet_the_contrast_minimums() {
     }
 }
 
+/// The (pack, surface) pairs where `control-border` reads under 3:1 on a status surface. A quiet button drawn on one
+/// has no other edge, so these controls fall short of the non-text minimum. Each entry is a gap, not a pass: findings.md
+/// #25, checkpoint #24: no control-edge role for status surfaces. Fixing a pair means removing its entry here.
+const CONTROL_BORDER_GAPS_ON_STATUS_SURFACES: &[(&str, &str)] = &[
+    // 2.64:1. findings.md #25, checkpoint #24: no control-edge role for status surfaces.
+    (MIDNIGHT, "success-surface"),
+    // 2.71:1. findings.md #25, checkpoint #24: no control-edge role for status surfaces.
+    (MIDNIGHT, "execution-surface"),
+    // 2.67:1. findings.md #25, checkpoint #24: no control-edge role for status surfaces.
+    (MIDNIGHT, "attention-surface"),
+    // 2.85:1. findings.md #25, checkpoint #24: no control-edge role for status surfaces.
+    (MIDNIGHT, "failure-surface"),
+];
+
+/// `control-border` against every status surface, in both packs. The pack has no control-edge role for status
+/// surfaces yet (a design decision still owed), so this is a known-gaps check: the pairs under 3:1 must equal the
+/// list above exactly. It fails when a new pair drops below 3:1 and when a listed gap is fixed, so the list stays honest.
+#[test]
+fn control_border_on_status_surfaces_has_only_the_known_gaps() {
+    let host = &registry().host.accessibility;
+    let mut below = Vec::new();
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
+        let color = |role: &str| match pack.tokens[role] {
+            Token::Color(color) => color,
+            _ => unreachable!(),
+        };
+        for surface in ["success-surface", "execution-surface", "attention-surface", "failure-surface"] {
+            let ratio = contrast(color("control-border"), color(surface));
+            if ratio < host.min_ui_contrast {
+                below.push((id, surface, ratio));
+            }
+        }
+    }
+    let found: Vec<(&str, &str)> = below.iter().map(|&(id, surface, _)| (id, surface)).collect();
+    let detail: Vec<String> = below.iter().map(|(id, surface, ratio)| format!("{id} {surface} {ratio:.2}:1")).collect();
+    assert_eq!(
+        found,
+        CONTROL_BORDER_GAPS_ON_STATUS_SURFACES,
+        "control-border under 3:1 on a status surface, now: {detail:?}"
+    );
+}
+
 /// A drag preview is a flat lift (`drag-preview-flat-lift-spec`): its 1pt `drag-edge` is the only thing that lifts it,
 /// so it holds 3:1 against the preview's own fill and against the canvas it travels over.
 #[test]
