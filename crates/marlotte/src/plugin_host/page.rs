@@ -501,8 +501,9 @@ impl Page {
         let card = div().id(SharedString::from(format!("card-{id}"))).debug_selector(|| format!("card-{place}")).min_w_0().flex().flex_col().h(px(height))
             .p(theme.space("4")).gap(theme.space("3"))
             .rounded(theme.length("radius-md")).border(hairline)
-            // A held card has no border of its own inside its ring, as the specimens draw it.
-            .border_color(theme.color(if moving { "elevated" } else if selected { "primary" } else { "divider" }))
+            // No border but selection's: studies A1 and A2 and the spatial rows draw the card by its fill alone, and a
+            // held card's ring is its own.
+            .border_color(if selected && !moving { theme.color("primary") } else { transparent_black() })
             // As the spatial specimens draw a row: revealed as on hover while its handle has focus, and elevated in a
             // primary ring while it is held.
             .relative()
