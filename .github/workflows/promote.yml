@@ -1,0 +1,73 @@
+name: promote
+
+# Marks a published Nightly as Beta or Stable without rebuilding: the release keeps its zip, and its manifest.json
+# gains the channel. Stable also implies Beta, and makes the release the latest.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The Nightly's tag, such as build-42-a681ef3
+        required: true
+        type: string
+      channel:
+        description: The channel to add
+        required: true
+        type: choice
+        options: [beta, stable]
+
+concurrency:
+  group: promote-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - name: Download the release
+        run: |
+          [[ $TAG =~ ^build-[0-9]+-[0-9a-f]{7}$ ]] || { echo "::error::'$TAG' is not a Nightly tag"; exit 1; }
+          mkdir release
+          gh release download "$TAG" --pattern manifest.json --dir release
+          zip=$(jq -r .zip release/manifest.json)
+          [ "$zip" = "Marlotte-$TAG.zip" ] || { echo "::error::manifest.json names '$zip', not Marlotte-$TAG.zip"; exit 1; }
+          [ "$(jq -r .build release/manifest.json)" = "$TAG" ] || { echo "::error::manifest.json is not $TAG's"; exit 1; }
+          gh release download "$TAG" --pattern "$zip" --dir release
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+      # The zip is the build being promoted; a manifest that does not describe it is refused.
+      - name: Check the zip against the manifest
+        run: |
+          expected=$(jq -r .sha256 release/manifest.json)
+          actual=$(sha256sum "release/$ZIP" | cut -d' ' -f1)
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::$ZIP has sha256 $actual, but manifest.json says $expected"
+            exit 1
+          fi
+      - name: Add the channel
+        run: |
+          if [ "$CHANNEL" = stable ]; then add='["beta","stable"]'; else add='["beta"]'; fi
+          jq --argjson add "$add" '.channels += ($add - .channels)' release/manifest.json > manifest.json
+          mv manifest.json release/manifest.json
+          gh release upload "$TAG" release/manifest.json --clobber
+          if [ "$CHANNEL" = stable ]; then
+            gh release edit "$TAG" --prerelease=false --latest
+          fi
+      - name: Summary
+        run: |
+          {
+            echo "### $TAG promoted to $CHANNEL"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Channels | $(jq -r '.channels | join(", ")' release/manifest.json) |"
+            echo "| Zip | $ZIP |"
+            echo "| sha256 | \`$(jq -r .sha256 release/manifest.json)\` |"
+            echo "| Release | ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG |"
+          } >> "$GITHUB_STEP_SUMMARY"
