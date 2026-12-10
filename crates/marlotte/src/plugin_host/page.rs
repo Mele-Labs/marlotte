@@ -192,9 +192,11 @@ impl Page {
         }
     }
 
-    /// Lands the held block, with one undo entry if it moved.
+    /// Lands the held block, with one undo entry if it moved. The block is found by its identity, not the place it
+    /// was picked up from.
     pub fn drop_block(&mut self, cx: &mut Context<Self>) {
-        if let Some(Gesture::Move { block, from, to, .. }) = self.gesture.take() {
+        if let Some(Gesture::Move { block, to, .. }) = self.gesture.take() {
+            let Some(from) = self.place(block) else { return };
             if from != to {
                 let moved = self.blocks.remove(from);
                 self.blocks.insert(to, moved);
@@ -250,7 +252,12 @@ impl Page {
         cx.notify();
     }
 
+    /// Walks back the last entry. It waits for a gesture in progress to land or be cancelled, so it never moves blocks
+    /// out from under a held one.
     pub fn undo(&mut self, cx: &mut Context<Self>) {
+        if self.gesture.is_some() {
+            return;
+        }
         match self.undo.pop() {
             Some(Edit::Move { block, from, .. }) => {
                 if let Some(place) = self.place(block) {

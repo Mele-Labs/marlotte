@@ -364,6 +364,27 @@ fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opene
     open.close();
 }
 
+#[test]
+fn undo_while_a_block_is_held_leaves_the_held_block_to_land_where_it_was_aimed() {
+    let mut cx = app();
+    let mut open = open("plugin-undo-held", &mut cx);
+    // One committed move, so undo has something to do: the first block to the end.
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down down space");
+    let moved = open.order();
+    assert_eq!(moved, [MIDNIGHT_AUDIT, LIVE_SWITCH, PACK_IMPORT]);
+
+    // Pick up the block at place 1 and aim it one down; Cmd-Z mid-gesture changes nothing.
+    open.focus(|page, cx| page.blocks[1].read(cx).handle.clone());
+    open.keys("space down cmd-z");
+    assert_eq!((open.order(), open.undo_len()), (moved, 1));
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { from: 1, to: 2, .. })));
+    open.keys("space");
+    assert_eq!(open.order(), [MIDNIGHT_AUDIT, PACK_IMPORT, LIVE_SWITCH], "the held block lands where it was aimed");
+    assert_eq!(open.undo_len(), 2);
+    open.close();
+}
+
 /// What a plugin's state must leave alone: the block, its place and size, its instance and its export.
 #[derive(Debug, PartialEq)]
 struct Kept {
