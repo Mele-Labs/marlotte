@@ -78,6 +78,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Corrections `focus-spatial-handle`, `focus-collection-row-offset`, `gutter-spatial-24`, `gutter-keyboard-24`, `renderer-chromium-159` | [reference-index.md](reference-index.md#corrections-applied-to-specimens) |
 | The owner's design principles and this precedence (`ux-review-capability`) | [principles.md](principles.md), this file |
 | Tier-3 theme and pack specs rank after tier-2 specimens; crew art may loop while working; Engine Room is the Debug place; implementation review of substantial UI uses the `ux-reviewer` subagent; quiz answers take text plus images and screenshots (`owner-rulings-2026-12-10`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10) |
+| An in-app Reduce Motion override (System, On, Off; default System; not built); the Voyage ship moves only from real plan steps done; the Small or substantial definition confirmed; a new install shows the Expedition Crew once a crew picker exists; every UX review uses a subagent, never a separate Job (`owner-rulings-2026-12-10-round-2`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10-round-2) |
 
 ### Provisional
 
@@ -116,6 +117,6 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | An elevation token for the drag preview: none exists | [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts), conflict D |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
-| Three disagreements (3, 4 and 5) between the principles and earlier decisions; 1 and 2 are settled | [principles.md](principles.md#disagreements-to-settle) |
+| One disagreement (3, text scaling) between the principles and an earlier decision; 1, 2, 4 and 5 are settled | [principles.md](principles.md#disagreements-to-settle) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |
 | Where a rich quiz answer attaches (whole answer, each option, or in place of an option) | [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10) |

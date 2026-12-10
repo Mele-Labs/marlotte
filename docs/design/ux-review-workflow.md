@@ -32,6 +32,8 @@ A change is **small** when all of these hold:
 
 Anything else is **substantial**. A new shared component is always substantial.
 
+The owner confirmed this definition on 10 Dec 2026 ([ledger v13](design-ledger.md#owner-rulings-2026-12-10-round-2)).
+
 ## The flow
 
 Substantial work is reviewed twice:
@@ -48,14 +50,12 @@ Small work gets one implementation review: steps 4 to 7.
 
 ## Dispatch
 
-The reviewer is a separate agent or Job from the implementer. It never edits the implementation unless it is explicitly assigned that work.
+Every review, proposal or implementation, small or substantial, uses a subagent of the implementing Job. Separate Armada Jobs are no longer used for reviews (owner, 10 Dec 2026, [ledger v13](design-ledger.md#owner-rulings-2026-12-10-round-2)). The reviewer is a separate agent from the implementer. It never edits the implementation unless it is explicitly assigned that work.
 
 | Review | Mechanism | Independence |
 |---|---|---|
-| Proposal review of substantial UI; any review of a new shared component | A separate Armada Job, started with `start_another_job` (Armada MCP). `armada job dispatch` on the command line fails until `armada.yml` reaches `main`. | Full: its own session, slot and context, and none of the implementer's reasoning |
-| Implementation review of small work | A subagent of the implementing Job, given only the review input. In Claude, the `ux-reviewer` agent ([`.claude/agents/ux-reviewer.md`](../../.claude/agents/ux-reviewer.md)). In another harness, its own subagent, told to read [ux-review.md](ux-review.md). | Partial: a separate context, but the same Job and model family |
-| Implementation review of substantial UI | The `ux-reviewer` subagent, as for small work (owner, 10 Dec 2026) | Partial: a separate context, but the same Job and model family |
-| Fallback, when neither can run | An explicit review checkpoint: the implementing agent stops, reads [ux-review.md](ux-review.md) and writes the record itself | None. The record says so. |
+| Any review: proposal or implementation, small or substantial, including a new shared component | A subagent of the implementing Job, given only the review input. In Claude, the `ux-reviewer` agent ([`.claude/agents/ux-reviewer.md`](../../.claude/agents/ux-reviewer.md)). In another harness, its own subagent, told to read [ux-review.md](ux-review.md). | Partial: a separate context, but the same Job and model family |
+| Fallback, when no subagent can run | An explicit review checkpoint: the implementing agent stops, reads [ux-review.md](ux-review.md) and writes the record itself | None. The record says so. |
 
 Every record states which mechanism produced it. Never claim independence that was not achieved.
 

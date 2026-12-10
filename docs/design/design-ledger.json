@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 12,
+  "version": 13,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -436,6 +436,24 @@
         "Open, for design: where a rich quiz answer attaches (whole answer, each option, or in place of an option)."
       ],
       "bound_in": "24f69ca: authority.md, principles.md, ux-review-workflow.md and the reference-index row for the clarification card."
+    },
+    {
+      "id": "owner-rulings-2026-12-10-round-2",
+      "version": 13,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "principles.md disagreements 4 and 5, now settled. type-and-motion-host-owned and runtime-themes.md §Type and motion: Marlotte follows the system Reduce Motion setting and has no in-app preference. expedition-crew-portraits: \"The default crew stays none, so each role draws its monogram until the pack is picked\", once a crew picker exists. ux-review-workflow.md: the Dispatch rows that start a separate Armada Job for a proposal review or a review of a new shared component, and the row that left it to the Job to choose a mechanism for substantial UI implementation review",
+      "rests_on": "Owner, quiz UX review principles round 2, 2026-12-10",
+      "decision": "Five owner rulings. 1. Reduce Motion: Marlotte gets its own in-app override with three values, System, On and Off, defaulting to System, which follows macOS. It extends type-and-motion-host-owned, which honoured only the system setting. It is not built yet. This settles principles.md disagreement 4. 2. The Voyage route ship stays. It moves only from real plan progress (steps done), never decoratively. Reviewers check that it never moves without a real step done. This settles principles.md disagreement 5. 3. The definition of small work in ux-review-workflow.md, under Small or substantial, is confirmed as written. 4. Default crew: once a crew picker exists, a new install shows the Expedition Crew (expedition-crew-portraits). Until a picker exists the default stays none and each role draws its monogram. 5. Reviews use subagents, not Jobs. The owner said \"Stop dispatching jobs, use subagents\". Every UX review, proposal or implementation, small or substantial, uses the ux-reviewer subagent (in another harness, its own subagent told to read ux-review.md). Separate Armada Jobs are no longer used for reviews. The fallback checkpoint stays, for when no subagent can run. Review records already written stay as they are.",
+      "spec": [
+        "docs/design/principles.md: disagreements 4 and 5 are settled, and the Motion section records the Reduce Motion ruling. Disagreement 3 (text scaling) stays open.",
+        "docs/design/authority.md: the Missing row on the disagreements names only 3 as open; an Approved row records these rulings.",
+        "docs/design/ux-review-workflow.md: the owner confirmed the Small or substantial definition; the Dispatch intro and table name the ux-reviewer subagent for every review and keep the fallback checkpoint.",
+        "docs/contracts/runtime-themes.md: Type and motion records the in-app Reduce Motion override, not built yet.",
+        "Not built: the in-app Reduce Motion setting (System, On, Off, default System) and the crew picker with the Expedition Crew as the new-install default."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

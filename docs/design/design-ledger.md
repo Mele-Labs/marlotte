@@ -56,6 +56,7 @@ Every entry has these fields:
 | 10 | `ux-review-capability` | amendment | approved | `reference-index.md` §Precedence: the five-tier table as the only order of sources | Owner direction 2026-12-10 (UX review capability request, sections 3 and 4); proposal approved by the owner |
 | 11 | `expedition-crew-portraits` | amendment | approved | reference-index.md's "Marlotte ships no Expedition Crew art" | Owner's ruling 2; design's crew-01 package |
 | 12 | `owner-rulings-2026-12-10` | amendment | approved | Tier 3 above tier-2 specimens in `authority.md`; principles.md disagreements 1 and 2; the open implementation-review row in `ux-review-workflow.md`; the quiz specimen's plain-text-only answer | Owner, quiz UX review principles round 1, and owner message |
+| 13 | `owner-rulings-2026-12-10-round-2` | amendment | approved | principles.md disagreements 4 and 5; the system-only Reduce Motion in `type-and-motion-host-owned`; the default crew of none in `expedition-crew-portraits`; the Dispatch rows in `ux-review-workflow.md` that start a separate Job for a review | Owner, quiz UX review principles round 2, and owner message |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -322,6 +323,20 @@ Five owner rulings, from the quiz UX review principles round 1 and an owner mess
 5. Quiz answers. Marlotte's quiz, the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.
 
 Bound in `24f69ca`: `authority.md`, `principles.md`, `ux-review-workflow.md` and the `reference-index.md` row for the clarification card.
+
+## Owner rulings (version 13)
+
+### `owner-rulings-2026-12-10-round-2`
+
+Five owner rulings, from the quiz UX review principles round 2 and an owner message, 10 Dec 2026.
+
+1. Reduce Motion. Marlotte gets its own in-app override with three values, System, On and Off, defaulting to System, which follows macOS. It extends [`type-and-motion-host-owned`](#type-and-motion-host-owned), which honoured only the system setting. It is not built yet. This settles [principles.md](principles.md#disagreements-to-settle) disagreement 4.
+2. The Voyage route ship stays. It moves only from real plan progress (steps done), never decoratively. Reviewers check that it never moves without a real step done. This settles disagreement 5.
+3. The definition of small work in [ux-review-workflow.md](ux-review-workflow.md#small-or-substantial) is confirmed as written.
+4. Default crew. Once a crew picker exists, a new install shows the Expedition Crew ([`expedition-crew-portraits`](#expedition-crew-portraits)). Until a picker exists the default stays none and each role draws its monogram.
+5. Reviews use subagents, not Jobs. The owner said "Stop dispatching jobs, use subagents". Every UX review, proposal or implementation, small or substantial, uses the `ux-reviewer` subagent (in another harness, its own subagent told to read [ux-review.md](ux-review.md)). Separate Armada Jobs are no longer used for reviews. The fallback checkpoint stays, for when no subagent can run. Review records already written stay as they are. [ux-review-workflow.md](ux-review-workflow.md#dispatch) has the table.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 

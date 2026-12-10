@@ -141,6 +141,7 @@ Agrees with the durable references and revision history studies ([durable refere
 > Character artwork is primarily static in the initial Expedition Crew release. Operational feedback belongs to native interface components.
 
 Agrees with [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) (every motion interruptible, direct manipulation 0 ms; provisional) and [`type-and-motion-host-owned`](design-ledger.md#type-and-motion-host-owned) (macOS Reduce Motion is honoured).
+Ruling, owner, 10 Dec 2026: Marlotte gets its own in-app Reduce Motion override (System, On, Off), defaulting to System, which follows macOS. Not built yet ([ledger](design-ledger.md#owner-rulings-2026-12-10-round-2)).
 Ruling, owner, 10 Dec 2026: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says ([ledger](design-ledger.md#owner-rulings-2026-12-10)).
 See disagreements 1 and 4.
 
@@ -187,5 +188,5 @@ Each holds as stated until the owner rules, and the ruling is recorded in the [d
 1. **Crew art motion.** Settled, owner, 10 Dec 2026: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as `docs/DECISIONS.md` says. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
 2. **Engine Room and the Debug place.** Settled, owner, 10 Dec 2026: they are one place, named Engine Room. Recorded in [`owner-rulings-2026-12-10`](design-ledger.md#owner-rulings-2026-12-10).
 3. **Text scaling.** Here: validate text scaling. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): macOS text scaling is not honoured yet. Holds: a reviewer records text scaling as unavailable evidence, never as a pass.
-4. **An in-app Reduce Motion preference.** Here: respect system and user Reduce Motion preferences. [Runtime themes](../contracts/runtime-themes.md#type-and-motion): Marlotte follows the system setting. No in-app preference exists. Holds: the system setting.
-5. **The Voyage pane's ship.** Crew art in `docs/DECISIONS.md`: the ship shows its place on the route from the plan's steps done. Here: no ship simulator and no gamification. It reports real plan progress, so it is not fabricated; whether it reads as gamification is the owner's call. Holds: the earlier decision.
+4. **An in-app Reduce Motion preference.** Settled, owner, 10 Dec 2026: Marlotte gets its own in-app override (System, On, Off), defaulting to System, which follows macOS. Not built yet. Recorded in [`owner-rulings-2026-12-10-round-2`](design-ledger.md#owner-rulings-2026-12-10-round-2).
+5. **The Voyage pane's ship.** Settled, owner, 10 Dec 2026: the ship stays. It moves only from real plan progress (steps done), never decoratively, and reviewers check it never moves without a real step done. Recorded in [`owner-rulings-2026-12-10-round-2`](design-ledger.md#owner-rulings-2026-12-10-round-2).
