@@ -192,14 +192,13 @@ pub fn cover(child: impl IntoElement) -> Labelled {
     Labelled { role: Role::Unknown, name: SharedString::default(), child: child.into_any_element(), root: false, radius: [None; 4], at: None }
 }
 
-/// What a cached view wrote when it was last drawn whole: its labels, the notes its canvases painted,
-/// and the web pages it painted. A frame drawn from gpui's cache runs none of that, so [`kept`] puts it
-/// back, or the view's labels leave the book and its web pages are parked while a sibling pulses.
+/// What a cached view wrote when it was last drawn whole: its labels and the notes its canvases painted.
+/// A frame drawn from gpui's cache runs none of that, so [`kept`] puts it back, or the view's labels
+/// leave the book while a sibling pulses.
 #[derive(Default)]
 pub struct KeptView {
     labels: Vec<Took>,
     notes: Vec<Took>,
-    pages: Vec<crate::web::Painted>,
     /// This frame: where its labels start on the page, and whether the view was drawn whole.
     at: usize,
     whole: bool,
@@ -295,7 +294,6 @@ impl Element for Kept {
         let first = book.painted.get(&id).copied().unwrap_or(0);
         let from = book.by_window.entry(id).or_default().len();
         let outer = book.open.get(&id).and_then(|open| open.last().copied());
-        let pages_from = crate::web::painted_mark(cx);
         self.child.paint(window, cx);
         let mut kept = self.kept.borrow_mut();
         let at = kept.at;
@@ -310,7 +308,6 @@ impl Element for Kept {
                 .iter()
                 .map(|drawn| Took { drawn: drawn.clone(), inner: drawn.parent.filter(|parent| (at..at + count).contains(parent)).map(|parent| parent - at), painted: since(drawn.painted) })
                 .collect();
-            kept.pages = crate::web::painted_since(pages_from, cx);
             return;
         }
         let book = cx.default_global::<LabelBook>();
@@ -329,9 +326,6 @@ impl Element for Kept {
             book.push_in(id, note.inner.map(|inner| at + inner).or(outer), drawn);
         }
         book.painted.insert(id, last);
-        let pages = kept.pages.clone();
-        drop(kept);
-        crate::web::paint_again(&pages, window, cx);
     }
 }
 
@@ -422,13 +416,11 @@ impl Element for Labelled {
                 cx.default_global::<LabelBook>().in_tree.insert(id, true);
             }
             self.child.paint(window, cx);
-            // The window's root: the frame is drawn, so the web pages it did not paint are parked.
             if self.root {
                 let book = cx.default_global::<LabelBook>();
                 book.in_tree.insert(id, false);
                 let overlaid = book.overlaid_now.get(&id).copied().unwrap_or(false);
                 book.overlaid_last.insert(id, overlaid);
-                crate::web::after_frame(window, cx);
             }
             return;
         };
