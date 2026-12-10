@@ -34,6 +34,12 @@ Anything else is **substantial**. A new shared component is always substantial.
 
 The owner confirmed this definition on 10 Dec 2026 ([ledger v13](design-ledger.md#owner-rulings-2026-12-10-round-2)).
 
+- Classify by impact, not by the size of the code change. A small code change to a widely shared component or a critical user workflow can still be substantial and get both reviews.
+- The reviewer may reclassify work as substantial when it finds broader design implications. Its record says so and why, and the owning Job follows the substantial flow from there.
+- The implementing agent classifies the work itself. Routine classifications never go to the owner; only a genuinely new design decision does ([authority.md](authority.md#when-a-decision-is-missing)).
+
+The design lead added these three points on 10 Dec 2026 ([ledger v14](design-ledger.md#design-lead-clarifications-2026-12-10)).
+
 ## The flow
 
 Substantial work is reviewed twice:

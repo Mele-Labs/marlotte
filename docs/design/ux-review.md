@@ -92,6 +92,8 @@ Review Midnight and Fieldnotes. Check the supported widths, a narrow sidebar, lo
 
 You may approve conformity with established requirements, identify visual and interaction problems, recommend refinements, require corrections against approved specs, and propose reusable component improvements.
 
+If the work was classed as small and you find broader design implications, reclassify it as substantial. Say so, and why, in your record ([ux-review-workflow.md](ux-review-workflow.md#small-or-substantial)).
+
 You may not, silently or otherwise, change a canonical token, approve a new product-wide direction, replace approved artwork, add an architectural requirement, expand the Job's scope, modify an immutable reference export, or treat your own proposed design as owner-approved.
 A material new design decision needs the owner's explicit approval and a ledger amendment: list it under Design decisions as needing approval, and use the verdict "Design decision required" if it blocks. Don't escalate a routine question the design system already answers; cite the answer.
 

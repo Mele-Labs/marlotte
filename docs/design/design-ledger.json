@@ -1,7 +1,7 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 13,
-  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
+  "version": 14,
+  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
       "id": "focus-ring-offset",
@@ -454,6 +454,22 @@
         "Not built: the in-app Reduce Motion setting (System, On, Off, default System) and the crew picker with the Expedition Crew as the new-install default."
       ],
       "bound_in": "341c3bd: principles.md, authority.md, ux-review-workflow.md and runtime-themes.md."
+    },
+    {
+      "id": "design-lead-clarifications-2026-12-10",
+      "version": 14,
+      "date": "2026-12-10",
+      "kind": "clarification",
+      "status": "approved",
+      "supersedes": "Nothing: it clarifies, and the precedence in authority.md is unchanged",
+      "rests_on": "ux-review-capability, owner-rulings-2026-12-10, owner-rulings-2026-12-10-round-2; design lead approval, relayed by the owner, 2026-12-10",
+      "decision": "Two design lead clarifications. 1. Authority: the UX review instructions were not meant to promote theme and pack specs above accepted tier-2 specimens. R03 and explicitly approved design amendments stay canonical. Tier-2 specimens govern component appearance, geometry and interaction states. Theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation. Where these overlap, the existing precedence decides (tier 2 before tier 3), unless an explicitly approved amendment establishes an exception. 2. Small or substantial: the definition in ux-review-workflow.md is approved as written. Small, localized changes that follow established design specifications need one independent implementation review. Work is classified by its impact, not its implementation size: a small code change to a widely shared component or a critical user workflow can still warrant two reviews. The independent reviewer may reclassify work as substantial when it finds broader design implications. Engineering agents classify autonomously, and the owner is not asked to approve routine classifications, only a genuinely new design decision.",
+      "spec": [
+        "docs/design/authority.md: a section, What each source governs, and the Approved row for this entry. The precedence and the tier table are unchanged.",
+        "docs/design/ux-review-workflow.md: Small or substantial gains three points: classify by impact, the reviewer may reclassify as substantial, and the implementing agent classifies without asking the owner.",
+        "docs/design/ux-review.md and .claude/agents/ux-reviewer.md: the reviewer may reclassify small work as substantial and says so, and why, in its record."
+      ],
+      "bound_in": "COMMIT"
     }
   ]
 }

@@ -29,6 +29,15 @@ Where two sources disagree, the higher step wins. Name the conflict in the work 
 Within step 1, a ledger entry wins over the source its `supersedes` names, and otherwise tier 1 wins.
 Tier 3 sits after step 2 and before step 3, as the tier table always had it. The owner confirmed this on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). Accepted tier-2 specimens rank above theme and pack specs.
 
+## What each source governs
+
+The precedence above is unchanged. The design lead clarified on 10 Dec 2026 ([ledger version 14](design-ledger.md#design-lead-clarifications-2026-12-10)) what each source is for:
+
+- R03 and explicitly approved, versioned amendments stay canonical over every other source.
+- Tier-2 specimens govern component appearance, geometry and interaction states.
+- Tier-3 theme and pack specs govern semantic token bindings, asset resolution and the theme-specific variation that is permitted.
+- Where the two overlap, the precedence above decides, so tier 2 comes before tier 3. An explicitly approved ledger amendment that names the exception is the only thing that changes this.
+
 ## Where these principles sit
 
 The owner's [design principles](principles.md) are owner direction, recorded in the ledger. They rank in step 1.
@@ -79,6 +88,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The owner's design principles and this precedence (`ux-review-capability`) | [principles.md](principles.md), this file |
 | Tier-3 theme and pack specs rank after tier-2 specimens; crew art may loop while working; Engine Room is the Debug place; implementation review of substantial UI uses the `ux-reviewer` subagent; quiz answers take text plus images and screenshots (`owner-rulings-2026-12-10`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10) |
 | An in-app Reduce Motion override (System, On, Off; default System; not built); the Voyage ship moves only from real plan steps done; the Small or substantial definition confirmed; a new install shows the Expedition Crew once a crew picker exists; every UX review uses a subagent, never a separate Job (`owner-rulings-2026-12-10-round-2`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10-round-2) |
+| The design lead's two clarifications: tier-2 specimens govern component appearance, geometry and interaction states, and tier-3 theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation, with the precedence unchanged; small work is classified by impact, the reviewer may reclassify it as substantial, and routine classifications never go to the owner (`design-lead-clarifications-2026-12-10`) | [design-ledger.md](design-ledger.md#design-lead-clarifications-2026-12-10) |
 
 ### Provisional
 
@@ -105,6 +115,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | References cut with Chromium 151 | `renderer-chromium-159` |
 | The tier table as the only precedence | This file (`ux-review-capability`) |
 | "Marlotte ships no Expedition Crew art" | `expedition-crew-portraits` |
+| "The default crew stays none" (in `expedition-crew-portraits`), once a crew picker exists | `owner-rulings-2026-12-10-round-2` (ruling 4) |
 
 ### Missing
 

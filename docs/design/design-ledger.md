@@ -16,7 +16,7 @@ Every entry has these fields:
 | `id` | Stable name of the entry |
 | `version` | The ledger version that added the entry. The file's top-level `version` is the current one. |
 | `date` | Date of the approval |
-| `kind` | `amendment`: supersedes a design decision in R03 or the export. `correction`: patches a tier-2 specimen's markup so that it matches R03 and the amendments. `open-question`: a decision still owed, and what holds until it is made. `addendum`: a design input received after the freeze, kept byte for byte in `crates/marlotte/design/reference/addenda/` beside its `.sha256`. |
+| `kind` | `amendment`: supersedes a design decision in R03 or the export. `correction`: patches a tier-2 specimen's markup so that it matches R03 and the amendments. `clarification`: the design lead explains what an existing decision means and changes none; it supersedes nothing. `open-question`: a decision still owed, and what holds until it is made. `addendum`: a design input received after the freeze, kept byte for byte in `crates/marlotte/design/reference/addenda/` beside its `.sha256`. |
 | `status` | `approved`, `provisional until native validation` (approved, but the value may still change once it is checked in the native app), `open`, `settled` (an open question a later entry answers; `settled_by` names it), or `review candidate` (an addendum received but not accepted: nothing binds to it until its visual validation is accepted) |
 | `supersedes` | The R03 section, export path or specimen element that is superseded |
 | `rests_on` | The ruling or approval the entry rests on |
@@ -57,6 +57,7 @@ Every entry has these fields:
 | 11 | `expedition-crew-portraits` | amendment | approved | reference-index.md's "Marlotte ships no Expedition Crew art" | Owner's ruling 2; design's crew-01 package |
 | 12 | `owner-rulings-2026-12-10` | amendment | approved | Tier 3 above tier-2 specimens in `authority.md`; principles.md disagreements 1 and 2; the open implementation-review row in `ux-review-workflow.md`; the quiz specimen's plain-text-only answer | Owner, quiz UX review principles round 1, and owner message |
 | 13 | `owner-rulings-2026-12-10-round-2` | amendment | approved | principles.md disagreements 4 and 5; the system-only Reduce Motion in `type-and-motion-host-owned`; the default crew of none in `expedition-crew-portraits`; the Dispatch rows in `ux-review-workflow.md` that start a separate Job for a review | Owner, quiz UX review principles round 2, and owner message |
+| 14 | `design-lead-clarifications-2026-12-10` | clarification | approved | Nothing: the precedence is unchanged | `ux-review-capability`, `owner-rulings-2026-12-10`, `owner-rulings-2026-12-10-round-2`; design lead approval, relayed by the owner |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -337,6 +338,17 @@ Five owner rulings, from the quiz UX review principles round 2 and an owner mess
 5. Reviews use subagents, not Jobs. The owner said "Stop dispatching jobs, use subagents". Every UX review, proposal or implementation, small or substantial, uses the `ux-reviewer` subagent (in another harness, its own subagent told to read [ux-review.md](ux-review.md)). Separate Armada Jobs are no longer used for reviews. The fallback checkpoint stays, for when no subagent can run. Review records already written stay as they are. [ux-review-workflow.md](ux-review-workflow.md#dispatch) has the table.
 
 Bound in `341c3bd`: `principles.md`, `authority.md`, `ux-review-workflow.md` and `runtime-themes.md`.
+
+## Design lead clarifications (version 14)
+
+### `design-lead-clarifications-2026-12-10`
+
+Two clarifications from the design lead, relayed by the owner, 10 Dec 2026. They change no earlier decision and supersede nothing.
+
+1. Authority. The UX review instructions were not meant to promote theme and pack specs above accepted tier-2 specimens. R03 and explicitly approved design amendments stay canonical. Tier-2 specimens govern component appearance, geometry and interaction states. Theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation. Where these overlap, the existing precedence in [authority.md](authority.md#precedence) decides, unless an explicitly approved amendment establishes an exception. See [what each source governs](authority.md#what-each-source-governs).
+2. Small or substantial. The definition in [ux-review-workflow.md](ux-review-workflow.md#small-or-substantial) is approved as written. Small, localized changes that follow established design specifications need one independent implementation review. Work is classified by its impact, not its implementation size: a small code change to a widely shared component or a critical user workflow can still warrant two reviews. The independent reviewer may reclassify work as substantial when it finds broader design implications. Engineering agents classify autonomously, and the owner is not asked to approve routine classifications, only a genuinely new design decision.
+
+Bound in `COMMIT`.
 
 ## Focus validation (version 1)
 
