@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "appearance": {
+    "bg-base": { "type": "color", "required": true },
+    "bg-hover": { "type": "color", "required": true },
+    "fg": { "type": "color", "required": true },
+    "primary": { "type": "color", "required": true },
+    "on-primary": { "type": "color", "required": true },
+    "outline-variant": { "type": "color", "required": true },
+    "surface": { "type": "color", "required": true },
+    "on-surface": { "type": "color", "required": true },
+    "muted": { "type": "color", "required": false, "fallback": "on-surface" },
+    "focus-ring": { "type": "color", "required": false, "fallback": "primary" },
+    "row-padding": { "type": "length", "required": true },
+    "row-gap": { "type": "length", "required": true },
+    "row-radius": { "type": "length", "required": true },
+    "row-hairline": { "type": "length", "required": true },
+    "label-size": { "type": "length", "required": true },
+    "label-line": { "type": "length", "required": true },
+    "action-size": { "type": "length", "required": true },
+    "action-line": { "type": "length", "required": true },
+    "action-height": { "type": "length", "required": true },
+    "action-padding": { "type": "length", "required": true },
+    "action-radius": { "type": "length", "required": true },
+    "focus-width": { "type": "length", "required": true },
+    "row-font-weight": { "type": "weight", "required": true },
+    "text.label": { "type": "text", "required": true },
+    "text.action": { "type": "text", "required": true },
+    "text.title": { "type": "text", "required": true },
+    "text.body": { "type": "text", "required": true },
+    "status.pulse": { "type": "motion", "required": true }
+  },
+  "crew": {
+    "roles": {
+      "first-mate": "First mate",
+      "navigator": "Navigator",
+      "lookout": "Lookout",
+      "quartermaster": "Quartermaster",
+      "carpenter": "Carpenter",
+      "bosun": "Bosun",
+      "surveyor": "Surveyor"
+    },
+    "states": ["neutral", "thinking", "working"]
+  },
+  "illustration": {
+    "workspace.empty": { "required": false, "fallback": "omit" },
+    "boot.background": { "required": false, "fallback": "omit" }
+  }
+}

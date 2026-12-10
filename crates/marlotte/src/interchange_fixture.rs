@@ -28,6 +28,32 @@ fn exchange() -> Command {
     command
 }
 
+fn check(spec: &Value) -> (bool, Value) {
+    let path = std::env::temp_dir().join(format!("marlotte-check-{}.json", std::process::id()));
+    std::fs::write(&path, serde_json::to_vec(spec).unwrap()).unwrap();
+    let output = Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/interchange/check.py"))
+        .arg(&path).args(["--operation", "voyage.review"]).output().unwrap();
+    std::fs::remove_file(path).unwrap();
+    (output.status.success(), serde_json::from_slice(&output.stdout).expect("check.py reports JSON"))
+}
+
+#[test]
+fn interchange_checker_takes_registry_tokens_and_semantic_media() {
+    let mut spec: Value = serde_json::from_str(EDITED).unwrap();
+    let (passed, report) = check(&spec);
+    assert!(passed, "{report}");
+    spec["parts"]["voyage-row.label"]["media"] = serde_json::json!({"crew": "first-mate.working"});
+    spec["fields"] = serde_json::json!({"empty": {"media": {"illustration": "workspace.empty"}}});
+    assert!(check(&spec).0);
+    spec["fields"]["empty"]["media"] = serde_json::json!({"illustration": "art/empty.png"});
+    let (passed, report) = check(&spec);
+    assert!(!passed);
+    assert_eq!(report["issues"][0], "fields.empty: media reference 'art/empty.png' is a path or URL, not a semantic slot");
+    spec["tokens"]["background"] = "maritime-deck".into();
+    assert!(check(&spec).1["issues"].as_array().unwrap().contains(&"tokens.background: unregistered token 'maritime-deck'".into()));
+}
+
 #[gpui::test]
 fn voyage_row_interchange_round_trip(cx: &mut TestAppContext) {
     let input = exchange().output().unwrap();
