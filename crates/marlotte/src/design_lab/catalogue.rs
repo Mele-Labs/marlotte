@@ -3,6 +3,7 @@
 
 use gpui::{div, prelude::*, AnyView, App, Context, MouseMoveEvent, PlatformInput, Window};
 
+use super::illustrations;
 use crate::plugin_host::page::Page;
 use crate::plugin_proof::{page_specs, AUDIT};
 use crate::shared_states::Outcome;
@@ -79,6 +80,14 @@ pub const CATALOGUE: &[Entry] = &[
         specimens: &["validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
         mount: illustration_slot,
+    },
+    Entry {
+        id: "voyage-atmosphere",
+        name: "Voyage atmosphere",
+        states: illustrations::STATES,
+        specimens: &["final_10a_project_home_organization_midnight", "validation_08_independent_artwork_packs_fallbacks"],
+        inset: None,
+        mount: voyage_atmosphere,
     },
 ];
 
@@ -190,4 +199,9 @@ fn crew_avatar(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
 /// The slot's art, or nothing at all: an empty slot collapses.
 fn illustration_slot(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
     drawn(state, |slot, _, cx| div().children(illustration(slot, &theme::current(cx))).into_any_element(), cx)
+}
+
+/// The voyage atmosphere art in 10A's banner or validation_08's thumbnail, from the current illustration pick.
+fn voyage_atmosphere(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, |state, _, cx| illustrations::draw(state, &theme::current(cx)), cx)
 }

@@ -4,6 +4,7 @@
 
 pub mod catalogue;
 pub mod compare;
+pub mod illustrations;
 pub mod references;
 
 use std::cell::Cell;

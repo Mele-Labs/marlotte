@@ -30,6 +30,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("drag-resize", &["handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing"]),
         ("crew-avatar", &["neutral", "thinking", "working"]),
         ("illustration-slot", &["voyage.atmosphere", "workspace.empty"]),
+        ("voyage-atmosphere", &["banner", "banner-safe-area", "thumbnail", "thumbnail-safe-area"]),
     ]);
     for listed in CATALOGUE {
         assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));
@@ -771,5 +772,63 @@ fn the_comparator_skips_what_lies_outside_the_component_and_lists_the_ink_muted_
     assert_eq!(score.regions, [[8., 0., 8., 8.]]);
     assert_eq!(score.explained.keys().collect::<Vec<_>>(), ["ink-muted"]);
     assert_eq!(score.explained["ink-muted"], compare::Explained { pixels: 64, ink: vec![], regions: vec![[0., 0., 8., 8.]] });
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_centred_cover_keeps_the_voyage_safe_area_in_the_boxes_wide_enough_for_it() {
+    use crate::theme_proof::cover_crop;
+    use illustrations::{banner_art, holds_safe_area, safe_area, thumbnail_art};
+    let source = size(2400., 800.);
+    let near = |found: f32, wanted: f32| (found - wanted).abs() < 0.05;
+    assert_eq!(safe_area(source), gpui::Bounds::new(gpui::point(400., 60.), size(1600., 680.)));
+
+    // 10A's banner is about 471 by 144 at 1440 points and 298 by 144 at 1024: a cover shows the full width at 1440 and
+    // the full height at 1024, and both keep the safe area.
+    let wide = banner_art(1440.);
+    assert!(near(wide.width, 471.08) && wide.height == 144., "{wide:?}");
+    let shown = cover_crop(source, wide);
+    assert!(near(shown.origin.x, 0.) && near(shown.origin.y, 33.19) && near(shown.size.height, 733.63), "{shown:?}");
+    let laptop = banner_art(1024.);
+    assert!(near(laptop.width, 297.75), "{laptop:?}");
+    let shown = cover_crop(source, laptop);
+    assert!(near(shown.origin.x, 372.92) && near(shown.size.width, 1654.17) && near(shown.size.height, 800.), "{shown:?}");
+    assert!(holds_safe_area(source, wide) && holds_safe_area(source, laptop));
+
+    // validation_08's thumbnail shows 110 by 54 inside its border.
+    assert_eq!(thumbnail_art(), size(110., 54.));
+    assert!(holds_safe_area(source, thumbnail_art()));
+    // 10A has no narrower layout, so at 768 and 360 points its column is too narrow for the safe area: reported, not
+    // asserted.
+}
+
+#[test]
+fn the_voyage_atmosphere_is_drawn_in_10a_and_validation_08_boxes_and_collapses_with_none() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-atmosphere");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    visual.simulate_resize(size(px(1440.), px(900.)));
+    let drawn = |state: &'static str, width: f32, visual: &mut VisualTestContext| {
+        window.update(visual, |lab, window, cx| {
+            lab.show("voyage-atmosphere", state, window, cx);
+            lab.set_width(Width::Fixed(width), cx);
+        }).unwrap();
+        visual.run_until_parked();
+        let selector = if state == "banner" { "banner-art" } else { "thumbnail-art" };
+        visual.debug_bounds(selector).map(|bounds| (f32::from(bounds.size.width), f32::from(bounds.size.height)))
+    };
+    let hairline = registry().host.layout["hairline"];
+    for width in [1440., 1024.] {
+        // The column is the art and its left hairline, laid out to whole points.
+        let (column, height) = drawn("banner", width, &mut visual).expect("Midnight follows its own art");
+        assert!((column - hairline - illustrations::banner_art(width).width).abs() < 0.5 && height == 144., "{width}: {column} × {height}");
+    }
+    assert_eq!(drawn("thumbnail", 1024., &mut visual), Some((112., 56.)));
+
+    window.update(&mut visual, |lab, _, cx| lab.switch(|selection| selection.explicit.illustration = IllustrationPick::Off, cx)).unwrap();
+    assert_eq!(drawn("banner", 1440., &mut visual), None, "with none, the slot collapses and the words keep the banner");
+    assert_eq!(drawn("thumbnail", 1024., &mut visual), None);
     fs::remove_dir_all(dir).unwrap();
 }

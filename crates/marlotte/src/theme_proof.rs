@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    div, img, point, prelude::*, px, Animation, AnimationExt, App, ClickEvent, Context, Entity, FocusHandle, Image,
-    ImageFormat, ImageSource, KeyDownEvent, ObjectFit, RenderImage, Role, ScrollHandle, SharedString, Toggled, Window,
+    div, img, point, prelude::*, px, size, Animation, AnimationExt, App, Bounds, ClickEvent, Context, Entity,
+    FocusHandle, Image, ImageFormat, ImageSource, KeyDownEvent, ObjectFit, RenderImage, Role, ScrollHandle,
+    SharedString, Size, Toggled, Window,
 };
 
 use crate::labels::{label_root, labelled, Labelled};
@@ -231,6 +232,14 @@ fn object_fit(fit: Fit) -> ObjectFit {
 
 fn aspect(art: &Art) -> f32 {
     art.width as f32 / art.height as f32
+}
+
+/// The part of a `source`-sized image that `ObjectFit::Cover` shows in a `frame`-sized box, in the source's pixels:
+/// the image scaled at its own aspect until it fills the box, its overflow cut evenly from either side.
+pub fn cover_crop(source: Size<f32>, frame: Size<f32>) -> Bounds<f32> {
+    let scale = (frame.width / source.width).max(frame.height / source.height);
+    let shown = size(frame.width / scale, frame.height / scale);
+    Bounds::new(point((source.width - shown.width) / 2., (source.height - shown.height) / 2.), shown)
 }
 
 /// The art filling an illustration slot at the height it is drawn at, or nothing: an empty slot collapses.
