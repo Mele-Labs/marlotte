@@ -324,10 +324,12 @@ impl Page {
             .count()
     }
 
-    /// Follows the pointer for a pointer gesture. True when the host took the move. A resize the pointer moves with
-    /// no left button down lost its release, to another window or app, and finishes where the button was last down.
+    /// Follows the pointer for a pointer gesture. True when the host took the move. A gesture the pointer moves with
+    /// no left button down lost its release, to another window or app, and finishes where the button was last down: a
+    /// resize at the height it reached, a move on the place it was aimed at, which is no entry where that is its own.
     fn pointer_moved(&mut self, y: Pixels, left: bool, cx: &mut Context<Self>) -> bool {
         match self.gesture.clone() {
+            Some(Gesture::Move { pointer: true, .. }) if !left => self.drop_block(cx),
             Some(Gesture::Move { from, pointer: true, .. }) => self.aim(self.destination(from, y), cx),
             Some(Gesture::Resize { .. }) if !left => self.finish_resize(cx),
             Some(Gesture::Resize { block, from, start }) => {
@@ -338,18 +340,24 @@ impl Page {
         true
     }
 
-    /// A press anywhere outside a block held from the keyboard puts it back, with no entry.
-    fn pointer_down(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+    /// A press anywhere outside a block held from the keyboard puts it back, with no entry. A press inside it keeps
+    /// the grab, and focus on its handle: nothing under the press takes focus from it.
+    fn pointer_down(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(Gesture::Move { from, pointer: false, .. }) = self.gesture {
-            if self.laid_out.borrow().get(from).is_none_or(|held| !held.contains(&at)) {
-                self.cancel(cx);
+            let inside = self.laid_out.borrow().get(from).is_some_and(|held| held.contains(&at));
+            match inside {
+                true => window.prevent_default(),
+                false => self.cancel(cx),
             }
         }
     }
 
-    /// A block held from the keyboard is put back, with no entry, when its handle loses focus.
-    fn handle_blurred(&mut self, block: EntityId, cx: &mut Context<Self>) {
-        if matches!(self.gesture, Some(Gesture::Move { block: held, pointer: false, .. }) if held == block) {
+    /// A block held from the keyboard is put back, with no entry, when its handle loses focus to something else in
+    /// the window. The window going inactive takes focus from nothing, so the block stays held.
+    fn handle_blurred(&mut self, block: EntityId, window: &Window, cx: &mut Context<Self>) {
+        if window.is_window_active()
+            && matches!(self.gesture, Some(Gesture::Move { block: held, pointer: false, .. }) if held == block)
+        {
             self.cancel(cx);
         }
     }
@@ -361,7 +369,7 @@ impl Page {
         for block in self.blocks.clone() {
             let id = block.entity_id();
             let [handle, resize, frame] = [&block.read(cx).handle, &block.read(cx).resize, &block.read(cx).frame].map(Clone::clone);
-            self.watching.push(cx.on_blur(&handle, window, move |page, _, cx| page.handle_blurred(id, cx)));
+            self.watching.push(cx.on_blur(&handle, window, move |page, window, cx| page.handle_blurred(id, window, cx)));
             self.watching.push(cx.on_blur(&resize, window, move |page, _, _| page.stepping = None));
             // Focus entering the block's handle or its view selects it, as a press on it does.
             self.watching.push(cx.on_focus(&handle, window, move |page, _, cx| page.select(id, cx)));
@@ -777,9 +785,9 @@ impl Render for Page {
                 }
             });
             let pressed = page.clone();
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, cx| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture {
-                    pressed.update(cx, |page, cx| page.pointer_down(event.position, cx)).ok();
+                    pressed.update(cx, |page, cx| page.pointer_down(event.position, window, cx)).ok();
                 }
             });
             let released = page.clone();

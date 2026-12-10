@@ -528,6 +528,73 @@ fn a_keyboard_grab_is_cancelled_when_focus_leaves_the_handle_or_the_pointer_goes
 }
 
 #[test]
+fn a_pointer_move_with_no_button_down_lands_the_move_a_lost_release_left_open_where_it_was_aimed() {
+    let mut cx = app();
+    let mut open = open("plugin-move-lost-up", &mut cx);
+    let start = open.order();
+
+    // Aimed past the last block when the release went to another window: it lands there, with one entry.
+    let handle = open.drawn("handle-0".into()).center();
+    let over = past_middle(open.drawn("block-2".into()));
+    open.press(handle);
+    open.move_to(handle, over);
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 2, pointer: true, .. })));
+    open.cx.simulate_mouse_move(handle, None, Modifiers::none());
+    open.cx.run_until_parked();
+    assert_eq!(open.page(|page, _| page.gesture.clone()), None, "the drag is over");
+    assert_eq!(open.order(), [MIDNIGHT_AUDIT, LIVE_SWITCH, PACK_IMPORT], "where it was aimed, not where the pointer went after");
+    assert_eq!(open.undo_len(), 1);
+    open.keys("cmd-z");
+
+    // Aimed at its own place: put back, with no entry.
+    let handle = open.drawn("handle-0".into()).center();
+    open.press(handle);
+    open.move_to(handle, point(handle.x, handle.y + px(4.)));
+    let away = past_middle(open.drawn("block-2".into()));
+    open.cx.simulate_mouse_move(away, None, Modifiers::none());
+    open.cx.run_until_parked();
+    assert_eq!((open.order(), open.undo_len(), open.page(|page, _| page.gesture.clone())), (start, 0, None));
+    open.close();
+}
+
+#[test]
+fn a_press_inside_the_held_block_keeps_a_keyboard_grab() {
+    let mut cx = app();
+    let mut open = open("plugin-grab-press-inside", &mut cx);
+    open.cx.update(|window, _| window.activate_window());
+    open.cx.run_until_parked();
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down");
+    let inside = open.drawn("slot-0".into()).center();
+    open.press(inside);
+    open.release(inside);
+    assert_eq!(open.focused_name(), "handle-0", "the press left focus on the handle");
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })));
+    open.keys("space");
+    assert_eq!(open.order(), [MIDNIGHT_AUDIT, PACK_IMPORT, LIVE_SWITCH]);
+    open.close();
+}
+
+#[test]
+fn a_keyboard_grab_outlasts_the_window_going_inactive() {
+    let mut cx = app();
+    let mut open = open("plugin-grab-deactivate", &mut cx);
+    open.cx.update(|window, _| window.activate_window());
+    open.cx.run_until_parked();
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    open.keys("space down");
+    open.cx.deactivate_window();
+    open.cx.run_until_parked();
+    assert!(matches!(open.page(|page, _| page.gesture.clone()), Some(Gesture::Move { to: 1, pointer: false, .. })), "still held");
+    open.cx.update(|window, _| window.activate_window());
+    open.cx.run_until_parked();
+    assert_eq!(open.focused_name(), "handle-0");
+    open.keys("space");
+    assert_eq!(open.order(), [MIDNIGHT_AUDIT, PACK_IMPORT, LIVE_SWITCH]);
+    open.close();
+}
+
+#[test]
 fn focus_entering_a_blocks_handle_or_its_view_selects_the_block() {
     let mut cx = app();
     let mut open = open("plugin-select-on-focus", &mut cx);
