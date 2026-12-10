@@ -266,7 +266,7 @@ On the state fills it reads under 3:1: Midnight hover 2.94, pressed 2.62, select
 The owner's design principles are owner direction, recorded in [principles.md](principles.md). They rank in step 1 and supersede nothing by name: where one disagrees with an earlier decision, the earlier decision holds until the owner rules. principles.md lists each disagreement.
 The owner's five-step precedence replaces the tier table as the order of sources. [authority.md](authority.md#the-steps-and-the-reference-indexs-tiers) places each tier in a step. Native Design Lab evidence is a new step 4, below every design source, so a render never promotes itself.
 A change that alters what a person sees or does gets an independent UX review, as [ux-review-workflow.md](ux-review-workflow.md) sets out.
-Bound in `COMMIT`: `docs/design/principles.md`, `authority.md`, `ux-review.md`, `ux-review-workflow.md`, `ux-review-template.md`, `components.md`, `reviews/` and `.claude/agents/ux-reviewer.md`.
+Bound in `f53b98e`: `docs/design/principles.md`, `authority.md`, `ux-review.md`, `ux-review-workflow.md`, `ux-review-template.md`, `components.md`, `reviews/` and `.claude/agents/ux-reviewer.md`.
 
 ## Design approval (version 11)
 
@@ -320,6 +320,8 @@ Five owner rulings, from the quiz UX review principles round 1 and an owner mess
 3. Engine Room and the Debug place are one place, named Engine Room. This settles disagreement 2.
 4. Implementation review of substantial UI uses the `ux-reviewer` subagent. [ux-review-workflow.md](ux-review-workflow.md) has the row.
 5. Quiz answers. Marlotte's quiz, the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.
+
+Bound in `24f69ca`: `authority.md`, `principles.md`, `ux-review-workflow.md` and the `reference-index.md` row for the clarification card.
 
 ## Focus validation (version 1)
 

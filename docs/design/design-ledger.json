@@ -387,7 +387,7 @@
         "Tier 3 (appearance theme and pack specs) sits in step 1, above tier-2 specimens; open until the owner confirms.",
         "docs/design/ux-review-workflow.md: triggers, dispatch, input contract and finding statuses; docs/design/reviews/ holds the records."
       ],
-      "bound_in": "COMMIT: the UX review docs and .claude/agents/ux-reviewer.md."
+      "bound_in": "f53b98e: the UX review docs and .claude/agents/ux-reviewer.md."
     },
     {
       "id": "expedition-crew-portraits",
@@ -434,7 +434,8 @@
         "docs/design/ux-review-workflow.md: implementation review of substantial UI uses the ux-reviewer subagent.",
         "docs/design/reference-index.md: the accepted_04_action_card_collaborative_clarification row records that answers take text plus images and screenshots.",
         "Open, for design: where a rich quiz answer attaches (whole answer, each option, or in place of an option)."
-      ]
+      ],
+      "bound_in": "24f69ca: authority.md, principles.md, ux-review-workflow.md and the reference-index row for the clarification card."
     }
   ]
 }
