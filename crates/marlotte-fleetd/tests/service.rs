@@ -89,7 +89,7 @@ fn build() -> Value {
 
 async fn create(client: &FleetClient) -> u64 {
     let reply = client
-        .call(Call::new("reports.create", json!({ "build": build() })))
+        .call(Call::new("reports.create", json!({ "note": "A report", "build": build() })))
         .await
         .unwrap();
     assert!(reply.ok, "{:?}", reply.error);
