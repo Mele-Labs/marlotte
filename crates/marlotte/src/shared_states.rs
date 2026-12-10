@@ -219,10 +219,11 @@ pub fn state_body(
     )
 }
 
-/// A button the host draws in `look`, with its focus ring when focused.
+/// A button the host draws in `look`, with its focus ring when focused. `words` are its words, or an element that
+/// draws them, such as `widest_of`.
 pub fn button(
     id: impl Into<gpui::ElementId>,
-    words: impl Into<SharedString>,
+    words: impl IntoElement,
     focus: &FocusHandle,
     look: Look,
     window: &Window,
@@ -230,8 +231,15 @@ pub fn button(
 ) -> Stateful<Div> {
     let pressable = theme.text("label-md").apply(div().id(id.into())).track_focus(focus).tab_stop(true);
     self::look(pressable, look, theme)
-        .child(words.into())
+        .child(words)
         .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme)))
+}
+
+/// `words`, held as wide as the widest of `all`, so a button whose words change doesn't move what's beside it.
+pub fn widest_of(words: impl Into<SharedString>, all: &[SharedString]) -> Div {
+    let words = words.into();
+    let others = all.iter().filter(|other| **other != words).map(|other| div().h_0().overflow_hidden().child(other.clone()));
+    div().flex().flex_col().child(words.clone()).children(others)
 }
 
 /// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description and in the shared

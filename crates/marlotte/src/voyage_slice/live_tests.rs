@@ -281,12 +281,15 @@ fn command_return_approves_once_and_locks_the_card() {
     assert!(lab.find(Role::Group, "First mate's note, 14:22").is_some());
     let approve = lab.find(Role::Button, "Approve Step 2").expect("Approve is drawn");
     assert!(!approve.disabled);
+    let sitting = lab.find(Role::Button, "Open Sitting").expect("Open Sitting is drawn").bounds;
 
     lab.cx.simulate_keystrokes("cmd-enter cmd-enter");
     lab.cx.run_until_parked();
     assert_eq!(lab.cx.update(|_, cx| specimen.read(cx).slice.approval_state()), "pressed", "⌘↵ presses Approve");
-    let locked = lab.find(Role::Button, "Approve Step 2").expect("Approve stays in place");
+    let locked = lab.find(Role::Button, "Approving…").expect("the press reads Approving… at once, in Approve's place");
     assert!(locked.disabled, "the press locks it until Fleet answers");
+    assert_eq!(locked.bounds, approve.bounds, "Approve holds its place and width through the press");
+    assert_eq!(lab.find(Role::Button, "Open Sitting").unwrap().bounds, sitting, "nothing beside it moves");
     lab.click(locked.bounds);
     let approve_focus = lab.cx.update(|_, cx| specimen.read(cx).approve.clone());
     assert_eq!(lab.cx.update(|window, cx| window.focused(cx)), Some(approve_focus), "focus stays on the locked button");
@@ -327,4 +330,37 @@ fn the_approved_line_reads_fleets_recorded_time() {
         other => panic!("the fixture approves: {other:?}"),
     });
     assert_eq!(line, "Approved by you · 14:23 · rev 4");
+}
+
+#[test]
+fn approve_holds_its_width_while_sending() {
+    let mut requested = mount("action-width-requested", |window, cx| action_card_specimen("requested", window, cx));
+    let mut sending = mount("action-width-sending", |window, cx| action_card_specimen("sending", window, cx));
+    let at = |lab: &mut Mounted, approve: &str| (lab.find(Role::Button, approve).unwrap().bounds, lab.find(Role::Button, "Open Sitting").unwrap().bounds);
+    assert_eq!(at(&mut requested, "Approve Step 2"), at(&mut sending, "Approving…"));
+}
+
+#[test]
+fn focus_moves_to_the_card_when_approve_goes_or_is_disabled() {
+    for (mark, name) in [
+        ("approval-approved", "Approved · 2. Validate Fieldnotes in GPUI lab · rev 4"),
+        ("approval-stale", "Plan changed · 2. Validate Fieldnotes in GPUI lab · rev 4"),
+        ("interrupted", "Offline · 2. Validate Fieldnotes in GPUI lab · rev 3"),
+    ] {
+        let mut lab = mount(&format!("action-hold-{mark}"), |window, cx| action_card_specimen("focused", window, cx));
+        let specimen = lab.entity::<ActionSpecimen>();
+        let (approve, card) = lab.cx.update(|_, cx| (specimen.read(cx).approve.clone(), specimen.read(cx).card.clone()));
+        assert_eq!(lab.cx.update(|window, cx| window.focused(cx)), Some(approve));
+
+        lab.cx.update(|_, cx| specimen.update(cx, |specimen, cx| {
+            specimen.slice = at_mark(mark);
+            cx.notify();
+        }));
+        lab.cx.run_until_parked();
+        assert_eq!(lab.cx.update(|window, cx| window.focused(cx)), Some(card.clone()), "at {mark}: focus is on the card");
+        let group = lab.find(Role::Group, name).unwrap_or_else(|| panic!("at {mark}: the card is named by its state: {:?}",
+            lab.drawn().into_iter().filter(|drawn| drawn.role == Role::Group).map(|drawn| drawn.name).collect::<Vec<_>>()));
+        // The card is drawn, and in it, the focused card's ring: focus is on something on screen.
+        assert!(lab.cx.debug_bounds("action-card.ring").is_some_and(|ring| ring.contains(&group.bounds.center())), "at {mark}: the card shows its ring");
+    }
 }

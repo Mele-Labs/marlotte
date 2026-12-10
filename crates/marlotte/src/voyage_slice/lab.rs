@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Task, Window};
 
-use super::live::{action_card, live_output, run_receipt, ticks, Follow, Ticker};
+use super::live::{action_card, hold_card_focus, live_output, run_receipt, ticks, Follow, Ticker};
 use super::rows::{nav_row, plan_step_row, resource_row, Pointer};
 use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar, SidebarShell, TopBarFocus, TopBarState};
 use super::workspace::workspace;
@@ -392,6 +392,7 @@ pub fn run_receipt_specimen(state: &str, window: &mut Window, cx: &mut App) -> A
 pub struct ActionSpecimen {
     pub slice: Slice,
     pub approve: FocusHandle,
+    pub card: FocusHandle,
 }
 
 impl Render for ActionSpecimen {
@@ -406,7 +407,8 @@ impl Render for ActionSpecimen {
             }).ok();
         });
         let note = workspace().blocks.iter().find_map(|block| block.note.as_deref()).expect("the workspace has a note");
-        ground("surface", &theme, action_card(&self.slice, note, &self.approve, Some(press), window, &theme, cx.reduce_motion()))
+        hold_card_focus(&self.slice, &self.approve, &self.card, window, cx);
+        ground("surface", &theme, action_card(&self.slice, note, &self.approve, &self.card, Some(press), window, &theme, cx.reduce_motion()))
     }
 }
 
@@ -416,7 +418,7 @@ pub fn action_card_specimen(state: &str, window: &mut Window, cx: &mut App) -> A
         "offline" => "interrupted".to_owned(),
         other => format!("approval-{other}"),
     };
-    let view = cx.new(|cx| ActionSpecimen { slice: at_mark(&mark), approve: cx.focus_handle() });
+    let view = cx.new(|cx| ActionSpecimen { slice: at_mark(&mark), approve: cx.focus_handle(), card: cx.focus_handle() });
     if state == "focused" {
         let approve = view.read(cx).approve.clone();
         window.focus(&approve, cx);

@@ -34,7 +34,7 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `glyphs` | Glyphs | places, status, controls | `crates/marlotte/src/glyphs.rs`, `glyph`: 12×12 at a 1.5pt stroke | The Design Lab only |
 | `live-output` | Live output | none, queued, executing, streaming, paused, focused, interrupted, reconnecting, resumed, gap, unresolved | `crates/marlotte/src/voyage_slice/live.rs`, `live_output` and `Follow`, driven by `run.*` and the feed's connection. Lines on `code-surface` in the `code-*` inks; Fieldnotes renders are provisional until [`code-output-inks`](design-ledger.md#code-output-inks) is ruled | The Design Lab only |
 | `run-receipt` | Run receipt | complete, failed, cancelled, evidence-saved | `crates/marlotte/src/voyage_slice/live.rs`, `run_receipt`, driven by `run.finished`, `run.cancelled` and `evidence.recorded` | The Design Lab only |
-| `action-card` | Action card | requested, focused, pressed, sending, approved, stale, refused, offline, replayed | `crates/marlotte/src/voyage_slice/live.rs`, `action_card`, driven by `approval.*` and the approve call's reply. ⌘↵ approves; Open Sitting is disabled | The Design Lab only |
+| `action-card` | Action card | requested, focused, pressed, sending, approved, stale, refused, offline, replayed | `crates/marlotte/src/voyage_slice/live.rs`, `action_card`, driven by `approval.*` and the approve call's reply. ⌘↵ approves and the press reads "Approving…" at once, at Approve's width. Retry takes Approve's place, Filled. Once Approve goes or is disabled the card holds focus, named by its new state; `hold_card_focus` moves it there. Open Sitting is disabled | The Design Lab only |
 <!-- catalogue-index: end -->
 
 ## Shared helpers
@@ -43,7 +43,7 @@ Small controls and plumbing the components above share. Use these rather than dr
 
 | Helper | Source | What it gives |
 |---|---|---|
-| `button`, `Look` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open, On, Disabled), with its focus ring when focused |
+| `button`, `Look`, `widest_of` | `crates/marlotte/src/shared_states.rs` | A host button in a look (Filled, Accent, Quiet, Recessed, Open, On, Disabled), with its focus ring when focused. `widest_of` holds a button as wide as its widest words, so changing words move nothing beside it |
 | `unusable_button` | `crates/marlotte/src/shared_states.rs` | A recessed button the person can't press yet, with no tab stop, whose description says why |
 | `disabled_button` | `crates/marlotte/src/shared_states.rs` | A button of any kind, such as Accent, in its disabled state: `disabled-surface` and `disabled-ink`, no tab stop, and a description that says why |
 | `chip`, `state_chip`, `ink_on` | `crates/marlotte/src/shared_states.rs` | A status chip in a role and its ink pair; a block state's chip |

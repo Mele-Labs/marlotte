@@ -14,7 +14,7 @@ use super::{ApprovalState, Run, Slice};
 use crate::fleet::wire::{clock, clock_seconds, seconds, Counts, Decision, Line, LineResult, Outcome};
 use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{button, disabled_button, inert, ring_around, state_chip, Look, Run as Press, State};
+use crate::shared_states::{button, disabled_button, inert, ring_around, state_chip, widest_of, Look, Run as Press, State};
 use crate::theme::registry::registry;
 use crate::theme::ThemeSnapshot;
 use crate::theme_proof::avatar_at;
@@ -367,14 +367,37 @@ pub fn run_receipt(slice: &Slice, theme: &ThemeSnapshot) -> Option<Labelled> {
 /// The action card's Open Sitting: the slice has no Sittings.
 const NO_SITTINGS: &str = "Sittings aren't in this build.";
 
+/// Why Approve is disabled while the feed is down.
+const OFFLINE_WHY: &str = "Offline. Approve once the feed reconnects.";
+
+/// Approve's words from the press until Fleet records it.
+const APPROVING: &str = "Approving…";
+
+/// Whether the approval's state leaves the card with nothing to press: Approve gone (approved) or disabled (stale,
+/// offline). The card itself then holds focus and is the tab stop in Approve's place.
+fn settled(state: &str) -> bool {
+    matches!(state, "approved" | "stale" | "offline")
+}
+
+/// Moves focus from Approve to the card when Approve goes or is disabled, so the card's new state is what is read
+/// next and focus is never left on nothing. The block that draws the card calls it before each draw.
+pub fn hold_card_focus(slice: &Slice, approve: &FocusHandle, card: &FocusHandle, window: &mut Window, cx: &mut App) {
+    if settled(slice.approval_state()) && approve.is_focused(window) {
+        window.focus(card, cx);
+    }
+}
+
 /// The First mate's note asking for an approval, 10B's note card and the native compact action card's keys: the
 /// avatar, the note and its time, then what the approval's state allows. Approve is pressed or ⌘↵ is typed while
-/// focus is in the card; the press shows at once and locks the card until Fleet answers, so it is never sent twice.
-/// Open Sitting is disabled with its reason.
+/// focus is in the card; the press reads "Approving…" at once and locks the card until Fleet answers, so it is never
+/// sent twice, and Approve holds its width through both words. Open Sitting is disabled with its reason. Once Approve
+/// goes or is disabled, the card is a focusable group named by its new state, with `card_focus`.
+#[allow(clippy::too_many_arguments)]
 pub fn action_card(
     slice: &Slice,
     note: &str,
     approve: &FocusHandle,
+    card_focus: &FocusHandle,
     press: Option<Press>,
     window: &Window,
     theme: &ThemeSnapshot,
@@ -386,8 +409,11 @@ pub fn action_card(
     let state = slice.approval_state();
     let time = view.map(|view| clock(&view.requested_at).to_owned());
     let words = view.and_then(|view| view.approval.title.clone()).unwrap_or_else(|| "Approve".into());
+    let step = view.and_then(|view| view.step.title.clone()).unwrap_or_default();
+    let approve_words = [SharedString::from(words.clone()), SharedString::from(APPROVING)];
     let pressable = |id: &'static str, words: String, look: Look| {
-        let pressed = button(id, words.clone(), approve, look, window, theme);
+        let label = widest_of(words.clone(), if id == "action-card.approve" { &approve_words[..] } else { &[] });
+        let pressed = button(id, label, approve, look, window, theme);
         let pressed = match press.clone() {
             Some(press) => pressed.on_click(move |_, window, cx| press(window, cx)),
             None => pressed,
@@ -395,20 +421,25 @@ pub fn action_card(
         labelled(pressed.aria_description("⌘↵"), Role::Button, words)
     };
     // A locked button keeps its look and its focus, so a keyboard press doesn't drop focus, but takes no press.
-    let locked = |words: String, why: &str| {
-        inert(button("action-card.approve", words.clone(), approve, Look::Filled, window, theme).tab_stop(false), Role::Button, words, why.to_owned())
+    let locked = |why: &str| {
+        let label = widest_of(APPROVING, &approve_words);
+        inert(button("action-card.approve", label, approve, Look::Filled, window, theme).tab_stop(false), Role::Button, APPROVING, why.to_owned())
     };
+    // The card's name and description once Approve goes or is disabled: its new state, then what it says.
+    let mut settled_as: Option<(String, String)> = None;
     let text = |words: String, ink: &str| theme.text("body-sm").apply(div()).min_w_0().text_color(theme.color(ink)).child(words);
     let (said, approve_button): (Option<Div>, Option<Labelled>) = match (state, view.map(|view| &view.state)) {
         ("requested", _) => (None, Some(pressable("action-card.approve", words, Look::Filled))),
-        ("pressed", _) => (None, Some(locked(words, "Sending your approval."))),
-        ("sending", _) => (None, Some(locked("Approving…".into(), "Waiting for Fleet to record it."))),
+        ("pressed", _) => (None, Some(locked("Sending your approval."))),
+        ("sending", _) => (None, Some(locked("Waiting for Fleet to record it."))),
         ("approved", Some(ApprovalState::Approved { by, at, revision })) => {
             let line = format!("Approved by {} · {} · rev {revision}", by.label(), clock(at));
+            settled_as = Some((format!("Approved · {step} · rev {revision}"), line.clone()));
             (Some(status_line(Glyph::Done, line, "success", "body-sm", theme)), None)
         }
         ("stale", Some(ApprovalState::Stale { current_revision, prior })) => {
             let why = format!("The plan changed to rev {current_revision}. Review it before approving.");
+            settled_as = Some((format!("Plan changed · {step} · rev {current_revision}"), why.clone()));
             let prior = prior.as_ref().map(|prior| {
                 let decision = match prior.decision {
                     Decision::Approved => "approved",
@@ -422,14 +453,17 @@ pub fn action_card(
         }
         ("refused", Some(ApprovalState::Refused { reason })) => {
             let error = State::Error(reason.clone());
-            let (retry, look) = error.recover().unwrap_or(("Retry", Look::Accent));
+            // Retry takes Approve's place as the card's one action, so it is Filled as Approve was.
+            let retry = error.recover().map_or("Retry", |(words, _)| words);
             let said = div().flex().flex_wrap().items_center().gap(theme.space("2")).child(state_chip(&error, theme)).child(text(reason.clone(), "ink-primary"));
-            (Some(said), Some(pressable("action-card.retry", retry.into(), look)))
+            (Some(said), Some(pressable("action-card.retry", retry.into(), Look::Filled)))
         }
         ("offline", _) => {
+            let revision = view.map_or(0, |view| view.revision);
+            settled_as = Some((format!("Offline · {step} · rev {revision}"), OFFLINE_WHY.into()));
             let said = div().flex().flex_wrap().items_center().gap(theme.space("2")).child(state_chip(&State::Offline, theme))
                 .child(text("Nothing is queued while offline.".into(), "ink-secondary"));
-            (Some(said), Some(disabled_button("action-card.approve", words, "Offline. Approve once the feed reconnects.", theme)))
+            (Some(said), Some(disabled_button("action-card.approve", words, OFFLINE_WHY, theme)))
         }
         _ => (None, None),
     };
@@ -440,8 +474,9 @@ pub fn action_card(
     let buttons = div().flex().flex_wrap().gap(theme.space("2")).pt(theme.space("1")).children(approve_button).child(sitting);
     let body = div().flex_1().min_w_0().flex().flex_col().gap(theme.space("2")).child(head).children(said).child(buttons);
     let shortcut = press.filter(|_| matches!(state, "requested" | "refused"));
-    let card = div().id("action-card").flex().items_start().gap(theme.space("3")).p(theme.space("3"))
-        .rounded(theme.length("radius-md")).bg(theme.color("card")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+    let radius = theme.length("radius-md");
+    let card = div().id("action-card").relative().track_focus(card_focus).when(settled(state), |card| card.tab_stop(true)).flex().items_start().gap(theme.space("3")).p(theme.space("3"))
+        .rounded(radius).bg(theme.color("card")).border(theme.layout("hairline")).border_color(theme.color("divider"))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let keystroke = &event.keystroke;
             if keystroke.key == "enter" && keystroke.modifiers.platform && !keystroke.modifiers.shift {
@@ -452,7 +487,11 @@ pub fn action_card(
             }
         })
         .child(avatar_at(role, "neutral", AVATAR, theme, reduce_motion))
-        .child(body);
+        .child(body)
+        .children(card_focus.is_focused(window).then(|| ring_around(radius, theme).debug_selector(|| "action-card.ring".into())));
+    if let Some((spoken, said)) = settled_as.filter(|_| settled(state)) {
+        return labelled(card.aria_description(said), Role::Group, spoken);
+    }
     let spoken = [Some(format!("{name}'s note")), time].into_iter().flatten().collect::<Vec<_>>().join(", ");
     labelled(card, Role::Group, spoken)
 }
