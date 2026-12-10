@@ -1,0 +1,24 @@
+[package]
+name = "marlotte-delivery"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The feed and the zip. Rustls, so no OpenSSL; ureq follows the asset URLs' redirects itself.
+ureq = "3"
+# The zip's sha256 against the manifest, and the signing certificate's SHA-1 against the pin.
+sha2 = "0.10"
+sha1 = "0.10"
+
+[dev-dependencies]
+tempfile = "3"
