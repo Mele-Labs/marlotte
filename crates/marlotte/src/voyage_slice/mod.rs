@@ -5,6 +5,7 @@
 
 pub mod lab;
 pub mod rows;
+pub mod shell;
 pub mod workspace;
 
 use std::collections::HashSet;

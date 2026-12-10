@@ -24,6 +24,11 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `resource-row` | Resource row | rest, hover, focused | `crates/marlotte/src/voyage_slice/rows.rs`, `resource_row` | The Design Lab only |
 | `toast` | Toast | shown, focused-undo, undone, dismissed | `crates/marlotte/src/toast.rs`, shown by `plugin_host/page.rs` after a move or copy | The plugin proof |
 | `column-layout` | Column layout | rest, focused, split-4-8, split-8-4 | `crates/marlotte/src/plugin_host/page.rs`, its columns and `divider` | The plugin proof |
+| `sidebar-shell` | Sidebar shell | rest, edge-focused, resizing, min, max, overlay | `crates/marlotte/src/voyage_slice/shell.rs`, `SidebarShell` | The Design Lab only |
+| `top-bar` | Top bar | rest, toggle-focused, customising | `crates/marlotte/src/voyage_slice/shell.rs`, `top_bar` | The Design Lab only |
+| `search-field` | Search field | disabled | `crates/marlotte/src/voyage_slice/shell.rs`, `search_field` | The Design Lab only |
+| `voyage-header` | Voyage header | rest | `crates/marlotte/src/voyage_slice/shell.rs`, `voyage_header` | The Design Lab only |
+| `presence-card` | Presence card | none, idle, working, waiting, offline | `crates/marlotte/src/voyage_slice/shell.rs`, `presence_card`, driven by `crew.presence`. It has no tier-2 specimen: its layout is 10B's, in shared tokens, with `crew-avatar` at 32pt | The Design Lab only |
 <!-- catalogue-index: end -->
 
 ## Shared helpers

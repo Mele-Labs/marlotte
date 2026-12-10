@@ -141,6 +141,46 @@ pub const CATALOGUE: &[Entry] = &[
         inset: Some("document_padding"),
         mount: column_layout,
     },
+    Entry {
+        id: "sidebar-shell",
+        name: "Sidebar shell",
+        states: &["rest", "edge-focused", "resizing", "min", "max", "overlay"],
+        specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid"],
+        inset: None,
+        mount: crate::voyage_slice::lab::sidebar_shell_specimen,
+    },
+    Entry {
+        id: "top-bar",
+        name: "Top bar",
+        states: &["rest", "toggle-focused", "customising"],
+        specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::top_bar_specimen,
+    },
+    Entry {
+        id: "search-field",
+        name: "Search field",
+        states: &["disabled"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::search_field_specimen,
+    },
+    Entry {
+        id: "voyage-header",
+        name: "Voyage header",
+        states: &["rest"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::voyage_header_specimen,
+    },
+    Entry {
+        id: "presence-card",
+        name: "Presence card",
+        states: &["none", "idle", "working", "waiting", "offline"],
+        specimens: &[],
+        inset: None,
+        mount: crate::voyage_slice::lab::presence_card_specimen,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {

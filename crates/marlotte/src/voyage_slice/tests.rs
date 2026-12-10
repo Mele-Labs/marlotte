@@ -101,3 +101,49 @@ fn a_press_while_offline_does_nothing() {
     assert!(!slice.press_approve());
     assert_eq!(slice.outgoing(), None);
 }
+
+#[test]
+fn the_inspector_becomes_a_sheet_when_sidebar_content_and_inspector_dont_fit() {
+    use shell::{layout_at, Columns, Inspector, Layout, Sidebar};
+    let at = |window: f32, sidebar: f32| layout_at(window, sidebar);
+    // The 1440 composition with every width the sidebar can take.
+    for sidebar in [200., 240., 320.] {
+        assert_eq!(at(1440., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Beside, columns: Columns::Two });
+        assert_eq!(at(1024., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Sheet, columns: Columns::Two });
+        for narrow in [768., 360.] {
+            assert_eq!(at(narrow, sidebar), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Sheet, columns: Columns::Stacked });
+        }
+    }
+    // The sheet comes in where 500 of content and the 360 inspector no longer fit beside the sidebar: 1100 at 240.
+    assert_eq!(at(1100., 240.).inspector, Inspector::Beside);
+    assert_eq!(at(1099., 240.).inspector, Inspector::Sheet);
+    assert_eq!(at(1100., 320.).inspector, Inspector::Sheet);
+    assert_eq!(at(1060., 200.).inspector, Inspector::Beside);
+    // The overlay keeps its width, so it still counts: an overlay window never fits the inspector beside.
+    assert_eq!(at(1023., 200.).inspector, Inspector::Sheet);
+}
+
+#[test]
+fn the_saved_sidebar_width_is_clamped_and_kept() {
+    let dir = std::env::temp_dir().join(format!("marlotte-sidebar-{}", std::process::id()));
+    fs_reset(&dir);
+    assert_eq!(shell::saved_width(&dir), 240., "nothing saved: the default");
+    assert_eq!(shell::save_width(&dir, 260.).unwrap(), 260.);
+    assert_eq!(shell::saved_width(&dir), 260., "kept across a reload");
+    assert_eq!(shell::save_width(&dir, 400.).unwrap(), 320.);
+    assert_eq!(shell::saved_width(&dir), 320.);
+    assert_eq!(shell::save_width(&dir, 100.).unwrap(), 200.);
+    assert_eq!(shell::saved_width(&dir), 200.);
+    // A width saved past the limits by an older build, or by hand, reads back clamped.
+    std::fs::write(dir.join(shell::PREFERENCE), br#"{"width": 900}"#).unwrap();
+    assert_eq!(shell::saved_width(&dir), 320.);
+    std::fs::write(dir.join(shell::PREFERENCE), b"not json").unwrap();
+    assert_eq!(shell::saved_width(&dir), 240., "a file that doesn't read: the default");
+    assert!(!dir.join("sidebar.json.new").exists(), "nothing staged is left behind");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+fn fs_reset(dir: &std::path::Path) {
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::create_dir_all(dir).unwrap();
+}

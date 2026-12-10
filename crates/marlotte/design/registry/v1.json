@@ -82,6 +82,11 @@
     "spacing": { "0.5": 2, "1": 4, "2": 8, "3": 12, "4": 16, "6": 24, "8": 32, "12": 48, "16": 64 },
     "layout": {
       "sidebar_width": 240,
+      "sidebar_min_width": 200,
+      "sidebar_max_width": 320,
+      "sidebar_overlay_below": 1024,
+      "columns_stack_below": 1024,
+      "content_min_width": 500,
       "document_padding": 32,
       "control_height_compact": 28,
       "control_height_standard": 32,
