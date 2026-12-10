@@ -62,6 +62,8 @@ pub struct Accessibility {
     pub min_text_contrast: f32,
     pub min_ui_contrast: f32,
     pub focus_ring_width: f32,
+    /// The gap between a control and its focus ring, so the ring sits against the surface rather than a fill.
+    pub focus_ring_offset: f32,
 }
 
 #[derive(Deserialize)]

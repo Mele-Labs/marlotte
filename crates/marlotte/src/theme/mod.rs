@@ -198,6 +198,15 @@ impl ThemeSnapshot {
         px(registry().host.accessibility.focus_ring_width)
     }
 
+    pub fn focus_offset(&self) -> Pixels {
+        px(registry().host.accessibility.focus_ring_offset)
+    }
+
+    /// A host layout constant: `hairline`, `drag_gutter`, `inspector_width` and the like.
+    pub fn layout(&self, name: &str) -> Pixels {
+        px(registry().host.layout[name])
+    }
+
     /// Crew art for `role` in `state`: the selected pack's art for that state, its neutral pose, the built-in role
     /// art, then the role monogram. With character art off, the monogram straight away.
     pub fn crew(&self, role: &str, state: &str) -> CrewLook<'_> {

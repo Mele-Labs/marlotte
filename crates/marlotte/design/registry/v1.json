@@ -34,6 +34,8 @@
     "failure": { "type": "color", "required": true },
     "on-failure": { "type": "color", "required": true },
     "focus": { "type": "color", "required": true },
+    "hover": { "type": "color", "required": false, "fallback": "elevated" },
+    "pressed": { "type": "color", "required": false, "fallback": "selection" },
     "family.display": { "type": "family", "required": true },
     "family.body": { "type": "family", "required": true },
     "family.mono": { "type": "family", "required": true },
@@ -66,10 +68,14 @@
       "document_padding": 32,
       "control_height_compact": 28,
       "control_height_standard": 32,
-      "row_height_min": 32
+      "row_height_min": 32,
+      "hairline": 1,
+      "inspector_width": 360,
+      "resize_hit_min": 8,
+      "drag_gutter": 24
     },
     "motion_ms": { "hover": 80, "popover": 140, "inspector": 180, "dependency-resolution": 240 },
-    "accessibility": { "min_text_contrast": 4.5, "min_ui_contrast": 3.0, "focus_ring_width": 2 }
+    "accessibility": { "min_text_contrast": 4.5, "min_ui_contrast": 3.0, "focus_ring_width": 2, "focus_ring_offset": 2 }
   },
   "crew": {
     "roles": {

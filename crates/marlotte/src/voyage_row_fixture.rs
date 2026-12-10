@@ -12,8 +12,6 @@ use crate::theme::{self, registry::registry};
 const ACTION: &str = "voyage-row.action";
 const LABEL: &str = "voyage-row.label";
 pub const REVIEW_WIDTH: f32 = 360.;
-/// The registry has no hairline role yet; the row border is 1 px in every appearance.
-const HAIRLINE: gpui::Pixels = px(1.);
 pub const EDITED: &str = include_str!("../design/fixtures/voyage-row/edited.json");
 
 pub fn load_fonts(cx: &mut gpui::App) -> Result<(), String> {
@@ -76,7 +74,7 @@ impl Render for VoyageRow {
         let label = div().id(LABEL).child(text);
         let background = self.spec["tokens"]["background"].as_str().unwrap_or_default();
         let row = div().flex().items_center().gap(theme.space("3")).p(theme.space("3"))
-            .rounded(theme.length("radius-md")).border(HAIRLINE)
+            .rounded(theme.length("radius-md")).border(theme.layout("hairline"))
             .border_color(theme.color("outline-variant")).bg(theme.try_color(background).unwrap_or_default())
             .text_color(theme.color("fg"))
             .font_family("Voyage Label").font_weight(weight)
