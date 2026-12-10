@@ -59,7 +59,7 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | Operation | Version | Permission | Does |
 |---|---|---|---|
 | `catalogue.list` | 1 | none | Every operation with its schemas |
-| `fleet.status` | 1 | none | Version, home, uptime, report count, store size, current cursor |
+| `fleet.status` | 1 | none | Version, home, uptime, report count, store sizes, current cursor |
 | `reports.create` | 1 | `reports.write` | Saves a report and returns its number |
 | `reports.list` | 1 | `reports.read` | Reports newest first, one line each |
 | `reports.show` | 1 | `reports.read` | One report in full, or the note left when it was removed |
@@ -68,6 +68,18 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `settings.set` | 1 | `settings.write` | Changes one setting |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
+
+`fleet.status` returns:
+
+| Field | Meaning |
+|---|---|
+| `version` | The Fleet library's version |
+| `home` | Fleet's home folder |
+| `uptime_ms` | Milliseconds since this Fleet opened its store |
+| `reports` | `{ latest, count }`: the newest number issued, removed or not (null before the first), and the reports kept |
+| `attachment_bytes` | Screenshots and logs kept, not counting removed ones |
+| `database_bytes` | `fleet.sqlite` and its write-ahead log |
+| `cursor` | The cursor of the newest event |
 
 ### Calling an operation
 
@@ -81,26 +93,36 @@ Content-Type: application/json
 { "op": "reports.show", "v": 1, "input": { "report": 142 }, "idempotency_key": null }
 ```
 
-`v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something: a repeat with the same key and the same caller returns the first reply and its receipt, and changes nothing.
+`v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something. A repeat with the same key and the same caller returns the first reply and its receipt, writes no new receipt and changes nothing.
+
+- Only a successful reply is remembered. A call that failed runs again when sent again.
+- The key decides. Fleet does not compare the repeat's input with the first call's.
+- A key first used for another operation, or another version of it, is `refused` with `reason` `idempotency_key_reused`.
+- Fleet forgets a key after 90 days.
 
 The reply always has this shape, whatever happened:
 
 ```json
-{ "ok": true,  "result": { … }, "receipt": { "id": "rc_01JF…", "op": "reports.show", "v": 1, "caller": { … }, "at": "2026-12-10T21:04:11Z" } }
-{ "ok": false, "error": { "code": "not_found", "message": "There is no report 9999." }, "receipt": { … } }
+{ "ok": true,  "result": { … }, "receipt": { "id": "rc_01JF…", "op": "reports.show", "v": 1, "caller": { … }, "at": "2026-12-10T21:04:11Z", "outcome": "ok" } }
+{ "ok": false, "error": { "code": "not_found", "message": "There is no report 9999." }, "receipt": { …, "outcome": "not_found" } }
+{ "ok": false, "error": { "code": "bad_input", "message": "The input needs `part.line`.", "field": "part.line" }, "receipt": { …, "outcome": "bad_input" } }
 ```
 
+The receipt's `outcome` is `ok`, or the error's `code`.
+
 HTTP status is 200 for any reply Fleet produced, including errors, so a client reads one shape. Transport faults (a body that is not JSON) are 400.
+
+An error object may carry details beside `code` and `message`: `field` and `reason` below, and `current_revision` and `prior_decision` on `stale_revision`.
 
 | Error code | When |
 |---|---|
 | `unknown_op` | No operation of that name or version |
-| `bad_input` | The input does not match the operation's schema; `message` names the field |
+| `bad_input` | The input does not match the operation's schema or its limits. Carries `field`, the input's path such as `part.line` (empty when the input as a whole is wrong). Read `field`; `message` is a sentence for people |
 | `forbidden` | The caller lacks the operation's permission |
 | `not_found` | No such thing has ever existed |
 | `stale_revision` | The input names a revision that is no longer current. Carries `current_revision`, and `prior_decision` when there was one: `{ decision, revision, by, at }`, `decision` being `approved` or `declined` |
-| `refused` | Fleet will not do it; carries `reason` |
-| `too_large` | An attachment is over 25 MB |
+| `refused` | Fleet will not do it; carries `reason`, such as `idempotency_key_reused` |
+| `too_large` | An attachment is over 25 MB; carries `field`, the attachment's kind |
 | `internal` | Fleet failed; `message` says what, and `fleet.log` has more |
 
 ### Caller and permissions
@@ -117,7 +139,9 @@ Each listener resolves who is calling before `dispatch` sees the call.
 
 On the socket, a connection from another macOS user is refused before any call. The `Marlotte-Caller` header names the kind and id (`person:owner` when absent). A socket caller holds every permission. Permissions exist from the start so the network listener can grant less.
 
-Every call, refused or not, writes a receipt naming the operation, version, caller, time and outcome. Receipts are kept for 90 days.
+`dispatch` checks in this order: the operation exists, the caller holds its permission, the idempotency key, then the input. A caller without the permission gets `forbidden` whatever its input, so it learns nothing about the input's shape.
+
+Every call, refused or not, writes a receipt naming the operation, version, caller, time and outcome. An idempotent repeat writes none: it returns the first call's receipt. Receipts are kept for 90 days.
 
 ## Reports
 
@@ -129,18 +153,18 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 |---|---|---|
 | `note` | no | What the person wrote |
 | `build` | yes | `{ version, channel, commit }` of the Marlotte that sent it |
-| `part` | no | `{ id, file, line }` of the part the Report key was pressed on |
-| `voyage` | no | `{ id, title }` of the Voyage in view |
-| `screenshot` | no | `{ media_type, data }`, base64 PNG or JPEG |
-| `wire_events` | no | Recent wire events, JSON lines as text |
-| `fleet_log` | no | Fleet log lines as text |
+| `part` | no | `{ id, file, line }` of the part the Report key was pressed on. When sent, all three are required |
+| `voyage` | no | `{ id, title }` of the Voyage in view. When sent, both are required |
+| `screenshot` | no | `{ media_type, data }`, base64 PNG or JPEG. The first bytes of `data` must be those of `media_type` (PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`), else `bad_input` with `field` `screenshot.data` |
+| `wire_events` | no | Recent wire events, JSON lines as text. Empty text attaches nothing |
+| `fleet_log` | no | Fleet log lines as text. Empty text attaches nothing |
 | `attached` | no | Other project context the person chose to attach, `[{ kind, id, title? }]` |
 
 The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fleet." }`. The app's Feedback footer shows that sentence.
 
-`reports.show` returns the fields above plus `report`, `created_at`, `sent_by` (the caller) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` (readable on this Mac), and `pruned`, set to `{ at, note }` once retention removed it. Network clients will read an attachment's bytes through an operation added with the network listener.
+`reports.show` returns the fields above plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. Fleet returns the path, never the bytes. Network clients will read an attachment's bytes through an operation added with the network listener.
 
-`reports.list` takes `limit` (default 50), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, the note's first line, `has_screenshot`, and `expired` when it was removed.
+`reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary` (the note's first line), `has_screenshot` and `expired`. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false and `expired` true.
 
 ### Retention
 
@@ -149,7 +173,11 @@ The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fl
 | `retention.attachments_max_bytes` | 2147483648 (2 GB) | Past it, the oldest reports' screenshots and logs are removed, oldest first, until the total is under the limit |
 | `retention.report_max_age_days` | 90 | A report older than this is removed whole |
 
-Fleet sweeps after each `reports.create` and once an hour. A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note with `expired: true`, so a removed report never reads as one that never existed.
+Fleet sweeps after each `reports.create` and once an hour. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from Fleet's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
+
+A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
+
+A sweep can get under the size limit partway through a report. A later sweep may then remove the rest of that report's attachments, and the report gets a second `report.pruned`.
 
 ## Events
 
@@ -171,7 +199,7 @@ Every change Fleet makes is an event in one ordered log.
 
 ### Reading events
 
-`events.since { cursor?, limit? }` returns `{ events, next_cursor, gap? }`. With no cursor it starts at the oldest event kept.
+`events.since { cursor?, limit? }` returns `{ events, next_cursor, gap? }`. With no cursor it starts at the oldest event kept. `limit` is 500 by default and at most 5000; a value outside 1 to 5000 is `bad_input`. A cursor that is not in Fleet's form, or is past the newest event, is `bad_input` with `field` `cursor`.
 
 The stream is a WebSocket:
 
@@ -188,7 +216,7 @@ When retention has removed events after the cursor, Fleet sends this first, then
 { "type": "subscription.gap", "data": { "missed_from": "c_…", "resume_cursor": "c_…", "state": { "reports": { "latest": 142, "count": 97 } } } }
 ```
 
-A control message has no `id` and is never replayed. `state` is the current state of what the subscription covers, enough to redraw without replaying:
+`missed_from` is the cursor the client sent. `resume_cursor` is the cursor of the last event retention removed, and replay continues after it. A cursor at or after that event gets no gap. A control message has no `id` and is never replayed. `state` is the current state of what the subscription covers, enough to redraw without replaying:
 
 | Subscription | `state` |
 |---|---|
@@ -204,7 +232,7 @@ Fleet emits these now:
 | `report.created` | `{ report, build, sent_by, summary }`. `summary` is the note's first line |
 | `report.pruned` | `{ report, attachments: [kind], note }` |
 | `report.expired` | `{ report, note }` |
-| `settings.changed` | `{ key, value, previous }` |
+| `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
 
 The Voyage slice (`docs/design/voyage-slice-scope.md`) proposes these, and Fleet will emit them when it runs checks, plans and crews. They are fixed here so the slice's fixture and Fleet agree.
 
