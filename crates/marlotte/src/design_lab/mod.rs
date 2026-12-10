@@ -337,7 +337,7 @@ impl Render for DesignLab {
             });
         let crew_label = theme.crew.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
         let illustration_label = theme.illustration.as_ref().map_or("None".into(), |pack| pack.manifest.label.clone());
-        let toolbar = div().flex().flex_wrap().items_center().gap(theme.space("4")).px(theme.space("4")).py(theme.space("3"))
+        let toolbar = div().flex().flex_wrap().items_center().gap(theme.space("3")).px(theme.space("4")).py(theme.space("3"))
             .bg(theme.color("sidebar")).border_b_1().border_color(theme.color("divider"))
             .child(theme.text("title-md").apply(div()).text_color(theme.color("ink-primary")).child("Design Lab"))
             .child(themes)
