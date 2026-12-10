@@ -19,13 +19,18 @@
 // it. One may come from a registered addendum ZIP (`zip` and `file`) instead of the frozen ZIP; the manifest records
 // that archive's hash, the families its Google Fonts link asks for, and the faces each one actually drew in.
 //
-// Needs, and never fetches:
-//   MARLOTTE_NODE_MODULES  a node_modules holding tailwindcss@3.4.17 and postcss, e.g. made with
-//                          `npm install --offline tailwindcss@3.4.17` in target/visual-check-node
-//   MARLOTTE_PLAYWRIGHT    playwright-core (or playwright) module path
-//   MARLOTTE_CHROMIUM      optional chromium executable, when playwright's own revision is not installed
+// Run `setup.sh` once, then `node capture.cjs`. setup.sh installs the exact tailwindcss, postcss and playwright-core
+// that package.json and package-lock.json pin into target/visual-check-node, and Playwright's chromium headless
+// shell. Nothing is fetched at capture time, and no browser window opens (the headless shell only).
+// Optional overrides:
+//   MARLOTTE_NODE_MODULES  a node_modules to load tailwindcss, postcss and playwright-core from, in place of
+//                          target/visual-check-node/node_modules
+//   MARLOTTE_PLAYWRIGHT    a playwright-core (or playwright) module path, in place of the one in that node_modules
+//   MARLOTTE_CHROMIUM      a chromium executable, in place of Playwright's own headless shell
 //
-// Usage: node capture.cjs [component.state.theme | composition id ...]   (no arguments renders every case)
+// Usage: node capture.cjs [component.state.theme | composition id ...]
+//   No arguments renders every case. With arguments, only those cases are rendered and merged into the existing
+//   manifest.json; every other entry is left as it is.
 
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -39,9 +44,17 @@ const rendered = path.join(crate, 'design/reference/rendered');
 const ledgerPath = '../../docs/design/design-ledger.json';
 const root = 'stitch_armada_midnight_design_system';
 const modules = process.env.MARLOTTE_NODE_MODULES || path.join(crate, '../../target/visual-check-node/node_modules');
-const tailwindcss = require(path.join(modules, 'tailwindcss'));
-const postcss = require(path.join(modules, 'postcss'));
-const { chromium } = require(process.env.MARLOTTE_PLAYWRIGHT || 'playwright-core');
+const playwrightPath = process.env.MARLOTTE_PLAYWRIGHT || path.join(modules, 'playwright-core');
+let tailwindcss, postcss, chromium;
+try {
+  tailwindcss = require(path.join(modules, 'tailwindcss'));
+  postcss = require(path.join(modules, 'postcss'));
+  ({ chromium } = require(playwrightPath));
+} catch (error) {
+  if (error.code !== 'MODULE_NOT_FOUND') throw error;
+  console.error('capture.cjs: tailwindcss, postcss or playwright-core is not installed; run design/fixtures/visual-check/setup.sh first');
+  process.exit(1);
+}
 
 const FREEZE = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';
 
@@ -119,12 +132,37 @@ function fontsRequested(html) {
   return families;
 }
 
+// A filtered run's manifest: the existing one with this run's entries put in place of their own ids (new ids go last),
+// and every other entry and the run-wide fields (renderer, offline) as they were.
+function merged(manifestPath, fresh) {
+  let existing;
+  try {
+    existing = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return fresh;
+    throw error;
+  }
+  const put = (kept, entries) => {
+    const result = [...kept];
+    for (const entry of entries) {
+      const at = result.findIndex(other => other.id === entry.id);
+      if (at < 0) result.push(entry); else result[at] = entry;
+    }
+    return result;
+  };
+  return {
+    ...existing,
+    references: put(existing.references, fresh.references),
+    compositions: put(existing.compositions, fresh.compositions),
+  };
+}
+
 async function main() {
   const cases = JSON.parse(readFileSync(path.join(__dirname, 'cases.json'), 'utf8'));
   const ledger = JSON.parse(readFileSync(path.join(crate, ledgerPath), 'utf8'));
   const only = process.argv.slice(2);
   const zipBytes = readFileSync(zip);
-  const browser = await chromium.launch(process.env.MARLOTTE_CHROMIUM ? { executablePath: process.env.MARLOTTE_CHROMIUM } : {});
+  const browser = await chromium.launch({ headless: true, ...(process.env.MARLOTTE_CHROMIUM ? { executablePath: process.env.MARLOTTE_CHROMIUM } : {}) });
   const blocked = new Set();
   const fonts = {};
   const references = [];
@@ -246,7 +284,7 @@ async function main() {
     zip_sha256: sha256(zipBytes),
     renderer: {
       browser: `chromium ${browser.version()}`,
-      playwright: require(path.join(path.dirname(require.resolve(process.env.MARLOTTE_PLAYWRIGHT || 'playwright-core')), 'package.json')).version,
+      playwright: require(path.join(path.dirname(require.resolve(playwrightPath)), 'package.json')).version,
       tailwind: require(path.join(modules, 'tailwindcss/package.json')).version,
       script: 'design/fixtures/visual-check/capture.cjs',
       ledger: { path: ledgerPath, version: ledger.version },
@@ -260,7 +298,8 @@ async function main() {
     references,
     compositions,
   };
-  writeFileSync(path.join(rendered, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  const manifestPath = path.join(rendered, 'manifest.json');
+  writeFileSync(manifestPath, JSON.stringify(only.length ? merged(manifestPath, manifest) : manifest, null, 2) + '\n');
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });

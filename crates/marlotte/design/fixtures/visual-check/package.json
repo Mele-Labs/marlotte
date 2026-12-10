@@ -1,0 +1,10 @@
+{
+  "name": "marlotte-visual-check",
+  "private": true,
+  "description": "Pinned tools for capture.cjs. Run setup.sh to install them under target/visual-check-node.",
+  "dependencies": {
+    "playwright-core": "1.66.0-alpha-2026-11-18",
+    "postcss": "8.5.34",
+    "tailwindcss": "3.4.17"
+  }
+}

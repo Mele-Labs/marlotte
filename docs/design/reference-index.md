@@ -59,6 +59,8 @@ The README says the addendum is "derived from the uploaded 120-entry Stitch arch
 
 `capture.cjs` draws 10B-FN beside Midnight 10B (`final_10b_voyage_workspace_midnight`) as whole workspaces, uncropped, at 1440×900 and device scale 1. They are its `compositions` cases in `cases.json`, and `manifest.json` lists them under `compositions`, apart from the 20 component references. The comparator and `audit.py` never read them.
 
+To re-render, run `design/fixtures/visual-check/setup.sh` once, then `node design/fixtures/visual-check/capture.cjs`. `setup.sh` installs the pinned `tailwindcss`, `postcss` and `playwright-core` (`package.json` and `package-lock.json` beside it) into `target/visual-check-node` and Playwright's chromium headless shell, and is safe to run again. `capture.cjs` names the cases to render as arguments, and a run given arguments merges them into the existing `manifest.json` instead of replacing it.
+
 | Composition | PNG | Source | Status |
 |---|---|---|---|
 | `workspace-10b.midnight` | [`reference/rendered/workspace-10b.midnight.png`](../../crates/marlotte/design/reference/rendered/workspace-10b.midnight.png) | v1 ZIP | Tier 4 composition |
