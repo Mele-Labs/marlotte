@@ -212,13 +212,14 @@ pub fn illustration(slot: &str, theme: &ThemeSnapshot) -> Option<gpui::Img> {
 }
 
 /// The crew member in a square framed as the artwork-pack specimen frames it: its art at its own aspect on the window,
-/// animated only while drawn and not under Reduce Motion, or the role monogram on the selection.
+/// animated only while drawn and not under Reduce Motion, or the role monogram on the selection. Named for its role,
+/// whatever the art shows.
 pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: bool) -> gpui::AnyElement {
     const SIDE: f32 = 48.;
     let look = theme.crew(role, state);
-    let frame = div().flex().flex_none().items_center().justify_center().size(px(SIDE)).overflow_hidden()
+    let frame = div().id(SharedString::from(format!("avatar-{role}-{state}"))).flex().flex_none().items_center().justify_center().size(px(SIDE)).overflow_hidden()
         .rounded(theme.length("radius-md")).border(theme.layout("hairline")).border_color(theme.color("divider"));
-    match look.art {
+    let drawn = match look.art {
         Some(art) if !art.frames.is_empty() && !reduce_motion => {
             let frames = art.frames.clone();
             let count = frames.len();
@@ -230,16 +231,15 @@ pub fn avatar(role: &str, state: &str, theme: &ThemeSnapshot, reduce_motion: boo
                     let ix = ((delta * count as f32) as usize).min(count - 1);
                     el.child(img(ImageSource::Render(frames[ix].clone())).size_full().object_fit(object_fit(fit)))
                 },
-            )).into_any_element()
+            ))
         }
         Some(art) => frame.bg(theme.color("window"))
-            .child(img(ImageSource::Render(art.still.clone())).size_full().object_fit(object_fit(art.fit)))
-            .into_any_element(),
+            .child(img(ImageSource::Render(art.still.clone())).size_full().object_fit(object_fit(art.fit))),
         None => theme.text("mono-md").apply(frame)
             .bg(theme.color("selection")).text_color(theme.color("primary"))
-            .child(look.monogram)
-            .into_any_element(),
-    }
+            .child(look.monogram),
+    };
+    labelled(drawn, Role::Image, look.name).into_any_element()
 }
 
 pub fn state_words(state: &str) -> &'static str {
@@ -334,13 +334,15 @@ impl Render for ThemeProof {
                 .child("No open questions on this Voyage."));
 
         let focused = self.draft_focus.is_focused(window);
+        let placeholder = "Write to the First mate…";
         let draft = div().id("draft").track_focus(&self.draft_focus).tab_stop(true)
+            .aria_placeholder(placeholder).aria_value(self.draft.clone())
             .on_key_down(cx.listener(Self::on_draft_key))
             .p(theme.space("2")).rounded(theme.length("radius-sm"))
             .border(theme.focus_width()).border_color(if focused { theme.color("focus") } else { theme.color("divider") })
             .bg(theme.color("elevated"))
             .child(if self.draft.is_empty() {
-                theme.text("body-md").apply(div()).text_color(theme.color("ink-muted")).child("Write to the First mate…")
+                theme.text("body-md").apply(div()).text_color(theme.color("ink-muted")).child(placeholder)
             } else {
                 theme.text("body-md").apply(div()).text_color(theme.color("on-elevated")).child(self.draft.clone())
             });
@@ -363,7 +365,7 @@ impl Render for ThemeProof {
             .child(crew)
             .child(blocks)
             .child(empty)
-            .child(draft)
+            .child(labelled(draft, Role::TextInput, "Draft"))
             .child(evidence);
 
         label_root(tab_root(div()).size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window"))

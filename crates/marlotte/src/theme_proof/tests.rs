@@ -155,6 +155,39 @@ fn the_toolbar_controls_take_focus_and_press_from_the_keyboard() {
 }
 
 #[test]
+fn the_draft_and_each_avatar_are_named_for_what_they_are() {
+    let mut cx = app();
+    let dir = scratch("proof-names");
+    cx.update(|cx| {
+        assert_eq!(theme::init(&dir, cx), Ok(None));
+        install_test_patterns(cx).unwrap();
+    });
+    let window = cx.add_window(|_, cx| ThemeProof::new(ThemeProof::evidence(), cx));
+    cx.run_until_parked();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    let unnamed = |visual: &mut VisualTestContext| visual.update(|window, cx| {
+        let book = cx.global::<crate::labels::LabelBook>();
+        let id = window.window_handle().window_id();
+        let mut missing: Vec<&str> = ["First mate", "Navigator", "Bosun", "Lookout"].into_iter()
+            .filter(|name| book.find(id, gpui::Role::Image, name).is_none()).collect();
+        if book.find(id, gpui::Role::TextInput, "Draft").is_none() {
+            missing.push("Draft");
+        }
+        missing
+    });
+    assert_eq!(unnamed(&mut visual), Vec::<&str>::new(), "with monograms");
+    // With a crew pack's art in place of the monograms, each is still named for its role.
+    window.update(&mut cx, |proof, window, cx| window.focus(&proof.buttons[1], cx)).unwrap();
+    visual.simulate_keystrokes("enter");
+    visual.simulate_event(gpui::KeyUpEvent { keystroke: gpui::Keystroke::parse("enter").unwrap() });
+    visual.run_until_parked();
+    assert_eq!(cx.update(|cx| theme::current(cx).crew.as_ref().map(|pack| pack.manifest.id.clone())).as_deref(), Some(CREW_A));
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    assert_eq!(unnamed(&mut visual), Vec::<&str>::new(), "with the crew pack's art");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_refused_switch_leaves_the_generation_and_both_windows_alone() {
     let mut cx = app();
     let dir = scratch("proof-refused");
