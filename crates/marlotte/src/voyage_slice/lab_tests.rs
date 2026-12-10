@@ -1,0 +1,206 @@
+//! The slice's shell as the Lab mounts it, driven as a person drives it: at a width, by pointer and by keyboard.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{div, point, px, size, AnyView, Bounds, Context, Entity, FocusHandle, FontWeight, Modifiers, Pixels, Role, TestAppContext, VisualTestContext, Window};
+
+use super::*;
+use super::super::shell::MORE_BELOW;
+use crate::labels::{label_root, Drawn, LabelBook};
+use crate::shared_states::tab_root;
+use crate::theme::tests::scratch;
+use crate::voyage_row_fixture::load_fonts;
+
+struct Root(AnyView);
+
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        label_root(tab_root(div().size_full().child(self.0.clone())))
+    }
+}
+
+struct Mounted {
+    cx: VisualTestContext,
+    specimen: Entity<ShellSpecimen>,
+    dir: PathBuf,
+}
+
+/// The shell specimen in `state`, in a window `width` points wide.
+fn mount(name: &str, body: bool, state: &str, width: f32) -> Mounted {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch(name);
+    cx.update(|cx| {
+        theme::init(&dir, cx).unwrap();
+        load_fonts(cx).unwrap();
+    });
+    let state = state.to_owned();
+    let window = cx.add_window(move |window, cx| Root(ShellSpecimen::mount(&state, body, window, cx)));
+    let specimen = window.read_with(&cx, |root, _| root.0.clone().downcast::<ShellSpecimen>().ok().unwrap()).unwrap();
+    let cx = VisualTestContext::from_window(window.into(), &cx);
+    cx.simulate_resize(size(px(width), px(800.)));
+    cx.run_until_parked();
+    Mounted { cx, specimen, dir }
+}
+
+impl Mounted {
+    fn drawn(&mut self) -> Vec<Drawn> {
+        self.cx.update(|window, cx| cx.global::<LabelBook>().drawn(window.window_handle().window_id()).to_vec())
+    }
+
+    fn find(&mut self, role: Role, name: &str) -> Option<Drawn> {
+        self.drawn().into_iter().find(|drawn| drawn.role == role && drawn.name == name)
+    }
+
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.cx.update(|window, cx| window.focused(cx))
+    }
+
+    fn shell<R>(&mut self, read: impl FnOnce(&SidebarShell) -> R) -> R {
+        let specimen = self.specimen.clone();
+        self.cx.update(|_, cx| read(specimen.read(cx).shell.read(cx)))
+    }
+
+    fn top_bar(&mut self) -> FocusHandles {
+        let specimen = self.specimen.clone();
+        self.cx.update(|_, cx| {
+            let focus = &specimen.read(cx).focus;
+            FocusHandles { toggle: focus.toggle.clone(), customise: focus.customise.clone() }
+        })
+    }
+
+    fn press(&mut self, key: &str) {
+        self.cx.simulate_keystrokes(key);
+        self.cx.run_until_parked();
+    }
+
+    fn click(&mut self, at: Bounds<Pixels>) {
+        self.cx.simulate_click(at.center(), Modifiers::none());
+        self.cx.run_until_parked();
+    }
+}
+
+impl Drop for Mounted {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct FocusHandles {
+    toggle: FocusHandle,
+    customise: FocusHandle,
+}
+
+#[test]
+fn the_top_bars_controls_never_overlap_and_the_sidebar_toggle_stays_first() {
+    for width in [360., 768.] {
+        let mut lab = mount("top-bar-fit", false, "rest", width);
+        let bar = lab.find(Role::Banner, "Top bar").expect("the top bar is drawn");
+        let children: Vec<Drawn> = lab.drawn().into_iter().filter(|drawn| drawn.path.last().map(|name| name.as_ref()) == Some("Top bar")).collect();
+        let names: Vec<&str> = children.iter().map(|drawn| drawn.name.as_ref()).collect();
+        assert!(children.len() >= 4, "at {width}: the bar's controls are labelled: {names:?}");
+        for (at, one) in children.iter().enumerate() {
+            let inside = one.bounds.left() >= bar.bounds.left() && one.bounds.right() <= bar.bounds.right();
+            assert!(inside, "at {width}: {} is inside the bar: {:?} in {:?}", one.name, one.bounds, bar.bounds);
+            for other in &children[at + 1..] {
+                assert!(!one.bounds.intersects(&other.bounds), "at {width}: {} and {} overlap", one.name, other.name);
+            }
+        }
+        let toggle = children.iter().find(|drawn| drawn.name.as_ref() == "Sidebar").expect("☰ is drawn");
+        assert!(children.iter().all(|drawn| drawn.bounds.left() >= toggle.bounds.left()), "at {width}: ☰ is first");
+        assert_eq!(toggle.shown, toggle.bounds, "at {width}: ☰ is whole");
+        // Below `MORE_BELOW` the right controls fold into More; at it they stand in the bar.
+        let more = names.contains(&"More");
+        assert_eq!(more, width < MORE_BELOW, "at {width}: More stands in for Customize blocks and Delegate Step: {names:?}");
+        assert_eq!(names.contains(&"Customize blocks"), !more, "at {width}");
+    }
+}
+
+#[test]
+fn more_opens_the_shared_menu_and_a_press_outside_closes_it() {
+    let mut lab = mount("top-bar-more", false, "rest", 360.);
+    let more = lab.find(Role::Button, "More").expect("More is drawn at 360").bounds;
+    lab.click(more);
+    let menu = lab.find(Role::Menu, "More").expect("More opens its menu");
+    let delegate = lab.find(Role::MenuItem, "Delegate Step").expect("Delegate Step is in the menu");
+    assert!(delegate.disabled, "Delegate Step is marked disabled in the menu");
+    assert!(lab.find(Role::MenuItemCheckBox, "Customize blocks").is_some(), "Customize blocks is a toggle in the menu");
+    assert!(lab.cx.debug_bounds("menu").is_some_and(|drawn| drawn == menu.bounds));
+    lab.cx.simulate_click(point(menu.bounds.left() - px(20.), menu.bounds.bottom() + px(100.)), Modifiers::none());
+    lab.cx.run_until_parked();
+    assert!(lab.find(Role::Menu, "More").is_none(), "a press outside closes the menu");
+    let more_focus = lab.cx.update(|_, cx| lab.specimen.read(cx).focus.more.clone());
+    assert_eq!(lab.focused(), Some(more_focus), "focus returns to More");
+}
+
+#[test]
+fn the_overlay_sidebar_takes_focus_and_gives_it_back() {
+    let mut lab = mount("shell-overlay", true, "rest", 768.);
+    assert!(lab.find(Role::Navigation, "Sidebar").is_none(), "at 768 the sidebar starts closed, as an overlay");
+    let FocusHandles { toggle, customise } = lab.top_bar();
+    let toggle_at = lab.find(Role::Button, "Sidebar").unwrap().bounds;
+
+    // ☰ opens it with focus on the selected place.
+    lab.click(toggle_at);
+    let selected = lab.shell(|shell| shell.selected_row().cloned()).unwrap();
+    assert_eq!(lab.focused(), Some(selected.clone()), "opening focuses the selected place");
+    assert!(lab.find(Role::Navigation, "Sidebar").is_some());
+
+    // Escape closes it and returns focus to ☰.
+    lab.press("escape");
+    assert!(lab.find(Role::Navigation, "Sidebar").is_none(), "Escape closes the overlay");
+    assert_eq!(lab.focused(), Some(toggle.clone()), "focus returns to ☰");
+
+    // A press on the content closes it too.
+    lab.click(toggle_at);
+    let sidebar = lab.find(Role::Navigation, "Sidebar").unwrap().bounds;
+    lab.cx.simulate_click(point(sidebar.right() + px(100.), sidebar.center().y), Modifiers::none());
+    lab.cx.run_until_parked();
+    assert!(lab.find(Role::Navigation, "Sidebar").is_none(), "a press on the content closes the overlay");
+    assert_eq!(lab.focused(), Some(toggle.clone()));
+
+    // In tab order the places follow the top bar's controls, before anything in the content.
+    lab.click(toggle_at);
+    lab.cx.update(|window, cx| window.focus(&toggle, cx));
+    lab.press("tab");
+    assert_eq!(lab.focused(), Some(customise), "☰, then Customize blocks");
+    // Voyages is the one place the slice has, so it is the overlay's first stop.
+    lab.press("tab");
+    assert_eq!(lab.focused(), Some(selected), "then the places");
+    let edge = lab.shell(|shell| shell.edge().clone());
+    lab.press("tab");
+    assert_eq!(lab.focused(), Some(edge), "then the sidebar's edge");
+}
+
+#[test]
+fn every_disabled_control_is_marked_disabled_and_shows_its_reason_on_hover() {
+    let mut lab = mount("shell-disabled", true, "rest", 1440.);
+    for (role, name) in [(Role::ListItem, "Skiffs, 4"), (Role::SearchInput, "Search & commands"), (Role::Button, "Delegate Step")] {
+        let drawn = lab.find(role, name).unwrap_or_else(|| panic!("{name} is drawn"));
+        assert!(drawn.disabled, "{name} is marked disabled");
+    }
+    assert!(!lab.find(Role::Button, "Customize blocks").unwrap().disabled);
+
+    let delegate = lab.find(Role::Button, "Delegate Step").unwrap().bounds;
+    lab.cx.simulate_mouse_move(delegate.center(), None, Modifiers::none());
+    lab.cx.executor().advance_clock(Duration::from_secs(2));
+    lab.cx.run_until_parked();
+    let tip = lab.drawn().into_iter().find(|drawn| drawn.role == Role::Tooltip).expect("hovering shows the tooltip");
+    assert_eq!(tip.name.as_ref(), "Delegating needs Marlotte's Fleet.");
+}
+
+#[test]
+fn a_selected_rows_title_is_semibold() {
+    let cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("row-title");
+    cx.update(|cx| theme::init(&dir, cx).unwrap());
+    let weight = |selected: bool| cx.update(|cx| {
+        let theme = theme::current(cx);
+        super::super::rows::row_title("Run the checks", selected, theme.color("ink-primary"), &theme).style().text.font_weight
+    });
+    assert_eq!(weight(true), Some(FontWeight::SEMIBOLD));
+    assert_ne!(weight(false), Some(FontWeight::SEMIBOLD));
+    fs::remove_dir_all(dir).unwrap();
+}

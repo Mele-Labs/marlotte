@@ -1,15 +1,22 @@
 //! The shared states a block shows in place of its content: unavailable, disabled, offline, repair, loading and
 //! error. The host draws them, the same for every kind, in the block's own content slot, with the chips, copy and
 //! buttons of study A2; a kind's fixtures only name them.
-//! Also the host's small controls they and the block wrapper share: a status chip, a button and the focus ring.
+//! Also the host's small controls they and the block wrapper share: a status chip, a button, an icon button, the
+//! tooltip, the menu and the focus ring.
 
 use std::rc::Rc;
+use std::time::Duration;
 
-use gpui::{div, prelude::*, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, SharedString, Stateful, Window};
+use gpui::{
+    anchored, deferred, div, ease_in_out, point, prelude::*, px, relative, Anchor, AnchoredPositionMode, Animation, AnimationExt,
+    AnyElement, App, Context, Div, ElementId, FocusHandle, KeyDownEvent, MouseButton, Pixels, Role, SharedString, Stateful,
+    Toggled, Window,
+};
 use serde::Deserialize;
 
-use crate::labels::{labelled, Labelled};
-use crate::theme::ThemeSnapshot;
+use crate::glyphs::{glyph, Glyph, SIDE};
+use crate::labels::{labelled, labelled_disabled, Labelled};
+use crate::theme::{self, registry::registry, ThemeSnapshot};
 
 /// A shared state a kind's fixtures can ask for.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -227,8 +234,8 @@ pub fn button(
         .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme)))
 }
 
-/// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description. It has no tab
-/// stop: there is nothing it can do.
+/// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description and in the shared
+/// tooltip. It has no tab stop: there is nothing it can do.
 pub fn unusable_button(
     id: impl Into<gpui::ElementId>,
     words: impl Into<SharedString>,
@@ -236,13 +243,13 @@ pub fn unusable_button(
     theme: &ThemeSnapshot,
 ) -> Labelled {
     let words = words.into();
-    let recessed = look(theme.text("label-md").apply(div().id(id.into())), Look::Recessed, theme)
-        .aria_description(why.into()).child(words.clone());
-    labelled(recessed, Role::Button, words)
+    let recessed = look(theme.text("label-md").apply(div().id(id.into())), Look::Recessed, theme).child(words.clone());
+    inert(recessed, Role::Button, words, why)
 }
 
 /// A button whose kind is off for now, such as the scope's disabled Accent button: the `disabled-surface` fill and
-/// `disabled-ink` in place of its kind's colours, with `why` as its description and no tab stop.
+/// `disabled-ink` in place of its kind's colours, with `why` as its description and in the shared tooltip, and no tab
+/// stop.
 pub fn disabled_button(
     id: impl Into<gpui::ElementId>,
     words: impl Into<SharedString>,
@@ -250,22 +257,162 @@ pub fn disabled_button(
     theme: &ThemeSnapshot,
 ) -> Labelled {
     let words = words.into();
-    let disabled = look(theme.text("label-md").apply(div().id(id.into())), Look::Disabled, theme)
-        .aria_description(why.into()).child(words.clone());
-    labelled(disabled, Role::Button, words)
+    let disabled = look(theme.text("label-md").apply(div().id(id.into())), Look::Disabled, theme).child(words.clone());
+    inert(disabled, Role::Button, words, why)
+}
+
+/// A control the person can't use here: marked disabled on its accessibility node, with `why` as its description and
+/// in the shared tooltip on hover. It takes no tab stop, so the pointer and assistive technology are how its reason
+/// is read.
+pub fn inert(element: Stateful<Div>, role: Role, name: impl Into<SharedString>, why: impl Into<SharedString>) -> Labelled {
+    let why = why.into();
+    labelled_disabled(with_tip(element.aria_description(why.clone()), why), role, name)
+}
+
+/// A square button drawn in `look` that shows `glyph` in place of words, such as ☰. Its accessible name is the
+/// caller's, as `labelled` gives it.
+pub fn icon_button(id: impl Into<gpui::ElementId>, shows: Glyph, focus: &FocusHandle, look: Look, window: &Window, theme: &ThemeSnapshot) -> Stateful<Div> {
+    let side = theme.layout("control_height_compact");
+    let (_, ink, _, _) = roles(look);
+    self::look(div().id(id.into()).track_focus(focus).tab_stop(true), look, theme).w(side).px_0().justify_center()
+        .child(glyph(shows, theme.color(ink)))
+        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme)))
+}
+
+/// The shared tooltip's view, which gpui shows on hover after its delay.
+pub struct Tip {
+    words: SharedString,
+}
+
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        tip(self.words.clone(), &theme::current(cx), cx.reduce_motion())
+    }
+}
+
+/// Gives `element` the shared tooltip, `words`, shown when the pointer rests on it for gpui's delay.
+pub fn with_tip(element: Stateful<Div>, words: impl Into<SharedString>) -> Stateful<Div> {
+    let words = words.into();
+    element.tooltip(move |_, cx| cx.new(|_| Tip { words: words.clone() }).into())
+}
+
+/// The shared tooltip as a focused control shows it: under the control, over whatever is drawn after it, and kept
+/// inside the window.
+pub fn focus_tip(words: impl Into<SharedString>, theme: &ThemeSnapshot, reduce_motion: bool) -> impl IntoElement {
+    div().absolute().top(relative(1.)).left_0().pt(theme.space("1"))
+        .child(deferred(anchored().snap_to_window_with_margin(theme.space("2")).child(tip(words.into(), theme, reduce_motion))).with_priority(2))
+}
+
+/// The shared tooltip, ledger v21: `words` in `on-elevated` on the flat `elevated` fill with a 1pt `divider` edge and no
+/// shadow, wrapping at the widest sidebar. It comes in at the popover's pace; under Reduce Motion it is simply there.
+pub fn tip(words: SharedString, theme: &ThemeSnapshot, reduce_motion: bool) -> AnyElement {
+    let body = theme.text("caption-md").apply(div().id("tooltip")).debug_selector(|| "tooltip".into())
+        .max_w(theme.layout("sidebar_max_width")).px(theme.space("2")).py(theme.space("1")).rounded(theme.length("radius-xs"))
+        .bg(theme.color("elevated")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+        .text_color(theme.color("on-elevated")).child(words.clone());
+    let body = labelled(body, Role::Tooltip, words);
+    if reduce_motion {
+        return body.into_any_element();
+    }
+    div().child(body).with_animation("tooltip-enter", Animation::new(popover()).with_easing(ease_in_out), |tip, delta| tip.opacity(delta))
+        .into_any_element()
+}
+
+/// The registry's popover transition.
+fn popover() -> Duration {
+    let motion = &registry().host.motion;
+    Duration::from_millis(motion.transitions.get("popover").and_then(|step| motion.durations_ms.get(step)).copied().unwrap_or(0))
+}
+
+/// A clear layer across the window, under a menu, that closes the menu on a press anywhere outside it. Nothing under
+/// it dims: it is not a scrim.
+pub fn dismiss_layer(close: Run, window: &Window) -> impl IntoElement {
+    let viewport = window.viewport_size();
+    deferred(anchored().position_mode(AnchoredPositionMode::Window).position(point(px(0.), px(0.))).child(
+        div().id("dismiss-layer").debug_selector(|| "dismiss-layer".into()).occlude().w(viewport.width).h(viewport.height)
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                close(window, cx);
+                cx.stop_propagation();
+            }),
+    )).with_priority(1)
+}
+
+/// One item of the shared menu.
+pub struct MenuItem {
+    pub id: SharedString,
+    pub words: SharedString,
+    /// Its tab stop and what a press does, or why the item can't be used here.
+    pub act: Result<(FocusHandle, Run), SharedString>,
+    /// A toggle's state, with a check drawn before its words while on. None for an item that isn't a toggle.
+    pub on: Option<bool>,
+}
+
+/// The shared menu, ledger v21: its items in a column on the flat `elevated` fill with a 1pt `divider` edge and no
+/// shadow. Up and Down Arrow move between the items that can be used and Escape runs `close`. The caller places it,
+/// with `menu_below` or its own anchor, and moves focus to its first usable item as it opens.
+pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<MenuItem>, close: Run, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+    let usable: Vec<FocusHandle> = items.iter().filter_map(|item| item.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
+    let checks = items.iter().any(|item| item.on.is_some());
+    let rows: Vec<Labelled> = items.into_iter().map(|item| menu_item(item, checks, window, theme)).collect();
+    let list = div().id(id.into()).debug_selector(|| "menu".into()).flex().flex_col().min_w(theme.layout("sidebar_min_width"))
+        .p(theme.space("1")).rounded(theme.length("radius-sm")).bg(theme.color("elevated"))
+        .border(theme.layout("hairline")).border_color(theme.color("divider"))
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let by: isize = match event.keystroke.key.as_str() {
+                "up" => -1,
+                "down" => 1,
+                "escape" => {
+                    close(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => return,
+            };
+            if let Some(last) = usable.len().checked_sub(1) {
+                let next = match usable.iter().position(|focus| focus.is_focused(window)) {
+                    Some(at) => (at as isize + by).rem_euclid(last as isize + 1) as usize,
+                    None if by < 0 => last,
+                    None => 0,
+                };
+                window.focus(&usable[next], cx);
+            }
+            cx.stop_propagation();
+        })
+        .children(rows);
+    labelled(list, Role::Menu, name)
+}
+
+/// `menu` under the control it opens from, its right edge on the control's, over everything else.
+pub fn menu_below(menu: Labelled, theme: &ThemeSnapshot) -> impl IntoElement {
+    div().absolute().top(relative(1.)).right_0().pt(theme.space("1"))
+        .child(deferred(anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(theme.space("2")).child(menu)).with_priority(2))
+}
+
+/// A menu item: a toggle's check column where the menu has toggles, then its words. One that can't be used here is
+/// inert, in `disabled-ink`, with its reason.
+fn menu_item(item: MenuItem, checks: bool, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+    let MenuItem { id, words, act, on } = item;
+    let role = if on.is_some() { Role::MenuItemCheckBox } else { Role::MenuItem };
+    let check = checks.then(|| div().flex_none().size(px(SIDE)).children(on.filter(|on| *on).map(|_| glyph(Glyph::Done, theme.color("primary")))));
+    let row = theme.text("label-md").apply(div().id(id)).relative().flex().items_center().gap(theme.space("2"))
+        .h(theme.layout("control_height_compact")).px(theme.space("2")).rounded(theme.length("radius-xs"))
+        .children(check).child(words.clone());
+    match act {
+        Err(why) => inert(row.text_color(theme.color("disabled-ink")), role, words, why),
+        Ok((focus, run)) => {
+            let row = row.text_color(theme.color("on-elevated")).track_focus(&focus).tab_stop(true)
+                .hover(|style| style.bg(theme.color("hover"))).active(|style| style.bg(theme.color("pressed")))
+                .when_some(on, |row, on| row.aria_toggled(Toggled::from(on)))
+                .on_click(move |_, window, cx| run(window, cx))
+                .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-xs"), theme)));
+            labelled(row, role, words)
+        }
+    }
 }
 
 /// A host button's box and colours in `look`. A recessed or disabled one has no hover or press: it cannot be used.
 fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<Div> {
-    let (bg, ink, hover, pressed) = match look {
-        Look::Filled => ("primary", "on-primary", "primary", "primary"),
-        Look::Accent => ("elevated", "primary", "hover", "pressed"),
-        Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
-        Look::Recessed => ("sidebar", "ink-secondary", "sidebar", "sidebar"),
-        Look::Open => ("selection", "on-selection", "selection", "pressed"),
-        Look::On => ("primary-tint", "primary", "primary-tint", "pressed"),
-        Look::Disabled => ("disabled-surface", "disabled-ink", "disabled-surface", "disabled-surface"),
-    };
+    let (bg, ink, hover, pressed) = roles(look);
     element.relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3"))
         .rounded(theme.length("radius-xs")).bg(theme.color(bg)).text_color(theme.color(ink))
         // An on toggle's edge lies over its box rather than adding to it, so turning it on moves nothing beside it.
@@ -273,6 +420,19 @@ fn look(element: Stateful<Div>, look: Look, theme: &ThemeSnapshot) -> Stateful<D
             .border(theme.layout("hairline")).border_color(theme.color("primary"))))
         .hover(|style| style.bg(theme.color(hover)))
         .active(|style| style.bg(theme.color(pressed)))
+}
+
+/// A look's fill, ink, hover fill and pressed fill roles.
+fn roles(look: Look) -> (&'static str, &'static str, &'static str, &'static str) {
+    match look {
+        Look::Filled => ("primary", "on-primary", "primary", "primary"),
+        Look::Accent => ("elevated", "primary", "hover", "pressed"),
+        Look::Quiet => ("elevated", "on-elevated", "hover", "pressed"),
+        Look::Recessed => ("sidebar", "ink-secondary", "sidebar", "sidebar"),
+        Look::Open => ("selection", "on-selection", "selection", "pressed"),
+        Look::On => ("primary-tint", "primary", "primary-tint", "pressed"),
+        Look::Disabled => ("disabled-surface", "disabled-ink", "disabled-surface", "disabled-surface"),
+    }
 }
 
 /// A window's outermost element, taking Tab and Shift-Tab to move focus through the window's tab stops in the order

@@ -7,8 +7,9 @@ use gpui::{div, prelude::*, transparent_black, Div, FocusHandle, FontWeight, Rol
 use super::workspace::{Place, Resource};
 use super::StepView;
 use crate::fleet::wire::StepStatus;
+use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{ring, ring_around, unusable_button, Run};
+use crate::shared_states::{disabled_button, focus_tip, inert, ring, ring_around, with_tip, Run};
 use crate::theme::ThemeSnapshot;
 
 /// Where the pointer is. A live row passes `Away` and gpui draws hover and press as the pointer moves; a Design Lab
@@ -37,8 +38,15 @@ fn selected(row: Stateful<Div>, theme: &ThemeSnapshot) -> Stateful<Div> {
     row.bg(theme.color("selection")).border(theme.layout("hairline")).border_color(theme.color("selection-edge"))
 }
 
+/// A row's title: `body-md`, truncated, and semibold while selected so the selection doesn't rest on its fill alone
+/// (ledger v20).
+pub fn row_title(words: impl Into<gpui::SharedString>, is_selected: bool, ink: gpui::Hsla, theme: &ThemeSnapshot) -> Div {
+    theme.text("body-md").apply(div()).min_w_0().truncate().text_color(ink)
+        .when(is_selected, |title| title.font_weight(FontWeight::SEMIBOLD)).child(words.into())
+}
+
 /// A place in the sidebar: its glyph, its name and its count. A place the slice doesn't have draws in disabled ink
-/// with no tab stop, and says why.
+/// with no tab stop, is marked disabled, and says why in the shared tooltip.
 pub fn nav_row(
     place: &Place,
     is_selected: bool,
@@ -64,15 +72,11 @@ pub fn nav_row(
         if let Some(press) = press {
             row = row.on_click(move |_, window, cx| press(window, cx));
         }
-    } else if let Some(why) = &place.why {
-        row = row.aria_description(why.clone());
     }
-    let label = theme.text("body-md").apply(div()).flex_1().min_w_0().truncate()
-        .text_color(ink(if is_selected { "on-selection" } else { "on-sidebar" }))
-        .when(is_selected, |label| label.font_weight(FontWeight::SEMIBOLD))
-        .child(place.label.clone());
-    let glyph = theme.text("body-md").apply(div()).flex_none().w(theme.space("4")).text_color(ink("ink-secondary"))
-        .child(place.glyph.clone());
+    let label = row_title(place.label.clone(), is_selected, ink(if is_selected { "on-selection" } else { "on-sidebar" }), theme).flex_1();
+    // The 12pt glyph centred in its 16pt column, so every place's glyph sits on one vertical line.
+    let glyph = div().flex_none().w(theme.space("4")).flex().justify_center()
+        .children(Glyph::named(&place.glyph).map(|shape| glyph(shape, ink("ink-secondary"))));
     let count = theme.text("mono-sm").apply(div()).flex_none().text_color(ink("ink-secondary"))
         .children(place.count.map(|count| count.to_string()));
     let row = row.child(glyph).child(label).child(count).children(focus.is_focused(window).then(|| ring(theme)));
@@ -80,7 +84,10 @@ pub fn nav_row(
         Some(count) => format!("{}, {count}", place.label),
         None => place.label.clone(),
     };
-    labelled(row, Role::ListItem, name)
+    match (&place.why, place.enabled) {
+        (Some(why), false) => inert(row, Role::ListItem, name, why.clone()),
+        _ => labelled(row, Role::ListItem, name),
+    }
 }
 
 /// A status's word and the role it reads in. Running is a status, drawn in `execution` ink: never the selection.
@@ -95,16 +102,22 @@ pub fn status_look(status: StepStatus) -> (&'static str, &'static str) {
     }
 }
 
-/// The status glyph, foundations §7: a filled dot for a step under way or ended, a ring for one not started yet.
-fn status_glyph(status: StepStatus, theme: &ThemeSnapshot) -> Div {
-    let (_, tone) = status_look(status);
-    let dot = div().flex_none().size(theme.space("2")).rounded(theme.length("radius-full"));
+/// The status's glyph, foundations §7: one shape per status, so none is told apart by hue alone.
+pub fn status_shape(status: StepStatus) -> Glyph {
     match status {
-        StepStatus::Waiting | StepStatus::Queued | StepStatus::Held => {
-            dot.border(theme.layout("hairline")).border_color(theme.color(tone))
-        }
-        StepStatus::Running | StepStatus::Done | StepStatus::Failed => dot.bg(theme.color(tone)),
+        StepStatus::Waiting => Glyph::Waiting,
+        StepStatus::Queued => Glyph::Ready,
+        StepStatus::Running => Glyph::Running,
+        StepStatus::Done => Glyph::Done,
+        StepStatus::Failed => Glyph::Failed,
+        StepStatus::Held => Glyph::Decision,
     }
+}
+
+/// The status glyph at 12×12, in the status's ink.
+fn status_glyph(status: StepStatus, theme: &ThemeSnapshot) -> impl IntoElement {
+    let (_, tone) = status_look(status);
+    glyph(status_shape(status), theme.color(tone))
 }
 
 /// What the row's second line says: who it is assigned to, what it waits on and whether its evidence is saved.
@@ -143,7 +156,7 @@ pub fn plan_step_row(
     }
     let ink = if is_selected { "on-selection" } else { "ink-primary" };
     let text = div().flex_1().min_w_0().flex().flex_col()
-        .child(theme.text("body-md").apply(div()).truncate().text_color(theme.color(ink)).child(title.clone()))
+        .child(row_title(title.clone(), is_selected, theme.color(ink), theme))
         .child(theme.text("body-sm").apply(div()).truncate().text_color(theme.color("ink-secondary")).child(meta.clone()));
     // Midnight's failure ink is under the text minimum on its selection, so a selected failed step's word takes the
     // selection's ink and its glyph alone carries the status. Provisional, until the pack's failure ink is settled.
@@ -156,8 +169,16 @@ pub fn plan_step_row(
 }
 
 /// A durable resource reference: its short reference in a mono chip, its title, its meta line and its action. The
-/// row takes focus; an action the slice can't take is drawn unusable with its reason.
-pub fn resource_row(resource: &Resource, focus: &FocusHandle, pointer: Pointer, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+/// row takes focus; an action the slice can't take is drawn disabled with its reason. The title truncates, and the
+/// shared tooltip shows it whole on hover and while the row is focused.
+pub fn resource_row(
+    resource: &Resource,
+    focus: &FocusHandle,
+    pointer: Pointer,
+    window: &Window,
+    theme: &ThemeSnapshot,
+    reduce_motion: bool,
+) -> Labelled {
     let meta = resource.meta.join(" · ");
     let row = div().id(SharedString::from(format!("resource.{}", resource.id))).relative().flex().items_center()
         .gap(theme.space("3")).p(theme.space("3")).rounded(theme.length("radius-md"))
@@ -166,13 +187,17 @@ pub fn resource_row(resource: &Resource, focus: &FocusHandle, pointer: Pointer, 
     let chip = theme.text("mono-sm").apply(div()).flex_none().px(theme.space("2")).py(theme.space("0.5"))
         .rounded(theme.length("radius-sm")).bg(theme.color("window")).border(theme.layout("hairline"))
         .border_color(theme.color("divider")).text_color(theme.color("ink-primary")).child(resource.reference.clone());
+    let title = with_tip(div().id(SharedString::from(format!("resource.{}.title", resource.id))).min_w_0(), resource.title.clone())
+        .child(row_title(resource.title.clone(), false, theme.color("ink-primary"), theme));
     let text = div().flex_1().min_w_0().flex().flex_col()
-        .child(theme.text("body-md").apply(div()).truncate().text_color(theme.color("ink-primary")).child(resource.title.clone()))
+        .child(title)
         .child(theme.text("body-sm").apply(div()).truncate().text_color(theme.color("ink-secondary")).child(meta.clone()));
     let action = resource.action_why.as_ref().map(|why| {
-        unusable_button(SharedString::from(format!("resource.{}.action", resource.id)), resource.action.clone(), why.clone(), theme)
+        disabled_button(SharedString::from(format!("resource.{}.action", resource.id)), resource.action.clone(), why.clone(), theme)
     });
+    let focused = focus.is_focused(window);
     let row = pointer_fill(row, pointer, theme).child(chip).child(text).children(action)
-        .children(focus.is_focused(window).then(|| ring_around(theme.length("radius-md"), theme)));
+        .children(focused.then(|| ring_around(theme.length("radius-md"), theme)))
+        .children(focused.then(|| focus_tip(resource.title.clone(), theme, reduce_motion)));
     labelled(row, Role::ListItem, format!("{} {}, {meta}", resource.reference, resource.title))
 }

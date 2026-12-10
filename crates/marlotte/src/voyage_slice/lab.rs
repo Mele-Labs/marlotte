@@ -1,12 +1,17 @@
 //! The slice's components as the Design Lab mounts them: each state drawn from the workspace fixture and the event
 //! script's marks, redrawn from the current theme on every render.
 
-use gpui::{div, prelude::*, AnyElement, AnyView, App, Context, Entity, FocusHandle, Window};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{canvas, div, prelude::*, AnyElement, AnyView, App, Context, Entity, FocusHandle, Window};
 
 use super::rows::{nav_row, plan_step_row, resource_row, Pointer};
 use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar, SidebarShell, TopBarFocus, TopBarState};
 use super::workspace::workspace;
 use super::{at_mark, StepView};
+use crate::glyphs::{glyph, Glyph};
+use crate::shared_states::{disabled_button, focus_tip, menu, MenuItem, Run};
 use crate::theme::{self, ThemeSnapshot};
 
 type Draw = fn(&str, &FocusHandle, &mut Window, &mut Context<Specimen>) -> AnyElement;
@@ -46,7 +51,7 @@ fn pointer(state: &str) -> Pointer {
 /// draws one: close to the width of 10B's half column, and inside the frame at every Lab width.
 fn ground(role: &str, theme: &ThemeSnapshot, row: impl IntoElement) -> AnyElement {
     div().size_full().bg(theme.color(role)).p(theme.layout("document_padding"))
-        .child(div().w(theme.layout("narrow_min_width")).child(row)).into_any_element()
+        .child(div().w_full().max_w(theme.layout("narrow_min_width")).child(row)).into_any_element()
 }
 
 pub fn nav_row_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
@@ -84,52 +89,187 @@ pub fn resource_row_specimen(state: &str, window: &mut Window, cx: &mut App) -> 
     specimen(state, |state, focus, window, cx| {
         let theme = theme::current(cx);
         let resource = workspace().blocks.iter().flat_map(|block| &block.resources).next().expect("the workspace has a resource");
-        ground("surface", &theme, resource_row(resource, focus, pointer(state), window, &theme))
+        ground("surface", &theme, resource_row(resource, focus, pointer(state), window, &theme, cx.reduce_motion()))
     }, window, cx)
 }
 
-/// The sidebar on the content's surface: inline at its edge, or as the overlay over the Voyage header.
+/// The navigation shell at the frame's width: the top bar over the sidebar and the Voyage header, or the top bar
+/// alone. The sidebar lies inline or over the content as the width sets, and ☰, More and Customize blocks work.
 pub struct ShellSpecimen {
     shell: Entity<SidebarShell>,
+    focus: TopBarFocus,
+    customising: bool,
+    more_open: bool,
+    /// The frame's width as last laid out.
+    width: Rc<Cell<f32>>,
+    /// The overlay state's sidebar lies over the content at any width.
+    forced: bool,
+    /// Whether the sidebar and content are drawn under the bar.
+    body: bool,
+}
+
+impl ShellSpecimen {
+    fn mount(state: &str, body: bool, window: &mut Window, cx: &mut App) -> AnyView {
+        let focus = TopBarFocus::new(cx);
+        let forced = state == "overlay";
+        let shell = cx.new(|cx| {
+            let mut shell = SidebarShell::new(workspace(), "voyages", at_mark("rest"), None, cx);
+            shell.return_focus_to(focus.toggle.clone());
+            match state {
+                "min" => shell.set_width(0., cx),
+                "max" => shell.set_width(f32::MAX, cx),
+                "resizing" => shell.hold_drag(280., cx),
+                "overlay" => shell.mode = Sidebar::Overlay,
+                _ => {}
+            }
+            shell
+        });
+        let focused = match state {
+            "edge-focused" => Some(shell.read(cx).edge().clone()),
+            "overlay" => shell.read(cx).selected_row().cloned(),
+            "toggle-focused" => Some(focus.toggle.clone()),
+            "more-open" => Some(focus.menu_customise.clone()),
+            _ => None,
+        };
+        if let Some(focused) = focused {
+            window.focus(&focused, cx);
+        }
+        let more_open = state == "more-open";
+        let customising = state == "customising";
+        let width = Rc::new(Cell::new(1440.));
+        cx.new(|_| ShellSpecimen { shell, focus, customising, more_open, width, forced, body }).into()
+    }
 }
 
 impl Render for ShellSpecimen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
-        let overlay = self.shell.read(cx).mode == Sidebar::Overlay;
-        let content = div().flex_1().min_w_0().p(theme.layout("document_padding")).child(voyage_header(workspace(), &theme));
-        div().size_full().relative().flex().bg(theme.color("surface"))
-            .when(!overlay, |row| row.child(self.shell.clone()))
+        let width = self.width.get();
+        let forced = self.forced;
+        self.shell.update(cx, |shell, _| if !forced { shell.fit(width) });
+        let (open, overlay) = {
+            let shell = self.shell.read(cx);
+            (shell.open, shell.mode == Sidebar::Overlay)
+        };
+        let shell = self.shell.clone();
+        let toggle: Run = Rc::new(move |window, cx| shell.update(cx, |shell, cx| shell.toggle(window, cx)));
+        let this = cx.entity().downgrade();
+        let customise: Run = Rc::new({
+            let this = this.clone();
+            move |_, cx| {
+                this.update(cx, |specimen, cx| {
+                    specimen.customising = !specimen.customising;
+                    cx.notify();
+                }).ok();
+            }
+        });
+        let more: Run = Rc::new(move |window, cx| {
+            this.update(cx, |specimen, cx| {
+                specimen.more_open = !specimen.more_open;
+                if specimen.more_open {
+                    window.focus(&specimen.focus.menu_customise, cx);
+                }
+                cx.notify();
+            }).ok();
+        });
+        let state = TopBarState {
+            width,
+            sidebar_open: open,
+            customising: self.customising,
+            fixture: true,
+            more_open: self.more_open,
+            toggle: Some(toggle),
+            customise: Some(customise),
+            more: Some(more),
+        };
+        let bar = top_bar(workspace(), &self.focus, state, window, &theme);
+        // The content's tab stops follow the overlay's, which follow the bar's.
+        let content = div().id("shell.content").tab_group().tab_index(1).tab_stop(false).flex_1().min_w_0().p(theme.layout("document_padding"))
+            .child(voyage_header(workspace(), &theme));
+        let body = div().relative().flex().flex_1().min_h_0()
+            .when(!overlay, |body| body.child(self.shell.clone()))
             .child(content)
-            .when(overlay, |row| row.child(self.shell.clone()))
+            .when(overlay, |body| body.child(self.shell.clone()));
+        div().size_full().relative().flex().flex_col().bg(theme.color("surface"))
+            .child(measure(&self.width, cx))
+            .child(bar)
+            .when(self.body, |shell| shell.child(body))
     }
+}
+
+/// Keeps `width` at the parent's laid-out width, and redraws the specimen when it changes. The parent is `relative`.
+fn measure<T: 'static>(width: &Rc<Cell<f32>>, cx: &Context<T>) -> impl IntoElement {
+    let (width, this) = (width.clone(), cx.entity().downgrade());
+    canvas(move |bounds, _, cx| {
+        let now = f32::from(bounds.size.width);
+        if (now - width.get()).abs() > 0.5 {
+            width.set(now);
+            cx.defer(move |cx| {
+                this.update(cx, |_, cx| cx.notify()).ok();
+            });
+        }
+    }, |_, _, _, _| {}).absolute().size_full()
 }
 
 pub fn sidebar_shell_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let shell = cx.new(|cx| {
-        let mut shell = SidebarShell::new(workspace(), "voyages", at_mark("rest"), None, cx);
-        match state {
-            "min" => shell.set_width(0., cx),
-            "max" => shell.set_width(f32::MAX, cx),
-            "resizing" => shell.hold_drag(280., cx),
-            "overlay" => shell.mode = Sidebar::Overlay,
-            _ => {}
-        }
-        shell
-    });
-    if state == "edge-focused" {
-        let edge = shell.read(cx).edge().clone();
-        window.focus(&edge, cx);
-    }
-    cx.new(|_| ShellSpecimen { shell }).into()
+    ShellSpecimen::mount(state, true, window, cx)
 }
 
 pub fn top_bar_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    ShellSpecimen::mount(state, false, window, cx)
+}
+
+/// The shared tooltip as it shows under its control: a disabled control's reason, or a truncated title whole.
+pub fn tooltip_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     specimen(state, |state, focus, window, cx| {
         let theme = theme::current(cx);
-        let focus = TopBarFocus { toggle: focus.clone(), customise: cx.focus_handle() };
-        let state = TopBarState { sidebar_open: true, customising: state == "customising", fixture: true, toggle: None, customise: None };
-        div().size_full().bg(theme.color("surface")).child(top_bar(workspace(), &focus, state, window, &theme)).into_any_element()
+        if state == "full-title" {
+            let resource = workspace().blocks.iter().flat_map(|block| &block.resources).next().expect("the workspace has a resource");
+            if !focus.is_focused(window) {
+                window.focus(focus, cx);
+            }
+            return ground("surface", &theme, resource_row(resource, focus, Pointer::Away, window, &theme, cx.reduce_motion()));
+        }
+        let why = "Delegating needs Marlotte's Fleet.";
+        let control = div().relative().flex().child(disabled_button("lab.delegate", "Delegate Step", why, &theme))
+            .child(focus_tip(why, &theme, cx.reduce_motion()));
+        div().size_full().bg(theme.color("window")).p(theme.layout("document_padding")).child(div().flex().child(control))
+            .into_any_element()
+    }, window, cx)
+}
+
+/// The shared menu as More opens it: a toggle item and an item with its reason.
+pub fn menu_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    specimen(state, |_, focus, window, cx| {
+        let theme = theme::current(cx);
+        let nothing: Run = Rc::new(|_, _| {});
+        let items = vec![
+            MenuItem { id: "lab.menu.customise".into(), words: "Customize blocks".into(), act: Ok((focus.clone(), nothing.clone())), on: Some(false) },
+            MenuItem { id: "lab.menu.delegate".into(), words: "Delegate Step".into(), act: Err("Delegating needs Marlotte's Fleet.".into()), on: None },
+        ];
+        let menu = menu("lab.menu", "More", items, nothing, window, &theme);
+        div().size_full().bg(theme.color("window")).p(theme.layout("document_padding")).child(div().flex().child(menu))
+            .into_any_element()
+    }, window, cx)
+}
+
+/// The glyph sheet: each set at its drawn size beside its word, in one column so their centres line up.
+pub fn glyphs_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    specimen(state, |state, _, _, cx| {
+        let theme = theme::current(cx);
+        let set: &[Glyph] = match state {
+            "status" => &Glyph::STATUS,
+            "controls" => &Glyph::CONTROLS,
+            _ => &Glyph::PLACES,
+        };
+        let ink = theme.color("ink-primary");
+        let rows = set.iter().map(|shown| {
+            div().flex().items_center().gap(theme.space("2")).h(theme.layout("control_height_compact"))
+                .child(div().flex().flex_none().justify_center().w(theme.space("4")).child(glyph(*shown, ink)))
+                .child(theme.text("body-md").apply(div()).text_color(ink).child(shown.word()))
+        });
+        div().size_full().bg(theme.color("surface")).p(theme.layout("document_padding")).child(div().flex().flex_col().children(rows))
+            .into_any_element()
     }, window, cx)
 }
 
@@ -163,3 +303,7 @@ pub fn presence_card_specimen(state: &str, window: &mut Window, cx: &mut App) ->
             .into_any_element()
     }, window, cx)
 }
+
+#[cfg(test)]
+#[path = "lab_tests.rs"]
+mod tests;

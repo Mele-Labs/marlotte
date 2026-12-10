@@ -3,11 +3,11 @@
   "project": "Marlotte Redesign",
   "voyage": { "id": "v-04", "code": "V-04", "name": "GPUI Consolidation", "title": "Theme-Independent Component Rollout" },
   "places": [
-    { "id": "project-home", "label": "Project Home", "glyph": "⌂", "count": null, "why": "Not in this build." },
-    { "id": "voyages", "label": "Voyages", "glyph": "▤", "count": 3, "enabled": true },
-    { "id": "skiffs", "label": "Skiffs", "glyph": "△", "count": 4, "why": "Not in this build." },
-    { "id": "documents", "label": "Documents", "glyph": "▯", "count": 6, "why": "Not in this build." },
-    { "id": "my-tasks", "label": "My tasks", "glyph": "☑", "count": 5, "why": "Not in this build." }
+    { "id": "project-home", "label": "Project Home", "glyph": "home", "count": null, "why": "Not in this build." },
+    { "id": "voyages", "label": "Voyages", "glyph": "voyages", "count": 3, "enabled": true },
+    { "id": "skiffs", "label": "Skiffs", "glyph": "skiffs", "count": 4, "why": "Not in this build." },
+    { "id": "documents", "label": "Documents", "glyph": "documents", "count": 6, "why": "Not in this build." },
+    { "id": "my-tasks", "label": "My tasks", "glyph": "tasks", "count": 5, "why": "Not in this build." }
   ],
   "blocks": [
     { "id": "b_plan", "kind": "voyage-plan", "title": "Plan Steps & Dependencies", "source": "voyage://v-04/plan", "column": "left" },

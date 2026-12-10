@@ -12,8 +12,8 @@ use std::collections::HashMap;
 use std::panic;
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, Pixels, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, WindowId,
+    accesskit, A11ySubtreeBuilder, AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Role, SharedString, Stateful, StatefulInteractiveElement, Styled, Window, WindowId,
 };
 
 /// A role as a walk names it: `button`, `row`, `heading`. The walk's own words, which are
@@ -80,6 +80,8 @@ pub struct Drawn {
     pub path: Vec<SharedString>,
     /// When it was painted this frame: one painted later and not inside it covers it.
     pub painted: usize,
+    /// Whether it is marked disabled: a control the person can't use here.
+    pub disabled: bool,
 }
 
 /// What each window drew with a label, as of its last frame. Cleared by the window's
@@ -117,17 +119,18 @@ impl LabelBook {
     }
 
     /// A new entry on the window's page, drawn in whatever labelled element is open now.
-    fn push(&mut self, id: WindowId, role: Role, name: SharedString, bounds: Bounds<Pixels>, shown: Bounds<Pixels>, radius: Option<Pixels>, painted: usize) -> usize {
+    #[allow(clippy::too_many_arguments)]
+    fn push(&mut self, id: WindowId, role: Role, name: SharedString, bounds: Bounds<Pixels>, shown: Bounds<Pixels>, radius: Option<Pixels>, painted: usize, disabled: bool) -> usize {
         let parent = self.open.get(&id).and_then(|open| open.last().copied());
         if !self.in_tree.get(&id).copied().unwrap_or(false) {
             self.overlaid_now.insert(id, true);
         }
-        self.push_in(id, parent, Drawn { role, name, bounds, shown, radius, parent, path: Vec::new(), painted })
+        self.push_in(id, parent, Drawn { role, name, bounds, shown, radius, parent, path: Vec::new(), painted, disabled })
     }
 
     /// `drawn` on the window's page inside `parent`, its path read off that parent.
     fn push_in(&mut self, id: WindowId, parent: Option<usize>, drawn: Drawn) -> usize {
-        let Drawn { role, name, bounds, shown, radius, painted, .. } = drawn;
+        let Drawn { role, name, bounds, shown, radius, painted, disabled, .. } = drawn;
         let page = self.by_window.entry(id).or_default();
         let path = parent.map_or_else(Vec::new, |at| {
             let outer = &page[at];
@@ -137,7 +140,7 @@ impl LabelBook {
             }
             path
         });
-        page.push(Drawn { role, name, bounds, shown, radius, parent, path, painted });
+        page.push(Drawn { role, name, bounds, shown, radius, parent, path, painted, disabled });
         page.len() - 1
     }
 
@@ -168,7 +171,83 @@ where
     let name = name.into();
     let corners = element.style().corner_radii.clone();
     let radius = [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left];
-    Labelled { role, name: name.clone(), child: element.role(role).aria_label(name).into_any_element(), root: false, radius, at: None }
+    Labelled { role, name: name.clone(), child: element.role(role).aria_label(name).into_any_element(), root: false, radius, at: None, disabled: false }
+}
+
+/// [`labelled`] for a control the person can't use here: its AccessKit node is marked disabled, which gpui-pre has
+/// no setter for, and so is its entry in the book.
+pub fn labelled_disabled(mut element: Stateful<Div>, role: Role, name: impl Into<SharedString>) -> Labelled {
+    let name = name.into();
+    let corners = element.style().corner_radii.clone();
+    let radius = [corners.top_left, corners.top_right, corners.bottom_right, corners.bottom_left];
+    let child = Disabled(element.role(role).aria_label(name.clone())).into_any_element();
+    Labelled { role, name, child, root: false, radius, at: None, disabled: true }
+}
+
+/// An element drawn as it is, with its AccessKit node marked disabled.
+struct Disabled<E>(E);
+
+impl<E: Element> IntoElement for Disabled<E> {
+    type Element = Self;
+
+    fn into_element(self) -> Self::Element {
+        self
+    }
+}
+
+impl<E: Element> Element for Disabled<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<ElementId> {
+        self.0.id()
+    }
+
+    fn source_location(&self) -> Option<&'static panic::Location<'static>> {
+        self.0.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<accesskit::Role> {
+        self.0.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut accesskit::Node) {
+        self.0.write_a11y_info(node);
+        node.set_disabled();
+    }
+
+    fn a11y_synthetic_children(&mut self, prepaint: &mut Self::PrepaintState, builder: &mut A11ySubtreeBuilder) {
+        self.0.a11y_synthetic_children(prepaint, builder);
+    }
+
+    fn request_layout(&mut self, id: Option<&GlobalElementId>, inspector_id: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Self::RequestLayoutState) {
+        self.0.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(id, inspector_id, bounds, request_layout, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        inspector_id: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        request_layout: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0.paint(id, inspector_id, bounds, request_layout, prepaint, window, cx);
+    }
 }
 
 /// Name a part a canvas paints, such as a node of a sketch, as `labelled` names an element: what a
@@ -178,18 +257,18 @@ pub fn note(role: Role, name: impl Into<SharedString>, bounds: Bounds<Pixels>, r
     let id = window.window_handle().window_id();
     let book = cx.default_global::<LabelBook>();
     let painted = book.next_painted(id);
-    book.push(id, role, name.into(), bounds, shown, radius, painted);
+    book.push(id, role, name.into(), bounds, shown, radius, painted, false);
 }
 
 /// The window's outermost element: it clears the window's page of the book, then draws `child`.
 pub fn label_root(child: impl IntoElement) -> Labelled {
-    Labelled { role: Role::Window, name: SharedString::default(), child: child.into_any_element(), root: true, radius: [None; 4], at: None }
+    Labelled { role: Role::Window, name: SharedString::default(), child: child.into_any_element(), root: true, radius: [None; 4], at: None, disabled: false }
 }
 
 /// A surface with no name of its own that hides what is under it, such as an overlay's scrim: no
 /// note is written on it, and none on what it covers.
 pub fn cover(child: impl IntoElement) -> Labelled {
-    Labelled { role: Role::Unknown, name: SharedString::default(), child: child.into_any_element(), root: false, radius: [None; 4], at: None }
+    Labelled { role: Role::Unknown, name: SharedString::default(), child: child.into_any_element(), root: false, radius: [None; 4], at: None, disabled: false }
 }
 
 /// What a cached view wrote when it was last drawn whole: its labels and the notes its canvases painted.
@@ -337,6 +416,7 @@ pub struct Labelled {
     radius: [Option<gpui::AbsoluteLength>; 4],
     /// Its place on the window's page this frame, from prepaint.
     at: Option<usize>,
+    disabled: bool,
 }
 
 impl IntoElement for Labelled {
@@ -393,7 +473,7 @@ impl Element for Labelled {
             cx.default_global::<LabelBook>().in_tree.insert(id, false);
             return;
         }
-        let at = book.push(id, self.role, self.name.clone(), bounds, shown, radius, 0);
+        let at = book.push(id, self.role, self.name.clone(), bounds, shown, radius, 0, self.disabled);
         self.at = Some(at);
         book.open.entry(id).or_default().push(at);
         self.child.prepaint(window, cx);
@@ -484,6 +564,21 @@ mod tests {
             let row = book.find(id, Role::Row, "Inner row")?;
             Some((row.path.clone(), row.painted > 0))
         })
+    }
+
+    #[test]
+    fn a_disabled_control_is_marked_disabled_on_its_accesskit_node() {
+        let node = |element: &dyn Fn(&mut accesskit::Node)| {
+            let mut node = accesskit::Node::new(accesskit::Role::Button);
+            element(&mut node);
+            node
+        };
+        let live = div().id("live").role(Role::Button).aria_label("Live");
+        let off = Disabled(div().id("off").role(Role::Button).aria_label("Off"));
+        assert!(!node(&|node| Element::write_a11y_info(&live, node)).is_disabled());
+        let off = node(&|node| off.write_a11y_info(node));
+        assert!(off.is_disabled());
+        assert_eq!(off.label(), Some("Off"), "the rest of the node is the element's own");
     }
 
     #[gpui::test]

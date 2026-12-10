@@ -25,10 +25,13 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `toast` | Toast | shown, focused-undo, undone, dismissed | `crates/marlotte/src/toast.rs`, shown by `plugin_host/page.rs` after a move or copy | The plugin proof |
 | `column-layout` | Column layout | rest, focused, split-4-8, split-8-4 | `crates/marlotte/src/plugin_host/page.rs`, its columns and `divider` | The plugin proof |
 | `sidebar-shell` | Sidebar shell | rest, edge-focused, resizing, min, max, overlay | `crates/marlotte/src/voyage_slice/shell.rs`, `SidebarShell` | The Design Lab only |
-| `top-bar` | Top bar | rest, toggle-focused, customising | `crates/marlotte/src/voyage_slice/shell.rs`, `top_bar` | The Design Lab only |
+| `top-bar` | Top bar | rest, toggle-focused, customising, more-open | `crates/marlotte/src/voyage_slice/shell.rs`, `top_bar` | The Design Lab only |
 | `search-field` | Search field | disabled | `crates/marlotte/src/voyage_slice/shell.rs`, `search_field` | The Design Lab only |
 | `voyage-header` | Voyage header | rest | `crates/marlotte/src/voyage_slice/shell.rs`, `voyage_header` | The Design Lab only |
 | `presence-card` | Presence card | none, idle, working, waiting, offline | `crates/marlotte/src/voyage_slice/shell.rs`, `presence_card`, driven by `crew.presence`. It has no tier-2 specimen: its layout is 10B's, in shared tokens, with `crew-avatar` at 32pt | The Design Lab only |
+| `tooltip` | Tooltip | disabled-reason, full-title | `crates/marlotte/src/shared_states.rs`, `tip`, `with_tip` and `focus_tip` | The Design Lab only |
+| `menu` | Menu | open, item-focused | `crates/marlotte/src/shared_states.rs`, `menu` and `menu_below`: an action menu, as the top bar's More opens it. It is not the channel select | The Design Lab only |
+| `glyphs` | Glyphs | places, status, controls | `crates/marlotte/src/glyphs.rs`, `glyph`: 12×12 at a 1.5pt stroke | The Design Lab only |
 <!-- catalogue-index: end -->
 
 ## Shared helpers
@@ -44,7 +47,11 @@ Small controls and plumbing the components above share. Use these rather than dr
 | `ring`, `ring_around` | `crates/marlotte/src/shared_states.rs` | The focus ring at the registry's width and offset ([`focus-ring-offset`](design-ledger.md#entries)), concentric with a `radius-sm` control, or with the radius `ring_around` is given |
 | `tab_root` | `crates/marlotte/src/shared_states.rs` | Tab and Shift-Tab through a window's tab stops in drawn order |
 | `state_body`, `State`, `Outcome` | `crates/marlotte/src/shared_states.rs` | A block's shared state, its copy and recovery buttons, drawn in the content slot |
-| `labelled`, `label_root`, `note`, `cover`, `kept` | `crates/marlotte/src/labels.rs` | Accessible role and name for VoiceOver, recorded in the `LabelBook` that tests and walks read |
+| `icon_button` | `crates/marlotte/src/shared_states.rs` | A square compact button that shows a glyph, such as ☰ |
+| `inert`, `with_tip`, `focus_tip`, `tip` | `crates/marlotte/src/shared_states.rs` | A control that can't be used: no tab stop, marked disabled on its AccessKit node, its reason in its description and the shared tooltip. The tooltip alone, on hover or under a focused control |
+| `menu`, `menu_below`, `MenuItem`, `dismiss_layer` | `crates/marlotte/src/shared_states.rs` | The shared action menu on the flat `elevated` fill with a divider edge, under the button that opens it; a press outside closes it |
+| `glyph`, `Glyph` | `crates/marlotte/src/glyphs.rs` | A place, control or status glyph, 12×12 at a 1.5pt stroke |
+| `labelled`, `labelled_disabled`, `label_root`, `note`, `cover`, `kept` | `crates/marlotte/src/labels.rs` | Accessible role and name for VoiceOver, recorded in the `LabelBook` that tests and walks read |
 
 ## Planned
 

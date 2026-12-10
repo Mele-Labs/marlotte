@@ -3,10 +3,11 @@
 //! window width is ledger v19 D5's, with the limits and breakpoints as registry layout roles.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::{fs, io};
 
 use gpui::{
-    actions, canvas, div, prelude::*, px, AccessibleAction, App, Context, FocusHandle, KeyBinding, KeyDownEvent,
+    actions, canvas, div, prelude::*, px, AccessibleAction, App, Context, FocusHandle, FontWeight, KeyBinding, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role, Toggled, Window,
 };
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,12 @@ use super::rows::{nav_row, Pointer};
 use super::workspace::{Place, Workspace};
 use super::Slice;
 use crate::fleet::wire::{clock, Ref};
+use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{button, chip, disabled_button, ring, state_chip, Look, Run, State};
+use crate::shared_states::{
+    button, chip, disabled_button, dismiss_layer, icon_button, inert, menu, menu_below, ring, state_chip, with_tip, Look,
+    MenuItem, Run, State,
+};
 use crate::theme::registry::registry;
 use crate::theme::{self, ThemeSnapshot};
 use crate::theme_proof::avatar_at;
@@ -107,6 +112,11 @@ pub fn layout_at(window: f32, sidebar: f32) -> Layout {
 
 /// The sidebar: the project's name as a label, the places, and the First mate's presence at its foot, at the saved
 /// width. Its right edge drags and steps between the limits, and each width it lands on is saved.
+///
+/// As an overlay it lies over the content on the `elevated` fill, edged on its right by the divider, with no shadow and
+/// no scrim. Opening it focuses the selected place; Escape or a press on the content closes it and returns focus to
+/// the control that opened it. Its parent is `relative` and draws it after the content, and puts the content in a
+/// later tab group, so the overlay's places follow the top bar in tab order.
 pub struct SidebarShell {
     width: f32,
     /// The app's directory, where the width is saved. With none, as in the Design Lab, it lasts until the app quits.
@@ -121,6 +131,8 @@ pub struct SidebarShell {
     pub slice: Slice,
     edge: FocusHandle,
     rows: Vec<FocusHandle>,
+    /// Where focus goes when the overlay closes: the control that opens it.
+    return_to: Option<FocusHandle>,
 }
 
 impl SidebarShell {
@@ -136,8 +148,29 @@ impl SidebarShell {
             places: workspace.places.clone(),
             selected: selected.to_owned(),
             slice,
-            edge: cx.focus_handle(),
-            rows: workspace.places.iter().map(|_| cx.focus_handle()).collect(),
+            edge: cx.focus_handle().tab_stop(true),
+            rows: workspace.places.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
+            return_to: None,
+        }
+    }
+
+    /// Where focus goes when the overlay closes.
+    pub fn return_focus_to(&mut self, focus: FocusHandle) {
+        self.return_to = Some(focus);
+    }
+
+    /// The selected place's tab stop.
+    pub fn selected_row(&self) -> Option<&FocusHandle> {
+        self.places.iter().position(|place| place.id == self.selected && place.enabled).map(|at| &self.rows[at])
+    }
+
+    /// Lays the sidebar out for a window `width` points wide: inline, or an overlay below `sidebar_overlay_below`.
+    /// Moving between the two opens it inline and closes it as an overlay.
+    pub fn fit(&mut self, width: f32) {
+        let mode = layout_at(width, self.width).sidebar;
+        if mode != self.mode {
+            self.mode = mode;
+            self.open = mode == Sidebar::Inline;
         }
     }
 
@@ -165,8 +198,20 @@ impl SidebarShell {
         cx.notify();
     }
 
-    pub fn toggle(&mut self, cx: &mut Context<Self>) {
-        self.open = !self.open;
+    pub fn toggle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_open(!self.open, window, cx);
+    }
+
+    /// Opens or closes the sidebar. The overlay takes focus to the selected place as it opens, and gives it back to
+    /// the control that opened it as it closes.
+    pub fn set_open(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = open;
+        if self.mode == Sidebar::Overlay {
+            let focus = if open { self.selected_row() } else { self.return_to.as_ref() };
+            if let Some(focus) = focus {
+                window.focus(focus, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -271,16 +316,35 @@ impl Render for SidebarShell {
             }).absolute().size_0()
         });
         let edge = self.resize_edge(&theme, window, cx);
+        let overlay = self.mode == Sidebar::Overlay;
+        // The overlay is the flat `elevated` fill (ledger v21); its right edge's line is the divider.
         let shell = div().id("sidebar-shell").debug_selector(|| "sidebar-shell".into()).relative().flex_none().h_full()
-            .w(px(self.width)).flex().flex_col().gap(theme.space("4")).p(theme.space("3")).bg(theme.color("sidebar"))
-            .when(self.mode == Sidebar::Overlay, |shell| shell.absolute().top_0().left_0().bottom_0())
+            .w(px(self.width)).flex().flex_col().gap(theme.space("4")).p(theme.space("3"))
+            .bg(theme.color(if overlay { "elevated" } else { "sidebar" }))
+            .when(overlay, |shell| shell.absolute().top_0().left_0().bottom_0().occlude()
+                .on_key_down(cx.listener(|shell, event: &KeyDownEvent, window, cx| {
+                    if event.keystroke.key == "escape" {
+                        shell.set_open(false, window, cx);
+                        cx.stop_propagation();
+                    }
+                })))
             .child(project)
             .child(places)
             .child(div().flex_1())
             .child(presence_card(&self.slice, &theme, cx.reduce_motion()))
             .child(edge)
             .children(follow);
-        labelled(shell, Role::Navigation, "Sidebar").into_any_element()
+        let shell = labelled(shell, Role::Navigation, "Sidebar");
+        if !overlay {
+            return shell.into_any_element();
+        }
+        // A press anywhere on the content closes the overlay. The catcher is clear: nothing under it dims.
+        let catcher = div().id("sidebar-dismiss").debug_selector(|| "sidebar-dismiss".into()).absolute().inset_0().occlude()
+            .on_mouse_down(MouseButton::Left, cx.listener(|shell, _: &MouseDownEvent, window, cx| {
+                shell.set_open(false, window, cx);
+                cx.stop_propagation();
+            }));
+        div().absolute().inset_0().child(catcher).child(shell).into_any_element()
     }
 }
 
@@ -288,56 +352,95 @@ impl Render for SidebarShell {
 pub struct TopBarFocus {
     pub toggle: FocusHandle,
     pub customise: FocusHandle,
+    pub more: FocusHandle,
+    /// Customize blocks, in More's menu.
+    pub menu_customise: FocusHandle,
 }
 
 impl TopBarFocus {
     pub fn new(cx: &mut App) -> Self {
-        Self { toggle: cx.focus_handle(), customise: cx.focus_handle() }
+        let [toggle, customise, more, menu_customise] = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        Self { toggle, customise, more, menu_customise }
     }
 }
 
-/// What the top bar shows, and what its two live buttons do.
+/// Below this width Customize blocks and Delegate Step move into More's menu. Provisional, and not a registry role:
+/// the registry's breakpoints stop at `sidebar_overlay_below`.
+pub const MORE_BELOW: f32 = 768.;
+
+const SEARCH_WHY: &str = "Search arrives with the command palette.";
+const DELEGATE_WHY: &str = "Delegating needs Marlotte's Fleet.";
+
+/// What the top bar shows, and what its live buttons do.
 pub struct TopBarState {
+    /// The bar's width in points, which decides what folds away.
+    pub width: f32,
     pub sidebar_open: bool,
     pub customising: bool,
     /// While the fixture feed drives the window.
     pub fixture: bool,
+    /// Whether More's menu is open.
+    pub more_open: bool,
     pub toggle: Option<Run>,
     pub customise: Option<Run>,
+    /// Opens or closes More's menu. The caller moves focus into the menu as it opens.
+    pub more: Option<Run>,
 }
 
 /// The top bar: ☰, the crumbs as text, then the search field, the fixture marker, Customize blocks and Delegate Step.
 /// It is `control_height_standard` tall inside the 8pt inset above and below: the navigation shell's 48pt project bar.
+///
+/// Narrower, nothing overlaps: the project and Voyage crumbs ellipsize (Marlotte stays) and the crumbs clip, so ☰ is
+/// always whole and first. Below `sidebar_overlay_below` the search field becomes its ⌕ button, and below
+/// [`MORE_BELOW`] Customize blocks and Delegate Step move into More's menu.
 pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, window: &Window, theme: &ThemeSnapshot) -> Labelled {
-    let TopBarState { sidebar_open, customising, fixture, toggle, customise } = state;
-    let mut menu = button("top-bar.sidebar", "☰", &focus.toggle, Look::Quiet, window, theme)
+    let TopBarState { width, sidebar_open, customising, fixture, more_open, toggle, customise, more } = state;
+    let mut sidebar = icon_button("top-bar.sidebar", Glyph::Sidebar, &focus.toggle, Look::Quiet, window, theme)
         .aria_expanded(sidebar_open).aria_keyshortcuts("Command+Backslash");
     if let Some(toggle) = toggle {
-        menu = menu.on_click(move |_, window, cx| toggle(window, cx));
-    }
-    let look = if customising { Look::On } else { Look::Quiet };
-    let mut blocks = button("top-bar.customise", "Customize blocks", &focus.customise, look, window, theme)
-        .aria_toggled(if customising { Toggled::True } else { Toggled::False });
-    if let Some(customise) = customise {
-        blocks = blocks.on_click(move |_, window, cx| customise(window, cx));
+        sidebar = sidebar.on_click(move |_, window, cx| toggle(window, cx));
     }
     let voyage = format!("Voyage · {}", workspace.voyage.name);
     let crumbs = [workspace.app.as_str(), workspace.project.as_str(), voyage.as_str()];
     let crumb_row = crumbs.iter().enumerate().fold(div().flex().items_center().gap(theme.space("2")).min_w_0(), |row, (at, crumb)| {
         let ink = if at == 1 { "ink-secondary" } else { "ink-primary" };
-        let words = theme.text("body-md").apply(div()).flex_none().text_color(theme.color(ink))
-            .when(at == 0, |words| words.font_weight(gpui::FontWeight::SEMIBOLD)).child(crumb.to_string());
-        let row = if at > 0 { row.child(theme.text("body-md").apply(div()).text_color(theme.color("ink-muted")).child("/")) } else { row };
+        let words = theme.text("body-md").apply(div()).text_color(theme.color(ink))
+            .map(|words| match at {
+                0 => words.flex_none().font_weight(FontWeight::SEMIBOLD),
+                _ => words.min_w_0().truncate(),
+            })
+            .child(crumb.to_string());
+        let row = if at > 0 { row.child(theme.text("body-md").apply(div()).flex_none().text_color(theme.color("ink-muted")).child("/")) } else { row };
         row.child(words)
     });
+    let path = crumbs.join(" / ");
+    // The crumbs clip, rather than the whole left group, so ☰'s focus ring is never cut.
+    let crumb_group = with_tip(div().id("top-bar.crumbs").flex().min_w_0().overflow_hidden(), path.clone()).child(crumb_row);
     let left = div().flex().items_center().gap(theme.space("4")).min_w_0()
-        .child(labelled(menu, Role::Button, "Sidebar"))
-        .child(labelled(div().id("top-bar.crumbs").child(crumb_row), Role::Group, crumbs.join(" / ")));
+        .child(labelled(sidebar, Role::Button, "Sidebar"))
+        .child(labelled(crumb_group, Role::Group, path));
+    let search = if width < host("sidebar_overlay_below") { search_button(theme) } else { search_field(theme) };
+    let nothing: Run = Rc::new(|_, _| {});
+    let customise = customise.unwrap_or_else(|| nothing.clone());
     let right = div().flex().flex_none().items_center().gap(theme.space("2"))
-        .child(search_field(theme))
-        .children(fixture.then(|| labelled(div().id("top-bar.fixture").child(chip("Fixture", "elevated", theme)), Role::Status, "Fixture feed")))
-        .child(labelled(blocks, Role::Button, "Customize blocks"))
-        .child(disabled_button("top-bar.delegate", "Delegate Step", "Delegating needs Marlotte's Fleet.", theme));
+        .child(search)
+        .children(fixture.then(|| labelled(div().id("top-bar.fixture").child(chip("Fixture", "elevated", theme)), Role::Status, "Fixture feed")));
+    let right = if width < MORE_BELOW {
+        let more = more.unwrap_or(nothing);
+        let (more_focus, shut) = (focus.more.clone(), more.clone());
+        let close: Run = Rc::new(move |window, cx| {
+            shut(window, cx);
+            window.focus(&more_focus, cx);
+        });
+        right.child(more_button(focus, more_open, customising, customise, (more, close), window, theme))
+    } else {
+        let look = if customising { Look::On } else { Look::Quiet };
+        let blocks = button("top-bar.customise", "Customize blocks", &focus.customise, look, window, theme)
+            .aria_toggled(if customising { Toggled::True } else { Toggled::False })
+            .on_click(move |_, window, cx| customise(window, cx));
+        right.child(labelled(blocks, Role::Button, "Customize blocks"))
+            .child(disabled_button("top-bar.delegate", "Delegate Step", DELEGATE_WHY, theme))
+    };
     let bar = div().id("top-bar").debug_selector(|| "top-bar".into()).flex().flex_none().items_center().justify_between()
         .gap(theme.space("4")).w_full().px(theme.space("4")).py(theme.space("2")).bg(theme.color("window"))
         .border_b(theme.layout("hairline")).border_color(theme.color("divider"))
@@ -346,7 +449,39 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
     labelled(bar, Role::Banner, "Top bar")
 }
 
-/// Search and commands, disabled until the command palette: no tab stop, and its description says why.
+/// More, and its menu while open: Customize blocks as a toggle, and Delegate Step with its reason. A press on More
+/// runs `toggle`; `close` closes the menu and returns focus to More, and a press outside the menu, Escape, or choosing
+/// an item runs it. While the menu is open the press outside lands on its dismiss layer, not on More.
+fn more_button(
+    focus: &TopBarFocus,
+    open: bool,
+    customising: bool,
+    customise: Run,
+    (toggle, close): (Run, Run),
+    window: &Window,
+    theme: &ThemeSnapshot,
+) -> impl IntoElement {
+    let look = if open { Look::Open } else { Look::Quiet };
+    let more = button("top-bar.more", "More", &focus.more, look, window, theme).aria_expanded(open)
+        .on_click(move |_, window, cx| toggle(window, cx));
+    let chosen = {
+        let close = close.clone();
+        Rc::new(move |window: &mut Window, cx: &mut App| {
+            customise(window, cx);
+            close(window, cx);
+        }) as Run
+    };
+    let items = vec![
+        MenuItem { id: "top-bar.menu.customise".into(), words: "Customize blocks".into(), act: Ok((focus.menu_customise.clone(), chosen)), on: Some(customising) },
+        MenuItem { id: "top-bar.menu.delegate".into(), words: "Delegate Step".into(), act: Err(DELEGATE_WHY.into()), on: None },
+    ];
+    div().relative().flex_none().child(labelled(more, Role::Button, "More")).when(open, |more| {
+        more.child(dismiss_layer(close.clone(), window)).child(menu_below(menu("top-bar.menu", "More", items, close, window, theme), theme))
+    })
+}
+
+/// Search and commands, disabled until the command palette: no tab stop, marked disabled, and its reason in its
+/// description and the shared tooltip.
 pub fn search_field(theme: &ThemeSnapshot) -> Labelled {
     let ink = theme.color("disabled-ink");
     let keycap = theme.text("mono-sm").apply(div()).flex_none().px(theme.space("1")).rounded(theme.length("radius-xs"))
@@ -354,11 +489,22 @@ pub fn search_field(theme: &ThemeSnapshot) -> Labelled {
     let field = div().id("search-field").debug_selector(|| "search-field".into()).flex().flex_none().items_center()
         .gap(theme.space("2")).h(theme.layout("control_height_compact")).px(theme.space("3")).rounded(theme.length("radius-xs"))
         .bg(theme.color("disabled-surface")).border(theme.layout("hairline")).border_color(theme.color("divider"))
-        .aria_placeholder("Search & commands").aria_description("Search arrives with the command palette.")
-        .child(theme.text("body-sm").apply(div()).text_color(ink).child("⌕"))
+        .aria_placeholder("Search & commands")
+        .child(glyph(Glyph::Search, ink))
         .child(theme.text("body-sm").apply(div()).text_color(ink).child("Search & commands"))
         .child(keycap);
-    labelled(field, Role::SearchInput, "Search & commands")
+    inert(field, Role::SearchInput, "Search & commands", SEARCH_WHY)
+}
+
+/// The search field folded to its ⌕ button, for a top bar narrower than `sidebar_overlay_below`: disabled as the field
+/// is, for the same reason.
+pub fn search_button(theme: &ThemeSnapshot) -> Labelled {
+    let side = theme.layout("control_height_compact");
+    let button = div().id("search-button").debug_selector(|| "search-button".into()).flex().flex_none().items_center()
+        .justify_center().size(side).rounded(theme.length("radius-xs"))
+        .bg(theme.color("disabled-surface")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+        .child(glyph(Glyph::Search, theme.color("disabled-ink")));
+    inert(button, Role::Button, "Search & commands", SEARCH_WHY)
 }
 
 /// The Voyage's eyebrow, its title and the rule under them. 10B places no atmosphere slot here (the scope's
@@ -405,12 +551,13 @@ pub fn presence_card(slice: &Slice, theme: &ThemeSnapshot, reduce_motion: bool) 
     let (word, line) = presence_words(slice);
     let pose = if state == "working" { "working" } else { "neutral" };
     let offline = state == "offline";
-    let heading = match word {
-        Some(word) if !offline => format!("{name} · {word}"),
-        _ => name.clone(),
-    };
+    // The state word keeps its separator, so a narrow card wraps before "·" and never after it.
+    let heading = theme.text("body-md").apply(div()).flex().flex_wrap().gap_x(theme.space("1")).min_w_0()
+        .text_color(theme.color("ink-primary"))
+        .child(name.clone())
+        .children(word.filter(|_| !offline).map(|word| div().flex_none().whitespace_nowrap().child(format!("· {word}"))));
     let first = div().flex().items_center().gap(theme.space("2")).min_w_0()
-        .child(theme.text("body-md").apply(div()).min_w_0().text_color(theme.color("ink-primary")).child(heading))
+        .child(heading)
         .children(offline.then(|| state_chip(&State::Offline, theme)));
     let text = div().flex_1().min_w_0().flex().flex_col().child(first).children(line.clone().map(|line| {
         theme.text("caption-md").apply(div()).text_color(theme.color("ink-secondary")).child(line)

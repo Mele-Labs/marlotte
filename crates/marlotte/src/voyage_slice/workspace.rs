@@ -29,7 +29,7 @@ pub struct Voyage {
 pub struct Place {
     pub id: String,
     pub label: String,
-    /// The sidebar glyph, from the navigation shell.
+    /// The sidebar glyph's name, one of [`crate::glyphs::Glyph::PLACES`].
     pub glyph: String,
     pub count: Option<u32>,
     #[serde(default)]

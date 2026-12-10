@@ -42,10 +42,13 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("toast", &["shown", "focused-undo", "undone", "dismissed"]),
         ("column-layout", &["rest", "focused", "split-4-8", "split-8-4"]),
         ("sidebar-shell", &["rest", "edge-focused", "resizing", "min", "max", "overlay"]),
-        ("top-bar", &["rest", "toggle-focused", "customising"]),
+        ("top-bar", &["rest", "toggle-focused", "customising", "more-open"]),
         ("search-field", &["disabled"]),
         ("voyage-header", &["rest"]),
         ("presence-card", &["none", "idle", "working", "waiting", "offline"]),
+        ("tooltip", &["disabled-reason", "full-title"]),
+        ("menu", &["open", "item-focused"]),
+        ("glyphs", &["places", "status", "controls"]),
     ]);
     for listed in CATALOGUE {
         assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));

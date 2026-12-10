@@ -152,7 +152,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "top-bar",
         name: "Top bar",
-        states: &["rest", "toggle-focused", "customising"],
+        states: &["rest", "toggle-focused", "customising", "more-open"],
         specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
         mount: crate::voyage_slice::lab::top_bar_specimen,
@@ -180,6 +180,30 @@ pub const CATALOGUE: &[Entry] = &[
         specimens: &[],
         inset: None,
         mount: crate::voyage_slice::lab::presence_card_specimen,
+    },
+    Entry {
+        id: "tooltip",
+        name: "Tooltip",
+        states: &["disabled-reason", "full-title"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::tooltip_specimen,
+    },
+    Entry {
+        id: "menu",
+        name: "Menu",
+        states: &["open", "item-focused"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::menu_specimen,
+    },
+    Entry {
+        id: "glyphs",
+        name: "Glyphs",
+        states: &["places", "status", "controls"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::glyphs_specimen,
     },
 ];
 
