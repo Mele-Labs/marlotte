@@ -153,7 +153,7 @@ pub struct ShowReport {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(untagged)]
 pub enum ReportShown {
-    Kept(Report),
+    Kept(Box<Report>),
     Expired(ExpiredReport),
 }
 

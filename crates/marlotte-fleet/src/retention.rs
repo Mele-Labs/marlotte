@@ -35,7 +35,7 @@ pub struct Swept {
 /// A size as notes say it: `2 GB`, `512 MB`, or `1000 bytes` when it is no whole unit.
 fn size(bytes: u64) -> String {
     for (unit, name) in [(1 << 30, "GB"), (1 << 20, "MB"), (1 << 10, "KB")] {
-        if bytes >= unit && bytes % unit == 0 {
+        if bytes >= unit && bytes.is_multiple_of(unit) {
             return format!("{} {name}", bytes / unit);
         }
     }

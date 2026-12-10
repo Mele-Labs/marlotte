@@ -249,7 +249,7 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, 
                         note: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                     }));
                 }
-                Ok(ReportShown::Kept(Report {
+                Ok(ReportShown::Kept(Box::new(Report {
                     report: number,
                     created_at: rfc3339(created_at),
                     note: row.get(3)?,
@@ -264,7 +264,7 @@ pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, 
                     sent_by: optional_json::<Caller>(row.get(10)?)?.ok_or(rusqlite::Error::InvalidQuery)?,
                     attachments: Vec::new(),
                     expired: false,
-                }))
+                })))
             })
             .optional()
         })
