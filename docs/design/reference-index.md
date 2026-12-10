@@ -55,6 +55,18 @@ Design inputs received after the v1 freeze. Each is kept byte for byte in `crate
 
 The README says the addendum is "derived from the uploaded 120-entry Stitch archive". The v1 ZIP has 120 entries (64 files and 56 folders), so the count matches.
 
+#### 10B renders
+
+`capture.cjs` draws 10B-FN beside Midnight 10B (`final_10b_voyage_workspace_midnight`) as whole workspaces, uncropped, at 1440×900 and device scale 1. They are its `compositions` cases in `cases.json`, and `manifest.json` lists them under `compositions`, apart from the 20 component references. The comparator and `audit.py` never read them.
+
+| Composition | PNG | Source | Status |
+|---|---|---|---|
+| `workspace-10b.midnight` | [`reference/rendered/workspace-10b.midnight.png`](../../crates/marlotte/design/reference/rendered/workspace-10b.midnight.png) | v1 ZIP | Tier 4 composition |
+| `workspace-10b.fieldnotes` | [`reference/rendered/workspace-10b.fieldnotes.png`](../../crates/marlotte/design/reference/rendered/workspace-10b.fieldnotes.png) | Addendum 01 ZIP, `10b-fieldnotes.html` | `review-candidate` |
+
+The markup is drawn as received. No ledger correction names either file, so none is applied.
+Offline, as for every reference, the Tailwind CDN script is swapped for CSS compiled with Tailwind 3.4.17, and every request that is not a `data:` URL is blocked. The Google Fonts stylesheet asks for Inter and JetBrains Mono, and 10B-FN adds Newsreader 600. None of them loads, so each family stack falls through to a system face. Both renders drew Helvetica (Inter's `sans-serif` fallback) and Courier (JetBrains Mono's `monospace` fallback). Midnight's remote crew sprites are blocked and draw nothing; 10B-FN's monogram is CSS text and draws.
+
 ## Crew packs
 
 Marlotte owns the crew roles and their presentation states: registry v1 `crew.roles` gives each role its name and monogram, and `crew.states` gives `neutral`, `thinking` and `working`.

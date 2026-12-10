@@ -14,13 +14,18 @@
 // handle draws past them. Everything else is hidden and the page behind is transparent, so the crop keeps the
 // component's own rounded corners and the comparator skips what lies outside them.
 //
+// A composition (cases.json `compositions`) is a whole workspace drawn uncropped at its own viewport. It sets layout
+// and content, never a component's look, so it goes to the manifest's `compositions` and the comparator never reads
+// it. One may come from a registered addendum ZIP (`zip` and `file`) instead of the frozen ZIP; the manifest records
+// that archive's hash, the families its Google Fonts link asks for, and the faces each one actually drew in.
+//
 // Needs, and never fetches:
 //   MARLOTTE_NODE_MODULES  a node_modules holding tailwindcss@3.4.17 and postcss, e.g. made with
 //                          `npm install --offline tailwindcss@3.4.17` in target/visual-check-node
 //   MARLOTTE_PLAYWRIGHT    playwright-core (or playwright) module path
 //   MARLOTTE_CHROMIUM      optional chromium executable, when playwright's own revision is not installed
 //
-// Usage: node capture.cjs [component.state.theme ...]   (no arguments renders every case)
+// Usage: node capture.cjs [component.state.theme | composition id ...]   (no arguments renders every case)
 
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
@@ -77,6 +82,43 @@ async function offline(html) {
   return page.replace('</head>', `<style id="offline-tailwind">${css}</style><style>${FREEZE}</style></head>`);
 }
 
+// A page of the offline specimen, with every request that is not a data: URL blocked and recorded.
+async function load(browser, html, viewport, deviceScaleFactor, colorScheme, blocked) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor, reducedMotion: 'reduce', colorScheme });
+  await context.route('**/*', route => {
+    const url = route.request().url();
+    if (url.startsWith('data:') || url === 'about:blank') return route.continue();
+    blocked.add(url.slice(0, url.indexOf('?') < 0 ? undefined : url.indexOf('?')));
+    return route.abort('blockedbyclient');
+  });
+  const page = await context.newPage();
+  await page.setContent(html, { waitUntil: 'load' });
+  return { context, page };
+}
+
+// Glyphs drawn per platform face, for the nodes the selector matches and everything inside them.
+async function fontsUsed(context, page, selector, fonts) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root: doc } = await cdp.send('DOM.getDocument', { depth: -1 });
+  const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: doc.nodeId, selector: `${selector}, ${selector} *` });
+  for (const nodeId of nodeIds) {
+    const { fonts: used } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    for (const font of used) fonts[font.familyName] = (fonts[font.familyName] || 0) + font.glyphCount;
+  }
+  return fonts;
+}
+
+// The families a specimen's Google Fonts stylesheet links ask for. Offline they never load.
+function fontsRequested(html) {
+  const families = [];
+  for (const [, href] of html.matchAll(/<link\b[^>]*href="(https:\/\/fonts\.googleapis\.com\/css2\?[^"]*)"/g)) {
+    for (const [, family] of href.replace(/&amp;/g, '&').matchAll(/family=([^:&]+)/g)) families.push(family.replace(/\+/g, ' '));
+  }
+  return families;
+}
+
 async function main() {
   const cases = JSON.parse(readFileSync(path.join(__dirname, 'cases.json'), 'utf8'));
   const ledger = JSON.parse(readFileSync(path.join(crate, ledgerPath), 'utf8'));
@@ -86,6 +128,7 @@ async function main() {
   const blocked = new Set();
   const fonts = {};
   const references = [];
+  const compositions = [];
   mkdirSync(rendered, { recursive: true });
   try {
     for (const spec of cases.cases) {
@@ -95,17 +138,7 @@ async function main() {
       const source = execFileSync('unzip', ['-p', zip, specimen], { maxBuffer: 1 << 26 }).toString('utf8');
       const { html: patched, applied } = corrected(spec.specimen, source, ledger.entries);
       const html = await offline(patched);
-      const context = await browser.newContext({
-        viewport: cases.viewport, deviceScaleFactor: cases.device_scale, reducedMotion: 'reduce', colorScheme: 'dark',
-      });
-      await context.route('**/*', route => {
-        const url = route.request().url();
-        if (url.startsWith('data:') || url === 'about:blank') return route.continue();
-        blocked.add(url.slice(0, url.indexOf('?') < 0 ? undefined : url.indexOf('?')));
-        return route.abort('blockedbyclient');
-      });
-      const page = await context.newPage();
-      await page.setContent(html, { waitUntil: 'load' });
+      const { context, page } = await load(browser, html, cases.viewport, cases.device_scale, 'dark', blocked);
       const found = await page.evaluate(async ([selector, outset]) => {
         await document.fonts.ready;
         // The component alone: every element the selector matches, and the outset its ring or handle draws past them.
@@ -159,15 +192,7 @@ async function main() {
         return { crop, text };
       }, [spec.selector, spec.outset || 0]);
       if (!found) throw new Error(`${id}: ${spec.selector} matches nothing in ${spec.specimen}`);
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('DOM.enable');
-      await cdp.send('CSS.enable');
-      const { root: doc } = await cdp.send('DOM.getDocument', { depth: -1 });
-      const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: doc.nodeId, selector: `${spec.selector}, ${spec.selector} *` });
-      for (const nodeId of nodeIds) {
-        const { fonts: used } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-        for (const font of used) fonts[font.familyName] = (fonts[font.familyName] || 0) + font.glyphCount;
-      }
+      await fontsUsed(context, page, spec.selector, fonts);
       const png = `${id}.png`;
       const image = await page.screenshot({
         path: path.join(rendered, png), clip: found.crop, fullPage: true, animations: 'disabled', caret: 'hide',
@@ -182,6 +207,35 @@ async function main() {
       });
       await context.close();
       console.log(`${id}: ${found.crop.width}x${found.crop.height} from ${spec.specimen}`);
+    }
+    const { viewport, device_scale: scale } = cases.compositions;
+    for (const spec of cases.compositions.cases) {
+      if (only.length && !only.includes(spec.id)) continue;
+      const archive = spec.zip ? path.join(crate, spec.zip) : zip;
+      const entry = spec.zip ? spec.file : `${root}/${spec.specimen}/code.html`;
+      const source = execFileSync('unzip', ['-p', archive, entry], { maxBuffer: 1 << 26 }).toString('utf8');
+      const { html: patched, applied } = corrected(spec.specimen || spec.file, source, ledger.entries);
+      const scheme = spec.theme === 'fieldnotes' ? 'light' : 'dark';
+      const { context, page } = await load(browser, await offline(patched), viewport, scale, scheme, blocked);
+      // The whole document's size: anything past the viewport is not in the PNG.
+      const document_size = await page.evaluate(async () => {
+        await document.fonts.ready;
+        return { width: document.documentElement.scrollWidth, height: document.documentElement.scrollHeight };
+      });
+      const used = await fontsUsed(context, page, 'body', {});
+      const png = `${spec.id}.png`;
+      const image = await page.screenshot({ path: path.join(rendered, png), animations: 'disabled', caret: 'hide' });
+      compositions.push({
+        id: spec.id, theme: spec.theme, ...(spec.status ? { status: spec.status } : {}),
+        ...(spec.zip ? { zip: spec.zip, zip_sha256: sha256(readFileSync(archive)) } : {}),
+        specimen: entry, viewport, device_scale: scale, document: document_size,
+        ...(applied.length ? { corrections: applied } : {}),
+        fonts_requested: fontsRequested(source),
+        fonts_used: Object.fromEntries(Object.entries(used).sort()),
+        png, png_sha256: sha256(image),
+      });
+      await context.close();
+      console.log(`${spec.id}: ${viewport.width}x${viewport.height} from ${entry}`);
     }
   } finally {
     await browser.close();
@@ -204,6 +258,7 @@ async function main() {
       fonts_used: Object.fromEntries(Object.entries(fonts).sort()),
     },
     references,
+    compositions,
   };
   writeFileSync(path.join(rendered, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 }

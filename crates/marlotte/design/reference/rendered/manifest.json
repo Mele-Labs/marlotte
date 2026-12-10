@@ -9,7 +9,7 @@
     "script": "design/fixtures/visual-check/capture.cjs",
     "ledger": {
       "path": "../../docs/design/design-ledger.json",
-      "version": 2
+      "version": 5
     }
   },
   "offline": {
@@ -984,6 +984,64 @@
       "png": "illustration-slot.voyage.atmosphere.midnight.png",
       "png_sha256": "2b5c7f9e67132014a0672d60cc289749d66ddd1f111aab6d0fd3b2521a0a5902",
       "text_boxes": []
+    }
+  ],
+  "compositions": [
+    {
+      "id": "workspace-10b.midnight",
+      "theme": "midnight",
+      "specimen": "stitch_armada_midnight_design_system/final_10b_voyage_workspace_midnight/code.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 1,
+      "document": {
+        "width": 1440,
+        "height": 900
+      },
+      "fonts_requested": [
+        "Inter",
+        "JetBrains Mono"
+      ],
+      "fonts_used": {
+        "Apple Symbols": 18,
+        "Courier": 666,
+        "Helvetica": 1616,
+        "Menlo": 2
+      },
+      "png": "workspace-10b.midnight.png",
+      "png_sha256": "fad2b17873992900ed5ed2a7b70d2f5030909490a20916ed019413d040a75b0a"
+    },
+    {
+      "id": "workspace-10b.fieldnotes",
+      "theme": "fieldnotes",
+      "status": "review-candidate",
+      "zip": "design/reference/addenda/marlotte-design-addendum-01.zip",
+      "zip_sha256": "d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd",
+      "specimen": "10b-fieldnotes.html",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "device_scale": 1,
+      "document": {
+        "width": 1440,
+        "height": 900
+      },
+      "fonts_requested": [
+        "Inter",
+        "Newsreader",
+        "JetBrains Mono"
+      ],
+      "fonts_used": {
+        "Apple Symbols": 18,
+        "Courier": 666,
+        "Helvetica": 1616,
+        "Menlo": 2
+      },
+      "png": "workspace-10b.fieldnotes.png",
+      "png_sha256": "bfd022f06ef7b927eba17eab079ad758f292869803683a590a8f2ab933722fe3"
     }
   ]
 }

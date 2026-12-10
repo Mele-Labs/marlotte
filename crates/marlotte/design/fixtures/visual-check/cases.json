@@ -43,5 +43,14 @@
       "specimen": "validation_08_independent_artwork_packs_fallbacks", "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(1) > :nth-child(2) > :first-child" },
     { "component": "illustration-slot", "state": "voyage.atmosphere", "theme": "midnight",
       "specimen": "validation_08_independent_artwork_packs_fallbacks", "selector": ".p-6 > .grid:nth-of-type(3) > :nth-child(2) > :nth-child(2) > img" }
-  ]
+  ],
+  "compositions": {
+    "viewport": { "width": 1440, "height": 900 },
+    "device_scale": 1,
+    "cases": [
+      { "id": "workspace-10b.midnight", "theme": "midnight", "specimen": "final_10b_voyage_workspace_midnight" },
+      { "id": "workspace-10b.fieldnotes", "theme": "fieldnotes", "status": "review-candidate",
+        "zip": "design/reference/addenda/marlotte-design-addendum-01.zip", "file": "10b-fieldnotes.html" }
+    ]
+  }
 }
