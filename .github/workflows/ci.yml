@@ -10,8 +10,27 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A change to docs alone still reports `ci`, passed, without the four-minute gpui build.
+      - name: Does the change touch code
+        id: code
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md)$'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs changed; skipping the build"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: Swatinem/rust-cache@v2
+        if: steps.code.outputs.run == 'true'
       - name: Build
+        if: steps.code.outputs.run == 'true'
         run: cargo build --tests
       - name: Test
+        if: steps.code.outputs.run == 'true'
         run: cargo test
