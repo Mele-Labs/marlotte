@@ -2,6 +2,7 @@
 
 R03 (`accepted_01_marlotte_midnight_r03_design_system.md`) and the design-system ZIP (`crates/marlotte/design/reference/marlotte-design-system-v1.zip`) are historical baselines and are never edited.
 When an approved later decision supersedes one of them, this ledger records it as an entry. An entry names the source it supersedes and the ruling or approval it rests on.
+A design addendum received after the freeze is registered here too, as an `addendum` entry.
 
 The machine-readable ledger is [`design-ledger.json`](design-ledger.json).
 `crates/marlotte/design/fixtures/visual-check/capture.cjs` reads it and applies every correction to its specimen before it cuts references. The rendered `manifest.json` records the ledger version and, for each reference, the corrections it was cut with.
@@ -15,12 +16,13 @@ Every entry has these fields:
 | `id` | Stable name of the entry |
 | `version` | The ledger version that added the entry. The file's top-level `version` is the current one. |
 | `date` | Date of the approval |
-| `kind` | `amendment`: supersedes a design decision in R03 or the export. `correction`: patches a tier-2 specimen's markup so that it matches R03 and the amendments. `open-question`: a decision still owed, and what holds until it is made. |
-| `status` | `approved`, `provisional until native validation` (approved, but the value may still change once it is checked in the native app), or `open` |
+| `kind` | `amendment`: supersedes a design decision in R03 or the export. `correction`: patches a tier-2 specimen's markup so that it matches R03 and the amendments. `open-question`: a decision still owed, and what holds until it is made. `addendum`: a design input received after the freeze, kept byte for byte in `crates/marlotte/design/reference/addenda/` beside its `.sha256`. |
+| `status` | `approved`, `provisional until native validation` (approved, but the value may still change once it is checked in the native app), `open`, `settled` (an open question a later entry answers; `settled_by` names it), or `review candidate` (an addendum received but not accepted: nothing binds to it until its visual validation is accepted) |
 | `supersedes` | The R03 section, export path or specimen element that is superseded |
 | `rests_on` | The ruling or approval the entry rests on |
-| `decision` (amendment, open question) | What holds now. An amendment may add a `spec` list. |
+| `decision` (amendment, open question, addendum) | What holds now. An amendment may add a `spec` list. |
 | `reason`, `specimen`, `markup` (correction) | Why it is corrected, the specimen directory in the ZIP, and `find`/`replace` pairs. Each `find` must match exactly once, or capture fails. |
+| `archive`, `sha256`, `files` (addendum) | The durable copy, its hash and the files it holds |
 
 | Version | Id | Kind | Status | Supersedes | Rests on |
 |---|---|---|---|---|---|
@@ -29,11 +31,13 @@ Every entry has these fields:
 | 1 | `focus-spatial-handle` | correction | approved | Spatial 05, keyboard-focused handle `ring-2 ring-primary` | Owner ruling 1 (Focus); design lead approval 2026-12-10 |
 | 1 | `focus-collection-row-offset` | correction | approved | Collection rows, focused row `ring-2 ring-focus` drawn flush | Owner ruling 1 (Focus); design lead approval 2026-12-10 |
 | 1 | `voyage-atmosphere-asset` | amendment | approved | Export JSON `packs.celestial-seas.asset` `images/voyage_atmosphere_horizon.jpg`; the "1920×1080" caption in `accepted_06_images_visual_artifacts_study_2` | Design lead approval 2026-12-10, relayed by the owner |
-| 1 | `missing-component-sheets` | open-question | open | START_HERE's claim of 10 `components/*.html` sheets, none of which is in the export | Design lead approval 2026-12-10, relayed by the owner |
+| 1 | `missing-component-sheets` | open-question | settled by `component-sheets-reconciled` | START_HERE's claim of 10 `components/*.html` sheets, none of which is in the export | Design lead approval 2026-12-10, relayed by the owner |
 | 2 | `drag-gutter-24` | amendment | approved | Spatial 05: a 24px gutter in its text, 20px (`w-5`) in its markup | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 | 2 | `gutter-spatial-24` | correction | approved | Spatial 05, `w-5` resting, hover and focused gutters | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 | 2 | `gutter-keyboard-24` | correction | approved | Keyboard/resize spec, the grabbed handle's `w-5` gutter | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 | 3 | `type-and-motion-host-owned` | amendment | approved | Export JSON `invariant.typographyScale` and `invariant.motion`, which runtime-themes had put in appearance | Owner ruling 4 (Type and motion) |
+| 4 | `addendum-01` | addendum | review candidate | Nothing: it adds design inputs beside the v1 ZIP | Design addendum 01, received 2026-12-10 |
+| 4 | `component-sheets-reconciled` | amendment | approved | START_HERE's claim of 10 `components/*.html` sheets; settles `missing-component-sheets` | Design addendum 01, `component-reconciliation.md` |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -67,6 +71,22 @@ The production asset for the `voyage.atmosphere` illustration slot:
 
 Design will reconcile the ten missing `components/*.html` paths against the real archive before making replacement specimens.
 Until then `accepted_02_foundational_ui_primitives_sheet` is the primitives reference.
+
+Settled in version 4 by [`component-sheets-reconciled`](#component-sheets-reconciled).
+
+## `addendum-01`
+
+Design addendum 01 arrived on 10 Dec 2026 as `marlotte-design-addendum.zip` (sha256 `d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd`, three files, no folders).
+It is kept byte for byte as `crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip`, with the hash in the `.sha256` beside it, and is never edited.
+`10b-fieldnotes.html` (10B-FN) is a review candidate until its visual validation is accepted. It ranks as a composition, so it sets layout and content only and never a component's look.
+[reference-index.md](reference-index.md#addenda) gives each file's status and precedence.
+
+## `component-sheets-reconciled`
+
+The ten `components/*.html` sheets do not exist, and nobody recreates them.
+Design's `component-reconciliation.md` maps each path to accepted studies that are already in the v1 ZIP. Those studies are its references: `alert` is Partial and the other nine are Covered visually.
+Coverage is visual and proves no behaviour, so each row's remaining work stays open.
+Every study and section the map cites exists in the v1 ZIP. [reference-index.md](reference-index.md#the-ten-missing-component-sheets) gives the real paths.
 
 ## Focus validation (version 1)
 

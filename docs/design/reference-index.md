@@ -32,6 +32,29 @@ R03 and the ZIP are historical baselines. An approved later decision supersedes 
 The crew roster is seven roles. The Expedition Crew's characters for them are under [Crew packs](#crew-packs).
 The six-character sheet (with Engineer and Communications) is superseded wherever it appears.
 
+## Addenda
+
+Design inputs received after the v1 freeze. Each is kept byte for byte in `crates/marlotte/design/reference/addenda/` with its hash in the `.sha256` beside it, is never edited, and is registered by an `addendum` entry in the [design ledger](design-ledger.md).
+
+### Addendum 01
+
+| | |
+|---|---|
+| Archive | `marlotte-design-addendum.zip` |
+| sha256 | `d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd` |
+| Received | 10 Dec 2026 |
+| Durable copy | [`crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip`](../../crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip) |
+| Contents | 3 files at the ZIP's root, no folders |
+| Ledger | [`addendum-01`](design-ledger.md#addendum-01) |
+
+| File | What it is | Status | Precedence |
+|---|---|---|---|
+| `README.md` | Design's note on the addendum. It says 10B-FN keeps 10B's content in the Fieldnotes JSON colours, with an 8pt radius, a 360pt inspector, 24pt handle space, an 8pt separator, elevated cards with tinted headers, provisional focus `#586FD5`, a monogram in place of the remote crew art and neutral code ink "pending semantic code status tokens". It says the page still loads the Tailwind CDN and web fonts, is static, and has had no browser visual validation. | Received | Index: sets no rule of its own |
+| `component-reconciliation.md` | Maps the ten missing `components/*.html` paths to accepted studies in the v1 ZIP | Adopted by ledger entry [`component-sheets-reconciled`](design-ledger.md#component-sheets-reconciled); every path checked, see [The ten missing component sheets](#the-ten-missing-component-sheets) | Index: it points at specimens and sets no rule of its own |
+| `10b-fieldnotes.html` | "Marlotte — Voyage Workspace (10B-FN)": the 10B Voyage workspace in Fieldnotes at 1440×900 | **Review candidate** until its visual validation is accepted | A composition: layout and content only, and it must not redefine a component. That is step 3 of the approved precedence (R03, then tier-2 specimens, then compositions), and tier 4 in the table above. |
+
+The README says the addendum is "derived from the uploaded 120-entry Stitch archive". The v1 ZIP has 120 entries (64 files and 56 folders), so the count matches.
+
 ## Crew packs
 
 Marlotte owns the crew roles and their presentation states: registry v1 `crew.roles` gives each role its name and monogram, and `crew.states` gives `neutral`, `thinking` and `working`.
@@ -88,8 +111,29 @@ Each table gives the export path, its tier, what it specifies, and the path the 
 | Export path | Tier | Specifies | Docs claim |
 |---|---|---|---|
 | `accepted_02_foundational_ui_primitives_sheet/code.html` | 2 | The only primitives sticker sheet in the export | `html/FoundationsComponentSheet.html`, `components/*.html` |
-| — | — | The 10 sticker sheets do not exist: alert, badge, button, card, dropdown-menu, input-field, list, tabs, typography, action-card. Open: ledger entry [`missing-component-sheets`](design-ledger.md#missing-component-sheets). | `components/*.html` |
+| — | — | The 10 sticker sheets do not exist: alert, badge, button, card, dropdown-menu, input-field, list, tabs, typography, action-card. Each maps to existing studies, under [The ten missing component sheets](#the-ten-missing-component-sheets). | `components/*.html` |
 | `reference_02_ui_primitives_spec.svg`, `reference_02_ui_primitives_preview/screen.png` | 5 | R03 primitives board | `uploads/02-*` |
+
+### The ten missing component sheets
+
+The ten `components/*.html` sheets START_HERE claims are absent from the v1 ZIP. Nobody made them, and nothing here stands in for them as a file.
+Design's `component-reconciliation.md` (addendum 01) maps each path to accepted studies already in the ZIP, and ledger entry [`component-sheets-reconciled`](design-ledger.md#component-sheets-reconciled) adopts the map. Coverage is visual, not proof of behaviour.
+Every study and section below was checked in the v1 ZIP. The paths are inside it, relative to `stitch_armada_midnight_design_system/`. "§N" is the primitives sheet's section headed "0N".
+
+| Missing path | Replacement reference | Status | Remaining work | What the reference covers |
+|---|---|---|---|---|
+| `components/alert.html` | `accepted_02_shared_interaction_states_built_in_plugin_study_c/code.html`; `accepted_03_extensible_plugin_provider_states_study_a2/code.html` | Partial | General alert anatomy and dismiss behaviour need explicit coverage. | Study C's error block (attention ring and retry); A2's offline, disabled, missing, permission, error and version-mismatch states. Neither draws a standalone alert. |
+| `components/badge.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §7 | Covered visually | Validate semantic status contrast. | §7 "Status indicators": six 12×12 1.5pt glyphs with a label (Merged / Resolved, Ready, Running, Waiting, Decision needed, Failed), captioned "no enclosing pill". It draws no pill or count badge. |
+| `components/button.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §2 | Covered visually | Apply the focus amendment ([`focus-ring-offset`](design-ledger.md)). | §2 "Buttons & icon buttons": primary and secondary in default, hover, pressed, focused and disabled, and the 28×28 icon button |
+| `components/card.html` | `accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1/code.html`; `validation_02_theme_comparison_core_editing/code.html` | Covered visually | Apply the Fieldnotes wrapper amendment. | A1's host wrapper slots; validation_02's Fieldnotes card (elevated, divider border, sidebar-tinted header) |
+| `components/dropdown-menu.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §5 | Covered visually | Native keyboard and dismissal validation. | §5 "Menus, submenus, tooltips & shortcut hints" |
+| `components/input-field.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §3 | Covered visually | Native validation. | §3 "Inputs & text areas": default, focused, invalid, disabled, and the multi-line text area |
+| `components/list.html` | `accepted_03_collection_compact_list_rows/code.html`; `accepted_03_collection_expressive_resource_items/code.html` | Covered visually | Native selection and keyboard validation. | Dense rows in seven states; expressive items on fixed tracks |
+| `components/tabs.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §6 | Covered visually | Native keyboard validation. | §6 "Tabs & navigation rows": 32pt tabs with a 2pt sea-glass underline, and selected, hover and focused navigation rows |
+| `components/typography.html` | `accepted_02_foundational_ui_primitives_sheet/code.html` §1; `accepted_01_marlotte_appearance_tokens_midnight_fieldnotes.json` | Covered visually | Native font reconciliation. | §1 "Typography & semantic colors": the Display 32 to Mono 12 ramp, in Inter and JetBrains Mono, with surface and accent swatches; the JSON's text roles and font families |
+| `components/action-card.html` | `accepted_04_action_card_editorial_document/code.html`, `accepted_04_action_card_native_macos_compact/code.html`, `accepted_04_action_card_visual_comparison/code.html`, `accepted_04_action_card_collaborative_clarification/code.html` | Covered visually | Lifecycle extensions remain future work. | The four action-card variants listed under [Action cards](#action-cards) |
+
+No row cites §4 (checkboxes, radio controls and toggles) or §8 (dividers, drag handles and resize handles); both stay in the primitives sheet.
 
 ### Shared interaction states
 
@@ -283,7 +327,7 @@ None of these paths exists in the export. The generated docs describe a folder l
 | `html/ThemeComparisonRich.html` | `validation_02_theme_comparison_rich_plugins_spatial/code.html` |
 | `html/ThemePackIndependence.html` | `validation_08_independent_artwork_packs_fallbacks/code.html` |
 | `html/ThemeLayoutResilience.html` | `validation_05_layout_typography_accessibility_resilience/code.html` |
-| `components/alert.html`, `badge.html`, `button.html`, `card.html`, `dropdown-menu.html`, `input-field.html`, `list.html`, `tabs.html`, `typography.html`, `action-card.html` | **Missing.** The closest is `accepted_02_foundational_ui_primitives_sheet/code.html`, the primitives reference until ledger entry [`missing-component-sheets`](design-ledger.md#missing-component-sheets) is settled. |
+| `components/alert.html`, `badge.html`, `button.html`, `card.html`, `dropdown-menu.html`, `input-field.html`, `list.html`, `tabs.html`, `typography.html`, `action-card.html` | **Missing**, and not recreated. Each maps to existing studies under [The ten missing component sheets](#the-ten-missing-component-sheets) (ledger entry [`component-sheets-reconciled`](design-ledger.md#component-sheets-reconciled)). |
 | `screens/marlotte-home/MarlotteHomeWorkspace.html` | `final_10a_project_home_organization_midnight/code.html` |
 | `screens/marlotte-voyage/MarlotteVoyageWorkspace.html` | `final_10b_voyage_workspace_midnight/code.html` |
 | `screens/marlotte-collaboration/MarlotteCollaborationWorkspace.html` | `final_10c_active_collaboration_conversation_midnight/code.html` |

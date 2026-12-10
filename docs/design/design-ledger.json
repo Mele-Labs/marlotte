@@ -1,7 +1,7 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 3,
-  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
+  "version": 4,
+  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
       "id": "focus-ring-offset",
@@ -83,10 +83,11 @@
       "version": 1,
       "date": "2026-12-10",
       "kind": "open-question",
-      "status": "open",
+      "status": "settled",
       "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets, none of which is in the export",
       "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
-      "decision": "Design will reconcile the ten missing components/*.html paths against the real archive before making replacement specimens. Until then accepted_02_foundational_ui_primitives_sheet is the primitives reference."
+      "decision": "Design will reconcile the ten missing components/*.html paths against the real archive before making replacement specimens. Until then accepted_02_foundational_ui_primitives_sheet is the primitives reference.",
+      "settled_by": "component-sheets-reconciled"
     },
     {
       "id": "drag-gutter-24",
@@ -149,6 +150,33 @@
       "supersedes": "Export JSON invariant.typographyScale and invariant.motion, which runtime-themes had placed in appearance (text roles with family, weight, size and line height, and named motion); token-reconciliation contradiction 1",
       "rests_on": "Owner ruling 4 (Type and motion)",
       "decision": "The type scale, line heights and host.motion_ms are host-owned in registry v1. A pack rebinds font families and the other appearance roles the registry lists only; the loader refuses a pack that sets the rest. Registry v2 may add bounded overrides additively. macOS accessibility settings apply on top of host defaults: Reduce Motion is honoured, text scaling is not yet. Crew and illustration playback runs on each animation's frame_ms, separate from motion_ms."
+    },
+    {
+      "id": "addendum-01",
+      "version": 4,
+      "date": "2026-12-10",
+      "kind": "addendum",
+      "status": "review candidate",
+      "supersedes": "Nothing: it adds design inputs beside the v1 ZIP. Its 10b-fieldnotes.html answers engineering's request for a Fieldnotes 10B specimen; its component-reconciliation.md answers open question missing-component-sheets.",
+      "rests_on": "Marlotte design addendum 01 from design, received 2026-12-10",
+      "archive": "crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip",
+      "sha256": "d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd",
+      "files": [
+        "README.md",
+        "component-reconciliation.md",
+        "10b-fieldnotes.html"
+      ],
+      "decision": "Registered byte for byte beside its .sha256 and never edited. 10b-fieldnotes.html (10B-FN) is a review candidate until its visual validation is accepted, and ranks as a composition: layout and content only, never a component's look. docs/design/reference-index.md#addenda gives each file's status and precedence."
+    },
+    {
+      "id": "component-sheets-reconciled",
+      "version": 4,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets; settles open question missing-component-sheets",
+      "rests_on": "Design addendum 01, component-reconciliation.md (2026-12-10)",
+      "decision": "The ten components/*.html sheets do not exist and are not recreated. Each path maps to existing accepted studies in the v1 ZIP, which are its references: alert is Partial, the other nine are Covered visually. Coverage is visual, not proof of behaviour, and each row's remaining work stays open. Every cited study and section exists in the v1 ZIP; docs/design/reference-index.md#the-ten-missing-component-sheets maps them with real paths."
     }
   ]
 }
