@@ -9,7 +9,7 @@
     "script": "design/fixtures/visual-check/capture.cjs",
     "ledger": {
       "path": "../../docs/design/design-ledger.json",
-      "version": 1
+      "version": 2
     }
   },
   "offline": {
@@ -623,7 +623,8 @@
       },
       "device_scale": 2,
       "corrections": [
-        "focus-spatial-handle"
+        "focus-spatial-handle",
+        "gutter-spatial-24"
       ],
       "crop": {
         "x": 976,
@@ -632,22 +633,22 @@
         "height": 54
       },
       "png": "drag-resize.handle-focused.midnight.png",
-      "png_sha256": "3f5692a92a7824a4ceb0b082de9e6979f44d391c5555506c8cd512838481df37",
+      "png_sha256": "dd04d3a312d2da9856ed361812c2a6882b54693650be36fa35db1792eb26bec0",
       "text_boxes": [
         [
-          15.42,
+          17.42,
           18,
           13.14,
           18
         ],
         [
-          40,
+          44,
           11,
           114.16,
           16
         ],
         [
-          40,
+          44,
           28,
           200.67,
           15
@@ -667,7 +668,8 @@
       },
       "device_scale": 2,
       "corrections": [
-        "focus-spatial-handle"
+        "focus-spatial-handle",
+        "gutter-spatial-24"
       ],
       "crop": {
         "x": 512,
@@ -676,22 +678,22 @@
         "height": 54
       },
       "png": "drag-resize.hover.midnight.png",
-      "png_sha256": "237fe3f2193e21bb60e100c92d3f6a295d766afae151d7b3cdc6bfc9a7d997bf",
+      "png_sha256": "16b0d846f69bfe8736c4e510b6bd5c8566ae0ec2577c5af2c7deaef13f8e0178",
       "text_boxes": [
         [
-          15.42,
+          17.42,
           18,
           13.14,
           18
         ],
         [
-          40,
+          44,
           11,
           114.16,
           16
         ],
         [
-          40,
+          44,
           28,
           109.25,
           15
@@ -711,6 +713,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "gutter-keyboard-24"
+      ],
       "crop": {
         "x": 46,
         "y": 211,
@@ -718,22 +723,22 @@
         "height": 62
       },
       "png": "drag-resize.grabbed.midnight.png",
-      "png_sha256": "9d7f6fb352d5ccb2e85cffcfce3f33ff7cb2d99a8451369dcc6be163eb93261d",
+      "png_sha256": "f323f690a891b5f2eb97177058e209254ea972fbac608ac7842b4f597519a01e",
       "text_boxes": [
         [
-          17.42,
+          19.42,
           22,
           13.14,
           18
         ],
         [
-          44,
+          48,
           15,
           77.05,
           16
         ],
         [
-          44,
+          48,
           32,
           153.03,
           15
@@ -754,7 +759,8 @@
       },
       "device_scale": 2,
       "corrections": [
-        "focus-spatial-handle"
+        "focus-spatial-handle",
+        "gutter-spatial-24"
       ],
       "crop": {
         "x": 66,
@@ -804,7 +810,8 @@
       },
       "device_scale": 2,
       "corrections": [
-        "focus-spatial-handle"
+        "focus-spatial-handle",
+        "gutter-spatial-24"
       ],
       "crop": {
         "x": 52,
@@ -848,6 +855,9 @@
         "height": 900
       },
       "device_scale": 2,
+      "corrections": [
+        "gutter-keyboard-24"
+      ],
       "crop": {
         "x": 744,
         "y": 431,

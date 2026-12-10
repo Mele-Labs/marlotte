@@ -395,6 +395,49 @@ fn the_custom_view_owns_its_gestures_and_the_handle_sits_outside_it() {
     open.close();
 }
 
+/// The owner's ruling 3: the whole drag gutter is reserved whatever the handle is doing, so the title and the content
+/// slot keep their x and width with the handle hidden, hovered, focused, held from the keyboard or the pointer, and
+/// shown on a selected block whose handle has lost focus.
+#[test]
+fn the_title_and_content_keep_their_place_in_every_handle_state() {
+    let mut cx = app();
+    let mut open = open("plugin-gutter", &mut cx);
+    let (gutter, padding) = open.cx.update(|_, cx| {
+        let theme = theme::current(cx);
+        (theme.layout("drag_gutter"), theme.space("4"))
+    });
+    let place = |open: &mut Open| {
+        let (title, slot) = (open.drawn(format!("title-{AUDIT}")), open.drawn(format!("slot-{AUDIT}")));
+        (title.left(), slot.left(), slot.size.width)
+    };
+    let hidden = place(&mut open);
+    let card = open.drawn(format!("card-{AUDIT}"));
+    assert!(hidden.0 >= card.left() + padding + gutter, "the title starts past the whole gutter: {hidden:?} {card:?}");
+
+    let title = open.drawn(format!("title-{AUDIT}"));
+    open.cx.simulate_mouse_move(title.center(), None, Modifiers::none());
+    let mut states = vec![("hovered", place(&mut open))];
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).handle.clone());
+    states.push(("focused", place(&mut open)));
+    open.press_key("space");
+    assert!(open.page(|page, _| page.gesture.is_some()), "held from the keyboard");
+    states.push(("held from the keyboard", place(&mut open)));
+    open.press_key("space");
+    open.press_key("tab");
+    let selected = open.page(|page, _| page.selected == Some(page.blocks[AUDIT].entity_id()));
+    assert!(selected && !open.focused(|page, cx| page.blocks[AUDIT].read(cx).handle.clone()), "selected, its handle shown without focus");
+    states.push(("shown", place(&mut open)));
+    let handle = open.drawn(format!("handle-{AUDIT}")).center();
+    open.press(handle);
+    assert!(open.page(|page, _| page.gesture.is_some()), "held by the pointer");
+    states.push(("held by the pointer", place(&mut open)));
+    open.release(handle);
+    for (state, at) in states {
+        assert_eq!(at, hidden, "{state}: the title and content slot are where they are with the handle hidden");
+    }
+    open.close();
+}
+
 #[test]
 fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opened_the_inspector() {
     let mut cx = app();

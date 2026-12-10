@@ -30,8 +30,16 @@ Every entry has these fields:
 | 1 | `focus-collection-row-offset` | correction | approved | Collection rows, focused row `ring-2 ring-focus` drawn flush | Owner ruling 1 (Focus); design lead approval 2026-12-10 |
 | 1 | `voyage-atmosphere-asset` | amendment | approved | Export JSON `packs.celestial-seas.asset` `images/voyage_atmosphere_horizon.jpg`; the "1920×1080" caption in `accepted_06_images_visual_artifacts_study_2` | Design lead approval 2026-12-10, relayed by the owner |
 | 1 | `missing-component-sheets` | open-question | open | START_HERE's claim of 10 `components/*.html` sheets, none of which is in the export | Design lead approval 2026-12-10, relayed by the owner |
+| 2 | `drag-gutter-24` | amendment | approved | Spatial 05: a 24px gutter in its text, 20px (`w-5`) in its markup | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
+| 2 | `gutter-spatial-24` | correction | approved | Spatial 05, `w-5` resting, hover and focused gutters | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
+| 2 | `gutter-keyboard-24` | correction | approved | Keyboard/resize spec, the grabbed handle's `w-5` gutter | Owner ruling 3 (Drag gutter); design lead approval 2026-12-10 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
+
+## `drag-gutter-24`
+
+The 24pt `host.layout.drag_gutter` is always reserved. The title and content keep their x and width whether the handle is hidden, shown, hovered, focused or held. The handle is 20pt wide, centred in the gutter. `resize_hit_min` stays 8.
+`the_title_and_content_keep_their_place_in_every_handle_state` in `crates/marlotte/src/plugin_proof/tests.rs` holds it.
 
 ## `voyage-atmosphere-asset`
 

@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 1,
+  "version": 2,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; an open question records a decision still owed. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -87,6 +87,58 @@
       "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets, none of which is in the export",
       "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
       "decision": "Design will reconcile the ten missing components/*.html paths against the real archive before making replacement specimens. Until then accepted_02_foundational_ui_primitives_sheet is the primitives reference."
+    },
+    {
+      "id": "drag-gutter-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: a 24px gutter in its text and a 20px (w-5) gutter in its markup; reference-index conflict C left the width open",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "decision": "The 24pt host.layout.drag_gutter is always reserved. The title and content keep their x and width whether the handle is hidden, shown, hovered, focused or held. The handle is 20pt wide, centred in the gutter. resize_hit_min stays 8."
+    },
+    {
+      "id": "gutter-spatial-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: w-5 (20px) handle gutter",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "reason": "The gutter is 24pt in every handle state: the resting and hover gutters widen to w-6, and the 20pt focused handle keeps 2pt either side.",
+      "specimen": "accepted_05_spatial_drag_handles_previews_insertion_indicators",
+      "markup": [
+        {
+          "find": "<span class=\"w-5 text-center text-ink-secondary opacity-0",
+          "replace": "<span class=\"w-6 text-center text-ink-secondary opacity-0"
+        },
+        {
+          "find": "<span class=\"w-5 text-center text-ink-primary cursor-grab",
+          "replace": "<span class=\"w-6 text-center text-ink-primary cursor-grab"
+        },
+        {
+          "find": "class=\"w-5 h-6 rounded-xs bg-selection text-primary ring-2 ring-focus",
+          "replace": "class=\"w-5 mx-0.5 h-6 rounded-xs bg-selection text-primary ring-2 ring-focus"
+        }
+      ]
+    },
+    {
+      "id": "gutter-keyboard-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_keyboard_reordering_resize_handle_specs: the grabbed handle's w-5 (20px) gutter",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "reason": "The grabbed handle is 20pt wide and keeps 2pt either side, so its gutter is the reserved 24pt.",
+      "specimen": "accepted_05_keyboard_reordering_resize_handle_specs",
+      "markup": [
+        {
+          "find": "class=\"w-5 h-6 rounded-xs bg-selection text-primary flex",
+          "replace": "class=\"w-5 mx-0.5 h-6 rounded-xs bg-selection text-primary flex"
+        }
+      ]
     }
   ]
 }

@@ -156,7 +156,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | Hover and pressed surfaces | `bg-elevated` reused for hover | Study C, collections | Registry has no `hover` or `pressed` roles. **Add** them, or document that hover = `elevated`. |
 | Shadows | `shadow-md`, `-lg`, `-xl`, `-2xl` | spatial ×3, Study C, B1, nav shell | R03 is flat. **Add** one `elevation-drag` role if the drag preview keeps depth; otherwise remove the shadows. |
 | Inspector 340 and 320; crew rail 320; drawer 256; context sidebar 480; top bar 48 | px | 10B, 10C, 10D, nav shell | Inspector → `host.layout.inspector_width` (360). The rest are **missing**: `drawer_width`, `context_sidebar_width`, `topbar_height`. |
-| Drag gutter | 20px (markup) or 24px (text) | spatial 05, 10D | **Add** `host.layout.drag_gutter` (Invariant). The value is an open question. |
+| Drag gutter | 20px (markup) or 24px (text) | spatial 05, 10D | `host.layout.drag_gutter` (Invariant), 24. **Resolved by the owner's ruling 3** (ledger entry `drag-gutter-24` in [design-ledger.md](design-ledger.md)): always reserved, so content never moves with the handle's state. The spatial specimen's 20px markup is corrected to 24. |
 | Resize grip | 8×40, 48×8 | keyboard/resize spec, Study C | **Add** to the host as Invariant. R03 says the visible line is 1pt and the hit area is ≥8pt. |
 | Hairline width | 1pt | R03, validation_01, row.css | **Add** `hairline` (Host, 1pt) |
 | Comfortable row | 40pt | validation_05 | **Add** `host.layout.row_height_comfortable` if density is a preference |
