@@ -187,6 +187,10 @@ fn the_width_sizes_the_native_frame() {
     lab.update(|lab, _, cx| lab.set_width(Width::Reference, cx));
     let padding = 2. * registry().host.layout["document_padding"];
     assert_eq!(lab.frame().dimensions(), (sized(448. + padding), sized(140. + padding)));
+
+    // A crop grown by an outset, for a ring drawn past the component, sizes the frame to the component alone.
+    lab.update(|lab, window, cx| lab.show("drag-resize", "grabbed", window, cx));
+    assert_eq!(lab.frame().dimensions(), (sized(420. - 2. * 2. + padding), sized(62. - 2. * 2. + padding)));
 }
 
 #[test]

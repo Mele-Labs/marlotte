@@ -128,7 +128,7 @@ impl DesignLab {
     pub fn frame_size(&self, theme: &ThemeSnapshot) -> (f32, f32) {
         match (self.pick.width, self.reference(theme)) {
             (Width::Reference, Some(reference)) => {
-                let inset = 2. * self.inset();
+                let inset = 2. * (self.inset() - reference.outset);
                 (reference.crop.width + inset, reference.crop.height + inset)
             }
             (Width::Fixed(width), _) => (width, FRAME_HEIGHT),
@@ -180,11 +180,13 @@ pub fn render_now(window: &mut Window, cx: &mut App) -> Result<image::RgbaImage,
     window.render_to_image().map_err(|why| format!("the window did not render: {why}"))
 }
 
-/// Renders the window and keeps the reference-sized area at the component's top-left inside the native `frame`.
+/// Renders the window and keeps the reference-sized area at the component's top-left inside the native `frame`, grown
+/// by the reference's outset.
 fn capture(reference: &Reference, frame: Bounds<Pixels>, inset: f32, window: &mut Window, cx: &mut App) -> Result<(PathBuf, f32), String> {
     let scale = window.scale_factor();
     let image = render_now(window, cx)?;
     let pixels = |points: f32| (points * scale).round().max(0.) as u32;
+    let inset = inset - reference.outset;
     let (x, y) = (pixels(f32::from(frame.origin.x) + inset), pixels(f32::from(frame.origin.y) + inset));
     if x >= image.width() || y >= image.height() {
         return Err("the native frame is out of view".into());

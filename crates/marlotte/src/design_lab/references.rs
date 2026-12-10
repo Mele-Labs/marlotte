@@ -36,6 +36,9 @@ pub struct Reference {
     pub device_scale: f32,
     /// In CSS pixels, which are points.
     pub crop: Crop,
+    /// How far the crop reaches past the component on every side, for a ring or handle drawn past it.
+    #[serde(default)]
+    pub outset: f32,
     pub png: String,
     /// Where the reference sets text, in points from the crop's top-left.
     pub text_boxes: Vec<[f32; 4]>,
