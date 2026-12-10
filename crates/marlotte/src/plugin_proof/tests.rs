@@ -91,6 +91,30 @@ impl Open {
         self.cx.update(|window, _| handle.is_focused(window))
     }
 
+    /// What has focus, by the host's name for it: `handle-0`, `frame-1`, `inspector-close`, `page`; `none` or `other`.
+    fn focused_name(&mut self) -> String {
+        let page = self.page.clone();
+        self.cx.update(|window, cx| {
+            let Some(focused) = window.focused(cx) else { return "none".into() };
+            let page = page.read(cx);
+            if focused == page.close {
+                return "inspector-close".into();
+            }
+            if focused == page.focus {
+                return "page".into();
+            }
+            for (place, block) in page.blocks.iter().enumerate() {
+                let block = block.read(cx);
+                let handles = [("handle", &block.handle), ("resize", &block.resize), ("frame", &block.frame),
+                    ("content", &block.content), ("inspect", &block.inspect), ("action", &block.action)];
+                if let Some((name, _)) = handles.iter().find(|(_, handle)| **handle == focused) {
+                    return format!("{name}-{place}");
+                }
+            }
+            "other".into()
+        })
+    }
+
     fn keys(&mut self, keys: &str) {
         self.cx.simulate_keystrokes(keys);
         self.cx.run_until_parked();
@@ -361,6 +385,27 @@ fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opene
     open.click(close);
     assert!(open.page(|page, _| page.inspecting.is_none()));
     assert!(open.focused(inspect));
+    open.close();
+}
+
+#[test]
+fn tab_walks_the_page_in_reading_order_and_shift_tab_walks_it_back() {
+    let mut cx = app();
+    let mut open = open("plugin-tab", &mut cx);
+    let order = ["handle-0", "inspect-0", "resize-0", "handle-1", "inspect-1", "frame-1", "resize-1", "handle-2", "inspect-2", "resize-2"];
+    open.focus(|page, cx| page.blocks[0].read(cx).handle.clone());
+    let mut seen = vec![open.focused_name()];
+    for _ in 1..order.len() {
+        open.keys("tab");
+        seen.push(open.focused_name());
+    }
+    assert_eq!(seen, order);
+    let mut back = vec![open.focused_name()];
+    for _ in 1..order.len() {
+        open.keys("shift-tab");
+        back.push(open.focused_name());
+    }
+    assert_eq!(back, order.iter().rev().copied().collect::<Vec<_>>());
     open.close();
 }
 

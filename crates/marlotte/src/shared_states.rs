@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, App, Div, FocusHandle, Role, SharedString, Stateful, Window};
+use gpui::{div, prelude::*, App, Div, FocusHandle, KeyDownEvent, Role, SharedString, Stateful, Window};
 use serde::Deserialize;
 
 use crate::labels::labelled;
@@ -177,6 +177,23 @@ pub fn button(
         .active(|style| style.bg(theme.color(pressed)))
         .child(words.into())
         .children(focus.is_focused(window).then(|| ring(theme)))
+}
+
+/// A window's outermost element, taking Tab and Shift-Tab to move focus through the window's tab stops in the order
+/// they are drawn, as gpui-component's `Root` binds them. A control that wants Tab for itself stops it first.
+pub fn tab_root<E: InteractiveElement>(element: E) -> E {
+    element.on_key_down(|event: &KeyDownEvent, window, cx| {
+        let keystroke = &event.keystroke;
+        let modifiers = &keystroke.modifiers;
+        if keystroke.key != "tab" || modifiers.control || modifiers.alt || modifiers.platform {
+            return;
+        }
+        match modifiers.shift {
+            true => window.focus_prev(cx),
+            false => window.focus_next(cx),
+        }
+        cx.stop_propagation();
+    })
 }
 
 /// The focus ring: the `focus` role at the registry's width, standing off the control by the registry's offset.

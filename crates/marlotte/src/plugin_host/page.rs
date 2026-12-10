@@ -49,16 +49,19 @@ impl Block {
         let (min, max) = bounds(&kind, cx);
         let default = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(&kind)).map_or(min, |found| found.kind.size.default);
         let height = spec["extensions"][HOST_NS]["size"]["height"].as_f64().map_or(default, |height| height as f32);
+        // A tab stop is the handle's to say: an element's `tab_stop` only reaches a handle the element makes itself.
+        let stop = |cx: &mut App| cx.focus_handle().tab_stop(true);
         Self {
             spec,
             height: height.clamp(min, max),
             outcome: None,
-            handle: cx.focus_handle(),
-            resize: cx.focus_handle(),
-            frame: cx.focus_handle(),
+            handle: stop(cx),
+            resize: stop(cx),
+            frame: stop(cx),
+            // Entered from the frame with Enter, not by Tab.
             content: cx.focus_handle(),
-            inspect: cx.focus_handle(),
-            action: cx.focus_handle(),
+            inspect: stop(cx),
+            action: stop(cx),
             view: None,
         }
     }
@@ -135,7 +138,7 @@ impl Page {
             gesture: None,
             selected: None,
             inspecting: None,
-            close: cx.focus_handle(),
+            close: cx.focus_handle().tab_stop(true),
             focus: cx.focus_handle(),
             laid_out: Rc::default(),
         }

@@ -11,6 +11,8 @@ use gpui::{
     ImageSource, KeyDownEvent, ObjectFit, RenderImage, ScrollHandle, SharedString, Window,
 };
 
+use crate::labels::label_root;
+use crate::shared_states::tab_root;
 use crate::theme::pack::{Art, Fit};
 use crate::theme::{self, CrewStep, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 
@@ -93,7 +95,7 @@ impl ThemeProof {
     pub fn new(evidence: Arc<Image>, cx: &mut Context<Self>) -> Self {
         Self {
             draft: String::new(),
-            draft_focus: cx.focus_handle(),
+            draft_focus: cx.focus_handle().tab_stop(true),
             scroll: ScrollHandle::new(),
             blocks: BLOCKS.iter()
                 .map(|(title, body)| cx.new(|_| Block { title: (*title).into(), body: (*body).into() }))
@@ -131,7 +133,7 @@ impl ThemeProof {
 
     fn on_draft_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.platform || keystroke.modifiers.control {
+        if keystroke.modifiers.platform || keystroke.modifiers.control || keystroke.key == "tab" {
             return;
         }
         match keystroke.key.as_str() {
@@ -341,11 +343,11 @@ impl Render for ThemeProof {
             .child(draft)
             .child(evidence);
 
-        div().size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window"))
+        label_root(tab_root(div()).size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window"))
             .font_family(theme.family("body"))
             .child(toolbar)
             .children(atmosphere)
-            .child(body)
+            .child(body))
     }
 }
 

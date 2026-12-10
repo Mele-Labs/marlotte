@@ -29,7 +29,7 @@ pub struct VoyageRow {
 
 impl VoyageRow {
     pub fn new(spec: Value, cx: &mut Context<Self>) -> Self {
-        Self { spec, focus: cx.focus_handle(), invoked: None }
+        Self { spec, focus: cx.focus_handle().tab_stop(true), invoked: None }
     }
 }
 

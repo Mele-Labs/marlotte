@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::labels::{label_root, labelled};
 use crate::plugin_host::page::Page;
 use crate::plugin_host::{self, manifest, register, Plugin, Plugins, Refusal, Status};
-use crate::shared_states::{Outcome, OUTCOMES};
+use crate::shared_states::{tab_root, Outcome, OUTCOMES};
 use crate::theme::{self, ThemeSnapshot};
 
 pub const STITCH: &str = "stitch.sync";
@@ -202,7 +202,7 @@ impl Render for PluginProof {
             .bg(theme.color("sidebar")).border_b(theme.layout("hairline")).border_color(theme.color("divider"))
             .child(theme.text("title-md").apply(div()).text_color(theme.color("on-sidebar")).mr(theme.space("4")).child("Plugin host proof"))
             .children(tools);
-        label_root(div().size_full().flex().flex_col().bg(theme.color("window")).font_family(theme.family("body"))
+        label_root(tab_root(div()).size_full().flex().flex_col().bg(theme.color("window")).font_family(theme.family("body"))
             .child(toolbar)
             .child(div().flex_1().min_h(px(0.)).child(self.page.clone())))
     }

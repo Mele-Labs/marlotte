@@ -18,6 +18,8 @@ use gpui::{
     Window,
 };
 
+use crate::labels::label_root;
+use crate::shared_states::tab_root;
 use crate::theme::{self, registry::registry, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 use crate::theme_proof::{CREW_A, CREW_B, ILLUSTRATION};
 use catalogue::{entry, Entry, CATALOGUE};
@@ -369,9 +371,9 @@ impl Render for DesignLab {
             .child(div().flex().flex_wrap().items_start().gap(theme.space("6")).child(reference_panel).child(native_panel))
             .children(result);
 
-        div().size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
+        label_root(tab_root(div()).size_full().flex().flex_col().bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
             .child(toolbar)
-            .child(div().flex_1().min_h_0().flex().child(catalogue).child(stage))
+            .child(div().flex_1().min_h_0().flex().child(catalogue).child(stage)))
     }
 }
 
