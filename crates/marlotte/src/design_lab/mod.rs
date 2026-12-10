@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, AnyView, App, Bounds, ClickEvent, Context, FocusHandle, Image, ImageFormat, ImageSource,
-    Pixels, Role, SharedString, Toggled, Window,
+    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, AnyView, App, Bounds, ClickEvent, Context, FocusHandle, Image, ImageFormat, ImageSource,
+    Pixels, Role, ScrollHandle, SharedString, Toggled, Window,
 };
 
 use crate::labels::{label_root, labelled, Labelled};
@@ -65,6 +65,8 @@ pub struct DesignLab {
     pub comparing: Option<Comparing>,
     /// The native frame's bounds in the last frame drawn, which Compare crops the window's render to.
     frame: Rc<Cell<Bounds<Pixels>>>,
+    /// The native frame's area, which scrolls sideways where the frame is wider than the stage.
+    native_scroll: ScrollHandle,
     /// Reference crops read so far, by id.
     images: HashMap<&'static str, Arc<Image>>,
     report: Option<SharedString>,
@@ -81,6 +83,7 @@ impl DesignLab {
             pick,
             comparing: None,
             frame: Rc::default(),
+            native_scroll: ScrollHandle::new(),
             images: HashMap::new(),
             report: None,
             controls: control_ids().map(|id| (id, cx.focus_handle().tab_stop(true))).collect(),
@@ -278,6 +281,25 @@ fn group(name: &'static str, theme: &ThemeSnapshot) -> gpui::Div {
         .child(theme.text("caption-md").apply(div()).mr(theme.space("1")).text_color(theme.color("ink-secondary")).child(name))
 }
 
+/// The native frame's caption. A frame wider than the stage scrolls, and the caption says so.
+fn native_caption(width: f32, height: f32, stage_width: f32) -> String {
+    let scroll = if width > stage_width { " · scroll for the right edge" } else { "" };
+    format!("Native · {width} × {height} pt{scroll}")
+}
+
+/// A fade over the edge of the native frame's area where the frame runs off it: from clear to the stage's own
+/// `window` fill.
+fn edge_fade(right: bool, theme: &ThemeSnapshot) -> gpui::Div {
+    let window = theme.color("window");
+    let (clear, solid) = (linear_color_stop(window.opacity(0.), 0.), linear_color_stop(window, 1.));
+    let fade = div().absolute().top_0().bottom_0().w(theme.space("6"));
+    if right {
+        fade.right_0().bg(linear_gradient(90., clear, solid))
+    } else {
+        fade.left_0().bg(linear_gradient(270., clear, solid))
+    }
+}
+
 fn caption(text: impl Into<SharedString>, theme: &ThemeSnapshot) -> gpui::Div {
     theme.text("caption-md").apply(div()).text_color(theme.color("ink-secondary")).child(text.into())
 }
@@ -292,6 +314,8 @@ impl Render for DesignLab {
         let reference = self.reference(&theme);
         let (width, height) = self.frame_size(&theme);
         let entry = self.entry();
+        // The stage is what is left of the window beside the catalogue, less its padding either side.
+        let stage_width = f32::from(window.viewport_size().width - theme.layout("sidebar_width") - 2. * theme.space("6"));
 
         let themes = [(MIDNIGHT, "Midnight"), (FIELDNOTES, "Fieldnotes")].into_iter().fold(group("Theme", &theme), |row, (id, name)| {
             row.child(control(format!("theme-{id}"), name, Press::Pick(appearance == id),
@@ -372,14 +396,26 @@ impl Render for DesignLab {
             });
 
         let frame = self.frame.clone();
+        // A frame wider than the stage keeps its size, since the component is checked at that width, and its area
+        // scrolls sideways instead, fading where the frame runs off the edge.
+        // Worked out from the sizes, so the first frame fades too, before the scroll has measured anything.
+        let most = (width + 2. - stage_width).max(0.);
+        // A narrower frame is not left scrolled past its own end.
+        let offset = f32::from(self.native_scroll.offset().x).max(-most);
+        self.native_scroll.set_offset(gpui::point(px(offset), px(0.)));
+        let native_area = div().relative().flex_none().max_w(px(stage_width))
+            .child(div().id("native-scroll").debug_selector(|| "native-scroll".into()).overflow_x_scroll().track_scroll(&self.native_scroll)
+                // The border sits outside the frame, so the component lays out at the width picked.
+                .child(div().flex_none().w(px(width + 2.)).border_1().border_color(theme.color("divider"))
+                    .child(div().debug_selector(|| "native-frame".into()).relative().w(px(width)).h(px(height)).overflow_hidden()
+                        .bg(theme.color("window"))
+                        .child(canvas(move |bounds, _, _| frame.set(bounds), |_, _, _, _| {}).absolute().size_full())
+                        .child(div().size_full().child(self.native.clone())))))
+            .children((offset < -0.5).then(|| edge_fade(false, &theme).debug_selector(|| "native-fade-left".into())))
+            .children((offset > -most + 0.5).then(|| edge_fade(true, &theme).debug_selector(|| "native-fade-right".into())));
         let native_panel = div().flex().flex_col().flex_none().gap(theme.space("2"))
-            .child(caption(format!("Native · {width} × {height} pt"), &theme))
-            // The border sits outside the frame, so the component lays out at the width picked.
-            .child(div().flex_none().border_1().border_color(theme.color("divider"))
-                .child(div().debug_selector(|| "native-frame".into()).relative().w(px(width)).h(px(height)).overflow_hidden()
-                    .bg(theme.color("window"))
-                    .child(canvas(move |bounds, _, _| frame.set(bounds), |_, _, _, _| {}).absolute().size_full())
-                    .child(div().size_full().child(self.native.clone()))));
+            .child(caption(native_caption(width, height, stage_width), &theme))
+            .child(native_area);
 
         let result = self.comparing.as_ref().map(|comparing| {
             let panel = div().debug_selector(|| "compare-result".into()).flex().flex_col().flex_none().p(theme.space("4"))

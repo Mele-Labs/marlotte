@@ -247,6 +247,48 @@ fn the_width_sizes_the_native_frame() {
 }
 
 #[test]
+fn the_native_frames_area_scrolls_sideways_only_where_the_frame_is_wider_than_the_stage() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-scroll");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    window.update(&mut cx, |lab, window, cx| lab.show("block-wrapper", "rest", window, cx)).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    visual.simulate_resize(size(px(1440.), px(900.)));
+    let drawn = |visual: &mut VisualTestContext| {
+        visual.run_until_parked();
+        let area = visual.debug_bounds("native-scroll").expect("the native frame's area is drawn");
+        let fades = ["native-fade-left", "native-fade-right"].map(|id| visual.debug_bounds(id).is_some());
+        let most = window.read_with(visual, |lab, _| lab.native_scroll.max_offset().x).unwrap();
+        (most, area.size.width, fades)
+    };
+    let stage = px(1440. - registry().host.layout["sidebar_width"] - 2. * registry().host.spacing["6"]);
+
+    // 1440 points is wider than the stage: the area is held to the stage and scrolls by the rest, fading its right edge.
+    let (most, shown, fades) = drawn(&mut visual);
+    assert_eq!(shown, stage);
+    assert_eq!(most, px(1440. + 2.) - stage);
+    assert_eq!(fades, [false, true]);
+
+    // Scrolled to the end, the right edge is in view: the fade moves to the left edge.
+    window.update(&mut visual, |lab, _, cx| {
+        lab.native_scroll.set_offset(gpui::point(-most, px(0.)));
+        cx.notify();
+    }).unwrap();
+    assert_eq!(drawn(&mut visual).2, [true, false]);
+
+    // 1024 fits: nothing to scroll to and no fade.
+    window.update(&mut visual, |lab, _, cx| lab.set_width(Width::Fixed(1024.), cx)).unwrap();
+    let (most, shown, fades) = drawn(&mut visual);
+    assert_eq!((most, shown, fades), (px(0.), px(1024. + 2.), [false, false]));
+
+    // Only the wider frame's caption says there is more to scroll to.
+    assert_eq!(native_caption(1440., 480., 1150.), "Native · 1440 × 480 pt · scroll for the right edge");
+    assert_eq!(native_caption(1024., 480., 1150.), "Native · 1024 × 480 pt");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_block_card_reflows_to_fit_the_narrowest_frame() {
     let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
     let dir = scratch("lab-narrow");
