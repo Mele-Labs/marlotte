@@ -606,9 +606,19 @@ impl Page {
                 .bg(theme.color("selection")).text_color(theme.color("primary"))
                 .child(format!("{} pt", height.round()))
         });
+        // The header's strip, behind it out to the card's border and down to the middle of the gap under it, ruled off
+        // in the card's border: validation 02 draws the Fieldnotes header in a sidebar tint. It is placed absolutely,
+        // so nothing moves, and it follows the card's own fill on hover, focus and hold; Midnight binds neither, so
+        // its card stays one fill.
+        let (pad, radius) = (theme.space("4"), theme.length("radius-md") - hairline);
+        let strip = div().absolute().top(-pad).left(-pad).right(-pad).bottom(-theme.space("3") / 2.).rounded_t(radius)
+            .border_b(hairline).border_color(theme.color("card-border"))
+            .bg(theme.color(if moving { "elevated" } else if handle_focused { "hover" } else { "card-header" }))
+            .when(!moving, |el| el.group_hover(group.clone(), |style| style.bg(theme.color("hover"))));
         // At a narrow width the header wraps rather than pushing the card past the page, and its wrapped lines start
         // under the title, past the gutter.
-        let header = div().flex().flex_none().items_center().gap(theme.space("2"))
+        let header = div().relative().flex().flex_none().items_center().gap(theme.space("2"))
+            .child(strip)
             .child(gutter_el)
             .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(theme.space("2"))
                 .child(div().min_w_0().flex().flex_col()

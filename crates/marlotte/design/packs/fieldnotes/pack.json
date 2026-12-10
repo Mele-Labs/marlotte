@@ -51,6 +51,9 @@
     "card-border": {
       "ref": "divider"
     },
+    "card-header": {
+      "ref": "sidebar"
+    },
     "hover": "#E8E1D2",
     "pressed": "#E5DDCD",
     "ink-decorative": "#767E78",

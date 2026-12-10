@@ -376,7 +376,7 @@ fn contrast(a: Hsla, b: Hsla) -> f32 {
 fn both_appearances_meet_the_contrast_minimums() {
     let host = &registry().host.accessibility;
     let surfaces = [
-        "window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed", "card",
+        "window", "canvas", "surface", "sidebar", "elevated", "selection", "hover", "pressed", "card", "card-header",
         "success-surface", "execution-surface", "attention-surface", "failure-surface",
     ];
     for id in [MIDNIGHT, FIELDNOTES] {

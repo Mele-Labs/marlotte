@@ -467,10 +467,10 @@ fn the_hover_state_puts_the_pointer_over_the_card_and_pointer_held_holds_it_by_t
 }
 
 #[test]
-fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_divider_border_in_fieldnotes() {
+fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_divider_border_under_a_sidebar_header_in_fieldnotes() {
     let mut lab = Lab::open("lab-card-roles");
     let inset = registry().host.layout["document_padding"];
-    // A point inside the card's header, left of the handle's gutter, and one on its top edge.
+    // The card's left padding, clear of the handle's gutter, from its top down past the header; and its top edge.
     let mut at = |id: &'static str| {
         lab.update(|lab, window, cx| {
             lab.switch(|selection| selection.explicit.appearance = built_in(id), cx);
@@ -486,13 +486,17 @@ fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_
             let gpui::Rgba { r, g, b, .. } = theme.color(role).to_rgb();
             seen.iter().zip([r, g, b]).all(|(a, b)| (a - (b * 255.).round() as i32).abs() <= 2)
         };
-        (pixel(6., 20.), pixel(40., 0.25), near)
+        let column = (4..240).map(|y| pixel(6., y as f32 / 2.)).collect::<Vec<_>>();
+        (column, pixel(40., 0.25), near)
     };
-    let (inside, edge, near) = at(MIDNIGHT);
-    assert!(near(inside, "sidebar") && near(edge, "sidebar"), "Midnight keeps A1's card, its fill alone: {inside:?} {edge:?}");
-    let (inside, edge, near) = at(FIELDNOTES);
-    assert!(near(inside, "elevated"), "a Fieldnotes card is elevated: {inside:?}");
-    assert!(near(edge, "divider"), "in a divider border: {edge:?}");
+    let (column, edge, near) = at(MIDNIGHT);
+    assert!(column.iter().all(|seen| near(*seen, "sidebar")) && near(edge, "sidebar"), "Midnight keeps A1's card, its fill alone: {column:?} {edge:?}");
+    let (column, edge, near) = at(FIELDNOTES);
+    assert!(near(edge, "divider"), "a Fieldnotes card is in a divider border: {edge:?}");
+    let rule = column.iter().position(|seen| !near(*seen, "sidebar")).expect("the header ends");
+    assert!(rule >= 40, "the header strip holds the header: it ends {}pt down", rule as f32 / 2. + 2.);
+    assert!(near(column[rule], "divider"), "under a divider rule: {:?}", column[rule]);
+    assert!(near(column[rule + 4], "elevated"), "and the card is elevated below it: {:?}", column[rule + 4]);
 }
 
 #[test]

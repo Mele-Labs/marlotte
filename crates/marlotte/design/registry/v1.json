@@ -38,6 +38,7 @@
     "pressed": { "type": "color", "required": false, "fallback": "selection" },
     "card": { "type": "color", "required": false, "fallback": "sidebar" },
     "card-border": { "type": "color", "required": false, "fallback": "card" },
+    "card-header": { "type": "color", "required": false, "fallback": "card" },
     "ink-decorative": { "type": "color", "required": false, "fallback": "ink-muted" },
     "selection-edge": { "type": "color", "required": false, "fallback": "selection" },
     "success-surface": { "type": "color", "required": false, "fallback": "window" },
