@@ -131,6 +131,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 |---|---|
 | Status inks on `code-surface` (open question) | [`code-output-inks`](design-ledger.md#code-output-inks) |
 | `primary-tint` and `control-border` for the shared updater controls (the edge of popovers and floating menus is settled as `divider`, ledger version 21, and is not part of this row) | [`control-roles-provisional`](design-ledger.md#control-roles-provisional), ledger version 9 |
+| The drag preview's role names, proposed by engineering as `drag-preview-fill` (a reference to `elevated`) and `drag-edge` (a reference to `primary`) in the registry and both built-in packs, held to 3:1 by `the_drag_edge_holds_against_the_preview_and_the_canvas` | [`drag-preview-flat-lift-spec`](design-ledger.md#drag-preview-flat-lift-spec), ledger version 17 |
 | General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling: the in-app text size setting is ruled (`text-size-setting`), but whether Marlotte also reads the macOS text size is open | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |

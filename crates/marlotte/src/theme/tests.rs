@@ -459,6 +459,24 @@ fn both_appearances_meet_the_contrast_minimums() {
     }
 }
 
+/// A drag preview is a flat lift (`drag-preview-flat-lift-spec`): its 1pt `drag-edge` is the only thing that lifts it,
+/// so it holds 3:1 against the preview's own fill and against the canvas it travels over.
+#[test]
+fn the_drag_edge_holds_against_the_preview_and_the_canvas() {
+    let host = &registry().host.accessibility;
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
+        let color = |role: &str| match pack.tokens[role] {
+            Token::Color(color) => color,
+            _ => unreachable!(),
+        };
+        for ground in ["drag-preview-fill", "elevated", "canvas"] {
+            let ratio = contrast(color("drag-edge"), color(ground));
+            assert!(ratio >= host.min_ui_contrast, "{id}: drag-edge against {ground} is {ratio:.2}:1");
+        }
+    }
+}
+
 /// `ink-decorative` is for marks that carry no meaning of their own. No text role of a built-in pack refers to it or
 /// shares its colour, and no source line that names it paints text with it.
 #[test]

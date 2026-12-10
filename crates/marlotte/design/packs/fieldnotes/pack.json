@@ -70,6 +70,12 @@
     "code-attention": "#E3B47D",
     "primary-tint": "#D3D7CC",
     "control-border": "#82857D",
+    "drag-preview-fill": {
+      "ref": "elevated"
+    },
+    "drag-edge": {
+      "ref": "primary"
+    },
     "family.display": [
       "New York",
       "Newsreader",

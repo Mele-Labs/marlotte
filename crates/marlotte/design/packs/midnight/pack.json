@@ -70,6 +70,12 @@
     },
     "primary-tint": "#1E2E35",
     "control-border": "#617382",
+    "drag-preview-fill": {
+      "ref": "elevated"
+    },
+    "drag-edge": {
+      "ref": "primary"
+    },
     "family.display": [
       "SF Pro",
       "Inter",
