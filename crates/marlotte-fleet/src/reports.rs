@@ -1,0 +1,312 @@
+//! `reports.create`, `reports.list` and `reports.show`.
+
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+use base64::engine::general_purpose::STANDARD;
+use base64::read::DecoderReader;
+use marlotte_fleet_api::{
+    Attachment, AttachmentKind, Build, Caller, CreateReport, Created, ExpiredReport, FleetError,
+    ImageType, ListReports, Pruned, Report, ReportCreatedData, ReportList, ReportRow, ReportShown,
+    Screenshot, ShowReport, MAX_ATTACHMENT_BYTES, REPORT_CREATED,
+};
+use rusqlite::{params, OptionalExtension, Row};
+
+use crate::clock::rfc3339;
+use crate::fleet::Ctx;
+use crate::store::Internal;
+
+/// The note's first line, the one `reports.list` and `report.created` show.
+fn summary(note: Option<&str>) -> Option<String> {
+    let line = note?.lines().next()?.trim();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+}
+
+fn too_large(kind: AttachmentKind, bytes: u64) -> FleetError {
+    FleetError::too_large(format!(
+        "The {} is {}; an attachment can be at most {}.",
+        kind.as_str().replace('_', " "),
+        megabytes(bytes),
+        megabytes(MAX_ATTACHMENT_BYTES)
+    ))
+    .with("field", kind.as_str())
+}
+
+/// The decoded size of padded standard base64, before decoding it.
+fn decoded_len(data: &str) -> u64 {
+    let padding = data.bytes().rev().take_while(|&b| b == b'=').count().min(2);
+    (data.len() / 4 * 3).saturating_sub(padding) as u64
+}
+
+/// Decodes the screenshot straight into its file, so its bytes are never held whole. Returns its size.
+fn write_screenshot(path: &Path, shot: &Screenshot) -> Result<u64, FleetError> {
+    let not_base64 = || FleetError::bad_input("screenshot.data", "`screenshot.data` is not valid base64.");
+    let mut decoder = DecoderReader::new(shot.data.as_bytes(), &STANDARD);
+    let mut head = Vec::with_capacity(8);
+    decoder.by_ref().take(8).read_to_end(&mut head).map_err(|_| not_base64())?;
+    let (magic, name): (&[u8], &str) = match shot.media_type {
+        ImageType::Png => (b"\x89PNG\r\n\x1a\n", "PNG"),
+        ImageType::Jpeg => (b"\xff\xd8\xff", "JPEG"),
+    };
+    if !head.starts_with(magic) {
+        return Err(FleetError::bad_input(
+            "screenshot.data",
+            format!("`screenshot.data` is not a {name}, as `screenshot.media_type` says."),
+        ));
+    }
+    let mut file = File::create(path).internal()?;
+    file.write_all(&head).internal()?;
+    let rest = io::copy(&mut decoder, &mut file).map_err(|e| match e.kind() {
+        io::ErrorKind::InvalidData => not_base64(),
+        _ => FleetError::internal(format!("Fleet failed: {e}.")),
+    })?;
+    file.sync_all().internal()?;
+    Ok(head.len() as u64 + rest)
+}
+
+fn write_text(path: &Path, text: &str) -> Result<u64, FleetError> {
+    let mut file = File::create(path).internal()?;
+    file.write_all(text.as_bytes()).internal()?;
+    file.sync_all().internal()?;
+    Ok(text.len() as u64)
+}
+
+fn json<T: serde::Serialize>(value: &T) -> Result<String, FleetError> {
+    serde_json::to_string(value).internal()
+}
+
+pub(crate) fn create(ctx: &mut Ctx<'_>, input: CreateReport) -> Result<Created, FleetError> {
+    // Every check that can refuse the call comes before anything is written.
+    if let Some(shot) = &input.screenshot {
+        let bytes = decoded_len(&shot.data);
+        if bytes > MAX_ATTACHMENT_BYTES {
+            return Err(too_large(AttachmentKind::Screenshot, bytes));
+        }
+    }
+    let wire_events = input.wire_events.as_deref().filter(|text| !text.is_empty());
+    let fleet_log = input.fleet_log.as_deref().filter(|text| !text.is_empty());
+    for (kind, text) in [(AttachmentKind::WireEvents, wire_events), (AttachmentKind::FleetLog, fleet_log)] {
+        if let Some(text) = text.filter(|text| text.len() as u64 > MAX_ATTACHMENT_BYTES) {
+            return Err(too_large(kind, text.len() as u64));
+        }
+    }
+
+    let summary = summary(input.note.as_deref());
+    let sent_by = json(ctx.caller)?;
+    let part = input.part.as_ref().map(json).transpose()?;
+    let voyage = input.voyage.as_ref().map(json).transpose()?;
+    let attached = json(&input.attached)?;
+    ctx.db
+        .prepare_cached(
+            "INSERT INTO reports (created_at, sent_by, note, summary, build_version, build_channel,
+                                  build_commit, part, voyage, attached)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        )
+        .and_then(|mut stmt| {
+            stmt.execute(params![
+                ctx.now_unix(),
+                sent_by,
+                input.note,
+                summary,
+                input.build.version,
+                input.build.channel,
+                input.build.commit,
+                part,
+                voyage,
+                attached,
+            ])
+        })
+        .internal()?;
+    let number = ctx.db.last_insert_rowid() as u64;
+
+    // A folder under this number can only be left from a call that never committed.
+    let folder = format!("reports/{number}");
+    let dir = ctx.fleet.home().join(&folder);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).internal()?;
+    }
+    let screenshot = input.screenshot.as_ref();
+    if screenshot.is_some() || wire_events.is_some() || fleet_log.is_some() {
+        fs::create_dir_all(&dir).internal()?;
+        ctx.cleanup.push(dir.clone());
+    }
+    let attach = |kind: AttachmentKind, media_type: &str, file: &str, bytes: u64| {
+        ctx.db
+            .prepare_cached(
+                "INSERT INTO attachments (report, kind, media_type, bytes, path)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+            )
+            .and_then(|mut stmt| {
+                stmt.execute(params![number, kind.as_str(), media_type, bytes, format!("{folder}/{file}")])
+            })
+            .map(drop)
+            .internal()
+    };
+    if let Some(shot) = screenshot {
+        let file = match shot.media_type {
+            ImageType::Png => "screenshot.png",
+            ImageType::Jpeg => "screenshot.jpg",
+        };
+        let bytes = write_screenshot(&dir.join(file), shot)?;
+        attach(AttachmentKind::Screenshot, shot.media_type.as_str(), file, bytes)?;
+    }
+    if let Some(text) = wire_events {
+        let bytes = write_text(&dir.join("wire-events.jsonl"), text)?;
+        attach(AttachmentKind::WireEvents, "application/x-ndjson", "wire-events.jsonl", bytes)?;
+    }
+    if let Some(text) = fleet_log {
+        let bytes = write_text(&dir.join("fleet-log.txt"), text)?;
+        attach(AttachmentKind::FleetLog, "text/plain; charset=utf-8", "fleet-log.txt", bytes)?;
+    }
+
+    ctx.emit(
+        REPORT_CREATED,
+        &ReportCreatedData {
+            report: number,
+            build: input.build,
+            sent_by: ctx.caller.clone(),
+            summary,
+        },
+    )?;
+    Ok(Created {
+        report: number,
+        message: format!("Saved as report {number} in Marlotte's Fleet."),
+    })
+}
+
+fn optional_json<T: serde::de::DeserializeOwned>(text: Option<String>) -> rusqlite::Result<Option<T>> {
+    text.map(|text| serde_json::from_str(&text))
+        .transpose()
+        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))
+}
+
+fn list_row(row: &Row<'_>) -> rusqlite::Result<ReportRow> {
+    let expired = row.get::<_, Option<i64>>(2)?.is_some();
+    Ok(ReportRow {
+        report: row.get::<_, i64>(0)? as u64,
+        created_at: rfc3339(row.get(1)?),
+        channel: row.get(3)?,
+        version: row.get(4)?,
+        sent_by: optional_json(row.get(5)?)?,
+        summary: row.get(6)?,
+        has_screenshot: row.get(7)?,
+        expired,
+    })
+}
+
+pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListReports) -> Result<ReportList, FleetError> {
+    let limit = match input.limit.unwrap_or(ListReports::DEFAULT_LIMIT) {
+        limit @ 1..=ListReports::MAX_LIMIT => limit,
+        _ => {
+            return Err(FleetError::bad_input(
+                "limit",
+                format!("`limit` must be from 1 to {}.", ListReports::MAX_LIMIT),
+            ))
+        }
+    };
+    let mut stmt = ctx
+        .db
+        .prepare_cached(
+            "SELECT number, created_at, expired_at, build_channel, build_version, sent_by, summary,
+                    EXISTS (SELECT 1 FROM attachments
+                            WHERE report = number AND kind = 'screenshot' AND pruned_at IS NULL)
+             FROM reports
+             WHERE (?1 IS NULL OR number < ?1) AND (?2 IS NULL OR build_channel = ?2)
+             ORDER BY number DESC
+             LIMIT ?3",
+        )
+        .internal()?;
+    let reports = stmt
+        .query_map(params![input.before.map(|n| n as i64), input.channel, limit], list_row)
+        .and_then(Iterator::collect)
+        .internal()?;
+    Ok(ReportList { reports })
+}
+
+pub(crate) fn show(ctx: &mut Ctx<'_>, input: ShowReport) -> Result<ReportShown, FleetError> {
+    let number = input.report;
+    let row = ctx
+        .db
+        .prepare_cached(
+            "SELECT created_at, expired_at, expired_note, note, build_version, build_channel,
+                    build_commit, part, voyage, attached, sent_by
+             FROM reports WHERE number = ?1",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_row([number as i64], |row| {
+                let created_at: i64 = row.get(0)?;
+                if let Some(expired_at) = row.get::<_, Option<i64>>(1)? {
+                    return Ok(ReportShown::Expired(ExpiredReport {
+                        report: number,
+                        created_at: rfc3339(created_at),
+                        expired_at: rfc3339(expired_at),
+                        expired: true,
+                        note: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                    }));
+                }
+                Ok(ReportShown::Kept(Report {
+                    report: number,
+                    created_at: rfc3339(created_at),
+                    note: row.get(3)?,
+                    build: Build {
+                        version: row.get(4)?,
+                        channel: row.get(5)?,
+                        commit: row.get(6)?,
+                    },
+                    part: optional_json(row.get(7)?)?,
+                    voyage: optional_json(row.get(8)?)?,
+                    attached: optional_json(row.get(9)?)?.unwrap_or_default(),
+                    sent_by: optional_json::<Caller>(row.get(10)?)?.ok_or(rusqlite::Error::InvalidQuery)?,
+                    attachments: Vec::new(),
+                    expired: false,
+                }))
+            })
+            .optional()
+        })
+        .internal()?;
+    let Some(mut shown) = row else {
+        return Err(FleetError::not_found(format!("There is no report {number}.")));
+    };
+    if let ReportShown::Kept(report) = &mut shown {
+        report.attachments = attachments(ctx, number)?;
+    }
+    Ok(shown)
+}
+
+fn attachments(ctx: &Ctx<'_>, number: u64) -> Result<Vec<Attachment>, FleetError> {
+    let home = ctx.fleet.home();
+    let mut stmt = ctx
+        .db
+        .prepare_cached(
+            "SELECT kind, media_type, bytes, path, pruned_at, pruned_note
+             FROM attachments WHERE report = ?1 ORDER BY rowid",
+        )
+        .internal()?;
+    let rows = stmt
+        .query_map([number as i64], |row| {
+            let kind: String = row.get(0)?;
+            let path: String = row.get(3)?;
+            let pruned = match row.get::<_, Option<i64>>(4)? {
+                Some(at) => Some(Pruned {
+                    at: rfc3339(at),
+                    note: row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                }),
+                None => None,
+            };
+            Ok(Attachment {
+                kind: AttachmentKind::parse(&kind).ok_or(rusqlite::Error::InvalidQuery)?,
+                media_type: row.get(1)?,
+                bytes: row.get::<_, i64>(2)? as u64,
+                path: home.join(path).to_string_lossy().into_owned(),
+                pruned,
+            })
+        })
+        .and_then(Iterator::collect)
+        .internal()?;
+    Ok(rows)
+}

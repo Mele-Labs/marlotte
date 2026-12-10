@@ -1,0 +1,15 @@
+[package]
+name = "marlotte-fleet-api"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Marlotte's Fleet wire types: calls, replies, callers, events and the operation catalogue. No I/O."
+
+[lints]
+workspace = true
+
+[dependencies]
+schemars = { version = "1", default-features = false, features = ["derive", "std"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }

@@ -1,0 +1,238 @@
+//! Who is calling, and what they may do.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// The HTTP header that names the caller, as `kind:id`.
+pub const CALLER_HEADER: &str = "Marlotte-Caller";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CallerKind {
+    Person,
+    Agent,
+    Job,
+    App,
+    Service,
+}
+
+impl CallerKind {
+    pub const ALL: [CallerKind; 5] = [
+        CallerKind::Person,
+        CallerKind::Agent,
+        CallerKind::Job,
+        CallerKind::App,
+        CallerKind::Service,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CallerKind::Person => "person",
+            CallerKind::Agent => "agent",
+            CallerKind::Job => "job",
+            CallerKind::App => "app",
+            CallerKind::Service => "service",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == s)
+    }
+}
+
+/// The listener a call came in on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Via {
+    Socket,
+    Network,
+}
+
+/// What an operation needs the caller to hold.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+pub enum Permission {
+    #[serde(rename = "reports.read")]
+    ReportsRead,
+    #[serde(rename = "reports.write")]
+    ReportsWrite,
+    #[serde(rename = "events.read")]
+    EventsRead,
+    #[serde(rename = "settings.read")]
+    SettingsRead,
+    #[serde(rename = "settings.write")]
+    SettingsWrite,
+}
+
+impl Permission {
+    pub const ALL: [Permission; 5] = [
+        Permission::ReportsRead,
+        Permission::ReportsWrite,
+        Permission::EventsRead,
+        Permission::SettingsRead,
+        Permission::SettingsWrite,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Permission::ReportsRead => "reports.read",
+            Permission::ReportsWrite => "reports.write",
+            Permission::EventsRead => "events.read",
+            Permission::SettingsRead => "settings.read",
+            Permission::SettingsWrite => "settings.write",
+        }
+    }
+}
+
+/// The permissions a listener resolved for a caller. A socket caller holds them all; the network
+/// listener grants what the device was paired with.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Grants(BTreeSet<Permission>);
+
+impl Grants {
+    pub fn all() -> Self {
+        Permission::ALL.into_iter().collect()
+    }
+
+    pub fn none() -> Self {
+        Self::default()
+    }
+
+    pub fn allows(&self, permission: Permission) -> bool {
+        self.0.contains(&permission)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Permission> + '_ {
+        self.0.iter().copied()
+    }
+}
+
+impl FromIterator<Permission> for Grants {
+    fn from_iter<I: IntoIterator<Item = Permission>>(iter: I) -> Self {
+        Self(iter.into_iter().collect())
+    }
+}
+
+/// Who made a call, as the listener resolved it. Receipts and `sent_by` record it; `grants` never
+/// leaves Fleet, and a deserialized caller holds none.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Caller {
+    pub kind: CallerKind,
+    pub id: String,
+    pub via: Via,
+    /// The macOS user, from the socket's peer credentials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uid: Option<u32>,
+    /// A paired device's id; network only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub grants: Grants,
+}
+
+impl Caller {
+    /// A caller on the socket. It holds every permission.
+    pub fn socket(kind: CallerKind, id: impl Into<String>, uid: Option<u32>) -> Self {
+        Self {
+            kind,
+            id: id.into(),
+            via: Via::Socket,
+            uid,
+            device: None,
+            grants: Grants::all(),
+        }
+    }
+
+    /// A caller on the network listener, holding what its device was granted.
+    pub fn network(kind: CallerKind, id: impl Into<String>, device: impl Into<String>, grants: Grants) -> Self {
+        Self {
+            kind,
+            id: id.into(),
+            via: Via::Network,
+            uid: None,
+            device: Some(device.into()),
+            grants,
+        }
+    }
+}
+
+/// A `Marlotte-Caller` header Fleet cannot read. The message is the sentence to send back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BadCallerHeader(pub String);
+
+impl fmt::Display for BadCallerHeader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for BadCallerHeader {}
+
+/// Reads a `Marlotte-Caller` header value, `kind:id`. No header is `person:owner`.
+pub fn parse_caller_header(value: Option<&str>) -> Result<(CallerKind, String), BadCallerHeader> {
+    let Some(value) = value else {
+        return Ok((CallerKind::Person, "owner".to_owned()));
+    };
+    let Some((kind, id)) = value.trim().split_once(':') else {
+        return Err(BadCallerHeader(format!(
+            "The {CALLER_HEADER} header must be kind:id, such as agent:job-8b03ffe6."
+        )));
+    };
+    let kind = CallerKind::parse(kind).ok_or_else(|| {
+        BadCallerHeader(format!(
+            "`{kind}` is not a caller kind; use person, agent, job, app or service."
+        ))
+    })?;
+    if id.is_empty() || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(BadCallerHeader(format!(
+            "The {CALLER_HEADER} header needs an id after the kind, with no spaces."
+        )));
+    }
+    Ok((kind, id.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn header_absent_is_the_owner() {
+        assert_eq!(parse_caller_header(None), Ok((CallerKind::Person, "owner".into())));
+    }
+
+    #[test]
+    fn header_reads_kind_and_id() {
+        assert_eq!(
+            parse_caller_header(Some("agent:job-8b03ffe6")),
+            Ok((CallerKind::Agent, "job-8b03ffe6".into()))
+        );
+        assert_eq!(
+            parse_caller_header(Some("service:a:b")),
+            Ok((CallerKind::Service, "a:b".into()))
+        );
+    }
+
+    #[test]
+    fn header_refuses_what_it_cannot_read() {
+        assert!(parse_caller_header(Some("agent")).is_err());
+        assert!(parse_caller_header(Some("robot:x")).is_err());
+        assert!(parse_caller_header(Some("agent:")).is_err());
+        assert!(parse_caller_header(Some("agent:a b")).is_err());
+    }
+
+    #[test]
+    fn caller_json_leaves_out_grants_and_empty_fields() {
+        let caller = Caller::socket(CallerKind::Job, "job-1", Some(501));
+        assert_eq!(
+            serde_json::to_value(&caller).unwrap(),
+            serde_json::json!({ "kind": "job", "id": "job-1", "via": "socket", "uid": 501 })
+        );
+        let back: Caller = serde_json::from_value(serde_json::to_value(&caller).unwrap()).unwrap();
+        assert_eq!(back.grants, Grants::none());
+    }
+}
