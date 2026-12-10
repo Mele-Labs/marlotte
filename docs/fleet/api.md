@@ -106,10 +106,12 @@ The reply always has this shape, whatever happened:
 ```json
 { "ok": true,  "result": { … }, "receipt": { "id": "rc_01JF…", "op": "reports.show", "v": 1, "caller": { … }, "at": "2026-12-10T21:04:11Z", "outcome": "ok" } }
 { "ok": false, "error": { "code": "not_found", "message": "There is no report 9999." }, "receipt": { …, "outcome": "not_found" } }
-{ "ok": false, "error": { "code": "bad_input", "message": "The input needs `part.line`.", "field": "part.line" }, "receipt": { …, "outcome": "bad_input" } }
+{ "ok": false, "error": { "code": "bad_input", "message": "The input needs part.line.", "field": "part.line" }, "receipt": { …, "outcome": "bad_input" } }
 ```
 
 The receipt's `outcome` is `ok`, or the error's `code`.
+
+A `bad_input` message is a plain sentence with no JSON or Rust words in it and no backticks: `limit must be a whole number, such as 20.`, `report must be a whole number, such as 142.`, `The input has no field called colour.`, `build.channel must be text.`, `cursor must be a cursor Fleet gave you.` `field` names the input field it is about.
 
 HTTP status is 200 for any reply Fleet produced, including errors, so a client reads one shape.
 
@@ -162,7 +164,7 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 
 | Field | Required | Meaning |
 |---|---|---|
-| `note` | no | What the person wrote |
+| `note` | no | What the person wrote. Blank lines at the start and end are dropped when it is saved, and the lines inside are kept as written |
 | `build` | no | `{ version, channel, commit? }` of the Marlotte that sent it. `version` and `channel` are required when `build` is sent; `commit` is not. A report from no particular build, such as one sent from a terminal, leaves it out and stores none |
 | `part` | no | `{ id, file, line }` of the part the Report key was pressed on. When sent, all three are required |
 | `voyage` | no | `{ id, title }` of the Voyage in view. When sent, both are required |
@@ -171,11 +173,13 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 | `fleet_log` | no | Fleet log lines as text. Empty text attaches nothing |
 | `attached` | no | Other project context the person chose to attach, `[{ kind, id, title? }]` |
 
+A report has to say something: with no note (or a note of only blank lines), no `screenshot`, no `wire_events`, no `fleet_log` and no `attached`, `reports.create` is `bad_input` with `field` `note` and the message `Say what happened: give a note, or attach a screenshot, wire events, a fleet log or a ref.` Nothing is saved.
+
 The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fleet." }`. The app's Feedback footer shows that sentence.
 
 `reports.show` returns the fields above (`build` is null when the report was sent with none, and `build.commit` is null when it had no commit) plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. Fleet returns the path, never the bytes. Network clients will read an attachment's bytes through an operation added with the network listener.
 
-`reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary`, `has_screenshot`, `expired` and `note`. `summary` is the note's first line, cut to 120 characters on a character boundary and ending in `…` when it was cut; the note itself is kept whole. `channel` and `version` are null for a report sent with no build. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false, `expired` true and `note` set to the one-line note retention left (below), so a list needs no `reports.show` call to say what happened to it. `note` is null for a report still kept.
+`reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary`, `has_screenshot`, `expired` and `note`. `summary` is the note's first line that is not blank, cut to 120 characters on a character boundary and ending in `…` when it was cut; the note itself is kept whole. `channel` and `version` are null for a report sent with no build. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false, `expired` true and `note` set to the one-line note retention left (below), so a list needs no `reports.show` call to say what happened to it. `note` is null for a report still kept.
 
 The result is `{ reports, next_before }`. `next_before` is the number to send as `before` for the next page, or null when no older report matches `channel`. Fleet reads one row more than `limit` to know, so a page that ends exactly at the oldest report has no next page.
 
@@ -255,7 +259,7 @@ Fleet emits these now:
 
 | Type | `data` |
 |---|---|
-| `report.created` | `{ report, build, sent_by, summary }`. `build` is null for a report sent with none. `summary` is the note's first line, cut as in `reports.list` |
+| `report.created` | `{ report, build, sent_by, summary, has_screenshot }`. `build` is null for a report sent with none. `summary` is the note's first line, cut as in `reports.list`. `has_screenshot` reads false for an event saved before the field existed |
 | `report.pruned` | `{ report, attachments: [kind], note }` |
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
@@ -333,7 +337,7 @@ Output is written for people. `--json` prints the reply exactly as the API sent 
 | 0 | `ok` is true, or `events follow` was stopped with Ctrl-C |
 | 1 | An error reply, or Fleet refused the request before running it |
 | 2 | Fleet could not be reached or started, or `events follow` lost its stream because Fleet stopped |
-| 64 | The command was wrong and nothing was sent: an unknown flag, a missing value, a `--caller` that is not `KIND:ID` |
+| 64 | The command was wrong and nothing was sent: an unknown flag, a missing or empty value, a report that says nothing, a `--caller` that is not `KIND:ID` |
 
 Under `--json`, every failure is one object on stdout and stderr stays empty. An error reply or a refusal is printed as Fleet sent it. A failure that never reached Fleet is the same shape with a code only the CLI uses:
 
@@ -347,31 +351,57 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 | `usage` | The CLI, CLI-only | 64 |
 | `unreachable` | The CLI, CLI-only: no home folder, Fleet not running and not startable, or the stream ended because Fleet stopped | 2 |
 
-`usage` and `unreachable` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr.
+`usage` and `unreachable` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, Fleet's included.
 
-A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 before any call is made. An error that names an input field names the flag instead for typed commands, such as `--limit must be from 1 to 1000.`; `marlotte call` keeps the API's sentence and adds a `Field:` line.
+When `events follow --json` ends because Fleet stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
+
+```json
+{"ok":false,"error":{"code":"unreachable","message":"Fleet stopped, so the stream ended.","cursor":"c_000000000000002a"}}
+```
+
+Every message the CLI prints, Fleet's included, is plain text with no backticks. Where a command follows, it comes after a colon: `List them: marlotte call catalogue.list`.
+
+A command that was wrong prints one sentence on stderr, with no usage block, and under `--json` the same sentence as the `usage` message. It says what to give or where to look, never clap's own words:
+
+| Wrong | Says |
+|---|---|
+| `--limit abc` | `--limit must be a whole number, such as 20.` |
+| `reports show abc` | `REPORT must be a report number, such as 142.` |
+| `--build-version 1` alone | `--build-version needs --channel, such as --channel beta.` |
+| `--commit ""` | `--commit can't be empty.` |
+| `reports list --bogus` | `Unknown flag --bogus. See: marlotte reports list --help` |
+| `reports lst` | `Unknown command lst. A similar subcommand exists: list. See: marlotte reports --help` |
+
+`--help` and `--version` print as clap writes them. Each command's help ends with a "Global options" heading holding `--json` and `--caller`.
+
+A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 before any call is made. An error that names an input field names the flag instead for typed commands when its sentence begins with the field, such as `--limit must be from 1 to 1000.`; `marlotte call` keeps the API's sentence and adds a `Field:` line.
 
 ### Reports
 
-- `marlotte reports send` has no build unless one is given: `--build-version` and `--channel` go together, `--commit` is optional, and an empty value is refused with status 64. A report with no build shows no `Build` line and no `Build` column in `list`.
+- `marlotte reports send` has no build unless one is given: `--build-version` and `--channel` go together, `--commit` is optional, and an empty value is refused with status 64. `reports list --channel ""` is refused the same way.
+- A send with no `--note` (or a blank one) and no `--screenshot`, `--wire-events`, `--fleet-log` or `--attach` exits 64 with `Say what happened: give --note, --screenshot or both.`, before any file is read. A report with no build shows no `Build` line and no `Build` column in `list`.
 - After a send it prints `Saved as report N in Marlotte's Fleet. Read it: marlotte reports show N`. The API's `message` is unchanged.
 - `list` says how to read the next page only when older rows exist: `Older reports: marlotte reports list --before N --limit L --channel C`, carrying the `--limit` and `--channel` of the page just shown. It reads `next_before` from the reply.
 - A row of an expired report shows the note `reports.list` returned for it. The CLI makes no extra `reports.show` call.
 - A row with a screenshot and no note reads `Screenshot, no note.`
-- Under 80 columns `list` drops the `Build` column, shows only the time for today, and cuts `From` to 16 characters with `…`.
-- `show` for a number that does not exist says `There is no report 999. The newest is 19: marlotte reports list`, or just the list hint when there are no reports.
+- `list` shows the time alone for today's reports at every width, and cuts `From` to 16 characters with `…`.
+- Under 80 columns `list` drops the `Build` column. Under 50 it takes two lines per report: `#  When  From`, then the summary wrapped to the width and indented under `When`.
+- An empty Fleet answers `reports list` and `reports show N` alike: `No reports yet. Send one: marlotte reports send --note "…"`. `show` exits 1, as for any missing report.
+- `show` for a number that does not exist says `There is no report 999. The newest is 19: marlotte reports list`.
 
 ### Following events
 
 - With no `--cursor`, `events follow` starts live: it reads the head from `fleet.status` (`cursor`) and opens the stream after it, so nothing older is printed.
 - `--from-start` replays every event Fleet still keeps, then prints a dim `Live from here.` (to stderr under `--json`) before the first new event. `--cursor` and `--from-start` are exclusive.
 - A time on an earlier day reads `10 Dec 16:45:39`; one from today is the time alone.
+- A `report.created` line reads `report 2 from agent:ux (dev): Screenshot, no note.`: the sender, the channel when the report has a build, then the summary, or `Screenshot, no note.` or `No note.` when there is none.
 - Ctrl-C ends it with status 0. Either way it ends, it prints on stderr where to pick up: `Stopped after c_…. To pick up from here: marlotte events follow --cursor c_…`. If no event arrived, the cursor is the one it started from.
-- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
+- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `Fleet stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
 - A cursor Fleet refuses gets the sentence Fleet sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
 
 ### Other commands
 
 - `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
-- `marlotte fleet status` with no Fleet running prints `Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. A command that tried to start Fleet and could not leaves the `install` hint out, since installing would not help.
+- `marlotte fleet status` with no Fleet running prints `Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start Fleet says the same sentence and exits 2.
+- `marlotte call <op> --op-version N` runs version N of an operation; the newest when left out.
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
