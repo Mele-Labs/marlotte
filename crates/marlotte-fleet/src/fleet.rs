@@ -220,22 +220,32 @@ impl Fleet {
             return refuse(&conn, receipt, FleetError::forbidden(op.name, permission.as_str()), now);
         }
         let key = call.idempotency_key.as_deref().filter(|_| op.mutating);
-        if let Some(key) = key {
+        let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
+        if let (Some(key), Some(canonical)) = (key, &canonical) {
             match store::remembered(&conn, caller, key) {
                 Ok(None) => {}
-                Ok(Some((first_op, first_v, reply))) if first_op == op.name && first_v == op.v => {
-                    return reply;
-                }
-                Ok(Some((first_op, first_v, _))) => {
+                Ok(Some(first)) if first.op != op.name || first.v != op.v => {
                     let error = FleetError::refused(
                         "idempotency_key_reused",
-                        format!("The idempotency key {key} was already used for {first_op} version {first_v}."),
+                        format!("The idempotency key {key} was already used for {} version {}.", first.op, first.v),
                     );
                     return refuse(&conn, receipt, error, now);
                 }
+                Ok(Some(first)) if first.call.as_ref().is_some_and(|call| call != canonical) => {
+                    let error = FleetError::refused(
+                        "idempotency_key_reused",
+                        format!(
+                            "The idempotency key {key} was already used for {} version {} with other input.",
+                            first.op, first.v
+                        ),
+                    );
+                    return refuse(&conn, receipt, error, now);
+                }
+                Ok(Some(first)) => return first.reply,
                 Err(error) => return refuse(&conn, receipt, error, now),
             }
         }
+        let key = key.zip(canonical.as_deref());
         match self.run(&mut conn, op, call.input, caller, now, &receipt, key) {
             Ok((reply, mut events)) => {
                 if op.name == ReportsCreate::NAME {
@@ -260,7 +270,7 @@ impl Fleet {
         caller: &Caller,
         now: OffsetDateTime,
         receipt: &Receipt,
-        key: Option<&str>,
+        key: Option<(&str, &str)>,
     ) -> Result<(Reply, Vec<Event>), FleetError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
         let mut ctx = Ctx {
@@ -278,8 +288,8 @@ impl Fleet {
             };
             let reply = Reply::success(result, receipt);
             store::write_receipt(&tx, &reply.receipt, unix(now))?;
-            if let Some(key) = key {
-                store::remember(&tx, caller, key, &reply, unix(now))?;
+            if let Some((key, call)) = key {
+                store::remember(&tx, caller, key, call, &reply, unix(now))?;
             }
             Ok(reply)
         });

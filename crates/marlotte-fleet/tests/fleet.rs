@@ -279,6 +279,30 @@ fn idempotent_create_returns_the_first_reply_and_receipt_and_changes_nothing() {
 }
 
 #[test]
+fn a_key_repeated_with_other_input_is_refused_even_after_a_restart() {
+    let h = Harness::new();
+    let set = |value: u32| {
+        Call::new("settings.set", json!({ "key": "retention.report_max_age_days", "value": value }))
+            .with_idempotency_key("set-1")
+    };
+    let first = h.fleet.dispatch(set(30), &owner());
+    assert!(first.ok, "{:?}", first.error);
+    let h = h.reopen();
+
+    let again = h.fleet.dispatch(set(30), &owner());
+    assert_eq!(serde_json::to_value(&again).unwrap(), serde_json::to_value(&first).unwrap());
+
+    let other = h.fleet.dispatch(set(45), &owner());
+    let (code, message, _) = error(&other);
+    assert_eq!(code, ErrorCode::Refused);
+    assert_eq!(other.error.unwrap().details["reason"], "idempotency_key_reused");
+    assert_eq!(message, "The idempotency key set-1 was already used for settings.set version 1 with other input.");
+    let settings = h.ok("settings.get", json!({}));
+    let age = settings["settings"].as_array().unwrap().iter().find(|s| s["key"] == "retention.report_max_age_days");
+    assert_eq!(age.unwrap()["value"], 30);
+}
+
+#[test]
 fn a_caller_without_the_grant_is_forbidden() {
     let h = Harness::new();
     let pocket = Caller::network(

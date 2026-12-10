@@ -5,6 +5,7 @@ use std::path::Path;
 
 use marlotte_fleet_api::{Caller, FleetError, Receipt, ReportCounts, Reply};
 use rusqlite::{params, Connection, OptionalExtension};
+use serde_json::Value;
 
 /// Turns a store or file failure into an `internal` error reply.
 pub(crate) trait Internal<T> {
@@ -90,6 +91,10 @@ CREATE TABLE meta (
     key TEXT PRIMARY KEY,
     value INTEGER NOT NULL
 );
+"#, r#"
+-- The call a key was first used for, as canonical JSON, so a repeat with other input is refused.
+-- Keys remembered before this have none and are matched on op and v alone.
+ALTER TABLE idempotency ADD COLUMN call TEXT;
 "#];
 
 /// The highest event `seq` retention removed; a cursor before it reads as a gap.
@@ -182,39 +187,61 @@ pub(crate) fn write_receipt(conn: &Connection, receipt: &Receipt, at: i64) -> Re
     .internal()
 }
 
-/// The first reply to a call with this key from this caller, and the operation it was for.
+/// A call a key was first used for, and its reply.
+pub(crate) struct Remembered {
+    pub op: String,
+    pub v: u32,
+    /// The call as [`canonical`] JSON; `None` for a key remembered before Fleet kept it.
+    pub call: Option<String>,
+    pub reply: Reply,
+}
+
+/// The first reply to a call with this key from this caller, and the call it was for.
 pub(crate) fn remembered(
     conn: &Connection,
     caller: &Caller,
     key: &str,
-) -> Result<Option<(String, u32, Reply)>, FleetError> {
+) -> Result<Option<Remembered>, FleetError> {
     let row = conn
         .prepare_cached(
-            "SELECT op, v, reply FROM idempotency
+            "SELECT op, v, call, reply FROM idempotency
              WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
         )
         .and_then(|mut stmt| {
             stmt.query_row(params![caller.kind.as_str(), caller.id, key], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?, row.get::<_, String>(2)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u32>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                    row.get::<_, String>(3)?,
+                ))
             })
             .optional()
         })
         .internal()?;
-    row.map(|(op, v, reply)| Ok((op, v, serde_json::from_str(&reply).internal()?)))
-        .transpose()
+    row.map(|(op, v, call, reply)| {
+        Ok(Remembered {
+            op,
+            v,
+            call,
+            reply: serde_json::from_str(&reply).internal()?,
+        })
+    })
+    .transpose()
 }
 
 pub(crate) fn remember(
     conn: &Connection,
     caller: &Caller,
     key: &str,
+    call: &str,
     reply: &Reply,
     at: i64,
 ) -> Result<(), FleetError> {
     let json = serde_json::to_string(reply).internal()?;
     conn.prepare_cached(
-        "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply, call)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )
     .and_then(|mut stmt| {
         stmt.execute(params![
@@ -224,9 +251,79 @@ pub(crate) fn remember(
             reply.receipt.op,
             reply.receipt.v,
             at,
-            json
+            json,
+            call
         ])
     })
     .map(drop)
     .internal()
+}
+
+/// `{op, v, input}` as JSON with every object's keys in order, the same in every run of Fleet
+/// whatever order the caller sent them in.
+pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
+    fn write(value: &Value, out: &mut String) {
+        match value {
+            Value::Object(map) => {
+                let mut entries: Vec<_> = map.iter().collect();
+                entries.sort_by(|a, b| a.0.cmp(b.0));
+                out.push('{');
+                for (n, (key, value)) in entries.into_iter().enumerate() {
+                    if n > 0 {
+                        out.push(',');
+                    }
+                    out.push_str(&Value::String(key.clone()).to_string());
+                    out.push(':');
+                    write(value, out);
+                }
+                out.push('}');
+            }
+            Value::Array(items) => {
+                out.push('[');
+                for (n, item) in items.iter().enumerate() {
+                    if n > 0 {
+                        out.push(',');
+                    }
+                    write(item, out);
+                }
+                out.push(']');
+            }
+            scalar => out.push_str(&scalar.to_string()),
+        }
+    }
+    let mut out = String::new();
+    write(&serde_json::json!({ "input": input, "op": op, "v": v }), &mut out);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn canonical_json_puts_every_objects_keys_in_order() {
+        let input = serde_json::json!({ "z": [{ "b": 2, "a": "x" }], "m": null, "k": 1.5 });
+        assert_eq!(
+            canonical("reports.create", 1, &input),
+            r#"{"input":{"k":1.5,"m":null,"z":[{"a":"x","b":2}]},"op":"reports.create","v":1}"#
+        );
+    }
+
+    #[test]
+    fn schema_1_moves_to_schema_2_keeping_remembered_keys_without_their_call() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
+             VALUES ('person', 'owner', 'k', 'settings.set', 1, 0, '{}')",
+            [],
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let version: usize = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, 2);
+        let call: Option<String> = conn.query_row("SELECT call FROM idempotency", [], |row| row.get(0)).unwrap();
+        assert_eq!(call, None);
+    }
 }
