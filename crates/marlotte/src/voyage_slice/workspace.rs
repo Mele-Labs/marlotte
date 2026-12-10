@@ -50,6 +50,9 @@ pub struct Block {
     pub plugin: Option<String>,
     #[serde(default)]
     pub resources: Vec<Resource>,
+    /// A crew note's words, as the action card draws them.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]

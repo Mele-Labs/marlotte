@@ -1,0 +1,370 @@
+//! The slice's live work: the check run's output as it streams, its receipt once it ends, and the First mate's note
+//! asking for an approval. Each draws one state of the slice as the scope's event map names it, from theme roles
+//! alone. Nothing here reads a clock: a time or an elapsed count shown is worked out from times Fleet sent.
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use gpui::{div, prelude::*, px, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, ScrollHandle, SharedString, Window};
+
+use super::shell::AVATAR;
+use super::{ApprovalState, Run, Slice};
+use crate::fleet::wire::{clock, clock_seconds, seconds, Counts, Decision, Line, LineResult, Outcome};
+use crate::glyphs::{glyph, Glyph};
+use crate::labels::{labelled, Labelled};
+use crate::shared_states::{button, disabled_button, inert, state_chip, Look, Run as Press, State};
+use crate::theme::registry::registry;
+use crate::theme::ThemeSnapshot;
+use crate::theme_proof::avatar_at;
+
+/// Whether the live output follows its newest line, study 3's Follow and Pause. Scrolling away from the newest line
+/// pauses it, and the reading position holds while lines arrive; scrolling back to the newest line, or pressing the
+/// paused control, follows again. The block that draws the output keeps one for as long as it shows the run.
+#[derive(Clone)]
+pub struct Follow {
+    scroll: ScrollHandle,
+    focus: FocusHandle,
+    /// While paused, how many lines were shown when the reader scrolled away.
+    paused_at: Rc<Cell<Option<usize>>>,
+    /// The scroll offset at the last draw, so a draw can tell that the reader moved it.
+    last: Rc<Cell<Pixels>>,
+}
+
+impl Follow {
+    pub fn new(cx: &mut App) -> Self {
+        Follow {
+            scroll: ScrollHandle::new(),
+            focus: cx.focus_handle().tab_stop(true),
+            paused_at: Rc::default(),
+            last: Rc::default(),
+        }
+    }
+
+    /// Pauses, with `shown` lines read so far.
+    pub fn pause(&self, shown: usize) {
+        if self.paused_at.get().is_none() {
+            self.paused_at.set(Some(shown));
+        }
+    }
+
+    /// Follows the newest line again, scrolling to it at the next layout.
+    pub fn resume(&self) {
+        self.paused_at.set(None);
+        self.scroll.scroll_to_bottom();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused_at.get().is_some()
+    }
+
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// Reads the reader's scrolling since the last draw and, while following, keeps the newest line in view. While
+    /// paused, gives how many lines arrived since.
+    fn read(&self, shown: usize) -> Option<usize> {
+        let offset = self.scroll.offset().y;
+        if offset != self.last.get() {
+            self.last.set(offset);
+            match offset <= -self.scroll.max_offset().y + px(0.5) {
+                true => self.paused_at.set(None),
+                false => self.pause(shown),
+            }
+        }
+        match self.paused_at.get() {
+            None => {
+                self.scroll.scroll_to_bottom();
+                None
+            }
+            Some(at) => Some(shown.saturating_sub(at)),
+        }
+    }
+}
+
+/// The paused control's words: what arrived while paused.
+pub fn paused_words(new: usize) -> String {
+    match new {
+        0 => "Paused · Follow ↓".into(),
+        1 => "Paused · 1 new line ↓".into(),
+        new => format!("Paused · {new} new lines ↓"),
+    }
+}
+
+/// The seconds from Fleet's `from` to Fleet's `to`, as "7s" or "1m 05s".
+pub fn elapsed(from: &str, to: &str) -> Option<String> {
+    let total = (seconds(to)? - seconds(from)?).max(0);
+    Some(match total {
+        0..60 => format!("{total}s"),
+        _ => format!("{}m {:02}s", total / 60, total % 60),
+    })
+}
+
+/// Fleet's duration of a run, as "4.2s" or "1m 05s".
+pub fn duration(ms: u64) -> String {
+    match ms {
+        0..60_000 => format!("{:.1}s", ms as f64 / 1000.),
+        _ => format!("{}m {:02}s", ms / 60_000, ms / 1000 % 60),
+    }
+}
+
+/// The live output's status line: its glyph, its words and their ink role. Elapsed counts from Fleet's `started_at`
+/// to the latest time Fleet sent, and stops while the feed is down. `None` before any run, and once the run ends,
+/// where the receipt says how it ended.
+pub fn run_status(slice: &Slice) -> Option<(Glyph, String, &'static str)> {
+    let counted = |word: &str| match (&slice.run.status, &slice.at) {
+        (Some(Run::Executing { started_at }), Some(now)) => match elapsed(started_at, now) {
+            Some(elapsed) => format!("{word} · {elapsed}"),
+            None => word.to_owned(),
+        },
+        _ => word.to_owned(),
+    };
+    Some(match slice.run_state() {
+        "queued" => (Glyph::Ready, "Queued".into(), "ink-secondary"),
+        "executing" => (Glyph::Running, counted("Running"), "execution"),
+        "streaming" | "gap" => (Glyph::Running, counted("Streaming"), "execution"),
+        "interrupted" => {
+            let last = slice.at.as_deref().map(clock_seconds).unwrap_or_default();
+            (Glyph::Waiting, format!("Interrupted · last update {last}"), "attention")
+        }
+        "reconnecting" => (Glyph::Waiting, "Reconnecting…".into(), "attention"),
+        "unresolved" => (Glyph::Decision, "Outcome not known yet. Fleet is checking.".into(), "attention"),
+        _ => return None,
+    })
+}
+
+/// A line's glyph and its ink on the code surface. Each result has its own shape, so none is told by hue alone.
+fn line_look(result: LineResult) -> (Glyph, &'static str) {
+    match result {
+        LineResult::Running => (Glyph::Running, "code-running"),
+        LineResult::Ok => (Glyph::Done, "code-success"),
+        LineResult::Failed => (Glyph::Failed, "code-failure"),
+    }
+}
+
+/// One output line: its result glyph and its text in `mono-sm`, wrapping at the column's width.
+fn line_row(id: &str, line: &Line, theme: &ThemeSnapshot) -> Labelled {
+    let (shape, ink) = line_look(line.result);
+    // The glyph sits on the text's first line: a 16pt line under `mono-sm`, the glyph's 12pt box centred in it.
+    let row = div().id(SharedString::from(format!("{id}.line.{}", line.check))).flex().items_start().gap(theme.space("2"))
+        .child(div().flex_none().pt(theme.space("0.5")).child(glyph(shape, theme.color(ink))))
+        .child(theme.text("mono-sm").apply(div()).min_w_0().text_color(theme.color("on-code-surface")).child(line.text.clone()));
+    labelled(row, Role::ListItem, line.text.clone())
+}
+
+/// The code surface the lines sit on.
+fn code_surface(id: &'static str, theme: &ThemeSnapshot) -> gpui::Stateful<Div> {
+    div().id(id).flex().flex_col().gap(theme.space("1")).p(theme.space("3")).rounded(theme.length("radius-md"))
+        .bg(theme.color("code-surface"))
+}
+
+/// A status glyph beside its words, in a text role and the status's ink: `mono-sm` where it reports a run, as study 3
+/// does, and `body-sm` in a card's prose.
+fn status_line(shape: Glyph, words: impl Into<SharedString>, tone: &str, role: &str, theme: &ThemeSnapshot) -> Div {
+    let text = theme.text(role);
+    // The glyph is centred on the words' first line, whatever its height.
+    div().flex().items_start().gap(theme.space("2")).min_w_0()
+        .child(div().flex_none().h(text.line_height).flex().items_center().child(glyph(shape, theme.color(tone))))
+        .child(text.apply(div()).min_w_0().text_color(theme.color(tone)).child(words.into()))
+}
+
+/// The check run's live output, study 3 in 10B's block: its status line, then its lines on the code surface in `seq`
+/// order, with the gap's divider where Fleet's output wasn't kept. It fills the height it is given and scrolls, and
+/// `follow` keeps the reading position while lines arrive. Before any run it says so.
+pub fn live_output(slice: &Slice, follow: &Follow, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+    let root = div().id("live-output").flex().flex_col().gap(theme.space("2")).h_full().min_h_0();
+    let Some((shape, words, tone)) = run_status(slice) else {
+        let empty = "No check run yet";
+        let root = root.child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(empty));
+        return labelled(root, Role::Status, empty);
+    };
+    let lines = &slice.run.lines;
+    let new = follow.read(lines.len());
+    let paused = new.map(|new| {
+        let words = paused_words(new);
+        let resume = follow.clone();
+        let pressable = button("live-output.follow", words.clone(), &follow.focus, Look::Quiet, window, theme)
+            .on_click(move |_, window, _| {
+                resume.resume();
+                window.refresh();
+            });
+        labelled(pressable, Role::Button, words)
+    });
+    let status = div().flex().flex_wrap().items_center().justify_between().gap(theme.space("2"))
+        .child(labelled(div().id("live-output.status").child(status_line(shape, words.clone(), tone, "mono-sm", theme)), Role::Status, words))
+        .children(paused);
+    let gap = slice.run.gap_at.map(|at| (at, gap_divider(theme)));
+    let mut rows: Vec<gpui::AnyElement> = lines.iter().map(|line| line_row("live-output", line, theme).into_any_element()).collect();
+    if let Some((at, divider)) = gap {
+        rows.insert(at.min(rows.len()), divider.into_any_element());
+    }
+    let output = code_surface("live-output.lines", theme).flex_1().min_h_0().overflow_y_scroll().track_scroll(follow.scroll())
+        .children(rows);
+    labelled(root.child(status).child(labelled(output, Role::Log, "Check output")), Role::Region, "Live verification")
+}
+
+/// The gap's divider: where Fleet's output wasn't kept, read as a rule with its words between.
+fn gap_divider(theme: &ThemeSnapshot) -> Labelled {
+    let words = "Some output wasn't kept. Showing the current state.";
+    let rule = || div().flex_1().min_w(theme.space("4")).h(theme.layout("hairline")).bg(theme.color("divider"));
+    let divider = div().id("live-output.gap").flex().items_center().gap(theme.space("2")).py(theme.space("1"))
+        .child(rule())
+        .child(theme.text("caption-md").apply(div()).flex_shrink_1().min_w_0().text_color(theme.color("code-attention")).child(words))
+        .child(rule());
+    labelled(divider, Role::Splitter, words)
+}
+
+/// How many passed, failed and were skipped, failures first, leaving out a count of none.
+fn counts_words(counts: &Counts) -> String {
+    [(counts.failed, "failed"), (counts.passed, "passed"), (counts.skipped, "skipped")].into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(count, word)| format!("{count} {word}"))
+        .collect::<Vec<_>>().join(" · ")
+}
+
+/// The receipt's summary: its glyph, words and ink. `None` while the run hasn't ended.
+pub fn receipt_summary(slice: &Slice) -> Option<(Glyph, String, &'static str)> {
+    Some(match slice.run.status.as_ref()? {
+        Run::Finished { outcome: Outcome::Passed, duration_ms, counts } => {
+            (Glyph::Done, format!("Passed · {} · {}", counts_words(counts), duration(*duration_ms)), "success")
+        }
+        Run::Finished { outcome: Outcome::Failed, duration_ms, counts } => {
+            (Glyph::Failed, format!("Failed · {} · {}", counts_words(counts), duration(*duration_ms)), "failure")
+        }
+        Run::Cancelled { by } => (Glyph::Waiting, format!("Cancelled by {}", by.label()), "ink-secondary"),
+        _ => return None,
+    })
+}
+
+/// The run's durable receipt once it ends, study 3's and receipts sheet 06's: the run's title, how it ended with
+/// Fleet's counts and duration, its lines with failed checks first, and where its evidence is. A cancelled run keeps
+/// the output it had. `None` while the run hasn't ended.
+pub fn run_receipt(slice: &Slice, theme: &ThemeSnapshot) -> Option<Labelled> {
+    let (shape, words, tone) = receipt_summary(slice)?;
+    let title = slice.run.run.as_ref().map(|run| run.label()).unwrap_or_default();
+    let mut lines: Vec<&Line> = slice.run.lines.iter().collect();
+    lines.sort_by_key(|line| line.result != LineResult::Failed);
+    let finished = matches!(slice.run.status, Some(Run::Finished { .. }));
+    let evidence = finished.then(|| match &slice.run.evidence {
+        Some(evidence) => {
+            let words = format!("Saved to Evidence · {}", evidence.label());
+            labelled(div().id("run-receipt.evidence").child(status_line(Glyph::Done, words.clone(), "ink-secondary", "caption-md", theme)), Role::Status, words)
+        }
+        None => {
+            let words = "Saving evidence…";
+            let saving = theme.text("caption-md").apply(div().id("run-receipt.evidence")).text_color(theme.color("ink-secondary")).child(words);
+            labelled(saving, Role::Status, words)
+        }
+    });
+    let kept = (!finished && !lines.is_empty()).then(|| {
+        theme.text("caption-md").apply(div()).text_color(theme.color("ink-secondary")).child("Partial output kept.")
+    });
+    let output = (!lines.is_empty()).then(|| {
+        let rows = lines.iter().map(|line| line_row("run-receipt", line, theme));
+        labelled(code_surface("run-receipt.lines", theme).children(rows), Role::List, "Check output")
+    });
+    let receipt = div().id("run-receipt").flex().flex_col().gap(theme.space("2"))
+        .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(title.clone()))
+        .child(status_line(shape, words.clone(), tone, "mono-sm", theme))
+        .children(output)
+        .children(kept)
+        .children(evidence);
+    Some(labelled(receipt, Role::Region, format!("{title}, {words}")))
+}
+
+/// The action card's Open Sitting: the slice has no Sittings.
+const NO_SITTINGS: &str = "Sittings aren't in this build.";
+
+/// The First mate's note asking for an approval, 10B's note card and the native compact action card's keys: the
+/// avatar, the note and its time, then what the approval's state allows. Approve is pressed or ⌘↵ is typed while
+/// focus is in the card; the press shows at once and locks the card until Fleet answers, so it is never sent twice.
+/// Open Sitting is disabled with its reason.
+pub fn action_card(
+    slice: &Slice,
+    note: &str,
+    approve: &FocusHandle,
+    press: Option<Press>,
+    window: &Window,
+    theme: &ThemeSnapshot,
+    reduce_motion: bool,
+) -> Labelled {
+    let role = "first-mate";
+    let name = &registry().crew.roles[role].name;
+    let view = slice.approval.as_ref();
+    let state = slice.approval_state();
+    let time = view.map(|view| clock(&view.requested_at).to_owned());
+    let words = view.and_then(|view| view.approval.title.clone()).unwrap_or_else(|| "Approve".into());
+    let pressable = |id: &'static str, words: String, look: Look| {
+        let pressed = button(id, words.clone(), approve, look, window, theme);
+        let pressed = match press.clone() {
+            Some(press) => pressed.on_click(move |_, window, cx| press(window, cx)),
+            None => pressed,
+        };
+        labelled(pressed.aria_description("⌘↵"), Role::Button, words)
+    };
+    // A locked button keeps its look and its focus, so a keyboard press doesn't drop focus, but takes no press.
+    let locked = |words: String, why: &str| {
+        inert(button("action-card.approve", words.clone(), approve, Look::Filled, window, theme).tab_stop(false), Role::Button, words, why.to_owned())
+    };
+    let text = |words: String, ink: &str| theme.text("body-sm").apply(div()).min_w_0().text_color(theme.color(ink)).child(words);
+    let (said, approve_button): (Option<Div>, Option<Labelled>) = match (state, view.map(|view| &view.state)) {
+        ("requested", _) => (None, Some(pressable("action-card.approve", words, Look::Filled))),
+        ("pressed", _) => (None, Some(locked(words, "Sending your approval."))),
+        ("sending", _) => (None, Some(locked("Approving…".into(), "Waiting for Fleet to record it."))),
+        ("approved", Some(ApprovalState::Approved { by, at, revision })) => {
+            let line = format!("Approved by {} · {} · rev {revision}", by.label(), clock(at));
+            (Some(status_line(Glyph::Done, line, "success", "body-sm", theme)), None)
+        }
+        ("stale", Some(ApprovalState::Stale { current_revision, prior })) => {
+            let why = format!("The plan changed to rev {current_revision}. Review it before approving.");
+            let prior = prior.as_ref().map(|prior| {
+                let decision = match prior.decision {
+                    Decision::Approved => "approved",
+                    Decision::Declined => "declined",
+                };
+                text(format!("Earlier: {decision} by {} · {} · rev {}", prior.by.label(), clock(&prior.at), prior.revision), "ink-secondary")
+            });
+            let said = div().flex().flex_col().gap(theme.space("1"))
+                .child(status_line(Glyph::Decision, why.clone(), "attention", "body-sm", theme)).children(prior);
+            (Some(said), Some(disabled_button("action-card.approve", words, why, theme)))
+        }
+        ("refused", Some(ApprovalState::Refused { reason })) => {
+            let error = State::Error(reason.clone());
+            let (retry, look) = error.recover().unwrap_or(("Retry", Look::Accent));
+            let said = div().flex().flex_wrap().items_center().gap(theme.space("2")).child(state_chip(&error, theme)).child(text(reason.clone(), "ink-primary"));
+            (Some(said), Some(pressable("action-card.retry", retry.into(), look)))
+        }
+        ("offline", _) => {
+            let said = div().flex().flex_wrap().items_center().gap(theme.space("2")).child(state_chip(&State::Offline, theme))
+                .child(text("Nothing is queued while offline.".into(), "ink-secondary"));
+            (Some(said), Some(disabled_button("action-card.approve", words, "Offline. Approve once the feed reconnects.", theme)))
+        }
+        _ => (None, None),
+    };
+    let sitting = disabled_button("action-card.sitting", "Open Sitting", NO_SITTINGS, theme);
+    let head = div().flex().items_start().gap(theme.space("2"))
+        .child(theme.text("body-md").apply(div()).flex_1().min_w_0().text_color(theme.color("ink-primary")).child(note.to_owned()))
+        .children(time.clone().map(|time| theme.text("mono-sm").apply(div()).flex_none().text_color(theme.color("ink-muted")).child(time)));
+    let buttons = div().flex().flex_wrap().gap(theme.space("2")).pt(theme.space("1")).children(approve_button).child(sitting);
+    let body = div().flex_1().min_w_0().flex().flex_col().gap(theme.space("2")).child(head).children(said).child(buttons);
+    let shortcut = press.filter(|_| matches!(state, "requested" | "refused"));
+    let card = div().id("action-card").flex().items_start().gap(theme.space("3")).p(theme.space("3"))
+        .rounded(theme.length("radius-md")).bg(theme.color("card")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let keystroke = &event.keystroke;
+            if keystroke.key == "enter" && keystroke.modifiers.platform && !keystroke.modifiers.shift {
+                if let Some(press) = &shortcut {
+                    press(window, cx);
+                }
+                cx.stop_propagation();
+            }
+        })
+        .child(avatar_at(role, "neutral", AVATAR, theme, reduce_motion))
+        .child(body);
+    let spoken = [Some(format!("{name}'s note")), time].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    labelled(card, Role::Group, spoken)
+}
+
+#[cfg(test)]
+#[path = "live_tests.rs"]
+mod tests;

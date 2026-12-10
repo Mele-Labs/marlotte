@@ -4,6 +4,7 @@
 //! said, the slice does not show.
 
 pub mod lab;
+pub mod live;
 pub mod rows;
 pub mod shell;
 pub mod workspace;
@@ -62,6 +63,8 @@ pub struct ApprovalView {
     pub step: Ref,
     pub sitting: Ref,
     pub revision: u32,
+    /// When Fleet asked, the note's time.
+    pub requested_at: String,
     pub state: ApprovalState,
     /// How many times it has been sent, so a retry after a refusal is a new call.
     pub attempt: u32,
@@ -85,6 +88,8 @@ pub struct Slice {
     seen: HashSet<String>,
     /// The last cursor read, kept to resubscribe from. Opaque.
     pub cursor: Option<String>,
+    /// When Fleet sent the latest event read: the last update an interrupted run shows, and the fixture's clock.
+    pub at: Option<String>,
     pub connection: Connection,
     pub run: RunView,
     pub steps: Vec<StepView>,
@@ -97,6 +102,7 @@ impl Default for Slice {
         Slice {
             seen: HashSet::new(),
             cursor: None,
+            at: None,
             connection: Connection::Connected,
             run: RunView::default(),
             steps: Vec::new(),
@@ -125,6 +131,7 @@ impl Slice {
             return;
         }
         self.cursor = Some(cursor);
+        self.at = Some(at.clone());
         match event {
             Event::RunAccepted { run } => {
                 self.run = RunView { run: Some(run), status: Some(Run::Queued), ..RunView::default() };
@@ -156,7 +163,8 @@ impl Slice {
                 }
             }
             Event::ApprovalRequested { approval, step, revision, sitting } => {
-                self.approval = Some(ApprovalView { approval, step, sitting, revision, state: ApprovalState::Requested, attempt: 0 });
+                let requested_at = at;
+                self.approval = Some(ApprovalView { approval, step, sitting, revision, requested_at, state: ApprovalState::Requested, attempt: 0 });
             }
             Event::ApprovalRecorded { approval, revision, by } => {
                 if let Some(view) = self.approval.as_mut().filter(|view| view.approval.id == approval.id) {

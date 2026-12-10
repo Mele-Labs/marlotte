@@ -297,3 +297,23 @@ pub struct PriorDecision {
 pub fn clock(at: &str) -> &str {
     at.get(11..16).unwrap_or(at)
 }
+
+/// The `HH:MM:SS` of an RFC 3339 UTC time, for a last update read to the second. Provisional, as [`clock`] is.
+pub fn clock_seconds(at: &str) -> &str {
+    at.get(11..19).unwrap_or(at)
+}
+
+/// The seconds between the Unix epoch and an RFC 3339 UTC time (`2026-12-10T14:22:01Z`), so the slice can count
+/// from one of Fleet's times to another. Fractions are dropped; a time it can't read is `None`.
+pub fn seconds(at: &str) -> Option<i64> {
+    let number = |range: std::ops::Range<usize>| -> Option<i64> { at.get(range)?.parse().ok() };
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    // Days from the civil date, Howard Hinnant's `days_from_civil`.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
+}

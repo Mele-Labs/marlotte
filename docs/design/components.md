@@ -32,6 +32,9 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 | `tooltip` | Tooltip | disabled-reason, full-title | `crates/marlotte/src/shared_states.rs`, `tip`, `with_tip` and `focus_tip` | The Design Lab only |
 | `menu` | Menu | open, item-focused | `crates/marlotte/src/shared_states.rs`, `menu` and `menu_below`: an action menu, as the top bar's More opens it. It is not the channel select | The Design Lab only |
 | `glyphs` | Glyphs | places, status, controls | `crates/marlotte/src/glyphs.rs`, `glyph`: 12×12 at a 1.5pt stroke | The Design Lab only |
+| `live-output` | Live output | none, queued, executing, streaming, paused, interrupted, reconnecting, resumed, gap, unresolved | `crates/marlotte/src/voyage_slice/live.rs`, `live_output` and `Follow`, driven by `run.*` and the feed's connection. Lines on `code-surface` in the `code-*` inks; Fieldnotes renders are provisional until [`code-output-inks`](design-ledger.md#code-output-inks) is ruled | The Design Lab only |
+| `run-receipt` | Run receipt | complete, failed, cancelled, evidence-saved | `crates/marlotte/src/voyage_slice/live.rs`, `run_receipt`, driven by `run.finished`, `run.cancelled` and `evidence.recorded` | The Design Lab only |
+| `action-card` | Action card | requested, focused, pressed, sending, approved, stale, refused, offline, replayed | `crates/marlotte/src/voyage_slice/live.rs`, `action_card`, driven by `approval.*` and the approve call's reply. ⌘↵ approves; Open Sitting is disabled | The Design Lab only |
 <!-- catalogue-index: end -->
 
 ## Shared helpers
@@ -68,7 +71,7 @@ None of these is on a branch yet. Don't build a competing version; ask the ownin
 
 ## Specified, not built
 
-Alert, badge, button, card, dropdown menu, input field, list, tabs, typography and action card have reference specimens. Beyond the block wrapper, the Voyage row and the helpers above, none is built natively. [reference-index.md](reference-index.md#the-ten-missing-component-sheets) maps each to its specimen and the work it still needs; the alert reference is Partial.
+Alert, badge, button, card, dropdown menu, input field, list, tabs, typography and action card have reference specimens. Beyond the block wrapper, the Voyage row, the Voyage slice's action card and the helpers above, none is built natively. [reference-index.md](reference-index.md#the-ten-missing-component-sheets) maps each to its specimen and the work it still needs; the alert reference is Partial.
 
 ## Adding a component
 

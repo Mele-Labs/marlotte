@@ -205,6 +205,30 @@ pub const CATALOGUE: &[Entry] = &[
         inset: None,
         mount: crate::voyage_slice::lab::glyphs_specimen,
     },
+    Entry {
+        id: "live-output",
+        name: "Live output",
+        states: &["none", "queued", "executing", "streaming", "paused", "interrupted", "reconnecting", "resumed", "gap", "unresolved"],
+        specimens: &["accepted_04_live_streaming_results_study_3"],
+        inset: None,
+        mount: crate::voyage_slice::lab::live_output_specimen,
+    },
+    Entry {
+        id: "run-receipt",
+        name: "Run receipt",
+        states: &["complete", "failed", "cancelled", "evidence-saved"],
+        specimens: &["accepted_04_live_streaming_results_study_3", "accepted_06_diffs_command_receipts_verification_ledger"],
+        inset: None,
+        mount: crate::voyage_slice::lab::run_receipt_specimen,
+    },
+    Entry {
+        id: "action-card",
+        name: "Action card",
+        states: &["requested", "focused", "pressed", "sending", "approved", "stale", "refused", "offline", "replayed"],
+        specimens: &["accepted_04_action_card_native_macos_compact"],
+        inset: None,
+        mount: crate::voyage_slice::lab::action_card_specimen,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {

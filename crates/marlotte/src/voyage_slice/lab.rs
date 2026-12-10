@@ -4,12 +4,13 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{canvas, div, prelude::*, AnyElement, AnyView, App, Context, Entity, FocusHandle, Window};
+use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Window};
 
+use super::live::{action_card, live_output, run_receipt, Follow};
 use super::rows::{nav_row, plan_step_row, resource_row, Pointer};
 use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar, SidebarShell, TopBarFocus, TopBarState};
 use super::workspace::workspace;
-use super::{at_mark, StepView};
+use super::{at_mark, Slice, StepView};
 use crate::glyphs::{glyph, Glyph};
 use crate::shared_states::{disabled_button, focus_tip, menu, MenuItem, Run};
 use crate::theme::{self, ThemeSnapshot};
@@ -302,6 +303,88 @@ pub fn presence_card_specimen(state: &str, window: &mut Window, cx: &mut App) ->
         div().size_full().child(div().h_full().w(theme.layout("sidebar_width")).bg(theme.color("sidebar")).p(theme.space("3")).child(card))
             .into_any_element()
     }, window, cx)
+}
+
+/// The paused live output's frame: tall enough for its status and three lines, so the script's later lines lie below.
+const PAUSED_FRAME: f32 = 112.;
+
+/// The live output at a script mark, with the follow state the block would keep for it.
+pub struct LiveSpecimen {
+    pub slice: Slice,
+    pub follow: Follow,
+    /// The height the block gives the output; `None` draws every line.
+    pub frame: Option<Pixels>,
+}
+
+impl Render for LiveSpecimen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        let output = live_output(&self.slice, &self.follow, window, &theme);
+        ground("surface", &theme, div().when_some(self.frame, |frame, height| frame.h(height)).child(output))
+    }
+}
+
+/// The live output at each run mark of the event script. Paused holds the gap mark's lines in a short frame, read to
+/// the third line, with the rest arrived below.
+pub fn live_output_specimen(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
+    let mark = match state {
+        "none" => "presence-none",
+        "streaming" => "rest",
+        "paused" => "gap",
+        other => other,
+    };
+    let follow = Follow::new(cx);
+    let frame = (state == "paused").then(|| {
+        follow.pause(3);
+        px(PAUSED_FRAME)
+    });
+    cx.new(|_| LiveSpecimen { slice: at_mark(mark), follow, frame }).into()
+}
+
+/// The run's receipt at each mark where it ends.
+pub fn run_receipt_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    specimen(state, |state, _, _, cx| {
+        let theme = theme::current(cx);
+        let mark = if state == "complete" { "receipt" } else { state };
+        ground("surface", &theme, run_receipt(&at_mark(mark), &theme).expect("the run has ended at the mark"))
+    }, window, cx)
+}
+
+/// The action card at an approval mark of the event script, live to press: a press locks it at once, as the slice
+/// shows it before its call goes out.
+pub struct ActionSpecimen {
+    pub slice: Slice,
+    pub approve: FocusHandle,
+}
+
+impl Render for ActionSpecimen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        let this = cx.entity().downgrade();
+        let press: Run = Rc::new(move |_, cx| {
+            this.update(cx, |specimen, cx| {
+                if specimen.slice.press_approve() {
+                    cx.notify();
+                }
+            }).ok();
+        });
+        let note = workspace().blocks.iter().find_map(|block| block.note.as_deref()).expect("the workspace has a note");
+        ground("surface", &theme, action_card(&self.slice, note, &self.approve, Some(press), window, &theme, cx.reduce_motion()))
+    }
+}
+
+pub fn action_card_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let mark = match state {
+        "requested" | "focused" => "rest".to_owned(),
+        "offline" => "interrupted".to_owned(),
+        other => format!("approval-{other}"),
+    };
+    let view = cx.new(|cx| ActionSpecimen { slice: at_mark(&mark), approve: cx.focus_handle() });
+    if state == "focused" {
+        let approve = view.read(cx).approve.clone();
+        window.focus(&approve, cx);
+    }
+    view.into()
 }
 
 #[cfg(test)]

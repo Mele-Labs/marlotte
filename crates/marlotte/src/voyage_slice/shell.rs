@@ -571,5 +571,5 @@ pub fn presence_card(slice: &Slice, theme: &ThemeSnapshot, reduce_motion: bool) 
     labelled(card, Role::Status, spoken)
 }
 
-/// The presence card's avatar: the portrait set's 32pt side.
-const AVATAR: f32 = 32.;
+/// The presence card's avatar, and the action card's: the portrait set's 32pt side.
+pub const AVATAR: f32 = 32.;
