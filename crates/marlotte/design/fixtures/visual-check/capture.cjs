@@ -1,0 +1,156 @@
+// Renders each reference case in cases.json from the frozen design-system ZIP to a cropped PNG, and writes
+// design/reference/rendered/manifest.json beside them.
+//
+// Offline and deterministic: the specimen's Tailwind config is compiled locally with Tailwind 3.4.17 instead of the
+// CDN script, every request that is not a data: URL is blocked and recorded, the viewport and device scale are
+// fixed, motion is reduced and animations and transitions are off, and the page waits for document.fonts.ready.
+// Blocking Google Fonts means Inter and JetBrains Mono fall back to the system faces; the manifest records which.
+//
+// Needs, and never fetches:
+//   MARLOTTE_NODE_MODULES  a node_modules holding tailwindcss@3.4.17 and postcss, e.g. made with
+//                          `npm install --offline tailwindcss@3.4.17` in target/visual-check-node
+//   MARLOTTE_PLAYWRIGHT    playwright-core (or playwright) module path
+//   MARLOTTE_CHROMIUM      optional chromium executable, when playwright's own revision is not installed
+//
+// Usage: node capture.cjs [component.state.theme ...]   (no arguments renders every case)
+
+const { execFileSync } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const { readFileSync, writeFileSync, mkdirSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const crate = path.resolve(__dirname, '../../..');
+const zip = path.join(crate, 'design/reference/marlotte-design-system-v1.zip');
+const rendered = path.join(crate, 'design/reference/rendered');
+const root = 'stitch_armada_midnight_design_system';
+const modules = process.env.MARLOTTE_NODE_MODULES || path.join(crate, '../../target/visual-check-node/node_modules');
+const tailwindcss = require(path.join(modules, 'tailwindcss'));
+const postcss = require(path.join(modules, 'postcss'));
+const { chromium } = require(process.env.MARLOTTE_PLAYWRIGHT || 'playwright-core');
+
+const FREEZE = '*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';
+
+const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
+
+function caseId(spec) {
+  return [spec.component, spec.state, spec.theme].join('.') + (spec.character_art === false ? '.monogram' : '');
+}
+
+// The specimen with its CDN script swapped for locally compiled CSS.
+async function offline(html) {
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)];
+  const configScript = scripts.find(match => match[1].includes('tailwind.config'));
+  if (!configScript) throw new Error('specimen has no inline Tailwind config');
+  const sandbox = vm.createContext({});
+  vm.runInContext(configScript[1], sandbox);
+  const config = { ...sandbox.tailwind.config, content: [{ raw: html, extension: 'html' }] };
+  const { css } = await postcss([tailwindcss(config)])
+    .process('@tailwind base;\n@tailwind components;\n@tailwind utilities;', { from: undefined });
+  let page = html;
+  for (const match of scripts) {
+    if (match[0].includes('cdn.tailwindcss.com') || match === configScript) page = page.replace(match[0], '');
+  }
+  return page.replace('</head>', `<style id="offline-tailwind">${css}</style><style>${FREEZE}</style></head>`);
+}
+
+async function main() {
+  const cases = JSON.parse(readFileSync(path.join(__dirname, 'cases.json'), 'utf8'));
+  const only = process.argv.slice(2);
+  const zipBytes = readFileSync(zip);
+  const browser = await chromium.launch(process.env.MARLOTTE_CHROMIUM ? { executablePath: process.env.MARLOTTE_CHROMIUM } : {});
+  const blocked = new Set();
+  const fonts = {};
+  const references = [];
+  mkdirSync(rendered, { recursive: true });
+  try {
+    for (const spec of cases.cases) {
+      const id = caseId(spec);
+      if (only.length && !only.includes(id)) continue;
+      const specimen = `${root}/${spec.specimen}/code.html`;
+      const html = await offline(execFileSync('unzip', ['-p', zip, specimen], { maxBuffer: 1 << 26 }).toString('utf8'));
+      const context = await browser.newContext({
+        viewport: cases.viewport, deviceScaleFactor: cases.device_scale, reducedMotion: 'reduce', colorScheme: 'dark',
+      });
+      await context.route('**/*', route => {
+        const url = route.request().url();
+        if (url.startsWith('data:') || url === 'about:blank') return route.continue();
+        blocked.add(url.slice(0, url.indexOf('?') < 0 ? undefined : url.indexOf('?')));
+        return route.abort('blockedbyclient');
+      });
+      const page = await context.newPage();
+      await page.setContent(html, { waitUntil: 'load' });
+      const found = await page.evaluate(async selector => {
+        await document.fonts.ready;
+        const element = document.querySelector(selector);
+        if (!element) return null;
+        const box = element.getBoundingClientRect();
+        const crop = {
+          x: Math.floor(box.left + scrollX), y: Math.floor(box.top + scrollY),
+          width: Math.ceil(box.right + scrollX) - Math.floor(box.left + scrollX),
+          height: Math.ceil(box.bottom + scrollY) - Math.floor(box.top + scrollY),
+        };
+        // Where the reference sets text, relative to the crop: the comparator scores these apart.
+        const text = [];
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent.trim()) continue;
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            if (rect.width && rect.height) {
+              const round = value => Math.round(value * 100) / 100;
+              text.push([round(rect.left + scrollX - crop.x), round(rect.top + scrollY - crop.y), round(rect.width), round(rect.height)]);
+            }
+          }
+        }
+        return { crop, text };
+      }, spec.selector);
+      if (!found) throw new Error(`${id}: ${spec.selector} matches nothing in ${spec.specimen}`);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('DOM.enable');
+      await cdp.send('CSS.enable');
+      const { root: doc } = await cdp.send('DOM.getDocument', { depth: -1 });
+      const { nodeIds } = await cdp.send('DOM.querySelectorAll', { nodeId: doc.nodeId, selector: `${spec.selector}, ${spec.selector} *` });
+      for (const nodeId of nodeIds) {
+        const { fonts: used } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+        for (const font of used) fonts[font.familyName] = (fonts[font.familyName] || 0) + font.glyphCount;
+      }
+      const png = `${id}.png`;
+      const image = await page.screenshot({
+        path: path.join(rendered, png), clip: found.crop, fullPage: true, animations: 'disabled', caret: 'hide',
+      });
+      references.push({
+        id, component: spec.component, state: spec.state, theme: spec.theme,
+        ...(spec.character_art === undefined ? {} : { character_art: spec.character_art }),
+        specimen, selector: spec.selector, viewport: cases.viewport, device_scale: cases.device_scale,
+        crop: found.crop, png, png_sha256: sha256(image), text_boxes: found.text,
+      });
+      await context.close();
+      console.log(`${id}: ${found.crop.width}x${found.crop.height} from ${spec.specimen}`);
+    }
+  } finally {
+    await browser.close();
+  }
+  const manifest = {
+    version: 1,
+    zip: path.relative(crate, zip),
+    zip_sha256: sha256(zipBytes),
+    renderer: {
+      browser: `chromium ${browser.version()}`,
+      playwright: require(path.join(path.dirname(require.resolve(process.env.MARLOTTE_PLAYWRIGHT || 'playwright-core')), 'package.json')).version,
+      tailwind: require(path.join(modules, 'tailwindcss/package.json')).version,
+      script: 'design/fixtures/visual-check/capture.cjs',
+    },
+    offline: {
+      network: 'blocked: only data: URLs load',
+      blocked: [...blocked].sort(),
+      fonts_requested: ['Inter', 'JetBrains Mono'],
+      fonts_used: Object.fromEntries(Object.entries(fonts).sort()),
+    },
+    references,
+  };
+  writeFileSync(path.join(rendered, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });
