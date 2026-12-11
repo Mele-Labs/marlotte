@@ -36,6 +36,10 @@ pub struct Manifest {
     pub name: String,
     pub version: String,
     pub kinds: Vec<Kind>,
+    /// Whether these are kinds the host itself draws, with content it supplies (see [`page::Page::content`]). Their
+    /// blocks name no plugin.
+    #[serde(default)]
+    pub host: bool,
 }
 
 #[derive(Deserialize, Debug)]

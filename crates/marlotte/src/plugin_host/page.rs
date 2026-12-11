@@ -258,6 +258,13 @@ enum Landing {
     Empty(usize),
 }
 
+/// What the host draws in a block's content slot, by the block's instance ID, in place of its kind's lines and custom
+/// view; `None` leaves the kind's own.
+pub type Content = Rc<dyn Fn(&str, &Window, &mut App) -> Option<AnyElement>>;
+
+/// What the page draws above its blocks, inside its scroll.
+pub type Above = Rc<dyn Fn(&ThemeSnapshot) -> AnyElement>;
+
 pub struct Page {
     /// Every block, column by column, each column top to bottom.
     pub blocks: Vec<Entity<Block>>,
@@ -294,6 +301,12 @@ pub struct Page {
     width: Rc<Cell<Option<Pixels>>>,
     /// The blocks' scroll, kept while a sheet inspector draws in their place.
     scroll: ScrollHandle,
+    pub content: Option<Content>,
+    pub above: Option<Above>,
+    /// Customising the page: every block shows its handle.
+    pub customising: bool,
+    /// Two columns drawn one above the other, the first then the second, as a narrow window lays them out.
+    pub stacked: bool,
 }
 
 impl Page {
@@ -344,7 +357,21 @@ impl Page {
             announced: None,
             width: Rc::default(),
             scroll: ScrollHandle::new(),
+            content: None,
+            above: None,
+            customising: false,
+            stacked: false,
         }
+    }
+
+    /// The blocks' scroll.
+    pub fn scroll(&self) -> &ScrollHandle {
+        &self.scroll
+    }
+
+    /// Every block's bounds as last painted, in place order.
+    pub fn drawn(&self) -> Vec<Bounds<Pixels>> {
+        self.laid_out.borrow().iter().flatten().copied().collect()
     }
 
     pub fn place(&self, block: EntityId) -> Option<usize> {
@@ -1004,11 +1031,14 @@ impl Page {
     fn wrapper(&self, place: usize, block: &Entity<Block>, landing: Option<Landing>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
         let spot = self.spot_at(place);
+        let instance = block.read(cx).spec["instance_id"].as_str().unwrap_or_default().to_owned();
+        let hosted = self.content.clone().and_then(|content| content(&instance, window, cx));
         let data = block.read(cx);
         let title = data.title();
         let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
         let plugin: SharedString = found.as_ref().map_or_else(|| data.kind().to_owned(), |found| found.plugin.name.clone()).into();
         let plugin_id = found.as_ref().map(|found| found.plugin.id.clone());
+        let host_kind = found.as_ref().is_some_and(|found| found.plugin.host);
         let state = data.state(cx);
         let lines: Vec<AnyElement> = found.as_ref().map(|found| found.kind.draw.iter().filter_map(|draw| match draw {
             Draw::Text { part, field, text, color } => field_text(&data.spec["fields"], field)
@@ -1046,7 +1076,7 @@ impl Page {
         let handle_focused = handle.is_focused(window);
 
         // The handle: hidden at rest, shown on hover, focus, selection and while held.
-        let shown = moving || handle_focused || selected;
+        let shown = moving || handle_focused || selected || self.customising;
         let dot_color = theme.color(if moving || handle_focused { "primary" } else { "ink-muted" });
         let dot = || {
             let dot = div().size(theme.space("0.5")).rounded_full();
@@ -1137,7 +1167,7 @@ impl Page {
                         .text_color(theme.color("ink-primary")).child(title.clone()))
                     .children(hint.map(|hint| theme.text("caption-md").apply(div()).debug_selector(|| format!("hint-{place}"))
                         .text_color(theme.color("ink-secondary")).child(hint))))
-                .child(source.debug_selector(|| format!("source-{place}")))
+                .children((!host_kind).then(|| source.debug_selector(|| format!("source-{place}"))))
                 .child(div().ml_auto().flex().items_center().gap(theme.space("2"))
                     .children(state.as_ref().map(|state| state_chip(state, theme).debug_selector(|| format!("state-chip-{place}"))))
                     .children(readout)
@@ -1185,6 +1215,7 @@ impl Page {
                 let body = state_body(format!("state-{id}").into(), state, &plugin, saved, recover, read, window, theme);
                 slot.child(body)
             }
+            None if hosted.is_some() => slot.children(hosted),
             None => {
                 let frame_el = custom.zip(view).map(|(label, view)| {
                     let (enter, exit) = (frame.clone(), frame.clone());
@@ -1544,6 +1575,7 @@ impl Render for Page {
         let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
         // The columns side by side on the 12-column grid, the first taking `split` of it where there are two.
         let count = self.columns.len();
+        let stacked = self.stacked && count == 2;
         let columns: Vec<AnyElement> = self.columns.clone().into_iter().enumerate().map(|(index, column)| {
             let grow = match (count, index) {
                 (2, 0) => self.split,
@@ -1560,7 +1592,10 @@ impl Render for Page {
                     laid_out[index] = bounds;
                 })
                 .id(SharedString::from(format!("column-{}", column.id))).debug_selector(|| format!("column-{index}"))
-                .relative().min_w_0().flex_basis(px(0.)).flex_grow(f32::from(grow)).flex().flex_col().gap(theme.space("2"))
+                .relative().min_w_0().map(|el| match stacked {
+                    true => el.w_full(),
+                    false => el.flex_basis(px(0.)).flex_grow(f32::from(grow)),
+                }).flex().flex_col().gap(theme.space("2"))
                 .children(wrappers.by_ref().take(len))
                 .children((landing == Some(Landing::Empty(index))).then(|| insertion(true, &theme)));
             match count {
@@ -1568,13 +1603,13 @@ impl Render for Page {
                 _ => labelled(el, Role::Group, column.name()).into_any_element(),
             }
         }).collect();
-        let divider = (count == 2).then(|| self.divider(&theme, window, cx));
+        let divider = (count == 2 && !stacked).then(|| self.divider(&theme, window, cx));
         let columns_laid_out = self.columns_laid_out.clone();
         let mut columns = columns.into_iter();
-        let list = div().flex().gap(theme.space("2"))
+        let list = div().flex().when(stacked, |list| list.flex_col()).gap(theme.space("2"))
             .on_children_prepainted(move |bounds, _, _| {
-                // Between two columns is the divider, which is not a column.
-                *columns_laid_out.borrow_mut() = bounds.into_iter().step_by(if count == 2 { 2 } else { 1 }).collect();
+                // Between two columns side by side is the divider, which is not a column.
+                *columns_laid_out.borrow_mut() = bounds.into_iter().step_by(if count == 2 && !stacked { 2 } else { 1 }).collect();
             })
             .children(columns.next())
             .children(divider)
@@ -1626,7 +1661,9 @@ impl Render for Page {
             .bg(theme.color("window")).text_color(theme.color("on-window")).font_family(theme.family("body"))
             .on_key_down(cx.listener(Self::on_key))
             .when(!sheet, |page| page.child(div().id("plugin-page-scroll").flex_1().min_w_0().h_full().overflow_y_scroll()
-                .track_scroll(&self.scroll).p(theme.layout("document_padding")).child(list)))
+                .track_scroll(&self.scroll).p(theme.layout("document_padding"))
+                .children(self.above.as_ref().map(|above| above(&theme)))
+                .child(list)))
             .children(inspector)
             // The toast, bottom centre over the page.
             .child(div().absolute().left_0().right_0().bottom(theme.space("6")).px(theme.space("4")).flex().justify_center()
