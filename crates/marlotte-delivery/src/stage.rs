@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use sha1::Sha1;
@@ -155,10 +155,12 @@ pub(crate) fn download(layout: &Layout, http: &dyn Http, disk: &dyn Disk, build:
 }
 
 /// The zip of a preview handed to this Mac, which is copied from the offers dir rather than fetched. None for any
-/// other build, or a `file://` URL outside the offers dir.
+/// other build, or a `file://` URL outside the offers dir, `..` components included: `starts_with` compares them
+/// as written, so a path may begin with the offers dir and climb out of it.
 fn offered_here(layout: &Layout, build: &Build) -> Option<PathBuf> {
     let path = Path::new(build.zip_url.strip_prefix("file://")?);
-    (build.channel == Channel::Preview && path.starts_with(layout.offers())).then(|| path.to_path_buf())
+    let climbs = path.components().any(|part| part == Component::ParentDir);
+    (build.channel == Channel::Preview && path.starts_with(layout.offers()) && !climbs).then(|| path.to_path_buf())
 }
 
 /// Copies an offer's zip into the downloads dir, as a download would leave it. `stage` checks it all the same.
