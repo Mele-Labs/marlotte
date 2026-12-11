@@ -7,6 +7,7 @@
 
 mod error;
 mod feed;
+mod fleet;
 mod install;
 mod log;
 mod paths;
@@ -21,6 +22,7 @@ use std::time::SystemTime;
 
 pub use error::UpdateError;
 pub use feed::{run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
+pub use fleet::{Fleet, FleetRestart, BUNDLED_FLEETD};
 pub use install::{Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use paths::{data_dir, installed_app, BUNDLE_ID, FEED, SIGNER_SHA1};
@@ -146,17 +148,40 @@ impl Updater {
         Ok(Launch::RolledBack(recovery))
     }
 
-    /// The running build has started and is healthy: clears its launch-pending marker, and after a revert removes
-    /// the build reverted from.
+    /// The running build has started and is healthy: clears its launch-pending marker, after a revert removes the
+    /// build reverted from, and leaves [`restart_fleet`](Self::restart_fleet) to act when the switch changed Fleet.
     pub fn confirm_healthy(&self) -> Result<(), UpdateError> {
         let Some(pending) = read_json::<Pending>(&self.layout.pending()).filter(|pending| pending.build == self.running) else {
             return Ok(());
         };
         remove(&self.layout.pending())?;
+        if pending.fleetd_changed {
+            fs::write(self.layout.fleetd_changed(), "")?;
+        }
         if pending.revert {
             let _ = fs::remove_dir_all(self.layout.previous());
         }
         Ok(())
+    }
+
+    /// Call after [`confirm_healthy`](Self::confirm_healthy), off the main thread, as it can wait several seconds.
+    /// When the switch or revert that launched this build changed the bundled `marlotte-fleetd`, asks `fleet` for the
+    /// running Fleet's pid, stops it, and starts the one beside this build. When no Fleet answers, it stops nothing.
+    /// It acts once per switch, whatever the outcome.
+    pub fn restart_fleet(&self, fleet: &dyn Fleet) -> Result<FleetRestart, UpdateError> {
+        let marker = self.layout.fleetd_changed();
+        if !marker.exists() {
+            return Ok(FleetRestart::Unchanged);
+        }
+        remove(&marker)?;
+        let result = fleet::restart(fleet);
+        match &result {
+            Ok(FleetRestart::Unreachable(cause)) => {
+                self.append(Record::now(Op::Fleet, Some(&self.running), Outcome::Ok, Some(format!("nothing stopped: {cause}"))));
+            }
+            _ => self.note(Op::Fleet, Some(&self.running), &result),
+        }
+        result
     }
 
     /// The windows to reopen, once: reading it removes it.
@@ -200,8 +225,14 @@ impl Updater {
         let to = &staged.build.tag;
         self.snapshot()?;
         write_json(&layout.session(), &self.session(to, windows))?;
-        let pending =
-            Pending { build: to.clone(), channel: Some(staged.build.channel), previous: self.running.clone(), launches: 0, revert: false };
+        let pending = Pending {
+            build: to.clone(),
+            channel: Some(staged.build.channel),
+            previous: self.running.clone(),
+            launches: 0,
+            revert: false,
+            fleetd_changed: fleet::fleetd_changed(&layout.app, &staged.app),
+        };
         write_json(&layout.pending(), &pending)?;
         if let Err(error) = install::swap(&layout.app, &staged.app, &layout.previous()) {
             let _ = remove(&layout.pending());
@@ -223,7 +254,14 @@ impl Updater {
         let previous = self.previous_build().ok_or(UpdateError::NoPreviousBuild)?;
         self.snapshot()?;
         write_json(&layout.session(), &self.session(&previous, windows))?;
-        let pending = Pending { build: previous.clone(), channel: None, previous: self.running.clone(), launches: 0, revert: true };
+        let pending = Pending {
+            build: previous.clone(),
+            channel: None,
+            previous: self.running.clone(),
+            launches: 0,
+            revert: true,
+            fleetd_changed: fleet::fleetd_changed(&layout.app, &layout.previous()),
+        };
         write_json(&layout.pending(), &pending)?;
         // The previous build steps aside so the one left can take its slot.
         let returning = layout.returning();

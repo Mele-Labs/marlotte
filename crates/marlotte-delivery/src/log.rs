@@ -20,6 +20,8 @@ pub enum Op {
     Recovered,
     /// A new build failed to start.
     Failed,
+    /// Fleet was restarted because the switch to the running build changed its binary.
+    Fleet,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
