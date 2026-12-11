@@ -393,15 +393,15 @@ fn an_unreachable_fleet_exits_2_and_a_failed_start_leaves_out_the_install_hint()
     assert!(output.stdout.is_empty());
     assert_eq!(
         text(&output.stderr),
-        "Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n"
+        "The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n"
     );
 
-    // Status says the same, with where Fleet would be, and no way to keep it running.
+    // Status says the same, with where the Engine would be, and no way to keep it running.
     let status = marlotte_at(&alone, &home, &["fleet", "status"]).env("PATH", "").output().unwrap();
     assert_eq!(status.status.code(), Some(2));
     let said = text(&status.stdout);
     assert!(
-        said.starts_with("Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n\nHome "),
+        said.starts_with("The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n\nHome "),
         "{said}"
     );
     assert!(!said.contains("install"), "{said}");
@@ -411,7 +411,7 @@ fn an_unreachable_fleet_exits_2_and_a_failed_start_leaves_out_the_install_hint()
     assert!(json.stderr.is_empty());
     assert_eq!(
         text(&json.stdout),
-        "{\"ok\":false,\"error\":{\"code\":\"unreachable\",\"message\":\"Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\"}}\n"
+        "{\"ok\":false,\"error\":{\"code\":\"unreachable\",\"message\":\"The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\"}}\n"
     );
 }
 
@@ -507,7 +507,7 @@ fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
     fleet.stop();
     assert_eq!(exit_code_within(&mut follow, WAIT), Some(2));
     let stderr = stderr_of(&mut follow);
-    assert!(stderr.starts_with("Fleet stopped, so the stream ended.\nStopped after c_"), "{stderr}");
+    assert!(stderr.starts_with("The Engine stopped, so the stream ended.\nStopped after c_"), "{stderr}");
     assert!(stderr.ends_with("marlotte events follow --cursor c_0000000000000002\n"), "{stderr}");
     assert_eq!(stderr.lines().count(), 2, "{stderr}");
 }
@@ -534,7 +534,7 @@ fn events_follow_under_json_ends_with_the_last_cursor_in_the_error_and_nothing_o
     assert_eq!(
         ended,
         format!(
-            "{{\"ok\":false,\"error\":{{\"code\":\"unreachable\",\"message\":\"Fleet stopped, so the stream ended.\",\"cursor\":\"{cursor}\"}}}}"
+            "{{\"ok\":false,\"error\":{{\"code\":\"unreachable\",\"message\":\"The Engine stopped, so the stream ended.\",\"cursor\":\"{cursor}\"}}}}"
         )
     );
     assert_eq!(stderr_of(&mut follow), "Live from here.\n", "only the marker, and no resume line");
@@ -658,7 +658,7 @@ fn fleet_status_says_where_and_how_full() {
     fleet.ok(&["reports", "send", "--note", "Status"]);
     let status = fleet.ok(&["fleet", "status"]);
     let home = fleet.home.display().to_string();
-    assert!(status.starts_with("Fleet        running for 0s, version "), "{status}");
+    assert!(status.starts_with("Engine       running for 0s, version "), "{status}");
     assert!(status.contains(&format!("\nHome         {home}\n")), "{status}");
     assert!(status.contains(&format!("\nSocket       {home}/fleet.sock\n")), "{status}");
     assert!(status.contains("\nReports      1 kept, the latest is report 1\n"), "{status}");
@@ -786,7 +786,7 @@ fn a_failure_object_puts_ok_first_whoever_wrote_it() {
     let usage = fleet.run(&["--json", "events", "follow", "--cursor", "c_zzzz"]);
     assert_eq!(
         text(&usage.stdout),
-        "{\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"c_zzzz is not a Fleet cursor. One looks like c_000000000000001f. \
+        "{\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"c_zzzz is not an Engine cursor. One looks like c_000000000000001f. \
          Leave out --cursor to start live, or use --from-start for the oldest kept event.\"}}\n"
     );
 }

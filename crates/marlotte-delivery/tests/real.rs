@@ -1,11 +1,12 @@
-//! Build 1's real bytes through the real `codesign` and `df`. Neither test installs or launches anything.
+//! Build 1's real bytes, and a preview `marlotte build offer` handed to this Mac, through the real `codesign` and `df`.
+//! No test installs or launches anything.
 
 mod common;
 
 use std::fs;
 use std::path::Path;
 
-use marlotte_delivery::{Build, Channel, Codesign, Config, Df, Downloaded, Manifest, Parts, Updater, Ureq};
+use marlotte_delivery::{data_dir, offers_dir, Build, Channel, Codesign, Config, Df, Downloaded, Manifest, Parts, Updater, Ureq};
 
 const BUILD_1: &str = "build-1-27677ec";
 /// A verified download of build 1, when this Mac has one.
@@ -34,6 +35,43 @@ fn build_1s_local_bytes_stage_and_verify() {
     let build = Build { tag: BUILD_1.into(), run: 1, channel: Channel::Nightly, zip_url: String::new(), manifest };
     let staged = updater(dir.path()).stage(&Downloaded { build, zip }).unwrap();
     assert!(staged.app.join("Contents/MacOS/Marlotte").is_file());
+}
+
+/// The newest preview `marlotte build offer` handed to this Mac, copied into a fresh data dir, is offered on Preview with
+/// the network off, copied from disk, and passes its sha256 and the real codesign. Skipped where none was offered.
+#[test]
+fn a_preview_offered_by_build_offer_on_this_mac_stages_and_verifies() {
+    let offers = data_dir().map(|data| offers_dir(&data)).filter(|offers| offers.is_dir());
+    let newest = offers.and_then(|offers| {
+        let mut found: Vec<_> = fs::read_dir(offers).ok()?.flatten().map(|entry| entry.path()).filter(|path| path.join("manifest.json").is_file()).collect();
+        found.sort_by_key(|path| fs::metadata(path.join("manifest.json")).and_then(|meta| meta.modified()).ok());
+        found.pop()
+    });
+    let Some(offer) = newest else {
+        eprintln!("skipped: no preview offered on this Mac");
+        return;
+    };
+    let tag = offer.file_name().unwrap().to_string_lossy().into_owned();
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("Application Support/Marlotte");
+    let copy = offers_dir(&data).join(&tag);
+    fs::create_dir_all(&copy).unwrap();
+    for entry in fs::read_dir(&offer).unwrap().flatten() {
+        fs::copy(entry.path(), copy.join(entry.file_name())).unwrap();
+    }
+    let http = common::FakeHttp::default();
+    http.0.borrow_mut().offline = true;
+    let parts = Parts { http: Box::new(http.clone()), disk: Box::new(Df), verify: Box::new(Codesign), relaunch: Box::new(common::FakeRelaunch::default()) };
+    let updater = Updater::new(Config::new(data, dir.path().join("Applications/Marlotte.app")), "build-0-tests", parts);
+
+    let check = updater.check(Channel::Preview).unwrap();
+    let build = check.builds.iter().find(|build| build.tag == tag).unwrap_or_else(|| panic!("{tag} is offered: {check:#?}")).clone();
+    assert!(build.manifest.name.is_some(), "an offer carries its name");
+    let downloaded = updater.download(&build, &mut |_, _| {}).unwrap();
+    assert!(http.0.borrow().opened.is_empty(), "read from disk");
+    let staged = updater.stage(&downloaded).unwrap();
+    assert!(staged.app.join("Contents/MacOS/Marlotte").is_file());
+    eprintln!("{tag} ({}) staged and verified", build.label());
 }
 
 /// The real feed lists build 1 on Nightly, and its zip downloads, matches its sha256 and is signed by Marlotte Dev.

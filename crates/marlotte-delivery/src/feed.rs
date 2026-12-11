@@ -1,14 +1,19 @@
 //! The Releases feed: which builds are ready on a channel.
 
-use std::io::Read;
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::paths::{BUNDLE_ID, SIGNER_SHA1};
+use crate::paths::{offers_dir, BUNDLE_ID, SIGNER_SHA1};
 use crate::UpdateError;
 
 /// Releases asked for per page of the feed.
 const PER_PAGE: usize = 100;
+/// Published previews read at most in one check, newest first. Each costs a manifest request on a feed read without a
+/// token, so older previews are left out.
+const MAX_PREVIEWS: usize = 10;
 /// Pages read at most in one check. Pages run newest first, so a check stops well before this once it reaches the
 /// running build.
 const MAX_PAGES: usize = 10;
@@ -19,6 +24,9 @@ pub enum Channel {
     Nightly,
     Beta,
     Stable,
+    /// A Job's build, offered to try before it merges: `marlotte build offer` publishes it or hands it to this Mac.
+    /// The person reads it as a preview build, never a Job's.
+    Preview,
 }
 
 impl Channel {
@@ -28,6 +36,7 @@ impl Channel {
             Self::Nightly => "nightly",
             Self::Beta => "beta",
             Self::Stable => "stable",
+            Self::Preview => "preview",
         }
     }
 
@@ -37,6 +46,7 @@ impl Channel {
             Self::Nightly => "Nightly",
             Self::Beta => "Beta",
             Self::Stable => "Stable",
+            Self::Preview => "Preview builds",
         }
     }
 }
@@ -54,6 +64,15 @@ pub struct Manifest {
     pub size: u64,
     pub bundle_id: String,
     pub signer_sha1: String,
+    /// The Job a preview was built for, on the Preview channel only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
+    /// That Job's full original title, shown only under Build details.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_title: Option<String>,
+    /// A preview's short display name, 1 to 4 words, which the person reads in place of a run number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
 }
 
 /// A build ready to install from the channel it was offered on.
@@ -61,18 +80,21 @@ pub struct Manifest {
 pub struct Build {
     /// The release tag, such as `build-61-a681ef3`.
     pub tag: String,
-    /// The run number in the tag, which orders builds.
+    /// The run number in the tag, which orders builds. 0 for a preview, whose tag has none.
     pub run: u64,
     pub channel: Channel,
     pub manifest: Manifest,
-    /// Where the zip downloads from.
+    /// Where the zip downloads from: a `file://` URL for a preview offered on this Mac.
     pub zip_url: String,
 }
 
 impl Build {
-    /// What the person reads, such as `Nightly 61`.
+    /// What the person reads, such as `Nightly 61`, or a preview's name.
     pub fn label(&self) -> String {
-        format!("{} {}", self.channel.label(), self.run)
+        match self.channel {
+            Channel::Preview => self.manifest.name.clone().unwrap_or_else(|| self.tag.clone()),
+            _ => format!("{} {}", self.channel.label(), self.run),
+        }
     }
 }
 
@@ -87,7 +109,8 @@ pub struct Rejected {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Check {
     pub channel: Channel,
-    /// Builds on the channel newer than the running one and not skipped, oldest first.
+    /// Builds on the channel newer than the running one and not skipped, oldest first. On Preview, every preview other
+    /// than the running one and not skipped, oldest built first.
     pub builds: Vec<Build>,
     /// Newer releases left out because their manifest is missing, malformed or not ours.
     pub rejected: Vec<Rejected>,
@@ -158,10 +181,7 @@ struct Asset {
 pub(crate) fn check(http: &dyn Http, feed: &str, channel: Channel, running: u64, skipped: &[String]) -> Result<Check, UpdateError> {
     let mut found = Check { channel, builds: Vec::new(), rejected: Vec::new() };
     for page in 1..=MAX_PAGES {
-        let url = format!("{feed}?per_page={PER_PAGE}&page={page}");
-        let body = http.get(&url).map_err(|cause| UpdateError::CheckFailed { cause })?;
-        let releases: Vec<Release> = serde_json::from_slice(&body)
-            .map_err(|error| UpdateError::CheckFailed { cause: format!("the feed is not a list of releases: {error}") })?;
+        let releases = releases(http, feed, page)?;
         let full = releases.len() == PER_PAGE;
         let mut newer_on_page = false;
         for release in releases {
@@ -185,6 +205,99 @@ pub(crate) fn check(http: &dyn Http, feed: &str, channel: Channel, running: u64,
     }
     found.builds.sort_by_key(|build| build.run);
     Ok(found)
+}
+
+/// One page of the feed, newest first.
+fn releases(http: &dyn Http, feed: &str, page: usize) -> Result<Vec<Release>, UpdateError> {
+    let url = format!("{feed}?per_page={PER_PAGE}&page={page}");
+    let body = http.get(&url).map_err(|cause| UpdateError::CheckFailed { cause })?;
+    serde_json::from_slice(&body).map_err(|error| UpdateError::CheckFailed { cause: format!("the feed is not a list of releases: {error}") })
+}
+
+/// The newest published previews other than `running` that are not in `passed`, read from the feed newest page first.
+/// A preview has no run number, so its builds are left in the feed's order.
+pub(crate) fn previews(http: &dyn Http, feed: &str, running: &str, passed: &[String]) -> Result<Check, UpdateError> {
+    let mut found = Check { channel: Channel::Preview, builds: Vec::new(), rejected: Vec::new() };
+    let mut read = 0;
+    'pages: for page in 1..=MAX_PAGES {
+        let releases = releases(http, feed, page)?;
+        let full = releases.len() == PER_PAGE;
+        for release in releases {
+            let tag = &release.tag_name;
+            if release.draft || !tag.starts_with("preview-") || *tag == running || passed.contains(tag) {
+                continue;
+            }
+            if read == MAX_PREVIEWS {
+                break 'pages;
+            }
+            read += 1;
+            match ready(http, &release, 0, Channel::Preview)? {
+                Ready::Build(build) => found.builds.push(*build),
+                Ready::OffChannel => {}
+                Ready::Rejected(reason) => found.rejected.push(Rejected { tag: release.tag_name, reason }),
+            }
+        }
+        if !full {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// The previews handed to this Mac, each in its own `<tag>/` in `dir`, other than `running` and those `skipped`. An
+/// offer whose manifest is missing, malformed or not ours is rejected, as a release's would be.
+pub(crate) fn local_offers(dir: &Path, running: &str, skipped: &[String]) -> Check {
+    let mut found = Check { channel: Channel::Preview, builds: Vec::new(), rejected: Vec::new() };
+    let Ok(entries) = fs::read_dir(dir) else { return found };
+    for entry in entries.flatten() {
+        let tag = entry.file_name().to_string_lossy().into_owned();
+        // A dot folder is an offer still being written.
+        if tag.starts_with('.') || !entry.path().is_dir() || tag == running || skipped.contains(&tag) {
+            continue;
+        }
+        match local_offer(&entry.path(), &tag) {
+            Ok(Some(build)) => found.builds.push(build),
+            Ok(None) => {}
+            Err(reason) => found.rejected.push(Rejected { tag, reason }),
+        }
+    }
+    found
+}
+
+/// The build in one offer folder, if it is ours and on Preview.
+fn local_offer(dir: &Path, tag: &str) -> Result<Option<Build>, String> {
+    let body = fs::read(dir.join("manifest.json")).map_err(|_| "the offer has no manifest.json".to_string())?;
+    let manifest: Manifest = serde_json::from_slice(&body).map_err(|error| format!("manifest.json is malformed: {error}"))?;
+    ours(&manifest, tag)?;
+    let zip = dir.join(&manifest.zip);
+    if !zip.is_file() {
+        return Err(format!("the offer has no {}", manifest.zip));
+    }
+    if !manifest.channels.iter().any(|name| name == Channel::Preview.name()) {
+        return Ok(None);
+    }
+    Ok(Some(Build { tag: tag.to_string(), run: 0, channel: Channel::Preview, zip_url: format!("file://{}", zip.display()), manifest }))
+}
+
+/// Hands a preview to this Mac's app: copies `manifest.zip` from the folder `from` and writes `manifest` into
+/// `offers/<build>/` in `data_dir`, where the Preview channel lists it. The offer appears whole or not at all, and
+/// replaces an earlier one of the same build. Returns its folder.
+pub fn offer_here(data_dir: &Path, from: &Path, manifest: &Manifest) -> io::Result<PathBuf> {
+    ours(manifest, &manifest.build).map_err(io::Error::other)?;
+    let offers = offers_dir(data_dir);
+    let dir = offers.join(&manifest.build);
+    let writing = offers.join(format!(".{}", manifest.build));
+    if writing.exists() {
+        fs::remove_dir_all(&writing)?;
+    }
+    fs::create_dir_all(&writing)?;
+    fs::copy(from.join(&manifest.zip), writing.join(&manifest.zip))?;
+    fs::write(writing.join("manifest.json"), serde_json::to_vec_pretty(manifest)?)?;
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::rename(&writing, &dir)?;
+    Ok(dir)
 }
 
 enum Ready {
@@ -242,6 +355,45 @@ fn ours(manifest: &Manifest, tag: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn manifest() -> Manifest {
+        Manifest {
+            schema: 1,
+            build: "build-61-a681ef3".into(),
+            channels: vec!["nightly".into()],
+            commit: "a681ef3".into(),
+            built_at: "2026-12-10T22:02:50Z".into(),
+            zip: "Marlotte-build-61-a681ef3.zip".into(),
+            sha256: "0".repeat(64),
+            size: 12,
+            bundle_id: BUNDLE_ID.into(),
+            signer_sha1: SIGNER_SHA1.into(),
+            job: None,
+            job_title: None,
+            name: None,
+        }
+    }
+
+    #[test]
+    fn a_manifest_without_a_job_reads_and_writes_as_before() {
+        let json = serde_json::to_value(manifest()).unwrap();
+        assert!(json.get("job").is_none() && json.get("job_title").is_none() && json.get("name").is_none(), "{json}");
+        assert_eq!(serde_json::from_value::<Manifest>(json).unwrap(), manifest());
+    }
+
+    #[test]
+    fn a_manifest_with_a_job_keeps_it() {
+        let mut preview = manifest();
+        preview.job = Some("b800fea2-5e19".into());
+        preview.job_title = Some("Job builds offered as Previews".into());
+        preview.name = Some("Update picker".into());
+        let json = serde_json::to_value(&preview).unwrap();
+        assert_eq!(json["job"], "b800fea2-5e19");
+        assert_eq!(json["job_title"], "Job builds offered as Previews");
+        assert_eq!(json["name"], "Update picker");
+        assert_eq!(json["schema"], 1);
+        assert_eq!(serde_json::from_value::<Manifest>(json).unwrap(), preview);
+    }
 
     #[test]
     fn run_numbers_come_from_build_tags_only() {

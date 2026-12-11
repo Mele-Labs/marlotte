@@ -57,7 +57,7 @@ impl FleetClient {
         if self.is_running().await {
             return Ok(Started::AlreadyRunning);
         }
-        let failed = |detail: String| ClientError::Unreachable(format!("Fleet isn't running and can't start: {detail}"));
+        let failed = |detail: String| ClientError::Unreachable(format!("The Engine isn't running and can't start: {detail}"));
         let Some(fleetd) = fleetd else {
             return Err(failed(FLEETD_NOT_FOUND.to_owned()));
         };
@@ -145,7 +145,7 @@ mod tests {
         let dir = short_home();
         let error = FleetClient::at(dir.path().join("h")).call(marlotte_fleet_api::Call::new("fleet.status", serde_json::json!({}))).await.unwrap_err();
         assert!(error.is_unreachable(), "{error}");
-        assert!(error.to_string().starts_with("Fleet isn't running: nothing answers on "), "{error}");
+        assert!(error.to_string().starts_with("The Engine isn't running: nothing answers on "), "{error}");
     }
 
     #[tokio::test]
@@ -155,7 +155,7 @@ mod tests {
         assert!(error.is_unreachable());
         assert_eq!(
             error.to_string(),
-            "Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH."
+            "The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH."
         );
     }
 
@@ -166,7 +166,7 @@ mod tests {
         let error = FleetClient::at(&home).start_if_missing(Some(Path::new("/usr/bin/false"))).await.unwrap_err();
         assert!(error.is_unreachable());
         let message = error.to_string();
-        assert!(message.starts_with("Fleet isn't running and can't start: /usr/bin/false exited with"), "{message}");
+        assert!(message.starts_with("The Engine isn't running and can't start: /usr/bin/false exited with"), "{message}");
         assert!(message.ends_with(&format!("{} says why.", home.join("fleet.log").display())), "{message}");
     }
 }

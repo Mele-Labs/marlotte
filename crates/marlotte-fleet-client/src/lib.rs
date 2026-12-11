@@ -101,7 +101,7 @@ impl FleetClient {
     pub(crate) async fn open(&self) -> Result<UnixStream, ClientError> {
         let socket = self.socket_path();
         UnixStream::connect(&socket).await.map_err(|e| {
-            ClientError::Unreachable(format!("Fleet isn't running: nothing answers on {} ({e}).", socket.display()))
+            ClientError::Unreachable(format!("The Engine isn't running: nothing answers on {} ({e}).", socket.display()))
         })
     }
 

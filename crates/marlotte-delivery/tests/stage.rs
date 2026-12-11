@@ -60,6 +60,66 @@ fn a_server_that_ignores_the_range_restarts_the_download() {
 }
 
 #[test]
+fn a_preview_offered_on_this_mac_is_copied_from_disk_and_checked_as_a_download_is() {
+    let world = World::new("build-60-abcdef0");
+    let manifest = world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    world.net.0.borrow_mut().offline = true;
+    let updater = world.updater("build-60-abcdef0");
+    let build = updater.check(Channel::Preview).unwrap().offer().unwrap().clone();
+    let mut seen = Vec::new();
+    let downloaded = updater.download(&build, &mut |got, total| seen.push((got, total))).unwrap();
+    assert!(world.net.0.borrow().opened.is_empty(), "nothing is fetched");
+    assert_eq!(seen, [(manifest.size, manifest.size)]);
+    let offered = world.data().join("Updates/offers/preview-b800fea2-1b20889").join(&manifest.zip);
+    assert_eq!(fs::read(&downloaded.zip).unwrap(), fs::read(offered).unwrap());
+    let staged = updater.stage(&downloaded).unwrap();
+    assert_eq!(fs::read_to_string(staged.app.join("Contents/Resources/which")).unwrap(), "preview-b800fea2-1b20889");
+}
+
+#[test]
+fn a_preview_offered_on_this_mac_still_has_its_sha256_checked() {
+    let world = World::new("build-60-abcdef0");
+    let manifest = world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    let offered = world.data().join("Updates/offers/preview-b800fea2-1b20889").join(&manifest.zip);
+    let mut bytes = fs::read(&offered).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    fs::write(&offered, bytes).unwrap();
+    world.net.0.borrow_mut().offline = true;
+    let updater = world.updater("build-60-abcdef0");
+    let build = updater.check(Channel::Preview).unwrap().offer().unwrap().clone();
+    let downloaded = updater.download(&build, &mut |_, _| {}).unwrap();
+    assert!(matches!(updater.stage(&downloaded), Err(UpdateError::ShaMismatch { .. })));
+}
+
+#[test]
+fn a_file_url_outside_the_offers_dir_is_not_read() {
+    let mut world = World::new("build-60-abcdef0");
+    world.publish("build-61-abcdef0", &["nightly"]);
+    let mut build = offered(&world, "build-60-abcdef0");
+    build.zip_url = format!("file://{}", world.dir.path().join("build/build-61-abcdef0/Marlotte.zip").display());
+    world.net.0.borrow_mut().offline = true;
+    let error = world.updater("build-60-abcdef0").download(&build, &mut |_, _| {}).unwrap_err();
+    assert!(matches!(error, UpdateError::DownloadInterrupted { bytes: 0, .. }), "{error:?}");
+}
+
+#[test]
+fn an_offer_path_that_climbs_out_of_the_offers_dir_is_not_read() {
+    let world = World::new("build-60-abcdef0");
+    let manifest = world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    let updater = world.updater("build-60-abcdef0");
+    let mut build = updater.check(Channel::Preview).unwrap().offer().unwrap().clone();
+    // It starts with the offers dir, and ends at a real zip outside it.
+    let outside = format!("../../../../build/preview-b800fea2-1b20889/{}", manifest.zip);
+    let url = format!("file://{}", world.data().join("Updates/offers").join(&outside).display());
+    assert!(Path::new(&url["file://".len()..]).is_file(), "{url}");
+    build.zip_url = url;
+    world.net.0.borrow_mut().offline = true;
+    let error = updater.download(&build, &mut |_, _| {}).unwrap_err();
+    assert!(matches!(error, UpdateError::DownloadInterrupted { bytes: 0, .. }), "{error:?}");
+}
+
+#[test]
 fn a_download_needs_the_space_for_the_bytes_left() {
     let mut world = World::new("build-60-abcdef0");
     world.publish("build-61-abcdef0", &["nightly"]);

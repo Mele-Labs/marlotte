@@ -1,5 +1,6 @@
 //! `marlotte`: Marlotte's Fleet from a terminal. `marlotte call` runs any operation in the
 //! catalogue; `reports`, `events` and `fleet` are typed wrappers over the operations they name.
+//! `build offer` is the one command that does not call Fleet: it builds a Job's preview of the app.
 //! Output is written for people; `--json` prints the reply exactly as the API sent it, for agents,
 //! and every failure as one `{"ok":false,"error":{"code","message"}}` object on stdout. The design
 //! is `docs/fleet/api.md`, "The CLI".
@@ -7,6 +8,7 @@
 //! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when Fleet could not be reached
 //! or started, 64 when the command itself was wrong and nothing was sent.
 
+mod build;
 mod events;
 mod fleet;
 mod out;
@@ -35,7 +37,7 @@ const USAGE: u8 = 64;
     after_help = "Examples:\n  marlotte reports send --note \"The footer overlaps the Save button\"\n  marlotte reports list\n  marlotte events follow"
 )]
 struct Cli {
-    /// Print Fleet's reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
+    /// Print the reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
     #[arg(long, global = true, help_heading = "Global options")]
     json: bool,
     /// Act as this caller, such as job:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
@@ -52,23 +54,35 @@ enum Command {
         #[command(subcommand)]
         verb: ReportsVerb,
     },
-    /// Watch what changes in Fleet as it happens.
+    /// Watch what changes in the Engine as it happens.
     Events {
         #[command(subcommand)]
         verb: EventsVerb,
     },
-    /// Check that Fleet, the local service that keeps reports, is running.
+    /// Check that the Engine, the local service that keeps reports, is running.
     Fleet {
         #[command(subcommand)]
         verb: FleetVerb,
     },
-    /// Run any Fleet operation by name, for scripts. List them: marlotte call catalogue.list
+    /// Build Marlotte.app from this worktree to try before it merges.
+    Build {
+        #[command(subcommand)]
+        verb: BuildVerb,
+    },
+    /// Run any operation by name, for scripts. List them: marlotte call catalogue.list
     Call(CallArgs),
 }
 
 #[derive(Subcommand)]
+enum BuildVerb {
+    /// Build and sign Marlotte.app from this worktree, offer it to this Mac's app as a preview build, and publish it to
+    /// GitHub Releases.
+    Offer(build::OfferArgs),
+}
+
+#[derive(Subcommand)]
 enum ReportsVerb {
-    /// Save a report in Fleet.
+    /// Save a report.
     Send(Box<reports::SendArgs>),
     /// List reports, newest first.
     List(reports::ListArgs),
@@ -84,7 +98,7 @@ enum EventsVerb {
 
 #[derive(Subcommand)]
 enum FleetVerb {
-    /// Show whether Fleet is running, where it keeps its files, and how full they are.
+    /// Show whether the Engine is running, where it keeps its files, and how full they are.
     Status,
 }
 
@@ -290,6 +304,7 @@ async fn run(ctx: &Ctx, command: Command) -> Result<(), Failure> {
         Command::Events { verb: EventsVerb::Follow(args) } => events::follow(ctx, args).await,
         Command::Fleet { verb: FleetVerb::Status } => fleet::status(ctx).await,
         Command::Call(args) => call(ctx, args).await,
+        Command::Build { verb: BuildVerb::Offer(args) } => build::offer(ctx, args).await,
     }
 }
 
@@ -417,6 +432,8 @@ pub enum Failure {
     /// A stream ended because Fleet went away, under `--json`; its last cursor, if it read any
     /// event, is in the error. Exit 2.
     Ended(String, Option<Cursor>),
+    /// A step of `build offer` failed: the build, signing, handing it over or publishing. Exit 1.
+    Failed(String),
     /// The command already said why; exit with this status.
     Silent(u8),
 }
@@ -462,6 +479,7 @@ impl Failure {
                 ExitCode::FAILURE
             }
             Failure::Client(message) => say("internal", &message, 1),
+            Failure::Failed(message) => say("failed", &message, 1),
             Failure::Unreachable(message) | Failure::NoHome(message) => say("unreachable", &message, 2),
             Failure::Usage(message) => say("usage", &message, USAGE),
             Failure::Ended(message, cursor) => {

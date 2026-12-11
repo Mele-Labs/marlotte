@@ -122,3 +122,61 @@ fn a_full_page_of_newer_builds_reads_the_next_page() {
     assert_eq!(check.builds.first().unwrap().run, 1);
     assert_eq!(check.offer().unwrap().run, 101);
 }
+
+#[test]
+fn a_preview_offered_on_this_mac_is_on_preview_and_no_other_channel() {
+    let mut world = World::new("build-50-abcdef0");
+    world.publish("build-51-abcdef0", &["nightly"]);
+    world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    let updater = world.updater("build-50-abcdef0");
+
+    assert_eq!(tags(&updater.check(Channel::Nightly).unwrap()), ["build-51-abcdef0"]);
+    assert!(updater.check(Channel::Beta).unwrap().builds.is_empty());
+    assert!(updater.check(Channel::Stable).unwrap().builds.is_empty());
+    let preview = updater.check(Channel::Preview).unwrap();
+    assert_eq!(tags(&preview), ["preview-b800fea2-1b20889"]);
+    let offer = preview.offer().unwrap();
+    assert!(offer.zip_url.starts_with("file://"), "{}", offer.zip_url);
+    assert_eq!(offer.manifest.job.as_deref(), Some("b800fea2"));
+    assert_eq!(offer.label(), "Update picker");
+    assert_eq!(offer.manifest.job_title.as_deref(), Some("The full title of Update picker"));
+    assert_eq!(Channel::Preview.label(), "Preview builds");
+}
+
+#[test]
+fn previews_on_this_mac_and_published_are_listed_once_each() {
+    let mut world = World::new("build-50-abcdef0");
+    world.publish("preview-aaaaaaaa-1111111", &["preview"]);
+    world.publish("preview-b800fea2-1b20889", &["preview"]);
+    world.publish("build-51-abcdef0", &["nightly"]);
+    world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    let preview = world.updater("build-50-abcdef0").check(Channel::Preview).unwrap();
+    assert_eq!(tags(&preview), ["preview-aaaaaaaa-1111111", "preview-b800fea2-1b20889"]);
+    let local = preview.builds.iter().find(|build| build.tag == "preview-b800fea2-1b20889").unwrap();
+    assert!(local.zip_url.starts_with("file://"), "the copy on this Mac wins: {}", local.zip_url);
+}
+
+#[test]
+fn previews_on_this_mac_are_offered_while_the_feed_cannot_be_read() {
+    let world = World::new("build-50-abcdef0");
+    world.offer("preview-b800fea2-1b20889", "b800fea2", "Update picker");
+    world.net.0.borrow_mut().offline = true;
+    let updater = world.updater("build-50-abcdef0");
+    assert_eq!(tags(&updater.check(Channel::Preview).unwrap()), ["preview-b800fea2-1b20889"]);
+    let failed = updater.records().into_iter().find(|record| record.outcome == Outcome::Failed).unwrap();
+    assert_eq!((failed.op, failed.cause.as_deref()), (Op::Check, Some("check failed: offline")));
+
+    let empty = World::new("build-50-abcdef0");
+    empty.net.0.borrow_mut().offline = true;
+    assert_eq!(empty.updater("build-50-abcdef0").check(Channel::Preview), Err(UpdateError::CheckFailed { cause: "offline".into() }));
+}
+
+#[test]
+fn the_running_preview_is_not_offered_and_a_dev_build_is_offered_none() {
+    let mut world = World::new("preview-b800fea2-1b20889");
+    world.publish("preview-b800fea2-1b20889", &["preview"]);
+    world.offer("preview-b800fea2-1b20889", "b800fea2", "Running");
+    assert!(world.updater("preview-b800fea2-1b20889").check(Channel::Preview).unwrap().builds.is_empty());
+    world.net.0.borrow_mut().offline = true;
+    assert!(world.updater("dev").check(Channel::Preview).unwrap().builds.is_empty());
+}

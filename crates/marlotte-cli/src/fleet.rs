@@ -14,15 +14,15 @@ pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
     if !client.is_running().await {
         let socket = client.socket_path();
         // With no marlotte-fleetd to start, the way to keep it running is not the next step.
-        let cannot_start = find_fleetd().is_none().then(|| format!("Fleet isn't running and can't start: {FLEETD_NOT_FOUND}"));
+        let cannot_start = find_fleetd().is_none().then(|| format!("The Engine isn't running and can't start: {FLEETD_NOT_FOUND}"));
         if ctx.json {
             return Err(Failure::Unreachable(
-                cannot_start.unwrap_or_else(|| format!("Fleet isn't running: nothing answers on {}.", socket.display())),
+                cannot_start.unwrap_or_else(|| format!("The Engine isn't running: nothing answers on {}.", socket.display())),
             ));
         }
         let style = ctx.style;
         out::line(&cannot_start.unwrap_or_else(|| {
-            format!("Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: {FLEETD} install")
+            format!("The Engine isn't running. Any marlotte command starts it. To keep it running after a restart: {FLEETD} install")
         }));
         out::line("");
         out::line(&style.field("Home", &client.home().display().to_string()));
@@ -57,7 +57,7 @@ fn lines(status: &FleetStatus, socket: String, max_bytes: Option<u64>, max_days:
         None => out::bytes(status.attachment_bytes),
     };
     let mut lines = vec![
-        style.field("Fleet", &format!("running for {}, version {}", out::duration(status.uptime_ms), status.version)),
+        style.field("Engine", &format!("running for {}, version {}", out::duration(status.uptime_ms), status.version)),
         style.field("Home", &status.home),
         style.field("Socket", &socket),
         style.field("Database", &out::bytes(status.database_bytes)),

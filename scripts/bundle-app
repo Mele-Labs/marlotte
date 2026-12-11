@@ -11,7 +11,8 @@
 # its own, then the bundle.
 #
 # Environment:
-#   MARLOTTE_BUILD          the release tag, build-<run>-<sha7> (required); the binary should be built with the same
+#   MARLOTTE_BUILD          the release tag, build-<run>-<sha7>, or preview-<job>-<sha7> for a Job's preview
+#                           (required); the binary should be built with the same
 #   MARLOTTE_CHANNEL        the channel it is published to, such as nightly (required)
 #   MARLOTTE_COMMIT         the commit it was built from (required)
 #   MARLOTTE_SIGN_IDENTITY  the signing identity's SHA-1 (default: Marlotte Dev's)
@@ -46,8 +47,14 @@ identity=${MARLOTTE_SIGN_IDENTITY:-FA368C50AFA701756E20B8C6B275A8641B9FDCDD}
 keychain=${MARLOTTE_KEYCHAIN:-}
 
 # The values go into a plist and JSON unescaped, so each is held to a shape that needs no escaping.
-[[ $build =~ ^build-([0-9]+)-[A-Za-z0-9._-]+$ ]] || fail "MARLOTTE_BUILD '$build' is not build-<number>-<suffix>"
-number=${BASH_REMATCH[1]}
+if [[ $build =~ ^build-([0-9]+)-[A-Za-z0-9._-]+$ ]]; then
+  number=${BASH_REMATCH[1]}
+elif [[ $build =~ ^preview-[A-Za-z0-9]+-[A-Za-z0-9._-]+$ ]]; then
+  # A preview has no run number; marlotte build offer makes it.
+  number=0
+else
+  fail "MARLOTTE_BUILD '$build' is not build-<number>-<suffix> or preview-<job>-<suffix>"
+fi
 [[ $channel =~ ^[a-z]+$ ]] || fail "MARLOTTE_CHANNEL '$channel' is not a lowercase word"
 [[ $commit =~ ^[0-9a-f]{7,40}$ ]] || fail "MARLOTTE_COMMIT '$commit' is not a commit sha"
 

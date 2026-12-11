@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{Config, Disk, Fleet, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_FLEETD, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Config, Disk, Fleet, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_FLEETD, BUNDLE_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -248,6 +248,19 @@ impl World {
         net.files.insert(url, serde_json::to_vec(&manifest).unwrap());
     }
 
+    /// Hands a preview of Job `job` named `name` to this Mac, as `marlotte build offer --no-publish` does.
+    pub fn offer(&self, tag: &str, job: &str, name: &str) -> Manifest {
+        let from = self.dir.path().join("build").join(tag);
+        let zip = make_zip(&from, tag);
+        let mut manifest = manifest(tag, &["preview"], &zip);
+        manifest.job = Some(job.into());
+        manifest.job_title = Some(format!("The full title of {name}"));
+        manifest.name = Some(name.into());
+        fs::write(from.join(&manifest.zip), zip).unwrap();
+        offer_here(&self.data(), &from, &manifest).unwrap();
+        manifest
+    }
+
     pub fn zip_url(&self, tag: &str) -> String {
         format!("https://dl.test/{tag}/Marlotte-{tag}.zip")
     }
@@ -265,6 +278,9 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         size: zip.len() as u64,
         bundle_id: BUNDLE_ID.into(),
         signer_sha1: SIGNER_SHA1.into(),
+        job: None,
+        job_title: None,
+        name: None,
     }
 }
 
