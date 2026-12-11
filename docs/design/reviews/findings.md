@@ -32,7 +32,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261210-update-channel-22 | Minor | Shared button (`shared-states`) | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-23 | Suggestion | Channel menu hint line, popover Later | resolved | b800fea2 | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
 | UXR-20261210-update-channel-24 | Suggestion | Components plan: checkbox | open | 3cffcbec | [2026-12-10-update-channel-proposal.md](2026-12-10-update-channel-proposal.md) |
-| UXR-20261210-update-channel-25 | Blocking | Failure cards: quiet buttons on Midnight `failure-surface` | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
+| UXR-20261210-update-channel-25 | Blocking | Failure cards: quiet buttons on Midnight `failure-surface` (one filled button and an ink link, per 55ea9aa) | resolved | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
 | UXR-20261210-update-channel-26 | Major | Restart-required: automatic restart after a voyage | resolved | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
 | UXR-20261210-update-channel-27 | Major | Go back and preview confirms: data the newer build wrote | resolved | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
 | UXR-20261210-update-channel-28 | Minor | Build strip: "Nightly 61 installed" | open | b800fea2 | [2026-12-10-update-channel-redraw.md](2026-12-10-update-channel-redraw.md) |
