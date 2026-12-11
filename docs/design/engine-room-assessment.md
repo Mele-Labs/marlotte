@@ -63,7 +63,7 @@ These are engineering calls within the approved system. They cost little now and
 | The presentation lifecycle's place in the plugin host (Requested to Settled, beside the host status Enabled, Disabled or Failed) | The first progressive presentation. The host status and the lifecycle stay separate |
 | The custom-presentation technology | An evaluation spike. See the owner's questions |
 | The Engine Room's operational controls (stop a process, restart Fleet) and their confirmations | The controls are proposed. Each is a material decision |
-| The worktree ownership model | The owner reopened it on 10 Dec 2026 ("we need something to help voyages/skiffs/crew manage worktrees"). The Fleet First Slice Job is drafting a proposal. The Engine Room shows whatever Fleet owns |
+| The worktree ownership model | The owner reopened it on 10 Dec 2026 ("we need something to help voyages/skiffs/crew manage worktrees"). Fleet's contract marks the no-worktree ruling as pending (`f375235`, PR #8). The Fleet First Slice Job's proposal is with the owner. Its pick is that Fleet owns, leases and reclaims worktrees, with `workspaces.list` and `workspace.*` events. The Engine Room shows whatever Fleet owns, under E6 |
 
 ## 5. Fleet: what it has and what it would need
 
@@ -82,7 +82,7 @@ These are engineering calls within the approved system. They cost little now and
 | E3 | Agent activity events: `activity.started` and `activity.finished` with `{session, crew, kind: reasoning \| tool \| review \| responding, tool?, args?, result?}`. Content travels as references to attachments | §7 thinking and tools, §8 density, §3 tool traces |
 | E4 | `cancel` with a scope (response, operation, Voyage). It emits `*.cancel_requested`, then `*.cancelled` or a refusal | §12 interruption |
 | E5 | `calls.show {idempotency_key}` reads a call's state (in flight, succeeded, failed) so the client can reconcile before a retry | §12 safe retry |
-| E6 | Engine Room reads: `sessions.list`, `processes.list`, `logs.read` from a cursor, and `diagnostics.show`, with the matching events | §3 Engine Room |
+| E6 | Engine Room reads: `sessions.list`, `processes.list`, `logs.read` from a cursor, `diagnostics.show` and, if the owner takes the worktree proposal, `workspaces.list`, with the matching events | §3 Engine Room |
 | E7 | An artifact entity with revisions. `artifact.revised {artifact, revision, sources: [{path, commit or digest, lines}]}` | §11 provenance pinned to a revision |
 | E8 | A rule in api.md: a client skips an event type or field it doesn't know | Forward compatibility for all of the above |
 
