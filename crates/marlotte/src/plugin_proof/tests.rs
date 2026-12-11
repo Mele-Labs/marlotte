@@ -199,6 +199,23 @@ impl Open {
         self.cx.run_until_parked();
     }
 
+    /// The element labelled `name` in `role` as the last frame drew it.
+    fn found(&mut self, role: Role, name: &str) -> crate::labels::Drawn {
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| cx.global::<LabelBook>().find(window.window_handle().window_id(), role, name).cloned())
+            .unwrap_or_else(|| panic!("{name} is drawn"))
+    }
+
+    /// The tooltip the pointer resting on `at` shows.
+    fn tip(&mut self, at: Point<Pixels>) -> String {
+        self.cx.simulate_mouse_move(at, None, Modifiers::none());
+        self.cx.executor().advance_clock(std::time::Duration::from_secs(2));
+        self.cx.run_until_parked();
+        self.cx.update(|window, cx| cx.global::<LabelBook>().drawn(window.window_handle().window_id()).iter()
+            .find(|drawn| drawn.role == Role::Tooltip).map(|tip| tip.name.to_string()))
+            .expect("resting on it shows the tooltip")
+    }
+
     fn matrix(&mut self) -> Entity<Matrix> {
         self.page(|page, cx| page.blocks[AUDIT].read(cx).view().cloned()).expect("the audit has its view").downcast().unwrap()
     }
@@ -1426,5 +1443,105 @@ fn a_block_with_no_saved_height_starts_at_its_content_height_and_a_custom_view_a
     open.with_page(|page, _, cx| page.set_preset(block, "Standard", cx)).unwrap();
     open.keys("cmd-z");
     assert!(fitted(&mut open), "a preset undone");
+    open.close();
+}
+
+/// The inspector's Layout & Placement offers the presets as a segmented control. One outside the kind's bounds can't
+/// be chosen and says why, none shows chosen while the height matches none, and a press and a drag each add one undo
+/// entry. From the keyboard, Left and Right move among the presets that can be chosen and Space or Return chooses.
+#[test]
+fn the_inspector_offers_height_presets_where_a_press_and_a_drag_are_one_undo_entry_each() {
+    let mut cx = app();
+    let mut open = open("plugin-inspector-presets", &mut cx);
+    open.cx.simulate_resize(gpui::size(px(1440.), px(900.)));
+    let button = open.drawn("inspect-0".into()).center();
+    open.click(button);
+    assert!(open.label(Role::Group, "Layout & Placement").is_some());
+    assert!(open.label(Role::RadioGroup, "Height").is_some());
+    assert!(open.found(Role::RadioButton, "Compact").disabled && open.found(Role::RadioButton, "Tall").disabled, "outside 200 to 400");
+    assert!(!open.found(Role::RadioButton, "Standard").disabled);
+    let tall = open.found(Role::RadioButton, "Tall").bounds.center();
+    assert_eq!(open.tip(tall), "This block's tallest is 400");
+    assert!(open.bounds("height.chosen".into()).is_none(), "210 matches no preset, so none shows chosen");
+
+    let standard = open.found(Role::RadioButton, "Standard").bounds;
+    open.click(standard.center());
+    assert_eq!((open.heights()[0], open.undo_len()), (280., 1), "a press is one entry");
+    assert!(within(open.drawn("height.chosen".into()), standard), "Standard shows chosen");
+    let strip = open.drawn("resize-0".into()).center();
+    open.drag(strip, point(strip.x, strip.y + px(13.)));
+    assert_eq!((open.heights()[0], open.undo_len()), (293., 2), "a drag is one entry");
+    assert!(open.bounds("height.chosen".into()).is_none());
+    open.keys("cmd-z");
+    assert_eq!(open.heights()[0], 280.);
+    assert!(open.bounds("height.chosen".into()).is_some());
+
+    // The audit takes 280 to 560: Compact can't be chosen, and the arrows pass it by.
+    let button = open.drawn(format!("inspect-{AUDIT}")).center();
+    open.click(button);
+    let compact = open.found(Role::RadioButton, "Compact");
+    assert!(compact.disabled);
+    assert_eq!(open.tip(compact.bounds.center()), "This block's shortest is 280");
+    let presets = |at: usize| move |page: &Page, _: &App| page.presets[at].clone();
+    open.focus(presets(1));
+    open.keys("right");
+    assert!(open.focused(presets(2)), "Right moves to Tall");
+    open.press_key("space");
+    assert_eq!(open.heights()[AUDIT], 440.);
+    open.keys("right");
+    assert!(open.focused(presets(1)), "Right from the last wraps past Compact to Standard");
+    open.press_key("enter");
+    assert_eq!((open.heights()[AUDIT], open.undo_len()), (280., 3));
+    open.close();
+}
+
+/// A height the person set is the block's, not the theme's: switching appearance keeps it and its preset.
+#[test]
+fn a_set_height_and_its_preset_survive_a_theme_switch() {
+    let mut cx = app();
+    let mut open = open("plugin-inspector-theme", &mut cx);
+    open.cx.simulate_resize(gpui::size(px(1440.), px(900.)));
+    let button = open.drawn(format!("inspect-{AUDIT}")).center();
+    open.click(button);
+    let tall = open.found(Role::RadioButton, "Tall").bounds;
+    open.click(tall.center());
+    let card = open.drawn(format!("card-{AUDIT}")).size.height;
+    open.cx.update(|_, cx| {
+        let selection = theme::Selection {
+            explicit: theme::Picks { appearance: Some(theme::PackRef::new(theme::FIELDNOTES, theme::BUILT_IN_VERSION)), ..Default::default() },
+            ..Default::default()
+        };
+        theme::select(selection, cx).unwrap();
+    });
+    open.cx.run_until_parked();
+    assert_eq!(theme::FIELDNOTES, open.cx.update(|_, cx| theme::current(cx).appearance.manifest.id.clone()));
+    assert_eq!((open.heights()[AUDIT], open.drawn(format!("card-{AUDIT}")).size.height), (440., card));
+    assert!(within(open.drawn("height.chosen".into()), open.found(Role::RadioButton, "Tall").bounds), "Tall still shows chosen");
+    open.close();
+}
+
+/// A second view and the block it was made from each name the other in Source binding (ledger v16 D4); a block
+/// with no other view has no Source binding.
+#[test]
+fn a_second_view_and_its_source_each_name_the_other_in_the_inspector() {
+    let mut cx = app();
+    let mut open = open("plugin-inspector-source", &mut cx);
+    open.cx.simulate_resize(gpui::size(px(1440.), px(900.)));
+    let source = open.page(|page, _| page.blocks[0].entity_id());
+    open.with_page(|page, _, cx| {
+        page.pick_up(source, false, true, cx);
+        page.aim_at(Spot::new(0, 3), cx);
+        page.drop_block(cx);
+    });
+    let view = open.page(|page, _| page.blocks[3].entity_id());
+    assert_eq!(open.page(|page, cx| page.shared_with(view, cx)), ["position 1 of 4"]);
+    assert_eq!(open.page(|page, cx| page.shared_with(source, cx)), ["position 4 of 4"]);
+    // The copy lands under the fold, so it is inspected as its Inspect button does.
+    open.with_page(|page, window, cx| page.inspect(page.blocks[3].clone(), window, cx));
+    assert!(open.label(Role::Group, "Source binding").is_some());
+    let button = open.drawn("inspect-2".into()).center();
+    open.click(button);
+    assert!(open.label(Role::Group, "Layout & Placement").is_some());
+    assert!(open.label(Role::Group, "Source binding").is_none(), "Live switch checks has no other view");
     open.close();
 }

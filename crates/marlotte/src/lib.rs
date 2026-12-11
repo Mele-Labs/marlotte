@@ -3,6 +3,7 @@
 pub mod design_lab;
 pub mod fleet;
 pub mod glyphs;
+pub mod inspector;
 pub mod labels;
 pub mod plugin_host;
 pub mod plugin_proof;

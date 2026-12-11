@@ -13,7 +13,9 @@ use super::workspace::workspace;
 use super::{at_mark, Slice, StepView};
 use crate::glyphs::{glyph, Glyph};
 use crate::labels::labelled;
-use crate::shared_states::{button, closed_floating, disabled_button, focus_tip, keycap, menu, open_floating, Look, MenuItem, Run};
+use crate::plugin_host::page::{Page, Spot, PRESETS};
+use crate::plugin_proof::column_specs;
+use crate::shared_states::{button, closed_floating, disabled_button, focus_tip, keycap, menu, open_floating, segmented, Look, MenuItem, Run, Segment};
 use crate::theme::registry::registry;
 use crate::theme::{self, ThemeSnapshot};
 
@@ -114,7 +116,7 @@ pub const MORE_MENU: &str = "top-bar.menu";
 /// The navigation shell at the frame's width: the top bar over the sidebar and the Voyage header, or the top bar
 /// alone. The sidebar lies inline or over the content as the width sets, and ☰, More and Customize blocks work.
 pub struct ShellSpecimen {
-    shell: Entity<SidebarShell>,
+    pub shell: Entity<SidebarShell>,
     focus: TopBarFocus,
     customising: bool,
     more_open: bool,
@@ -124,10 +126,12 @@ pub struct ShellSpecimen {
     forced: bool,
     /// Whether the sidebar and content are drawn under the bar.
     body: bool,
+    /// A block page drawn as the content in place of the Voyage header.
+    pub page: Option<Entity<Page>>,
 }
 
 impl ShellSpecimen {
-    fn mount(state: &str, body: bool, window: &mut Window, cx: &mut App) -> AnyView {
+    fn mount(state: &str, body: bool, page: Option<Entity<Page>>, window: &mut Window, cx: &mut App) -> AnyView {
         let focus = TopBarFocus::new(cx);
         let forced = state == "overlay";
         let shell = cx.new(|cx| {
@@ -155,7 +159,7 @@ impl ShellSpecimen {
         let more_open = state == "more-open";
         let customising = state == "customising";
         let width = Rc::new(Cell::new(1440.));
-        cx.new(|_| ShellSpecimen { shell, focus, customising, more_open, width, forced, body }).into()
+        cx.new(|_| ShellSpecimen { shell, focus, customising, more_open, width, forced, body, page }).into()
     }
 }
 
@@ -215,8 +219,12 @@ impl Render for ShellSpecimen {
         };
         let bar = top_bar(workspace(), &self.focus, state, window, &theme);
         // The content's tab stops follow the overlay's, which follow the bar's.
-        let content = div().id("shell.content").tab_group().tab_index(1).tab_stop(false).flex_1().min_w_0().p(theme.layout("document_padding"))
-            .child(voyage_header(workspace(), &theme));
+        let content = div().id("shell.content").tab_group().tab_index(1).tab_stop(false).flex_1().min_w_0()
+            .map(|content| match &self.page {
+                // The page pads itself.
+                Some(page) => content.flex().child(page.clone()),
+                None => content.p(theme.layout("document_padding")).child(voyage_header(workspace(), &theme)),
+            });
         let body = div().relative().flex().flex_1().min_h_0()
             .when(!overlay, |body| body.child(self.shell.clone()))
             .child(content)
@@ -243,11 +251,89 @@ fn measure<T: 'static>(width: &Rc<Cell<f32>>, cx: &Context<T>) -> impl IntoEleme
 }
 
 pub fn sidebar_shell_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    ShellSpecimen::mount(state, true, window, cx)
+    ShellSpecimen::mount(state, true, None, window, cx)
 }
 
 pub fn top_bar_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    ShellSpecimen::mount(state, false, window, cx)
+    ShellSpecimen::mount(state, false, None, window, cx)
+}
+
+/// The inspector in the shell, over the two-column page: beside the blocks where the frame holds the sidebar, the
+/// content's least width and the inspector, and a sheet in their place below that. `open` inspects the upper check
+/// run set to Standard, whose kind can't take Compact or Tall; `custom-height` the audit at its own 340, which is no
+/// preset; `segment-focused` the audit with Tall focused; `shared-source` a second view of the upper check run in the
+/// right column.
+pub fn inspector_panel_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = cx.new(|cx| Page::new(column_specs(), cx));
+    page.update(cx, |page, cx| {
+        // Left: the two check runs; right: the audit.
+        let (pack, audit) = (page.blocks[0].clone(), page.blocks[2].clone());
+        let inspected = match state {
+            "open" => {
+                page.set_preset(pack.entity_id(), "Standard", cx).expect("a check run takes Standard");
+                pack
+            }
+            "shared-source" => {
+                page.pick_up(pack.entity_id(), false, true, cx);
+                page.aim_at(Spot::new(1, 1), cx);
+                page.drop_block(cx);
+                page.toast.update(cx, |toast, cx| toast.dismiss(cx));
+                page.blocks[3].clone()
+            }
+            _ => audit,
+        };
+        page.inspect(inspected, window, cx);
+        if state == "segment-focused" {
+            window.focus(&page.presets[2].clone(), cx);
+        }
+    });
+    ShellSpecimen::mount("rest", true, Some(page), window, cx)
+}
+
+/// The segmented control on the inspector's sections' `elevated` fill: `chosen` with Standard chosen, `none` where the
+/// value is none of them, `focused` with Tall focused, and `disabled` with Compact and Tall out of the kind's bounds.
+pub struct SegmentedSpecimen {
+    state: String,
+    focus: [FocusHandle; 3],
+    chosen: Option<usize>,
+}
+
+pub fn segmented_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    let view = cx.new(|cx| SegmentedSpecimen {
+        state: state.to_owned(),
+        focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+        chosen: (state != "none").then_some(1),
+    });
+    if state == "focused" {
+        let focus = view.read(cx).focus[2].clone();
+        window.focus(&focus, cx);
+    }
+    view.into()
+}
+
+impl Render for SegmentedSpecimen {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = theme::current(cx);
+        let this = cx.entity().downgrade();
+        let segments = PRESETS.into_iter().zip(&self.focus).enumerate().map(|(at, ((name, _), focus))| {
+            let this = this.clone();
+            let act = match (self.state.as_str(), at) {
+                ("disabled", 0) => Err("This block's shortest is 200".into()),
+                ("disabled", 2) => Err("This block's tallest is 400".into()),
+                _ => Ok((focus.clone(), Rc::new(move |_: &mut Window, cx: &mut App| {
+                    this.update(cx, |specimen, cx| {
+                        specimen.chosen = Some(at);
+                        cx.notify();
+                    }).ok();
+                }) as Run)),
+            };
+            Segment { id: format!("lab.height.{}", name.to_lowercase()).into(), words: name.into(), act }
+        }).collect();
+        let control = segmented("lab.height", "Height", segments, self.chosen, window, &theme);
+        let section = div().p(theme.space("3")).rounded(theme.length("radius-sm")).bg(theme.color("elevated"))
+            .border(theme.layout("hairline")).border_color(theme.color("divider")).child(control);
+        div().size_full().bg(theme.color("sidebar")).p(theme.layout("document_padding")).child(div().flex().child(section))
+    }
 }
 
 /// The shared tooltip as it shows under its control: a disabled control's reason, or a truncated title whole.

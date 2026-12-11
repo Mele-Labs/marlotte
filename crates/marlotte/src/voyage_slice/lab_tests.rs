@@ -39,7 +39,7 @@ fn mount(name: &str, body: bool, state: &str, width: f32) -> Mounted {
         load_fonts(cx).unwrap();
     });
     let state = state.to_owned();
-    let window = cx.add_window(move |window, cx| Root(ShellSpecimen::mount(&state, body, window, cx)));
+    let window = cx.add_window(move |window, cx| Root(ShellSpecimen::mount(&state, body, None, window, cx)));
     let specimen = window.read_with(&cx, |root, _| root.0.clone().downcast::<ShellSpecimen>().ok().unwrap()).unwrap();
     let cx = VisualTestContext::from_window(window.into(), &cx);
     cx.simulate_resize(size(px(width), px(800.)));
@@ -257,4 +257,49 @@ fn a_selected_rows_title_is_semibold() {
     assert_eq!(weight(true), Some(FontWeight::SEMIBOLD));
     assert_ne!(weight(false), Some(FontWeight::SEMIBOLD));
     fs::remove_dir_all(dir).unwrap();
+}
+
+/// The inspector-panel specimen in `state`, in a window `width` points wide, with the plugins its page draws.
+fn mount_inspector(name: &str, state: &str, width: f32) -> Mounted {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch(name);
+    cx.update(|cx| {
+        theme::init(&dir, cx).unwrap();
+        load_fonts(cx).unwrap();
+        crate::plugin_proof::install(cx).unwrap();
+    });
+    let state = state.to_owned();
+    let window = cx.add_window(move |window, cx| Root(inspector_panel_specimen(&state, window, cx)));
+    let specimen = window.read_with(&cx, |root, _| root.0.clone().downcast::<ShellSpecimen>().ok().unwrap()).unwrap();
+    let cx = VisualTestContext::from_window(window.into(), &cx);
+    cx.simulate_resize(size(px(width), px(800.)));
+    cx.run_until_parked();
+    Mounted { cx, specimen, dir }
+}
+
+/// Beside the blocks where the window holds an inline sidebar, the content's least width and the inspector, and a
+/// sheet in their place below that, as `layout_at` says: at the widest sidebar the line is at 1180. Narrowing the
+/// window and widening it again keeps the sidebar's width.
+#[test]
+fn the_inspector_is_beside_the_blocks_or_a_sheet_where_layout_at_says() {
+    for width in [1440., 1180., 1179., 1024., 768.] {
+        let mut lab = mount_inspector(&format!("inspector-at-{width}"), "custom-height", width);
+        let shell = lab.cx.update(|_, cx| lab.specimen.read(cx).shell.clone());
+        lab.cx.update(|_, cx| shell.update(cx, |shell, cx| shell.set_width(400., cx)));
+        lab.cx.run_until_parked();
+        let sidebar = lab.shell(SidebarShell::width);
+        assert_eq!(sidebar, 320., "kept to the widest");
+        let (panel, page) = (lab.cx.debug_bounds("inspector").unwrap(), lab.cx.debug_bounds("plugin-page").unwrap());
+        let sheet = panel.size.width == page.size.width;
+        assert_eq!(sheet, super::super::shell::layout_at(width, sidebar).inspector == super::super::shell::Inspector::Sheet, "at {width}: panel {panel:?}, page {page:?}");
+        if width == 1440. {
+            lab.cx.simulate_resize(size(px(768.), px(800.)));
+            lab.cx.run_until_parked();
+            lab.cx.simulate_resize(size(px(1440.), px(800.)));
+            lab.cx.run_until_parked();
+            assert_eq!(lab.shell(SidebarShell::width), 320.);
+            assert!(lab.cx.debug_bounds("inspector").unwrap().size.width < lab.cx.debug_bounds("plugin-page").unwrap().size.width);
+        }
+        fs::remove_dir_all(&lab.dir).unwrap();
+    }
 }

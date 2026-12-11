@@ -17,13 +17,14 @@ use std::rc::Rc;
 use gpui::{
     canvas, deferred, div, linear_color_stop, linear_gradient, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds,
     Context, DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, Window,
+    Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, WeakEntity, Window,
 };
 use serde_json::{json, Value};
 
 use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOUNDS};
+use crate::inspector::{field_note, field_row, field_stacked, inspector_panel, inspector_section};
 use crate::labels::labelled;
-use crate::shared_states::{button, chip, ring, ring_around, state_body, state_chip, Look, Outcome, Run, State, Why};
+use crate::shared_states::{button, chip, ring, ring_around, segmented, state_body, state_chip, Look, Outcome, Run, Segment, State, Why};
 use crate::theme::{self, ThemeSnapshot};
 use crate::toast::Toast;
 
@@ -263,6 +264,8 @@ pub struct Page {
     pub inspecting: Option<Entity<Block>>,
     /// The inspector's close button, which focus moves to when it opens.
     pub close: FocusHandle,
+    /// The inspector's height presets, in `PRESETS`' order.
+    pub presets: [FocusHandle; 3],
     pub focus: FocusHandle,
     /// The divider between two columns, which moves the split.
     pub divider: FocusHandle,
@@ -322,6 +325,7 @@ impl Page {
             selected: None,
             inspecting: None,
             close: cx.focus_handle().tab_stop(true),
+            presets: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             focus: cx.focus_handle(),
             divider: cx.focus_handle().tab_stop(true),
             toast,
@@ -1389,56 +1393,117 @@ impl Page {
         labelled(el, Role::Splitter, "Resize columns").into_any_element()
     }
 
-    /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
-    fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let data = block.read(cx);
-        let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
-        let plugin = found.as_ref().map_or("Not installed".into(), |found| format!("{} {}", found.plugin.name, found.plugin.version));
-        let status = match found.as_ref().map(|found| found.status) {
-            None => "Not installed".into(),
-            Some(Status::Enabled) => "Enabled".into(),
-            Some(Status::Disabled) => "Disabled".into(),
-            Some(Status::Failed(why)) => format!("Failed: {why}"),
-        };
-        let place = self.spot(block.entity_id()).map_or(String::new(), |spot| self.describe(spot, self.columns[spot.column].len));
-        let fields = &data.spec["fields"];
-        let rows = [
-            ("Kind", data.kind().to_owned()),
-            ("Plugin", plugin),
-            ("Status", status),
-            ("Instance", data.spec["instance_id"].as_str().unwrap_or_default().to_owned()),
-            ("Place", place),
-            ("Height", format!("{:.0} pt", data.shown_height())),
-            ("Evidence", field_text(fields, "evidence.summary").unwrap_or_default()),
-            ("Resource", field_text(fields, "evidence.resource").unwrap_or_default()),
-        ];
-        let title = data.title();
-        let close = button("inspector-close", "Close", &self.close, Look::Quiet, window, theme)
-            .on_click(cx.listener(|page, _, window, cx| page.close_inspector(window, cx)));
-        let close = labelled(close, Role::Button, "Close inspector");
-        let heading = theme.text("title-md").apply(div()).min_w_0().text_color(theme.color("on-sidebar")).child(title.clone());
-        let panel = div().id("inspector").debug_selector(|| "inspector".into())
-            .flex_none().h_full().flex().flex_col().gap(theme.space("3")).p(theme.space("4")).overflow_y_scroll()
-            .bg(theme.color("sidebar"))
-            .map(|panel| match sheet {
-                true => panel.w_full(),
-                false => panel.w(theme.layout("inspector_width")).border_l(theme.layout("hairline")).border_color(theme.color("divider")),
+    /// Where every other view of `block`'s source sits, in words: "position 1 of 4", or "Column Right, position 2 of
+    /// 3" on two columns. A second view is its source's instance under the id `<source>.view-<n>`, so views share a
+    /// source where their ids do once that is taken off.
+    pub fn shared_with(&self, block: EntityId, cx: &App) -> Vec<String> {
+        let source = |place: usize| source_of(self.blocks[place].read(cx).spec["instance_id"].as_str().unwrap_or_default()).to_owned();
+        let Some(own) = self.place(block) else { return Vec::new() };
+        (0..self.blocks.len()).filter(|&place| place != own && source(place) == source(own))
+            .map(|place| {
+                let spot = self.spot_at(place);
+                self.describe(spot, self.columns[spot.column].len)
             })
-            .on_key_down(cx.listener(|page, event: &KeyDownEvent, window, cx| {
-                if event.keystroke.key == "escape" {
-                    page.close_inspector(window, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(match sheet {
-                true => div().flex().flex_col().items_start().gap(theme.space("3")).child(close).child(heading),
-                false => div().flex().items_center().gap(theme.space("2")).child(heading).child(div().ml_auto().child(close)),
-            })
-            .children(rows.into_iter().map(|(name, value)| div().flex().flex_col()
-                .child(theme.text("caption-md").apply(div()).text_color(theme.color("ink-muted")).child(name))
-                .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-primary")).child(value))));
-        labelled(panel, Role::Region, format!("Inspector: {title}")).into_any_element()
+            .collect()
     }
+
+    /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
+    /// Its sections are Layout & Placement, Source binding where another view shares the block's source, and the block.
+    fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let id = block.entity_id();
+        let page = cx.entity().downgrade();
+        let data = block.read(cx);
+        let title = data.title();
+        let sections = [Some(self.placement(id, data, page.clone(), theme, window, cx)), self.binding(id, data, theme, cx), Some(about(data, theme, cx))];
+        let close: Run = Rc::new(move |window: &mut Window, cx: &mut App| {
+            page.update(cx, |page, cx| page.close_inspector(window, cx)).ok();
+        });
+        inspector_panel(title, &self.close, close, sheet, sections.into_iter().flatten().collect(), window, theme).into_any_element()
+    }
+
+    /// Layout & Placement: the block's column and place, its width on the grid, and its height with the presets.
+    fn placement(&self, id: EntityId, data: &Block, page: WeakEntity<Self>, theme: &ThemeSnapshot, window: &Window, cx: &App) -> AnyElement {
+        let spot = self.spot(id).unwrap_or(Spot::new(0, 0));
+        let at = format!("position {} of {}", spot.index + 1, self.columns[spot.column].len);
+        let (column, width) = match (self.columns.len(), spot.column) {
+            (2, side) => {
+                let name = self.columns[side].name();
+                let width = if side == 0 { self.split } else { GRID - self.split };
+                (format!("{}, {at}", name.trim_start_matches("Column ")), width)
+            }
+            _ => (upper_first(&at), GRID),
+        };
+        let height = data.shown_height();
+        let bounds = bounds(data.kind(), cx);
+        let segments = PRESETS.into_iter().zip(&self.presets).map(|((name, preset), focus)| {
+            let page = page.clone();
+            let act = match preset_refusal(preset, bounds) {
+                Some(why) => Err(why.into()),
+                None => Ok((focus.clone(), Rc::new(move |_: &mut Window, cx: &mut App| {
+                    page.update(cx, |page, cx| page.set_preset(id, name, cx).ok()).ok();
+                }) as Run)),
+            };
+            Segment { id: format!("height.{}", name.to_lowercase()).into(), words: name.into(), act }
+        }).collect();
+        let chosen = PRESETS.iter().position(|(_, preset)| *preset == height);
+        inspector_section("inspector.layout", "Layout & Placement", vec![
+            field_row("Column", column, theme).into_any_element(),
+            field_row("Width", format!("{width} of {GRID}"), theme).into_any_element(),
+            field_row("Height", format!("{height:.0} pt"), theme).into_any_element(),
+            segmented("height", "Height", segments, chosen, window, theme).into_any_element(),
+        ], theme).into_any_element()
+    }
+
+    /// Source binding, where another view shows the same source: the source, and where each other view sits (ledger
+    /// v16 D4).
+    fn binding(&self, id: EntityId, data: &Block, theme: &ThemeSnapshot, cx: &App) -> Option<AnyElement> {
+        let others = self.shared_with(id, cx);
+        if others.is_empty() {
+            return None;
+        }
+        let source = source_of(data.spec["instance_id"].as_str().unwrap_or_default()).to_owned();
+        let mut fields = vec![field_stacked("Source", source, theme).into_any_element()];
+        fields.extend(others.into_iter().map(|at| field_note(format!("Also shown: {at}"), theme).into_any_element()));
+        fields.push(field_note("Each view keeps its own place and height", theme).into_any_element());
+        Some(inspector_section("inspector.source", "Source binding", fields, theme).into_any_element())
+    }
+}
+
+/// The instance a second view was made from: its id with `.view-<n>` taken off.
+fn source_of(instance: &str) -> &str {
+    match instance.rsplit_once(".view-") {
+        Some((source, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => source,
+        _ => instance,
+    }
+}
+
+/// `words` with its first letter in capitals: "Position 1 of 3".
+fn upper_first(words: &str) -> String {
+    let mut letters = words.chars();
+    letters.next().map_or(String::new(), |first| first.to_uppercase().chain(letters).collect())
+}
+
+/// The block section: what the block is, which plugin draws it and whether it can, and what it saved.
+fn about(data: &Block, theme: &ThemeSnapshot, cx: &App) -> AnyElement {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| plugins.find(data.kind()));
+    let plugin = found.as_ref().map_or("Not installed".into(), |found| format!("{} {}", found.plugin.name, found.plugin.version));
+    let status = match found.as_ref().map(|found| found.status) {
+        None => "Not installed".into(),
+        Some(Status::Enabled) => "Enabled".into(),
+        Some(Status::Disabled) => "Disabled".into(),
+        Some(Status::Failed(why)) => format!("Failed: {why}"),
+    };
+    let fields = &data.spec["fields"];
+    let mut rows = vec![
+        field_row("Kind", data.kind().to_owned(), theme).into_any_element(),
+        field_row("Plugin", plugin, theme).into_any_element(),
+        field_row("Status", status, theme).into_any_element(),
+        field_stacked("Instance", data.spec["instance_id"].as_str().unwrap_or_default().to_owned(), theme).into_any_element(),
+    ];
+    for (name, field) in [("Evidence", "evidence.summary"), ("Resource", "evidence.resource")] {
+        rows.extend(field_text(fields, field).map(|value| field_stacked(name, value, theme).into_any_element()));
+    }
+    inspector_section("inspector.block", "Block", rows, theme).into_any_element()
 }
 
 impl Render for Page {
@@ -1452,7 +1517,7 @@ impl Render for Page {
             .map(|(place, block)| self.wrapper(place, block, landing, &theme, window, cx))
             .collect::<Vec<_>>().into_iter();
         // Below the width the blocks and the inspector both need, the inspector is a sheet that replaces the blocks.
-        let least = theme.layout("inspector_width") + theme.layout("narrow_min_width");
+        let least = theme.layout("content_min_width") + theme.layout("inspector_width");
         let narrow = self.width.get().is_some_and(|width| width < least);
         let sheet = narrow && self.inspecting.is_some();
         let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
@@ -1497,10 +1562,15 @@ impl Render for Page {
         // A pointer gesture follows the pointer anywhere in the window, over a plugin's content too, which does not
         // see the moves the host takes.
         let (page, width) = (cx.entity().downgrade(), self.width.clone());
-        let follow = canvas(move |bounds, window, _| {
-            // The first frame lays out wide; one that finds the page on the other side of the line draws again.
+        let crossed = page.clone();
+        let follow = canvas(move |bounds, _, cx| {
+            // The first frame lays out wide; one that finds the page on the other side of the line draws again, once
+            // this frame is done: a refresh asked for while drawing is dropped.
             if width.replace(Some(bounds.size.width)).is_some_and(|was| was < least) != (bounds.size.width < least) {
-                window.refresh();
+                let crossed = crossed.clone();
+                cx.defer(move |cx| {
+                    crossed.update(cx, |_, cx| cx.notify()).ok();
+                });
             }
         }, move |_, _, window, _| {
             let moved = page.clone();

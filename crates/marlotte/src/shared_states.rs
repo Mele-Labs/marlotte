@@ -407,14 +407,7 @@ pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<
                 }
                 _ => return,
             };
-            if let Some(last) = usable.len().checked_sub(1) {
-                let next = match usable.iter().position(|focus| focus.is_focused(window)) {
-                    Some(at) => (at as isize + by).rem_euclid(last as isize + 1) as usize,
-                    None if by < 0 => last,
-                    None => 0,
-                };
-                window.focus(&usable[next], cx);
-            }
+            step_focus(&usable, by, window, cx);
             cx.stop_propagation();
         })
         .children(rows);
@@ -447,6 +440,74 @@ fn menu_item(item: MenuItem, checks: bool, window: &Window, theme: &ThemeSnapsho
             labelled(row, role, words)
         }
     }
+}
+
+/// Moves focus among `usable` by `by`, wrapping at either end: to the first or last where none of them has focus.
+fn step_focus(usable: &[FocusHandle], by: isize, window: &mut Window, cx: &mut App) {
+    if let Some(last) = usable.len().checked_sub(1) {
+        let next = match usable.iter().position(|focus| focus.is_focused(window)) {
+            Some(at) => (at as isize + by).rem_euclid(last as isize + 1) as usize,
+            None if by < 0 => last,
+            None => 0,
+        };
+        window.focus(&usable[next], cx);
+    }
+}
+
+/// One choice of a segmented control.
+pub struct Segment {
+    pub id: SharedString,
+    pub words: SharedString,
+    /// Its tab stop and what choosing it does, or why it can't be chosen here.
+    pub act: Result<(FocusHandle, Run), SharedString>,
+}
+
+/// A segmented control, 10B's: its choices side by side, `chosen` drawn on the `selection` fill in `on-selection`, the
+/// rest in `ink-secondary`. None is drawn chosen where the value matches none of them. Each choice that can be used is
+/// a tab stop; Left and Right Arrow move focus between them, wrapping, and Space, Return or a press chooses. One that
+/// can't be chosen is inert in `disabled-ink`, with its reason, and the arrows pass it by.
+pub fn segmented(
+    id: impl Into<SharedString>,
+    name: impl Into<SharedString>,
+    segments: Vec<Segment>,
+    chosen: Option<usize>,
+    window: &Window,
+    theme: &ThemeSnapshot,
+) -> Labelled {
+    let id = id.into();
+    let usable: Vec<FocusHandle> = segments.iter().filter_map(|segment| segment.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
+    let radius = theme.length("radius-xs");
+    let parts = segments.into_iter().enumerate().map(|(at, Segment { id: part, words, act })| {
+        let on = chosen == Some(at);
+        let group = id.clone();
+        let segment = theme.text("label-md").apply(div().id(ElementId::Name(part.clone()))).debug_selector(|| part.to_string())
+            .relative().flex().flex_none().items_center().h(theme.layout("control_height_compact")).px(theme.space("3")).rounded(radius)
+            .children(on.then(|| div().debug_selector(move || format!("{group}.chosen")).absolute().inset_0().rounded(radius).bg(theme.color("selection"))))
+            .child(div().relative().child(words.clone()));
+        match act {
+            Err(why) => inert(segment.text_color(theme.color("disabled-ink")), Role::RadioButton, words, why),
+            Ok((focus, run)) => {
+                let segment = segment.text_color(theme.color(if on { "on-selection" } else { "ink-secondary" }))
+                    .track_focus(&focus).tab_stop(true).aria_toggled(Toggled::from(on))
+                    .when(!on, |segment| segment.hover(|style| style.bg(theme.color("hover")).text_color(theme.color("ink-primary"))))
+                    .on_click(move |_, window, cx| run(window, cx))
+                    .children(focus.is_focused(window).then(|| ring_around(radius, theme)));
+                labelled(segment, Role::RadioButton, words)
+            }
+        }
+    }).collect::<Vec<_>>();
+    let group = div().id(ElementId::Name(id.clone())).debug_selector(|| id.to_string()).flex().items_center().gap(theme.space("1"))
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            let by = match event.keystroke.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => return,
+            };
+            step_focus(&usable, by, window, cx);
+            cx.stop_propagation();
+        })
+        .children(parts);
+    labelled(group, Role::RadioGroup, name)
 }
 
 /// A host button's box and colours in `look`. A recessed or disabled one has no hover or press: it cannot be used.

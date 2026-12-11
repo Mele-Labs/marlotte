@@ -237,6 +237,22 @@ pub const CATALOGUE: &[Entry] = &[
         inset: None,
         mount: crate::voyage_slice::lab::action_card_specimen,
     },
+    Entry {
+        id: "inspector-panel",
+        name: "Inspector panel",
+        states: &["open", "custom-height", "segment-focused", "shared-source"],
+        specimens: &["accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1"],
+        inset: None,
+        mount: crate::voyage_slice::lab::inspector_panel_specimen,
+    },
+    Entry {
+        id: "segmented-control",
+        name: "Segmented control",
+        states: &["chosen", "none", "focused", "disabled"],
+        specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_05_keyboard_reordering_resize_handle_specs"],
+        inset: None,
+        mount: crate::voyage_slice::lab::segmented_specimen,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {
