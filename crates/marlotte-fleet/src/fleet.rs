@@ -224,6 +224,13 @@ impl Fleet {
         self.catalogue.get_or_init(catalogue)
     }
 
+    /// The versions of `name` this Fleet runs, oldest first.
+    fn versions(&self, name: &str) -> Vec<u32> {
+        let mut vs: Vec<u32> = self.ops.iter().filter(|op| op.name == name).map(|op| op.v).collect();
+        vs.sort_unstable();
+        vs
+    }
+
     fn find(&self, name: &str, v: Option<u32>) -> Option<&Op> {
         let named = self.ops.iter().filter(|op| op.name == name);
         match v {
@@ -248,7 +255,7 @@ impl Fleet {
             outcome: String::new(),
         };
         let Some(op) = op else {
-            return refuse(&conn, receipt, FleetError::unknown_op(&call.op, call.v), now);
+            return refuse(&conn, receipt, FleetError::unknown_op(&call.op, call.v, &self.versions(&call.op)), now);
         };
         if let Some(permission) = op.permission.filter(|p| !caller.grants.allows(*p)) {
             return refuse(&conn, receipt, FleetError::forbidden(op.name, permission.as_str()), now);

@@ -538,7 +538,10 @@ fn unknown_op_and_versions() {
     let mut call = Call::new("reports.list", json!({}));
     call.v = Some(2);
     let reply = h.fleet.dispatch(call, &owner());
-    assert_eq!(error(&reply).0, ErrorCode::UnknownOp);
+    let (code, message, _) = error(&reply);
+    assert_eq!(code, ErrorCode::UnknownOp);
+    assert_eq!(message, "There is no operation reports.list version 2. This Fleet runs version 1.");
+    assert_eq!(reply.error.as_ref().unwrap().details["accepted"], json!([1]));
     assert_eq!(reply.receipt.v, Some(2));
 
     let newest = h.call("reports.list", json!({}));
