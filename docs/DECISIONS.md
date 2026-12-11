@@ -65,9 +65,21 @@ He wants a third agent CLI, Gemini, for an artist post, but on 10 Dec he moved i
 - **A Debug place** inside the app, turned on from Settings or a key. Every session (Voyages, posts, Skiffs, subagents) is one row, and a row opens its raw thread, tool calls, wire events, terminal, Checks and log. When the app itself is broken, the CLI is the fallback.
 - **Every act is an operation**, look, layout and words included, and the build fails without one. A block kind declares its acts once, and every instance inherits them, so no button is slowed by it.
 
+## The app moves to Tauri
+
+*11 Dec 2026.* Nick reopened the stack question ("Is gpui really the best framework… Now is the time to decide if its worth it") and had both tested: the Voyage screen and the Design Lab built in Tauri v2 beside the gpui ones, from the same tokens, packs and fixtures ([spikes/tauri-voyage/RESULTS.md](../spikes/tauri-voyage/RESULTS.md)). Having seen both side by side, he chose to move to Tauri.
+
+- What decided it: Fit zoom, motion, web content for artifacts and plugin views, and HTML designs that no longer have to be drawn a second time natively. gpui-pre 0.3.11 blocked or slowed each of them.
+- The cost he accepted: about 2.2× the memory (278 MB against 108 MB for the Lab), 130 to 440 ms slower to first paint, four processes, and native-feel gaps to close (undo in text fields, window height, artifact frames reloading on move).
+- Not yet measured: 120 Hz smoothness, VoiceOver and focus on either side.
+- The Rust crates for delivery, the Engine client and the theme resolver stay. The gpui UI layer (`crates/marlotte`) is replaced.
+- On hold: the migration plan, the UI toolkit inside Tauri and every other architectural change wait on Nick's full architecture deep dive (11 Dec 2026).
+
+This supersedes the 7 Dec section below.
+
 ## Rust, with a fast loop from data
 
-*7 Dec 2026.* The app stays Rust and gpui. Electron and Tauri were offered and not chosen: the web loop's speed comes at the cost of feel and load. The fast loop comes from data instead.
+*7 Dec 2026, superseded on 11 Dec 2026 by "The app moves to Tauri".* The app stays Rust and gpui. Electron and Tauri were offered and not chosen: the web loop's speed comes at the cost of feel and load. The fast loop comes from data instead.
 
 - The look is designed in HTML.
 - Layout, blocks, words, settings and tokens live in data files the running app reloads.
