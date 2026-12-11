@@ -16,7 +16,7 @@ Each disagreement is numbered under [Disagreements to settle](#disagreements-to-
 >
 > Illustrations and crew characters are intentional moments of personality, not substitutes for functional interface design.
 
-Agrees with [DIRECTION.md](../DIRECTION.md) (Midnight is the flagship; Fleet, Voyage, Skiff, Sitting and First mate stay as product terms) and with the illustration slots, which hold art in named places and collapse when it is absent ([`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)).
+Agrees with [DIRECTION.md](../DIRECTION.md) (Midnight is the flagship; Voyage, Skiff, Sitting and First mate stay as product terms; it kept Fleet too, which the [editorial restraint amendment](editorial-restraint-amendment.md#6-armada-classic-terminology-boundary) replaces with Engine in the interface) and with the illustration slots, which hold art in named places and collapse when it is absent ([`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)).
 See disagreements 1 and 5.
 
 ## Above Deck and Below Deck
@@ -181,6 +181,25 @@ Agrees with [runtime themes](../contracts/runtime-themes.md) (mix packs independ
 Agrees with [`drag-gutter-24`](design-ledger.md#drag-gutter-24) (the 24pt gutter is always reserved; `resize_hit_min` stays 8), `focus-ring-offset` in the [ledger](design-ledger.md#entries), the contrast minimums in [runtime themes](../contracts/runtime-themes.md#runtime-and-accessibility-budgets), and the [app contract](../contracts/app.md#components-and-extensions) (focus returns to the control that opened an inspector).
 Ruling, owner, 10 Dec 2026: Marlotte gets an in-app text size setting, like the Reduce Motion override, and browser-style zoom shortcuts (Command+ and Command=, Command-, Command 0) change and reset it. Not built yet. Until it is, a reviewer still records text scaling as unavailable evidence, never as a pass ([ledger](design-ledger.md#text-size-setting)).
 See disagreement 3.
+
+## Editorial restraint and composition
+
+> Marlotte should feel designed, not narrated.
+
+The owner's permanent amendment of 10 Dec 2026 is [editorial-restraint-amendment.md](editorial-restraint-amendment.md), word for word; its words for things are in [product-terminology.md](product-terminology.md). For every system-owned surface it requires:
+
+- **Every element earns its place** ([§2](editorial-restraint-amendment.md#2-core-design-philosophy)): information, interaction or needed context. Removing something beats adding a component to explain it.
+- **A precise, calm, economical system voice** ([§9](editorial-restraint-amendment.md#9-system-voice)): no reassurance, filler, celebration of routine acts, captions for visible controls, or implementation rationale as copy.
+- **Agent voice stays free** ([§10](editorial-restraint-amendment.md#10-system-voice-and-agent-voice-are-distinct), [§22](editorial-restraint-amendment.md#22-agent-presentation-extensibility)): these limits bind the shell, controls, statuses and feedback, never agent-authored content or custom artifacts. Agents still use Marlotte's terms for Marlotte's concepts.
+- **Information before explanation** ([§11](editorial-restraint-amendment.md#11-information-before-explanation)): labels, values, status and structure before prose. Say a fact once, not in a title, badge, description and action.
+- **Copy budgets** ([§12](editorial-restraint-amendment.md#12-default-copy-budgets)): targets, never truncation that hides a consequence.
+- **Progressive disclosure** ([§13](editorial-restraint-amendment.md#13-progressive-disclosure)): what this is, what is happening, what needs attention, what to do next. Depth goes to inspection or the Engine Room; nothing a decision needs is hidden.
+- **Visual restraint and native craft** ([§14](editorial-restraint-amendment.md#14-visual-restraint-and-interface-composition), [§15](editorial-restraint-amendment.md#15-native-application-craftsmanship)): hierarchy, alignment, type and spacing before containers, badges, dividers or decorative icons; approved shared components first.
+- **Material risk stated plainly** ([§16](editorial-restraint-amendment.md#16-confirmation-and-risk-communication)), checked against what the code really does.
+- **Truthful, compact receipts** ([§17](editorial-restraint-amendment.md#17-operational-feedback-and-receipts)): one acknowledgment, not toast plus badge plus line; errors give problem, impact and recovery.
+- **Short display names over technical identities** ([§18](editorial-restraint-amendment.md#18-display-names-and-technical-identities)), with the original titles, ids and provenance kept within reach.
+
+Agrees with Human-centered agent activity above and adds to it. Where a quote in this file says Fleet ("Confirmed Fleet acceptance"), the interface says Engine; the quote stays as the owner wrote it. The pass every agent makes before a review is in [ux-review-workflow.md](ux-review-workflow.md#the-editorial-pass), and what the reviewer judges in [ux-review.md](ux-review.md#i-words-and-composition).
 
 ## Disagreements to settle
 
