@@ -18,6 +18,30 @@ pub fn app_dir(run: u32) -> PathBuf {
     PathBuf::from(compare::OUT).join(format!("app-{run}"))
 }
 
+/// Removes the app directories under `out` left by runs that have ended, keeping this run's and any whose process
+/// `running` says is still alive. A run that exits before its own cleanup (a crash, a kill) leaves one behind.
+pub fn sweep_stale(out: &Path, running: impl Fn(u32) -> bool) {
+    let Ok(entries) = std::fs::read_dir(out) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(run) = name.to_str().and_then(|name| name.strip_prefix("app-")).and_then(|run| run.parse::<u32>().ok()) else {
+            continue;
+        };
+        if run != std::process::id() && !running(run) {
+            std::fs::remove_dir_all(entry.path()).ok();
+        }
+    }
+}
+
+/// Whether process `run` exists, by `ps`, which answers for another user's process too.
+pub fn running(run: u32) -> bool {
+    std::process::Command::new("/bin/ps")
+        .args(["-p", &run.to_string()])
+        .stdout(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
 /// Prints why the Lab can't go on and exits 1. gpui's quit is dispatched to the main queue, so it would never run
 /// before the exit; exiting is the quit.
 pub fn fail(why: impl Display) -> ! {
@@ -64,6 +88,23 @@ mod tests {
         for dir in [first_dir, second_dir] {
             fs::remove_dir_all(dir).unwrap();
         }
+    }
+
+    #[test]
+    fn a_launch_removes_the_directories_of_runs_that_have_ended() {
+        let out = std::env::temp_dir().join(format!("marlotte-lab-sweep-{}", std::process::id()));
+        let own = format!("app-{}", std::process::id());
+        for name in ["app-11", "app-12", own.as_str(), "app-x", "notes"] {
+            fs::create_dir_all(out.join(name)).unwrap();
+        }
+        sweep_stale(&out, |run| run == 12);
+        let mut left: Vec<String> = fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        let mut expected = vec!["app-12".to_string(), own, "app-x".to_string(), "notes".to_string()];
+        expected.sort();
+        assert_eq!(left, expected, "only the ended run's directory goes");
+        fs::remove_dir_all(out).unwrap();
+        assert!(running(std::process::id()) && !running(u32::MAX - 3));
     }
 
     /// The file standing where the app directory should be, for the run in a process of its own.

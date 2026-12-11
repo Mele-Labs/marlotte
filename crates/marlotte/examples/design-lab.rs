@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use gpui::{point, px, size, App, AppContext, Bounds, MouseMoveEvent, PlatformInput, TitlebarOptions, WindowBounds, WindowOptions};
-use marlotte::design_lab::launch::{app_dir, fail, prepare};
+use marlotte::design_lab::launch::{app_dir, fail, prepare, running, sweep_stale};
 use marlotte::design_lab::{catalogue, portraits, render_now, Comparing, DesignLab, Width};
 use marlotte::theme::{self, IllustrationPick, PackRef};
 use marlotte::theme_proof::{CREW_A, CREW_B, ILLUSTRATION};
@@ -66,6 +66,9 @@ fn main() {
     gpui_platform::application().run(move |cx: &mut App| {
         // Nothing in here panics: a panic unwinds through AppKit's launch event and aborts without its message.
         let app_dir = app_dir(std::process::id());
+        if let Some(out) = app_dir.parent() {
+            sweep_stale(out, running);
+        }
         prepare(&app_dir, cx);
 
         let mut selection = theme::current(cx).selection.clone();
