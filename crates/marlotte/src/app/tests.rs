@@ -161,3 +161,131 @@ fn unexposed_above_deck_has_no_way_to_the_engine_room() {
     app.keys("alt-cmd-down");
     assert_eq!(app.context(), Where::AboveDeck);
 }
+
+/// Opens the Lab on `component` in `state`.
+fn lab_on(app: &mut Mounted, component: &'static str, state: &'static str) -> (Entity<crate::design_lab::review::Review>, Entity<crate::design_lab::DesignLab>) {
+    let window = app.app.clone();
+    app.cx.update(|_, cx| window.update(cx, |app, cx| app.router.update(cx, |router, cx| {
+        router.go(Where::DesignLab);
+        cx.notify();
+    })));
+    app.cx.run_until_parked();
+    let (review, lab) = app.cx.update(|_, cx| {
+        let lab = window.read(cx).lab.as_ref().unwrap();
+        (lab.review.clone(), lab.design_lab.clone())
+    });
+    let shows = lab.clone();
+    app.cx.update(|window, cx| shows.update(cx, |lab, cx| lab.show(component, state, window, cx)));
+    app.cx.run_until_parked();
+    (review, lab)
+}
+
+#[test]
+fn the_review_switches_views_and_its_menus_set_the_state_and_the_width() {
+    use crate::design_lab::chrome::Mode;
+    use crate::design_lab::Width;
+    let mut app = mount("app-review", true);
+    let (review, lab) = lab_on(&mut app, "segmented-control", "chosen");
+    assert!(app.find(Role::RadioGroup, "View"));
+    assert!(app.find(Role::Toolbar, "Review"));
+    assert!(app.find(Role::Button, "State: Chosen"));
+    assert!(app.find(Role::Button, "Width: Fit"));
+    assert!(app.find(Role::Button, "This preview, Follows app"));
+
+    // State: the menu opens on the state shown, Down and Return pick the next, and focus returns to State.
+    let opener = app.cx.update(|_, cx| review.read(cx).focus_of_state());
+    app.cx.update(|window, cx| window.focus(&opener, cx));
+    app.press();
+    assert!(app.find(Role::Menu, "State"));
+    app.keys("down");
+    app.press();
+    assert_eq!(app.cx.update(|_, cx| lab.read(cx).pick.state), "none");
+    assert!(app.cx.update(|window, _| opener.is_focused(window)), "focus returns to State");
+    assert!(app.find(Role::Button, "State: None"));
+
+    // Width: Fit fills the canvas; a preset sizes the frame. Reference can't be chosen with no reference.
+    let opener = app.cx.update(|_, cx| review.read(cx).focus_of_width());
+    app.cx.update(|window, cx| window.focus(&opener, cx));
+    app.press();
+    assert!(app.find(Role::Menu, "Width"));
+    app.keys("down");
+    app.press();
+    assert_eq!(app.cx.update(|_, cx| lab.read(cx).pick.width), Width::Fixed(1440.));
+    assert!(app.find(Role::Button, "Width: 1440 pt"));
+
+    // Compare with no accepted reference says so, and leaving it puts the width back.
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::Compare, window, cx)));
+    app.cx.run_until_parked();
+    assert!(app.cx.debug_bounds("review.no-reference").is_some());
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::States, window, cx)));
+    app.cx.run_until_parked();
+    for tile in ["review.tile.chosen", "review.tile.none", "review.tile.focused", "review.tile.disabled"] {
+        assert!(app.cx.debug_bounds(tile).is_some(), "{tile}");
+    }
+    assert_eq!(app.cx.update(|_, cx| lab.read(cx).pick.width), Width::Fixed(1440.));
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::Specification, window, cx)));
+    app.cx.run_until_parked();
+    assert!(app.cx.debug_bounds("review.frame").is_some());
+}
+
+#[test]
+fn this_preview_changes_the_lab_alone_and_compare_pins_the_reference_theme() {
+    use crate::design_lab::chrome::Mode;
+    use crate::theme::{FIELDNOTES, MIDNIGHT};
+    let mut app = mount("app-preview", true);
+    let (review, lab) = lab_on(&mut app, "block-wrapper", "rest");
+    let appearance = |app: &mut Mounted| app.cx.update(|_, cx| lab.read(cx).theme(cx).appearance.manifest.id.clone());
+    let app_appearance = app.cx.update(|_, cx| crate::theme::current(cx).appearance.manifest.id.clone());
+    assert_eq!(app_appearance, MIDNIGHT);
+
+    // The popover opens with focus on the chosen appearance; Right and Return choose Midnight's neighbour.
+    let opener = app.cx.update(|_, cx| review.read(cx).focus_of_preview());
+    app.cx.update(|window, cx| window.focus(&opener, cx));
+    app.press();
+    assert!(app.find(Role::Dialog, "This preview"));
+    assert!(app.find(Role::Button, "Settings"), "Settings, inert");
+    app.keys("right right");
+    app.press();
+    assert_eq!(appearance(&mut app), FIELDNOTES);
+    assert_eq!(app.cx.update(|_, cx| crate::theme::current(cx).appearance.manifest.id.clone()), MIDNIGHT, "the app's own is untouched");
+    assert!(app.find(Role::Button, "This preview, Fieldnotes"));
+
+    // Escape closes it and focus returns to the button.
+    app.keys("escape");
+    assert!(!app.find(Role::Dialog, "This preview"));
+    assert!(app.cx.update(|window, _| opener.is_focused(window)));
+
+    // Block wrapper's rest has a Midnight reference alone, so Compare pins to Midnight and leaving lets go.
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::Compare, window, cx)));
+    app.cx.run_until_parked();
+    assert_eq!(app.cx.update(|_, cx| review.read(cx).pinned), Some(MIDNIGHT));
+    assert_eq!(appearance(&mut app), MIDNIGHT);
+    assert!(app.find(Role::Button, "This preview, Pinned to Midnight, the reference's theme"));
+    assert!(app.cx.debug_bounds("review.reference").is_some());
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::Preview, window, cx)));
+    app.cx.run_until_parked();
+    assert_eq!(appearance(&mut app), FIELDNOTES);
+
+    // Clear puts every choice back to the app's.
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.clear(window, cx)));
+    app.cx.run_until_parked();
+    assert_eq!(appearance(&mut app), MIDNIGHT);
+    assert!(app.find(Role::Button, "This preview, Follows app"));
+}
+
+#[test]
+fn full_canvas_puts_the_bar_and_sidebar_away_until_escape() {
+    let mut app = mount("app-full-canvas", true);
+    let (review, _) = lab_on(&mut app, "segmented-control", "chosen");
+    assert!(app.find(Role::Banner, "Top bar"));
+    app.keys("shift-cmd-f");
+    assert!(app.cx.update(|_, cx| review.read(cx).full_canvas));
+    assert!(!app.find(Role::Banner, "Top bar"));
+    assert!(app.find(Role::Button, "Exit full canvas"));
+    let exit = app.cx.update(|_, cx| review.read(cx).focus_of_exit());
+    assert!(app.cx.update(|window, _| exit.is_focused(window)), "focus moves to Exit full canvas");
+    app.keys("escape");
+    assert!(!app.cx.update(|_, cx| review.read(cx).full_canvas));
+    assert!(app.find(Role::Banner, "Top bar"));
+    assert!(app.find(Role::Button, "Full canvas"));
+}

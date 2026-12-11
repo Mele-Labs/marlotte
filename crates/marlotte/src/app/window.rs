@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, App, Context, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, Window};
+use gpui::{div, prelude::*, App, Context, Entity, FocusHandle, FontWeight, Role, Window};
 
 use super::engine_room::{landing, EngineRoomNav};
 use super::lab_nav::{Key, LabNav};
@@ -45,8 +45,6 @@ pub struct AppWindow {
     open_lab: FocusHandle,
     /// The window's own focus, where it starts, so the keyboard map answers before anything else has focus.
     root: FocusHandle,
-    /// The Lab's specimen across the whole window, with the bar and the sidebar put away.
-    pub full_canvas: bool,
 }
 
 impl AppWindow {
@@ -79,7 +77,8 @@ impl AppWindow {
                 }
                 lab
             });
-            let review = cx.new(|cx| Review::new(design_lab.clone(), cx));
+            let review = cx.new(|cx| Review::new(design_lab.clone(), window, cx));
+            cx.observe(&review, |_, _, cx| cx.notify()).detach();
             Lab { nav, review, design_lab }
         });
         let foot = cx.new(|cx| ContextLink::new(router.clone(), cx));
@@ -97,7 +96,6 @@ impl AppWindow {
             width: Rc::new(Cell::new(width)),
             open_lab: cx.focus_handle().tab_stop(true),
             root,
-            full_canvas: false,
         }
     }
 
@@ -120,8 +118,11 @@ impl AppWindow {
         }
         if now != self.shown {
             self.shown = now;
-            if now != Where::DesignLab {
-                self.full_canvas = false;
+            if let Some(lab) = self.lab.as_ref().filter(|_| now != Where::DesignLab) {
+                lab.review.update(cx, |review, cx| {
+                    review.full_canvas = false;
+                    cx.notify();
+                });
             }
             self.focus_into(now, window, cx);
         }
@@ -228,22 +229,17 @@ impl Render for AppWindow {
             .on_action(cx.listener(|this, _: &FindInLab, window, cx| {
                 if let (Where::DesignLab, Some(lab)) = (this.router.read(cx).context(), &this.lab) {
                     let search = lab.nav.read(cx).search.clone();
-                    this.full_canvas = false;
+                    lab.review.update(cx, |review, cx| {
+                        review.full_canvas = false;
+                        cx.notify();
+                    });
                     window.focus(&search, cx);
                     cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &ToggleFullCanvas, _, cx| {
-                if this.router.read(cx).context() == Where::DesignLab {
-                    this.full_canvas = !this.full_canvas;
-                    cx.notify();
-                }
-            }))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
-                if this.full_canvas && event.keystroke.key == "escape" {
-                    this.full_canvas = false;
-                    cx.notify();
-                    cx.stop_propagation();
+            .on_action(cx.listener(|this, _: &ToggleFullCanvas, window, cx| {
+                if let (Where::DesignLab, Some(lab)) = (this.router.read(cx).context(), &this.lab) {
+                    lab.review.update(cx, |review, cx| review.toggle_full_canvas(window, cx));
                 }
             }));
 
@@ -262,7 +258,8 @@ impl Render for AppWindow {
                 landing(open, &self.open_lab, window, &theme).into_any_element()
             }
         };
-        if self.full_canvas {
+        let full_canvas = context == Where::DesignLab && self.lab.as_ref().is_some_and(|lab| lab.review.read(cx).full_canvas);
+        if full_canvas {
             return label_root(root.child(measure(&self.width, cx)).child(page));
         }
 

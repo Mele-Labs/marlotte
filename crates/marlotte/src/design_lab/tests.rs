@@ -56,6 +56,10 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("action-card", &["requested", "focused", "pressed", "sending", "approved", "stale", "refused", "offline", "replayed"]),
         ("inspector-panel", &["open", "custom-height", "segment-focused", "shared-source"]),
         ("segmented-control", &["chosen", "none", "focused", "disabled"]),
+        ("lab-toolbar", &["preview", "compare", "changed", "focused"]),
+        ("this-preview", &["follows-app", "changed", "pinned"]),
+        ("mode-switch", &["preview", "compare", "focused"]),
+        ("tree-row", &["area", "area-unavailable", "family", "family-open", "entry", "selected", "cursor"]),
     ]);
     for listed in CATALOGUE {
         assert_eq!(entry(listed.id).map(|found| found.name), Some(listed.name));

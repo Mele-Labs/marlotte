@@ -48,6 +48,10 @@
     {"component": "run-receipt", "verdict": "none", "why": "No accepted reference for this component."},
     {"component": "action-card", "verdict": "none", "why": "No accepted reference for this component."},
     {"component": "inspector-panel", "verdict": "none", "why": "No accepted reference for this component."},
-    {"component": "segmented-control", "verdict": "none", "why": "No accepted reference for this component."}
+    {"component": "segmented-control", "verdict": "none", "why": "No accepted reference for this component."},
+    {"component": "lab-toolbar", "verdict": "none", "why": "No accepted reference for this component."},
+    {"component": "this-preview", "verdict": "none", "why": "No accepted reference for this component."},
+    {"component": "mode-switch", "verdict": "none", "why": "No accepted reference for this component."},
+    {"component": "tree-row", "verdict": "none", "why": "No accepted reference for this component."}
   ]
 }

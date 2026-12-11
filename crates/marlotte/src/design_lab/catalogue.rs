@@ -346,6 +346,42 @@ pub const CATALOGUE: &[Entry] = &[
         inset: None,
         mount: crate::voyage_slice::lab::segmented_specimen,
     },
+    Entry {
+        id: "lab-toolbar",
+        name: "Lab toolbar",
+        family: LAB_CHROME,
+        states: &["preview", "compare", "changed", "focused"],
+        specimens: &[],
+        inset: None,
+        mount: super::chrome::toolbar_specimen,
+    },
+    Entry {
+        id: "this-preview",
+        name: "This preview",
+        family: LAB_CHROME,
+        states: &["follows-app", "changed", "pinned"],
+        specimens: &[],
+        inset: None,
+        mount: super::chrome::this_preview_specimen,
+    },
+    Entry {
+        id: "mode-switch",
+        name: "Mode switch",
+        family: LAB_CHROME,
+        states: &["preview", "compare", "focused"],
+        specimens: &[],
+        inset: None,
+        mount: super::chrome::mode_switch_specimen,
+    },
+    Entry {
+        id: "tree-row",
+        name: "Tree row",
+        family: LAB_CHROME,
+        states: &["area", "area-unavailable", "family", "family-open", "entry", "selected", "cursor"],
+        specimens: &[],
+        inset: None,
+        mount: super::chrome::tree_row_specimen,
+    },
 ];
 
 pub fn entry(id: &str) -> Option<&'static Entry> {
