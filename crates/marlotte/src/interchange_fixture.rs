@@ -31,7 +31,10 @@ fn exchange() -> Command {
 }
 
 fn check(spec: &Value) -> (bool, Value) {
-    let path = std::env::temp_dir().join(format!("marlotte-check-{}.json", std::process::id()));
+    // A file of its own for each check, as the tests that check run at once in one process.
+    static CHECKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = CHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("marlotte-check-{}-{n}.json", std::process::id()));
     std::fs::write(&path, serde_json::to_vec(spec).unwrap()).unwrap();
     let output = Command::new("python3")
         .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/interchange/check.py"))
@@ -54,6 +57,28 @@ fn interchange_checker_takes_registry_tokens_and_semantic_media() {
     assert_eq!(report["issues"][0], "fields.empty: media reference 'art/empty.png' is a path or URL, not a semantic slot");
     spec["tokens"]["background"] = "maritime-deck".into();
     assert!(check(&spec).1["issues"].as_array().unwrap().contains(&"tokens.background: unregistered token 'maritime-deck'".into()));
+}
+
+/// A block's `source` is its URI and an optional named update rule, checked like any other version 1 field.
+#[test]
+fn interchange_checker_takes_a_block_source_with_a_named_update_rule() {
+    let mut spec: Value = serde_json::from_str(EDITED).unwrap();
+    spec["source"] = serde_json::json!({"uri": "voyage://v-04/plan", "updates": "on-sitting-completion"});
+    let (passed, report) = check(&spec);
+    assert!(passed, "{report}");
+    spec["source"] = serde_json::json!({"uri": "voyage://v-04/plan"});
+    assert!(check(&spec).0, "updates is optional");
+    let refused = |source: Value| {
+        let mut spec = spec.clone();
+        spec["source"] = source;
+        let (passed, report) = check(&spec);
+        assert!(!passed);
+        report["issues"][0].as_str().unwrap().to_owned()
+    };
+    assert_eq!(refused(serde_json::json!({"uri": "voyage://v-04/plan", "updates": "hourly"})), "source.updates: unknown rule 'hourly'");
+    assert_eq!(refused(serde_json::json!({"uri": ""})), "source.uri: nonempty string required");
+    assert_eq!(refused("voyage://v-04/plan".into()), "source: expected an object with uri and an optional updates");
+    assert_eq!(refused(serde_json::json!({"uri": "voyage://v-04/plan", "pack": "midnight"})), "source: expected an object with uri and an optional updates");
 }
 
 #[gpui::test]

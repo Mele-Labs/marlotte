@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 
 use serde::Deserialize;
 
+use crate::plugin_host::Source;
+
 pub const WORKSPACE: &str = include_str!("../../design/fixtures/voyage-slice/workspace.json");
 
 #[derive(Deserialize, Debug, Clone, PartialEq)]
@@ -43,7 +45,7 @@ pub struct Block {
     pub id: String,
     pub kind: String,
     pub title: String,
-    pub source: String,
+    pub source: Source,
     pub column: Column,
     /// A plugin block's plugin; a host kind has none.
     #[serde(default)]

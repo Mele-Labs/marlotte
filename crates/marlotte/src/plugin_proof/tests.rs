@@ -1545,3 +1545,32 @@ fn a_second_view_and_its_source_each_name_the_other_in_the_inspector() {
     assert!(open.label(Role::Group, "Source binding").is_none(), "Live switch checks has no other view");
     open.close();
 }
+
+/// A block that names its `source` shows the URI and its update rule in Source binding, shared or not; a second view
+/// carries the same source, with the shared-source lines under it.
+#[test]
+fn a_block_source_and_its_update_rule_show_in_source_binding() {
+    let mut cx = app();
+    let mut open = open("plugin-inspector-bound", &mut cx);
+    open.cx.simulate_resize(gpui::size(px(1440.), px(900.)));
+    let (first, checks) = open.page(|page, _| (page.blocks[0].entity_id(), page.blocks[2].entity_id()));
+    open.with_page(|page, _, cx| page.blocks[0].update(cx, |block, _| {
+        block.spec["source"] = serde_json::json!({"uri": "voyage://v-04/plan", "updates": "on-sitting-completion"});
+    }));
+    let rule = "Auto-updates on Sitting completion".to_owned();
+    assert_eq!(open.page(|page, cx| page.binding_words(first, cx)), Some(("voyage://v-04/plan".into(), vec![rule.clone()])));
+    assert_eq!(open.page(|page, cx| page.binding_words(checks, cx)), None, "no source and no other view");
+    let button = open.drawn("inspect-0".into()).center();
+    open.click(button);
+    assert!(open.label(Role::Group, "Source binding").is_some(), "drawn with no other view");
+
+    open.with_page(|page, _, cx| {
+        page.pick_up(first, false, true, cx);
+        page.aim_at(Spot::new(0, 3), cx);
+        page.drop_block(cx);
+    });
+    let view = open.page(|page, _| page.blocks[3].entity_id());
+    let shared = vec![rule, "Also shown: position 1 of 4".into(), "Each view keeps its own place and height".into()];
+    assert_eq!(open.page(|page, cx| page.binding_words(view, cx)), Some(("voyage://v-04/plan".into(), shared)));
+    open.close();
+}

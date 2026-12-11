@@ -19,9 +19,10 @@ use gpui::{
     Context, DispatchPhase, Entity, EntityId, FocusHandle, KeyDownEvent, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Orientation, Pixels, Point, Role, ScrollHandle, SharedString, Subscription, Toggled, WeakEntity, Window,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{field_text, set_enabled, Draw, Plugins, Status, HOST_NS, MISSING_BOUNDS};
+use super::{field_text, set_enabled, Draw, Plugins, Source, Status, HOST_NS, MISSING_BOUNDS};
 use crate::inspector::{field_note, field_row, field_stacked, inspector_panel, inspector_section};
 use crate::labels::labelled;
 use crate::shared_states::{button, chip, ring, ring_around, segmented, state_body, state_chip, Look, Outcome, Run, Segment, State, Why};
@@ -113,6 +114,11 @@ impl Block {
 
     pub fn title(&self) -> SharedString {
         self.spec["label"].as_str().unwrap_or(self.kind()).to_owned().into()
+    }
+
+    /// The source the instance names, where it names one it can read.
+    pub fn source(&self) -> Option<Source> {
+        Source::deserialize(self.spec.get("source")?).ok()
     }
 
     pub fn evidence(&self) -> Option<SharedString> {
@@ -1408,13 +1414,14 @@ impl Page {
     }
 
     /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
-    /// Its sections are Layout & Placement, Source binding where another view shares the block's source, and the block.
+    /// Its sections are Layout & Placement, Source binding where the block names its source or another view shares it,
+    /// and the block.
     fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
         let page = cx.entity().downgrade();
         let data = block.read(cx);
         let title = data.title();
-        let sections = [Some(self.placement(id, data, page.clone(), theme, window, cx)), self.binding(id, data, theme, cx), Some(about(data, theme, cx))];
+        let sections = [Some(self.placement(id, data, page.clone(), theme, window, cx)), self.binding(id, theme, cx), Some(about(data, theme, cx))];
         let close: Run = Rc::new(move |window: &mut Window, cx: &mut App| {
             page.update(cx, |page, cx| page.close_inspector(window, cx)).ok();
         });
@@ -1454,17 +1461,31 @@ impl Page {
         ], theme).into_any_element()
     }
 
-    /// Source binding, where another view shows the same source: the source, and where each other view sits (ledger
-    /// v16 D4).
-    fn binding(&self, id: EntityId, data: &Block, theme: &ThemeSnapshot, cx: &App) -> Option<AnyElement> {
-        let others = self.shared_with(id, cx);
-        if others.is_empty() {
+    /// Source binding's words for `block`, where the block names its source or another view shows the same one: the
+    /// source, its URI or else the instance it was made from, and the lines under it, its update rule and where each
+    /// other view sits (ledger v16 D4).
+    pub fn binding_words(&self, block: EntityId, cx: &App) -> Option<(String, Vec<String>)> {
+        let others = self.shared_with(block, cx);
+        let data = self.blocks[self.place(block)?].read(cx);
+        let bound = data.source();
+        if others.is_empty() && bound.is_none() {
             return None;
         }
-        let source = source_of(data.spec["instance_id"].as_str().unwrap_or_default()).to_owned();
+        let (source, mut lines) = match bound {
+            Some(Source { uri, updates }) => (uri, updates.map(|updates| updates.words().to_owned()).into_iter().collect()),
+            None => (source_of(data.spec["instance_id"].as_str().unwrap_or_default()).to_owned(), vec![]),
+        };
+        if !others.is_empty() {
+            lines.extend(others.into_iter().map(|at| format!("Also shown: {at}")));
+            lines.push("Each view keeps its own place and height".into());
+        }
+        Some((source, lines))
+    }
+
+    fn binding(&self, id: EntityId, theme: &ThemeSnapshot, cx: &App) -> Option<AnyElement> {
+        let (source, lines) = self.binding_words(id, cx)?;
         let mut fields = vec![field_stacked("Source", source, theme).into_any_element()];
-        fields.extend(others.into_iter().map(|at| field_note(format!("Also shown: {at}"), theme).into_any_element()));
-        fields.push(field_note("Each view keeps its own place and height", theme).into_any_element());
+        fields.extend(lines.into_iter().map(|line| field_note(line, theme).into_any_element()));
         Some(inspector_section("inspector.source", "Source binding", fields, theme).into_any_element())
     }
 }

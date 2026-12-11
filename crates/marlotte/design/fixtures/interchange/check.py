@@ -11,6 +11,7 @@ import sys
 REGISTRY = Path(__file__).resolve().parents[2] / "registry/v1.json"
 ID = re.compile(r"[a-z][a-z0-9_.-]*")
 INTERACTIVE = {"button", "checkbox", "combobox", "link", "menuitem", "radio", "slider", "switch", "tab", "textbox"}
+UPDATE_RULES = {"on-sitting-completion"}
 
 
 class Parts(HTMLParser):
@@ -54,6 +55,18 @@ def media_issues(where, reference, registry):
     else:
         return [f"{where}: unknown media family {family!r}"]
     return []
+
+
+def source_issues(source):
+    """A block's source is {"uri": string, "updates": rule}, `updates` optional."""
+    if not isinstance(source, dict) or not source.keys() <= {"uri", "updates"}:
+        return ["source: expected an object with uri and an optional updates"]
+    errors = []
+    if not isinstance(source.get("uri"), str) or not source["uri"].strip():
+        errors.append("source.uri: nonempty string required")
+    if "updates" in source and source["updates"] not in UPDATE_RULES:
+        errors.append(f"source.updates: unknown rule {source['updates']!r}")
+    return errors
 
 
 def validate(spec, operation_ids, registry, html=None):
@@ -109,6 +122,8 @@ def validate(spec, operation_ids, registry, html=None):
         for name, value in fields.items():
             if isinstance(value, dict) and "media" in value:
                 errors += media_issues(f"fields.{name}", value["media"], registry)
+    if "source" in spec:
+        errors += source_issues(spec["source"])
     for part in focus:
         if part not in parts:
             errors.append(f"focus: unknown part {part}")

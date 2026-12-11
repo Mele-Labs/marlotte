@@ -10,9 +10,9 @@
     { "id": "my-tasks", "label": "My tasks", "glyph": "tasks", "count": 5, "why": "Not in this build." }
   ],
   "blocks": [
-    { "id": "b_plan", "kind": "voyage-plan", "title": "Plan Steps & Dependencies", "source": "voyage://v-04/plan", "column": "left" },
+    { "id": "b_plan", "kind": "voyage-plan", "title": "Plan Steps & Dependencies", "source": { "uri": "voyage://v-04/plan", "updates": "on-sitting-completion" }, "column": "left" },
     {
-      "id": "b_resources", "kind": "linked-resources", "title": "Linked Resources", "source": "voyage://v-04/resources", "column": "left",
+      "id": "b_resources", "kind": "linked-resources", "title": "Linked Resources", "source": { "uri": "voyage://v-04/resources" }, "column": "left",
       "resources": [
         {
           "id": "pr_42", "reference": "pr/42", "title": "Tighten GPUI focus traversal across block wrappers",
@@ -20,8 +20,8 @@
         }
       ]
     },
-    { "id": "b_checks", "kind": "check-run", "plugin": "fleet.checks", "title": "Live Verification", "source": "voyage://v-04/checks", "column": "right" },
-    { "id": "b_note", "kind": "crew-note", "title": "First mate · Note", "source": "voyage://v-04/crew/first-mate", "column": "right",
+    { "id": "b_checks", "kind": "check-run", "plugin": "fleet.checks", "title": "Live Verification", "source": { "uri": "voyage://v-04/checks" }, "column": "right" },
+    { "id": "b_note", "kind": "crew-note", "title": "First mate · Note", "source": { "uri": "voyage://v-04/crew/first-mate" }, "column": "right",
       "note": "Fieldnotes passed all 48 contrast assertions. Ready to capture the baseline diff once you approve Step 2." }
   ]
 }

@@ -53,4 +53,11 @@ The host draws the kind's shared unavailable state in the same place, and export
 Unavailable, offline, repair, loading and error are fixture outcomes a kind can expose, drawn by shared components in the native library rather than by each kind.
 A kind's `fixtures` can name them without declaring them again.
 
+**A block can name its source.**
+An instance's optional `source` is an object: `uri`, the string the block's content comes from, and an optional `updates`, the named rule by which the block takes new content without being asked.
+Version 1 names one rule, `on-sitting-completion`; a block without `updates` changes only when asked.
+The source belongs to the instance, never to a renderer's namespace under `extensions`, so a second view of the block carries the same source.
+The renderer supplies the rule's words, as Marlotte's inspector draws `on-sitting-completion` as "Auto-updates on Sitting completion".
+Reject a `source` with any other member, a `uri` that is not a nonempty string, or an `updates` that names no rule.
+
 The Voyage row acceptance fixture changes the label, token, action and slot and compares the exported component after native rendering.

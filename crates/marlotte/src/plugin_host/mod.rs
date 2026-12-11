@@ -81,6 +81,31 @@ pub struct CustomPart {
     pub label: String,
 }
 
+/// Where a block's content comes from: an instance's optional `source`, an additive interchange version 1 field. It
+/// belongs to the block, so a second view of it carries the same source.
+#[derive(Deserialize, Debug, Clone, PartialEq)]
+pub struct Source {
+    pub uri: String,
+    /// When the block takes new content from its source by itself. A block without one changes only when asked.
+    #[serde(default)]
+    pub updates: Option<Updates>,
+}
+
+/// A source's update rule, by name. The renderer supplies the words.
+#[derive(Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Updates {
+    OnSittingCompletion,
+}
+
+impl Updates {
+    pub fn words(self) -> &'static str {
+        match self {
+            Updates::OnSittingCompletion => "Auto-updates on Sitting completion",
+        }
+    }
+}
+
 /// Makes a custom view from the instance's fields. The host owns the focus handle the content must track, so it
 /// can move focus in and out.
 pub type MakeView = fn(&Value, FocusHandle, &mut App) -> Result<AnyView, String>;
