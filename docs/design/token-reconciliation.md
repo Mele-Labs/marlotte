@@ -111,7 +111,7 @@ Every colour role below is **Theme**, family appearance, and named the same in r
 | `code-surface` / `on-code-surface` | `#0D141C` / `#E3E9EE` | `#1A2023` / `#E6ECEF` | same | Not in any specimen's config. Fieldnotes keeps a dark code surface. |
 | `success` / `on-success` | `#86CBBB` / `#0D141C` | `#2E5A44` / `#FFFFFF` | same | `success` = `primary` in both themes |
 | `execution` / `on-execution` | `#83B6D9` / `#0D141C` | `#2C5E7A` / `#FFFFFF` | same | |
-| `coordination` / `on-coordination` | `#8FA2F7` / `#0D141C` | `#5B4B7D` / `#FFFFFF` | same | |
+| `coordination` / `on-coordination` | `#8FA2F7` / `#0D141C` | `#5B4B7D` / `#FFFFFF` | same | Means simulated only (Design Lab proposal decision 20). Midnight's pack binds `#C9A7EC`, provisional, so a simulated mark no longer shares the focus hue; see the Missing row in [authority.md](authority.md). |
 | `attention` / `on-attention` | `#E3B47D` / `#0D141C` | `#8A5218` / `#FFFFFF` | same | |
 | `failure` / `on-failure` | `#D98282` / `#0D141C` | `#9B3F2D` / `#FFFFFF` | same | |
 | `focus` | `#8FA2F7` | `#586FD5` | same | **Resolved by the owner's ruling 1** (ledger entries `focus-ring-offset` and `fieldnotes-focus-colour` in [design-ledger.md](design-ledger.md)). One `focus` role, 2pt wide, 2pt offset. Midnight `focus` = `coordination`; Fieldnotes `focus` moves from `#2E5A44` (its `primary`) to `#586FD5`, which holds 3:1 on every ground including `code-surface`. The ring is still invisible flush on a primary fill, so the offset is required (see Contrast). |

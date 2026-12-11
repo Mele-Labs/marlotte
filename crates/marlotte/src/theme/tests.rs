@@ -526,6 +526,28 @@ fn the_drag_edge_holds_against_the_preview_and_the_canvas() {
     }
 }
 
+/// `coordination` means simulated and nothing else, so a simulated mark never takes the focus ring's hue: the two sit
+/// at least 30 degrees apart in every built-in pack. The Simulated label is text, so it reads 4.5:1 on the grounds a
+/// Lab frame sits on. Midnight's split is an engineering proposal, provisional in authority.md.
+#[test]
+fn a_simulated_mark_never_shares_the_focus_hue() {
+    let host = &registry().host.accessibility;
+    for id in [MIDNIGHT, FIELDNOTES] {
+        let pack = load_dir(&Path::new(BUILT_IN).join(id), &mut Decoded::new()).unwrap();
+        let color = |role: &str| match pack.tokens[role] {
+            Token::Color(color) => color,
+            _ => unreachable!(),
+        };
+        let apart = (color("coordination").h - color("focus").h).abs();
+        let degrees = apart.min(1.0 - apart) * 360.0;
+        assert!(degrees >= 30.0, "{id}: coordination is {degrees:.0} degrees from focus");
+        for ground in ["window", "canvas", "surface", "elevated"] {
+            let ratio = contrast(color("coordination"), color(ground));
+            assert!(ratio >= host.min_text_contrast, "{id}: coordination on {ground} is {ratio:.2}:1");
+        }
+    }
+}
+
 /// `ink-decorative` is for marks that carry no meaning of their own. No text role of a built-in pack refers to it or
 /// shares its colour, and no source line that names it paints text with it.
 #[test]
