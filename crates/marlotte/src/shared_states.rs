@@ -420,7 +420,12 @@ pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<
 
 /// `menu` under the control it opens from, its right edge on the control's, over everything else.
 pub fn menu_below(menu: Labelled, theme: &ThemeSnapshot) -> impl IntoElement {
-    div().absolute().top(relative(1.)).right_0().pt(theme.space("1"))
+    menu_under(menu, theme.space("1"), theme)
+}
+
+/// `menu_below`, `gap` below the bottom of what holds it.
+pub fn menu_under(menu: Labelled, gap: Pixels, theme: &ThemeSnapshot) -> impl IntoElement {
+    div().absolute().top(relative(1.)).right_0().pt(gap)
         .child(deferred(anchored().anchor(Anchor::TopRight).snap_to_window_with_margin(theme.space("2")).child(menu)).with_priority(2))
 }
 

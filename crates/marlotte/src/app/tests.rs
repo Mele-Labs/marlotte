@@ -301,6 +301,18 @@ fn tab_past_either_end_of_this_preview_closes_it() {
 }
 
 #[test]
+fn this_preview_opens_flush_below_the_toolbar() {
+    let mut app = mount("app-preview-below", true);
+    let (review, _) = lab_on(&mut app, "block-wrapper", "rest");
+    let opener = app.cx.update(|_, cx| review.read(cx).focus_of_preview());
+    app.cx.update(|window, cx| window.focus(&opener, cx));
+    app.press();
+    let toolbar = app.cx.debug_bounds("review.toolbar").expect("the toolbar");
+    let popover = app.cx.debug_bounds("review.preview").expect("the popover");
+    assert_eq!(popover.top(), toolbar.bottom(), "the popover starts at the toolbar's bottom edge, past its hairline");
+}
+
+#[test]
 fn fit_centres_a_specimen_of_its_own_size_and_a_page_fills_the_stage() {
     let mut app = mount("app-review-fit", true);
     let (_, lab) = lab_on(&mut app, "segmented-control", "chosen");

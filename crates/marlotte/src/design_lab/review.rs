@@ -18,7 +18,7 @@ use super::chrome::{
 use super::references::{pairing, Verdict};
 use super::{built_in, compare, portraits, widths, Comparing, DesignLab, LabScope, Width};
 use crate::labels::{labelled, Labelled};
-use crate::shared_states::{button, closed_floating, dismiss_layer, keycap, menu, menu_below, open_floating, segmented, Look, MenuItem, Run, Segment};
+use crate::shared_states::{button, closed_floating, dismiss_layer, keycap, menu, menu_below, menu_under, open_floating, segmented, Look, MenuItem, Run, Segment};
 use crate::theme::{self, IllustrationPick, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 
 /// The component index, which names each entry's source.
@@ -476,14 +476,22 @@ impl Review {
         let reference = lab.reference(preview);
         let verdict = pairing(entry.id, lab.pick.state, &preview.appearance.manifest.id, preview.selection.character_art).map(|pairing| pairing.verdict);
         // After the source, the reference takes a separator of its own, as the symbol does.
-        let after = if path.is_some() || symbol.is_some() { "· " } else { "" };
+        let after = (path.is_some() || symbol.is_some()).then(|| small("·", "ink-secondary", theme));
+        // The source is code, so it is mono; the reference and its verdict are words, in sans.
+        let words = |text: String, ink: &str| theme.text("label-md").apply(div()).text_color(theme.color(ink)).child(text);
+        let reference = match (reference, verdict) {
+            (Some(reference), Some(Verdict::Equivalent)) => Some(format!("{} · Equivalent", reference.id)),
+            (Some(reference), _) => Some(format!("{} · Anatomy only", reference.id)),
+            (None, _) => None,
+        };
         let status = div().flex().items_center().gap(theme.space("2")).min_w_0()
             .children(path.map(|path| small(path, "ink-secondary", theme)))
             .children(symbol.map(|symbol| small(format!("· {symbol}"), "ink-secondary", theme)))
-            .child(match (reference, verdict) {
-                (Some(reference), Some(Verdict::Equivalent)) => small(format!("{after}Reference {} · Equivalent", reference.id), "ink-muted", theme),
-                (Some(reference), _) => small(format!("{after}Reference {} · Anatomy only", reference.id), "ink-muted", theme),
-                (None, _) => small(format!("{after}No accepted reference"), "ink-muted", theme),
+            .children(after)
+            .child(match reference {
+                Some(reference) => div().flex().items_center().gap(theme.space("1")).child(words("Reference".into(), "ink-muted"))
+                    .child(words(reference, "ink-secondary")),
+                None => words("No accepted reference".into(), "ink-secondary"),
             });
         let choose = |mode: Mode| act(this, move |review, window, cx| review.set_mode(mode, window, cx));
         let title = labelled(div().id("review.title").child(theme.text("headline-lg").apply(div()).text_color(theme.color("ink-primary")).child(entry.name)),
@@ -599,12 +607,15 @@ impl Review {
             };
             let app = theme.appearance.manifest.label.clone();
             let pinned = self.pinned.map(|_| "Compare shows the reference's theme.".into());
-            menu_below(preview_panel(PreviewPanel { app: app.into(), appearance, pinned, assets, motion, clear }, close.clone(), window, theme), theme)
+            // Flush under the toolbar, past its hairline.
+            menu_under(preview_panel(PreviewPanel { app: app.into(), appearance, pinned, assets, motion, clear }, close.clone(), window, theme),
+                theme.layout("hairline"), theme)
         });
         // Tab past either end of the popover closes it. The popover is deferred, so its stops come last in the window's
-        // order: leaving goes back to the button, and Tab then on to the stop after it.
+        // order: leaving goes back to the button, and Tab then on to the stop after it. The button sits in a column as
+        // tall as the toolbar, so the popover opens from the toolbar's edge.
         let leave = this.clone();
-        div().relative().min_w_0().child(control)
+        div().relative().h_full().flex().items_center().min_w_0().child(control)
             .when_some(panel, |control, panel| control.child(dismiss_layer(close, window)).child(panel)
                 .on_key_down(move |event: &KeyDownEvent, window, cx| {
                     let keystroke = &event.keystroke;

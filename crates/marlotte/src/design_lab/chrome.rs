@@ -168,7 +168,8 @@ pub fn toolbar(left: Vec<AnyElement>, right: Vec<AnyElement>, theme: &ThemeSnaps
         .border_b(theme.layout("hairline")).border_color(theme.color("divider"))
         .child(div().flex().items_center().gap(theme.space("2")).children(left))
         .child(div().flex_1())
-        .child(div().flex().items_center().gap(theme.space("2")).min_w_0().children(right));
+        // As tall as the bar, so a popover can open from the bar's edge rather than its control's.
+        .child(div().h_full().flex().items_center().gap(theme.space("2")).min_w_0().children(right));
     labelled(bar, Role::Toolbar, "Review")
 }
 
@@ -193,7 +194,7 @@ pub struct PreviewPanel {
 
 /// This preview's popover: what the Lab previews in, which never changes the app's own. Escape closes it.
 pub fn preview_panel(panel: PreviewPanel, close: Run, window: &Window, theme: &Arc<ThemeSnapshot>) -> Labelled {
-    let heading = |words: &'static str| theme.text("label-md").apply(div()).text_color(theme.color("ink-secondary")).child(words);
+    let heading = |words: &'static str| theme.text("label-md").apply(div()).text_color(theme.color("on-elevated")).child(words);
     let choice = |choice: Choice| segmented(choice.id, choice.name, choice.segments, choice.chosen, window, theme);
     let PreviewPanel { app, appearance, pinned, assets, motion, clear } = panel;
     let header = div().flex().items_center().justify_between().gap(theme.space("4"))
