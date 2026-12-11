@@ -99,12 +99,24 @@ impl FleetError {
         self
     }
 
-    pub fn unknown_op(op: &str, v: Option<u32>) -> Self {
-        let message = match v {
-            Some(v) => format!("There is no operation {op} version {v}."),
-            None => format!("There is no operation {op}."),
+    /// `accepted` is the versions of `op` this Fleet runs, oldest first; empty when it has no
+    /// operation of that name. A refusal of a version names them, and carries them as `accepted`.
+    pub fn unknown_op(op: &str, v: Option<u32>, accepted: &[u32]) -> Self {
+        let (Some(v), [rest @ .., last]) = (v, accepted) else {
+            return Self::new(ErrorCode::UnknownOp, format!("There is no operation {op}."));
         };
-        Self::new(ErrorCode::UnknownOp, message)
+        let runs = match rest {
+            [] => format!("version {last}"),
+            _ => {
+                let rest: Vec<String> = rest.iter().map(u32::to_string).collect();
+                format!("versions {} and {last}", rest.join(", "))
+            }
+        };
+        Self::new(
+            ErrorCode::UnknownOp,
+            format!("There is no operation {op} version {v}. This Fleet runs {runs}."),
+        )
+        .with("accepted", accepted.to_vec())
     }
 
     /// `field` is the input's path, such as `part.line`, or empty for the input as a whole.
@@ -193,5 +205,23 @@ impl Reply {
                 .map_err(|e| FleetError::internal(format!("The reply's result did not read: {e}."))),
             (None, None) => Err(FleetError::internal("The reply had neither result nor error.")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_op_names_the_versions_this_fleet_runs() {
+        let several = FleetError::unknown_op("reports.list", Some(4), &[1, 2, 3]);
+        assert_eq!(
+            several.message,
+            "There is no operation reports.list version 4. This Fleet runs versions 1, 2 and 3."
+        );
+        assert_eq!(several.details["accepted"], serde_json::json!([1, 2, 3]));
+        let none = FleetError::unknown_op("reports.nope", Some(1), &[]);
+        assert_eq!(none.message, "There is no operation reports.nope.");
+        assert!(none.details.get("accepted").is_none());
     }
 }
