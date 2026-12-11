@@ -9,6 +9,9 @@ use std::process::Command;
 use serde::{Deserialize, Serialize};
 
 pub const CHECK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/visual-check/check.py");
+/// The least score, in percent, at which a native capture is within tolerance of its reference. Provisional
+/// (authority.md, Provisional).
+pub const TOLERANCE: f32 = 99.0;
 /// Where the Lab writes native captures and difference images.
 pub const OUT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/design-lab");
 

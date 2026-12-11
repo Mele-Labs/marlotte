@@ -16,7 +16,7 @@ use super::chrome::{
     full_canvas_button, mode_switch, popup_button, preview_choices, preview_panel, PREVIEW_CHOICES, PREVIEW_STOPS, separator, this_preview_button, toolbar, Mode, PreviewPanel,
 };
 use super::references::{pairing, Verdict};
-use super::{built_in, portraits, widths, Comparing, DesignLab, Width};
+use super::{built_in, compare, portraits, widths, Comparing, DesignLab, LabScope, Width};
 use crate::labels::{labelled, Labelled};
 use crate::shared_states::{button, closed_floating, dismiss_layer, keycap, menu, menu_below, open_floating, segmented, Look, MenuItem, Run, Segment};
 use crate::theme::{self, IllustrationPick, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
@@ -183,10 +183,15 @@ impl Review {
         if self.mode == Mode::States {
             let entry = self.lab.read(cx).entry();
             if self.tiles.as_ref().map(|(id, _)| *id) != Some(entry.id) {
+                // Each tile reports its content to a cell of its own: two specimens drawn into one cell would each
+                // move it, and redraw the window, every frame.
                 let scope = self.lab.read(cx).scope.clone();
                 // A focused state's specimen takes focus as it mounts; the person's stays where it was.
                 let had = window.focused(cx);
-                let tiles = entry.states.iter().map(|state| (*state, (entry.mount)(state, &scope, window, cx))).collect();
+                let tiles = entry.states.iter().map(|state| {
+                    let scope = LabScope { content: Rc::default(), ..scope.clone() };
+                    (*state, (entry.mount)(state, &scope, window, cx))
+                }).collect();
                 self.tiles = Some((entry.id, tiles));
                 if let Some(had) = had {
                     window.focus(&had, cx);
@@ -421,13 +426,21 @@ fn source(text: &str) -> (Option<&str>, Option<&str>) {
     (path, symbol)
 }
 
+/// The comparator's verdict on `score`, in words and the ink they take. The differing regions are listed either way.
+pub fn tolerance(score: f32) -> (&'static str, &'static str) {
+    match score >= compare::TOLERANCE {
+        true => ("Within tolerance", "on-window"),
+        false => ("Outside tolerance", "failure"),
+    }
+}
+
 fn small(text: impl Into<SharedString>, ink: &str, theme: &ThemeSnapshot) -> gpui::Div {
     theme.text("mono-sm").apply(div()).text_color(theme.color(ink)).child(text.into())
 }
 
-/// The canvas's frame: the specimen on the preview's `window`, at `size` or filling what holds it. The frame reports
-/// its bounds for Compare and the caption, and asks for a redraw when they change.
-fn frame(lab: &DesignLab, size: Option<(f32, f32)>, preview: &ThemeSnapshot, theme: &ThemeSnapshot, review: WeakEntity<Review>) -> gpui::Div {
+/// The canvas's frame: the specimen on the preview's `window`, at `size` or filling what holds it, inside a hairline
+/// where `edged`. The frame reports its bounds for Compare and the caption, and asks for a redraw when they change.
+fn frame(lab: &DesignLab, size: Option<(f32, f32)>, edged: bool, preview: &ThemeSnapshot, theme: &ThemeSnapshot, review: WeakEntity<Review>) -> gpui::Div {
     let bounds = lab.frame.clone();
     let measure = canvas(move |now, _, cx| {
         if bounds.get() != now {
@@ -439,7 +452,7 @@ fn frame(lab: &DesignLab, size: Option<(f32, f32)>, preview: &ThemeSnapshot, the
     }, |_, _, _, _| {}).absolute().size_full();
     let inner = div().debug_selector(|| "review.frame".into()).relative().overflow_hidden().bg(preview.color("window"))
         .child(measure).child(div().size_full().child(lab.native.clone()));
-    let edge = div().flex().border(theme.layout("hairline")).border_color(theme.color("divider"));
+    let edge = div().flex().when(edged, |edge| edge.border(theme.layout("hairline")).border_color(theme.color("divider")));
     match size {
         Some((width, height)) => edge.flex_none().child(inner.w(px(width)).h(px(height))),
         None => edge.flex_1().min_h_0().child(inner.size_full()),
@@ -628,20 +641,28 @@ impl Review {
                 });
             }
         }, |_, _, _, _| {}).absolute().size_full();
-        let base = div().id("review.canvas").relative().flex_1().min_h_0().flex().flex_col().gap(theme.space("2")).p(theme.space("8")).child(measure);
+        let base = div().id("review.canvas").debug_selector(|| "review.canvas".into()).relative().flex_1().min_h_0().flex().flex_col().child(measure);
+        let pad = |base: gpui::Stateful<gpui::Div>| base.gap(theme.space("2")).p(theme.space("8"));
         match self.mode {
             Mode::Preview => {
-                let size = (!self.fit).then(|| lab.frame_size(preview));
-                let (width, height) = size.unwrap_or_else(|| {
+                // Fit hugs a specimen that reports its content, padded as its mount pads it, and centres it; one that
+                // fills its frame fills the stage. The caption gives the specimen's own size where it has one.
+                let size = match self.fit {
+                    true => lab.fitted(),
+                    false => Some(lab.frame_size(preview)),
+                };
+                let (width, height) = lab.content_size().or(size).unwrap_or_else(|| {
                     let bounds = lab.frame.get();
                     (f32::from(bounds.size.width).round(), f32::from(bounds.size.height).round())
                 });
-                let frame = frame(lab, size, preview, theme, this.clone());
-                base.when(!self.fit, |stage| stage.overflow_scroll())
+                let shown = div().flex().flex_col().gap(theme.space("2"))
                     .child(simulated(None, theme))
-                    .child(frame)
-                    .child(small(format!("{width} × {height} pt"), "ink-muted", theme))
-                    .into_any_element()
+                    .child(frame(lab, size, true, preview, theme, this.clone()))
+                    .child(small(format!("{width} × {height} pt"), "ink-muted", theme));
+                match size {
+                    Some(_) => pad(base.overflow_scroll()).child(shown.flex_none().m_auto()).into_any_element(),
+                    None => pad(base).child(shown.flex_1().min_h_0()).into_any_element(),
+                }
             }
             Mode::Compare => self.compare(lab, preview, side_by_side, base, window, theme, this),
             Mode::States => {
@@ -654,7 +675,7 @@ impl Review {
                         .child(div().flex().border(theme.layout("hairline")).border_color(theme.color("divider"))
                             .child(div().w(px(TILE.0)).h(px(TILE.1)).overflow_hidden().bg(preview.color("window")).child(view.clone())))
                 });
-                base.overflow_scroll().child(simulated(None, theme)).child(div().flex().flex_wrap().gap(theme.space("6")).children(tiles)).into_any_element()
+                pad(base).overflow_scroll().child(simulated(None, theme)).child(div().flex().flex_wrap().gap(theme.space("6")).children(tiles)).into_any_element()
             }
             Mode::Specification => {
                 let size = (!self.fit).then(|| lab.frame_size(preview));
@@ -669,7 +690,7 @@ impl Review {
                     .child(small(format!("{height} pt"), "ink-secondary", theme));
                 let measured = div().flex().flex_col().gap(theme.space("2")).min_w_0().when(self.fit, |measured| measured.flex_1())
                     .child(across.when(!self.fit, |across| across.w(px(width) + theme.space("12"))))
-                    .child(div().flex().when(self.fit, |row| row.flex_1().min_h_0()).child(down).child(frame(lab, size, preview, theme, this.clone())));
+                    .child(div().flex().when(self.fit, |row| row.flex_1().min_h_0()).child(down).child(frame(lab, size, true, preview, theme, this.clone())));
                 let entry = lab.entry();
                 let (text, drawn) = index_row(entry.id).unwrap_or(("", ""));
                 let inset = entry.inset.map_or("None".to_owned(), |name| format!("{name} · {} pt", f32::from(theme.layout(name))));
@@ -686,7 +707,7 @@ impl Review {
                     .child(line(text.replace('`', "")))
                     .child(section("DRAWN BY"))
                     .child(line(drawn.replace('`', "")));
-                base.child(div().flex().flex_1().min_h_0().gap(theme.space("6")).child(div().flex().flex_col().flex_1().min_w_0().gap(theme.space("2"))
+                pad(base).child(div().flex().flex_1().min_h_0().gap(theme.space("6")).child(div().flex().flex_col().flex_1().min_w_0().gap(theme.space("2"))
                     .child(simulated(None, theme)).child(measured)).child(panel)).into_any_element()
             }
         }
@@ -698,29 +719,45 @@ impl Review {
         let entry = lab.entry();
         let found = pairing(entry.id, lab.pick.state, &preview.appearance.manifest.id, preview.selection.character_art);
         let reference = lab.reference(preview).filter(|_| found.is_some_and(|pairing| pairing.verdict != Verdict::None));
-        let base = base.bg(preview.color("window")).overflow_scroll();
+        let base = base.bg(preview.color("window"));
         let Some(reference) = reference else {
             let why = found.map_or("No accepted reference for this component.", |pairing| pairing.why.as_str());
             let notice = div().debug_selector(|| "review.no-reference".into()).flex().flex_col().gap(theme.space("1")).p(theme.space("4"))
                 .rounded(theme.length("radius-sm")).border(theme.layout("hairline")).border_color(theme.color("divider")).bg(theme.color("elevated"))
                 .child(theme.text("label-md").apply(div()).text_color(theme.color("on-elevated")).child("No accepted reference"))
                 .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(why.to_owned()));
-            return base.child(div().flex().child(notice)).child(simulated(None, preview))
-                .child(frame(lab, Some(lab.frame_size(preview)), preview, preview, this.clone())).into_any_element();
+            return base.overflow_scroll().gap(theme.space("2")).p(theme.space("8")).child(div().flex().child(notice)).child(simulated(None, preview))
+                .child(frame(lab, Some(lab.frame_size(preview)), true, preview, preview, this.clone())).into_any_element();
         };
-        let fixture = found.and_then(|pairing| pairing.fixture.as_deref());
-        // The pair sits on the preview's window, so its captions take the preview's ink, and each frame keeps its own width.
-        let caption = small(format!("REFERENCE · crop {} × {}", reference.crop.width, reference.crop.height), "ink-secondary", preview);
-        let reference_side = div().flex().flex_col().flex_none().items_start().gap(theme.space("2")).child(caption)
-            .children(lab.images.get(reference.id.as_str()).map(|crop| img(ImageSource::Image(crop.clone()))
-                .debug_selector(|| "review.reference".into()).w(px(reference.crop.width)).h(px(reference.crop.height))));
-        let native_side = div().flex().flex_col().flex_none().items_start().gap(theme.space("2")).child(simulated(Some(fixture.unwrap_or("specimen")), preview))
-            .child(frame(lab, Some(lab.frame_size(preview)), preview, preview, this.clone()));
+        // The pairing names where its fixture is kept; the caption gives the fixture's own name.
+        let fixture = found.and_then(|pairing| pairing.fixture.as_deref()).and_then(|fixture| fixture.rsplit(['#', ':']).next());
+        let native_head = match fixture {
+            Some(fixture) => format!("fixture {fixture} · {}", preview.appearance.manifest.label),
+            None => preview.appearance.manifest.label.to_string(),
+        };
+        // The pair sits on the preview's window, so its captions and wells take the preview's ink. Each side is a head,
+        // the picture in a dashed well and the picture's size under it.
+        let well = |picture: AnyElement| div().flex().p(theme.space("1")).border(theme.layout("hairline")).border_dashed()
+            .border_color(preview.color("divider")).child(picture);
+        let side = |head: gpui::Div, picture: AnyElement, foot: String| div().flex().flex_col().flex_none().items_start().gap(theme.space("2"))
+            .child(head).child(well(picture)).child(small(foot, "ink-muted", preview));
+        let crop = &reference.crop;
+        let reference_side = side(small(format!("REFERENCE · {} · crop {}, {}", reference.specimen, crop.x, crop.y), "ink-secondary", preview),
+            match lab.images.get(reference.id.as_str()) {
+                Some(image) => img(ImageSource::Image(image.clone())).debug_selector(|| "review.reference".into()).w(px(crop.width)).h(px(crop.height))
+                    .into_any_element(),
+                None => div().w(px(crop.width)).h(px(crop.height)).into_any_element(),
+            },
+            format!("{} × {} pt · captured at {}×", crop.width, crop.height, reference.device_scale));
+        let (width, height) = lab.content_size().unwrap_or_else(|| lab.frame_size(preview));
+        let native_side = side(simulated(Some(&native_head), preview), frame(lab, Some(lab.frame_size(preview)), false, preview, theme, this.clone())
+            .into_any_element(), format!("{} × {} pt", width.round(), height.round()));
         let stacked = self.stacked || !side_by_side;
-        let pair = div().flex().gap(theme.space("8")).when(stacked, |pair| pair.flex_col()).child(reference_side).child(native_side);
-        // Labelled by what it is, so its numbers read as a measurement rather than an approval.
-        let bar = div().debug_selector(|| "review.comparator".into()).flex().items_center().gap(theme.space("4"))
-            .p(theme.space("3")).rounded(theme.length("radius-sm")).bg(theme.color("elevated")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+        let pair = div().flex().items_center().gap(theme.space("8")).when(stacked, |pair| pair.flex_col()).child(reference_side).child(native_side);
+        // Labelled by what it is, so its numbers read as a measurement rather than an approval. Docked at the canvas's
+        // foot, under the pair however far the pair scrolls.
+        let bar = div().debug_selector(|| "review.comparator".into()).flex().flex_none().items_center().gap(theme.space("4"))
+            .px(theme.space("8")).py(theme.space("3")).bg(theme.color("window")).border_t(theme.layout("hairline")).border_color(theme.color("divider"))
             .child(small("COMPARATOR", "ink-secondary", theme));
         let line = |words: String, ink: &str| theme.text("body-sm").apply(div()).text_color(theme.color(ink)).child(words);
         let (bar, diff) = match (found.map(|pairing| pairing.verdict), &lab.comparing) {
@@ -739,7 +776,10 @@ impl Review {
                 let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
                 let words = format!("{:.1}% match outside text · {} masked · {}", score.score,
                     count(score.text.boxes, "text box", "text boxes"), count(score.regions.len(), "region differs", "regions differ"));
-                (bar.child(line(words, "on-elevated")).child(div().flex_1()).child(labelled(toggle, Role::Button, shows)), self.differences.then(|| diff.clone()))
+                let (verdict, ink) = tolerance(score.score);
+                let verdict = theme.text("label-md").apply(div()).debug_selector(|| "review.tolerance".into()).text_color(theme.color(ink)).child(verdict);
+                (bar.child(line(words, "ink-secondary")).child(verdict).child(div().flex_1()).child(labelled(toggle, Role::Button, shows)),
+                    self.differences.then(|| diff.clone()))
             }
             (Some(Verdict::Equivalent), Some(Comparing::Failed(why))) => (bar.child(line(why.to_string(), "failure")), None),
             (Some(Verdict::Equivalent), _) => (bar.child(line("Comparing…".into(), "ink-secondary")), None),
@@ -748,11 +788,13 @@ impl Review {
                 (bar.child(line(format!("Anatomy only, not scored. {why}"), "ink-secondary")), None)
             }
         };
-        base.child(pair)
-            .children(diff.map(|diff| div().flex().flex_col().gap(theme.space("2")).child(small("DIFFERENCES", "ink-secondary", theme))
-                .child(img(ImageSource::Image(diff)).debug_selector(|| "review.diff".into()).w(px(reference.crop.width)).h(px(reference.crop.height)))))
-            .child(bar)
-            .into_any_element()
+        let differences = diff.map(|diff| side(small("DIFFERENCES", "ink-secondary", preview),
+            img(ImageSource::Image(diff)).debug_selector(|| "review.diff".into()).w(px(crop.width)).h(px(crop.height)).into_any_element(),
+            format!("{} × {} pt", crop.width, crop.height)));
+        // Auto margins centre the pair where it fits and let it scroll from its top-left where it doesn't.
+        let stage = div().id("review.stage").flex_1().min_h_0().flex().flex_col().overflow_scroll().p(theme.space("8"))
+            .child(div().m_auto().flex().flex_col().items_center().gap(theme.space("8")).child(pair).children(differences));
+        base.child(stage).child(bar).into_any_element()
     }
 }
 

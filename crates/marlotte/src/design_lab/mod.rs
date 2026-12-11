@@ -66,11 +66,31 @@ pub enum Comparing {
     Scored { what: SharedString, crop: Crop, score: Score, diff: Arc<Image> },
 }
 
-/// What a specimen is mounted under: the Lab's own theme scope, and the feed that stands in for Fleet's.
+/// What a specimen is mounted under: the Lab's own theme scope, the feed that stands in for Fleet's, and where the
+/// specimen reports its content.
 #[derive(Clone)]
 pub struct LabScope {
     pub theme: theme::Scope,
     pub feed: Rc<RefCell<dyn Feed>>,
+    pub content: Content,
+}
+
+/// Where a specimen's own content lay in the last frame drawn, inside the padding and surface its mount gives it.
+/// `None` for one that fills its frame, such as a page or a shell.
+pub type Content = Rc<Cell<Option<Bounds<Pixels>>>>;
+
+/// `element`, reporting where it lies to `content`. A change redraws the window, so the review fits its frame to it.
+/// Give each drawn specimen a cell of its own, kept across renders: a cell two specimens share, or one made afresh on
+/// each render, changes every frame and redraws the window without end.
+pub fn measured(content: &Content, element: impl IntoElement) -> gpui::Div {
+    let content = content.clone();
+    let measure = canvas(move |now, window, cx| {
+        if content.get() != Some(now) {
+            content.set(Some(now));
+            window.defer(cx, |window, _| window.refresh());
+        }
+    }, |_, _, _, _| {}).absolute().size_full();
+    div().relative().flex().child(element).child(measure)
 }
 
 /// The Lab's feed. The Lab never reaches Fleet: nothing arrives, and a call goes nowhere.
@@ -88,7 +108,7 @@ impl Feed for Simulated {
 impl LabScope {
     /// The app's theme and the simulated feed, for a specimen mounted outside the Lab.
     pub fn app() -> Self {
-        LabScope { theme: theme::Scope::App, feed: Rc::new(RefCell::new(Simulated)) }
+        LabScope { theme: theme::Scope::App, feed: Rc::new(RefCell::new(Simulated)), content: Rc::default() }
     }
 }
 
@@ -120,7 +140,7 @@ impl DesignLab {
         let app = theme::current(cx);
         let reduce_motion = cx.reduce_motion();
         let preview = cx.new(|_| Arc::new(ThemeSnapshot::clone(&app).with_reduce_motion(reduce_motion)));
-        let scope = LabScope { theme: theme::Scope::Local(preview.clone()), feed: Rc::new(RefCell::new(Simulated)) };
+        let scope = LabScope { theme: theme::Scope::Local(preview.clone()), feed: Rc::new(RefCell::new(Simulated)), content: Rc::default() };
         let first = &CATALOGUE[0];
         let pick = Pick { component: first.id, state: first.states[0], width: Width::Fixed(widths()[0]) };
         Self {
@@ -150,6 +170,7 @@ impl DesignLab {
         self.pick.component = entry.id;
         self.pick.state = state;
         self.listed = entry;
+        self.scope.content.set(None);
         self.native = (entry.mount)(state, &self.scope, window, cx);
         cx.notify();
     }
@@ -207,6 +228,22 @@ impl DesignLab {
 
     fn inset(&self) -> f32 {
         self.entry().inset.map_or(0., |name| registry().host.layout[name])
+    }
+
+    /// The specimen's own width and height in points, where it reports them and has any.
+    pub fn content_size(&self) -> Option<(f32, f32)> {
+        let size = self.scope.content.get()?.size;
+        let (width, height) = (f32::from(size.width).round(), f32::from(size.height).round());
+        (width > 0. && height > 0.).then_some((width, height))
+    }
+
+    /// The frame that holds the specimen's content with its mount's padding the same on every side, where it reports
+    /// its content.
+    pub fn fitted(&self) -> Option<(f32, f32)> {
+        let (width, height) = self.content_size()?;
+        let (content, frame) = (self.scope.content.get()?.origin, self.frame.get().origin);
+        let (left, top) = (f32::from(content.x - frame.x).max(0.), f32::from(content.y - frame.y).max(0.));
+        Some(((width + 2. * left).round(), (height + 2. * top).round()))
     }
 
     /// The native frame's width and height in points.

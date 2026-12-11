@@ -109,6 +109,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | `block-height-presets` | provisional until native validation; not bound yet | [design-ledger.md](design-ledger.md#block-height-presets) |
 | Motion Lab v1.4 tokens (nine durations 0 to 320 ms, four curves, waterline 10pt and arrival 7pt offsets), to be reconciled with `motion-curves-and-durations` | provisional until native validation | [motion-tokens.json](motion-lab-v1.4/motion-tokens.json) |
 | `addendum-01`, its 10B-FN composition | review candidate | [reference-index.md](reference-index.md#addendum-01) |
+| The Design Lab comparator's tolerance: a capture whose score (pixels outside text that match) is at least 99.0% reads "Within tolerance", below it "Outside tolerance"; differing regions are listed either way. `TOLERANCE` in `design_lab/compare.rs` | provisional (coordinator, 10 Dec 2026) | [Design Lab proposal](proposals/integrated-design-lab/README.md) decision 17 |
 
 ### Superseded
 

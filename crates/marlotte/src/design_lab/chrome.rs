@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use gpui::{div, prelude::*, transparent_black, AnyElement, AnyView, App, Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, SharedString, Window};
 
-use super::LabScope;
+use super::{measured, Content, LabScope};
 use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
 use crate::shared_states::{button, disabled_button, inert, keycap, segmented, with_tip, Look, Run, Segment};
@@ -232,8 +232,8 @@ pub fn preview_panel(panel: PreviewPanel, close: Run, window: &Window, theme: &A
     labelled(body, Role::Dialog, "This preview")
 }
 
-/// A chrome specimen's drawing: its state, its tab stops, and the snapshot it draws with.
-type Draw = fn(&str, &[FocusHandle; CHROME_STOPS], &Arc<ThemeSnapshot>, &Window) -> AnyElement;
+/// A chrome specimen's drawing: its state, its tab stops, where it reports its content, and the snapshot it draws with.
+type Draw = fn(&str, &[FocusHandle; CHROME_STOPS], &Content, &Arc<ThemeSnapshot>, &Window) -> AnyElement;
 
 /// Tab stops enough for This preview's choices, Clear and its button.
 const CHROME_STOPS: usize = PREVIEW_STOPS + 2;
@@ -244,18 +244,20 @@ struct Chrome {
     state: String,
     focus: [FocusHandle; CHROME_STOPS],
     scope: theme::Scope,
+    content: Content,
     draw: Draw,
 }
 
 impl Render for Chrome {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.scope.theme(cx);
-        (self.draw)(&self.state, &self.focus, &theme, window)
+        (self.draw)(&self.state, &self.focus, &self.content, &theme, window)
     }
 }
 
 fn chrome(state: &str, scope: &LabScope, draw: Draw, window: &mut Window, cx: &mut App) -> AnyView {
-    let view = cx.new(|cx| Chrome { state: state.to_owned(), focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), scope: scope.theme.clone(), draw });
+    let view = cx.new(|cx| Chrome { state: state.to_owned(), focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)), scope: scope.theme.clone(),
+        content: scope.content.clone(), draw });
     if state.contains("focused") {
         let focus = view.read(cx).focus[0].clone();
         window.focus(&focus, cx);
@@ -276,7 +278,7 @@ fn nothing() -> Run {
 const CHANGED: &str = "Fieldnotes · Reduce Motion on";
 
 pub fn toolbar_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
-    chrome(state, scope, |state, focus, theme, window| {
+    chrome(state, scope, |state, focus, content, theme, window| {
         let left = match state {
             "compare" => vec![
                 segmented("review.layout", "Layout", vec![
@@ -296,7 +298,7 @@ pub fn toolbar_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: 
             this_preview_button(summary, &focus[2], false, nothing(), window, theme).into_any_element(),
             full_canvas_button(&focus[3], nothing(), window, theme).into_any_element(),
         ];
-        div().size_full().bg(theme.color("window")).child(toolbar(left, right, theme)).into_any_element()
+        div().size_full().bg(theme.color("window")).child(measured(content, div().w_full().child(toolbar(left, right, theme)))).into_any_element()
     }, window, cx)
 }
 
@@ -347,7 +349,7 @@ pub fn preview_choices(chosen: [Option<usize>; 5], pinned: bool, focus: &[FocusH
 }
 
 pub fn this_preview_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
-    chrome(state, scope, |state, focus, theme, window| {
+    chrome(state, scope, |state, focus, content, theme, window| {
         let pinned = state == "pinned";
         let chosen = match state {
             "changed" => [Some(2), Some(0), Some(0), Some(0), Some(1)],
@@ -369,25 +371,25 @@ pub fn this_preview_specimen(state: &str, scope: &LabScope, window: &mut Window,
             motion,
             clear,
         };
-        on_window(theme, div().flex().flex_col().items_start().gap(theme.space("1"))
+        on_window(theme, div().flex().child(measured(content, div().flex().flex_col().items_start().gap(theme.space("1"))
             .child(this_preview_button(summary, &focus[PREVIEW_STOPS + 1], true, nothing(), window, theme))
-            .child(preview_panel(panel, nothing(), window, theme)))
+            .child(preview_panel(panel, nothing(), window, theme)))))
     }, window, cx)
 }
 
 pub fn mode_switch_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
-    chrome(state, scope, |state, focus, theme, window| {
+    chrome(state, scope, |state, focus, content, theme, window| {
         let chosen = if state == "compare" { Mode::Compare } else { Mode::Preview };
         // The chosen view is the tab stop, so a focused switch focuses it: the first handle is the chosen one's.
         let at = Mode::ALL.iter().position(|mode| *mode == chosen).unwrap_or(0);
         let mut handles: [FocusHandle; 4] = std::array::from_fn(|at| focus[at].clone());
         handles.swap(0, at);
-        on_window(theme, div().flex().pl(theme.space("3")).child(mode_switch(chosen, &handles, |_| nothing(), window, theme)))
+        on_window(theme, div().flex().pl(theme.space("3")).child(measured(content, mode_switch(chosen, &handles, |_| nothing(), window, theme))))
     }, window, cx)
 }
 
 pub fn tree_row_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
-    chrome(state, scope, |state, _, theme, _| {
+    chrome(state, scope, |state, _, content, theme, _| {
         let (words, item, selected, cursor) = match state {
             "area" => ("Component catalogue", TreeItem::Area { why: None }, false, false),
             "area-unavailable" => ("Motion Lab", TreeItem::Area { why: Some("Not available yet") }, false, false),
@@ -399,6 +401,6 @@ pub fn tree_row_specimen(state: &str, scope: &LabScope, window: &mut Window, cx:
         };
         let row = tree_row("specimen", words, item, selected, cursor, Some(nothing()), theme);
         div().size_full().bg(theme.color("sidebar")).p(theme.space("3"))
-            .child(div().w(theme.layout("sidebar_width") - theme.space("3") * 2.).child(row)).into_any_element()
+            .child(measured(content, div().w_full().child(row)).w(theme.layout("sidebar_width") - theme.space("3") * 2.)).into_any_element()
     }, window, cx)
 }

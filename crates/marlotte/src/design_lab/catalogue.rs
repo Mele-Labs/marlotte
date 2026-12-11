@@ -3,7 +3,7 @@
 
 use gpui::{div, point, prelude::*, px, AnyView, App, Context, Entity, Modifiers, MouseButton, MouseMoveEvent, PlatformInput, Window};
 
-use super::{illustrations, portraits, LabScope};
+use super::{illustrations, measured, portraits, Content, LabScope};
 use crate::plugin_host::page::{Page, Spot};
 use crate::plugin_proof::{column_specs, page_specs, AUDIT};
 use crate::shared_states::Outcome;
@@ -561,41 +561,47 @@ fn column_layout(state: &str, scope: &LabScope, window: &mut Window, cx: &mut Ap
 }
 
 /// Draws a production element from its scope's theme on every render, so a theme switch redraws it in place. The
-/// draw is given the snapshot and whether Reduce Motion is on.
+/// draw is given the snapshot and whether Reduce Motion is on. One of a size of its own reports it to `content`; one
+/// that flows to the frame's width reports nothing, so its frame fills the stage.
 struct Drawn {
     state: String,
     scope: theme::Scope,
+    content: Option<Content>,
     draw: fn(&str, &ThemeSnapshot, bool) -> gpui::AnyElement,
 }
 
 impl Render for Drawn {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.scope.theme(cx);
-        (self.draw)(&self.state, &theme, theme.reduce_motion(cx))
+        let drawn = (self.draw)(&self.state, &theme, theme.reduce_motion(cx));
+        match &self.content {
+            Some(content) => div().flex().child(measured(content, drawn)).into_any_element(),
+            None => drawn,
+        }
     }
 }
 
-fn drawn(state: &str, scope: &LabScope, draw: fn(&str, &ThemeSnapshot, bool) -> gpui::AnyElement, cx: &mut App) -> AnyView {
-    cx.new(|_| Drawn { state: state.to_owned(), scope: scope.theme.clone(), draw }).into()
+fn drawn(state: &str, scope: &LabScope, sized: bool, draw: fn(&str, &ThemeSnapshot, bool) -> gpui::AnyElement, cx: &mut App) -> AnyView {
+    cx.new(|_| Drawn { state: state.to_owned(), scope: scope.theme.clone(), content: sized.then(|| scope.content.clone()), draw }).into()
 }
 
 /// The first mate in the state, the role the artwork-pack specimen draws, as its avatar alone.
 fn crew_avatar(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, scope, |state, theme, reduce_motion| avatar("first-mate", state, theme, reduce_motion), cx)
+    drawn(state, scope, true, |state, theme, reduce_motion| avatar("first-mate", state, theme, reduce_motion), cx)
 }
 
 /// Every role's portrait from the current crew pick, at each avatar size on a surface, through the crew chain, or
 /// under its alignment overlay.
 fn crew_portraits(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, scope, portraits::draw, cx)
+    drawn(state, scope, false, portraits::draw, cx)
 }
 
 /// The slot's art, or nothing at all: an empty slot collapses.
 fn illustration_slot(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, scope, |slot, theme, _| div().children(illustration(slot, theme)).into_any_element(), cx)
+    drawn(state, scope, false, |slot, theme, _| div().children(illustration(slot, theme)).into_any_element(), cx)
 }
 
 /// The voyage atmosphere art in 10A's banner or validation_08's thumbnail, from the current illustration pick.
 fn voyage_atmosphere(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, scope, |state, theme, _| illustrations::draw(state, theme), cx)
+    drawn(state, scope, false, |state, theme, _| illustrations::draw(state, theme), cx)
 }

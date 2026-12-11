@@ -301,6 +301,46 @@ fn tab_past_either_end_of_this_preview_closes_it() {
 }
 
 #[test]
+fn fit_centres_a_specimen_of_its_own_size_and_a_page_fills_the_stage() {
+    let mut app = mount("app-review-fit", true);
+    let (_, lab) = lab_on(&mut app, "segmented-control", "chosen");
+    for _ in 0..3 {
+        app.cx.update(|window, _| window.refresh());
+        app.cx.run_until_parked();
+    }
+    let (content, padding) = app.cx.update(|_, cx| {
+        let lab = lab.read(cx);
+        (lab.content_size(), f32::from(lab.theme(cx).layout("document_padding")))
+    });
+    let (width, height) = content.expect("the segmented control reports its size");
+    let frame = app.cx.debug_bounds("review.frame").expect("the frame");
+    let canvas = app.cx.debug_bounds("review.canvas").expect("the canvas");
+    // The frame holds the control with its mount's padding on every side, and sits in the stage's middle.
+    assert_eq!((f32::from(frame.size.width), f32::from(frame.size.height)), (width + 2. * padding, height + 2. * padding));
+    assert!(width < 600., "{width} is the control's, not the stage's");
+    let off = f32::from(frame.center().x - canvas.center().x).abs();
+    assert!(off <= 1., "the frame is {off} pt off the stage's middle");
+
+    // A page reports no size of its own, so the frame fills the stage.
+    app.cx.update(|window, cx| lab.update(cx, |lab, cx| lab.show("block-wrapper", "rest", window, cx)));
+    for _ in 0..3 {
+        app.cx.update(|window, _| window.refresh());
+        app.cx.run_until_parked();
+    }
+    assert_eq!(app.cx.update(|_, cx| lab.read(cx).content_size()), None);
+    let frame = app.cx.debug_bounds("review.frame").expect("the frame");
+    assert!(f32::from(frame.size.width) > f32::from(canvas.size.width) - 2. * 64., "the page's frame fills the stage");
+}
+
+#[test]
+fn the_comparator_reads_within_tolerance_from_99_percent() {
+    use crate::design_lab::review::tolerance;
+    assert_eq!(tolerance(99.0).0, "Within tolerance");
+    assert_eq!(tolerance(100.0).0, "Within tolerance");
+    assert_eq!(tolerance(98.9).0, "Outside tolerance");
+}
+
+#[test]
 fn full_canvas_puts_the_bar_and_sidebar_away_until_escape() {
     let mut app = mount("app-full-canvas", true);
     let (review, _) = lab_on(&mut app, "segmented-control", "chosen");
