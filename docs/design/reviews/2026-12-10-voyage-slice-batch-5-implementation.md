@@ -213,4 +213,14 @@ Dispatched as the `ux-reviewer` subagent (`ux-review-workflow.md`, Dispatch). I 
 
 ## Resolution
 
-Filled in by the owning Job.
+Filled in by the owning Job, session 3cffcbec.
+
+| Finding | Status | Commit | What changed |
+|---|---|---|---|
+| UXR-20261210-voyage-slice-batch-5-59 | resolved | bebfada | The page stacks its columns where the width it leaves them, past its padding and an inspector beside them, is under `columns_stack_below`; `layout_at` no longer decides columns. The role stays provisional, now measured on that width at 904: the default 7/5 split's narrower column at `narrow_min_width` past the divider and gaps. With the 240 sidebar and the inspector beside, the columns stack at 1100, 1280 and 1440 and stand side by side at 1600; without the inspector and with the 240 sidebar inline they stack from 1024 to 1207 and stand side by side from 1208 (904 left). Because the overlay sidebar takes no width, they stand side by side again from 968 to 1023 and stack below 968. `lab::tests::the_columns_stack_where_the_inspector_leaves_them_too_little_width`. The value goes to the owner at the checkpoint, as this record asks. |
+| UXR-20261210-voyage-slice-batch-5-60 | resolved | bebfada | One tab stop: the chosen choice, or else the first usable one. Up and Down move as Left and Right. Asserted in `plugin_proof::tests::the_inspector_offers_height_presets_where_a_press_and_a_drag_are_one_undo_entry_each`. |
+| UXR-20261210-voyage-slice-batch-5-61 | resolved | bebfada | `Page::inspect` takes the opener's focus handle; closing returns focus to it. `plugin_proof::tests::an_inspector_opened_from_a_read_button_returns_focus_to_it`, by Escape and by Close. |
+| UXR-20261210-voyage-slice-batch-5-62 | resolved | bebfada | The eyebrow and Selected share a line, the title has the line under them; Close stays at the right beside, top left as a sheet. Module comment fixed. Asserted in `plugin_proof::tests::below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_with_close_at_its_top_left`. |
+| UXR-20261210-voyage-slice-batch-5-63 | resolved | bebfada | The group sits out by a choice's padding, so its words line up with the field names. Asserted in the presets test above. |
+| UXR-20261210-voyage-slice-batch-5-64 | declined | | Reference 07 governs the chosen-segment fill. Decided by the coordinating Job. |
+| UXR-20261210-voyage-slice-batch-5-65 | resolved | bebfada | Width reads "7 of 12 columns". |
