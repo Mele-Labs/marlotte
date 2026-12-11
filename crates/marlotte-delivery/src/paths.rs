@@ -1,0 +1,123 @@
+//! Where things live: the data dir, the updater's own files inside it, and the staging area beside the installed app.
+
+use std::path::{Path, PathBuf};
+
+/// The bundle identifier `scripts/bundle-app` signs with. A manifest or app that names another is not ours.
+pub const BUNDLE_ID: &str = "com.melelabs.marlotte";
+
+/// The SHA-1 of Marlotte Dev's certificate, the self-signed identity `scripts/bundle-app` signs with. The pin.
+pub const SIGNER_SHA1: &str = "fa368c50afa701756e20b8c6b275a8641b9fdcdd";
+
+/// The Releases feed `.github/workflows/nightly.yml` publishes to.
+pub const FEED: &str = "https://api.github.com/repos/Mele-Labs/marlotte/releases";
+
+/// Where Marlotte keeps this Mac's data: `~/Library/Application Support/Marlotte`.
+///
+/// Nothing in the app writes a data or support dir yet, so this is the one place the path is defined. `None` when
+/// `HOME` is unset.
+pub fn data_dir() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(PathBuf::from(home).join("Library/Application Support/Marlotte"))
+}
+
+/// The `.app` bundle an executable runs from, such as `/Applications/Marlotte.app` for
+/// `/Applications/Marlotte.app/Contents/MacOS/Marlotte`. `None` for a binary outside a bundle, such as `cargo run`'s.
+pub fn installed_app(exe: &Path) -> Option<PathBuf> {
+    exe.ancestors().find(|dir| dir.extension().is_some_and(|ext| ext == "app")).map(Path::to_path_buf)
+}
+
+/// The updater's files. Its own state sits in `Updates/` inside the data dir, which snapshots leave out; the app it
+/// stages and the build it keeps sit in `.Marlotte-updates/` beside the installed app, on the same volume, so each
+/// swap is a rename.
+#[derive(Debug, Clone)]
+pub(crate) struct Layout {
+    pub data: PathBuf,
+    pub updates: PathBuf,
+    pub app: PathBuf,
+    beside: PathBuf,
+}
+
+impl Layout {
+    pub fn new(data: &Path, app: &Path) -> Self {
+        let parent = app.parent().map(Path::to_path_buf).unwrap_or_default();
+        Self { data: data.to_path_buf(), updates: data.join("Updates"), app: app.to_path_buf(), beside: parent.join(".Marlotte-updates") }
+    }
+
+    pub fn state(&self) -> PathBuf {
+        self.updates.join("state.json")
+    }
+
+    pub fn log(&self) -> PathBuf {
+        self.updates.join("log.jsonl")
+    }
+
+    pub fn pending(&self) -> PathBuf {
+        self.updates.join("launch-pending.json")
+    }
+
+    pub fn session(&self) -> PathBuf {
+        self.updates.join("session.json")
+    }
+
+    pub fn recovery(&self) -> PathBuf {
+        self.updates.join("recovered.json")
+    }
+
+    /// Left by `confirm_healthy` when the switch it confirms changed `marlotte-fleetd`, until Fleet is restarted.
+    pub fn fleetd_changed(&self) -> PathBuf {
+        self.updates.join("fleetd-changed")
+    }
+
+    pub fn downloads(&self) -> PathBuf {
+        self.updates.join("downloads")
+    }
+
+    pub fn snapshots(&self) -> PathBuf {
+        self.updates.join("snapshots")
+    }
+
+    /// Where a build is unpacked: `.Marlotte-updates/staged/<tag>/`.
+    pub fn staging(&self, tag: &str) -> PathBuf {
+        self.beside.join("staged").join(tag)
+    }
+
+    /// The build kept for Revert.
+    pub fn previous(&self) -> PathBuf {
+        self.beside.join("previous/Marlotte.app")
+    }
+
+    /// Where the build being left goes for the moment between two renames.
+    pub fn leaving(&self) -> PathBuf {
+        self.beside.join("leaving/Marlotte.app")
+    }
+
+    /// Where a revert moves the previous build, so the build it leaves can take the previous slot.
+    pub fn returning(&self) -> PathBuf {
+        self.beside.join("returning/Marlotte.app")
+    }
+
+    /// The watchdog script a switch or revert leaves running.
+    pub fn watchdog(&self) -> PathBuf {
+        self.updates.join("watchdog.sh")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_is_the_enclosing_bundle() {
+        let exe = Path::new("/Applications/Marlotte.app/Contents/MacOS/Marlotte");
+        assert_eq!(installed_app(exe), Some(PathBuf::from("/Applications/Marlotte.app")));
+        assert_eq!(installed_app(Path::new("/repo/target/debug/marlotte-app")), None);
+    }
+
+    #[test]
+    fn staging_sits_beside_the_app() {
+        let layout = Layout::new(Path::new("/data"), Path::new("/Apps/Marlotte.app"));
+        assert_eq!(layout.staging("build-2-abcdef0"), Path::new("/Apps/.Marlotte-updates/staged/build-2-abcdef0"));
+        assert_eq!(layout.previous(), Path::new("/Apps/.Marlotte-updates/previous/Marlotte.app"));
+        assert_eq!(layout.log(), Path::new("/data/Updates/log.jsonl"));
+    }
+}

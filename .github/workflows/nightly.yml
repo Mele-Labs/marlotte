@@ -1,0 +1,121 @@
+name: nightly
+
+# Every merge to main publishes a signed Marlotte.app as a Nightly prerelease: the zip, its sha256 and manifest.json.
+# promote.yml marks one as Beta or Stable later, without rebuilding.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  nightly:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # A merge of docs alone publishes nothing. A run started by hand always publishes.
+      - name: Does the change touch code
+        id: code
+        env:
+          BASE: ${{ github.event.before }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif grep -qvE '^(docs/.*|.*\.md)$' <<< "$files"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs changed; publishing nothing"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Name the build
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUN: ${{ github.run_number }}
+        run: |
+          tag="build-$RUN-${GITHUB_SHA::7}"
+          {
+            echo "MARLOTTE_BUILD=$tag"
+            echo "MARLOTTE_CHANNEL=nightly"
+            echo "MARLOTTE_COMMIT=$GITHUB_SHA"
+          } >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        if: steps.code.outputs.run == 'true'
+      # MARLOTTE_BUILD, _CHANNEL and _COMMIT are in the environment, so the binary names the build it is.
+      - name: Build
+        if: steps.code.outputs.run == 'true'
+        run: cargo build --release -p marlotte-app -p marlotte-fleetd -p marlotte-cli
+      - name: Load the signing identity
+        id: keychain
+        if: steps.code.outputs.run == 'true'
+        env:
+          P12: ${{ secrets.MARLOTTE_DEV_P12 }}
+          P12_PASSWORD: ${{ secrets.MARLOTTE_DEV_P12_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/marlotte-signing.keychain-db"
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          security create-keychain -p "$password" "$keychain"
+          echo "path=$keychain" >> "$GITHUB_OUTPUT"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/marlotte-dev.p12"
+          security import "$RUNNER_TEMP/marlotte-dev.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/marlotte-dev.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" > /dev/null
+          # Keychain paths hold no spaces; each is its own argument.
+          # shellcheck disable=SC2046
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+      - name: Bundle and sign
+        if: steps.code.outputs.run == 'true'
+        env:
+          MARLOTTE_KEYCHAIN: ${{ steps.keychain.outputs.path }}
+        run: scripts/bundle-app target/release/marlotte-app dist
+      # The runner has a window server; --smoke opens the window hidden, prints the build and quits.
+      - name: Smoke
+        if: steps.code.outputs.run == 'true'
+        run: |
+          smoke=$(dist/Marlotte.app/Contents/MacOS/Marlotte --smoke)
+          echo "$smoke"
+          [ "$(printf '%s' "$smoke" | jq -r .build)" = "$MARLOTTE_BUILD" ]
+          [ "$(printf '%s' "$smoke" | jq -r .commit)" = "$MARLOTTE_COMMIT" ]
+          # Fleet's service and the CLI ship inside the app, where find_fleetd and the CLI link look.
+          [ -x dist/Marlotte.app/Contents/MacOS/marlotte-fleetd ]
+          [ -x dist/Marlotte.app/Contents/MacOS/marlotte-cli ]
+      - name: Publish
+        if: steps.code.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          zip="Marlotte-$MARLOTTE_BUILD.zip"
+          notes="$(git log -1 --format=%s "$GITHUB_SHA")
+
+          Built from $COMMIT_URL"
+          gh release create "$MARLOTTE_BUILD" --prerelease --target "$GITHUB_SHA" \
+            --title "Nightly $MARLOTTE_BUILD" --notes "$notes" \
+            "dist/$zip" "dist/$zip.sha256" dist/manifest.json
+          {
+            echo "### Nightly $MARLOTTE_BUILD"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Commit | $COMMIT_URL |"
+            echo "| Zip | $zip, $(jq -r .size dist/manifest.json) bytes |"
+            echo "| sha256 | \`$(jq -r .sha256 dist/manifest.json)\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete the signing keychain
+        if: always() && steps.keychain.outputs.path != ''
+        env:
+          KEYCHAIN: ${{ steps.keychain.outputs.path }}
+        run: security delete-keychain "$KEYCHAIN" || true

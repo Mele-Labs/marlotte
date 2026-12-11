@@ -1,0 +1,103 @@
+//! The real [`Fleet`] the updater restarts: `fleet.status` over Fleet's socket, `SIGTERM` through `/bin/kill`, and a
+//! start the way any client starts Fleet, from beside this program. Never `launchctl kickstart`, which would miss a
+//! Fleet a client started.
+
+use std::future::Future;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use marlotte_delivery::{Fleet, FleetRestart, UpdateError, Updater};
+use marlotte_fleet_api::{Call, FleetStatusOp, NoInput};
+use marlotte_fleet_client::{find_fleetd, FleetClient};
+
+/// How long a stop waits for the old Fleet to exit. It holds `fleet.lock` until it does, and a Fleet started before
+/// then finds the lock held and exits.
+const STOP_WAIT: Duration = Duration::from_secs(10);
+const LOOK_EVERY: Duration = Duration::from_millis(20);
+
+/// Restarts Fleet when the switch or revert that launched this build changed the bundled `marlotte-fleetd`, and
+/// otherwise does nothing. The launch path calls it once `Updater::confirm_healthy` has returned, off the main thread:
+/// it can wait up to 15 seconds, for the old Fleet to exit and the new one's socket to appear.
+pub fn restart_fleet_after_update(updater: &Updater) -> Result<FleetRestart, UpdateError> {
+    updater.restart_fleet(&SocketFleet)
+}
+
+/// Fleet in its default home, reached over its socket.
+struct SocketFleet;
+
+impl Fleet for SocketFleet {
+    fn pid(&self) -> Result<u32, String> {
+        let client = FleetClient::from_env().map_err(|e| e.to_string())?;
+        let reply = block_on(client.call(Call::of::<FleetStatusOp>(&NoInput {})))?.map_err(|e| e.to_string())?;
+        let status = reply.into_result::<FleetStatusOp>().map_err(|e| format!("fleet.status: {e}"))?;
+        // `kill` reads 0 as this process group.
+        match status.pid {
+            0 | 1 => Err(format!("fleet.status named pid {}", status.pid)),
+            pid => Ok(pid),
+        }
+    }
+
+    fn stop(&self, pid: u32) -> Result<(), String> {
+        // A Fleet that exited since `fleet.status` is as good as stopped; the wait finds out either way.
+        kill("-TERM", pid)?;
+        let deadline = Instant::now() + STOP_WAIT;
+        while kill("-0", pid)? {
+            if Instant::now() >= deadline {
+                return Err(format!("it was still running {} seconds after SIGTERM", STOP_WAIT.as_secs()));
+            }
+            thread::sleep(LOOK_EVERY);
+        }
+        Ok(())
+    }
+
+    fn start(&self) -> Result<(), String> {
+        let client = FleetClient::from_env().map_err(|e| e.to_string())?;
+        block_on(client.start_if_missing(find_fleetd().as_deref()))?.map(drop).map_err(|e| e.to_string())
+    }
+}
+
+/// `/bin/kill <signal> <pid>`: whether the signal reached the process. `Err` when `kill` could not run.
+fn kill(signal: &str, pid: u32) -> Result<bool, String> {
+    let status = Command::new("/bin/kill").arg(signal).arg(pid.to_string()).stderr(Stdio::null()).status();
+    status.map(|status| status.success()).map_err(|e| format!("/bin/kill did not run ({e})"))
+}
+
+/// Runs one Fleet client call to the end on a runtime of its own.
+fn block_on<F: Future>(future: F) -> Result<F::Output, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build();
+    Ok(runtime.map_err(|e| format!("no runtime to reach Fleet ({e})"))?.block_on(future))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A `sleep` whose parent has already exited, so launchd reaps it, as it does a Fleet whose starter is gone.
+    fn orphan() -> u32 {
+        let output = Command::new("/bin/sh").args(["-c", "sleep 30 >/dev/null 2>&1 & echo $!"]).output().unwrap();
+        String::from_utf8(output.stdout).unwrap().trim().parse().unwrap()
+    }
+
+    #[test]
+    fn a_stop_returns_once_the_process_has_exited() {
+        let pid = orphan();
+        assert!(kill("-0", pid).unwrap(), "running before the stop");
+        SocketFleet.stop(pid).unwrap();
+        assert!(!kill("-0", pid).unwrap(), "gone once the stop returns");
+    }
+
+    #[test]
+    fn with_no_fleet_there_is_no_pid_to_stop() {
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let saved = std::env::var_os(marlotte_fleet_client::HOME_ENV);
+        std::env::set_var(marlotte_fleet_client::HOME_ENV, home.path());
+        let pid = SocketFleet.pid();
+        match saved {
+            Some(saved) => std::env::set_var(marlotte_fleet_client::HOME_ENV, saved),
+            None => std::env::remove_var(marlotte_fleet_client::HOME_ENV),
+        }
+        let error = pid.unwrap_err();
+        assert!(error.starts_with("Fleet isn't running: nothing answers on "), "{error}");
+    }
+}

@@ -1,0 +1,444 @@
+//! [`Fleet`]: the store, and `dispatch`, the one way to run an operation.
+
+use std::fs::{self, DirBuilder};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+
+use marlotte_fleet_api::{
+    catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
+    FleetError, FleetStatus, FleetStatusOp, NoInput, Operation, Permission, Receipt, Reply,
+    ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet,
+};
+use rusqlite::{Connection, TransactionBehavior};
+use serde::de::DeserializeOwned;
+use serde::Serialize;
+use serde_json::Value;
+use time::OffsetDateTime;
+
+use crate::clock::{rfc3339, unix, Clock, SystemClock};
+use crate::ids::ulid;
+use crate::retention::{self, Swept};
+use crate::store::{self, Internal};
+use crate::{events, reports, settings};
+
+/// The environment variable that moves Fleet's home, as tests do.
+pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
+
+/// `MARLOTTE_FLEET_HOME`, else `~/Library/Application Support/Marlotte/Fleet/`.
+pub fn default_home() -> Result<PathBuf, FleetError> {
+    if let Some(home) = std::env::var_os(HOME_ENV).filter(|home| !home.is_empty()) {
+        return Ok(PathBuf::from(home));
+    }
+    let user = std::env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .ok_or_else(|| FleetError::internal("Neither MARLOTTE_FLEET_HOME nor HOME is set."))?;
+    Ok(PathBuf::from(user).join("Library/Application Support/Marlotte/Fleet"))
+}
+
+/// What an operation's handler works with, inside the call's transaction.
+pub(crate) struct Ctx<'a> {
+    pub fleet: &'a Fleet,
+    pub db: &'a Connection,
+    pub caller: &'a Caller,
+    pub now: OffsetDateTime,
+    /// Events written in this transaction, told to listeners once it commits.
+    pub events: Vec<Event>,
+    /// Folders written in this transaction, removed if it does not commit.
+    pub cleanup: Vec<PathBuf>,
+}
+
+impl Ctx<'_> {
+    pub fn now_unix(&self) -> i64 {
+        unix(self.now)
+    }
+
+    pub fn emit(&mut self, kind: &str, data: &impl Serialize) -> Result<(), FleetError> {
+        let event = events::emit(self.db, self.now, kind, data)?;
+        self.events.push(event);
+        Ok(())
+    }
+}
+
+type Handler = Box<dyn Fn(&mut Ctx<'_>, Value) -> Result<Value, FleetError> + Send + Sync>;
+
+/// A served operation: its catalogue entry's facts and the handler behind it.
+struct Op {
+    name: &'static str,
+    v: u32,
+    permission: Option<Permission>,
+    mutating: bool,
+    run: Handler,
+}
+
+fn op<O: Operation>(handler: fn(&mut Ctx<'_>, O::Input) -> Result<O::Output, FleetError>) -> Op {
+    Op {
+        name: O::NAME,
+        v: O::V,
+        permission: O::PERMISSION,
+        mutating: O::MUTATING,
+        run: Box::new(move |ctx, input| {
+            let output = handler(ctx, decode(input)?)?;
+            serde_json::to_value(output).internal()
+        }),
+    }
+}
+
+/// Every operation `dispatch` serves. A test holds it to the API crate's catalogue.
+fn operations() -> Vec<Op> {
+    vec![
+        op::<CatalogueList>(|ctx, NoInput {}| Ok(ctx.fleet.catalogue().clone())),
+        op::<FleetStatusOp>(|ctx, NoInput {}| ctx.fleet.status_in(ctx.db, ctx.now)),
+        op::<ReportsCreate>(reports::create),
+        op::<ReportsList>(reports::list),
+        op::<ReportsShow>(reports::show),
+        op::<EventsSinceOp>(events::since),
+        op::<SettingsGet>(settings::get),
+        op::<SettingsSet>(settings::set),
+    ]
+}
+
+/// Reads an operation's input. A failure names the field, such as `part.line`, in plain words.
+fn decode<I: DeserializeOwned>(input: Value) -> Result<I, FleetError> {
+    let input = if input.is_null() { Value::Object(Default::default()) } else { input };
+    serde_path_to_error::deserialize(input).map_err(|e| {
+        let path = match e.path().to_string() {
+            path if path == "." => String::new(),
+            path => path,
+        };
+        let inner = e.into_inner().to_string();
+        let quoted = |prefix: &str| {
+            let rest = inner.strip_prefix(prefix)?;
+            rest.split('`').next()
+        };
+        let join = |name: &str| if path.is_empty() { name.to_owned() } else { format!("{path}.{name}") };
+        if let Some(name) = quoted("missing field `") {
+            let field = join(name);
+            return FleetError::bad_input(&field, format!("The input needs {field}."));
+        }
+        if quoted("unknown field `").is_some() {
+            return FleetError::bad_input(&path, format!("The input has no field called {path}."));
+        }
+        let name = if path.is_empty() { "The input" } else { path.as_str() };
+        let message = match expected(&inner) {
+            _ if inner.starts_with("not a Fleet cursor") => format!("{name} must be a cursor Fleet gave you."),
+            Some(what) => format!("{name} must be {what}{}.", example(&path)),
+            None => format!("{name} is not valid."),
+        };
+        FleetError::bad_input(&path, message)
+    })
+}
+
+/// What serde wanted, in plain words, from its message: `invalid type: string "a", expected u64`
+/// becomes `a whole number`.
+fn expected(serde_message: &str) -> Option<String> {
+    if let Some(rest) = serde_message.strip_prefix("unknown variant `") {
+        let (_, choices) = rest.split_once("expected ")?;
+        let names: Vec<&str> = choices.split('`').skip(1).step_by(2).collect();
+        return (!names.is_empty()).then(|| format!("one of {}", names.join(", ")));
+    }
+    let (_, wanted) = serde_message.rsplit_once(", expected ")?;
+    let wanted = wanted.trim();
+    let plain = match wanted {
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => "a whole number",
+        "f32" | "f64" => "a number",
+        "a string" | "a borrowed string" | "a string or null" => "text",
+        "a boolean" => "true or false",
+        w if w.starts_with("a sequence") => "a list",
+        w if w.starts_with("a map") || w.starts_with("struct ") => "an object",
+        _ => return None,
+    };
+    Some(plain.to_owned())
+}
+
+/// A value to show for the fields people most often get wrong.
+fn example(path: &str) -> &'static str {
+    match path {
+        "report" | "before" => ", such as 142",
+        "limit" => ", such as 20",
+        _ => "",
+    }
+}
+
+pub type Listener = Box<dyn Fn(&Event) + Send + Sync>;
+
+/// Names a listener added by [`Fleet::subscribe`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SubscriptionId(u64);
+
+/// A listener now hearing every event after `head`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Subscription {
+    pub id: SubscriptionId,
+    /// The newest event when the listener was added. Replay up to it with [`Fleet::read_events`];
+    /// everything after it reaches the listener.
+    pub head: Cursor,
+}
+
+/// Marlotte's Fleet over one home folder. Share it across threads behind an `Arc`.
+pub struct Fleet {
+    home: PathBuf,
+    db: Mutex<Connection>,
+    clock: Arc<dyn Clock>,
+    opened_at: OffsetDateTime,
+    ops: Vec<Op>,
+    catalogue: OnceLock<Catalogue>,
+    listeners: Mutex<Vec<(SubscriptionId, Listener)>>,
+    next_listener: AtomicU64,
+}
+
+impl Fleet {
+    /// Opens or creates Fleet's store in `home`, made mode 0700.
+    pub fn open(home: impl Into<PathBuf>) -> Result<Self, FleetError> {
+        Self::open_with_clock(home, Arc::new(SystemClock))
+    }
+
+    /// As [`Fleet::open`], reading the time from `clock`.
+    pub fn open_with_clock(home: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Result<Self, FleetError> {
+        let home = home.into();
+        DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
+        fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
+        let db = store::open(&home.join("fleet.sqlite"))?;
+        Ok(Self {
+            opened_at: clock.now(),
+            home,
+            db: Mutex::new(db),
+            clock,
+            ops: operations(),
+            catalogue: OnceLock::new(),
+            listeners: Mutex::new(Vec::new()),
+            next_listener: AtomicU64::new(1),
+        })
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    fn lock_db(&self) -> MutexGuard<'_, Connection> {
+        self.db.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn catalogue(&self) -> &Catalogue {
+        self.catalogue.get_or_init(catalogue)
+    }
+
+    /// The versions of `name` this Fleet runs, oldest first.
+    fn versions(&self, name: &str) -> Vec<u32> {
+        let mut vs: Vec<u32> = self.ops.iter().filter(|op| op.name == name).map(|op| op.v).collect();
+        vs.sort_unstable();
+        vs
+    }
+
+    fn find(&self, name: &str, v: Option<u32>) -> Option<&Op> {
+        let named = self.ops.iter().filter(|op| op.name == name);
+        match v {
+            Some(v) => named.into_iter().find(|op| op.v == v),
+            None => named.max_by_key(|op| op.v),
+        }
+    }
+
+    /// Runs one call for `caller`. Every operation goes through here: it finds the operation,
+    /// checks the caller's permission, reads the input, honours `idempotency_key`, runs the
+    /// operation in one transaction and writes a receipt, refused or not.
+    pub fn dispatch(&self, call: Call, caller: &Caller) -> Reply {
+        let now = self.clock.now();
+        let mut conn = self.lock_db();
+        let op = self.find(&call.op, call.v);
+        let receipt = Receipt {
+            id: format!("rc_{}", ulid(now)),
+            op: call.op.clone(),
+            v: op.map(|op| op.v).or(call.v),
+            caller: caller.clone(),
+            at: rfc3339(unix(now)),
+            outcome: String::new(),
+        };
+        let Some(op) = op else {
+            return refuse(&conn, receipt, FleetError::unknown_op(&call.op, call.v, &self.versions(&call.op)), now);
+        };
+        if let Some(permission) = op.permission.filter(|p| !caller.grants.allows(*p)) {
+            return refuse(&conn, receipt, FleetError::forbidden(op.name, permission.as_str()), now);
+        }
+        let key = call.idempotency_key.as_deref().filter(|_| op.mutating);
+        let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
+        if let (Some(key), Some(canonical)) = (key, &canonical) {
+            match store::remembered(&conn, caller, key) {
+                Ok(None) => {}
+                Ok(Some(first)) if first.op != op.name || first.v != op.v => {
+                    let error = FleetError::refused(
+                        "idempotency_key_reused",
+                        format!("The idempotency key {key} was already used for {} version {}.", first.op, first.v),
+                    );
+                    return refuse(&conn, receipt, error, now);
+                }
+                Ok(Some(first)) if first.call.as_ref().is_some_and(|call| call != canonical) => {
+                    let error = FleetError::refused(
+                        "idempotency_key_reused",
+                        format!(
+                            "The idempotency key {key} was already used for {} version {} with other input.",
+                            first.op, first.v
+                        ),
+                    );
+                    return refuse(&conn, receipt, error, now);
+                }
+                Ok(Some(first)) => return first.reply,
+                Err(error) => return refuse(&conn, receipt, error, now),
+            }
+        }
+        let key = key.zip(canonical.as_deref());
+        match self.run(&mut conn, op, call.input, caller, now, &receipt, key) {
+            Ok((reply, mut events)) => {
+                if op.name == ReportsCreate::NAME {
+                    // The report is saved whatever the sweep does; the hourly sweep tries again.
+                    if let Ok((_, swept)) = retention::sweep(&mut conn, &self.home, now) {
+                        events.extend(swept);
+                    }
+                }
+                self.notify(&events);
+                reply
+            }
+            Err(error) => refuse(&conn, receipt, error, now),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run(
+        &self,
+        conn: &mut Connection,
+        op: &Op,
+        input: Value,
+        caller: &Caller,
+        now: OffsetDateTime,
+        receipt: &Receipt,
+        key: Option<(&str, &str)>,
+    ) -> Result<(Reply, Vec<Event>), FleetError> {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
+        let mut ctx = Ctx {
+            fleet: self,
+            db: &tx,
+            caller,
+            now,
+            events: Vec::new(),
+            cleanup: Vec::new(),
+        };
+        let outcome = (op.run)(&mut ctx, input).and_then(|result| {
+            let receipt = Receipt {
+                outcome: "ok".to_owned(),
+                ..receipt.clone()
+            };
+            let reply = Reply::success(result, receipt);
+            store::write_receipt(&tx, &reply.receipt, unix(now))?;
+            if let Some((key, call)) = key {
+                store::remember(&tx, caller, key, call, &reply, unix(now))?;
+            }
+            Ok(reply)
+        });
+        let Ctx { events, cleanup, .. } = ctx;
+        match outcome.and_then(|reply| tx.commit().internal().map(|()| reply)) {
+            Ok(reply) => Ok((reply, events)),
+            Err(error) => {
+                for dir in cleanup {
+                    let _ = fs::remove_dir_all(dir);
+                }
+                Err(error)
+            }
+        }
+    }
+
+    /// Runs the retention sweep now. The daemon calls it hourly; `dispatch` runs it after each
+    /// `reports.create`.
+    pub fn sweep(&self) -> Result<Swept, FleetError> {
+        let now = self.clock.now();
+        let mut conn = self.lock_db();
+        let (swept, events) = retention::sweep(&mut conn, &self.home, now)?;
+        self.notify(&events);
+        Ok(swept)
+    }
+
+    /// Adds a listener that hears every event committed from now on, in order. It runs on the
+    /// thread that made the change, with Fleet's store locked, so it must not block or call back
+    /// into Fleet: send the event into a channel.
+    ///
+    /// For a stream that resumes from a cursor: subscribe, buffer what the listener hears, page
+    /// [`Fleet::read_events`] from the client's cursor until `next_cursor` reaches `head`, then
+    /// send the buffered events. Nothing is missed or sent twice.
+    pub fn subscribe(&self, listener: impl Fn(&Event) + Send + Sync + 'static) -> Result<Subscription, FleetError> {
+        let conn = self.lock_db();
+        let head = events::head(&conn)?;
+        let id = SubscriptionId(self.next_listener.fetch_add(1, Ordering::Relaxed));
+        self.listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((id, Box::new(listener)));
+        Ok(Subscription { id, head })
+    }
+
+    pub fn unsubscribe(&self, id: SubscriptionId) {
+        self.listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(listener, _)| *listener != id);
+    }
+
+    /// A page of events after `after` (from the oldest kept when `None`), with a gap when
+    /// retention removed some after it. `limit` defaults to 500 and is at most 5000. The daemon
+    /// checks the caller holds `events.read` before streaming.
+    pub fn read_events(&self, after: Option<Cursor>, limit: Option<u32>) -> Result<EventsPage, FleetError> {
+        let limit = events::limit(limit)?;
+        events::read(&self.lock_db(), after, limit)
+    }
+
+    /// Called with the store still locked, so listeners hear events in commit order.
+    fn notify(&self, events: &[Event]) {
+        if events.is_empty() {
+            return;
+        }
+        let listeners = self.listeners.lock().unwrap_or_else(PoisonError::into_inner);
+        for event in events {
+            for (_, listener) in listeners.iter() {
+                listener(event);
+            }
+        }
+    }
+
+    fn status_in(&self, conn: &Connection, now: OffsetDateTime) -> Result<FleetStatus, FleetError> {
+        let file_len = |name: &str| fs::metadata(self.home.join(name)).map_or(0, |m| m.len());
+        Ok(FleetStatus {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            home: self.home.to_string_lossy().into_owned(),
+            pid: std::process::id(),
+            uptime_ms: (now - self.opened_at).whole_milliseconds().max(0) as u64,
+            reports: store::report_counts(conn)?,
+            attachment_bytes: store::attachment_bytes(conn)?,
+            database_bytes: file_len("fleet.sqlite") + file_len("fleet.sqlite-wal"),
+            cursor: events::head(conn)?,
+        })
+    }
+}
+
+/// Writes a refused call's receipt and builds its reply. The reply goes out even if the receipt
+/// cannot be written, since the store is then what failed.
+fn refuse(conn: &Connection, receipt: Receipt, error: FleetError, now: OffsetDateTime) -> Reply {
+    let receipt = Receipt {
+        outcome: error.code.as_str().to_owned(),
+        ..receipt
+    };
+    let _ = store::write_receipt(conn, &receipt, unix(now));
+    Reply::failure(error, receipt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_catalogue_entry_is_served_and_nothing_else() {
+        let served: Vec<(&str, u32)> = operations().iter().map(|op| (op.name, op.v)).collect();
+        let listed: Vec<(String, u32)> = catalogue().operations.into_iter().map(|op| (op.name, op.v)).collect();
+        assert_eq!(
+            served,
+            listed.iter().map(|(name, v)| (name.as_str(), *v)).collect::<Vec<_>>()
+        );
+    }
+}

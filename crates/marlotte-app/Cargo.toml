@@ -1,0 +1,26 @@
+[package]
+name = "marlotte-app"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.11" }
+# The macOS platform: shaders compiled at start, and `font-kit`, without which gpui draws no text.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["runtime_shaders", "font-kit"] }
+# Restarting Fleet after an update changed its binary.
+marlotte-delivery = { path = "../marlotte-delivery" }
+marlotte-fleet-api = { path = "../marlotte-fleet-api" }
+marlotte-fleet-client = { path = "../marlotte-fleet-client" }
+serde_json = "1"
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
+
+[dev-dependencies]
+tempfile = "3"

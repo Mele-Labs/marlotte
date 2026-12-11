@@ -1,0 +1,24 @@
+[package]
+name = "marlotte-fleet-client"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Calls and the event stream of Marlotte's Fleet over its socket, and starting Fleet when it is missing. Links no SQLite."
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+http-body-util = { version = "0.1", default-features = false }
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+marlotte-fleet-api = { path = "../marlotte-fleet-api" }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+tokio = { version = "1", default-features = false, features = ["net", "time"] }
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }
+tokio = { version = "1", default-features = false, features = ["macros", "rt"] }
