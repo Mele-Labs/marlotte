@@ -243,7 +243,7 @@ impl Render for ShellSpecimen {
 }
 
 /// Keeps `width` at the parent's laid-out width, and redraws the specimen when it changes. The parent is `relative`.
-pub(super) fn measure<T: 'static>(width: &Rc<Cell<f32>>, cx: &Context<T>) -> impl IntoElement {
+pub(crate) fn measure<T: 'static>(width: &Rc<Cell<f32>>, cx: &Context<T>) -> impl IntoElement {
     let (width, this) = (width.clone(), cx.entity().downgrade());
     canvas(move |bounds, _, cx| {
         let now = f32::from(bounds.size.width);

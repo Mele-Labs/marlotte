@@ -96,11 +96,21 @@ fn main() {
     });
 }
 
-/// The app's main window. Until the Design Lab merges (pull request 5) it is a plain window naming the build.
-///
-/// SWAP: this is the one place that changes then, to open the Design Lab's entry (`marlotte::workspace::open`) with
-/// the same `show` and `focus`, so `--hidden` and `--smoke` keep never showing a window or taking focus.
+/// The app's main window: Above Deck, with the Engine Room and the Design Lab below it. With no data folder, or a
+/// window that does not open, it is a plain window naming the build. `show` and `focus` pass straight through, so
+/// `--hidden` and `--smoke` never show a window or take focus.
 fn open_main_window(cx: &mut App, build: &BuildInfo, show: bool, focus: bool) {
+    let opened = match data_dir() {
+        Some(data) => marlotte::app::open(&data, show, focus, cx).map(|_| ()),
+        None => Err("no data folder".into()),
+    };
+    if let Err(why) = opened {
+        eprintln!("marlotte: {why}; showing the build instead");
+        open_build_window(cx, build, show, focus);
+    }
+}
+
+fn open_build_window(cx: &mut App, build: &BuildInfo, show: bool, focus: bool) {
     let label: SharedString = build.label().into();
     cx.open_window(
         WindowOptions {

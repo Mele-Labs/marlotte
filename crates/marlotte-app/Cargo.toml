@@ -15,6 +15,8 @@ workspace = true
 gpui = { package = "gpui-pre", version = "=0.3.11" }
 # The macOS platform: shaders compiled at start, and `font-kit`, without which gpui draws no text.
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.11", features = ["runtime_shaders", "font-kit"] }
+# The app's window: Above Deck, the Engine Room and the Design Lab.
+marlotte = { path = "../marlotte" }
 # Restarting Fleet after an update changed its binary.
 marlotte-delivery = { path = "../marlotte-delivery" }
 marlotte-fleet-api = { path = "../marlotte-fleet-api" }

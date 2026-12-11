@@ -4,11 +4,13 @@
 //! crew, character art, illustration or Reduce Motion picked here previews in the Lab and never changes the app's.
 
 pub mod catalogue;
+pub mod chrome;
 pub mod compare;
 pub mod illustrations;
 pub mod launch;
 pub mod portraits;
 pub mod references;
+pub mod review;
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -28,7 +30,7 @@ use crate::labels::{label_root, labelled, Labelled};
 use crate::shared_states::{ring_around, tab_root};
 use crate::theme::{self, registry::registry, IllustrationPick, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
 use crate::theme_proof::{illustration_cycle, illustration_label, next_in, CREW_A, CREW_B, ILLUSTRATION};
-use catalogue::{entry, Entry, CATALOGUE};
+use catalogue::{find, Entry, CATALOGUE};
 use compare::Score;
 use references::{Crop, Reference};
 
@@ -92,6 +94,8 @@ impl LabScope {
 
 pub struct DesignLab {
     pub pick: Pick,
+    /// The pick's entry, built in or registered.
+    listed: &'static Entry,
     /// The Lab's own snapshot, which its specimens draw under, and its next generation's number.
     preview: Entity<Arc<ThemeSnapshot>>,
     generation: u64,
@@ -121,6 +125,7 @@ impl DesignLab {
         let pick = Pick { component: first.id, state: first.states[0], width: Width::Fixed(widths()[0]) };
         Self {
             native: (first.mount)(pick.state, &scope, window, cx),
+            listed: first,
             preview,
             generation: app.generation + 1,
             scope,
@@ -135,15 +140,16 @@ impl DesignLab {
     }
 
     pub fn entry(&self) -> &'static Entry {
-        entry(self.pick.component).expect("the pick is in the catalogue")
+        self.listed
     }
 
     /// Shows `component` in `state`, mounting it afresh.
     pub fn show(&mut self, component: &str, state: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let entry = entry(component).unwrap_or_else(|| panic!("{component} is not in the catalogue"));
+        let entry = find(component, cx).unwrap_or_else(|| panic!("{component} is not in the catalogue"));
         let state = *entry.states.iter().find(|known| **known == state).unwrap_or_else(|| panic!("{component} has no state {state}"));
         self.pick.component = entry.id;
         self.pick.state = state;
+        self.listed = entry;
         self.native = (entry.mount)(state, &self.scope, window, cx);
         cx.notify();
     }

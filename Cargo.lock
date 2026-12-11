@@ -3790,6 +3790,7 @@ version = "0.0.0"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "marlotte",
  "marlotte-delivery",
  "marlotte-fleet-api",
  "marlotte-fleet-client",

@@ -20,6 +20,12 @@ pub enum Glyph {
     Sidebar,
     Search,
     More,
+    // The context sidebar's: a tree's closed and open groups, the way back or up between contexts, and clearing a search.
+    Back,
+    Closed,
+    Open,
+    Up,
+    Clear,
     // Foundations §7's status glyphs.
     Done,
     Ready,
@@ -32,6 +38,7 @@ pub enum Glyph {
 impl Glyph {
     pub const PLACES: [Glyph; 5] = [Glyph::Home, Glyph::Voyages, Glyph::Skiffs, Glyph::Documents, Glyph::Tasks];
     pub const CONTROLS: [Glyph; 3] = [Glyph::Sidebar, Glyph::Search, Glyph::More];
+    pub const CONTEXT: [Glyph; 5] = [Glyph::Back, Glyph::Closed, Glyph::Open, Glyph::Up, Glyph::Clear];
     pub const STATUS: [Glyph; 6] = [Glyph::Done, Glyph::Ready, Glyph::Running, Glyph::Waiting, Glyph::Decision, Glyph::Failed];
 
     /// The glyph a fixture names, such as a place's `glyph`.
@@ -60,6 +67,11 @@ impl Glyph {
             Glyph::Sidebar => "Sidebar",
             Glyph::Search => "Search",
             Glyph::More => "More",
+            Glyph::Back => "Back",
+            Glyph::Closed => "Closed",
+            Glyph::Open => "Open",
+            Glyph::Up => "Up",
+            Glyph::Clear => "Clear",
             Glyph::Done => "Done",
             Glyph::Ready => "Ready",
             Glyph::Running => "Running",
@@ -95,6 +107,11 @@ fn parts(glyph: Glyph) -> &'static [Part] {
         Glyph::Sidebar => &[Line(&[(1.75, 3.), (10.25, 3.)]), Line(&[(1.75, 6.), (10.25, 6.)]), Line(&[(1.75, 9.), (10.25, 9.)])],
         Glyph::Search => &[Ring(5.25, 5.25, 3.5, None), Line(&[(7.75, 7.75), (10.5, 10.5)])],
         Glyph::More => &[Dot(2.5, 6., 1.), Dot(6., 6., 1.), Dot(9.5, 6., 1.)],
+        Glyph::Back => &[Line(&[(7.5, 2.5), (4., 6.), (7.5, 9.5)])],
+        Glyph::Closed => &[Line(&[(4.5, 2.5), (8., 6.), (4.5, 9.5)])],
+        Glyph::Open => &[Line(&[(2.5, 4.5), (6., 8.), (9.5, 4.5)])],
+        Glyph::Up => &[Line(&[(2.5, 7.5), (6., 4.), (9.5, 7.5)])],
+        Glyph::Clear => &[Line(&[(3., 3.), (9., 9.)]), Line(&[(9., 3.), (3., 9.)])],
         Glyph::Done => &[Line(&[(2.5, 6.2), (4.9, 8.6), (9.5, 3.6)])],
         Glyph::Ready => &[Ring(6., 6., 4.5, None), Dot(6., 6., 1.5)],
         Glyph::Running => &[Arc((6., 1.5), (1.5, 6.), 4.5)],
@@ -178,7 +195,7 @@ mod tests {
     #[test]
     fn every_part_lies_inside_the_box() {
         let inside = |(x, y): (f32, f32)| (0. ..=SIDE).contains(&x) && (0. ..=SIDE).contains(&y);
-        for glyph in Glyph::PLACES.into_iter().chain(Glyph::CONTROLS).chain(Glyph::STATUS) {
+        for glyph in Glyph::PLACES.into_iter().chain(Glyph::CONTROLS).chain(Glyph::CONTEXT).chain(Glyph::STATUS) {
             for part in parts(glyph) {
                 let points: Vec<(f32, f32)> = match part {
                     Part::Line(points) | Part::Shape(points) => points.to_vec(),

@@ -5,6 +5,7 @@ use gpui::{size, HeadlessAppContext, TestAppContext, VisualTestContext, WindowHa
 use image::RgbaImage;
 
 use super::*;
+use catalogue::entry;
 use crate::plugin_proof;
 use crate::theme::tests::scratch;
 use crate::theme_proof::install_test_patterns;
