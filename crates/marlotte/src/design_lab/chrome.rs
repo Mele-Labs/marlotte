@@ -15,8 +15,8 @@ use crate::theme::{self, ThemeSnapshot};
 /// What a row of the Lab's tree is.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TreeItem {
-    /// One of the Lab's areas, such as the Component catalogue. One that isn't in this build says why.
-    Area { why: Option<&'static str> },
+    /// One of the Lab's areas, such as the Component catalogue, with its glyph. One that isn't in this build says why.
+    Area { glyph: Glyph, why: Option<&'static str> },
     /// A family, by its short name, with its full name as its tooltip and the count of its entries.
     Family { open: bool, count: usize, full: &'static str },
     /// A catalogue entry, under its family or among search results.
@@ -34,7 +34,7 @@ pub fn tree_row(
     press: Option<Run>,
     theme: &Arc<ThemeSnapshot>,
 ) -> Labelled {
-    let usable = !matches!(item, TreeItem::Area { why: Some(_) });
+    let usable = !matches!(item, TreeItem::Area { why: Some(_), .. });
     let (height, text) = match item {
         TreeItem::Area { .. } => (theme.layout("control_height_standard"), "body-md"),
         _ => (theme.layout("control_height_compact"), "body-sm"),
@@ -57,14 +57,18 @@ pub fn tree_row(
     if let Some(press) = press.filter(|_| usable) {
         row = row.cursor_pointer().on_click(move |_, window, cx| press(window, cx));
     }
-    // The 16pt column holds a family's chevron; an entry's words line up with its family's.
+    // The 16pt column holds an area's glyph or a family's chevron; an entry's words line up with its family's.
     let shows = match item {
-        TreeItem::Family { open: true, .. } => Some(Glyph::Open),
-        TreeItem::Family { open: false, .. } => Some(Glyph::Closed),
-        _ => None,
+        TreeItem::Area { glyph, .. } => Some((glyph, if usable { "ink-secondary" } else { "disabled-ink" })),
+        TreeItem::Family { open: true, .. } => Some((Glyph::Open, "ink-muted")),
+        TreeItem::Family { open: false, .. } => Some((Glyph::Closed, "ink-muted")),
+        TreeItem::Entry { .. } => None,
     };
     let column = div().flex_none().w(theme.space("4")).flex().justify_center()
-        .children(shows.map(|shape| glyph(shape, theme.color("ink-muted"))));
+        .children(shows.map(|(shape, ink)| {
+            let id = id.to_owned();
+            div().debug_selector(move || format!("tree.{id}.glyph")).child(glyph(shape, theme.color(ink)))
+        }));
     let title = theme.text(text).apply(div()).flex_1().min_w_0().truncate().text_color(theme.color(ink))
         .when(selected, |title| title.font_weight(FontWeight::SEMIBOLD)).child(words.to_owned());
     let count = match item {
@@ -75,13 +79,13 @@ pub fn tree_row(
     let row = row.when(!matches!(item, TreeItem::Entry { nested: false }), |row| row.child(column))
         .child(title).children(count).children(ring);
     match item {
-        TreeItem::Area { why: Some(why) } => inert(row, Role::TreeItem, words.to_owned(), why, theme),
+        TreeItem::Area { why: Some(why), .. } => inert(row, Role::TreeItem, words.to_owned(), why, theme),
         TreeItem::Family { open, count, full } => {
             let row = if full != words { with_tip(row, full, theme) } else { row };
             labelled(row.aria_expanded(open), Role::TreeItem, format!("{full}, {count}"))
         }
         TreeItem::Entry { .. } => labelled(row.aria_selected(selected), Role::TreeItem, words.to_owned()),
-        TreeItem::Area { why: None } => labelled(row, Role::TreeItem, words.to_owned()),
+        TreeItem::Area { why: None, .. } => labelled(row, Role::TreeItem, words.to_owned()),
     }
 }
 
@@ -391,8 +395,8 @@ pub fn mode_switch_specimen(state: &str, scope: &LabScope, window: &mut Window, 
 pub fn tree_row_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
     chrome(state, scope, |state, _, content, theme, _| {
         let (words, item, selected, cursor) = match state {
-            "area" => ("Component catalogue", TreeItem::Area { why: None }, false, false),
-            "area-unavailable" => ("Motion Lab", TreeItem::Area { why: Some("Not available yet") }, false, false),
+            "area" => ("Component catalogue", TreeItem::Area { glyph: Glyph::Catalogue, why: None }, false, false),
+            "area-unavailable" => ("Motion Lab", TreeItem::Area { glyph: Glyph::Motion, why: Some("Not available yet") }, false, false),
             "family" => ("Controls and inputs", TreeItem::Family { open: false, count: 5, full: "Controls and inputs" }, false, false),
             "family-open" => ("Controls and inputs", TreeItem::Family { open: true, count: 5, full: "Controls and inputs" }, false, false),
             "selected" => ("Segmented control", TreeItem::Entry { nested: true }, true, false),

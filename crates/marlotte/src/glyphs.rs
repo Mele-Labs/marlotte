@@ -33,6 +33,12 @@ pub enum Glyph {
     Waiting,
     Decision,
     Failed,
+    // The Design Lab's areas.
+    Foundations,
+    Catalogue,
+    Experiences,
+    Motion,
+    Specs,
 }
 
 impl Glyph {
@@ -40,6 +46,7 @@ impl Glyph {
     pub const CONTROLS: [Glyph; 3] = [Glyph::Sidebar, Glyph::Search, Glyph::More];
     pub const CONTEXT: [Glyph; 5] = [Glyph::Back, Glyph::Closed, Glyph::Open, Glyph::Up, Glyph::Clear];
     pub const STATUS: [Glyph; 6] = [Glyph::Done, Glyph::Ready, Glyph::Running, Glyph::Waiting, Glyph::Decision, Glyph::Failed];
+    pub const AREAS: [Glyph; 5] = [Glyph::Foundations, Glyph::Catalogue, Glyph::Experiences, Glyph::Motion, Glyph::Specs];
 
     /// The glyph a fixture names, such as a place's `glyph`.
     pub fn named(name: &str) -> Option<Glyph> {
@@ -78,6 +85,11 @@ impl Glyph {
             Glyph::Waiting => "Waiting",
             Glyph::Decision => "Decision needed",
             Glyph::Failed => "Failed",
+            Glyph::Foundations => "Foundations",
+            Glyph::Catalogue => "Component catalogue",
+            Glyph::Experiences => "Application experiences",
+            Glyph::Motion => "Motion Lab",
+            Glyph::Specs => "Specs and reviews",
         }
     }
 }
@@ -94,6 +106,8 @@ enum Part {
     Dot(f32, f32, f32),
     /// An arc from one point to another round a circle of this radius, the long way.
     Arc((f32, f32), (f32, f32), f32),
+    /// A cubic curve from one point to another, by its two control points.
+    Curve((f32, f32), (f32, f32), (f32, f32), (f32, f32)),
 }
 
 fn parts(glyph: Glyph) -> &'static [Part] {
@@ -118,6 +132,22 @@ fn parts(glyph: Glyph) -> &'static [Part] {
         Glyph::Waiting => &[Ring(6., 6., 4.5, Some((2.5, 2.)))],
         Glyph::Decision => &[Shape(&[(6., 1.5), (10.5, 6.), (6., 10.5), (1.5, 6.)])],
         Glyph::Failed => &[Shape(&[(6., 1.5), (10.5, 6.), (6., 10.5), (1.5, 6.)]), Line(&[(6., 4.2), (6., 6.6)])],
+        Glyph::Foundations => &[
+            Line(&[(1.75, 10.25), (10.25, 10.25)]),
+            Line(&[(2.75, 10.25), (2.75, 6.5), (4.75, 6.5), (4.75, 10.25)]),
+            Line(&[(5.75, 10.25), (5.75, 4.), (7.75, 4.), (7.75, 10.25)]),
+            Line(&[(8.75, 10.25), (8.75, 1.75)]),
+        ],
+        Glyph::Catalogue => &[
+            Shape(&[(1.75, 1.75), (5.25, 1.75), (5.25, 5.25), (1.75, 5.25)]),
+            Shape(&[(6.75, 1.75), (10.25, 1.75), (10.25, 5.25), (6.75, 5.25)]),
+            Shape(&[(1.75, 6.75), (5.25, 6.75), (5.25, 10.25), (1.75, 10.25)]),
+            Ring(8.5, 8.5, 1.75, None),
+        ],
+        Glyph::Experiences => &[Shape(&[(1.75, 2.25), (10.25, 2.25), (10.25, 9.75), (1.75, 9.75)]), Line(&[(1.75, 4.5), (10.25, 4.5)]), Line(&[(4.5, 4.5), (4.5, 9.75)])],
+        // The proposal's dot is a half-point circle under the stroke, so it reads at 1.25.
+        Glyph::Motion => &[Curve((1.75, 10.), (4.5, 10.), (4.5, 2.), (10.25, 2.)), Dot(1.75, 10., 1.25)],
+        Glyph::Specs => &[Shape(&[(2.75, 1.75), (7., 1.75), (9.25, 4.), (9.25, 10.25), (2.75, 10.25)]), Line(&[(4.5, 6.25), (5.75, 7.5), (7.75, 5.25)])],
     }
 }
 
@@ -159,6 +189,10 @@ fn paint(glyph: Glyph, color: Hsla, bounds: Bounds<Pixels>, window: &mut Window)
                 path.move_to(at(*from));
                 path.arc_to(point(px(*r), px(*r)), px(0.), true, true, at(*to));
             }
+            Part::Curve(from, a, b, to) => {
+                path.move_to(at(*from));
+                path.cubic_bezier_to(at(*to), at(*a), at(*b));
+            }
         }
         if let Ok(path) = path.build() {
             window.paint_path(path, color);
@@ -189,18 +223,20 @@ mod tests {
             Part::Ring(x, y, r, dash) => format!("ring {x} {y} {r} {dash:?}"),
             Part::Dot(x, y, r) => format!("dot {x} {y} {r}"),
             Part::Arc(from, to, r) => format!("arc {from:?} {to:?} {r}"),
+            Part::Curve(from, a, b, to) => format!("curve {from:?} {a:?} {b:?} {to:?}"),
         }).collect()
     }
 
     #[test]
     fn every_part_lies_inside_the_box() {
         let inside = |(x, y): (f32, f32)| (0. ..=SIDE).contains(&x) && (0. ..=SIDE).contains(&y);
-        for glyph in Glyph::PLACES.into_iter().chain(Glyph::CONTROLS).chain(Glyph::CONTEXT).chain(Glyph::STATUS) {
+        for glyph in Glyph::PLACES.into_iter().chain(Glyph::CONTROLS).chain(Glyph::CONTEXT).chain(Glyph::STATUS).chain(Glyph::AREAS) {
             for part in parts(glyph) {
                 let points: Vec<(f32, f32)> = match part {
                     Part::Line(points) | Part::Shape(points) => points.to_vec(),
                     Part::Ring(x, y, r, _) | Part::Dot(x, y, r) => vec![(x - r, y - r), (x + r, y + r)],
                     Part::Arc(from, to, _) => vec![*from, *to],
+                    Part::Curve(from, a, b, to) => vec![*from, *a, *b, *to],
                 };
                 assert!(points.into_iter().all(inside), "{glyph:?}");
             }

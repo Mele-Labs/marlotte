@@ -18,12 +18,12 @@ use crate::theme;
 const NOT_YET: &str = "Not available yet";
 
 /// The Lab's areas, in order. Only the Component catalogue is in this build.
-const AREAS: [(&str, Option<&str>); 5] = [
-    ("Foundations", Some(NOT_YET)),
-    ("Component catalogue", None),
-    ("Application experiences", Some(NOT_YET)),
-    ("Motion Lab", Some(NOT_YET)),
-    ("Specs and reviews", Some(NOT_YET)),
+const AREAS: [(&str, Glyph, Option<&str>); 5] = [
+    ("Foundations", Glyph::Foundations, Some(NOT_YET)),
+    ("Component catalogue", Glyph::Catalogue, None),
+    ("Application experiences", Glyph::Experiences, Some(NOT_YET)),
+    ("Motion Lab", Glyph::Motion, Some(NOT_YET)),
+    ("Specs and reviews", Glyph::Specs, Some(NOT_YET)),
 ];
 const CATALOGUE_AREA: &str = "Component catalogue";
 
@@ -36,7 +36,7 @@ pub enum Key {
 
 /// A row as drawn.
 enum Line {
-    Area(&'static str, Option<&'static str>),
+    Area(&'static str, Glyph, Option<&'static str>),
     Heading(&'static str),
     Family { name: &'static str, short: &'static str, count: usize, open: bool },
     Entry(&'static Entry, bool),
@@ -54,7 +54,7 @@ impl Line {
 
     fn words(&self) -> &'static str {
         match self {
-            Line::Area(words, _) | Line::Heading(words) => words,
+            Line::Area(words, ..) | Line::Heading(words) => words,
             Line::Family { short, .. } => short,
             Line::Entry(entry, _) => entry.name,
             Line::Nothing => "",
@@ -109,8 +109,8 @@ impl LabNav {
         }
         let expanded = &self.router.read(cx).nav(Where::DesignLab).expanded;
         let mut lines = Vec::new();
-        for (area, why) in AREAS {
-            lines.push(Line::Area(area, why));
+        for (area, shape, why) in AREAS {
+            lines.push(Line::Area(area, shape, why));
             if area != CATALOGUE_AREA {
                 continue;
             }
@@ -314,7 +314,9 @@ impl Render for LabNav {
         let rows = lines.iter().map(|line| {
             let cursor = tree_focused && line.key().is_some() && line.key() == self.cursor;
             match line {
-                Line::Area(area, why) => tree_row(&format!("area.{area}"), area, TreeItem::Area { why: *why }, false, false, None, &theme).into_any_element(),
+                Line::Area(area, shape, why) => {
+                    tree_row(&format!("area.{area}"), area, TreeItem::Area { glyph: *shape, why: *why }, false, false, None, &theme).into_any_element()
+                }
                 Line::Heading(words) => theme.text("mono-sm").apply(div()).px(theme.space("3")).pt(theme.space("2")).pb(theme.space("1"))
                     .text_color(theme.color("ink-secondary")).child(*words).into_any_element(),
                 Line::Nothing => theme.text("body-sm").apply(div()).debug_selector(|| "lab.search.none".into()).px(theme.space("3"))

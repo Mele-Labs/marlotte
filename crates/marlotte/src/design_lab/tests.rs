@@ -50,7 +50,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("presence-card", &["none", "idle", "working", "waiting", "offline"]),
         ("tooltip", &["disabled-reason", "full-title"]),
         ("menu", &["open", "item-focused"]),
-        ("glyphs", &["places", "status", "controls"]),
+        ("glyphs", &["places", "status", "controls", "areas"]),
         ("live-output", &["none", "queued", "executing", "streaming", "paused", "focused", "interrupted", "reconnecting", "resumed", "gap", "unresolved"]),
         ("run-receipt", &["complete", "failed", "cancelled", "evidence-saved"]),
         ("action-card", &["requested", "focused", "pressed", "sending", "approved", "stale", "refused", "offline", "replayed"]),

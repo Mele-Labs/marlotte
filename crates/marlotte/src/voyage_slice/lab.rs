@@ -392,6 +392,7 @@ pub fn glyphs_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &
         let set: &[Glyph] = match state {
             "status" => &Glyph::STATUS,
             "controls" => &Glyph::CONTROLS,
+            "areas" => &Glyph::AREAS,
             _ => &Glyph::PLACES,
         };
         let ink = theme.color("ink-primary");

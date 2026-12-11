@@ -296,7 +296,7 @@ pub const CATALOGUE: &[Entry] = &[
         id: "glyphs",
         name: "Glyphs",
         family: CONTENT,
-        states: &["places", "status", "controls"],
+        states: &["places", "status", "controls", "areas"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
         mount: crate::voyage_slice::lab::glyphs_specimen,

@@ -333,6 +333,19 @@ fn fit_centres_a_specimen_of_its_own_size_and_a_page_fills_the_stage() {
 }
 
 #[test]
+fn each_area_of_the_lab_shows_its_glyph_in_the_familys_column() {
+    let mut app = mount("app-area-glyphs", true);
+    lab_on(&mut app, "segmented-control", "chosen");
+    let family = crate::design_lab::catalogue::FAMILIES.iter().find(|family| app.cx.debug_bounds(format!("tree.family.{}", family.name).leak()).is_some())
+        .expect("a family is listed");
+    let chevron = app.cx.debug_bounds(format!("tree.family.{}.glyph", family.name).leak()).expect("the family's chevron");
+    for area in ["Foundations", "Component catalogue", "Application experiences", "Motion Lab", "Specs and reviews"] {
+        let shown = app.cx.debug_bounds(format!("tree.area.{area}.glyph").leak()).unwrap_or_else(|| panic!("{area} has no glyph"));
+        assert_eq!(shown.left(), chevron.left(), "{area}'s glyph sits in the column its families' chevrons do");
+    }
+}
+
+#[test]
 fn the_comparator_reads_within_tolerance_from_99_percent() {
     use crate::design_lab::review::tolerance;
     assert_eq!(tolerance(99.0).0, "Within tolerance");
