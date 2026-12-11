@@ -478,7 +478,7 @@ impl Review {
         // After the source, the reference takes a separator of its own, as the symbol does.
         let after = (path.is_some() || symbol.is_some()).then(|| small("·", "ink-secondary", theme));
         // The source is code, so it is mono; the reference and its verdict are words, in sans.
-        let words = |text: String, ink: &str| theme.text("label-md").apply(div()).text_color(theme.color(ink)).child(text);
+        let words = |text: String, ink: &str| theme.text("caption-md").apply(div()).text_color(theme.color(ink)).child(text);
         let reference = match (reference, verdict) {
             (Some(reference), Some(Verdict::Equivalent)) => Some(format!("{} · Equivalent", reference.id)),
             (Some(reference), _) => Some(format!("{} · Anatomy only", reference.id)),
