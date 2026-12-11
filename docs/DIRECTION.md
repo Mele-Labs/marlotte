@@ -1,5 +1,7 @@
 # Marlotte product direction
 
+> Terminology (owner's amendment, 10 Dec 2026): everything a person reads calls the execution service the **Engine**. Fleet stays its engineering and contract name, and Job is never a Marlotte product concept. See [product-terminology.md](design/product-terminology.md) and [editorial-restraint-amendment.md](design/editorial-restraint-amendment.md).
+
 Marlotte is a project workspace for people working with agents. Fleet is its execution service. A Voyage is a subproject. It can span weeks of design discussion, investigation and delivery, including periods when the next action belongs to a person. A Skiff is an independent agent session that can optionally link back to a Voyage.
 
 ## First complete journey
