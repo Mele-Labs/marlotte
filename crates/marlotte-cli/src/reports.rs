@@ -47,10 +47,10 @@ pub struct SendArgs {
     /// A PNG or JPEG picture to attach.
     #[arg(long, value_name = "FILE")]
     screenshot: Option<PathBuf>,
-    /// A file of Marlotte's recent messages to Fleet, one JSON object per line, to attach.
+    /// A file of Marlotte's recent messages to the Engine, one JSON object per line, to attach.
     #[arg(long, value_name = "FILE")]
     wire_events: Option<PathBuf>,
-    /// A text file of Fleet's log lines to attach.
+    /// A text file of the Engine's log lines to attach.
     #[arg(long, value_name = "FILE")]
     fleet_log: Option<PathBuf>,
     /// Other context to attach, as KIND:ID or KIND:ID:TITLE, such as issue:ENG-12. Repeat it for more.
@@ -367,7 +367,7 @@ fn kind(kind: AttachmentKind) -> &'static str {
     match kind {
         AttachmentKind::Screenshot => "Screenshot",
         AttachmentKind::WireEvents => "Wire events",
-        AttachmentKind::FleetLog => "Fleet log",
+        AttachmentKind::FleetLog => "Engine log",
     }
 }
 

@@ -31,7 +31,7 @@ pub struct FollowArgs {
     /// Start after the event with this cursor, as printed when an earlier follow stopped.
     #[arg(long, value_name = "c_…", conflicts_with = "from_start")]
     cursor: Option<String>,
-    /// Print every event Fleet still keeps first, then new ones.
+    /// Print every event still kept first, then new ones.
     #[arg(long)]
     from_start: bool,
 }
@@ -44,7 +44,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
         None => None,
         Some(text) => Some(Cursor::parse(text).ok_or_else(|| {
             Failure::Usage(format!(
-                "{text} is not a Fleet cursor. One looks like c_000000000000001f. {BAD_CURSOR_HINT}"
+                "{text} is not an Engine cursor. One looks like c_000000000000001f. {BAD_CURSOR_HINT}"
             ))
         })?),
     };
@@ -159,7 +159,7 @@ fn stopped(cursor: Option<Cursor>) -> String {
 /// Fleet went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
 /// empty and the last cursor is in the error object on stdout.
 fn gone(ctx: &Ctx, cursor: Option<Cursor>) -> Failure {
-    const SENTENCE: &str = "Fleet stopped, so the stream ended.";
+    const SENTENCE: &str = "The Engine stopped, so the stream ended.";
     if ctx.json {
         Failure::Ended(SENTENCE.to_owned(), cursor)
     } else {

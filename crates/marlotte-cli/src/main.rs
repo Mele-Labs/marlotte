@@ -37,7 +37,7 @@ const USAGE: u8 = 64;
     after_help = "Examples:\n  marlotte reports send --note \"The footer overlaps the Save button\"\n  marlotte reports list\n  marlotte events follow"
 )]
 struct Cli {
-    /// Print Fleet's reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
+    /// Print the reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
     #[arg(long, global = true, help_heading = "Global options")]
     json: bool,
     /// Act as this caller, such as job:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
@@ -54,12 +54,12 @@ enum Command {
         #[command(subcommand)]
         verb: ReportsVerb,
     },
-    /// Watch what changes in Fleet as it happens.
+    /// Watch what changes in the Engine as it happens.
     Events {
         #[command(subcommand)]
         verb: EventsVerb,
     },
-    /// Check that Fleet, the local service that keeps reports, is running.
+    /// Check that the Engine, the local service that keeps reports, is running.
     Fleet {
         #[command(subcommand)]
         verb: FleetVerb,
@@ -69,7 +69,7 @@ enum Command {
         #[command(subcommand)]
         verb: BuildVerb,
     },
-    /// Run any Fleet operation by name, for scripts. List them: marlotte call catalogue.list
+    /// Run any operation by name, for scripts. List them: marlotte call catalogue.list
     Call(CallArgs),
 }
 
@@ -82,7 +82,7 @@ enum BuildVerb {
 
 #[derive(Subcommand)]
 enum ReportsVerb {
-    /// Save a report in Fleet.
+    /// Save a report.
     Send(Box<reports::SendArgs>),
     /// List reports, newest first.
     List(reports::ListArgs),
@@ -98,7 +98,7 @@ enum EventsVerb {
 
 #[derive(Subcommand)]
 enum FleetVerb {
-    /// Show whether Fleet is running, where it keeps its files, and how full they are.
+    /// Show whether the Engine is running, where it keeps its files, and how full they are.
     Status,
 }
 

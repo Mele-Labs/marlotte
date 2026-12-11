@@ -365,7 +365,7 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 When `events follow --json` ends because Fleet stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 
 ```json
-{"ok":false,"error":{"code":"unreachable","message":"Fleet stopped, so the stream ended.","cursor":"c_000000000000002a"}}
+{"ok":false,"error":{"code":"unreachable","message":"The Engine stopped, so the stream ended.","cursor":"c_000000000000002a"}}
 ```
 
 Every message the CLI prints, Fleet's included, is plain text with no backticks. Where a command follows, it comes after a colon: `List them: marlotte call catalogue.list`.
@@ -405,7 +405,7 @@ A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 bef
 - A time on an earlier day reads `10 Dec 16:45:39`; one from today is the time alone.
 - A `report.created` line reads `report 2 from agent:ux (dev): Screenshot, no note.`: the sender, the channel when the report has a build, then the summary, or `Screenshot, no note.` or `No note.` when there is none.
 - Ctrl-C ends it with status 0. Either way it ends, it prints on stderr where to pick up: `Stopped after c_…. To pick up from here: marlotte events follow --cursor c_…`. If no event arrived, the cursor is the one it started from.
-- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `Fleet stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
+- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `The Engine stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
 - A cursor Fleet refuses gets the sentence Fleet sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
 
 ### Build offer
@@ -437,6 +437,6 @@ cargo's and the script's output, and each step as it starts, go to stderr even u
 ### Other commands
 
 - `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
-- `marlotte fleet status` with no Fleet running prints `Fleet isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start Fleet says the same sentence and exits 2.
+- `marlotte fleet status` with no Fleet running prints `The Engine isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start Fleet says the same sentence and exits 2.
 - `marlotte call <op> --op-version N` runs version N of an operation; the newest when left out.
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
