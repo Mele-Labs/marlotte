@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>09 Design Lab · This preview</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { background: var(--window); justify-content: flex-start; padding-left: 96px; }
+  .frame[data-theme] { color: var(--ink-primary); }
+  .host { background: var(--sidebar); padding: var(--s-6); border-radius: var(--radius-sm); }
+  .spec { transform: scale(2); transform-origin: top left; }
+  .spec .presence { width: 208px; }
+  .toolbar { position: relative; z-index: 20; }
+  /* The popover: flat on elevated with a divider edge, like every Marlotte overlay, anchored under This preview. */
+  .pop { position: absolute; top: 40px; right: 72px; width: 320px; background: var(--elevated); border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm);
+    display: flex; flex-direction: column; color: var(--ink-primary); }
+  .pop .hd { padding: var(--s-3) var(--s-4) var(--s-2); display: flex; flex-direction: column; gap: 2px; }
+  .pop .hd b { font: 600 13px/20px var(--family-body); }
+  .pop .hd span { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+  .pop .grp { padding: var(--s-2) var(--s-4) var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); border-top: var(--hairline) solid var(--divider); }
+  .pop .gh { font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-muted); padding-top: var(--s-1); }
+  .pop .r { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 28px; font: 400 13px/20px var(--family-body); }
+  .pop .r .sub { font: 400 12px/16px var(--family-body); color: var(--ink-muted); }
+  .pop .seg { width: 100%; display: flex; }
+  .pop .seg > span { flex: 1; justify-content: center; }
+  .pop .popup { background: var(--window); }
+  .box { width: 14px; height: 14px; border-radius: var(--radius-xs); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+  .box.on { background: var(--primary); color: var(--on-primary); }
+  .box .g { width: 10px; height: 10px; }
+  .pop .ft { border-top: var(--hairline) solid var(--divider); padding: var(--s-2) var(--s-4); display: flex; align-items: center; }
+  .pop .link { border-top: var(--hairline) solid var(--divider); padding: var(--s-1); }
+  .pop .link .mi { display: flex; align-items: center; gap: var(--s-2); height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-xs); font: 400 13px/20px var(--family-body); }
+  .pinned { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font: 400 12px/16px var(--family-body); color: var(--ink-secondary); margin-right: var(--s-2); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Presence card</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Crew identity and portraits', item: 'Presence card' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Crew identity and portraits</span>
+          <h1 class="t-headline-lg">Presence card</h1>
+          <p class="purpose">Who is on watch, what they are doing, and one line of what they track.</p>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/voyage_slice · presence_card</span>
+            <span><span class="k">Reference</span>&nbsp; none at tier 2 · anatomy from 10B</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial · fixture driven</span>
+          </div>
+        </div>
+        <div class="seg"><span class="on">Preview</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar">
+        <span class="popup"><span class="lbl">State</span>Working<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">Host</span>Sidebar foot<i data-g="updown"></i></span>
+        <span class="sep"></span>
+        <span class="popup">200%<i data-g="updown"></i></span>
+        <span class="grow"></span>
+        <span class="pinned">Fieldnotes · Expedition Crew</span>
+        <span class="btn on"><i data-g="appearance"></i>This preview</span>
+        <span class="btn quiet icon-btn"><i data-g="inspector"></i></span>
+        <span class="btn quiet icon-btn"><i data-g="expand"></i></span>
+
+        <div class="pop" role="dialog" aria-label="This preview">
+          <div class="hd"><b>This preview</b><span>Changes here apply to this canvas only. Marlotte stays Midnight.</span></div>
+          <div class="grp">
+            <span class="gh">Appearance</span>
+            <div class="seg"><span>Follow app</span><span>Midnight</span><span class="on">Fieldnotes</span></div>
+          </div>
+          <div class="grp">
+            <span class="gh">Assets</span>
+            <div class="r"><span>Crew pack</span><span class="popup">Expedition Crew<i data-g="updown"></i></span></div>
+            <div class="r"><span>Character art</span><span class="box on"><i data-g="done"></i></span></div>
+            <div class="r"><span>Illustrations</span><span class="popup">Follows appearance<i data-g="updown"></i></span></div>
+          </div>
+          <div class="grp">
+            <span class="gh">Motion</span>
+            <div class="r"><span>Reduce Motion</span></div>
+            <div class="seg"><span class="on">Follow app</span><span>On</span><span>Off</span></div>
+          </div>
+          <div class="ft"><span class="btn quiet">Reset to app settings</span></div>
+          <div class="link"><div class="mi"><i data-g="appearance" class="ink-2"></i><span class="grow">Appearance settings…</span><span class="keycap">⌘,</span></div></div>
+        </div>
+      </div>
+
+      <div class="stage-area">
+        <div class="frame" data-theme="fieldnotes">
+          <div class="host" id="host">
+            <div class="spec">
+              <div class="presence">
+                <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt="First mate"></span>
+                <div class="col" style="min-width:0"><span class="t-body-md">First mate · Working</span><span class="t-caption-md ink-2 trunc">Reconciling queued actions</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;left:var(--s-8);bottom:var(--s-4);display:flex;gap:var(--s-3);align-items:center" class="t-caption-md ink-m">
+          <span class="t-mono-sm ink-2" id="size">— × — pt</span><span>shown at 200%</span><span>·</span><span>Host surface: sidebar, Fieldnotes</span>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note-col" style="flex:1">
+          <h4>Anatomy</h4>
+          <span class="t-body-sm">Avatar from the crew pack, name and state, one tracking line truncated at the sidebar's width. No tier-2 specimen exists; this follows 10B.</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  addEventListener('load', function () {
+    var p = document.querySelector('.spec .presence').getBoundingClientRect();
+    var spec = document.querySelector('.spec');
+    spec.style.width = (p.width / 2) + 'px'; spec.style.height = (p.height / 2) + 'px';
+    spec.parentElement.style.width = p.width + 'px'; spec.parentElement.style.height = p.height + 'px';
+    spec.parentElement.style.boxSizing = 'content-box';
+    document.getElementById('size').textContent = Math.round(p.width / 2) + ' × ' + Math.round(p.height / 2) + ' pt';
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>04 Design Lab · Compare · Shared states offline</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { background: var(--window); padding: var(--s-6); align-items: stretch; justify-content: stretch; }
+  .pinned { background: var(--canvas); }
+  .pair { color: var(--ink-primary); flex: 1; display: flex; align-items: center; justify-content: center; gap: var(--s-8); border-radius: var(--radius-sm); }
+  .side { display: flex; flex-direction: column; gap: var(--s-3); }
+  .side-head { display: flex; align-items: baseline; gap: var(--s-2); font: 400 12px/16px var(--family-body); color: var(--ink-muted); white-space: nowrap; }
+  .side-head b { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); text-transform: uppercase; font-weight: 500; }
+  .side-foot { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); }
+  .well { width: 538px; height: 168px; position: relative; outline: var(--hairline) dashed var(--divider); outline-offset: 4px; }
+  .well img { width: 538px; height: 168px; display: block; }
+  .scaled { transform: scale(1.2); transform-origin: top left; }
+  /* The native card as shared_states.rs draws the offline state, fixture corrected to the reference's copy. */
+  .ss { width: 448px; height: 140px; background: var(--sidebar); border-radius: var(--radius-md); padding: var(--s-4); display: flex; flex-direction: column; gap: var(--s-3); }
+  .ss .hd { display: flex; align-items: center; justify-content: space-between; height: 20px; }
+  .ss .hd span:first-child { font: 500 13px/18px var(--family-body); color: var(--ink-primary); }
+  .ss .chip { background: var(--window); color: var(--attention); padding: var(--s-0_5) var(--s-2); }
+  .ss .in { background: var(--window); border-radius: var(--radius-sm); padding: var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+  .ss .in p { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+  .ss .btn { font: 400 12px/16px var(--family-body); padding: 0 10px; }
+  .score { display: flex; align-items: center; gap: var(--s-6); padding: var(--s-3) var(--s-8); border-top: var(--hairline) solid var(--divider); background: var(--canvas); font: 400 13px/20px var(--family-body); flex: none; }
+  .score .n { font: 400 12px/18px var(--family-mono); color: var(--ink-primary); }
+  .pinnote { display: none; }
+  :root:not([data-theme="midnight"]) .pinnote { display: inline-flex; }
+  :root:not([data-theme="midnight"]) .toolbar .lab { display: none; }
+  .toolbar .lab, .pinnote { white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Shared states</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Feedback and shared states', item: 'Shared states' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Feedback and shared states</span>
+          <h1 class="t-headline-lg">Shared states</h1>
+          <p class="purpose">How a block says it is offline, loading, disabled, broken or in need of repair.</p>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/shared_states.rs · state_chip</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_03 · Plugin provider states (a2)</span>
+            <span class="status st-ok"><i data-g="done"></i>Equivalent pair · Offline, Midnight</span>
+          </div>
+        </div>
+        <div class="seg"><span>Preview</span><span class="on">Compare</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar">
+        <div class="seg"><span class="on"><i data-g="side-by-side"></i>Side by side</span><span><i data-g="stacked"></i>Stacked</span></div>
+        <span class="sep"></span>
+        <span class="popup"><span class="lbl">Theme</span>Midnight<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">State</span>Offline<i data-g="updown"></i></span>
+        <span class="popup">Fit · 120%<i data-g="updown"></i></span>
+        <span class="lab">Both sides follow these</span>
+        <span class="grow"></span>
+        <span class="pinnote t-caption-md ink-2" style="align-items:center;gap:6px;margin-right:var(--s-2)">Pinned to Midnight. Marlotte stays Fieldnotes.</span>
+        <span class="btn quiet" id="thisprev"><i data-g="appearance"></i>This preview</span>
+        <span class="btn quiet icon-btn"><i data-g="inspector"></i></span>
+        <span class="btn quiet icon-btn"><i data-g="expand"></i></span>
+      </div>
+
+      <div class="stage-area">
+        <div class="pair" data-theme="midnight" style="background:var(--window)">
+          <div class="side">
+            <div class="side-head"><b>Reference</b><span>accepted_03 a2 · crop 32, 133</span></div>
+            <div class="well"><img src="../../../../crates/marlotte/design/reference/rendered/shared-states.offline.midnight.png" alt="Reference: Figma Token Mirror, offline"></div>
+            <div class="side-foot">448 × 140 pt · captured at 2× · shown at 120%</div>
+          </div>
+          <div class="side">
+            <div class="side-head"><b>Native</b><span>fixture shared_states.offline · Midnight 1.3.0</span></div>
+            <div class="well"><div class="scaled">
+              <div class="ss">
+                <div class="hd"><span>Figma Token Mirror</span><span class="chip">Offline</span></div>
+                <div class="in">
+                  <p>Provider unreachable. Cached rev 2 remains readable.</p>
+                  <div class="row" style="gap:var(--s-2)"><span class="btn quiet">View cached</span><span class="btn recessed">Sync</span></div>
+                </div>
+              </div>
+            </div></div>
+            <div class="side-foot">448 × 140 pt · drawn at 2× · shown at 120%</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="score">
+        <span class="status st-ok"><i data-g="done"></i>Within tolerance</span>
+        <span><span class="ink-2">Layout and colour</span>&nbsp; <span class="n">98.7%</span> <span class="ink-m">of compared pixels match</span></span>
+        <span><span class="ink-2">Text boxes</span>&nbsp; <span class="n">5 of 5</span> <span class="ink-m">align within 1 pt</span></span>
+        <span><span class="ink-2">Regions</span>&nbsp; <span class="n">1</span> <span class="ink-m">differs: chip corner</span></span>
+        <span class="grow"></span>
+        <span class="btn quiet">Show differences</span>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  if (document.documentElement.dataset.theme !== 'midnight') {
+    var b = document.getElementById('thisprev'); b.className = 'btn on';
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+/* Marlotte tokens for the integrated Design Lab proposal.
+   Every value is copied from crates/marlotte/design/packs/{midnight,fieldnotes}/pack.json (v1.3.0)
+   and crates/marlotte/design/registry/v1.json. Refs are resolved; registry fallbacks are applied
+   where a pack leaves a role unbound (Midnight card -> sidebar, card-header -> card).
+   Nothing here is new: no role, size or curve exists only in this file. */
+
+[data-theme="midnight"] {
+  --window: #0D141C;          --on-window: #E3E9EE;
+  --canvas: #101923;          --on-canvas: #E3E9EE;
+  --surface: #101923;         --on-surface: #E3E9EE;
+  --sidebar: #141F2B;         --on-sidebar: #E3E9EE;
+  --elevated: #1B2936;        --on-elevated: #E3E9EE;
+  --selection: #263A46;       --on-selection: #E3E9EE;
+  --divider: #293847;
+  --primary: #86CBBB;         --on-primary: #0D141C;
+  --ink-primary: #E3E9EE;
+  --ink-secondary: #A4B6C4;
+  --ink-muted: #8FA3B3;
+  --ink-decorative: #718494;
+  --disabled-surface: #1B2936; --disabled-ink: #8FA3B3;
+  --code-surface: #0D141C;    --on-code-surface: #E3E9EE;
+  --success: #86CBBB;         --on-success: #0D141C;
+  --execution: #83B6D9;       --on-execution: #0D141C;
+  --coordination: #8FA2F7;    --on-coordination: #0D141C;
+  --attention: #E3B47D;       --on-attention: #0D141C;
+  --failure: #D98282;         --on-failure: #0D141C;
+  --focus: #8FA2F7;
+  --card: #141F2B;            /* registry fallback: sidebar */
+  --card-border: #00000000;
+  --card-header: #141F2B;     /* registry fallback: card */
+  --hover: #1D2B38;
+  --pressed: #223441;
+  --selection-edge: #263A46;  /* ref: selection */
+  --success-surface: #22343C;
+  --execution-surface: #213140;
+  --attention-surface: #2D3135;
+  --failure-surface: #2C2B35;
+  --code-success: #86CBBB; --code-running: #83B6D9; --code-failure: #D98282; --code-attention: #E3B47D;
+  --primary-tint: #1E2E35;
+  --control-border: #617382;
+  --drag-preview-fill: #1B2936;
+  --drag-edge: #86CBBB;
+  --family-display: "SF Pro Display", "SF Pro", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --family-body: "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --family-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  --radius-xs: 2px; --radius-sm: 4px; --radius-md: 6px; --radius-full: 9999px;
+  --row-font-weight: 600;
+  color-scheme: dark;
+}
+
+[data-theme="fieldnotes"] {
+  --window: #EFEAE0;          --on-window: #1F2421;
+  --canvas: #F7F3EA;          --on-canvas: #1F2421;
+  --surface: #F7F3EA;         --on-surface: #1F2421;
+  --sidebar: #EDE6D8;         --on-sidebar: #1F2421;
+  --elevated: #FFFFFF;        --on-elevated: #1F2421;
+  --selection: #D5E4D9;       --on-selection: #1F2421;
+  --divider: #D6CEC0;
+  --primary: #2E5A44;         --on-primary: #FFFFFF;
+  --ink-primary: #1F2421;
+  --ink-secondary: #4C544F;
+  --ink-muted: #5B635E;
+  --ink-decorative: #767E78;
+  --disabled-surface: #E6DFD1; --disabled-ink: #5B635E;
+  --code-surface: #1A2023;    --on-code-surface: #E6ECEF;
+  --success: #2E5A44;         --on-success: #FFFFFF;
+  --execution: #2C5E7A;       --on-execution: #FFFFFF;
+  --coordination: #5B4B7D;    --on-coordination: #FFFFFF;
+  --attention: #8A5218;       --on-attention: #FFFFFF;
+  --failure: #9B3F2D;         --on-failure: #FFFFFF;
+  --focus: #586FD5;
+  --card: #FFFFFF;            /* ref: elevated */
+  --card-border: #D6CEC0;     /* ref: divider */
+  --card-header: #EDE6D8;     /* ref: sidebar */
+  --hover: #E8E1D2;
+  --pressed: #E5DDCD;
+  --selection-edge: #2E5A44;  /* ref: primary */
+  --success-surface: #EEF2F0;
+  --execution-surface: #EEF2F4;
+  --attention-surface: #F6F1ED;
+  --failure-surface: #F7F0EE;
+  --code-success: #86CBBB; --code-running: #83B6D9; --code-failure: #D98282; --code-attention: #E3B47D;
+  --primary-tint: #D3D7CC;
+  --control-border: #82857D;
+  --drag-preview-fill: #FFFFFF;
+  --drag-edge: #2E5A44;
+  --family-display: "New York", ui-serif, "Newsreader", Georgia, serif;
+  --family-body: "SF Pro Text", "SF Pro", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  --family-mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  --radius-xs: 2px; --radius-sm: 4px; --radius-md: 8px; --radius-full: 9999px;
+  --row-font-weight: 600;
+  color-scheme: light;
+}
+
+/* Registry v1: host.spacing, host.layout, host.motion, host.accessibility. Theme-independent. */
+:root {
+  --s-0_5: 2px; --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px;
+  --sidebar-width: 240px; --sidebar-min-width: 200px; --sidebar-max-width: 320px;
+  --content-min-width: 500px; --document-padding: 32px;
+  --control-compact: 28px; --control-standard: 32px; --row-min: 32px;
+  --hairline: 1px; --inspector-width: 360px; --resize-hit-min: 8px; --drag-gutter: 24px;
+  --focus-ring-width: 2px; --focus-ring-offset: 2px;
+  --curve-standard: cubic-bezier(0.2, 0, 0, 1);
+  --curve-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --curve-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-feedback: 80ms; --dur-press: 100ms; --dur-fast: 140ms; --dur-standard: 180ms;
+  --dur-navigation: 220ms; --dur-arrival: 280ms; --dur-waterline: 320ms;
+}
+
+/* Registry v1 text roles. */
+.t-display-lg  { font: 600 32px/38px var(--family-display); }
+.t-headline-lg { font: 600 26px/32px var(--family-display); }
+.t-title-md    { font: 600 17px/24px var(--family-display); }
+.t-body-md     { font: 400 14px/20px var(--family-body); }
+.t-body-sm     { font: 400 13px/20px var(--family-body); }
+.t-label-md    { font: 500 13px/18px var(--family-body); }
+.t-caption-md  { font: 400 12px/16px var(--family-body); }
+.t-mono-md     { font: 400 12px/18px var(--family-mono); }
+.t-mono-sm     { font: 500 11px/16px var(--family-mono); }
+.t-annotation-sm { font: 400 10px/14px var(--family-body); }

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>01 Above Deck · Voyage workspace</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<style>
+  .doc { flex: 1; min-height: 0; overflow: hidden; padding: var(--document-padding); display: flex; flex-direction: column; gap: var(--s-6); }
+  .vh { display: flex; align-items: flex-start; gap: var(--s-4); padding-bottom: var(--s-4); border-bottom: var(--hairline) solid var(--divider); }
+  .vh .eyebrow { color: var(--primary); }
+  .cols { display: flex; gap: 0; flex: none; }
+  .colA { flex: 0 0 55%; display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+  .colB { flex: 1; display: flex; flex-direction: column; gap: var(--s-4); min-width: 0; }
+  .gutter { width: var(--drag-gutter); flex: none; display: flex; justify-content: center; }
+  .gutter i { display: block; width: 2px; border-radius: 1px; background: var(--divider); height: 100%; }
+  .res { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-3); border-radius: var(--radius-md); background: var(--card); border: var(--hairline) solid var(--divider); }
+  .res .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .note { display: flex; gap: var(--s-3); padding: var(--s-4); border-radius: var(--radius-md); border: var(--hairline) solid var(--divider); background: var(--elevated); }
+  .note .avatar { width: 40px; height: 40px; }
+  .note p { font: 400 14px/20px var(--family-body); }
+  .codeline .ok { color: var(--code-success); } .codeline .run { color: var(--code-running); } .codeline .att { color: var(--code-attention); }
+  /* Responsive behaviour from registry v1 host.layout */
+  @media (max-width: 1099px) { .inspector { display: none; } }
+  @media (max-width: 1023px) {
+    .sidebar { display: none; }
+    .cols { flex-direction: column; gap: var(--s-4); }
+    .colA { flex: none; } .gutter { display: none; }
+  }
+  @media (max-width: 767px) {
+    .keycap, .crumbs .hide-compact, .crumbs .slash.hide-compact, #customize { display: none; }
+    .search .label { display: none; } .search { width: 28px; padding: 0; justify-content: center; }
+    .doc { padding: var(--s-4); }
+    .vh .mchip { display: none; }
+    .vh .t-headline-lg { font-size: 22px; line-height: 28px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash hide-compact">/</span><span class="mid hide-compact">Marlotte Redesign</span><span class="slash">/</span><span class="trunc">Voyage · Offline Recovery</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span class="label">Search &amp; commands</span><span class="keycap">⌘K</span></span>
+      <span class="btn quiet" id="customize">Customize blocks</span>
+      <span class="btn filled">Delegate Step</span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar">
+      <div class="sb-header" style="background:var(--card);border:var(--hairline) solid var(--divider);border-radius:var(--radius-md);flex-direction:row;align-items:center;">
+        <div class="col grow"><span class="eyebrow">Project</span><span class="t-body-md">Marlotte Redesign</span></div>
+        <i data-g="updown" class="ink-2"></i>
+      </div>
+      <nav class="places">
+        <div class="nav-row"><span class="gcol"><i data-g="home"></i></span><span class="title">Project Home</span></div>
+        <div class="nav-row selected"><span class="gcol"><i data-g="voyages"></i></span><span class="title">Voyages</span><span class="count">3</span></div>
+        <div class="nav-row"><span class="gcol"><i data-g="skiffs"></i></span><span class="title">Skiffs</span><span class="count">4</span></div>
+        <div class="nav-row"><span class="gcol"><i data-g="documents"></i></span><span class="title">Resources</span><span class="count">11</span></div>
+        <div class="nav-row"><span class="gcol"><i data-g="crew"></i></span><span class="title">Crew</span><span class="count">7</span></div>
+      </nav>
+      <div class="sb-scroll"></div>
+      <div class="sb-foot">
+        <div class="presence">
+          <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt=""></span>
+          <div class="col" style="min-width:0"><span class="t-body-md">First mate · Working</span><span class="t-caption-md ink-2 trunc">Reconciling queued actions</span></div>
+        </div>
+        <div class="sb-rule"></div>
+        <div class="context-row"><span class="gcol"><i data-g="terminal"></i></span><span>Engine Room</span><span class="keycap">⌥⌘↓</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="doc">
+        <div class="vh">
+          <div class="col grow" style="gap:var(--s-1)">
+            <span class="eyebrow">Voyage · V-07 · Offline recovery</span>
+            <h1 class="t-headline-lg">Offline recovery architecture</h1>
+          </div>
+          <span class="mchip">2 Columns</span><span class="mchip">4 Live Blocks</span>
+        </div>
+
+        <div class="cols">
+          <div class="colA">
+            <section class="block">
+              <div class="block-head"><span class="handle"><i data-g="drag"></i></span><span class="bt">Plan Steps &amp; Dependencies</span><span class="meta">2 of 5 done</span></div>
+              <div class="block-body">
+                <div class="step"><i class="dot fill-ok"></i><div class="txt"><span class="st">1. Map reconnect paths in Fleet client</span><span class="sm">Assigned: Navigator · Verified</span></div><span class="w st-ok">Done</span></div>
+                <div class="step"><i class="dot fill-ok"></i><div class="txt"><span class="st">2. Define cursor resume contract</span><span class="sm">Assigned: Surveyor · Verified</span></div><span class="w st-ok">Done</span></div>
+                <div class="step selected"><i class="dot fill-run"></i><div class="txt"><span class="st">3. Reconcile queued actions after gap</span><span class="sm">Assigned: First mate · Depends on #2</span></div><span class="w st-run">Running</span></div>
+                <div class="step"><i class="dot hollow"></i><div class="txt"><span class="st">4. Draft offline banner copy</span><span class="sm">Assigned: Quartermaster</span></div><span class="w st-mute">Waiting</span></div>
+                <div class="step"><i class="dot hollow"></i><div class="txt"><span class="st">5. Verify resume under packet loss</span><span class="sm">Assigned: Lookout · Depends on #3</span></div><span class="w st-mute">Queued</span></div>
+              </div>
+            </section>
+            <section class="block">
+              <div class="block-head"><span class="handle"><i data-g="drag"></i></span><span class="bt">Linked Resources</span><span class="meta">Durable refs</span></div>
+              <div class="block-body">
+                <div class="res"><span class="refchip">pr/118</span><div class="txt"><span class="t-body-md trunc">Resume from cursor after transport drop</span><span class="t-body-sm ink-2 trunc">rev 4 · 9 files · Checks running</span></div><span class="btn quiet">Inspect</span></div>
+                <div class="res"><span class="refchip">doc</span><div class="txt"><span class="t-body-md trunc">Fleet contract · Observation and delivery</span><span class="t-body-sm ink-2 trunc">docs/fleet.md · updated 2h ago</span></div><span class="btn quiet">Open</span></div>
+              </div>
+            </section>
+          </div>
+          <div class="gutter"><i></i></div>
+          <div class="colB">
+            <section class="block">
+              <div class="block-head"><span class="handle"><i data-g="drag"></i></span><span class="bt">Live Verification</span><span class="meta st-run">Streaming · 4.2s</span></div>
+              <div class="block-body">
+<div class="code codeline"><span class="ok">+</span> resume_after_drop ... <span class="ok">ok</span>
+<span class="ok">+</span> cursor_survives_restart ... <span class="ok">ok</span>
+<span class="ok">+</span> replays_in_order ... <span class="ok">ok</span>
+<span class="run">⟳</span> replay_once ... <span class="run">running</span></div>
+              </div>
+            </section>
+            <section class="block">
+              <div class="block-head"><span class="handle"><i data-g="drag"></i></span><span class="bt">First mate · Note</span><span class="meta">14:22</span></div>
+              <div class="block-body">
+                <div class="note col" style="gap:var(--s-3)">
+                  <div class="row" style="gap:var(--s-3);align-items:flex-start">
+                    <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt="First mate"></span>
+                    <p>Two approvals queued during the gap would send twice without a dedupe key. Step 3 adds one. Approve it and I will replay the queue.</p>
+                  </div>
+                  <div class="row note-actions" style="gap:var(--s-2);padding-left:52px;flex-wrap:wrap"><span class="btn filled">Approve Step 3</span><span class="btn quiet" style="background:var(--window);box-shadow:inset 0 0 0 1px var(--divider)">Open Sitting</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <aside class="inspector">
+      <div class="insp-head" style="gap:0">
+        <span class="eyebrow">Inspector</span>
+        <div class="row" style="gap:var(--s-3)"><span class="t-body-md grow trunc">Plan Steps &amp; Dependencies</span><span class="t-mono-sm ink-p">Selected</span></div>
+      </div>
+      <div class="insp-sec">
+        <span class="eyebrow">Layout &amp; placement</span>
+        <div class="frow"><span class="n">Column</span><span class="v">Left (55%)</span></div>
+        <div class="frow"><span class="n">Visibility</span><span class="v ink-p">Pinned</span></div>
+      </div>
+      <div class="insp-sec">
+        <span class="eyebrow">Source binding</span>
+        <span class="t-mono-md">voyage://v-07/plan</span>
+        <span class="t-body-sm ink-2">Auto-updates on Sitting completion</span>
+      </div>
+    </aside>
+  </div>
+</div>
+</body>
+</html>

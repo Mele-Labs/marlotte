@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>05b Design Lab · Compare · Block wrapper, anatomy only</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { flex-direction: column; align-items: center; justify-content: flex-start; gap: var(--s-6); background: var(--window); padding-top: var(--s-6); }
+  .refblock { width: 1014px; display: flex; flex-direction: column; gap: var(--s-3); }
+  .refhead { display: flex; align-items: center; gap: var(--s-3); font: 400 12px/16px var(--family-body); color: var(--ink-muted); white-space: nowrap; }
+  .refhead b { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); text-transform: uppercase; }
+  .notcmp { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-secondary); }
+  .well { position: relative; width: 1014px; height: 213px; outline: var(--hairline) dashed var(--divider); outline-offset: 4px; }
+  .well img { width: 1014px; height: 213px; display: block; }
+  /* Markers sit on the parts at 150%: positions are the crop's 2x pixels times 0.75. */
+  .mk { position: absolute; width: 18px; height: 18px; border-radius: var(--radius-full); background: var(--coordination); color: var(--on-coordination);
+    font: 600 11px/18px var(--family-mono); text-align: center; transform: translate(-50%, -50%); }
+  .map { width: 1014px; display: grid; grid-template-columns: 28px 180px 1fr 1fr; column-gap: var(--s-4); font: 400 13px/20px var(--family-body); }
+  .map > div { padding: var(--s-1_5, 6px) 0; border-bottom: var(--hairline) solid var(--divider); display: flex; align-items: center; min-width: 0; }
+  .map .h { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); text-transform: uppercase; }
+  .map .n span { width: 18px; height: 18px; border-radius: var(--radius-full); background: var(--coordination); color: var(--on-coordination); font: 600 11px/18px var(--family-mono); text-align: center; }
+  .map .same { color: var(--ink-secondary); }
+  .map .only { color: var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Block wrapper</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Workspace blocks', item: 'Block wrapper' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Workspace blocks</span>
+          <h1 class="t-headline-lg">Block wrapper</h1>
+          <p class="purpose">The frame every block sits in, around the content its plugin draws.</p>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/plugin_host/page.rs · block card</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_03 · Host block wrapper (a1)</span>
+            <span class="status st-mute"><i data-g="info"></i>Anatomy only · not a fidelity comparison</span>
+          </div>
+        </div>
+        <div class="seg"><span>Preview</span><span class="on">Compare</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar">
+        <span class="popup"><span class="lbl">Theme</span>Midnight<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">State</span>Rest<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">Size</span>150%<i data-g="updown"></i></span>
+        <span class="grow"></span>
+        <span class="btn quiet"><i data-g="appearance"></i>This preview</span>
+        <span class="btn quiet icon-btn"><i data-g="inspector"></i></span>
+        <span class="btn quiet icon-btn"><i data-g="expand"></i></span>
+      </div>
+
+      <div class="stage-area">
+        <div class="refblock">
+          <div class="refhead"><b>Reference</b><span>accepted_03 a1 · 676 × 142 pt · shown at 150%</span><span class="grow"></span>
+            <span class="notcmp"><i data-g="info"></i>Shows the same parts with different content. Not a fidelity comparison.</span></div>
+          <div class="well">
+            <img src="../../../../crates/marlotte/design/reference/rendered/block-wrapper.rest.midnight.png" alt="Reference: Contrast Matrix block from the Stitch Sync plugin">
+            <span class="mk" style="left:34px;top:20px">1</span>
+            <span class="mk" style="left:128px;top:20px">2</span>
+            <span class="mk" style="left:302px;top:20px">3</span>
+            <span class="mk" style="left:946px;top:20px">4</span>
+            <span class="mk" style="left:12px;top:132px">5</span>
+          </div>
+        </div>
+
+        <div class="map">
+          <div class="h"></div><div class="h">Part</div><div class="h">In the reference</div><div class="h">In the native block</div>
+          <div class="n"><span>1</span></div><div>Drag handle</div><div class="same">Six-dot grip in the gutter</div><div class="same">The same grip, same gutter</div>
+          <div class="n"><span>2</span></div><div>Title</div><div>Contrast Matrix</div><div>Midnight contrast audit</div>
+          <div class="n"><span>3</span></div><div>Owner chip</div><div class="same">Plugin: Stitch Sync</div><div class="same">Plugin: Stitch Sync</div>
+          <div class="n"><span>4</span></div><div>Inspect</div><div class="same">Quiet button, right</div><div class="same">Quiet button with a divider edge, right</div>
+          <div class="n"><span>5</span></div><div>Plugin-owned content</div><div>Four ratios in one row, labelled, 142 pt block</div><div>Status chip, summary and a 3 × 4 ink matrix, 340 pt block</div>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note-col" style="flex:1">
+          <h4>Why there is no score</h4>
+          <span class="t-body-sm">The two blocks show different content at different heights, so a pixel or text-box score would only measure that difference. This view checks that every part of the wrapper is present and in its place.</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

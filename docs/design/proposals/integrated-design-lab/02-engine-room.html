@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>02 Engine Room · landing</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<style>
+  .main { background: var(--window); }
+  .landing { width: 720px; margin: 0 auto; padding: 72px 0 var(--s-8); display: flex; flex-direction: column; gap: var(--s-6); }
+  .landing .eyebrow { color: var(--primary); }
+  .landing p.lede { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); max-width: 560px; }
+  .places-list { display: flex; flex-direction: column; border-top: var(--hairline) solid var(--divider); }
+  .pl { display: flex; align-items: center; gap: var(--s-3); min-height: 56px; padding: var(--s-2) var(--s-3); border-bottom: var(--hairline) solid var(--divider); }
+  .pl .gcol { width: 16px; display: flex; justify-content: center; color: var(--ink-muted); flex: none; }
+  .pl .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .pl .nm { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); }
+  .pl .ds { font: 400 13px/20px var(--family-body); color: var(--ink-muted); }
+  .pl .av { font: 400 12px/16px var(--family-body); color: var(--ink-muted); flex: none; }
+  .pl.live { background: var(--canvas); }
+  .pl.live .gcol { color: var(--primary); }
+  .pl.live .nm { color: var(--ink-primary); font-weight: 600; }
+  .pl.live .ds { color: var(--ink-secondary); }
+  .exposure { display: flex; align-items: center; gap: var(--s-2); font: 400 12px/16px var(--family-body); color: var(--ink-muted); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Marlotte Redesign</span><span class="slash">/</span><span>Engine Room</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar">
+      <div class="sb-header">
+        <span class="eyebrow">Engine Room</span>
+        <span class="t-body-md">Marlotte Redesign</span>
+      </div>
+      <nav class="places">
+        <div class="nav-row disabled"><span class="gcol"><i data-g="overview"></i></span><span class="title">Overview</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="sessions"></i></span><span class="title">Execution sessions</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="fleet"></i></span><span class="title">Fleet and connectivity</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="events"></i></span><span class="title">Tools and events</span></div>
+        <div class="nav-row disabled hover" id="plugins"><span class="gcol"><i data-g="plugins"></i></span><span class="title">Plugins</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="health"></i></span><span class="title">System health</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="builds"></i></span><span class="title">Build history and diagnostics</span></div>
+        <div class="nav-row"><span class="gcol"><i data-g="lab"></i></span><span class="title">Design Lab</span></div>
+      </nav>
+      <div class="tip" style="left:196px;top:220px;width:248px;">Plugins is not available yet. Nothing here reads live data until it is built.</div>
+      <div class="sb-scroll"></div>
+      <div class="sb-foot">
+        <div class="sb-rule"></div>
+        <div class="context-row"><span class="gcol"><i data-g="chevron-up"></i></span><span>Above Deck</span><span class="keycap">⌥⌘↑</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <div class="landing">
+        <div class="col" style="gap:var(--s-2)">
+          <span class="eyebrow">Engine Room</span>
+          <h1 class="t-headline-lg">How Marlotte itself is running</h1>
+          <p class="lede">The Engine Room holds the tools for looking at Marlotte rather than at your project. Each place below arrives as it is built. Until then it says so here and shows nothing in its place.</p>
+        </div>
+        <div class="places-list">
+          <div class="pl"><span class="gcol"><i data-g="overview"></i></span><div class="txt"><span class="nm">Overview</span><span class="ds">A summary of every place below, once they report.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="sessions"></i></span><div class="txt"><span class="nm">Execution sessions</span><span class="ds">Sittings and agent runs, with their transcripts and receipts.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="fleet"></i></span><div class="txt"><span class="nm">Fleet and connectivity</span><span class="ds">The Fleet connection, cursor and delivery state.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="events"></i></span><div class="txt"><span class="nm">Tools and events</span><span class="ds">Tool calls and the event stream, in order.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="plugins"></i></span><div class="txt"><span class="nm">Plugins</span><span class="ds">Installed plugins, their blocks and permissions.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="health"></i></span><div class="txt"><span class="nm">System health</span><span class="ds">Memory, frame time and background work.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl"><span class="gcol"><i data-g="builds"></i></span><div class="txt"><span class="nm">Build history and diagnostics</span><span class="ds">Builds of this app, and the logs to file a problem with.</span></div><span class="av">Not yet available</span></div>
+          <div class="pl live"><span class="gcol"><i data-g="lab"></i></span><div class="txt"><span class="nm">Design Lab</span><span class="ds">Every component, screen and motion, checked against its reference.</span></div><span class="btn quiet">Open</span></div>
+        </div>
+        <div class="exposure"><i data-g="info"></i>Shown because this is a development build. In a release build it appears only with the Design Lab preview setting on.</div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

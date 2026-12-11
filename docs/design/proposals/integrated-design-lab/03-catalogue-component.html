@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>03 Design Lab · Segmented control</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { background: var(--sidebar); }
+  .spec { transform: scale(2); transform-origin: top left; }
+  .section { padding: var(--s-3); border-radius: var(--radius-sm); background: var(--elevated); border: var(--hairline) solid var(--divider); display: inline-flex; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Segmented control</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Controls and inputs', item: 'Segmented control' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Controls and inputs</span>
+          <h1 class="t-headline-lg">Segmented control</h1>
+          <p class="purpose">A row of peer choices with one drawn chosen. Here it sets a block's height in the inspector.</p>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/shared_states.rs · segmented</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial · 3 known discrepancies</span>
+          </div>
+        </div>
+        <div class="seg"><span class="on">Preview</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar">
+        <span class="popup"><span class="lbl">State</span>Chosen<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">Host</span>Inspector section<i data-g="updown"></i></span>
+        <span class="sep"></span>
+        <span class="popup">200%<i data-g="updown"></i></span>
+        <span class="grow"></span>
+        <span class="btn quiet"><i data-g="appearance"></i>This preview</span>
+        <span class="btn quiet icon-btn" title="Show inspector"><i data-g="inspector"></i></span>
+        <span class="btn quiet icon-btn" title="Full canvas ⇧⌘F"><i data-g="expand"></i></span>
+      </div>
+
+      <div class="stage-area">
+        <div class="frame">
+          <div class="spec">
+            <div class="section">
+              <div class="seg"><span>Compact</span><span class="on">Standard</span><span>Tall</span></div>
+            </div>
+          </div>
+        </div>
+        <div style="position:absolute;left:var(--s-8);bottom:var(--s-4);display:flex;gap:var(--s-3);align-items:center" class="t-caption-md ink-m">
+          <span class="t-mono-sm ink-2" id="size">— × — pt</span><span>shown at 200%, fitted to content</span><span>·</span><span>Host surface: sidebar</span>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note-col" style="flex:1.3">
+          <h4>Discrepancies against accepted_07</h4>
+          <div class="disc-row"><i data-g="decision" class="st-att"></i><span>Segment height is 28 here, 32 in the study. <span class="sub">Native uses control_height_compact.</span></span></div>
+          <div class="disc-row"><i data-g="decision" class="st-att"></i><span>Corner radius is radius-xs (2), radius-sm (4) in the study.</span></div>
+          <div class="disc-row"><i data-g="decision" class="st-att"></i><span>Label is label-md (500), body-sm (400) in the study.</span></div>
+        </div>
+        <div class="note-col" style="flex:1">
+          <h4>Behaviour</h4>
+          <span class="t-body-sm">Every usable choice is a tab stop. Left and Right Arrow move focus and wrap. Space, Return or a press chooses.</span>
+          <span class="t-body-sm ink-2">No rendered reference crop exists, so Compare is not offered.</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  addEventListener('load', function () {
+    var s = document.querySelector('.section').getBoundingClientRect();
+    document.getElementById('size').textContent = Math.round(s.width / 2) + ' × ' + Math.round(s.height / 2) + ' pt';
+    var f = document.querySelector('.frame'); f.style.width = s.width + 'px'; f.style.height = s.height + 'px';
+  });
+</script>
+</body>
+</html>

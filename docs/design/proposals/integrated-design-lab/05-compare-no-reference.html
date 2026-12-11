@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>05 Design Lab · Compare · Voyage row, no equivalent reference</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { flex-direction: column; gap: var(--s-12); background: var(--window); }
+  .notice { width: 640px; display: flex; gap: var(--s-3); padding: var(--s-4); border-radius: var(--radius-md); background: var(--elevated); border: var(--hairline) solid var(--divider); }
+  .notice .g { color: var(--ink-secondary); margin-top: 4px; }
+  .notice h3 { font: 600 14px/20px var(--family-body); }
+  .notice p { font: 400 13px/20px var(--family-body); color: var(--ink-secondary); }
+  .notice .mono { font: 400 12px/18px var(--family-mono); color: var(--ink-muted); margin-top: var(--s-2); }
+  .native { display: flex; flex-direction: column; gap: var(--s-3); }
+  .native .scaled { transform: scale(1.5); transform-origin: top left; }
+  .vrow { width: 427px; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); padding: var(--s-3);
+    border-radius: var(--radius-md); border: var(--hairline) solid var(--divider); background: var(--elevated); color: var(--on-surface);
+    font: var(--row-font-weight) 14px/20px var(--family-body); }
+  .vrow .btn { height: 32px; border-radius: var(--radius-md); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Voyage row</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Collections and resource presentations', item: 'Voyage row' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Collections and resource presentations</span>
+          <h1 class="t-headline-lg">Voyage row</h1>
+          <p class="purpose">One Voyage in a list, with its label and the action that opens it.</p>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/voyage_row_fixture.rs · VoyageRow</span>
+            <span><span class="k">Reference</span>&nbsp; none accepted</span>
+            <span class="status st-mute"><i data-g="waiting"></i>Not reviewable against a reference</span>
+          </div>
+        </div>
+        <div class="seg"><span>Preview</span><span class="on">Compare</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar">
+        <span class="popup"><span class="lbl">Theme</span>Midnight<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">State</span>Rest<i data-g="updown"></i></span>
+        <span class="popup"><span class="lbl">Size</span>150%<i data-g="updown"></i></span>
+        <span class="grow"></span>
+        <span class="btn quiet"><i data-g="appearance"></i>This preview</span>
+        <span class="btn quiet icon-btn"><i data-g="inspector"></i></span>
+        <span class="btn quiet icon-btn"><i data-g="expand"></i></span>
+      </div>
+
+      <div class="stage-area">
+        <div class="notice">
+          <i data-g="info"></i>
+          <div class="col" style="gap:var(--s-1)">
+            <h3>No equivalent reference for the Voyage row</h3>
+            <p>The accepted study draws a compact Document row, 40 pt tall, from the collection list. That is a different component from this 58 pt Voyage row, so nothing is compared, nothing is shown in its place and there is no score. Compare fills in once a Voyage row reference is accepted.</p>
+            <span class="mono">pairings.json · voyage-row · rest · Midnight · verdict none</span>
+          </div>
+        </div>
+        <div class="native">
+          <div class="side-head t-caption-md ink-m"><span class="t-mono-sm ink-2" style="text-transform:uppercase">Native</span>&nbsp; edited.json fixture · Midnight 1.3.0</div>
+          <div style="width:640px;height:87px"><div class="scaled">
+            <div class="vrow"><span>Harbor survey</span><span class="btn filled">Review Voyage</span></div>
+          </div></div>
+          <div class="t-mono-sm ink-m">427 × 58 pt · shown at 150%</div>
+        </div>
+      </div>
+
+      <div class="notes">
+        <div class="note-col" style="flex:1">
+          <h4>What would make this comparable</h4>
+          <span class="t-body-sm">A reference drawn for the Voyage row itself, at its own content and size. The compact Document row becomes its own catalogue entry when it is built, and pairs with the study there.</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>

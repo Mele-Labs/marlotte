@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>Integrated Design Lab · visual proposal</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<style>
+  html, body { height: auto; overflow: auto; }
+  body { background: var(--window); color: var(--ink-primary); }
+  .page { max-width: 1200px; margin: 0 auto; padding: var(--s-8) var(--s-8) 64px; display: flex; flex-direction: column; gap: var(--s-6); }
+  .intro { display: flex; flex-direction: column; gap: var(--s-2); max-width: 720px; }
+  .intro p { font: 400 13px/20px var(--family-body); color: var(--ink-secondary); }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s-6) var(--s-4); }
+  .card { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; color: inherit; text-decoration: none; }
+  .card img { width: 100%; aspect-ratio: 1440 / 900; display: block; border-radius: var(--radius-xs); outline: var(--hairline) solid var(--divider); }
+  .card b { font: 600 13px/20px var(--family-body); }
+  .card span { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+  .links { display: flex; gap: var(--s-3); font: 500 11px/16px var(--family-mono); }
+  .links a { color: var(--ink-secondary); }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="intro">
+    <span class="eyebrow">Proposal · integrated Design Lab · stage 1</span>
+    <h1 class="t-headline-lg">Integrated Design Lab: visual proposal</h1>
+    <p>HTML mocks of native gpui screens at 1440 × 900, in Midnight, with Fieldnotes versions of screens 03, 04, 06 and 08. Section numbers refer to docs/design/integrated-design-lab-direction.md. Decisions and open matches are in README.md.</p>
+  </div>
+  <div class="grid" id="grid"></div>
+</div>
+<script>
+  var SCREENS = [
+    ['01-above-deck', 'Above Deck', 'The Voyage workspace inside the shared sidebar. §3, §4', ['midnight']],
+    ['02-engine-room', 'Engine Room landing', 'Design Lab is one place in the Engine Room context. §3, §4, §5', ['midnight']],
+    ['03-catalogue-component', 'Catalogue component', 'One component, canvas first, fit to content. §5, §6, §15', ['midnight', 'fieldnotes']],
+    ['04-compare', 'Compare, equivalent pair', 'Reference and native side by side with a score. §7', ['midnight', 'fieldnotes']],
+    ['05-compare-no-reference', 'Compare, no reference', 'Verdict none: nothing compared, no score. §7', ['midnight']],
+    ['05b-compare-anatomy-only', 'Compare, anatomy only', 'Same parts, different content, no score. §7', ['midnight']],
+    ['06-full-composition', 'Full composition', 'Fit, presets, actual size and a built status overlay. §8', ['midnight', 'fieldnotes']],
+    ['07-full-canvas', 'Full canvas', 'Lab chrome hidden, actual size, one way back. §8', ['midnight']],
+    ['08-motion-lab', 'Motion Lab', 'Timeline, events, motion tokens and simulated Fleet time. §10, §11', ['midnight', 'fieldnotes']],
+    ['09-preview-controls', 'This preview', 'Per-canvas appearance, assets and motion, apart from app settings. §9, §13', ['midnight']]
+  ];
+  var grid = document.getElementById('grid');
+  SCREENS.forEach(function (s) {
+    var c = document.createElement('div'); c.className = 'card';
+    var links = s[3].map(function (t) {
+      return '<a href="' + s[0] + '.html?theme=' + t + '">' + t + '</a><a href="' + s[0] + '.' + t + '.png">png</a>';
+    }).join('');
+    c.innerHTML = '<a href="' + s[0] + '.html"><img src="' + s[0] + '.midnight.png" alt="' + s[1] + '"></a>' +
+      '<b>' + s[0].slice(0, s[0].indexOf('-')) + ' · ' + s[1] + '</b><span>' + s[2] + '</span><div class="links">' + links + '</div>';
+    grid.appendChild(c);
+  });
+</script>
+</body>
+</html>
