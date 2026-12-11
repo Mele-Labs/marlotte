@@ -1,0 +1,280 @@
+{
+  "delayed-action": [
+    {
+      "at_ms": 0,
+      "event_id": "delayed-action-0",
+      "operation_id": "delayed-action-01",
+      "state": "pending",
+      "label": "Waiting for Engine"
+    },
+    {
+      "at_ms": 3000,
+      "event_id": "delayed-action-1",
+      "operation_id": "delayed-action-01",
+      "state": "delayed",
+      "label": "Still waiting for Engine"
+    },
+    {
+      "at_ms": 5000,
+      "event_id": "delayed-action-2",
+      "operation_id": "delayed-action-01",
+      "state": "accepted",
+      "label": "Engine acknowledged"
+    },
+    {
+      "at_ms": 5500,
+      "event_id": "delayed-action-3",
+      "operation_id": "delayed-action-01",
+      "state": "running",
+      "label": "Initializing session"
+    },
+    {
+      "at_ms": 8000,
+      "event_id": "delayed-action-4",
+      "operation_id": "delayed-action-01",
+      "state": "completed",
+      "label": "Session ready"
+    }
+  ],
+  "living-thread": [
+    {
+      "at_ms": 0,
+      "event_id": "living-thread-0",
+      "operation_id": "living-thread-01",
+      "state": "pending",
+      "label": "Sending message"
+    },
+    {
+      "at_ms": 900,
+      "event_id": "living-thread-1",
+      "operation_id": "living-thread-01",
+      "state": "accepted",
+      "label": "Message received"
+    },
+    {
+      "at_ms": 1500,
+      "event_id": "living-thread-2",
+      "operation_id": "living-thread-01",
+      "state": "thinking",
+      "label": "Reviewing workspace"
+    },
+    {
+      "at_ms": 2800,
+      "event_id": "living-thread-3",
+      "operation_id": "living-thread-01",
+      "state": "discovery",
+      "label": "Reading layout.rs"
+    },
+    {
+      "at_ms": 4000,
+      "event_id": "living-thread-4",
+      "operation_id": "living-thread-01",
+      "state": "planning",
+      "label": "Creating implementation plan"
+    },
+    {
+      "at_ms": 5400,
+      "event_id": "living-thread-5",
+      "operation_id": "living-thread-01",
+      "state": "delegation",
+      "label": "Assigning Carpenter"
+    },
+    {
+      "at_ms": 7000,
+      "event_id": "living-thread-6",
+      "operation_id": "living-thread-01",
+      "state": "streaming",
+      "label": "The plan is ready."
+    },
+    {
+      "at_ms": 8500,
+      "event_id": "living-thread-7",
+      "operation_id": "living-thread-01",
+      "state": "completed",
+      "label": "Response complete"
+    }
+  ],
+  "artifact": [
+    {
+      "at_ms": 0,
+      "event_id": "artifact-0",
+      "operation_id": "artifact-01",
+      "state": "pending",
+      "label": "Request submitted"
+    },
+    {
+      "at_ms": 800,
+      "event_id": "artifact-1",
+      "operation_id": "artifact-01",
+      "state": "accepted",
+      "label": "Request accepted"
+    },
+    {
+      "at_ms": 1500,
+      "event_id": "artifact-2",
+      "operation_id": "artifact-01",
+      "state": "running",
+      "label": "Preparing diagram"
+    },
+    {
+      "at_ms": 2600,
+      "event_id": "artifact-3",
+      "operation_id": "artifact-01",
+      "state": "partial",
+      "label": "Workspace"
+    },
+    {
+      "at_ms": 3400,
+      "event_id": "artifact-4",
+      "operation_id": "artifact-01",
+      "state": "partial",
+      "label": "Layout and interaction"
+    },
+    {
+      "at_ms": 4400,
+      "event_id": "artifact-5",
+      "operation_id": "artifact-01",
+      "state": "partial",
+      "label": "Verification"
+    },
+    {
+      "at_ms": 5600,
+      "event_id": "artifact-6",
+      "operation_id": "artifact-01",
+      "state": "completed",
+      "label": "Diagram saved"
+    }
+  ],
+  "recovery": [
+    {
+      "at_ms": 0,
+      "event_id": "recovery-0",
+      "operation_id": "recovery-01",
+      "state": "pending",
+      "label": "Request submitted"
+    },
+    {
+      "at_ms": 1000,
+      "event_id": "recovery-1",
+      "operation_id": "recovery-01",
+      "state": "accepted",
+      "label": "Request accepted"
+    },
+    {
+      "at_ms": 2000,
+      "event_id": "recovery-2",
+      "operation_id": "recovery-01",
+      "state": "running",
+      "label": "Executing"
+    },
+    {
+      "at_ms": 3500,
+      "event_id": "recovery-3",
+      "operation_id": "recovery-01",
+      "state": "offline",
+      "label": "Connection lost; outcome unknown"
+    },
+    {
+      "at_ms": 5000,
+      "event_id": "recovery-4",
+      "operation_id": "recovery-01",
+      "state": "reconnecting",
+      "label": "Reconnecting"
+    },
+    {
+      "at_ms": 7000,
+      "event_id": "recovery-5",
+      "operation_id": "recovery-01",
+      "state": "running",
+      "label": "Resumed from cursor"
+    },
+    {
+      "at_ms": 8500,
+      "event_id": "recovery-6",
+      "operation_id": "recovery-01",
+      "state": "failed",
+      "label": "Verification failed"
+    }
+  ],
+  "cancel": [
+    {
+      "at_ms": 0,
+      "event_id": "cancel-0",
+      "operation_id": "cancel-01",
+      "state": "pending",
+      "label": "Request submitted"
+    },
+    {
+      "at_ms": 1000,
+      "event_id": "cancel-1",
+      "operation_id": "cancel-01",
+      "state": "accepted",
+      "label": "Request accepted"
+    },
+    {
+      "at_ms": 2000,
+      "event_id": "cancel-2",
+      "operation_id": "cancel-01",
+      "state": "running",
+      "label": "Executing"
+    },
+    {
+      "at_ms": 3500,
+      "event_id": "cancel-3",
+      "operation_id": "cancel-01",
+      "state": "cancelling",
+      "label": "Cancellation requested"
+    },
+    {
+      "at_ms": 5000,
+      "event_id": "cancel-4",
+      "operation_id": "cancel-01",
+      "state": "cancelled",
+      "label": "Cancellation confirmed"
+    }
+  ],
+  "parallel-crew": [
+    {
+      "at_ms": 700,
+      "event_id": "crew-0",
+      "operation_id": "coordination",
+      "state": "accepted"
+    },
+    {
+      "at_ms": 1400,
+      "event_id": "crew-1",
+      "operation_id": "carpenter",
+      "state": "running"
+    },
+    {
+      "at_ms": 2200,
+      "event_id": "crew-2",
+      "operation_id": "surveyor",
+      "state": "running"
+    },
+    {
+      "at_ms": 3500,
+      "event_id": "crew-3",
+      "operation_id": "navigator",
+      "state": "completed"
+    },
+    {
+      "at_ms": 4300,
+      "event_id": "crew-4",
+      "operation_id": "surveyor",
+      "state": "completed"
+    },
+    {
+      "at_ms": 6900,
+      "event_id": "crew-5",
+      "operation_id": "carpenter",
+      "state": "completed"
+    },
+    {
+      "at_ms": 8200,
+      "event_id": "crew-6",
+      "operation_id": "coordination",
+      "state": "completed"
+    }
+  ]
+}

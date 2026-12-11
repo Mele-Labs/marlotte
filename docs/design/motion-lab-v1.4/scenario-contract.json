@@ -1,0 +1,55 @@
+{
+  "status": "illustrative native implementation inputs, not Engine wire protocol",
+  "scenarios": {
+    "approval": {
+      "trigger_ms": 1400,
+      "user_actions": [
+        "Approve",
+        "Keep existing"
+      ],
+      "confirmation_delay_ms": 900
+    },
+    "retry": {
+      "trigger_ms": 1400,
+      "user_actions": [
+        "Retry check"
+      ],
+      "confirmation_delay_ms": 900
+    },
+    "interrupt": {
+      "trigger_ms": 1400,
+      "user_actions": [
+        "Stop Carpenter"
+      ],
+      "confirmation_delay_ms": 900
+    },
+    "reconnect": {
+      "events_ms": [
+        1200,
+        3200,
+        5000,
+        6500
+      ],
+      "states": [
+        "unknown",
+        "reconnecting",
+        "reconciling",
+        "connected"
+      ]
+    },
+    "custom-artifact": {
+      "events_ms": [
+        700,
+        1600,
+        4000,
+        5800
+      ],
+      "states": [
+        "accepted",
+        "preparing",
+        "interactive",
+        "settled"
+      ]
+    }
+  }
+}

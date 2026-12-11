@@ -1,0 +1,43 @@
+{
+  "status": "proposed amendment; validate natively",
+  "duration_ms": {
+    "instant": 0,
+    "feedback": 80,
+    "press": 100,
+    "fast": 140,
+    "standard": 180,
+    "navigation": 220,
+    "dependency": 240,
+    "arrival": 280,
+    "waterline": 320
+  },
+  "easing": {
+    "standard": [
+      0.2,
+      0,
+      0,
+      1
+    ],
+    "enter": [
+      0.2,
+      0.8,
+      0.2,
+      1
+    ],
+    "exit": [
+      0.4,
+      0,
+      1,
+      1
+    ],
+    "linear": [
+      0,
+      0,
+      1,
+      1
+    ]
+  },
+  "waterline_offset_pt": 10,
+  "arrival_offset_pt": 7,
+  "reduced_motion": "no spatial displacement or decorative loops; immediate semantic feedback"
+}

@@ -1,0 +1,9 @@
+# Motion Lab v1.4
+Open motion-lab.html locally. Offline browser reference, not a standalone product proposal. Integrate native specimens inside Marlotte > Engine Room > Design Lab > Motion Lab, using one contextual sidebar and production components. Existing artwork is inherited from v1.1. Fourteen selectable studies; play, pause, replay, scrub, speed, theme, Reduce Motion and full canvas. Tool gallery replays are independent of the timeline. All data and events are simulated.
+
+Read IMPLEMENTATION.md before implementation. The HTML illustrates behavior, not canonical component geometry or artifact styling. JSON fixtures inherited from v1.1 are illustrative inputs, not an exact transcript of HTML playback or a wire protocol. The scenario contract adds new illustrative sequences. Motion tokens remain provisional pending native validation. JavaScript syntax checked with Node; browser smoke test timed out, so interactive playback and visual fidelity remain unverified. Native testing is outstanding. Do not mark implementation accepted on this basis.
+
+Version 1.3 replaces the tool icon gallery and tall reference treatments, and adds the combined living-thread scenario. This is the first intended engineering delivery; do not implement superseded versions.
+
+## v1.4 — status treatment correction
+No decorative colored left-edge borders on system alerts, decisions, messages, cards or operational feedback. Use neutral full borders only where needed; semantic icons and concise labels convey status. Prefer inline feedback for routine outcomes. Functional insertion targets, resize handles and explicitly approved selection/focus treatments remain unchanged. This supersedes conflicting exploratory specimens. Validate both themes and accessible status labels. Browser playback remains unverified.
