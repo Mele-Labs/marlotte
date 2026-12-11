@@ -264,4 +264,11 @@ A subagent of the owning Job `b800fea2`, same model family, with no access to th
 
 ## Resolution
 
-Left for the owning Job.
+Owner answers, quiz "Update channel: data and restarts", 2026-12-10:
+
+| Finding | Ruling | Redraw |
+|---|---|---|
+| 26 | No automatic restart. An installed build starts on Restart now or the next quit. The strip reads "Restart for Nightly 61". Voyages run under a keeper outside the app, so a restart never stops one. | Restart-required card: "Nightly 61 starts the next time Marlotte opens. Restart now, or it waits until you quit." "Running voyages keep going" shows only while a voyage runs. |
+| 27 | Going back keeps the work done on the newer build, unless that build changed how data is stored. Then Marlotte puts back the snapshot taken at the switch and sets later work aside in a copy. A preview runs on your real data, under the same rule. | Two Go back confirms (data kept; data put back, naming the snapshot time and how much work is set aside), receipts `reverted-data` and `returned-restored`, and the preview Enter copy. |
+
+Contrast on status fills (25) follows 55ea9aa: one filled primary button, and a second action is an ink-primary link. The Fieldnotes `failure-surface` and `attention-surface` tints (1.02:1 and 1.11:1) are with Armada session 3cffcbec as a token question. Until then a failure card carries a 1px inset ring at 30% `--failure`.
