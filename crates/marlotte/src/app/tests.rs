@@ -274,6 +274,33 @@ fn this_preview_changes_the_lab_alone_and_compare_pins_the_reference_theme() {
 }
 
 #[test]
+fn tab_past_either_end_of_this_preview_closes_it() {
+    let mut app = mount("app-preview-tab", true);
+    let (review, _) = lab_on(&mut app, "block-wrapper", "rest");
+    let opener = app.cx.update(|_, cx| review.read(cx).focus_of_preview());
+    app.cx.update(|window, cx| window.focus(&opener, cx));
+
+    // Shift-Tab from the chosen appearance leaves backwards, onto the button.
+    app.press();
+    assert!(app.find(Role::Dialog, "This preview"));
+    app.keys("shift-tab");
+    assert!(!app.find(Role::Dialog, "This preview"));
+    assert!(app.cx.update(|window, _| opener.is_focused(window)));
+
+    // Tab through every choice and past the last closes it, and focus moves on past the button.
+    app.press();
+    assert!(app.find(Role::Dialog, "This preview"));
+    let mut tabs = 0;
+    while app.find(Role::Dialog, "This preview") && tabs < 20 {
+        app.keys("tab");
+        tabs += 1;
+    }
+    assert!(tabs > 1 && tabs < 20, "closed after {tabs} tabs");
+    assert!(app.cx.update(|_, cx| review.read(cx).open.is_none()));
+    assert!(!app.cx.update(|window, _| opener.is_focused(window)), "focus went on, not back to the button");
+}
+
+#[test]
 fn full_canvas_puts_the_bar_and_sidebar_away_until_escape() {
     let mut app = mount("app-full-canvas", true);
     let (review, _) = lab_on(&mut app, "segmented-control", "chosen");

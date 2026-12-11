@@ -588,8 +588,32 @@ impl Review {
             let pinned = self.pinned.map(|_| "Compare shows the reference's theme.".into());
             menu_below(preview_panel(PreviewPanel { app: app.into(), appearance, pinned, assets, motion, clear }, close.clone(), window, theme), theme)
         });
+        // Tab past either end of the popover closes it. The popover is deferred, so its stops come last in the window's
+        // order: leaving goes back to the button, and Tab then on to the stop after it.
+        let leave = this.clone();
         div().relative().min_w_0().child(control)
-            .when_some(panel, |control, panel| control.child(dismiss_layer(close, window)).child(panel))
+            .when_some(panel, |control, panel| control.child(dismiss_layer(close, window)).child(panel)
+                .on_key_down(move |event: &KeyDownEvent, window, cx| {
+                    let keystroke = &event.keystroke;
+                    let modifiers = &keystroke.modifiers;
+                    if keystroke.key != "tab" || modifiers.control || modifiers.alt || modifiers.platform {
+                        return;
+                    }
+                    match modifiers.shift {
+                        true => window.focus_prev(cx),
+                        false => window.focus_next(cx),
+                    }
+                    cx.stop_propagation();
+                    leave.update(cx, |review, cx| {
+                        if review.focus.items.iter().any(|item| item.is_focused(window)) {
+                            return;
+                        }
+                        review.close(window, cx);
+                        if !modifiers.shift {
+                            window.focus_next(cx);
+                        }
+                    }).ok();
+                }))
             .into_any_element()
     }
 
@@ -686,7 +710,7 @@ impl Review {
         };
         let fixture = found.and_then(|pairing| pairing.fixture.as_deref());
         // The pair sits on the preview's window, so its captions take the preview's ink, and each frame keeps its own width.
-        let caption = small(format!("REFERENCE · {} · crop {} × {}", reference.id, reference.crop.width, reference.crop.height), "ink-secondary", preview);
+        let caption = small(format!("REFERENCE · crop {} × {}", reference.crop.width, reference.crop.height), "ink-secondary", preview);
         let reference_side = div().flex().flex_col().flex_none().items_start().gap(theme.space("2")).child(caption)
             .children(lab.images.get(reference.id.as_str()).map(|crop| img(ImageSource::Image(crop.clone()))
                 .debug_selector(|| "review.reference".into()).w(px(reference.crop.width)).h(px(reference.crop.height))));
@@ -694,8 +718,10 @@ impl Review {
             .child(frame(lab, Some(lab.frame_size(preview)), preview, preview, this.clone()));
         let stacked = self.stacked || !side_by_side;
         let pair = div().flex().gap(theme.space("8")).when(stacked, |pair| pair.flex_col()).child(reference_side).child(native_side);
-        let bar = div().debug_selector(|| "review.comparator".into()).flex().items_center().justify_between().gap(theme.space("4"))
-            .p(theme.space("3")).rounded(theme.length("radius-sm")).bg(theme.color("elevated")).border(theme.layout("hairline")).border_color(theme.color("divider"));
+        // Labelled by what it is, so its numbers read as a measurement rather than an approval.
+        let bar = div().debug_selector(|| "review.comparator".into()).flex().items_center().gap(theme.space("4"))
+            .p(theme.space("3")).rounded(theme.length("radius-sm")).bg(theme.color("elevated")).border(theme.layout("hairline")).border_color(theme.color("divider"))
+            .child(small("COMPARATOR", "ink-secondary", theme));
         let line = |words: String, ink: &str| theme.text("body-sm").apply(div()).text_color(theme.color(ink)).child(words);
         let (bar, diff) = match (found.map(|pairing| pairing.verdict), &lab.comparing) {
             (Some(Verdict::Equivalent), Some(Comparing::Scored { score, diff, .. })) => {
@@ -711,9 +737,9 @@ impl Review {
                     }
                 });
                 let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-                let words = format!("{:.1}% of pixels outside text match · {} masked · {}", score.score,
+                let words = format!("{:.1}% match outside text · {} masked · {}", score.score,
                     count(score.text.boxes, "text box", "text boxes"), count(score.regions.len(), "region differs", "regions differ"));
-                (bar.child(line(words, "on-elevated")).child(labelled(toggle, Role::Button, shows)), self.differences.then(|| diff.clone()))
+                (bar.child(line(words, "on-elevated")).child(div().flex_1()).child(labelled(toggle, Role::Button, shows)), self.differences.then(|| diff.clone()))
             }
             (Some(Verdict::Equivalent), Some(Comparing::Failed(why))) => (bar.child(line(why.to_string(), "failure")), None),
             (Some(Verdict::Equivalent), _) => (bar.child(line("Comparing…".into(), "ink-secondary")), None),

@@ -213,8 +213,9 @@ pub fn preview_panel(panel: PreviewPanel, close: Run, window: &Window, theme: &A
             .on_click(move |_, window, cx| run(window, cx)).into_any_element(),
         Err(why) => disabled_button("review.preview.clear", "Clear preview changes", why, theme).into_any_element(),
     };
+    // Drawn as a disabled button is, so it reads as unavailable the way Clear does.
     let settings = div().id("review.preview.settings").flex().items_center().gap(theme.space("2")).px(theme.space("3"))
-        .h(theme.layout("control_height_compact")).text_color(theme.color("disabled-ink"))
+        .h(theme.layout("control_height_compact")).rounded(theme.length("radius-xs")).bg(theme.color("disabled-surface")).text_color(theme.color("disabled-ink"))
         .child(theme.text("label-md").apply(div()).child("Settings")).child(keycap("⌘,", "disabled-ink", "divider", theme));
     let footer = div().flex().items_center().justify_between().pt(theme.space("3")).border_t(theme.layout("hairline")).border_color(theme.color("divider"))
         .child(clear).child(inert(settings, Role::Button, "Settings", "Settings aren't in this build.", theme));
