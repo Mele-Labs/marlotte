@@ -55,6 +55,16 @@ One block per finding, Blocking first.
 - Missing shared components:
 - Bespoke where a shared one exists:
 
+## Words and composition
+
+What the renders show, copy included, under each heading of `ux-review.md`, What you judge, I. Name the findings that follow from each.
+
+- Product terminology:
+- Editorial quality:
+- Visual composition:
+- Interaction quality:
+- Editorial pass: what the input says the pass changed, or that it shows none
+
 ## Design decisions
 
 - Existing approved requirements applied:
@@ -68,6 +78,7 @@ One block per finding, Blocking first.
 | Themes | | | |
 | Widths | | | |
 | Interaction states | | | |
+| Visible copy | | | |
 | Contrast | | | |
 | Keyboard and focus | | | |
 | Names and roles | | | |

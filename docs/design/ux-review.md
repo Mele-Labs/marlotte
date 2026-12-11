@@ -10,7 +10,7 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 1. The review input (its contract is in [ux-review-workflow.md](ux-review-workflow.md#the-review-input)). Read it, then check it: inspect the repository's design authority yourself rather than relying on the implementing agent's summary.
 2. [authority.md](authority.md): which source wins, and the status of every spec.
-3. [principles.md](principles.md): the owner's direction.
+3. [principles.md](principles.md): the owner's direction, with the [editorial restraint amendment](editorial-restraint-amendment.md) and the words it fixes in [product-terminology.md](product-terminology.md).
 4. [components.md](components.md): what already exists.
 5. [reference-index.md](reference-index.md) for the specimens the change touches, and the [ledger](design-ledger.md) entries it touches.
 6. [reviews/findings.md](reviews/findings.md): open findings, and whether this one has been seen before.
@@ -18,6 +18,7 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 ## Evidence
 
 Inspect real evidence. Don't approve from an engineering description when visual or interaction evidence is required: return "Insufficient evidence" and name what is missing.
+Read every visible string in your renders. Code inspection and token checks can't show editorial quality or composition.
 
 | Evidence | How to get it |
 |---|---|
@@ -88,6 +89,19 @@ Go through the table above. Name every area you could not verify.
 
 Review Midnight and Fieldnotes. Check the supported widths, a narrow sidebar, long labels, empty states, unavailable states and user-resized layouts, and record text scaling as unavailable.
 
+### I. Words and composition
+
+Judge each surface on its renders, copy included, against [§23 of the amendment](editorial-restraint-amendment.md#23-independent-ux-review-requirements) and [product-terminology.md](product-terminology.md). Write each answer under its heading in the record.
+
+- **Product terminology.** Are the words Marlotte's? Has Job, Fleet or another Armada Classic word leaked in? Are Engine and Engine Room used correctly? Is the nautical metaphor overextended? Are technical identifiers at the right depth?
+- **Editorial quality.** Is the purpose clear at once, and the next action? Is anything said twice? Are there explanatory sentences it doesn't need, or prose standing in for structure? Could a paragraph become labels and values? Are material consequences stated?
+- **Visual composition.** Are there headings, cards, badges or controls it doesn't need? Is the hierarchy clear and the space used well? Does it show native craft? Could anything go without losing meaning? Are the shared components used well?
+- **Interaction quality.** Does it respond at once where it should? Are its states truthful? Are secondary details reachable, and context kept? Are keyboard and accessibility needs met?
+
+Substantial verbosity, clutter, repeated explanation and wrong product terms are actionable defects, not taste. A wrong term or a broken rule of the amendment is Compliance (step 1); the rest is Quality.
+Agent-authored content is exempt from the copy budgets, not from Marlotte's terms for Marlotte's concepts ([§10](editorial-restraint-amendment.md#10-system-voice-and-agent-voice-are-distinct)). Raw diagnostics and quoted records keep their words.
+If the input shows no [editorial pass](ux-review-workflow.md#the-editorial-pass), say so in the record.
+
 ## What you may and may not do
 
 You may approve conformity with established requirements, identify visual and interaction problems, recommend refinements, require corrections against approved specs, and propose reusable component improvements.
@@ -96,6 +110,7 @@ If the work was classed as small and you find broader design implications, recla
 
 You may not, silently or otherwise, change a canonical token, approve a new product-wide direction, replace approved artwork, add an architectural requirement, expand the Job's scope, modify an immutable reference export, or treat your own proposed design as owner-approved.
 A material new design decision needs the owner's explicit approval and a ledger amendment: list it under Design decisions as needing approval, and use the verdict "Design decision required" if it blocks. Don't escalate a routine question the design system already answers; cite the answer.
+Routine wording and composition corrections are yours to require. They never go to the owner ([§23](editorial-restraint-amendment.md#23-independent-ux-review-requirements), [§27](editorial-restraint-amendment.md#27-engineering-autonomy)).
 
 ## What you write
 

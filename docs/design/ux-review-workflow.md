@@ -12,7 +12,7 @@ An independent UX review is required for:
 - a new navigation pattern;
 - a new interaction or motion pattern;
 - a change to design tokens or theme behaviour;
-- agent conversation and Fleet tool presentations;
+- agent conversation and tool presentations;
 - a change to loading, failure, cancellation or recovery;
 - an accessibility-related interface change;
 - any change that brings in a new visual or interaction convention.
@@ -40,15 +40,25 @@ The owner confirmed this definition on 10 Dec 2026 ([ledger v13](design-ledger.m
 
 The design lead added these three points on 10 Dec 2026 ([ledger v14](design-ledger.md#design-lead-clarifications-2026-12-10)).
 
+## The editorial pass
+
+No review is dispatched before the implementing agent has made this pass ([amendment §24](editorial-restraint-amendment.md#24-required-editorial-pass-before-review)). The reviewer is not the first editor.
+
+- Look at the rendered surface: native `--shot` renders for an implementation, the rendered proposal for a proposal. Not the code.
+- Ask §24's seven questions of every visible element: is it necessary, already said elsewhere, in the right place, as simple as it can be, the right word ([product-terminology.md](product-terminology.md)), a control that's needed, and treated in proportion to its importance?
+- Remove or fix what fails, render again, and say what the pass changed in the review input's Editorial pass field.
+
+Wording, labels, removing copy or containers and picking an established component are the agent's to decide; none goes to the owner ([§27](editorial-restraint-amendment.md#27-engineering-autonomy)).
+
 ## The flow
 
 Substantial work is reviewed twice:
 
-1. Dispatch a proposal review before committing to the implementation approach.
+1. Make [the editorial pass](#the-editorial-pass) on the rendered proposal, then dispatch a proposal review before committing to the implementation approach.
 2. Supply the proposed experience, the references and the component choices, as [the review input](#the-review-input) lists.
 3. Resolve the Blocking findings, or get the owner's decision on each.
 4. Implement with the shared design system ([components.md](components.md)).
-5. Dispatch an independent implementation review on native evidence.
+5. Make [the editorial pass](#the-editorial-pass) on the native renders, then dispatch an independent implementation review on native evidence.
 6. Resolve the findings.
 7. Record the outcome.
 
@@ -78,6 +88,7 @@ Give the reviewer, in the dispatch prompt or a file it names:
 | Build | Branch, and commit or build |
 | Authority | The specs, ledger entries and specimens it rests on ([authority.md](authority.md), [reference-index.md](reference-index.md)) |
 | Evidence | Screenshots, `--shot` and `--report` output, Design Lab ids and states, or for a proposal the document or sketch |
+| Editorial pass | What [the editorial pass](#the-editorial-pass) removed or changed, on which renders |
 | Reused | Shared components it uses, from [components.md](components.md) |
 | New | Components or patterns it introduces |
 | Limitations | What is known not to work or not to be built |
