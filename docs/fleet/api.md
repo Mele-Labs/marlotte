@@ -431,6 +431,7 @@ Every refusal comes before anything is built, with status 64:
 | `--name` of 5 words | `--name is 5 words, and a preview's name is 1 to 4; put the rest in --title.` |
 | On `main` with no `--job` | `The branch main doesn't name a Job, as armada/session-<id> does. Name one: marlotte build offer --job <id>` |
 | Publishing a commit not on origin | `Commit 1b20889 isn't on origin yet, so GitHub can't make a release of it. Push it first: git push origin HEAD` |
+| Uncommitted changes in the worktree, untracked files included (`git status --porcelain` prints anything) | `This worktree has uncommitted changes, so the build would not match its commit. Commit or stash them first.` |
 
 cargo's and the script's output, and each step as it starts, go to stderr even under `--json`, so stdout holds only the result: `{"ok":true,"result":{"build":…,"job":…,"name":…,"title":…,"commit":…,"zip":…,"size":…,"sha256":…,"offer":…,"published":…}}`.
 

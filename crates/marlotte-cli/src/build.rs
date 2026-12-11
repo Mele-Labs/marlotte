@@ -172,6 +172,12 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
             )));
         }
     }
+    // Untracked files count: the build would include them, and the commit would not.
+    if !git(&["status", "--porcelain"]).map_err(failed("The worktree's changes could not be read"))?.is_empty() {
+        return Err(Failure::Usage(
+            "This worktree has uncommitted changes, so the build would not match its commit. Commit or stash them first.".into(),
+        ));
+    }
 
     let env = vec![
         ("MARLOTTE_BUILD".to_owned(), build.clone()),
@@ -290,12 +296,13 @@ mod tests {
         root: PathBuf,
         branch: String,
         on_origin: String,
+        status: String,
         ran: RefCell<Vec<Cmd>>,
     }
 
     impl Fake {
         fn new(root: &Path) -> Self {
-            Self { root: root.to_path_buf(), branch: "armada/session-b800fea2".into(), on_origin: "  origin/main".into(), ran: RefCell::new(Vec::new()) }
+            Self { root: root.to_path_buf(), branch: "armada/session-b800fea2".into(), on_origin: "  origin/main".into(), status: String::new(), ran: RefCell::new(Vec::new()) }
         }
 
         fn programs(&self) -> Vec<String> {
@@ -317,6 +324,7 @@ mod tests {
                 ("git", ["rev-parse", "--abbrev-ref", "HEAD"]) => self.branch.clone(),
                 ("git", ["log", "-1", "--format=%s"]) => "marlotte-cli: offer Job builds as Previews".into(),
                 ("git", ["branch", "-r", "--contains", ..]) => self.on_origin.clone(),
+                ("git", ["status", "--porcelain"]) => self.status.clone(),
                 ("cargo", ["metadata", ..]) => serde_json::json!({ "target_directory": self.root.join("target") }).to_string(),
                 other => return Err(format!("unexpected {other:?}")),
             })
@@ -456,6 +464,24 @@ mod tests {
         let message = usage(make_offer(&shell, dir.path(), &dir.path().join("data"), args(None, None, false), &mut |_| {}));
         assert_eq!(message, "Commit 1b20889 isn't on origin yet, so GitHub can't make a release of it. Push it first: git push origin HEAD");
         assert!(shell.ran("scripts/bundle-app").is_none() && !shell.programs().iter().any(|p| p == "cargo build"), "{:?}", shell.programs());
+    }
+
+    #[test]
+    fn a_worktree_with_uncommitted_changes_is_refused_before_anything_is_built() {
+        let dir = tempfile::tempdir().unwrap();
+        // Modified, staged and untracked files all count.
+        for status in [" M crates/marlotte-cli/src/build.rs", "A  notes.md", "?? scratch.txt"] {
+            let mut shell = Fake::new(dir.path());
+            shell.status = status.into();
+            for no_publish in [true, false] {
+                let message = usage(make_offer(&shell, dir.path(), &dir.path().join("data"), args(None, None, no_publish), &mut |_| {}));
+                assert_eq!(
+                    message,
+                    "This worktree has uncommitted changes, so the build would not match its commit. Commit or stash them first."
+                );
+            }
+            assert!(shell.ran("scripts/bundle-app").is_none() && !shell.programs().iter().any(|p| p == "cargo build"), "{:?}", shell.programs());
+        }
     }
 
     #[test]
