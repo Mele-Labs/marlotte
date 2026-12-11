@@ -7,15 +7,13 @@
 //! Compare's score as JSON, and `--shot PATH` renders the window to a PNG once it has settled (and Compare has
 //! finished) and quits. `--help`, or a flag it does not know, prints the flags and quits without opening a window.
 
-use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{point, px, size, App, AppContext, Bounds, MouseMoveEvent, PlatformInput, TitlebarOptions, WindowBounds, WindowOptions};
-use marlotte::design_lab::{catalogue, compare, portraits, render_now, Comparing, DesignLab, Width};
-use marlotte::plugin_proof;
+use marlotte::design_lab::launch::{app_dir, fail, prepare};
+use marlotte::design_lab::{catalogue, portraits, render_now, Comparing, DesignLab, Width};
 use marlotte::theme::{self, IllustrationPick, PackRef};
-use marlotte::theme_proof::{install_test_patterns, CREW_A, CREW_B, ILLUSTRATION};
-use marlotte::voyage_row_fixture::load_fonts;
+use marlotte::theme_proof::{CREW_A, CREW_B, ILLUSTRATION};
 
 const USAGE: &str = "cargo run -p marlotte --example design-lab -- [flags]
 
@@ -66,18 +64,9 @@ fn main() {
     }
     let arg = move |name: &str| args.iter().position(|arg| arg == name).map(|at| args.get(at + 1).cloned().unwrap_or_default());
     gpui_platform::application().run(move |cx: &mut App| {
-        // A fresh preference each launch, so a view set up from the flags is the same every time.
-        let app_dir = PathBuf::from(compare::OUT).join("app");
-        std::fs::remove_dir_all(&app_dir).ok();
-        match theme::init(&app_dir, cx) {
-            Ok(None) => {}
-            Ok(Some(report)) => eprintln!("{report}"),
-            Err(report) => panic!("{report}"),
-        }
-        install_test_patterns(cx).expect("the test-pattern packs install");
-        portraits::install_gap(&app_dir, cx).expect("the gap crew pack installs");
-        plugin_proof::install(cx).expect("the proof's plugins register");
-        load_fonts(cx).expect("the Voyage row's fonts load");
+        // Nothing in here panics: a panic unwinds through AppKit's launch event and aborts without its message.
+        let app_dir = app_dir(std::process::id());
+        prepare(&app_dir, cx);
 
         let mut selection = theme::current(cx).selection.clone();
         if let Some(id) = arg("--theme") {
@@ -101,7 +90,7 @@ fn main() {
         if arg("--character-art").as_deref() == Some("off") {
             selection.character_art = false;
         }
-        theme::select(selection, cx).expect("the selection resolves");
+        theme::select(selection, cx).unwrap_or_else(|report| fail(format!("the selection: {report}")));
         if arg("--reduce-motion").is_some() {
             cx.set_reduce_motion(true);
         }
@@ -109,7 +98,7 @@ fn main() {
         let (component, state) = (arg("--component"), arg("--state"));
         let width = arg("--width").map(|width| match width.as_str() {
             "reference" => Width::Reference,
-            points => Width::Fixed(points.parse().expect("a width in points, or reference")),
+            points => Width::Fixed(points.parse().unwrap_or_else(|_| fail(format!("--width {points}: a width in points, or reference")))),
         });
         let (compare_now, report, shot) = (arg("--compare").is_some(), arg("--report"), arg("--shot"));
         let scripted = report.is_some() || shot.is_some();
@@ -126,7 +115,7 @@ fn main() {
                 let mut lab = DesignLab::new(window, cx);
                 theme::follow_reduce_motion(window, cx);
                 if let Some(component) = component {
-                    let entry = catalogue::entry(&component).unwrap_or_else(|| panic!("{component} is not in the catalogue"));
+                    let entry = catalogue::entry(&component).unwrap_or_else(|| fail(format!("{component} is not in the catalogue")));
                     lab.show(entry.id, state.as_deref().unwrap_or(entry.states[0]), window, cx);
                 }
                 if let Some(width) = width {
@@ -144,7 +133,7 @@ fn main() {
                 }
                 lab
             }),
-        ).expect("the window opens");
+        ).unwrap_or_else(|why| fail(format!("the window does not open: {why}")));
         if !scripted {
             cx.activate(true);
         }
@@ -157,24 +146,27 @@ fn main() {
                 }
                 if let Some(path) = &report {
                     let json = handle.read_with(cx, |lab, _| match &lab.comparing {
-                        Some(Comparing::Scored { score, .. }) => serde_json::to_value(score).expect("a score is JSON"),
+                        Some(Comparing::Scored { score, .. }) => serde_json::to_value(score).unwrap_or_else(|why| fail(format!("the score: {why}"))),
                         Some(Comparing::Failed(why)) => serde_json::json!({ "error": why.to_string() }),
                         _ => serde_json::json!({ "error": "not compared" }),
-                    }).expect("the window is open");
-                    std::fs::write(path, json.to_string()).expect("the report saves");
+                    }).unwrap_or_else(|why| fail(format!("the window closed: {why}")));
+                    std::fs::write(path, json.to_string()).unwrap_or_else(|why| fail(format!("{path}: {why}")));
                 }
                 if let Some(path) = &shot {
                     // One draw starts the images loading, the second draws them.
                     for _ in 0..2 {
-                        cx.update_window(handle.into(), |_, window, cx| render_now(window, cx).map(drop)).expect("the window is open").expect("the window renders");
+                        cx.update_window(handle.into(), |_, window, cx| render_now(window, cx).map(drop))
+                            .unwrap_or_else(|why| fail(format!("the window closed: {why}")))
+                            .unwrap_or_else(|why| fail(format!("the window does not render: {why}")));
                         cx.background_executor().timer(Duration::from_millis(500)).await;
                     }
                     cx.update_window(handle.into(), |_, window, cx| {
-                        let image = render_now(window, cx).expect("the window renders");
-                        image.save(path).expect("the shot saves");
+                        let image = render_now(window, cx).unwrap_or_else(|why| fail(format!("the window does not render: {why}")));
+                        image.save(path).unwrap_or_else(|why| fail(format!("{path}: {why}")));
                         eprintln!("{path}: {}x{} at scale {}", image.width(), image.height(), window.scale_factor());
-                    }).expect("the window is open");
+                    }).unwrap_or_else(|why| fail(format!("the window closed: {why}")));
                 }
+                std::fs::remove_dir_all(&app_dir).ok();
                 cx.update(|cx| cx.quit());
             }).detach();
         }

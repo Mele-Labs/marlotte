@@ -5,6 +5,7 @@
 pub mod catalogue;
 pub mod compare;
 pub mod illustrations;
+pub mod launch;
 pub mod portraits;
 pub mod references;
 
