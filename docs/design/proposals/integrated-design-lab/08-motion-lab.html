@@ -8,7 +8,6 @@
 <script src="lab.js"></script>
 <script src="labshell.js"></script>
 <style>
-  .review-head { padding-bottom: var(--s-3); }
   .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
   .work.nodetail { grid-template-columns: minmax(0, 1fr); }
   .work.nodetail .detail { display: none; }
@@ -52,13 +51,10 @@
   .kv .v { font: 400 12px/20px var(--family-mono); color: var(--ink-primary); text-align: right; }
   .kv .n { color: var(--ink-secondary); }
   .kv .v.none { color: var(--ink-muted); font-family: var(--family-body); }
-  .seq { display: grid; grid-template-columns: 52px 1fr; row-gap: 4px; font: 400 13px/20px var(--family-body); }
-  .seq .t { font: 400 12px/20px var(--family-mono); color: var(--ink-muted); }
-  .seq .now { color: var(--primary); }
   .ba { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
   .ba > div { background: var(--window); border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm); padding: var(--s-2); display: flex; flex-direction: column; gap: 6px; }
   .ba .cap { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); }
-  .mini { height: 22px; border-radius: var(--radius-xs); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 12px/16px var(--family-body); white-space: nowrap; background: var(--primary); color: var(--on-primary); }
+  .mini { align-self: flex-start; height: 22px; border-radius: var(--radius-xs); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 12px/16px var(--family-body); white-space: nowrap; background: var(--primary); color: var(--on-primary); }
   @media (max-width: 900px) { .tl { padding-left: var(--s-6); padding-right: var(--s-6); } }
 </style>
 </head>
@@ -83,7 +79,7 @@
           <h1 class="t-headline-lg" id="title">Action confirmation</h1>
           <div class="idline">
             <span class="mono" id="fixture">fixture motion/approval-card</span>
-            <span><span class="k">Timing</span>&nbsp; registry durations</span>
+            <span class="ref" id="timing"><span class="k">Timing</span>&nbsp; registry durations</span>
             <span id="status"></span>
           </div>
         </div>
@@ -117,7 +113,7 @@
               <div class="lbl"></div><div class="lane ruler" id="ruler"></div>
               <div class="lbl">Events</div><div class="lane" id="events"></div>
               <div class="lbl">Motion <b>ms</b></div><div class="lane" id="motion"></div>
-              <div class="lbl">Simulated response time</div><div class="lane" id="resp"></div>
+              <div class="lbl">Simulated Engine time</div><div class="lane" id="resp"></div>
             </div>
           </div>
         </div>
@@ -142,25 +138,32 @@
     $('eyebrow').textContent = 'Motion scenario · Interruptions and recovery';
     $('fixture').textContent = 'fixture motion/delayed-ack';
     $('status').innerHTML = '<span class="status st-mute"><i data-g="waiting"></i>Waiting on the motion specification</span>';
+    $('timing').remove();
     $('overnote').textContent = 'fixture · response held 2.4 s';
     document.title = '08b Design Lab · Motion Lab · Delayed acknowledgment';
   } else {
     labSidebar({ open: 'motion', family: 'Interaction feedback', item: 'Action confirmation' });
-    $('status').innerHTML = '<span class="status st-ok"><i data-g="done"></i>Playable</span>';
+    $('status').textContent = 'Playable';
     if (RM) document.title = '08c Design Lab · Motion Lab · Action confirmation · Reduce Motion';
   }
-  labToolbar('tb', { zoom: wide ? 'Fit · 125%' : 'Fit · 100%', summary: RM ? 'Reduce Motion on' : 'Follows app', insp: wide, inspTitle: 'Detail' });
-  if (!wide) $('work').classList.add('nodetail');
+  // A pending scenario has nothing to select, so it has no detail panel.
+  var DETAIL = wide && !PENDING;
+  labToolbar('tb', { zoom: wide ? 'Fit · 125%' : 'Fit · 100%', summary: RM ? 'Reduce Motion on' : 'Follows app', insp: DETAIL, inspTitle: 'Detail' });
+  if (!DETAIL) $('work').classList.add('nodetail');
   var Z = wide ? 1.25 : 1;
   $('scaled').style.transform = 'scale(' + Z + ')';
   $('sframe').style.width = 400 * Z + 'px';
 
   // The card at the playhead. Requested, pressed, sending ("Approving…"), approved: the slice's four states, nothing else.
-  var keycap = '<span class="keycap" style="margin-left:var(--s-1)">⌘↵</span>';
+  // Approve holds its width through both words and keeps the keycap's room; locked, it keeps its look (live.rs).
   var sitting = '<span class="btn disabled" title="Sittings aren\'t in this build.">Open Sitting</span>';
+  function approve(locked) {
+    return '<span class="btn filled"' + (locked ? ' title="Awaiting acknowledgment"' : '') + '><span class="lw"><span' + (locked ? ' class="hid"' : '') + '>Approve Step 2</span>' +
+      '<span' + (locked ? '' : ' class="hid"') + '>Approving…</span></span><span class="keycap" style="margin-left:var(--s-1)' + (locked ? ';visibility:hidden' : '') + '">⌘↵</span></span>';
+  }
   var STATES = {
-    requested: '<span class="btn filled">Approve Step 2' + keycap + '</span>' + sitting,
-    sending: '<span class="btn locked">Approving…</span>' + sitting,
+    requested: approve(false) + sitting,
+    sending: approve(true) + sitting,
     approved: '<span class="receipt"><i data-g="done"></i>Approved by you · 14:23 · rev 3</span>'
   };
 
@@ -200,31 +203,29 @@
   EV.forEach(function (m) { ['events', 'motion', 'resp'].forEach(function (id) { add(id, '<span class="mark" style="left:' + pct(m[0]) + '"></span>'); }); });
   if (!PENDING) ['ruler', 'events', 'motion', 'resp'].forEach(function (id) { add(id, '<span class="playhead" style="left:' + pct(NOW) + '"></span>'); });
 
-  // Transport: play, reset; time; speed. Pending scenarios keep the fixture but do not play.
-  var dis = PENDING ? ' disabled" title="Waiting on the motion specification' : ' quiet';
-  $('transport').innerHTML =
-    '<span class="btn icon-btn' + dis + '"' + (PENDING ? '' : ' title="Play (Space)"') + '><i data-g="play"></i></span>' +
-    '<span class="btn icon-btn' + dis + '"' + (PENDING ? '' : ' title="Reset (Home)"') + '><i data-g="reset"></i></span>' +
-    '<span class="time">' + (PENDING ? '00:00.000' : '00:01.200') + ' <span>/ 00:0' + D.toFixed(3) + '</span></span>' +
-    (PENDING ? '' : '<span class="lab">Speed</span><div class="seg"><span>0.25×</span><span>0.5×</span><span class="on">1×</span><span>2×</span></div>');
+  // Transport: play, reset; time; speed. A pending scenario keeps its fixture but does not play: Play and Reset take the
+  // shared disabled look with the reason as their tooltip (shared_states.rs inert), drawn here as on hover.
+  $('transport').innerHTML = PENDING
+    ? '<span class="btn icon-btn disabled" id="playoff"><i data-g="play"></i></span><span class="btn icon-btn disabled"><i data-g="reset"></i></span>' +
+      '<span class="tip" id="offtip" style="white-space:nowrap">Waiting on the motion specification</span>'
+    : '<span class="btn icon-btn quiet" title="Play (Space)"><i data-g="play"></i></span><span class="btn icon-btn quiet" title="Reset (Home)"><i data-g="reset"></i></span>' +
+      '<span class="time">00:01.200 <span>/ 00:0' + D.toFixed(3) + '</span></span>' +
+      '<span class="lab">Speed</span><div class="seg"><span>0.25×</span><span>0.5×</span><span class="on">1×</span><span>2×</span></div>';
+  if (PENDING) { $('transport').style.position = 'relative'; $('offtip').style.left = '76px'; $('offtip').style.top = '6px'; }
 
-  // Detail panel: what is selected, the sequence, before and after.
-  var seq = EV.map(function (m, i) {
-    var label = ['Requested', 'Pressed · buttons lock', 'Sending · “Approving…”', 'Approved · receipt'][i];
-    return '<span class="t">' + m[0].toFixed(3) + '</span><span>' + label + '</span>';
-  });
-  if (!PENDING) seq.splice(3, 0, '<span class="t now">1.200</span><span class="ink-p">Playhead</span>');
-  $('detail').innerHTML = PENDING
-    ? '<div class="sec"><h2>Event sequence</h2><div class="seq">' + seq.join('') + '</div></div>'
-    : '<div class="sec"><h2>Selected · Press</h2>' +
-        '<div class="kv"><span class="n">Token</span><span class="v">dur-press</span></div>' +
-        '<div class="kv"><span class="n">Duration</span><span class="v">' + (RM ? '0 ms' : '100 ms') + '</span></div>' +
-        (RM ? '<div class="kv"><span class="n">Without Reduce Motion</span><span class="v">100 ms</span></div>' : '') +
-        '<div class="kv"><span class="n">Curve</span><span class="v none">Not in the registry</span></div></div>' +
-      '<div class="sec"><h2>Event sequence</h2><div class="seq">' + seq.join('') + '</div></div>' +
-      '<div class="sec"><h2>Before and after Press</h2><div class="ba">' +
-        '<div><span class="cap">0.600</span><span class="mini">Approve Step 2</span></div>' +
-        '<div><span class="cap">0.700</span><span class="mini" style="opacity:.72">Approving…</span></div></div></div>';
+  // Detail panel: what is selected, and the card either side of it. The events are the timeline's own lane.
+  function mini(locked) {
+    return '<span class="mini"><span class="lw"><span' + (locked ? ' class="hid"' : '') + '>Approve Step 2</span><span' + (locked ? '' : ' class="hid"') + '>Approving…</span></span></span>';
+  }
+  if (DETAIL) $('detail').innerHTML =
+    '<div class="sec"><h2>Selected · Press</h2>' +
+      '<div class="kv"><span class="n">Token</span><span class="v">dur-press</span></div>' +
+      '<div class="kv"><span class="n">Duration</span><span class="v">' + (RM ? '0 ms' : '100 ms') + '</span></div>' +
+      (RM ? '<div class="kv"><span class="n">Without Reduce Motion</span><span class="v">100 ms</span></div>' : '') +
+      '<div class="kv"><span class="n">Curve</span><span class="v none">Not in the registry</span></div></div>' +
+    '<div class="sec"><h2>Before and after Press</h2><div class="ba">' +
+      '<div><span class="cap">0.600</span>' + mini(false) + '</div>' +
+      '<div><span class="cap">0.700</span>' + mini(true) + '</div></div></div>';
 </script>
 </body>
 </html>

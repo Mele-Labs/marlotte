@@ -41,8 +41,8 @@
           <h1 class="t-headline-lg">Segmented control</h1>
           <div class="idline">
             <span class="mono">crates/marlotte/src/shared_states.rs · segmented</span>
-            <span><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
-            <span class="status st-att"><i data-g="decision"></i>Partial · 3 known discrepancies</span>
+            <span class="ref"><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial</span>
           </div>
         </div>
         <div class="seg"><span>Preview</span><span>Compare</span><span class="on">States</span><span>Specification</span></div>
@@ -75,7 +75,7 @@
     ['Disabled choices', 'disabled', [['Compact', 'off', "This block's shortest is 200"], ['Standard', 'on'], ['Tall', 'off', "This block's tallest is 400"]]]
   ];
   document.getElementById('tiles').innerHTML = TILES.map(function (t, i) {
-    return '<div class="tile" title="Open in Preview"><span class="name">' + t[0] + '<span class="mono">' + t[1] + '</span></span>' +
+    return '<div class="tile" title="Open in Preview"><span class="name">' + t[0] + (t[1] !== t[0].toLowerCase() ? '<span class="mono">' + t[1] + '</span>' : '') + '</span>' +
       seg(t[2]) + '</div>';
   }).join('');
   // The disabled tile shows its reason the way the app does: the shared tooltip under the control.

@@ -38,7 +38,7 @@
           <h1 class="t-headline-lg">Action card</h1>
           <div class="idline">
             <span class="mono">crates/marlotte/src/voyage_slice/live.rs</span>
-            <span><span class="k">Reference</span>&nbsp; accepted_04 · Native compact action card</span>
+            <span class="ref"><span class="k">Reference</span>&nbsp; accepted_04 · Native compact action card</span>
             <span class="status st-ok"><i data-g="done"></i>Built</span>
           </div>
         </div>
@@ -98,13 +98,13 @@
     labSidebar({ open: 'catalogue', family: 'Action and decision cards', item: 'Action card' });
   }
 
-  labToolbar('tb', { state: 'Requested', host: 'Conversation', zoom: 'Fit · 150%' });
+  // State names what the specimen shows: Sending while a simulated press plays, Requested again after Reset.
+  labToolbar('tb', { state: PRESSED ? 'Sending' : 'Requested', host: 'Conversation', zoom: 'Fit · 150%' });
 
-  var keycap = '<span class="keycap" style="margin-left:var(--s-1)">⌘↵</span>';
+  // Approve holds its width through both words and keeps the keycap's room; locked, it keeps its look (live.rs).
   var sitting = '<span class="btn disabled" title="Sittings aren\'t in this build.">Open Sitting</span>';
-  var acts = PRESSED
-    ? '<span class="btn locked">Approving…</span>' + sitting
-    : '<span class="btn filled">Approve Step 2' + keycap + '</span>' + sitting;
+  var acts = '<span class="btn filled"' + (PRESSED ? ' title="Awaiting acknowledgment"' : '') + '><span class="lw"><span' + (PRESSED ? ' class="hid"' : '') + '>Approve Step 2</span>' +
+    '<span' + (PRESSED ? '' : ' class="hid"') + '>Approving…</span></span><span class="keycap" style="margin-left:var(--s-1)' + (PRESSED ? ';visibility:hidden' : '') + '">⌘↵</span></span>' + sitting;
   document.getElementById('acts').innerHTML = acts;
   document.getElementById('inset').innerHTML = '<div class="acard">' + document.querySelector('.spec .acard').innerHTML + '</div><span class="t-mono-sm">1×</span>';
   // A pressed fixture action runs in the Lab only. The line says so, and Reset puts the card back to its state.

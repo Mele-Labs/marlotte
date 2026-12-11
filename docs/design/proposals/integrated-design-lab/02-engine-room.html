@@ -8,21 +8,9 @@
 <script src="lab.js"></script>
 <style>
   .main { background: var(--window); }
-  .landing { width: 720px; margin: 0 auto; padding: 72px 0 var(--s-8); display: flex; flex-direction: column; gap: var(--s-6); }
+  .landing { width: 720px; margin: 0 auto; padding: 72px 0 var(--s-8); display: flex; flex-direction: column; gap: var(--s-4); }
   .landing .eyebrow { color: var(--primary); }
   .landing p.lede { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); max-width: 560px; }
-  .places-list { display: flex; flex-direction: column; border-top: var(--hairline) solid var(--divider); }
-  .pl { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; padding: var(--s-2) var(--s-3); border-bottom: var(--hairline) solid var(--divider); }
-  .pl .gcol { width: 16px; display: flex; justify-content: center; color: var(--ink-muted); flex: none; }
-  .pl .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .pl .nm { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); }
-  .pl .ds { font: 400 13px/20px var(--family-body); color: var(--ink-muted); }
-  .pl .av { font: 400 12px/16px var(--family-body); color: var(--ink-muted); flex: none; }
-  .pl.live { background: var(--canvas); }
-  .pl.live .gcol { color: var(--primary); }
-  .pl.live .nm { color: var(--ink-primary); font-weight: 600; }
-  .pl.live .ds { color: var(--ink-secondary); }
-  .exposure { display: flex; align-items: center; gap: var(--s-2); font: 400 12px/16px var(--family-body); color: var(--ink-muted); }
 </style>
 </head>
 <body>
@@ -45,7 +33,7 @@
         <div class="nav-row disabled"><span class="gcol"><i data-g="events"></i></span><span class="title">Tools and events</span></div>
         <div class="nav-row disabled hover" id="plugins"><span class="gcol"><i data-g="plugins"></i></span><span class="title">Plugins</span></div>
         <div class="nav-row disabled"><span class="gcol"><i data-g="health"></i></span><span class="title">System health</span></div>
-        <div class="nav-row disabled"><span class="gcol"><i data-g="builds"></i></span><span class="title" title="Build history and diagnostics">Builds and diagnostics</span></div>
+        <div class="nav-row disabled"><span class="gcol"><i data-g="builds"></i></span><span class="title">Builds and diagnostics</span></div>
         <div class="nav-row"><span class="gcol"><i data-g="lab"></i></span><span class="title">Design Lab</span></div>
       </nav>
       <div class="tip" style="left:196px;top:166px;white-space:nowrap">Not available yet</div>
@@ -59,16 +47,8 @@
     <main class="main">
       <div class="landing">
         <h1 class="t-headline-lg">Engine Room</h1>
-        <div class="places-list">
-          <div class="pl"><span class="gcol"><i data-g="overview"></i></span><div class="txt"><span class="nm">Overview</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="sessions"></i></span><div class="txt"><span class="nm">Execution sessions</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="fleet"></i></span><div class="txt"><span class="nm">Engine connection</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="events"></i></span><div class="txt"><span class="nm">Tools and events</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="plugins"></i></span><div class="txt"><span class="nm">Plugins</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="health"></i></span><div class="txt"><span class="nm">System health</span></div><span class="av">Not yet available</span></div>
-          <div class="pl"><span class="gcol"><i data-g="builds"></i></span><div class="txt"><span class="nm">Build history and diagnostics</span></div><span class="av">Not yet available</span></div>
-          <div class="pl live"><span class="gcol"><i data-g="lab"></i></span><div class="txt"><span class="nm">Design Lab</span></div><span class="btn quiet">Open</span></div>
-        </div>
+        <p class="lede">Inspect the Engine, this build and its design.</p>
+        <span class="btn quiet" style="align-self:flex-start"><i data-g="lab"></i>Open Design Lab</span>
       </div>
     </main>
   </div>

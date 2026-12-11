@@ -20,8 +20,13 @@
   .rl.h::before { left: 0; } .rl.h::after { right: 0; }
   .rl.v::before, .rl.v::after { content: ""; position: absolute; left: -4px; width: 7px; border-top: var(--hairline) solid var(--ink-secondary); }
   .rl.v::before { top: 0; } .rl.v::after { bottom: 0; }
+  /* Extension lines carry each measured edge out to its dimension line, so every number touches what it measures. */
+  .rl.xv { width: 0; border-left: var(--hairline) dashed var(--ink-muted); }
+  .rl.xh { height: 0; border-top: var(--hairline) dashed var(--ink-muted); }
+  .rl.xv::before, .rl.xv::after, .rl.xh::before, .rl.xh::after { content: none; }
   .rl span { position: absolute; font: 500 11px/16px var(--family-mono); color: var(--ink-primary); white-space: nowrap; }
   .rl.h span { left: 50%; transform: translateX(-50%); bottom: 4px; }
+  .rl.h.short span { left: auto; right: calc(100% + 6px); transform: none; bottom: -8px; }
   .rl.v span { top: 50%; transform: translateY(-50%); left: 8px; }
   .tokens { border-left: var(--hairline) solid var(--divider); background: var(--canvas); overflow: auto; padding: var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); }
   .tokens h2 { font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-muted); }
@@ -54,8 +59,8 @@
           <h1 class="t-headline-lg">Segmented control</h1>
           <div class="idline">
             <span class="mono">crates/marlotte/src/shared_states.rs · segmented</span>
-            <span><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
-            <span class="status st-att"><i data-g="decision"></i>Partial · 3 known discrepancies</span>
+            <span class="ref"><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial</span>
           </div>
         </div>
         <div class="seg"><span>Preview</span><span>Compare</span><span>States</span><span class="on">Specification</span></div>
@@ -101,7 +106,7 @@
             <h2>Keyboard</h2>
             <table>
               <tr><td>Tab stop</td><td>chosen, else first usable</td></tr>
-              <tr><td>Move</td><td>← → ↑ ↓, wrapping</td></tr>
+              <tr><td>Move</td><td>arrow keys, wrapping</td></tr>
               <tr><td>Choose</td><td>Space · Return</td></tr>
             </table>
           </div>
@@ -119,17 +124,41 @@
     sec = document.querySelector('.spec .section').getBoundingClientRect();
     var c = document.getElementById('chosen').getBoundingClientRect();
     function line(cls, x, y, len, label) {
-      var d = document.createElement('div'); d.className = 'rl ' + cls;
+      var d = document.createElement('div'); d.className = 'rl ' + cls + (cls === 'h' && len < 20 ? ' short' : '');
       d.style.left = x + 'px'; d.style.top = y + 'px';
       if (cls === 'h') d.style.width = len + 'px'; else d.style.height = len + 'px';
       d.innerHTML = '<span>' + label + '</span>'; frame.appendChild(d);
     }
-    // Segment height to the right, the chosen segment's width above, its padding and the gap below. Values in pt.
-    line('v', sec.right - fr.left + 16, c.top - fr.top, c.height, Math.round(c.height / 2));
-    line('h', c.left - fr.left, c.top - fr.top - 40, c.width, Math.round(c.width / 2));
-    line('h', c.left - fr.left, sec.bottom - fr.top + 24, 24, '12');
-    var p = document.getElementById('chosen').previousElementSibling.getBoundingClientRect();
-    line('h', p.right - fr.left, sec.bottom - fr.top + 52, c.left - p.right, Math.round((c.left - p.right) / 2));
+    function ext(cls, x, y, len) {
+      var d = document.createElement('div'); d.className = 'rl ' + cls;
+      d.style.left = x + 'px'; d.style.top = y + 'px';
+      if (cls === 'xh') d.style.width = len + 'px'; else d.style.height = len + 'px';
+      frame.appendChild(d);
+    }
+    // Values in pt (the frame draws at 2x). Each dimension line has extension lines back to the edges it measures.
+    var L = function (v) { return v - fr.left; }, T = function (v) { return v - fr.top; };
+    var ch = document.getElementById('chosen'), p = ch.previousElementSibling.getBoundingClientRect();
+    var last = ch.parentElement.lastElementChild.getBoundingClientRect();
+    var rg = document.createRange(); rg.selectNodeContents(ch); var tx = rg.getBoundingClientRect();
+    // Height: on the last segment, out to the right.
+    var hx = L(last.right) + 16;
+    line('v', hx, T(last.top), last.height, Math.round(last.height / 2));
+    ext('xh', L(last.right) + 2, T(last.top), hx - L(last.right) + 2);
+    ext('xh', L(last.right) + 2, T(last.bottom), hx - L(last.right) + 2);
+    // Width: the chosen segment, above.
+    var wy = T(c.top) - 24;
+    line('h', L(c.left), wy, c.width, Math.round(c.width / 2));
+    ext('xv', L(c.left), wy - 2, T(c.top) - wy);
+    ext('xv', L(c.right), wy - 2, T(c.top) - wy);
+    // Padding: the chosen segment's edge to its label, below.
+    var py = T(sec.bottom) + 24;
+    line('h', L(c.left), py, tx.left - c.left, Math.round((tx.left - c.left) / 2));
+    ext('xv', L(tx.left), T(tx.bottom) + 2, py - T(tx.bottom) + 2);
+    // Gap: between the previous segment and the chosen one, below.
+    var gy = T(sec.bottom) + 52;
+    line('h', L(p.right), gy, c.left - p.right, Math.round((c.left - p.right) / 2));
+    ext('xv', L(p.right), T(p.bottom) + 2, gy - T(p.bottom) + 2);
+    ext('xv', L(c.left), T(c.bottom) + 2, gy - T(c.bottom) + 2);
   });
 </script>
 </body>

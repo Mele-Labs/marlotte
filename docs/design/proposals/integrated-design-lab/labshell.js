@@ -37,7 +37,7 @@
     ['Living artifacts', 'Living artifacts', pend(['Image arrival', 'Document construction', 'Diagram construction', 'Prototype start', 'Custom lifecycle', 'Artifact resolution'])],
     ['Parallel crew activity', 'Parallel crew', pend(['Grouped delegation', 'Independent updates', 'Intermediate results', 'Independent delivery', 'Consolidated findings', 'Visibility levels'])],
     ['Interruptions and recovery', 'Interruptions', [
-      ['Delayed acknowledgment', 'Late acknowledgment', false], ['Human input requests', 'Input requests', false], ['Tool failure', 'Tool failure', false],
+      ['Delayed acknowledgment', 'Delayed acknowledgment', false], ['Human input requests', 'Input requests', false], ['Tool failure', 'Tool failure', false],
       ['Retry', 'Retry', false], ['Scoped cancellation', 'Scoped cancellation', false], ['Agent redirection', 'Redirection', false],
       ['Connectivity interruption', 'Connection lost', false], ['Reconnection', 'Reconnection', false], ['State reconciliation', 'Reconciliation', false]]]
   ];
@@ -138,8 +138,9 @@
     }
     h += '<span class="grow"></span>';
     if (cfg.status !== undefined) h += '<span class="btn ' + (cfg.status ? 'on' : 'quiet') + '" data-ov="4" data-name="Status overlay">Status</span>';
-    h += '<span class="psum' + ring(cfg, 'psum') + '" data-ov="5" title="Open This preview">' + (cfg.summary || 'Follows app') + '</span>';
-    h += '<span class="btn ' + (cfg.prevOpen ? 'open' : 'quiet') + ring(cfg, 'prev') + '"><i data-g="appearance"></i>This preview' + (cfg.prevOpen ? popover(cfg.prevOpen) : '') + '</span>';
+    // One control: the summary is inside the button, so it is one tab stop named "This preview, <summary>".
+    h += '<span class="btn prev ' + (cfg.prevOpen ? 'open' : 'quiet') + ring(cfg, 'psum') + ring(cfg, 'prev') + '">' +
+      '<span class="psum" data-ov="5">' + (cfg.summary || 'Follows app') + '</span><i data-g="appearance"></i>This preview' + (cfg.prevOpen ? popover(cfg.prevOpen) : '') + '</span>';
     h += '<span class="btn ' + (cfg.insp ? 'on' : 'quiet') + ' icon-btn" title="' + (cfg.inspTitle || 'Inspector') + '"><i data-g="inspector"></i></span>';
     h += '<span class="btn quiet icon-btn" title="Full canvas ⇧⌘F"><i data-g="expand"></i></span>';
     h += '<span class="btn ' + (cfg.moreOpen ? 'open' : 'quiet') + ' icon-btn more" title="More" style="display:none"><i data-g="more"></i></span>';

@@ -8,18 +8,20 @@
 <script src="lab.js"></script>
 <script src="labshell.js"></script>
 <style>
-  .review-head { padding-bottom: var(--s-3); }
   .stage-area { background: var(--window); padding: 48px var(--s-8) 56px; justify-content: flex-start; }
   .vpwrap { position: relative; flex: none; }
   .vpwrap .over { position: absolute; left: 0; bottom: calc(100% + 8px); display: flex; gap: var(--s-3); align-items: center; }
   .viewport { position: relative; flex: none; outline: var(--hairline) solid var(--divider); outline-offset: 0; border-radius: var(--radius-xs); overflow: hidden; }
   .viewport iframe { border: 0; display: block; transform-origin: top left; pointer-events: none; }
   .layer { position: absolute; inset: 0; pointer-events: none; }
-  /* Status tags sit in a gutter right of the composition, level with their region, joined by a hairline leader. */
+  /* Status tags sit in a gutter right of the composition, level with their region. A number on the region's corner
+     and the same number on its tag join the two. Outlines sit 4 pt outside the region, off its content. */
   .gut { position: absolute; top: 0; bottom: 0; width: 176px; }
   .tag { position: absolute; left: 12px; display: inline-flex; align-items: center; gap: 6px; height: 20px; font: 500 12px/16px var(--family-body); color: var(--ink-primary); white-space: nowrap; }
   .tag .g, .legend .g { width: 12px; height: 12px; }
-  .lead { position: absolute; height: var(--hairline); background: var(--ink-decorative); }
+  .mk, .tag .n { width: 16px; height: 16px; border-radius: var(--radius-full); background: var(--elevated); color: var(--ink-secondary);
+    border: var(--hairline) solid var(--divider); font: 600 10px/14px var(--family-mono); text-align: center; flex: none; }
+  .mk { position: absolute; z-index: 2; }
   .region { position: absolute; border: var(--hairline) dashed var(--ink-decorative); border-radius: var(--radius-xs); }
   .caption { position: absolute; left: var(--s-8); right: var(--s-8); bottom: var(--s-4); display: flex; align-items: center; gap: var(--s-4); font: 400 12px/16px var(--family-body); color: var(--ink-muted); white-space: nowrap; }
   .caption .mono { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); }
@@ -49,8 +51,8 @@
           <h1 class="t-headline-lg">Voyage workspace</h1>
           <div class="idline">
             <span class="mono">crates/marlotte/src/voyage_slice · page</span>
-            <span><span class="k">Reference</span>&nbsp; workspace-10b</span>
-            <span class="status st-att"><i data-g="decision"></i>Partial · 5 built, 4 partial, 3 not built</span>
+            <span class="ref"><span class="k">Reference</span>&nbsp; workspace-10b</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial</span>
           </div>
         </div>
         <div class="seg"><span class="on">Preview</span><span>Compare</span><span>States</span><span>Specification</span></div>
@@ -71,8 +73,8 @@
         <div class="caption">
           <span class="mono" id="size">1440 × 900 pt</span><span id="shown">62%</span>
           <span class="grow"></span>
-          <span class="legend st-ok"><i data-g="done"></i><span class="ink-2">Built</span></span>
-          <span class="legend st-att"><i data-g="decision"></i><span class="ink-2">Partial</span></span>
+          <span class="legend st-ok"><i data-g="done"></i><span class="ink-2">Built · <span id="nb">0</span></span></span>
+          <span class="legend st-att"><i data-g="decision"></i><span class="ink-2">Partial · <span id="np">0</span></span></span>
           <span class="legend st-mute" title="Project switcher, header chips, atmosphere"><i data-g="waiting"></i><span class="ink-2">Not built · 3</span></span>
         </div>
       </div>
@@ -113,24 +115,28 @@
     document.getElementById('zv').textContent = 'Fit · ' + pct;
     var layer = document.getElementById('layer'), gut = document.getElementById('gut');
     gut.style.left = Math.round(1440 * s) + 'px';
-    var lastY = -100;
+    var lastY = -100, W = Math.round(1440 * s), H = Math.round(900 * s), n = { built: 0, partial: 0 };
     REGIONS.filter(function (r) { return d.querySelector(r[0]); }).sort(function (a, b) {
       var A = d.querySelector(a[0]).getBoundingClientRect(), B = d.querySelector(b[0]).getBoundingClientRect();
       return A.top - B.top || A.left - B.left;
-    }).forEach(function (r) {
-      var el = d.querySelector(r[0]);
-      var b = el.getBoundingClientRect();
+    }).forEach(function (r, i) {
+      var b = d.querySelector(r[0]).getBoundingClientRect();
+      var x = b.left * s - 4, y0 = b.top * s - 4;
       var box = document.createElement('div'); box.className = 'region';
-      box.style.cssText = 'left:' + (b.left * s) + 'px;top:' + (b.top * s) + 'px;width:' + (b.width * s) + 'px;height:' + (b.height * s) + 'px';
+      box.style.cssText = 'left:' + x + 'px;top:' + y0 + 'px;width:' + (b.width * s + 8) + 'px;height:' + (b.height * s + 8) + 'px';
       layer.appendChild(box);
+      var mk = document.createElement('span'); mk.className = 'mk'; mk.textContent = i + 1;
+      // On the region's top-left corner; a region against the viewport's left edge has its number in the margin beside it.
+      var edge = b.left * s < 4;
+      mk.style.left = (edge ? -24 : Math.min(x - 8, W - 18)) + 'px'; mk.style.top = (edge ? Math.max(y0 + 4, 0) : Math.min(y0 - 8, H - 18)) + 'px';
+      document.getElementById('wrap').appendChild(mk);
       var y = Math.max(b.top * s + 4, lastY + 24); lastY = y;
       var t = document.createElement('span'); t.className = 'tag ' + GL[r[1]][1];
-      t.innerHTML = '<svg class="g"><use href="glyphs.svg#' + GL[r[1]][0] + '"/></svg><span class="ink-p" style="color:var(--ink-primary)">' + r[2] + '</span>';
+      t.innerHTML = '<span class="n">' + (i + 1) + '</span><svg class="g"><use href="glyphs.svg#' + GL[r[1]][0] + '"/></svg><span style="color:var(--ink-primary)">' + r[2] + '</span>';
       t.style.top = (y - 2) + 'px'; gut.appendChild(t);
-      var l = document.createElement('span'); l.className = 'lead';
-      l.style.left = '0px'; l.style.width = '8px'; l.style.top = (y + 8) + 'px';
-      gut.appendChild(l);
+      n[r[1]]++;
     });
+    document.getElementById('nb').textContent = n.built; document.getElementById('np').textContent = n.partial;
   });
 </script>
 </body>
