@@ -591,10 +591,11 @@ fn events_come_in_order_with_stable_ids_and_page_by_cursor() {
     assert!(all.gap.is_none());
 
     let first = &all.events[0];
-    assert_eq!(
-        serde_json::to_value(first).unwrap().as_object().unwrap().keys().collect::<Vec<_>>(),
-        ["at", "cursor", "data", "id", "type", "v", "voyage"]
-    );
+    // Compared as a set: the workspace build turns on serde_json's preserve_order (through gpui),
+    // so key order differs between `cargo test -p` and a whole-workspace `cargo test`.
+    let mut keys = serde_json::to_value(first).unwrap().as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    keys.sort();
+    assert_eq!(keys, ["at", "cursor", "data", "id", "type", "v", "voyage"]);
 
     let mut cursor: Option<String> = None;
     let mut paged = Vec::new();
