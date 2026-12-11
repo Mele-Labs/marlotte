@@ -159,6 +159,7 @@ Each reads an approved source and sets no new design value. The component review
 | 4 | `plan-step-row` draws running as a status: the execution glyph and `state_chip` execution ink. The selection fill and, in Fieldnotes, the `selection-edge` outline mean selected only. Lab states: rest, running, selected, running and selected, focused, done, failed, in both themes, inside the contrast test. No opacity on any state colour. | [principles.md](principles.md#human-centered-agent-activity): execution is its own state. R03: no opacity on state colours (10B-FN's `primary/40` border reads 2.31:1). Foundations §7 draws "Running" as a glyph with a label. Ledger v20 fixes the Fieldnotes selected look. | Finding 11 |
 | 5 | The plugin block is Live Verification, `fleet.checks` `check-run` ([element 26](#blocks)). | 10B draws no plugin block. `check-run` is already a registered kind in the plugin host proof, and a check run is what Live Verification shows, so the slice moves a real plugin kind without adding a fifth block. | Finding 14 |
 | 6 | Every inert control is disabled with a reason; the project switcher draws as a label; elements 13, 16, 20 and 34 are absent. | Finding 14's acceptance: a control drawn but doing nothing reads as broken. | Finding 14 |
+| 7 | Live Verification's output is bound to its block by instance id, through the page's content hook for host kinds. The kind's `stream` field ([element 26](#blocks)) is deferred, not built. Host kinds register with `host: true` and show no "Plugin:" chip. | The slice has one live-output block and one fixture run, so an instance binding carries it without extending interchange version 1. Decided by the coordinating Job. | None |
 
 ## Needs a ruling
 
@@ -171,6 +172,7 @@ Only the first item is new. The rest are already queued for the engineering-to-d
 | The 10A layout below 1024 | Design, queued | See [Below 1024](#below-1024). |
 | How a Fieldnotes selected row draws `selection-edge` and the focus ring together | Design, Missing (v20) | `nav-row` and `plan-step-row` draw the focus ring 2pt outside the outline; the selected-and-focused renders are marked provisional. |
 | Block heights for keyboard resize (⌥↑/⌥↓) | Design, queued | No preset keys; 4pt steps with Home and End, as today. |
+| A refused segment's `disabled-surface` box: in Fieldnotes it is the only boxed choice (1.33:1 on `elevated`), so refused presets look the most pressable; in Midnight `disabled-surface` equals `elevated` (1.00:1), so the box is invisible and only the ink shows the refusal ([batch 5 record](reviews/2026-12-10-voyage-slice-batch-5-implementation.md#design-decisions)) | Design, queued | `Look::Disabled` as decided. |
 
 ## Build order
 

@@ -223,4 +223,6 @@ Filled in by the owning Job, session 3cffcbec.
 | UXR-20261210-voyage-slice-batch-5-62 | resolved | bebfada | The eyebrow and Selected share a line, the title has the line under them; Close stays at the right beside, top left as a sheet. Module comment fixed. Asserted in `plugin_proof::tests::below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_with_close_at_its_top_left`. |
 | UXR-20261210-voyage-slice-batch-5-63 | resolved | bebfada | The group sits out by a choice's padding, so its words line up with the field names. Asserted in the presets test above. |
 | UXR-20261210-voyage-slice-batch-5-64 | declined | | Reference 07 governs the chosen-segment fill. Decided by the coordinating Job. |
-| UXR-20261210-voyage-slice-batch-5-65 | resolved | bebfada | Width reads "7 of 12 columns". |
+| UXR-20261210-voyage-slice-batch-5-65 | resolved | bebfada, 4d938c2 | Width reads "7 of 12 columns", and "Full width" while the columns are stacked (4d938c2, asserted in the columns-stack test above). |
+
+The refused-segment box from Design decisions is queued for the #24 checkpoint in [voyage-slice-scope.md](../voyage-slice-scope.md#needs-a-ruling).
