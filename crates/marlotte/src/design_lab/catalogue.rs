@@ -14,6 +14,8 @@ use crate::voyage_row_fixture::{VoyageRow, EDITED};
 pub struct Entry {
     pub id: &'static str,
     pub name: &'static str,
+    /// The catalogue family it is listed under: one of [`FAMILIES`]' full names.
+    pub family: &'static str,
     pub states: &'static [&'static str],
     /// The design-system specimens this component's references come from.
     pub specimens: &'static [&'static str],
@@ -23,10 +25,75 @@ pub struct Entry {
     pub mount: fn(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView,
 }
 
+/// A family of the catalogue (direction §5B): its full name, which the tooltip and the review header's eyebrow
+/// read, and the shorter one the sidebar lists. A family with no entries isn't listed.
+pub struct Family {
+    pub name: &'static str,
+    pub short: &'static str,
+}
+
+pub const CONTROLS: &str = "Controls and inputs";
+pub const NAVIGATION: &str = "Navigation";
+pub const CONTENT: &str = "Typography and content";
+pub const COLLECTIONS: &str = "Collections and resource presentations";
+pub const WORKSPACE: &str = "Workspace blocks";
+pub const DRAG: &str = "Drag and resize interactions";
+pub const CREW: &str = "Crew identity and portraits";
+pub const AGENT_ACTIVITY: &str = "Agent activity";
+pub const DECISIONS: &str = "Action and decision cards";
+pub const FEEDBACK: &str = "Feedback and shared states";
+/// The Design Lab's own controls, drawn by the review surface.
+pub const LAB_CHROME: &str = "Design Lab chrome";
+pub const UPDATES: &str = "Application updates";
+
+/// The families in the order the sidebar lists them.
+pub const FAMILIES: &[Family] = &[
+    Family { name: CONTROLS, short: "Controls and inputs" },
+    Family { name: NAVIGATION, short: "Navigation" },
+    Family { name: CONTENT, short: "Type and content" },
+    Family { name: COLLECTIONS, short: "Collections" },
+    Family { name: WORKSPACE, short: "Workspace blocks" },
+    Family { name: DRAG, short: "Drag and resize" },
+    Family { name: CREW, short: "Crew" },
+    Family { name: "Living conversations", short: "Conversations" },
+    Family { name: AGENT_ACTIVITY, short: "Agent activity" },
+    Family { name: DECISIONS, short: "Decision cards" },
+    Family { name: "Artifact presentations", short: "Artifacts" },
+    Family { name: "Source references", short: "References" },
+    Family { name: FEEDBACK, short: "Feedback and states" },
+    Family { name: UPDATES, short: "Updates" },
+    Family { name: LAB_CHROME, short: "Lab chrome" },
+];
+
+/// Entries another crate adds with [`register`], after [`CATALOGUE`]'s.
+#[derive(Default)]
+struct Registered(Vec<&'static Entry>);
+
+impl gpui::Global for Registered {}
+
+/// Adds another crate's specimens to the catalogue, as `marlotte-app` adds the update delivery's. An id already
+/// listed keeps its first entry.
+pub fn register(entries: &'static [Entry], cx: &mut App) {
+    let fresh: Vec<&'static Entry> = entries.iter().filter(|entry| find(entry.id, cx).is_none()).collect();
+    cx.default_global::<Registered>().0.extend(fresh);
+}
+
+/// Every entry: [`CATALOGUE`]'s, then the registered ones.
+pub fn entries(cx: &App) -> Vec<&'static Entry> {
+    let registered = cx.try_global::<Registered>().map(|registered| registered.0.as_slice()).unwrap_or_default();
+    CATALOGUE.iter().chain(registered.iter().copied()).collect()
+}
+
+/// The entry `id`, built in or registered.
+pub fn find(id: &str, cx: &App) -> Option<&'static Entry> {
+    entries(cx).into_iter().find(|entry| entry.id == id)
+}
+
 pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "voyage-row",
         name: "Voyage row",
+        family: COLLECTIONS,
         states: &["rest", "focused"],
         specimens: &["accepted_03_collection_compact_list_rows"],
         inset: None,
@@ -35,6 +102,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "block-wrapper",
         name: "Block wrapper",
+        family: WORKSPACE,
         states: &["rest", "selected", "content-focused", "inspecting"],
         specimens: &["accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1"],
         inset: Some("document_padding"),
@@ -43,6 +111,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "shared-states",
         name: "Shared states",
+        family: FEEDBACK,
         states: &["unavailable", "disabled", "offline", "repair", "loading", "error"],
         specimens: &[
             "accepted_03_extensible_plugin_provider_states_study_a2",
@@ -57,6 +126,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "drag-resize",
         name: "Drag and resize",
+        family: DRAG,
         states: &[
             "handle-focused", "hover", "grabbed", "pointer-held", "aimed", "resizing",
             "preview-move", "preview-copy", "placeholder", "copy-unavailable", "column-aimed",
@@ -72,6 +142,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "crew-avatar",
         name: "Crew avatar",
+        family: CREW,
         states: &["neutral", "thinking", "working"],
         specimens: &["validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
@@ -80,6 +151,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "crew-portraits",
         name: "Crew portraits",
+        family: CREW,
         states: portraits::STATES,
         specimens: &["validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
@@ -88,6 +160,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "illustration-slot",
         name: "Illustration slot",
+        family: CONTENT,
         states: &["voyage.atmosphere", "workspace.empty"],
         specimens: &["validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
@@ -96,6 +169,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "voyage-atmosphere",
         name: "Voyage atmosphere",
+        family: CONTENT,
         states: illustrations::STATES,
         specimens: &["final_10a_project_home_organization_midnight", "validation_08_independent_artwork_packs_fallbacks"],
         inset: None,
@@ -104,6 +178,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "nav-row",
         name: "Nav row",
+        family: NAVIGATION,
         states: &["rest", "hover", "pressed", "selected", "focused", "selected-focused", "disabled"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet", "accepted_03_collection_compact_list_rows"],
         inset: None,
@@ -112,6 +187,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "plan-step-row",
         name: "Plan-step row",
+        family: COLLECTIONS,
         states: &["rest", "running", "selected", "running-selected", "focused", "done", "failed"],
         specimens: &["accepted_03_collection_compact_list_rows", "accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -120,6 +196,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "resource-row",
         name: "Resource row",
+        family: COLLECTIONS,
         states: &["rest", "hover", "focused"],
         specimens: &["accepted_03_durable_resource_references_study_1", "accepted_03_collection_compact_list_rows"],
         inset: None,
@@ -128,6 +205,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "toast",
         name: "Toast",
+        family: FEEDBACK,
         states: &["shown", "focused-undo", "undone", "dismissed"],
         specimens: &["accepted_05_spatial_drop_targets_modifiers_placement_lifecycle"],
         inset: Some("document_padding"),
@@ -136,6 +214,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "column-layout",
         name: "Column layout",
+        family: WORKSPACE,
         states: &["rest", "focused", "split-4-8", "split-8-4"],
         specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_05_keyboard_reordering_resize_handle_specs"],
         inset: Some("document_padding"),
@@ -144,6 +223,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "sidebar-shell",
         name: "Sidebar shell",
+        family: NAVIGATION,
         states: &["rest", "edge-focused", "resizing", "min", "max", "overlay"],
         specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid"],
         inset: None,
@@ -152,6 +232,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "top-bar",
         name: "Top bar",
+        family: NAVIGATION,
         states: &["rest", "toggle-focused", "customising", "more-open"],
         specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -160,6 +241,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "search-field",
         name: "Search field",
+        family: CONTROLS,
         states: &["disabled"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -168,6 +250,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "keycap",
         name: "Keycap",
+        family: CONTROLS,
         states: &["field", "filled"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -176,6 +259,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "voyage-header",
         name: "Voyage header",
+        family: WORKSPACE,
         states: &["rest"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -184,6 +268,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "presence-card",
         name: "Presence card",
+        family: CREW,
         states: &["none", "idle", "working", "waiting", "offline"],
         specimens: &[],
         inset: None,
@@ -192,6 +277,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "tooltip",
         name: "Tooltip",
+        family: CONTROLS,
         states: &["disabled-reason", "full-title"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -200,6 +286,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "menu",
         name: "Menu",
+        family: CONTROLS,
         states: &["open", "item-focused"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -208,6 +295,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "glyphs",
         name: "Glyphs",
+        family: CONTENT,
         states: &["places", "status", "controls"],
         specimens: &["accepted_02_foundational_ui_primitives_sheet"],
         inset: None,
@@ -216,6 +304,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "live-output",
         name: "Live output",
+        family: AGENT_ACTIVITY,
         states: &["none", "queued", "executing", "streaming", "paused", "focused", "interrupted", "reconnecting", "resumed", "gap", "unresolved"],
         specimens: &["accepted_04_live_streaming_results_study_3"],
         inset: None,
@@ -224,6 +313,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "run-receipt",
         name: "Run receipt",
+        family: AGENT_ACTIVITY,
         states: &["complete", "failed", "cancelled", "evidence-saved"],
         specimens: &["accepted_04_live_streaming_results_study_3", "accepted_06_diffs_command_receipts_verification_ledger"],
         inset: None,
@@ -232,6 +322,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "action-card",
         name: "Action card",
+        family: DECISIONS,
         states: &["requested", "focused", "pressed", "sending", "approved", "stale", "refused", "offline", "replayed"],
         specimens: &["accepted_04_action_card_native_macos_compact"],
         inset: None,
@@ -240,6 +331,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "inspector-panel",
         name: "Inspector panel",
+        family: WORKSPACE,
         states: &["open", "custom-height", "segment-focused", "shared-source"],
         specimens: &["accepted_03_extensible_host_wrapper_plugin_surfaces_study_a1"],
         inset: None,
@@ -248,6 +340,7 @@ pub const CATALOGUE: &[Entry] = &[
     Entry {
         id: "segmented-control",
         name: "Segmented control",
+        family: CONTROLS,
         states: &["chosen", "none", "focused", "disabled"],
         specimens: &["accepted_07_navigation_shell_drawer_two_zone_grid", "accepted_05_keyboard_reordering_resize_handle_specs"],
         inset: None,

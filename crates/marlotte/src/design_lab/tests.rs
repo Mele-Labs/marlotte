@@ -65,6 +65,31 @@ fn the_catalogue_lists_each_component_with_its_states() {
     assert_eq!(widths(), [1440., 1024., 768., 360.]);
 }
 
+/// Every entry is in a listed family, and another crate's specimens join the catalogue after the built-in ones,
+/// keeping an id already listed.
+#[test]
+fn every_entry_has_a_family_and_registered_entries_join_the_catalogue() {
+    for listed in CATALOGUE {
+        assert!(catalogue::FAMILIES.iter().any(|family| family.name == listed.family), "{} is in {}, no listed family", listed.id, listed.family);
+    }
+    fn strip(_: &str, _: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
+        cx.new(|_| gpui::Empty).into()
+    }
+    static OTHER: &[catalogue::Entry] = &[
+        catalogue::Entry { id: "build-strip", name: "Build strip", family: catalogue::UPDATES, states: &["rest"], specimens: &[], inset: None, mount: strip },
+        catalogue::Entry { id: "toast", name: "Another toast", family: catalogue::UPDATES, states: &["rest"], specimens: &[], inset: None, mount: strip },
+    ];
+    TestAppContext::single().update(|cx| {
+        assert_eq!(catalogue::entries(cx).len(), CATALOGUE.len());
+        catalogue::register(OTHER, cx);
+        let ids: Vec<&str> = catalogue::entries(cx).iter().map(|entry| entry.id).collect();
+        assert_eq!(ids.len(), CATALOGUE.len() + 1);
+        assert_eq!(ids.last(), Some(&"build-strip"));
+        assert_eq!(catalogue::find("toast", cx).map(|entry| entry.name), Some("Toast"), "the first entry for an id stays");
+        assert_eq!(catalogue::find("build-strip", cx).map(|entry| entry.family), Some(catalogue::UPDATES));
+    });
+}
+
 /// `docs/design/components.md` lists every catalogued component, in the
 /// catalogue's order, with its name and states, between its index markers.
 #[test]

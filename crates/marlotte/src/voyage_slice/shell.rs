@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::{fs, io};
 
 use gpui::{
-    actions, canvas, div, prelude::*, px, AccessibleAction, App, Context, FocusHandle, FontWeight, KeyBinding, KeyDownEvent,
+    actions, canvas, div, prelude::*, px, AccessibleAction, AnyView, App, Context, FocusHandle, FontWeight, KeyBinding, KeyDownEvent,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Orientation, Pixels, Role, Toggled, Window,
 };
 use serde::{Deserialize, Serialize};
@@ -128,6 +128,11 @@ pub struct SidebarShell {
     return_to: Option<FocusHandle>,
     /// What it draws under: the app's appearance, or the Design Lab's preview.
     pub scope: theme::Scope,
+    /// Another context's list, drawn in place of the project, its places and the presence card: the Engine Room's
+    /// items or the Design Lab's catalogue. With none, Above Deck's.
+    pub content: Option<AnyView>,
+    /// Drawn at the foot in every context, below the presence card where there is one, as a build strip is.
+    pub foot: Option<AnyView>,
 }
 
 impl SidebarShell {
@@ -147,6 +152,8 @@ impl SidebarShell {
             rows: workspace.places.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
             return_to: None,
             scope: theme::Scope::App,
+            content: None,
+            foot: None,
         }
     }
 
@@ -324,10 +331,12 @@ impl Render for SidebarShell {
                         cx.stop_propagation();
                     }
                 })))
-            .child(project)
-            .child(places)
-            .child(div().flex_1())
-            .child(presence_card(&self.slice, &theme, theme.reduce_motion(cx)))
+            .map(|shell| match &self.content {
+                Some(content) => shell.child(div().flex_1().min_h_0().flex().flex_col().child(content.clone())),
+                None => shell.child(project).child(places).child(div().flex_1())
+                    .child(presence_card(&self.slice, &theme, theme.reduce_motion(cx))),
+            })
+            .children(self.foot.clone())
             .child(edge)
             .children(follow);
         let shell = labelled(shell, Role::Navigation, "Sidebar");

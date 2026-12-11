@@ -334,3 +334,49 @@ fn the_inspector_is_beside_the_blocks_or_a_sheet_where_layout_at_says() {
         fs::remove_dir_all(&lab.dir).unwrap();
     }
 }
+
+/// A strip of `height` points another crate hands the sidebar, such as a build strip.
+struct Strip(&'static str, f32);
+
+impl Render for Strip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let selector = self.0;
+        div().debug_selector(move || selector.into()).w_full().h(px(self.1))
+    }
+}
+
+/// The foot accessory sits under the presence card in Above Deck, and stays at the foot when another context's list
+/// takes the places' room.
+#[test]
+fn the_foot_accessory_sits_under_the_presence_card_in_every_context() {
+    let mut lab = mount("sidebar-foot", true, "rest", 1440.);
+    let shell = lab.cx.update(|_, cx| lab.specimen.read(cx).shell.clone());
+    lab.cx.update(|_, cx| {
+        let foot = cx.new(|_| Strip("foot", 32.));
+        shell.update(cx, |shell, cx| {
+            shell.foot = Some(foot.into());
+            cx.notify();
+        });
+    });
+    lab.cx.run_until_parked();
+    let (sidebar, card, foot) = (
+        lab.cx.debug_bounds("sidebar-shell").unwrap(),
+        lab.cx.debug_bounds("presence-card").unwrap(),
+        lab.cx.debug_bounds("foot").expect("the foot is drawn"),
+    );
+    assert!(foot.top() >= card.bottom() && foot.bottom() <= sidebar.bottom(), "foot {foot:?} under card {card:?}");
+    assert_eq!(foot.size.height, px(32.));
+
+    lab.cx.update(|_, cx| {
+        let list = cx.new(|_| Strip("other-list", 40.));
+        shell.update(cx, |shell, cx| {
+            shell.content = Some(list.into());
+            cx.notify();
+        });
+    });
+    lab.cx.run_until_parked();
+    assert!(lab.cx.debug_bounds("presence-card").is_none() && lab.find(Role::List, "Places").is_none(), "the other list replaces Above Deck's");
+    let (list, foot) = (lab.cx.debug_bounds("other-list").unwrap(), lab.cx.debug_bounds("foot").unwrap());
+    assert!(foot.top() >= list.bottom());
+    assert!(lab.cx.debug_bounds("sidebar-shell").unwrap().bottom() - foot.bottom() < px(16.), "the foot stays at the foot");
+}
