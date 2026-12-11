@@ -42,9 +42,9 @@ Confirmation copy was checked against `crates/marlotte-delivery`. Switching take
 | Step (§28) | Owner | State |
 |---|---|---|
 | 1–4 Glossary, authority, instructions, review criteria | Lead engineer | Done |
-| 5–7 Update and preview review, terminology, before-and-after renders | Update delivery Job | In progress, in its own crate |
+| 5–7 Update and preview review, terminology, before-and-after renders | Update delivery Job | On hold until the Design Lab lands (owner, 10 Dec 2026); its screens are then built and reviewed in the Lab |
 | 6 Voyage slice strings | Implementation subagent | Queued behind the current Lab work |
 | 8 Design Lab | Design subagent (proposal), then L1 to L6 | In the redraw now |
 | 9–10 New and existing surfaces | Every implementing agent | Through the editorial pass and review |
 
-The Design Lab-first order is unchanged.
+The Design Lab-first order is unchanged, and the owner tightened it on 10 Dec 2026: UX work outside the Lab, the update and preview screens included, waits until the Lab lands. The Engine's first slice is paused too.
