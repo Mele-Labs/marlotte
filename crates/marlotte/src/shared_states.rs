@@ -465,7 +465,8 @@ pub struct Segment {
 /// A segmented control, 10B's: its choices side by side, `chosen` drawn on the `selection` fill in `on-selection`, the
 /// rest in `ink-secondary`. None is drawn chosen where the value matches none of them. Each choice that can be used is
 /// a tab stop; Left and Right Arrow move focus between them, wrapping, and Space, Return or a press chooses. One that
-/// can't be chosen is inert in `disabled-ink`, with its reason, and the arrows pass it by.
+/// can't be chosen is inert in the disabled look, `disabled-ink` on `disabled-surface` as a disabled button is, with
+/// its reason, and the arrows pass it by.
 pub fn segmented(
     id: impl Into<SharedString>,
     name: impl Into<SharedString>,
@@ -485,7 +486,7 @@ pub fn segmented(
             .children(on.then(|| div().debug_selector(move || format!("{group}.chosen")).absolute().inset_0().rounded(radius).bg(theme.color("selection"))))
             .child(div().relative().child(words.clone()));
         match act {
-            Err(why) => inert(segment.text_color(theme.color("disabled-ink")), Role::RadioButton, words, why),
+            Err(why) => inert(look(segment, Look::Disabled, theme), Role::RadioButton, words, why),
             Ok((focus, run)) => {
                 let segment = segment.text_color(theme.color(if on { "on-selection" } else { "ink-secondary" }))
                     .track_focus(&focus).tab_stop(true).aria_toggled(Toggled::from(on))
