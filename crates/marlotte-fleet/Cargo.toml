@@ -1,0 +1,23 @@
+[package]
+name = "marlotte-fleet"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Marlotte's Fleet: dispatch, the report store, the event log and retention, as a library the daemon wraps"
+
+[lints]
+workspace = true
+
+[dependencies]
+base64 = { version = "0.22", default-features = false, features = ["std"] }
+getrandom = { version = "0.2", default-features = false }
+marlotte-fleet-api = { path = "../marlotte-fleet-api" }
+rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
+serde = { version = "1", default-features = false, features = ["std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+serde_path_to_error = { version = "0.1", default-features = false }
+time = { version = "0.3", default-features = false, features = ["std", "formatting", "macros"] }
+
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }

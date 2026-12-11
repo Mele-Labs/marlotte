@@ -1,0 +1,510 @@
+//! Fleet served on its socket, in-process and as the built binary, driven through
+//! `marlotte-fleet-client`.
+
+use std::io;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use marlotte_fleet::api::{Call, Caller, CallerKind, ControlMessage, Cursor, Event, FleetError, Reply};
+use marlotte_fleet::{Fleet, ManualClock};
+use marlotte_fleet_client::{ClientError, EventStream, FleetClient, Started, StreamItem};
+use marlotte_fleetd::{Instance, Server};
+use serde_json::{json, Value};
+use tempfile::TempDir;
+use time::macros::datetime;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::UnixStream;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+const FLEETD: &str = env!("CARGO_BIN_EXE_marlotte-fleetd");
+/// A tiny PNG's first bytes, base64.
+const PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUiBmYWtlIHBpeGVscw==";
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A short home under /tmp: a socket path must fit in 104 bytes.
+fn short_home() -> (TempDir, PathBuf) {
+    let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+    let home = dir.path().join("h");
+    (dir, home)
+}
+
+/// Fleet served in this process on a short home, with a clock the test moves.
+struct Running {
+    _dir: TempDir,
+    home: PathBuf,
+    clock: Arc<ManualClock>,
+    fleet: Arc<Fleet>,
+    stop: Option<oneshot::Sender<()>>,
+    served: JoinHandle<io::Result<()>>,
+}
+
+impl Running {
+    fn start() -> Self {
+        let (dir, home) = short_home();
+        let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+        let instance = Instance::acquire(&home).unwrap().expect("a fresh home is unlocked");
+        let fleet = Arc::new(Fleet::open_with_clock(&home, clock.clone()).unwrap());
+        let server = Server::bind(fleet.clone(), instance).unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let served = tokio::spawn(server.run(async {
+            let _ = stopped.await;
+        }));
+        Self {
+            _dir: dir,
+            home,
+            clock,
+            fleet,
+            stop: Some(stop),
+            served,
+        }
+    }
+
+    fn client(&self) -> FleetClient {
+        FleetClient::at(&self.home)
+    }
+
+    fn uid(&self) -> u32 {
+        std::fs::metadata(&self.home).unwrap().uid()
+    }
+
+    fn socket(&self) -> PathBuf {
+        self.home.join("fleet.sock")
+    }
+
+    async fn stop(mut self) {
+        let socket = self.socket();
+        let _ = self.stop.take().unwrap().send(());
+        self.served.await.unwrap().unwrap();
+        assert!(!socket.exists(), "the socket is removed on stop");
+    }
+}
+
+fn build() -> Value {
+    json!({ "version": "0.1.0", "channel": "dev", "commit": "b0c6c44" })
+}
+
+async fn create(client: &FleetClient) -> u64 {
+    let reply = client
+        .call(Call::new("reports.create", json!({ "note": "A report", "build": build() })))
+        .await
+        .unwrap();
+    assert!(reply.ok, "{:?}", reply.error);
+    reply.result.unwrap()["report"].as_u64().unwrap()
+}
+
+/// A reply as JSON with its receipt id checked and blanked, the one field two calls never share.
+fn comparable(reply: Reply) -> Value {
+    assert!(reply.receipt.id.starts_with("rc_"), "{}", reply.receipt.id);
+    let mut value = serde_json::to_value(reply).unwrap();
+    value["receipt"]["id"] = json!("rc_");
+    value
+}
+
+async fn next(stream: &mut EventStream) -> Result<StreamItem, ClientError> {
+    tokio::time::timeout(WAIT, stream.next())
+        .await
+        .expect("a stream message within 5 s")
+        .expect("the stream is open")
+}
+
+async fn next_event(stream: &mut EventStream) -> Event {
+    match next(stream).await.unwrap() {
+        StreamItem::Event(event) => event,
+        other => panic!("expected an event, got {other:?}"),
+    }
+}
+
+/// Sends a raw HTTP request on the socket and reads the status line, headers and body.
+async fn raw(socket: &Path, request: &str) -> String {
+    let mut stream = UnixStream::connect(socket).await.unwrap();
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = Vec::new();
+    let mut chunk = [0u8; 4096];
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let read = tokio::time::timeout_at(deadline.into(), stream.read(&mut chunk))
+            .await
+            .expect("a response within 5 s")
+            .unwrap();
+        response.extend_from_slice(&chunk[..read]);
+        let text = String::from_utf8_lossy(&response).into_owned();
+        let Some((head, body)) = text.split_once("\r\n\r\n") else {
+            assert!(read > 0, "the connection closed mid-response: {text}");
+            continue;
+        };
+        let length = head
+            .lines()
+            .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_owned))
+            .and_then(|length| length.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+        if body.len() >= length || read == 0 {
+            return text;
+        }
+    }
+}
+
+/// A raw response's HTTP status and its body as JSON.
+fn status_and_body(response: &str) -> (u16, Value) {
+    let (head, body) = response.split_once("\r\n\r\n").unwrap();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {response}")))
+}
+
+#[tokio::test]
+async fn a_call_over_the_socket_equals_the_same_call_through_dispatch() {
+    let running = Running::start();
+    let client = running.client().with_caller("job:8b03ffe6");
+    let caller = Caller::socket(CallerKind::Job, "8b03ffe6", Some(running.uid()));
+    create(&client).await;
+
+    let calls = [
+        Call::new("reports.show", json!({ "report": 1 })),
+        Call::new("reports.list", json!({})),
+        Call::new("reports.show", json!({ "report": 99 })),
+        Call::new("reports.show", json!({ "report": "one" })),
+        Call::new("no.such", json!({})),
+        Call::new("fleet.status", json!({})),
+    ];
+    for call in calls {
+        let over_socket = client.call(call.clone()).await.unwrap();
+        let direct = running.fleet.dispatch(call.clone(), &caller);
+        let mut over_socket = comparable(over_socket);
+        let mut direct = comparable(direct);
+        if call.op == "fleet.status" {
+            // Each call writes a receipt, so the store grows between the two.
+            over_socket["result"]["database_bytes"] = json!(0);
+            direct["result"]["database_bytes"] = json!(0);
+        }
+        assert_eq!(over_socket, direct, "{}", call.op);
+        assert_eq!(
+            over_socket["receipt"]["caller"],
+            json!({ "kind": "job", "id": "8b03ffe6", "via": "socket", "uid": running.uid() })
+        );
+    }
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_report_created_over_the_socket_shows_over_the_socket() {
+    let running = Running::start();
+    let client = running.client().with_caller("agent:job-8b03ffe6");
+    let created = client
+        .call(Call::new(
+            "reports.create",
+            json!({
+                "note": "The Voyage row clips its title\nSecond line",
+                "build": build(),
+                "screenshot": { "media_type": "image/png", "data": PNG_BASE64 },
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        created.result,
+        Some(json!({ "report": 1, "message": "Saved as report 1 in Marlotte's Fleet." }))
+    );
+
+    let shown = client
+        .call(Call::new("reports.show", json!({ "report": 1 })))
+        .await
+        .unwrap();
+    assert!(shown.ok, "{:?}", shown.error);
+    let shown = shown.result.unwrap();
+    assert_eq!(shown["note"], "The Voyage row clips its title\nSecond line");
+    assert_eq!(
+        shown["sent_by"],
+        json!({ "kind": "agent", "id": "job-8b03ffe6", "via": "socket", "uid": running.uid() })
+    );
+    let path = shown["attachments"][0]["path"].as_str().unwrap();
+    assert_eq!(std::fs::read(path).unwrap()[..8], *b"\x89PNG\r\n\x1a\n");
+
+    // With no header, the caller is the owner.
+    let owner = running.client().call(Call::new("reports.list", json!({}))).await.unwrap();
+    assert_eq!(owner.receipt.caller.id, "owner");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn the_socket_and_home_are_private_and_only_a_call_is_a_call() {
+    let running = Running::start();
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&running.socket()), 0o600);
+    assert_eq!(mode(&running.home), 0o700);
+
+    let health = raw(&running.socket(), "GET /v1/health HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert_eq!(status_and_body(&health), (200, json!({ "ok": true })));
+
+    // Refused before dispatch: the error in a reply's shape, with no receipt.
+    let refused = |response: &str, status: u16, code: &str| {
+        let (got, body) = status_and_body(response);
+        assert_eq!(got, status, "{response}");
+        assert_eq!(body["ok"], false, "{response}");
+        assert_eq!(body["error"]["code"], code, "{response}");
+        assert!(body.get("receipt").is_none(), "{response}");
+        body["error"]["message"].as_str().unwrap().to_owned()
+    };
+    let not_json = raw(
+        &running.socket(),
+        "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 5\r\n\r\nhello",
+    )
+    .await;
+    assert!(refused(&not_json, 400, "bad_input").starts_with("The body is not a Fleet call: "));
+
+    let not_a_call = raw(
+        &running.socket(),
+        "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 11\r\n\r\n{\"op\": 42 }",
+    )
+    .await;
+    assert!(refused(&not_a_call, 400, "bad_input").starts_with("The body is not a Fleet call: "));
+
+    let bad_caller = raw(
+        &running.socket(),
+        "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nMarlotte-Caller: robot:x\r\nContent-Length: 2\r\n\r\n{}",
+    )
+    .await;
+    assert!(refused(&bad_caller, 400, "bad_input").contains("not a caller kind"));
+
+    // A Fleet error is still HTTP 200, with the reply.
+    let unknown = raw(
+        &running.socket(),
+        "POST /v1/call HTTP/1.1\r\nHost: fleet\r\nContent-Length: 14\r\n\r\n{\"op\":\"no.op\"}",
+    )
+    .await;
+    let (status, body) = status_and_body(&unknown);
+    assert_eq!((status, &body["error"]["code"]), (200, &json!("unknown_op")));
+    assert!(body["receipt"]["id"].is_string());
+
+    let voyage = raw(
+        &running.socket(),
+        "GET /v1/events?voyage=voy-7 HTTP/1.1\r\nHost: fleet\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+    )
+    .await;
+    assert_eq!(
+        refused(&voyage, 400, "bad_input"),
+        "Fleet cannot stream one Voyage yet; leave out ?voyage= to follow all of Fleet."
+    );
+
+    let not_upgraded = raw(&running.socket(), "GET /v1/events HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert!(refused(&not_upgraded, 400, "bad_input").starts_with("/v1/events is a WebSocket: "));
+
+    let no_route = raw(&running.socket(), "GET /v2/call HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert_eq!(
+        refused(&no_route, 404, "bad_input"),
+        "Fleet has no route GET /v2/call; it serves POST /v1/call, GET /v1/events and GET /v1/health."
+    );
+    let wrong_method = raw(&running.socket(), "GET /v1/call HTTP/1.1\r\nHost: fleet\r\n\r\n").await;
+    assert!(refused(&wrong_method, 404, "bad_input").starts_with("Fleet has no route GET /v1/call;"));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn the_stream_replays_from_a_cursor_in_order_with_stable_ids_then_goes_live() {
+    let running = Running::start();
+    let client = running.client();
+    for _ in 0..3 {
+        create(&client).await;
+    }
+    let logged = running.fleet.read_events(None, None).unwrap().events;
+    assert_eq!(logged.len(), 3);
+
+    let mut stream = client.events(Some(logged[0].cursor)).await.unwrap();
+    assert_eq!(next_event(&mut stream).await, logged[1]);
+    assert_eq!(next_event(&mut stream).await, logged[2]);
+
+    assert_eq!(create(&client).await, 4);
+    let live = next_event(&mut stream).await;
+    assert_eq!(live.kind, "report.created");
+    assert_eq!(live.data["report"], 4);
+    assert_eq!(running.fleet.read_events(Some(logged[2].cursor), None).unwrap().events, std::slice::from_ref(&live));
+
+    // From the start, a new stream sees the same events with the same ids.
+    let mut from_start = client.events(None).await.unwrap();
+    let mut replayed = Vec::new();
+    for _ in 0..4 {
+        replayed.push(next_event(&mut from_start).await);
+    }
+    assert_eq!(replayed[..3], logged[..]);
+    assert_eq!(replayed[3], live);
+
+    let beyond = client.events(Some(Cursor::from_seq(99))).await.err().unwrap();
+    assert_eq!(
+        beyond,
+        ClientError::Rejected {
+            status: 400,
+            error: FleetError::bad_input("cursor", "The cursor c_0000000000000063 is not one this Fleet issued."),
+        }
+    );
+    assert_eq!(beyond.to_string(), "The cursor c_0000000000000063 is not one this Fleet issued.");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_gap_comes_first_when_retention_cut_the_events_after_the_cursor() {
+    let running = Running::start();
+    let client = running.client();
+    create(&client).await;
+    let after_first = running.fleet.read_events(None, None).unwrap().next_cursor;
+    create(&client).await;
+    let after_second = running.fleet.read_events(None, None).unwrap().next_cursor;
+
+    running.clock.advance(time::Duration::days(91));
+    // Its sweep expires reports 1 and 2 and removes their report.created events.
+    create(&client).await;
+
+    let mut stream = client.events(Some(after_first)).await.unwrap();
+    let StreamItem::Control(ControlMessage::Gap(gap)) = next(&mut stream).await.unwrap() else {
+        panic!("the gap comes first");
+    };
+    assert_eq!(gap.missed_from, after_first);
+    assert_eq!(gap.resume_cursor, after_second);
+    assert_eq!(
+        serde_json::to_value(&gap.state).unwrap(),
+        json!({ "reports": { "latest": 3, "count": 1 } })
+    );
+    let mut kinds = Vec::new();
+    for _ in 0..3 {
+        kinds.push(next_event(&mut stream).await.kind);
+    }
+    assert_eq!(kinds, ["report.created", "report.expired", "report.expired"]);
+
+    // A stream that missed nothing gets no gap.
+    let mut caught_up = client.events(Some(after_second)).await.unwrap();
+    assert_eq!(next_event(&mut caught_up).await.kind, "report.created");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_stream_that_falls_behind_is_closed_and_resumes_from_its_cursor() {
+    let running = Running::start();
+    let owner = Caller::socket(CallerKind::Person, "owner", Some(running.uid()));
+    let set = |value: u32| {
+        let reply = running.fleet.dispatch(
+            Call::new("settings.set", json!({ "key": "retention.report_max_age_days", "value": value })),
+            &owner,
+        );
+        assert!(reply.ok, "{:?}", reply.error);
+    };
+    let mut stream = running.client().events(None).await.unwrap();
+    set(30);
+    let seen = next_event(&mut stream).await;
+
+    // Without yielding, so the stream cannot drain: more events than its buffer holds.
+    for n in 0..300 {
+        set(31 + n % 2);
+    }
+    match next(&mut stream).await {
+        Err(ClientError::Closed { code, reason }) => {
+            assert_eq!(code, 1013);
+            assert_eq!(reason, "This stream fell behind; resume from your last cursor.");
+        }
+        other => panic!("expected the stream closed, got {other:?}"),
+    }
+
+    let mut resumed = running.client().events(Some(seen.cursor)).await.unwrap();
+    let mut last = seen.cursor;
+    for _ in 0..300 {
+        let event = next_event(&mut resumed).await;
+        assert!(event.cursor > last);
+        last = event.cursor;
+    }
+    assert_eq!(last, running.fleet.read_events(Some(seen.cursor), Some(5000)).unwrap().next_cursor);
+    running.stop().await;
+}
+
+/// Waits for a child to exit, killing it after 10 s.
+fn exit_of(mut child: Child) -> (std::process::ExitStatus, String) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr).unwrap();
+            return (status, stderr);
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("marlotte-fleetd did not exit within 10 s");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[tokio::test]
+async fn a_second_fleet_on_the_same_home_exits_because_of_the_lock() {
+    let running = Running::start();
+    let second = Command::new(FLEETD)
+        .env("MARLOTTE_FLEET_HOME", &running.home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (status, stderr) = exit_of(second);
+    assert!(status.success(), "{status}: {stderr}");
+    assert!(stderr.contains("Another Fleet holds"), "{stderr}");
+    assert!(stderr.contains("fleet.lock, so this one exits."), "{stderr}");
+
+    // The first is untouched.
+    assert!(running.socket().exists());
+    assert_eq!(create(&running.client()).await, 1);
+    running.stop().await;
+}
+
+/// Kills a Fleet the test started, however the test ends.
+struct Daemon(u32);
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = Command::new("kill").args(["-KILL", &self.0.to_string()]).status();
+    }
+}
+
+#[tokio::test]
+async fn start_if_missing_starts_the_built_binary_which_stops_cleanly_on_sigterm() {
+    let (_dir, home) = short_home();
+    let client = FleetClient::at(&home).with_caller("job:8b03ffe6");
+    assert!(client.call(Call::new("fleet.status", json!({}))).await.unwrap_err().is_unreachable());
+
+    let started = client.start_if_missing(Some(Path::new(FLEETD))).await.unwrap();
+    let Started::Spawned { pid } = started else {
+        panic!("expected Fleet started, got {started:?}");
+    };
+    let _daemon = Daemon(pid);
+    let status = client.call(Call::new("fleet.status", json!({}))).await.unwrap();
+    assert!(status.ok, "{:?}", status.error);
+    assert_eq!(status.result.unwrap()["home"], json!(home.to_string_lossy()));
+    assert_eq!(client.start_if_missing(Some(Path::new(FLEETD))).await.unwrap(), Started::AlreadyRunning);
+
+    Command::new("kill").args(["-TERM", &pid.to_string()]).status().unwrap();
+    let deadline = Instant::now() + WAIT;
+    while home.join("fleet.sock").exists() {
+        assert!(Instant::now() < deadline, "the socket outlived SIGTERM");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let log = std::fs::read_to_string(home.join("fleet.log")).unwrap();
+        if log.contains("Fleet stopped.") {
+            assert!(log.contains("Fleet is listening on"), "{log}");
+            break;
+        }
+        assert!(Instant::now() < deadline, "no stop in the log: {log}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(client.call(Call::new("fleet.status", json!({}))).await.unwrap_err().is_unreachable());
+
+    // The client reaped it: no zombie is left in the process table.
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let ps = Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        if !ps.status.success() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "Fleet was left as {}", String::from_utf8_lossy(&ps.stdout).trim());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}

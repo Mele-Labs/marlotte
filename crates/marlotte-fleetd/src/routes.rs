@@ -1,0 +1,102 @@
+//! The routes every listener serves. Each reads the [`Caller`] its listener resolved from the
+//! request's extensions and hands it to Fleet unchanged.
+//!
+//! A request refused before `dispatch` gets the same error shape as a reply, with no receipt
+//! since nothing ran: `{"ok": false, "error": {"code", "message", …}}`, under an HTTP status
+//! other than 200.
+
+use std::sync::Arc;
+
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use marlotte_fleet::api::{Call, Caller, ErrorCode, FleetError};
+use marlotte_fleet::Fleet;
+use serde_json::json;
+use tokio::sync::watch;
+
+use crate::stream;
+
+/// The largest call body: a 25 MB attachment after base64, with room for the rest of the call.
+pub(crate) const BODY_LIMIT: usize = 40 * 1024 * 1024;
+
+#[derive(Clone)]
+pub(crate) struct AppState {
+    pub fleet: Arc<Fleet>,
+    /// Turns true when Fleet is stopping, so open event streams close.
+    pub stopping: watch::Receiver<bool>,
+}
+
+pub(crate) fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/v1/call", post(call))
+        .route("/v1/events", get(stream::events))
+        .route("/v1/health", get(health))
+        .fallback(no_route)
+        .method_not_allowed_fallback(no_route)
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+        .with_state(state)
+}
+
+/// `POST /v1/call`: HTTP 200 with Fleet's reply, whatever it says; 400 only for a body that is
+/// not a call.
+async fn call(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
+            return refuse(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                FleetError::too_large(format!("A call can be at most {} MB.", BODY_LIMIT / (1024 * 1024))),
+            );
+        }
+        Err(rejection) => {
+            return refuse(
+                rejection.status(),
+                FleetError::new(ErrorCode::BadInput, format!("The body could not be read: {}.", rejection.body_text())),
+            );
+        }
+    };
+    let fleet = state.fleet;
+    // A call can be 40 MB: read it off the runtime's thread, as `dispatch` runs.
+    let ran = tokio::task::spawn_blocking(move || {
+        let call: Call = serde_json::from_slice(&body).map_err(|e| format!("The body is not a Fleet call: {e}."))?;
+        Ok::<_, String>(fleet.dispatch(call, &caller))
+    })
+    .await;
+    match ran {
+        Ok(Ok(reply)) => Json(reply).into_response(),
+        Ok(Err(message)) => refuse(StatusCode::BAD_REQUEST, FleetError::new(ErrorCode::BadInput, message)),
+        Err(_) => refuse(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            FleetError::internal("Fleet failed while running the call; fleet.log has more."),
+        ),
+    }
+}
+
+/// A request Fleet refused before `dispatch`: `status`, and `error` in a reply's shape.
+pub(crate) fn refuse(status: StatusCode, error: FleetError) -> Response {
+    (status, Json(json!({ "ok": false, "error": error }))).into_response()
+}
+
+async fn no_route(method: Method, uri: Uri) -> Response {
+    refuse(
+        StatusCode::NOT_FOUND,
+        FleetError::new(
+            ErrorCode::BadInput,
+            format!("Fleet has no route {method} {}; it serves POST /v1/call, GET /v1/events and GET /v1/health.", uri.path()),
+        ),
+    )
+}
+
+/// `GET /v1/health`: Fleet is up and answering.
+async fn health() -> Json<serde_json::Value> {
+    Json(json!({ "ok": true }))
+}

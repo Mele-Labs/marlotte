@@ -1,0 +1,148 @@
+//! The operation catalogue: each operation's name, version, permission, and typed input and result.
+
+use schemars::{JsonSchema, Schema};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::caller::Permission;
+use crate::events::{Cursor, EventsPage, EventsSince, ReportCounts};
+use crate::reports::{Created, CreateReport, ListReports, ReportList, ReportShown, ShowReport};
+use crate::settings::{SetSetting, SettingChanged, Settings};
+
+/// One operation at one version. Fleet's `dispatch` serves each, and the CLI and agent tools are
+/// built from [`catalogue`].
+pub trait Operation {
+    const NAME: &'static str;
+    const V: u32;
+    /// `None` when any caller may run it.
+    const PERMISSION: Option<Permission>;
+    /// Whether it changes anything, so an `idempotency_key` applies.
+    const MUTATING: bool;
+    type Input: Serialize + DeserializeOwned + JsonSchema + 'static;
+    type Output: Serialize + DeserializeOwned + JsonSchema + 'static;
+}
+
+macro_rules! operation {
+    ($(#[$doc:meta])* $ty:ident, $name:literal, $v:literal, $perm:expr, $mutating:literal, $input:ty, $output:ty) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, Debug)]
+        pub struct $ty;
+
+        impl Operation for $ty {
+            const NAME: &'static str = $name;
+            const V: u32 = $v;
+            const PERMISSION: Option<Permission> = $perm;
+            const MUTATING: bool = $mutating;
+            type Input = $input;
+            type Output = $output;
+        }
+    };
+}
+
+operation!(
+    /// Every operation with its schemas.
+    CatalogueList, "catalogue.list", 1, None, false, NoInput, Catalogue
+);
+operation!(
+    /// Version, home, uptime, report count, store size, current cursor.
+    FleetStatusOp, "fleet.status", 1, None, false, NoInput, FleetStatus
+);
+operation!(
+    /// Saves a report and returns its number.
+    ReportsCreate, "reports.create", 1, Some(Permission::ReportsWrite), true, CreateReport, Created
+);
+operation!(
+    /// Reports newest first, one line each.
+    ReportsList, "reports.list", 1, Some(Permission::ReportsRead), false, ListReports, ReportList
+);
+operation!(
+    /// One report in full, or the note left when it was removed.
+    ReportsShow, "reports.show", 1, Some(Permission::ReportsRead), false, ShowReport, ReportShown
+);
+operation!(
+    /// Events after a cursor, in order.
+    EventsSinceOp, "events.since", 1, Some(Permission::EventsRead), false, EventsSince, EventsPage
+);
+operation!(
+    /// Fleet's settings and their defaults.
+    SettingsGet, "settings.get", 1, Some(Permission::SettingsRead), false, NoInput, Settings
+);
+operation!(
+    /// Changes one setting.
+    SettingsSet, "settings.set", 1, Some(Permission::SettingsWrite), true, SetSetting, SettingChanged
+);
+
+/// The input of an operation that takes none: `{}`, or left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoInput {}
+
+/// One catalogue entry, as `catalogue.list` returns it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OpInfo {
+    pub name: String,
+    pub v: u32,
+    pub permission: Option<Permission>,
+    pub mutating: bool,
+    pub input_schema: Value,
+    pub result_schema: Value,
+}
+
+impl OpInfo {
+    pub fn of<O: Operation>() -> Self {
+        Self {
+            name: O::NAME.to_owned(),
+            v: O::V,
+            permission: O::PERMISSION,
+            mutating: O::MUTATING,
+            input_schema: schema_value(schemars::schema_for!(O::Input)),
+            result_schema: schema_value(schemars::schema_for!(O::Output)),
+        }
+    }
+}
+
+fn schema_value(schema: Schema) -> Value {
+    schema.to_value()
+}
+
+/// `catalogue.list` result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct Catalogue {
+    pub operations: Vec<OpInfo>,
+}
+
+/// Every operation Fleet serves, in the spec's order.
+pub fn catalogue() -> Catalogue {
+    Catalogue {
+        operations: vec![
+            OpInfo::of::<CatalogueList>(),
+            OpInfo::of::<FleetStatusOp>(),
+            OpInfo::of::<ReportsCreate>(),
+            OpInfo::of::<ReportsList>(),
+            OpInfo::of::<ReportsShow>(),
+            OpInfo::of::<EventsSinceOp>(),
+            OpInfo::of::<SettingsGet>(),
+            OpInfo::of::<SettingsSet>(),
+        ],
+    }
+}
+
+/// `fleet.status` result.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct FleetStatus {
+    /// The Fleet library's version.
+    pub version: String,
+    pub home: String,
+    /// The process id of the running Fleet, so an updater can stop the one that runs.
+    pub pid: u32,
+    /// Since this Fleet opened its store.
+    pub uptime_ms: u64,
+    pub reports: ReportCounts,
+    /// Screenshots and logs kept, not counting pruned ones.
+    pub attachment_bytes: u64,
+    /// `fleet.sqlite` and its write-ahead log.
+    pub database_bytes: u64,
+    /// The cursor of the newest event.
+    pub cursor: Cursor,
+}
