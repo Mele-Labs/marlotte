@@ -34,7 +34,8 @@ swap("        if scripted {\n            cx.spawn(", """        if let Ok(mark) 
 open(dst, "w").write(s)
 PY
 cd $export_dir
-CARGO_TARGET_DIR=$repo/target cargo build --release -p marlotte --example design-lab --example design-lab-measured
+# The build stays in /tmp: nothing is written in the repository outside spikes/.
+CARGO_TARGET_DIR=/tmp/framework-test/gpui-target cargo build --release -p marlotte --example design-lab --example design-lab-measured
 mkdir -p /tmp/framework-test/bin
-cp $repo/target/release/examples/design-lab $repo/target/release/examples/design-lab-measured /tmp/framework-test/bin/
+cp /tmp/framework-test/gpui-target/release/examples/design-lab /tmp/framework-test/gpui-target/release/examples/design-lab-measured /tmp/framework-test/bin/
 git -C $repo rev-parse HEAD > /tmp/framework-test/bin/gpui-commit.txt
