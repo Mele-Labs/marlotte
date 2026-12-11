@@ -243,7 +243,7 @@ fn every_disabled_control_is_marked_disabled_and_shows_its_reason_on_hover() {
     lab.cx.executor().advance_clock(Duration::from_secs(2));
     lab.cx.run_until_parked();
     let tip = lab.drawn().into_iter().find(|drawn| drawn.role == Role::Tooltip).expect("hovering shows the tooltip");
-    assert_eq!(tip.name.as_ref(), "Delegating needs Marlotte's Fleet.");
+    assert_eq!(tip.name.as_ref(), "Delegating isn't in this build.");
 }
 
 #[test]

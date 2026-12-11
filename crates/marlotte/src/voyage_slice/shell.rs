@@ -364,7 +364,7 @@ impl TopBarFocus {
 pub const VOYAGE_CRUMB_MIN: f32 = 96.;
 
 const SEARCH_WHY: &str = "Search arrives with the command palette.";
-const DELEGATE_WHY: &str = "Delegating needs Marlotte's Fleet.";
+const DELEGATE_WHY: &str = "Delegating isn't in this build.";
 
 /// What the top bar shows, and what its live buttons do.
 pub struct TopBarState {

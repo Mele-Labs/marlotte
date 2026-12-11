@@ -218,7 +218,7 @@ pub fn run_status(slice: &Slice, ticked: Option<i64>) -> Option<(Glyph, String, 
         "streaming" | "gap" => (Glyph::Running, "Streaming".into(), counted, "execution"),
         "interrupted" => (Glyph::Waiting, format!("Interrupted · last update {last}"), None, "attention"),
         "reconnecting" => (Glyph::Waiting, format!("Reconnecting… · last update {last}"), None, "attention"),
-        "unresolved" => (Glyph::Waiting, "Outcome not known yet. Fleet is checking.".into(), None, "attention"),
+        "unresolved" => (Glyph::Waiting, "Outcome unknown · Checking".into(), None, "attention"),
         _ => return None,
     })
 }
@@ -484,14 +484,14 @@ pub fn action_card(
     let (said, approve_button): (Option<Div>, Option<Labelled>) = match (state, view.map(|view| &view.state)) {
         ("requested", _) => (None, Some(pressable("action-card.approve", words, Look::Filled))),
         ("pressed", _) => (None, Some(locked("Sending your approval."))),
-        ("sending", _) => (None, Some(locked("Waiting for Fleet to record it."))),
+        ("sending", _) => (None, Some(locked("Awaiting acknowledgment"))),
         ("approved", Some(ApprovalState::Approved { by, at, revision })) => {
             let line = format!("Approved by {} · {} · rev {revision}", by.label(), clock(at));
             settled_as = Some((format!("Approved · {step} · rev {revision}"), line.clone()));
             (Some(status_line(Glyph::Done, bound(&line), "success", "body-sm", theme)), None)
         }
         ("stale", Some(ApprovalState::Stale { current_revision, prior })) => {
-            let why = format!("The plan changed to rev {current_revision}. Approve returns when Fleet sends the new request.");
+            let why = format!("Plan changed to rev {current_revision}. Approve returns with the new request.");
             settled_as = Some((format!("Plan changed · {step} · rev {current_revision}"), why.clone()));
             let prior = prior.as_ref().map(|prior| {
                 let decision = match prior.decision {

@@ -108,7 +108,7 @@ fn the_status_line_says_each_run_state_in_words_from_fleets_times() {
     assert_eq!(words("interrupted"), said("Interrupted · last update 14:22:39", "attention"));
     assert_eq!(words("reconnecting"), said("Reconnecting… · last update 14:22:39", "attention"));
     assert_eq!(words("gap"), counted("Streaming", "52s", "execution"));
-    assert_eq!(words("unresolved"), said("Outcome not known yet. Fleet is checking.", "attention"));
+    assert_eq!(words("unresolved"), said("Outcome unknown · Checking", "attention"));
     let shape = |mark: &str| run_status(&at_mark(mark), None).map(|(shape, ..)| shape);
     assert_eq!(shape("unresolved"), Some(Glyph::Waiting), "unresolved waits on Fleet, as interrupted does");
     for ended in ["failed", "cancelled", "receipt"] {
@@ -339,7 +339,7 @@ fn open_sitting_is_disabled_with_its_reason() {
 #[test]
 fn a_stale_or_offline_approval_disables_approve_and_says_why() {
     for (state, why) in [
-        ("stale", "The plan changed to rev 4. Approve returns when Fleet sends the new request."),
+        ("stale", "Plan changed to rev 4. Approve returns with the new request."),
         ("offline", "Offline. Approve once the feed reconnects."),
     ] {
         let mut lab = mount(&format!("action-{state}"), move |window, cx| action_card_specimen(state, &LabScope::app(), window, cx));

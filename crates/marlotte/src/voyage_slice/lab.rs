@@ -354,7 +354,7 @@ pub fn tooltip_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: 
             }
             return ground("surface", theme, resource_row(resource, focus, Pointer::Away, window, theme, theme.reduce_motion(cx)));
         }
-        let why = "Delegating needs Marlotte's Fleet.";
+        let why = "Delegating isn't in this build.";
         let control = div().relative().flex().child(disabled_button("lab.delegate", "Delegate Step", why, theme))
             .child(focus_tip(why, theme, theme.reduce_motion(cx)));
         div().size_full().bg(theme.color("window")).p(theme.layout("document_padding")).child(div().flex().child(control))
@@ -368,7 +368,7 @@ pub fn menu_specimen(state: &str, scope: &LabScope, window: &mut Window, cx: &mu
         let nothing: Run = Rc::new(|_, _| {});
         let items = vec![
             MenuItem { id: "lab.menu.customise".into(), words: "Customize blocks".into(), act: Ok((focus.clone(), nothing.clone())), on: Some(false) },
-            MenuItem { id: "lab.menu.delegate".into(), words: "Delegate Step".into(), act: Err("Delegating needs Marlotte's Fleet.".into()), on: None },
+            MenuItem { id: "lab.menu.delegate".into(), words: "Delegate Step".into(), act: Err("Delegating isn't in this build.".into()), on: None },
         ];
         let menu = menu("lab.menu", "More", items, nothing, window, theme);
         div().size_full().bg(theme.color("window")).p(theme.layout("document_padding")).child(div().flex().child(menu))
