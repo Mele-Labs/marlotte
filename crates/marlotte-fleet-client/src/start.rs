@@ -30,13 +30,18 @@ pub const FLEETD_NOT_FOUND: &str = "marlotte-fleetd is neither beside marlotte n
 
 /// `marlotte-fleetd` beside the running program, else the first on `PATH`.
 pub fn find_fleetd() -> Option<PathBuf> {
-    let beside = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join(FLEETD)));
+    let beside = std::env::current_exe().ok().and_then(|exe| fleetd_beside(&exe));
     let on_path: Vec<PathBuf> = std::env::var_os("PATH")
         .map(|path| std::env::split_paths(&path).map(|dir| dir.join(FLEETD)).collect())
         .unwrap_or_default();
     beside.into_iter().chain(on_path).find(|candidate| is_executable(candidate))
+}
+
+/// `marlotte-fleetd` in the directory `exe` is really in. `current_exe` names a symlink as it was run, and the CLI runs
+/// from `~/.local/bin/marlotte`, a link into the app bundle where Fleet's service is.
+fn fleetd_beside(exe: &Path) -> Option<PathBuf> {
+    let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
+    exe.parent().map(|dir| dir.join(FLEETD))
 }
 
 fn is_executable(path: &Path) -> bool {
@@ -121,6 +126,18 @@ mod tests {
 
     fn short_home() -> tempfile::TempDir {
         tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap()
+    }
+
+    #[test]
+    fn fleetd_is_looked_for_beside_the_real_program_not_its_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("Marlotte.app/Contents/MacOS");
+        std::fs::create_dir_all(&bundle).unwrap();
+        std::fs::write(bundle.join("marlotte-cli"), "").unwrap();
+        let link = dir.path().join("marlotte");
+        std::os::unix::fs::symlink(bundle.join("marlotte-cli"), &link).unwrap();
+        let beside = fleetd_beside(&link).unwrap();
+        assert_eq!(beside, bundle.canonicalize().unwrap().join(FLEETD));
     }
 
     #[tokio::test]

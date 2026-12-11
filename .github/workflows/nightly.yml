@@ -54,7 +54,7 @@ jobs:
       # MARLOTTE_BUILD, _CHANNEL and _COMMIT are in the environment, so the binary names the build it is.
       - name: Build
         if: steps.code.outputs.run == 'true'
-        run: cargo build --release -p marlotte-app
+        run: cargo build --release -p marlotte-app -p marlotte-fleetd -p marlotte-cli
       - name: Load the signing identity
         id: keychain
         if: steps.code.outputs.run == 'true'
@@ -89,6 +89,9 @@ jobs:
           echo "$smoke"
           [ "$(printf '%s' "$smoke" | jq -r .build)" = "$MARLOTTE_BUILD" ]
           [ "$(printf '%s' "$smoke" | jq -r .commit)" = "$MARLOTTE_COMMIT" ]
+          # Fleet's service and the CLI ship inside the app, where find_fleetd and the CLI link look.
+          [ -x dist/Marlotte.app/Contents/MacOS/marlotte-fleetd ]
+          [ -x dist/Marlotte.app/Contents/MacOS/marlotte-cli ]
       - name: Publish
         if: steps.code.outputs.run == 'true'
         env:

@@ -4,6 +4,12 @@
 #
 #   scripts/bundle-app <binary> <out-dir>
 #
+# The bundle carries three executables in Contents/MacOS: <binary> as Marlotte, and from the directory <binary> is in,
+# `marlotte-fleetd` (Fleet's service, which clients start from beside themselves) and the CLI `marlotte` as
+# `marlotte-cli`: macOS volumes are case-insensitive, so `marlotte` would be `Marlotte`. ~/.local/bin/marlotte links to
+# it. Build all three first: cargo build --release -p marlotte-app -p marlotte-fleetd -p marlotte-cli. Each is signed on
+# its own, then the bundle.
+#
 # Environment:
 #   MARLOTTE_BUILD          the release tag, build-<run>-<sha7> (required); the binary should be built with the same
 #   MARLOTTE_CHANNEL        the channel it is published to, such as nightly (required)
@@ -26,6 +32,12 @@ fail() {
 binary=$1
 out=$2
 [ -f "$binary" ] && [ -x "$binary" ] || fail "$binary is not an executable file"
+# Fleet's service and the CLI sit beside the app binary in the cargo target dir.
+built=$(cd "$(dirname "$binary")" && pwd)
+for extra in marlotte-fleetd marlotte; do
+  [ -f "$built/$extra" ] && [ -x "$built/$extra" ] ||
+    fail "$built/$extra is not an executable file; build it with: cargo build --release -p marlotte-fleetd -p marlotte-cli"
+done
 
 build=${MARLOTTE_BUILD:?MARLOTTE_BUILD is required, such as build-42-a681ef3}
 channel=${MARLOTTE_CHANNEL:?MARLOTTE_CHANNEL is required, such as nightly}
@@ -49,6 +61,9 @@ rm -rf "${out:?}/Marlotte.app" "${out:?}/$zip_name" "${out:?}/$zip_name.sha256" 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/Marlotte"
 chmod 755 "$app/Contents/MacOS/Marlotte"
+cp "$built/marlotte-fleetd" "$app/Contents/MacOS/marlotte-fleetd"
+cp "$built/marlotte" "$app/Contents/MacOS/marlotte-cli"
+chmod 755 "$app/Contents/MacOS/marlotte-fleetd" "$app/Contents/MacOS/marlotte-cli"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -85,9 +100,16 @@ cat > "$app/Contents/Resources/build.json" <<JSON
 JSON
 
 # No hardened runtime and no timestamp: the identity is self-signed, so the signature is for pinning, not notarizing.
-sign=(codesign --force --timestamp=none --identifier "$BUNDLE_ID" -s "$identity")
-[ -z "$keychain" ] || sign+=(--keychain "$keychain")
-"${sign[@]}" "$app"
+# The nested executables are signed first, each with its own identifier, then the bundle seals them.
+sign() {
+  local id=$1 target=$2
+  local cmd=(codesign --force --timestamp=none --identifier "$id" -s "$identity")
+  [ -z "$keychain" ] || cmd+=(--keychain "$keychain")
+  "${cmd[@]}" "$target"
+}
+sign "$BUNDLE_ID.fleetd" "$app/Contents/MacOS/marlotte-fleetd"
+sign "$BUNDLE_ID.cli" "$app/Contents/MacOS/marlotte-cli"
+sign "$BUNDLE_ID" "$app"
 codesign --verify --strict "$app"
 
 # The leaf certificate must be Marlotte Dev's, whatever identity was asked for.

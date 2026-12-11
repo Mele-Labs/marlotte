@@ -5,6 +5,7 @@
 //! The network, the disk-space probe, the signature check and the relaunch are [`Parts`], so tests pass fakes and
 //! never touch /Applications, the network or a window.
 
+mod cli_link;
 mod error;
 mod feed;
 mod fleet;
@@ -20,6 +21,7 @@ use std::io;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
 pub use feed::{run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
 pub use fleet::{Fleet, FleetRestart, BUNDLED_FLEETD};
