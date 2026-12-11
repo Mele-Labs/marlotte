@@ -236,8 +236,13 @@ impl DesignLab {
         let inset = self.inset();
         cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(SETTLE).await;
-            let Ok(frame) = this.read_with(cx, |lab, _| lab.frame.get()) else { return };
-            let Ok(captured) = cx.update(|window, cx| capture(&reference, frame, inset, window, cx)) else { return };
+            // Drawn first, so the frame's bounds are where it lies now: a hidden window draws nothing while it settles,
+            // and the review moves the frame as it goes to Compare.
+            let Ok(captured) = cx.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let frame = this.read_with(cx, |lab, _| lab.frame.get()).map_err(|_| "the Lab closed".to_owned())?;
+                capture(&reference, frame, inset, window, cx)
+            }) else { return };
             let scored = match captured {
                 Ok((native, scale)) => cx.background_executor().spawn(async move {
                     let diff = PathBuf::from(compare::OUT).join(format!("diff-{}.png", reference.id));

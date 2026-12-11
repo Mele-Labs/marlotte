@@ -200,9 +200,10 @@ pub fn preview_panel(panel: PreviewPanel, close: Run, window: &Window, theme: &A
         .children(pinned.map(|why| theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(why)));
     let rows = assets.into_iter().map(|asset| {
         let name = asset.name;
-        div().flex().items_center().justify_between().gap(theme.space("4"))
+        // Stacked, as the groups around it are: the choices are too wide to sit in a column beside their names.
+        div().flex().flex_col().gap(theme.space("1"))
             .child(theme.text("body-sm").apply(div()).text_color(theme.color("on-elevated")).child(name))
-            .child(choice(asset))
+            .child(div().pl(theme.space("3")).child(choice(asset)))
     });
     let assets = div().flex().flex_col().gap(theme.space("2")).child(heading("Assets")).children(rows);
     let motion = div().flex().flex_col().gap(theme.space("2")).child(heading("Reduce Motion"))

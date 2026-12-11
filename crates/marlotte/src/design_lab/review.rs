@@ -462,13 +462,15 @@ impl Review {
         let (path, symbol) = index_row(entry.id).map_or((None, None), |(text, _)| source(text));
         let reference = lab.reference(preview);
         let verdict = pairing(entry.id, lab.pick.state, &preview.appearance.manifest.id, preview.selection.character_art).map(|pairing| pairing.verdict);
+        // After the source, the reference takes a separator of its own, as the symbol does.
+        let after = if path.is_some() || symbol.is_some() { "· " } else { "" };
         let status = div().flex().items_center().gap(theme.space("2")).min_w_0()
             .children(path.map(|path| small(path, "ink-secondary", theme)))
             .children(symbol.map(|symbol| small(format!("· {symbol}"), "ink-secondary", theme)))
             .child(match (reference, verdict) {
-                (Some(reference), Some(Verdict::Equivalent)) => small(format!("Reference {} · Equivalent", reference.id), "ink-muted", theme),
-                (Some(reference), _) => small(format!("Reference {} · Anatomy only", reference.id), "ink-muted", theme),
-                (None, _) => small("No accepted reference", "ink-muted", theme),
+                (Some(reference), Some(Verdict::Equivalent)) => small(format!("{after}Reference {} · Equivalent", reference.id), "ink-muted", theme),
+                (Some(reference), _) => small(format!("{after}Reference {} · Anatomy only", reference.id), "ink-muted", theme),
+                (None, _) => small(format!("{after}No accepted reference"), "ink-muted", theme),
             });
         let choose = |mode: Mode| act(this, move |review, window, cx| review.set_mode(mode, window, cx));
         let title = labelled(div().id("review.title").child(theme.text("headline-lg").apply(div()).text_color(theme.color("ink-primary")).child(entry.name)),
@@ -679,16 +681,17 @@ impl Review {
                 .rounded(theme.length("radius-sm")).border(theme.layout("hairline")).border_color(theme.color("divider")).bg(theme.color("elevated"))
                 .child(theme.text("label-md").apply(div()).text_color(theme.color("on-elevated")).child("No accepted reference"))
                 .child(theme.text("body-sm").apply(div()).text_color(theme.color("ink-secondary")).child(why.to_owned()));
-            return base.child(div().flex().child(notice)).child(simulated(None, theme))
-                .child(frame(lab, Some(lab.frame_size(preview)), preview, theme, this.clone())).into_any_element();
+            return base.child(div().flex().child(notice)).child(simulated(None, preview))
+                .child(frame(lab, Some(lab.frame_size(preview)), preview, preview, this.clone())).into_any_element();
         };
         let fixture = found.and_then(|pairing| pairing.fixture.as_deref());
-        let caption = small(format!("REFERENCE · {} · crop {} × {}", reference.id, reference.crop.width, reference.crop.height), "ink-secondary", theme);
-        let reference_side = div().flex().flex_col().flex_none().gap(theme.space("2")).child(caption)
+        // The pair sits on the preview's window, so its captions take the preview's ink, and each frame keeps its own width.
+        let caption = small(format!("REFERENCE · {} · crop {} × {}", reference.id, reference.crop.width, reference.crop.height), "ink-secondary", preview);
+        let reference_side = div().flex().flex_col().flex_none().items_start().gap(theme.space("2")).child(caption)
             .children(lab.images.get(reference.id.as_str()).map(|crop| img(ImageSource::Image(crop.clone()))
                 .debug_selector(|| "review.reference".into()).w(px(reference.crop.width)).h(px(reference.crop.height))));
-        let native_side = div().flex().flex_col().flex_none().gap(theme.space("2")).child(simulated(Some(fixture.unwrap_or("specimen")), theme))
-            .child(frame(lab, Some(lab.frame_size(preview)), preview, theme, this.clone()));
+        let native_side = div().flex().flex_col().flex_none().items_start().gap(theme.space("2")).child(simulated(Some(fixture.unwrap_or("specimen")), preview))
+            .child(frame(lab, Some(lab.frame_size(preview)), preview, preview, this.clone()));
         let stacked = self.stacked || !side_by_side;
         let pair = div().flex().gap(theme.space("8")).when(stacked, |pair| pair.flex_col()).child(reference_side).child(native_side);
         let bar = div().debug_selector(|| "review.comparator".into()).flex().items_center().justify_between().gap(theme.space("4"))
@@ -696,7 +699,8 @@ impl Review {
         let line = |words: String, ink: &str| theme.text("body-sm").apply(div()).text_color(theme.color(ink)).child(words);
         let (bar, diff) = match (found.map(|pairing| pairing.verdict), &lab.comparing) {
             (Some(Verdict::Equivalent), Some(Comparing::Scored { score, diff, .. })) => {
-                let toggle = button("review.differences", if self.differences { "Hide differences" } else { "Show differences" }, &self.focus.differences,
+                let shows = if self.differences { "Hide differences" } else { "Show differences" };
+                let toggle = button("review.differences", shows, &self.focus.differences,
                     Look::Quiet, window, theme).on_click({
                     let this = this.clone();
                     move |_, _, cx| {
@@ -706,9 +710,10 @@ impl Review {
                         }).ok();
                     }
                 });
-                let words = format!("{:.1}% of pixels outside text match · {} text boxes masked · {} regions differ",
-                    score.score, score.text.boxes, score.regions.len());
-                (bar.child(line(words, "on-elevated")).child(labelled(toggle, Role::Button, "Show differences")), self.differences.then(|| diff.clone()))
+                let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+                let words = format!("{:.1}% of pixels outside text match · {} masked · {}", score.score,
+                    count(score.text.boxes, "text box", "text boxes"), count(score.regions.len(), "region differs", "regions differ"));
+                (bar.child(line(words, "on-elevated")).child(labelled(toggle, Role::Button, shows)), self.differences.then(|| diff.clone()))
             }
             (Some(Verdict::Equivalent), Some(Comparing::Failed(why))) => (bar.child(line(why.to_string(), "failure")), None),
             (Some(Verdict::Equivalent), _) => (bar.child(line("Comparing…".into(), "ink-secondary")), None),
