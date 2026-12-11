@@ -9,6 +9,7 @@ Sources: the 10B renders (`crates/marlotte/design/reference/rendered/workspace-1
 | Owning Job | Armada session `3cffcbec` |
 | Findings it answers | 1 and 14 (element map), 6 and 13 (event map), 9 to 12 (engineering decisions) |
 | Status | Engineering scope. Nothing here is a design ruling; where one is needed it is listed under [Needs a ruling](#needs-a-ruling). |
+| Terminology | Copy follows [product-terminology.md](product-terminology.md): the interface says Engine, never Fleet. Fleet below names the service's protocol and code. Element 5's reason and the unresolved and stale copy were reworded on 10 Dec 2026 for the [editorial restraint amendment](editorial-restraint-amendment.md). |
 
 ## Element map
 
@@ -29,7 +30,7 @@ Every element of 10B, its `CATALOGUE` id, the tier-2 specimen it takes its look 
 | 2 | Sidebar toggle (☰) | `top-bar` part | `07_navigation_shell…` (drawer on ⌘\) | live | Collapses and restores the sidebar, also on ⌘\. |
 | 3 | "Search & commands ⌘K" | **`search-field`** | `02_foundational_ui_primitives_sheet` §3 | disabled | "Search arrives with the command palette." |
 | 4 | "Customize blocks" | `button` helper | `02_foundational…` §2 | live | Toggles customise mode: handles stay shown and block headers show width (decision 2). |
-| 5 | "Delegate Step" | `button` helper, Accent | `02_foundational…` §2 | disabled | "Delegating needs Marlotte's Fleet." |
+| 5 | "Delegate Step" | `button` helper, Accent | `02_foundational…` §2 | disabled | "Delegating isn't in this build." |
 | 6 | Fixture marker (not in 10B) | `chip` helper | none | live | A "Fixture" chip in the top bar while the fixture feed drives the window, so nobody reads it as a real Fleet (finding 6). |
 | 7 | Sidebar surface, width and resize edge | **`sidebar-shell`** | `07_navigation_shell…`; R03 collapsible 240 | live | Drags 200 to 320, saved as a preference (ledger v19). Overlay below 1024: see [Below 1024](#below-1024). |
 | 8 | Project switcher "PROJECT Marlotte Redesign ⇕" | `dropdown` (planned, Shared Updater Components Job, paused) | `02_foundational…` §5 | absent as a control | The project name draws as a static label in the `sidebar-shell` header, with no chevron, until the shared dropdown lands. No competing dropdown is built. |
@@ -108,7 +109,7 @@ A test replays the script into the slice and reads each state below at its `mark
 | reconnecting | Feed resubscribing from its cursor | "Reconnecting…" |
 | resumed | Replayed events after the cursor | Missed lines appended in order; an event id already seen is dropped. |
 | gap | `subscription.gap { state, resume_cursor }` | A divider, "Some output wasn't kept. Showing the current state.", then the current state. No invented lines. |
-| unresolved | `run.unresolved { run }` | "Outcome not known yet. Fleet is checking." No pass or fail. |
+| unresolved | `run.unresolved { run }` | "Outcome unknown · Checking". No pass or fail. |
 | complete | `run.finished { run, outcome: passed, duration }` | `run-receipt`, passed: counts and Fleet's duration |
 | failed | `run.finished { run, outcome: failed }` | `run-receipt`, failed checks first |
 | cancelled | `run.cancelled { run, by }` | `run-receipt`, "Cancelled by …", partial output kept |
@@ -130,7 +131,7 @@ A test replays the script into the slice and reads each state below at its `mark
 | pressed | The person presses Approve or ⌘↵ (local acknowledgment, no event) | Pressed button at once; the card's buttons lock so it can't be sent twice |
 | sending | The `approvals.approve { approval: "ap_…", revision }` call is out, no reply yet | "Approving…". Nothing claims success. |
 | approved | `approval.recorded { approval, revision, by, at }` | A receipt line, "Approved by you · 14:23 · rev 3". Approve is gone. |
-| stale | Reply error `stale_revision { current_revision, prior_decision: { decision, revision, by, at } }`, or `plan.revised` while requested | "The plan changed to rev 4. Approve returns when Fleet sends the new request." Approve disabled with that reason; the prior decision shown if there is one. |
+| stale | Reply error `stale_revision { current_revision, prior_decision: { decision, revision, by, at } }`, or `plan.revised` while requested | "Plan changed to rev 4. Approve returns with the new request." Approve disabled with that reason; the prior decision shown if there is one. |
 | refused | Reply error `refused { reason }` | The shared error state with the reason, and Retry |
 | offline | Feed disconnected while requested | Approve disabled with the shared offline state. Nothing is queued silently. |
 | replayed | `approval.recorded` again with the same event id | No change: one approval, one assignment |

@@ -89,7 +89,7 @@ A test fails if a pairing claims `equivalent` while its recorded sizes differ.
 - **Driver.** `motion::Driven` wraps the same closure `with_animation` takes (`delta → look`) but gets its progress from a `Clock`. In the app the clock is the executor's. In the Motion Lab it's a `ScenarioClock` the timeline owns: play, pause, scrub, speed. The three current call sites move to it, and nothing draws twice.
 - **Tokens.** Durations and curves come from the registry (`motion` block, 8 durations and 4 curves), which closes Engine Room D7.
 - **Scenarios** are a fixture script, a list of cues with times. Scrubbing to T replays the script from zero up to T into a fresh `Slice` (pure and cheap), then sets each running animation's progress from T. Going backwards is the same replay. Speed only scales the `ScenarioClock`.
-- **Two times shown.** The timeline marks motion durations in milliseconds against scenario time. The scenario's simulated Fleet time is shown as its own line, labelled "Simulated Fleet time".
+- **Two times shown.** The timeline marks motion durations in milliseconds against scenario time. The scenario's simulated Engine time is shown as its own line, labelled "Simulated Engine time".
 - **Interruption** has to be shown, but keyed `with_animation` restarts from 0. `Driven` keeps the current look and retargets from it. That's the interruptible primitive the Waterline needs too.
 - **What fills it.** Only families with an approved spec go in now: popover and menu, toast, drag lift and insertion, resize, focus, and the slice's Fleet states. The rest of §11 appears as listed scenarios with "Waiting on the motion specification" and no invented motion.
 
@@ -157,3 +157,12 @@ Asked where this sits against the Voyage slice, the owner put the integrated Des
 - How `Page`'s own focus behaves when hosted in the main window is unchecked until L1.
 - The crew-avatar art reference is empty because the art couldn't be fetched. It stays `none` until the design team supplies the art.
 - Screen reader behaviour of the new sidebar is unverified until Stage 2.
+
+## 12. Words and copy in the Lab
+
+What [§25 of the editorial restraint amendment](editorial-restraint-amendment.md#25-design-lab-integration) adds to the Lab's methodology. Words come from [product-terminology.md](product-terminology.md).
+
+- **Production copy.** A specimen's fixture carries the copy the production surface shows, or the copy its spec gives where the surface isn't built. Placeholder text is not specimen copy.
+- **What each specimen is checked for**, in both Midnight and Fieldnotes: realistic display titles, status labels, metadata, action labels, empty states, confirmation dialogs, error states, long content, localization (longer strings), and progressive disclosure. A state the component doesn't have is skipped and named.
+- **The Lab keeps the standard itself.** Its own chrome takes the same pass as any surface ([the editorial pass](ux-review-workflow.md#the-editorial-pass)): no paragraphs explaining the Lab. Specifications and review records stay in the Specifications and reviews area.
+- **An automated term check, not built.** A test reads the system-owned strings a specimen draws (labels, button and menu words, tooltips, toasts, status lines, accessible names in the `LabelBook` of `src/labels.rs`) and fails on a prohibited term: Fleet, Job, Job preview, Spawn, Dispatch, Relay, and Worker where it means an agent. It skips agent-authored content, raw diagnostics (an error's own message, log lines), external material (plugin-supplied text, imported documents), compatibility-layer records, historical records and internal orchestration ids. It adds to the visual and editorial review; it never replaces it.

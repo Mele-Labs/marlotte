@@ -72,6 +72,8 @@ Small controls and plumbing the components above share. Use these rather than dr
 | Feedback composer | In progress | Shared Updater Components Job (paused) |
 | Screenshots | In progress | Shared Updater Components Job (paused) |
 
+The updater components follow [amendment §19 to §21](editorial-restraint-amendment.md#19-application-update-and-preview-experience): Preview build, never Job preview. Their reviewed sketches predate it.
+
 None of these is on a branch yet. Don't build a competing version; ask the owning Job, or the design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)).
 
 ## Specified, not built

@@ -2,6 +2,8 @@
 
 This is the lead engineer's response to [engine-room-direction.md](engine-room-direction.md) §16, written on 10 Dec 2026. It changes no approved decision. The Voyage slice (g4, then the g5 checkpoint) keeps its order. Everything here either lands inside the slice at no visible cost or waits for it.
 
+Terminology: Fleet below is the service's engineering name. Where a person reads it, the interface says Engine ([product-terminology.md](product-terminology.md)): "Fleet status" is Engine status, "restart Fleet" is Restart Engine, and "awaiting Fleet" is Awaiting acknowledgment.
+
 Two maps were read for this assessment. The first is Marlotte's client, `crates/marlotte` on this branch. The second is Marlotte's Fleet, `origin/armada/session-8b03ffe6`, read through its `docs/fleet/api.md` and its code. Fleet's code today is the reports slice: 8 operations and 4 event types. The run, step, approval, evidence, plan and crew events the slice reads are specified in api.md, but no Fleet code emits them yet.
 
 ## 1. What already supports the direction
