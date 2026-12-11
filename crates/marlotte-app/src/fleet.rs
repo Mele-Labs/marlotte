@@ -98,6 +98,6 @@ mod tests {
             None => std::env::remove_var(marlotte_fleet_client::HOME_ENV),
         }
         let error = pid.unwrap_err();
-        assert!(error.starts_with("Fleet isn't running: nothing answers on "), "{error}");
+        assert!(error.starts_with("The Engine isn't running: nothing answers on "), "{error}");
     }
 }

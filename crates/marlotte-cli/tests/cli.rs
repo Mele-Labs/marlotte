@@ -393,7 +393,7 @@ fn an_unreachable_fleet_exits_2_and_a_failed_start_leaves_out_the_install_hint()
     assert!(output.stdout.is_empty());
     assert_eq!(
         text(&output.stderr),
-        "Fleet isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n"
+        "The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.\n"
     );
 
     // Status says the same, with where the Engine would be, and no way to keep it running.

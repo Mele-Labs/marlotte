@@ -438,6 +438,6 @@ cargo's and the script's output, and each step as it starts, go to stderr even u
 ### Other commands
 
 - `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
-- `marlotte fleet status` with no Fleet running prints `The Engine isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start Fleet says the same sentence and exits 2.
+- `marlotte fleet status` with no Fleet running prints `The Engine isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start the Engine says the same sentence and exits 2.
 - `marlotte call <op> --op-version N` runs version N of an operation; the newest when left out.
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
