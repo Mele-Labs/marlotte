@@ -1470,13 +1470,9 @@ impl Page {
     fn placement(&self, id: EntityId, data: &Block, page: WeakEntity<Self>, theme: &ThemeSnapshot, window: &Window, cx: &App) -> AnyElement {
         let spot = self.spot(id).unwrap_or(Spot::new(0, 0));
         let at = format!("position {} of {}", spot.index + 1, self.columns[spot.column].len);
-        let (column, width) = match (self.columns.len(), spot.column) {
-            (2, side) => {
-                let name = self.columns[side].name();
-                let width = if side == 0 { self.split } else { GRID - self.split };
-                (format!("{}, {at}", name.trim_start_matches("Column ")), width)
-            }
-            _ => (upper_first(&at), GRID),
+        let column = match self.columns.len() {
+            2 => format!("{}, {at}", self.columns[spot.column].name().trim_start_matches("Column ")),
+            _ => upper_first(&at),
         };
         let height = data.shown_height();
         let bounds = bounds(data.kind(), cx);
@@ -1493,10 +1489,23 @@ impl Page {
         let chosen = PRESETS.iter().position(|(_, preset)| *preset == height);
         inspector_section("inspector.layout", "Layout & Placement", vec![
             field_row("Column", column, theme).into_any_element(),
-            field_row("Width", format!("{width} of {GRID} columns"), theme).into_any_element(),
+            field_row("Width", self.width_words(id), theme).into_any_element(),
             field_row("Height", format!("{height:.0} pt"), theme).into_any_element(),
             segmented("height", "Height", segments, chosen, window, theme).into_any_element(),
         ], theme).into_any_element()
+    }
+
+    /// The Width row's words for `block`: its share of the grid, or "Full width" where the columns are stacked and
+    /// every block takes the page's width.
+    pub fn width_words(&self, block: EntityId) -> String {
+        let spot = self.spot(block).unwrap_or(Spot::new(0, 0));
+        let width = match (self.columns.len(), spot.column) {
+            (2, _) if self.stacked => return "Full width".into(),
+            (2, 0) => self.split,
+            (2, _) => GRID - self.split,
+            _ => GRID,
+        };
+        format!("{width} of {GRID} columns")
     }
 
     /// Source binding's words for `block`, where the block names its source or another view shows the same one: the
@@ -1579,7 +1588,6 @@ impl Render for Page {
         let least = theme.layout("content_min_width") + theme.layout("inspector_width");
         let narrow = self.width.get().is_some_and(|width| width < least);
         let sheet = narrow && self.inspecting.is_some();
-        let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
         // The columns side by side on the 12-column grid, the first taking `split` of it where there are two, or one
         // above the other where the width left for them is too little for two.
         let beside = if self.inspecting.is_some() && !sheet { theme.layout("inspector_width") } else { px(0.) };
@@ -1588,6 +1596,7 @@ impl Render for Page {
         let count = self.columns.len();
         self.stacked = count == 2 && self.width.get().is_some_and(|width| width - taken < stack_below);
         let stacked = self.stacked;
+        let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
         let columns: Vec<AnyElement> = self.columns.clone().into_iter().enumerate().map(|(index, column)| {
             let grow = match (count, index) {
                 (2, 0) => self.split,

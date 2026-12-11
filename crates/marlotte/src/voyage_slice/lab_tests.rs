@@ -290,6 +290,11 @@ fn the_columns_stack_where_the_inspector_leaves_them_too_little_width() {
         let (beside, drawn) = lab.cx.update(|_, cx| (page.read(cx).inspecting.is_some(), page.read(cx).drawn()));
         assert!(beside && lab.cx.debug_bounds("inspector").unwrap().size.width < lab.cx.debug_bounds("plugin-page").unwrap().size.width);
         assert_eq!(lab.cx.update(|_, cx| page.read(cx).stacked), stacked, "at {width}");
+        let words = lab.cx.update(|_, cx| {
+            let page = page.read(cx);
+            page.width_words(page.inspecting.as_ref().unwrap().entity_id())
+        });
+        assert_eq!(words, if stacked { "Full width" } else { "7 of 12 columns" }, "stacked, a block takes the page's width");
         assert!(drawn.iter().all(|block| block.size.width >= narrow), "at {width}: {drawn:?}");
         if !stacked {
             lab.cx.update(|window, cx| page.update(cx, |page, cx| page.close_inspector(window, cx)));
