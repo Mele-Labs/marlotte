@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>Marlotte</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="labapp.css">
+<!-- The app injects window.__DATA__ before this page runs; a plain browser loads it from the build's gen/. -->
+<script>if (!window.__DATA__) document.write('<script src="../gen/data.js"><\/script>');</script>
+<script>if (!window.__LAUNCH__) window.__LAUNCH__ = Object.fromEntries(new URLSearchParams(location.search));</script>
+</head>
+<body>
+<div id="root"></div>
+<script src="core.js"></script>
+<script src="components/controls.js"></script>
+<script src="components/collections.js"></script>
+<script src="components/crew.js"></script>
+<script src="components/activity.js"></script>
+<script src="foundations.js"></script>
+<script src="motion.js"></script>
+<script src="voyage.js"></script>
+<script src="labapp.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

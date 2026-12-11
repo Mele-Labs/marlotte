@@ -1,0 +1,170 @@
+/* Below Deck: the Engine Room landing and the Design Lab (labapp.js). Builds on lab.css; values from tokens only.
+   Geometry follows the gpui app (design_lab/review.rs, chrome.rs) where it and the proposal differ. */
+
+:where(.below) button { font: inherit; color: inherit; border: 0; background: none; }
+.below { height: 100%; min-height: 0; color: var(--ink-primary); }
+.bd { position: relative; display: flex; height: 100%; min-height: 0; }
+.bd [role="button"], .bd [role="link"], .bd [role="radio"], .bd [role="treeitem"], .bd .mi { cursor: default; user-select: none; outline: none; }
+.bd input { outline: none; }
+
+/* Focus ring: the .ring look, drawn by :focus-visible. Tree rows stack, so theirs sits inside the row. */
+.bd :focus-visible { position: relative; }
+.bd :focus-visible::after { content: ""; position: absolute; inset: calc(-1 * (var(--focus-ring-offset) + var(--focus-ring-width)));
+  border: var(--focus-ring-width) solid var(--focus); border-radius: calc(var(--radius-xs) + 4px); pointer-events: none; z-index: 2; }
+.bd .tree .nav-row:focus-visible::after, .bd .places .nav-row:focus-visible::after, .bd .menu .mi:focus-visible::after,
+.bd .bd-ptable tr:focus-visible::after { inset: 0; border-radius: var(--radius-xs); }
+.bd .field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+
+/* ---------- Sidebar ---------- */
+.bd-side .sb-scroll { overflow-y: auto; overflow-x: hidden; margin: 0 calc(-1 * var(--s-3)); padding: 0 var(--s-3); scrollbar-width: thin; }
+.bd-side .places { gap: var(--s-1); }
+.bd-side .places .nav-row.disabled { color: var(--ink-secondary); }
+.bd-side .places .nav-row:not(.disabled):hover, .bd-side .tree .nav-row:not(.selected):hover,
+.bd-side .context-row:hover, .bd-side .back:hover { background: var(--hover); }
+.bd-side .back:hover { color: var(--ink-primary); }
+.bd-side .context-row { position: relative; }
+.bd-side .context-row .g { width: 12px; height: 12px; }
+.bd-side .field { position: relative; }
+.bd-side .field .g { color: var(--ink-muted); }
+.bd-side .field input { flex: 1; min-width: 0; height: 100%; border: 0; background: none; color: var(--ink-primary); font: inherit; }
+.bd-side .field input::placeholder { color: var(--ink-muted); }
+.bd-side .bd-qend { display: flex; align-items: center; flex: none; }
+.bd-side .field .clr { display: flex; padding: 2px; border-radius: var(--radius-xs); }
+.bd-side .field .clr:hover { background: var(--hover); color: var(--ink-primary); }
+
+/* Tree: every title lines up at the same x (sidebar 12 + row 12 + glyph column 16 + gap 8). */
+.bd .tree .nav-row.area .title { font: 500 14px/20px var(--family-body); color: var(--ink-secondary); }
+.bd .tree .nav-row.area.open .title, .bd .tree .nav-row.area.selected .title { color: var(--ink-primary); }
+.bd .tree .nav-row.area + .nav-row.area { margin-top: 0; }
+.bd .tree .nav-row.fam .count { color: var(--ink-muted); }
+.bd .tree .nav-row.fam.selected .title.fam { color: var(--on-selection); }
+.bd .tree .nav-row.result { padding-left: 36px; }
+.bd .tree .nav-row.result .title { font: 400 13px/20px var(--family-body); }
+.bd .tree .nav-row .pend { flex: none; }
+.bd .tree .sr-group .eyebrow { padding-left: 36px; }
+
+/* ---------- Main ---------- */
+.bd-main { min-height: 0; overflow: hidden; background: var(--window); }
+.bd-main .eyebrow.ink-p { color: var(--primary); }
+
+/* Engine Room landing and the experience pages: one centred column. */
+.bd-landing { width: 100%; max-width: 720px; margin: 0 auto; padding: 72px var(--s-8) 0; display: flex; flex-direction: column;
+  align-items: flex-start; gap: var(--s-3); }
+.bd-landing .lede { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); margin-bottom: var(--s-3); }
+
+/* Review header (review.rs header): eyebrow, title, status line, mode switch at right, divider under. */
+.bd-head { flex: none; align-items: flex-start; border-bottom: var(--hairline) solid var(--divider); }
+.bd-head h1 { color: var(--ink-primary); }
+.bd-status { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin-top: var(--s-1); font: 500 11px/16px var(--family-mono);
+  white-space: nowrap; overflow: hidden; }
+.bd-status > span { flex: none; }
+.bd-status > .bd-ref { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bd-status .bd-purpose { white-space: normal; font: 400 14px/20px var(--family-body); flex: 0 1 auto; max-width: 720px; }
+.bd-modes { flex: none; padding-top: var(--s-1); }
+.bd .seg > span:not(.on):not(.off):hover { background: var(--hover); }
+.bd .seg > span.off { cursor: default; }
+
+/* Toolbar (chrome.rs): one row, State and Width at left, This preview and Full canvas at right. */
+.bd-tools { height: 48px; border-top: 0; flex: none; z-index: 5; }
+.bd-tools .bd-pw { position: relative; display: inline-flex; flex: none; }
+.bd-tools .menu { top: 32px; left: 0; }
+.bd-tools .menu .mi:hover:not(.dis), .bd-tools .menu .mi:focus { background: var(--hover); }
+.bd-tools .popup:hover:not(.open), .bd-tools .btn.quiet:hover { background: var(--hover); }
+.bd-tools .btn .keycap { color: var(--ink-muted); }
+.bd-tools .btn.on .keycap { color: var(--primary); }
+.bd .pop { color: var(--on-elevated); }
+
+/* Stage */
+.bd-stage { flex: 1; min-height: 0; overflow: auto; padding: var(--s-8); }
+.bd-col { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); min-width: 0; }
+.bd-wide { width: 100%; }
+.bd-col > .bd-frame { align-self: stretch; }
+.bd-frame { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.bd-frame .frame { max-width: 100%; overflow: auto; }
+.bd-plate { position: relative; background: var(--window); color: var(--ink-primary); border: var(--hairline) solid var(--divider); border-radius: 0; overflow: hidden; }
+.bd-frame .frame .plate { border-radius: 0; }
+.bd-spec { display: block; max-width: none; }
+.bd-plate.bd-zoomed { display: flex; align-items: center; justify-content: center; }
+.bd-cap { color: var(--ink-secondary); }
+.bd-notice { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-4); border-radius: var(--radius-sm);
+  border: var(--hairline) solid var(--divider); background: var(--elevated); color: var(--on-elevated); max-width: 100%; }
+
+/* Compare: reference beside the native frame, 32 apart; stacked under 1200 or by choice. */
+.bd-pair { display: flex; align-items: flex-start; gap: var(--s-8); }
+.bd-pair.stacked { flex-direction: column; align-items: stretch; }
+.bd-half > .bd-frame { align-self: stretch; }
+.bd-half { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+.bd-refimg { display: block; max-width: none; border: var(--hairline) solid var(--divider); }
+.bd-comparator { display: flex; flex-direction: column; gap: var(--s-1); margin-top: var(--s-6); padding-top: var(--s-4);
+  border-top: var(--hairline) solid var(--divider); max-width: 960px; }
+
+/* States: a grid of tiles, each opens its state in Preview. */
+.bd-tiles { display: grid; gap: var(--s-6); width: 100%; }
+.bd-tile { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; border-radius: var(--radius-xs); }
+.bd-tplate { min-height: 240px; overflow: auto; }
+.bd-tile:hover .bd-tplate { border-color: var(--control-border); }
+
+/* Specification: frame with its measure at left, the panel at right. */
+.bd-specmode { display: flex; gap: var(--s-8); align-items: flex-start; min-width: 0; }
+.bd-specmode > .bd-col { flex: 1; }
+.bd-dim { display: flex; align-items: center; gap: var(--s-2); max-width: 100%; color: var(--ink-secondary); }
+.bd-dim i { flex: 1; height: var(--hairline); background: var(--ink-muted); min-width: 8px; }
+.bd-panel { width: 360px; flex: none; display: flex; flex-direction: column; gap: var(--s-6); padding-left: var(--s-6);
+  border-left: var(--hairline) solid var(--divider); }
+.bd-sec { display: flex; flex-direction: column; gap: var(--s-2); }
+.bd-sec h2 { color: var(--ink-secondary); text-transform: uppercase; }
+.bd-tokens { word-break: break-word; }
+.bd-table, .bd-ptable { border-collapse: collapse; width: 100%; font: 400 13px/20px var(--family-body); }
+.bd-table td { padding: var(--s-1) var(--s-2) var(--s-1) 0; border-bottom: var(--hairline) solid var(--divider); vertical-align: top; }
+.bd-table td.mono { font: 400 12px/20px var(--family-mono); }
+
+/* Foundations and motion */
+.bd-fplate { width: 100%; padding: var(--s-6); overflow: auto; }
+.bd-mstage { flex: 1; min-height: 0; position: relative; background: var(--window); color: var(--ink-primary); }
+.bd-mhost { position: absolute; inset: 0; }
+
+/* Specs and reviews */
+.bd-ptable { margin-bottom: var(--s-4); }
+.bd-ptable th { text-align: left; font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-secondary);
+  padding: var(--s-2) var(--s-3) var(--s-2) 0; border-bottom: var(--hairline) solid var(--divider); white-space: nowrap; }
+.bd-ptable td { padding: var(--s-2) var(--s-3) var(--s-2) 0; border-bottom: var(--hairline) solid var(--divider); vertical-align: top; }
+.bd-ptable td.mono { font: 400 12px/20px var(--family-mono); word-break: break-all; }
+.bd-ptable tr { position: relative; }
+.bd-ptable tbody tr:hover { background: var(--hover); }
+.bd-v.equivalent { color: var(--success); }
+
+/* Catalogue overview: cards of every entry in its first state. */
+.bd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s-4); }
+.bd-card { display: flex; flex-direction: column; min-width: 0; border-radius: var(--radius-sm); border: var(--hairline) solid var(--divider);
+  background: var(--surface); overflow: visible; }
+.bd-card:hover { border-color: var(--control-border); }
+.bd-thumb { position: relative; height: 168px; overflow: hidden; background: var(--window); border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-bottom: var(--hairline) solid var(--divider); pointer-events: none; }
+.bd-tbox { position: absolute; inset: 0; }
+.bd-thumb .bd-spec { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.bd-cardtx { display: flex; flex-direction: column; gap: 2px; padding: var(--s-2) var(--s-3) var(--s-3); min-width: 0; }
+.bd-cname { font: 600 13px/20px var(--family-body); color: var(--ink-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bd-cmeta { display: flex; align-items: baseline; gap: var(--s-2); font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+.bd-cmeta .t-mono-sm { margin-left: auto; flex: none; }
+
+/* Tooltip, positioned against the viewport. */
+.bd-tip { position: fixed; z-index: 40; pointer-events: none; }
+.bd-tip[hidden] { display: none; }
+
+/* Full canvas: no sidebar, no review header. */
+.lab-full .bd-side, .lab-full .bd-head { display: none; }
+
+/* Narrow windows: lab.css hides the sidebar under 900; Below Deck keeps it, at the minimum width. */
+@media (max-width: 1199px) { .bd-head .titles .eyebrow { display: none; } .bd-panel { width: 280px; } }
+@media (max-width: 900px) {
+  .bd .bd-side { display: flex; width: var(--sidebar-min-width); }
+  .lab-full .bd-side { display: none; }
+  .bd-stage { padding: var(--s-6); }
+  .bd-specmode { flex-direction: column; }
+  .bd-panel { width: 100%; padding-left: 0; border-left: 0; padding-top: var(--s-4); border-top: var(--hairline) solid var(--divider); }
+  .bd-tools .btn .keycap { display: none; }
+}
+
+/* gpui draws the context row and the landing button in body ink at 14. */
+.bd-side .context-row { color: var(--ink-primary); font: 400 14px/20px var(--family-body); }
+.bd-landing .btn { font: 400 14px/20px var(--family-body); height: 28px; }

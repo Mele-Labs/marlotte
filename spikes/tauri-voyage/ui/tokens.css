@@ -1,0 +1,29 @@
+/* Registry v1 values, from docs/design/proposals/integrated-design-lab/tokens.css.
+   The two themes' colour roles, families and radii are not here: core.js builds them from the packs at launch. */
+
+/* Registry v1: host.spacing, host.layout, host.motion, host.accessibility. Theme-independent. */
+:root {
+  --s-0_5: 2px; --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-6: 24px; --s-8: 32px; --s-12: 48px; --s-16: 64px;
+  --sidebar-width: 240px; --sidebar-min-width: 200px; --sidebar-max-width: 320px;
+  --content-min-width: 500px; --document-padding: 32px;
+  --control-compact: 28px; --control-standard: 32px; --row-min: 32px;
+  --hairline: 1px; --inspector-width: 360px; --resize-hit-min: 8px; --drag-gutter: 24px;
+  --focus-ring-width: 2px; --focus-ring-offset: 2px;
+  --curve-standard: cubic-bezier(0.2, 0, 0, 1);
+  --curve-enter: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --curve-exit: cubic-bezier(0.4, 0, 1, 1);
+  --dur-feedback: 80ms; --dur-press: 100ms; --dur-fast: 140ms; --dur-standard: 180ms;
+  --dur-navigation: 220ms; --dur-arrival: 280ms; --dur-waterline: 320ms;
+}
+
+/* Registry v1 text roles. */
+.t-display-lg  { font: 600 32px/38px var(--family-display); }
+.t-headline-lg { font: 600 26px/32px var(--family-display); }
+.t-title-md    { font: 600 17px/24px var(--family-display); }
+.t-body-md     { font: 400 14px/20px var(--family-body); }
+.t-body-sm     { font: 400 13px/20px var(--family-body); }
+.t-label-md    { font: 500 13px/18px var(--family-body); }
+.t-caption-md  { font: 400 12px/16px var(--family-body); }
+.t-mono-md     { font: 400 12px/18px var(--family-mono); }
+.t-mono-sm     { font: 500 11px/16px var(--family-mono); }
+.t-annotation-sm { font: 400 10px/14px var(--family-body); }

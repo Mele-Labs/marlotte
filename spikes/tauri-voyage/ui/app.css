@@ -1,0 +1,97 @@
+/* The app shell and Above Deck. Values come from the pack themes (core.js) and tokens.css only. */
+
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: default; text-align: left; }
+h1, h2 { font: inherit; }
+
+/* Focus: the 2pt ring at a 2pt offset, for every focusable thing the keyboard reaches. */
+:focus { outline: none; }
+:focus-visible { outline: var(--focus-ring-width) solid var(--focus); outline-offset: var(--focus-ring-offset); }
+main:focus-visible, .layer:focus-visible { outline: none; }
+.nav-row:focus-visible, .context-row:focus-visible, .step:focus-visible { outline-offset: calc(-1 * var(--focus-ring-width)); }
+
+/* ---------- Shell ---------- */
+#root { height: 100%; }
+.topbar .crumbs .here { color: var(--ink-primary); }
+.topbar .right .search { min-width: 200px; }
+.app.full-canvas { grid-template-rows: 0 minmax(0, 1fr); }
+.app.full-canvas .topbar { visibility: hidden; border: 0; padding: 0; }
+.app.no-sidebar .sidebar { display: none; }
+.deck { position: relative; min-height: 0; overflow: hidden; }
+/* The two places stack in one cell; only the shown one takes input and is read. */
+.layer { position: absolute; inset: 0; display: flex; visibility: hidden; background: var(--window); }
+.layer.shown { visibility: visible; }
+.layer > .bd { flex: 1 1 auto; min-width: 0; }
+
+/* ---------- Above Deck ---------- */
+.vy-side .sb-header { gap: 2px; }
+.vy-side .nav-row { width: 100%; }
+.vy-side .nav-row[aria-disabled="true"] { color: var(--on-sidebar); }
+.layer .vy-presence .pc-col { width: auto; min-height: 0; padding: 0; background: none; }
+.vy-main { overflow-y: auto; padding: var(--document-padding); gap: var(--s-6); background: var(--window); }
+.vy-head { display: flex; flex-direction: column; gap: var(--s-1); padding-bottom: var(--s-4); border-bottom: var(--hairline) solid var(--divider); }
+.vy-eyebrow { color: var(--primary); text-transform: uppercase; }
+.vy-head h1 { color: var(--ink-primary); }
+.vy-cols { display: flex; align-items: stretch; gap: var(--s-4); }
+.vy-col { position: relative; flex: 7 1 0; min-width: 0; display: flex; flex-direction: column; gap: var(--s-4); }
+.vy-col + .vy-div + .vy-col { flex: 5 1 0; }
+.vy-div { width: var(--hairline); background: var(--divider); flex: none; }
+.vy-colend { display: block; height: 0; }
+@media (max-width: 903px) { .vy-cols { flex-direction: column; } .vy-div { display: none; } }
+
+/* A block (plugin_host/page.rs wrapper): card surface, divider edge, header with the drag gutter, title and Inspect. */
+.vy-block { position: relative; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border-radius: var(--radius-md);
+  background: var(--card); border: var(--hairline) solid var(--card-border); color: var(--ink-primary); }
+.vy-bhead { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; }
+.vy-grip { position: relative; width: var(--drag-gutter); height: 24px; flex: none; display: flex; align-items: center; justify-content: center;
+  border-radius: var(--radius-xs); visibility: hidden; touch-action: none; }
+.vy-grip .grip { display: grid; grid-template-columns: 2px 2px; gap: 2px; }
+.vy-grip .grip i { width: 2px; height: 2px; border-radius: 50%; display: block; background: var(--ink-muted); }
+.customizing .vy-grip { visibility: visible; }
+.customizing .vy-grip:hover .grip i, .vy-grip:focus-visible .grip i, .vy-block.held .grip i, .vy-block.lifted .grip i { background: var(--primary); }
+.vy-block.held .vy-grip, .vy-block.lifted .vy-grip { background: var(--selection); }
+.customizing .vy-block:hover { background: var(--hover); }
+.vy-btitle { font: 500 13px/18px var(--family-body); color: var(--ink-primary); }
+.vy-chip { flex: none; padding: 0 var(--s-2); border-radius: var(--radius-xs); background: var(--window); color: var(--primary); }
+.vy-insp { margin-left: auto; border: var(--hairline) solid var(--divider); }
+.vy-bbody { display: flex; flex-direction: column; min-width: 0; }
+.vy-well { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border-radius: var(--radius-md); background: var(--window); }
+.vy-well .step .g { width: 14px; height: 14px; }
+.vy-well .step .st { color: var(--ink-primary); }
+.layer .vy-spec .ac-ground { padding: 0; background: none; }
+.layer .vy-spec .ac-col { max-width: none !important; }
+.vy-bbody > .vy-spec .lo-lines { max-height: 200px; }
+
+/* Lifted: a flat card on the drag fill with a 1pt edge and no shadow; its place stays as a dashed outline. */
+.vy-block.lifted { position: fixed; z-index: 50; margin: 0; background: var(--drag-preview-fill); border-color: var(--drag-edge); pointer-events: none; }
+.vy-block.held { border-color: var(--primary); }
+.vy-ph { flex: none; border-radius: var(--radius-md); border: var(--hairline) dashed var(--divider); }
+.vy-ins { position: absolute; left: 0; right: 0; height: 8px; display: flex; align-items: center; gap: var(--s-2); z-index: 3; pointer-events: none; }
+.vy-ins .ld { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--primary); display: block; }
+.vy-ins .ll { flex: 1; height: 2px; background: var(--primary); display: block; }
+.vy-ins .lw { flex: none; padding: 0 var(--s-2); border-radius: var(--radius-xs); background: var(--selection); color: var(--primary); }
+
+/* The toast: flat elevated with a divider edge, bottom centre of the canvas. */
+.vy-toast { position: absolute; left: 50%; bottom: var(--s-6); transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: var(--s-3);
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-4); border-radius: var(--radius-sm); background: var(--elevated); border: var(--hairline) solid var(--divider); color: var(--on-elevated); }
+.vy-toast[hidden] { display: none; }
+.vy-undo .keycap { margin-left: var(--s-1); }
+
+/* Activity feed: native scrolling; rows off screen skip layout and paint (content-visibility), nothing is virtualised. */
+.vy-feed { position: relative; }
+.vy-feed-list { height: 320px; overflow-y: auto; padding: var(--s-1) 0; border-radius: var(--radius-md); background: var(--window); }
+.vy-fr { display: flex; align-items: center; gap: var(--s-2); height: 32px; padding: 0 var(--s-3); content-visibility: auto; contain-intrinsic-size: auto 32px; }
+.vy-ft { color: var(--ink-muted); flex: none; }
+.vy-fg { flex: none; display: flex; }
+.vy-fw { flex: none; color: var(--ink-primary); }
+.vy-fx { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-secondary); }
+.vy-jump { position: absolute; right: var(--s-3); bottom: var(--s-3); }
+.vy-jump[hidden] { display: none; }
+
+/* The note's reply draft. */
+.vy-draft { width: 100%; resize: vertical; min-height: 56px; padding: var(--s-2) var(--s-3); border-radius: var(--radius-sm);
+  background: var(--card); color: var(--ink-primary); border: var(--hairline) solid var(--divider); font: 400 14px/20px var(--family-body); }
+.vy-draft::placeholder { color: var(--ink-muted); }
+
+/* The artifact frame: the host owns its place and size; the agent's page owns what is inside. */
+.vy-artifact { display: block; width: 100%; height: 248px; border: var(--hairline) solid var(--divider); border-radius: var(--radius-md); background: var(--card); }

@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Development only: every registered component, every state, both themes, in a plain browser.
+     Serve the spike folder (python3 -m http.server -d spikes/tauri-voyage PORT) and open /ui/specimens.html?only=id,id -->
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>Specimens</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<link rel="stylesheet" href="app.css">
+<script src="../gen/data.js"></script>
+<style>
+  html, body { overflow: auto; height: auto; }
+  .sp-grid { display: grid; grid-template-columns: 1fr 1fr; }
+  .sp-cell { padding: 24px; background: var(--window); color: var(--ink-primary); display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .sp-label { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); text-transform: uppercase; }
+  .sp-host { position: relative; }
+</style>
+</head>
+<body>
+<div id="sp"></div>
+<script src="core.js"></script>
+<script src="components/controls.js"></script>
+<script src="components/collections.js"></script>
+<script src="components/crew.js"></script>
+<script src="components/activity.js"></script>
+<script>
+  var only = new URLSearchParams(location.search).get('only');
+  var html = '';
+  M.Lab.entries().forEach(function (e) {
+    if (only && only.split(',').indexOf(e.id) < 0) return;
+    e.states.forEach(function (s) {
+      html += '<div class="sp-grid">' + M.THEMES.map(function (t) {
+        return '<div class="sp-cell" data-theme="' + t + '"><span class="sp-label">' + e.id + ' · ' + s + ' · ' + t + '</span>' +
+          '<div class="sp-host" data-id="' + e.id + '" data-state="' + s + '" data-t="' + t + '"></div></div>';
+      }).join('') + '</div>';
+    });
+  });
+  document.getElementById('sp').innerHTML = html;
+  document.querySelectorAll('.sp-host').forEach(function (h) { M.Lab.draw(h, h.dataset.id, h.dataset.state, h.dataset.t, {}); });
+</script>
+</body>
+</html>

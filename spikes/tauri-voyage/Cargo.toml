@@ -1,0 +1,23 @@
+[package]
+name = "tauri-voyage"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT OR Apache-2.0"
+description = "Framework test: Marlotte's Voyage workspace and Design Lab in Tauri v2"
+
+# Outside the root workspace (members = ["crates/*"]).
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# custom-protocol: serve the embedded ui/ folder, never a dev server.
+tauri = { version = "2", features = ["custom-protocol"] }
+serde_json = "1"
+
+# Scripted runs only: switch off WKWebView's window-occlusion throttling, and --shot's WKWebView snapshot.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"

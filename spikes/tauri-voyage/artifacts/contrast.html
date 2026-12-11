@@ -1,0 +1,37 @@
+<!doctype html>
+<!-- An agent's artifact. The core serves it from its own origin (artifact://) with its own CSP, and the host frames it
+     sandboxed with scripts and no same-origin access. It reads nothing of the page around it; the host sends the
+     theme's colours by message. -->
+<html><head><meta charset="utf-8"><style>
+body{margin:0;padding:12px;font:13px/20px -apple-system,system-ui;background:var(--bg);color:var(--ink)}
+table{width:100%;border-collapse:collapse}td,th{padding:4px 6px;text-align:left;font-weight:400}
+th{font:500 11px/16px ui-monospace,monospace;color:var(--ink2);text-transform:uppercase}
+td.b{width:45%}td.r{font:12px/18px ui-monospace,monospace;text-align:right;width:64px}
+.bar{height:6px;border-radius:3px;background:var(--accent)}.bar.low{background:var(--warn)}
+button{font:500 12px/16px -apple-system,system-ui;background:var(--btn);color:var(--ink);border:1px solid var(--edge);border-radius:4px;padding:4px 8px}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+</style></head><body><div class="hd"><span id="sum"></span><button id="sort" type="button">Sort by ratio</button></div>
+<table><thead><tr><th>Pair</th><th></th><th class="r">Ratio</th></tr></thead><tbody id="rows"></tbody></table>
+<script>
+var rows = [["ink-primary on window", 15.2], ["ink-secondary on card", 7.1], ["primary on selection", 6.4], ["focus on window", 8.0],
+  ["outline-variant on window", 1.48], ["ink-muted on card", 4.6]], sorted = false;
+function draw() {
+  var list = rows.slice();
+  if (sorted) list.sort(function (a, b) { return a[1] - b[1]; });
+  document.getElementById("rows").innerHTML = list.map(function (r) {
+    var low = r[1] < 3;
+    return "<tr><td>" + r[0] + "</td><td class=\"b\"><div class=\"bar" + (low ? " low" : "") + "\" style=\"width:" +
+      Math.min(100, r[1] / 21 * 100) + "%\"></div></td><td class=\"r\">" + r[1].toFixed(2) + ":1</td></tr>";
+  }).join("");
+  document.getElementById("sum").textContent = rows.filter(function (r) { return r[1] >= 3; }).length + " of " + rows.length + " pairs at 3:1 or more";
+}
+document.getElementById("sort").onclick = function () { sorted = !sorted; this.textContent = sorted ? "Original order" : "Sort by ratio"; draw(); };
+addEventListener("message", function (e) {
+  var v = e.data && e.data.vars;
+  if (!v) return;
+  for (var k in v) document.documentElement.style.setProperty(k, v[k]);
+  document.documentElement.style.colorScheme = e.data.scheme;
+});
+draw();
+</script></body></html>
