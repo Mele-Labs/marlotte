@@ -108,7 +108,7 @@ fn no_atmosphere_is_drawn_with_the_default_packs() {
 
 #[test]
 fn the_columns_stack_below_the_threshold() {
-    let mut ws = mount("composition-stacked", "rest", 900., 900.);
+    let mut ws = mount("composition-stacked", "rest", 768., 900.);
     assert!(ws.cx.update(|_, cx| ws.workspace.read(cx).page.read(cx).stacked));
     ws.cx.simulate_resize(size(px(1440.), px(900.)));
     ws.cx.run_until_parked();
@@ -171,7 +171,7 @@ fn a_theme_switch_keeps_the_view_state() {
 /// reading stays where it was drawn.
 #[test]
 fn the_reading_position_holds_when_a_switch_moves_the_blocks_above_it() {
-    let mut ws = mount("composition-reading-position", "rest", 900., 400.);
+    let mut ws = mount("composition-reading-position", "rest", 768., 400.);
     let workspace = ws.workspace.clone();
     let page = ws.cx.update(|_, cx| workspace.read(cx).page.clone());
     assert!(ws.cx.update(|_, cx| page.read(cx).stacked), "the columns stack, so the blocks read top to bottom");

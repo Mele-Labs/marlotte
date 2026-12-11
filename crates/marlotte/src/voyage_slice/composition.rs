@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use super::lab::measure;
 use super::live::{action_card, hold_card_focus, live_output, run_receipt, ticks, Follow, Ticker};
 use super::rows::{plan_step_row, resource_row, Pointer};
-use super::shell::{layout_at, top_bar, voyage_header, Columns, SidebarShell, TopBarFocus, TopBarState};
+use super::shell::{top_bar, voyage_header, SidebarShell, TopBarFocus, TopBarState};
 use super::workspace::{workspace, Column, WORKSPACE};
 use super::Slice;
 use crate::labels::labelled;
@@ -225,9 +225,7 @@ impl Render for Workspace10b {
         }
 
         let width = self.width.get();
-        let stacked = layout_at(width, self.shell.read(cx).width()).columns == Columns::Stacked;
         self.shell.update(cx, |shell, _| shell.fit(width));
-        self.page.update(cx, |page, _| page.stacked = stacked);
         let (slice, approve, card) = {
             let live = self.live.read(cx);
             (live.slice.clone(), live.approve.clone(), live.card.clone())

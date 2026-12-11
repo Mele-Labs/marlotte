@@ -275,7 +275,7 @@ fn block_wrapper(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
         match state {
             "selected" => page.selected = Some(block.entity_id()),
             "content-focused" => window.focus(&block.read(cx).content.clone(), cx),
-            "inspecting" => page.inspect(block, window, cx),
+            "inspecting" => page.inspect(block, None, window, cx),
             _ => {}
         }
     });

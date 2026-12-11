@@ -85,7 +85,7 @@
       "sidebar_min_width": 200,
       "sidebar_max_width": 320,
       "sidebar_overlay_below": 1024,
-      "columns_stack_below": 1024,
+      "columns_stack_below": 904,
       "top_bar_compact_below": 768,
       "keycaps_hidden_below": 768,
       "content_min_width": 500,

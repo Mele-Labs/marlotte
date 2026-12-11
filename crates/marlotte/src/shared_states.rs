@@ -463,10 +463,11 @@ pub struct Segment {
 }
 
 /// A segmented control, 10B's: its choices side by side, `chosen` drawn on the `selection` fill in `on-selection`, the
-/// rest in `ink-secondary`. None is drawn chosen where the value matches none of them. Each choice that can be used is
-/// a tab stop; Left and Right Arrow move focus between them, wrapping, and Space, Return or a press chooses. One that
-/// can't be chosen is inert in the disabled look, `disabled-ink` on `disabled-surface` as a disabled button is, with
-/// its reason, and the arrows pass it by.
+/// rest in `ink-secondary`. None is drawn chosen where the value matches none of them. The control is one tab stop: the
+/// chosen choice, or the first that can be used where the chosen one can't or there is none. The arrows move focus
+/// among the choices that can be used, wrapping, and Space, Return or a press chooses. One that can't be chosen is inert
+/// in the disabled look, `disabled-ink` on `disabled-surface` as a disabled button is, with its reason, and the arrows
+/// pass it by. The group sits out by a choice's padding, so its words line up with what is set above and below it.
 pub fn segmented(
     id: impl Into<SharedString>,
     name: impl Into<SharedString>,
@@ -477,6 +478,8 @@ pub fn segmented(
 ) -> Labelled {
     let id = id.into();
     let usable: Vec<FocusHandle> = segments.iter().filter_map(|segment| segment.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
+    let usable_at = |at: usize| segments.get(at).is_some_and(|segment| segment.act.is_ok());
+    let stop = chosen.filter(|&at| usable_at(at)).or_else(|| (0..segments.len()).find(|&at| usable_at(at)));
     let radius = theme.length("radius-xs");
     let parts = segments.into_iter().enumerate().map(|(at, Segment { id: part, words, act })| {
         let on = chosen == Some(at);
@@ -489,7 +492,7 @@ pub fn segmented(
             Err(why) => inert(look(segment, Look::Disabled, theme), Role::RadioButton, words, why),
             Ok((focus, run)) => {
                 let segment = segment.text_color(theme.color(if on { "on-selection" } else { "ink-secondary" }))
-                    .track_focus(&focus).tab_stop(true).aria_toggled(Toggled::from(on))
+                    .track_focus(&focus.clone().tab_stop(stop == Some(at))).aria_toggled(Toggled::from(on))
                     .when(!on, |segment| segment.hover(|style| style.bg(theme.color("hover")).text_color(theme.color("ink-primary"))))
                     .on_click(move |_, window, cx| run(window, cx))
                     .children(focus.is_focused(window).then(|| ring_around(radius, theme)));
@@ -498,10 +501,11 @@ pub fn segmented(
         }
     }).collect::<Vec<_>>();
     let group = div().id(ElementId::Name(id.clone())).debug_selector(|| id.to_string()).flex().items_center().gap(theme.space("1"))
+        .ml(-theme.space("3"))
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
             let by = match event.keystroke.key.as_str() {
-                "left" => -1,
-                "right" => 1,
+                "left" | "up" => -1,
+                "right" | "down" => 1,
                 _ => return,
             };
             step_focus(&usable, by, window, cx);

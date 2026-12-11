@@ -86,28 +86,20 @@ pub enum Inspector {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Columns {
-    Two,
-    /// The left column, then the right, each top to bottom.
-    Stacked,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Layout {
     pub sidebar: Sidebar,
     pub inspector: Inspector,
-    pub columns: Columns,
 }
 
-/// Where each part goes in a window `window` points wide with the sidebar at `sidebar` points.
+/// Where each part goes in a window `window` points wide with the sidebar at `sidebar` points. The page stacks its
+/// columns by the width it has left for them, so the window says nothing of them.
 pub fn layout_at(window: f32, sidebar: f32) -> Layout {
     let sidebar_mode = if window < host("sidebar_overlay_below") { Sidebar::Overlay } else { Sidebar::Inline };
     // The overlay draws over the content and takes no layout width, so only an inline sidebar counts.
     let beside = if sidebar_mode == Sidebar::Inline { sidebar } else { 0. };
     let fits = beside + host("content_min_width") + host("inspector_width");
     let inspector = if window < fits { Inspector::Sheet } else { Inspector::Beside };
-    let columns = if window < host("columns_stack_below") { Columns::Stacked } else { Columns::Two };
-    Layout { sidebar: sidebar_mode, inspector, columns }
+    Layout { sidebar: sidebar_mode, inspector }
 }
 
 /// The sidebar: the project's name as a label, the places, and the First mate's presence at its foot, at the saved

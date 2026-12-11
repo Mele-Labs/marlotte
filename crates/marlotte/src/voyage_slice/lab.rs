@@ -282,7 +282,7 @@ pub fn inspector_panel_specimen(state: &str, window: &mut Window, cx: &mut App) 
             }
             _ => audit,
         };
-        page.inspect(inspected, window, cx);
+        page.inspect(inspected, None, window, cx);
         if state == "segment-focused" {
             window.focus(&page.presets[2].clone(), cx);
         }

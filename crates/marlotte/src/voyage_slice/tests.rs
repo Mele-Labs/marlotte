@@ -104,14 +104,14 @@ fn a_press_while_offline_does_nothing() {
 
 #[test]
 fn the_inspector_becomes_a_sheet_when_sidebar_content_and_inspector_dont_fit() {
-    use shell::{layout_at, Columns, Inspector, Layout, Sidebar};
+    use shell::{layout_at, Inspector, Layout, Sidebar};
     let at = |window: f32, sidebar: f32| layout_at(window, sidebar);
     // The 1440 composition with every width the sidebar can take.
     for sidebar in [200., 240., 320.] {
-        assert_eq!(at(1440., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Beside, columns: Columns::Two });
-        assert_eq!(at(1024., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Sheet, columns: Columns::Two });
+        assert_eq!(at(1440., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Beside });
+        assert_eq!(at(1024., sidebar), Layout { sidebar: Sidebar::Inline, inspector: Inspector::Sheet });
         for narrow in [768., 360.] {
-            assert_eq!(at(narrow, sidebar), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Sheet, columns: Columns::Stacked });
+            assert_eq!(at(narrow, sidebar), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Sheet });
         }
     }
     // The sheet comes in where 500 of content and the 360 inspector no longer fit beside the sidebar: 1100 at 240.
@@ -127,9 +127,9 @@ fn the_inspector_becomes_a_sheet_when_sidebar_content_and_inspector_dont_fit() {
 
 #[test]
 fn the_overlay_sidebar_takes_no_width_from_the_inspector() {
-    use shell::{layout_at, Columns, Inspector, Layout, Sidebar};
+    use shell::{layout_at, Inspector, Layout, Sidebar};
     // At 900 with the 240 saved width, 500 of content and the 360 inspector fit beside each other under the overlay.
-    assert_eq!(layout_at(900., 240.), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Beside, columns: Columns::Stacked });
+    assert_eq!(layout_at(900., 240.), Layout { sidebar: Sidebar::Overlay, inspector: Inspector::Beside });
 }
 
 #[test]

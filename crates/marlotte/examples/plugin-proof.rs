@@ -47,7 +47,7 @@ fn main() {
                     let audit = page.blocks[AUDIT].clone();
                     page.set_outcome(AUDIT, outcome, cx);
                     if let Some(place) = inspect {
-                        page.inspect(page.blocks[place].clone(), window, cx);
+                        page.inspect(page.blocks[place].clone(), None, window, cx);
                     } else if hold {
                         window.focus(&audit.read(cx).handle.clone(), cx);
                         page.grab(audit.entity_id(), false, cx);

@@ -277,6 +277,31 @@ fn mount_inspector(name: &str, state: &str, width: f32) -> Mounted {
     Mounted { cx, specimen, dir }
 }
 
+/// The columns stack by the width the page leaves them, not by the window's: with the inspector beside at 1100 and 1280
+/// and 1440 and the 240 sidebar, they stack, and no block is drawn narrower than `narrow_min_width`. At 1600 they stand
+/// side by side beside it, and closing the inspector gives them its width.
+#[test]
+fn the_columns_stack_where_the_inspector_leaves_them_too_little_width() {
+    let narrow = px(registry().host.layout["narrow_min_width"]);
+    for (width, stacked) in [(1100., true), (1280., true), (1440., true), (1600., false)] {
+        let mut lab = mount_inspector(&format!("inspector-columns-at-{width}"), "open", width);
+        let page = lab.cx.update(|_, cx| lab.specimen.read(cx).page.clone().unwrap());
+        lab.cx.run_until_parked();
+        let (beside, drawn) = lab.cx.update(|_, cx| (page.read(cx).inspecting.is_some(), page.read(cx).drawn()));
+        assert!(beside && lab.cx.debug_bounds("inspector").unwrap().size.width < lab.cx.debug_bounds("plugin-page").unwrap().size.width);
+        assert_eq!(lab.cx.update(|_, cx| page.read(cx).stacked), stacked, "at {width}");
+        assert!(drawn.iter().all(|block| block.size.width >= narrow), "at {width}: {drawn:?}");
+        if !stacked {
+            lab.cx.update(|window, cx| page.update(cx, |page, cx| page.close_inspector(window, cx)));
+            lab.cx.run_until_parked();
+            assert!(!lab.cx.update(|_, cx| page.read(cx).stacked));
+            let drawn = lab.cx.update(|_, cx| page.read(cx).drawn());
+            assert!(drawn.iter().all(|block| block.size.width >= narrow), "with the inspector closed at {width}: {drawn:?}");
+        }
+        fs::remove_dir_all(&lab.dir).unwrap();
+    }
+}
+
 /// Beside the blocks where the window holds an inline sidebar, the content's least width and the inspector, and a
 /// sheet in their place below that, as `layout_at` says: at the widest sidebar the line is at 1180. Narrowing the
 /// window and widening it again keeps the sidebar's width.

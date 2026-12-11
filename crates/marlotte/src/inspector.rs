@@ -1,6 +1,7 @@
-//! The inspector, 10B's: a panel on the `sidebar` fill beside the blocks, or a sheet in their place, with the header
-//! "INSPECTOR · <title> · Selected" and its sections on the `elevated` fill. What it inspects fills the sections; the
-//! panel, its header and Close are the same for anything inspected (the scope's rows 32 to 35).
+//! The inspector, 10B's: a panel on the `sidebar` fill beside the blocks, or a sheet in their place, its header the
+//! "INSPECTOR" eyebrow with "Selected" at its right and the title under them, and its sections on the `elevated` fill.
+//! What it inspects fills the sections; the panel, its header and Close are the same for anything inspected (the
+//! scope's rows 32 to 35).
 
 use gpui::{div, prelude::*, AnyElement, Div, FocusHandle, KeyDownEvent, Role, SharedString, Window};
 
@@ -27,15 +28,18 @@ pub fn inspector_panel(
     let close_button = labelled(close_button, Role::Button, "Close inspector");
     let heading = div().id("inspector.title").min_w_0().aria_level(2)
         .child(theme.text("label-md").apply(div()).text_color(theme.color("ink-primary")).child(title.clone()));
-    let header = div().flex().items_center().gap(theme.space("2")).min_w_0()
+    // The eyebrow and Selected on one line, the title under them with the line to itself, as 10B stacks them.
+    let eyebrow_line = div().flex().items_center().justify_between().gap(theme.space("2"))
         .child(eyebrow("Inspector", theme))
-        .child(labelled(heading, Role::Heading, title.clone()))
         .child(theme.text("mono-sm").apply(div()).flex_none().text_color(theme.color("primary")).child("Selected"));
-    let header = div().flex().flex_col().items_start().gap(theme.space("3")).pb(theme.space("3"))
+    let header = div().flex_1().min_w_0().flex().flex_col().gap(theme.space("1"))
+        .child(eyebrow_line)
+        .child(labelled(heading, Role::Heading, title.clone()));
+    let header = div().flex().flex_col().gap(theme.space("3")).pb(theme.space("3"))
         .border_b(theme.layout("hairline")).border_color(theme.color("divider"))
         .map(|top| match sheet {
-            true => top.child(close_button).child(header),
-            false => top.flex_row().items_center().child(header).child(div().ml_auto().child(close_button)),
+            true => top.child(div().flex().child(close_button)).child(header),
+            false => top.flex_row().items_center().child(header).child(div().flex_none().child(close_button)),
         });
     let panel = div().id("inspector").debug_selector(|| "inspector".into())
         .flex_none().h_full().flex().flex_col().gap(theme.space("4")).p(theme.space("4")).overflow_y_scroll()

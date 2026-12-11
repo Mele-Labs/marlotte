@@ -575,6 +575,26 @@ fn focus_enters_and_leaves_the_custom_view_and_returns_to_the_control_that_opene
     open.close();
 }
 
+/// Opened from a shared state's read button, the inspector gives focus back to that button, by Escape or by Close.
+#[test]
+fn an_inspector_opened_from_a_read_button_returns_focus_to_it() {
+    let mut cx = app();
+    let mut open = open("plugin-read-return", &mut cx);
+    assert!(open.with_page(|page, _, cx| page.set_outcome(AUDIT, Some(Outcome::Offline), cx)));
+    open.focus(|page, cx| page.blocks[AUDIT].read(cx).read.clone());
+    open.press_key("enter");
+    assert!(open.focused(|page, _| page.close.clone()), "View cached opens the inspector");
+    open.keys("escape");
+    assert_eq!(open.focused_name(), format!("read-{AUDIT}"), "Escape returns focus to View cached");
+
+    let cached = open.label(Role::Button, "View cached").unwrap().center();
+    open.click(cached);
+    let close = open.label(Role::Button, "Close inspector").unwrap().center();
+    open.click(close);
+    assert_eq!(open.focused_name(), format!("read-{AUDIT}"), "Close returns focus to View cached");
+    open.close();
+}
+
 #[test]
 fn below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_with_close_at_its_top_left() {
     let mut cx = app();
@@ -602,6 +622,11 @@ fn below_the_width_both_need_the_inspector_is_a_sheet_in_place_of_the_blocks_wit
     open.press_key("enter");
     let panel = open.drawn("inspector".into());
     assert!(open.drawn(format!("card-{AUDIT}")).right() <= panel.left());
+    // Beside, the title has a line to itself under the eyebrow, as 10B stacks them.
+    let title = open.label(Role::Heading, "Midnight contrast audit").unwrap();
+    let close = open.label(Role::Button, "Close inspector").unwrap();
+    assert!(title.size.height < close.size.height, "the title sits on one line: {title:?}");
+    assert!(title.top() > panel.top() + px(24.), "the title is under the eyebrow: {title:?} in {panel:?}");
     open.close();
 }
 
@@ -1492,6 +1517,22 @@ fn the_inspector_offers_height_presets_where_a_press_and_a_drag_are_one_undo_ent
     assert!(open.focused(presets(1)), "Right from the last wraps past Compact to Standard");
     open.press_key("enter");
     assert_eq!((open.heights()[AUDIT], open.undo_len()), (280., 3));
+    open.keys("down");
+    assert!(open.focused(presets(2)), "Down moves as Right does");
+    open.keys("up");
+    assert!(open.focused(presets(1)), "and Up as Left");
+
+    // The control is one tab stop, the chosen choice: Tab leaves it, and Shift-Tab comes back to Standard.
+    open.keys("tab");
+    assert!(!(0..PRESETS.len()).any(|at| open.focused(presets(at))), "Tab leaves the control");
+    open.keys("shift-tab");
+    assert!(open.focused(presets(1)), "Shift-Tab returns to the chosen choice");
+    open.keys("shift-tab");
+    assert!(!open.focused(presets(0)) && !open.focused(presets(2)), "and the next goes before the control");
+
+    // The choices' words line up with the field names above them: the group sits out by a choice's padding.
+    let (group, section) = (open.drawn("height".into()), open.drawn("inspector.layout".into()));
+    assert!((group.left() - section.left()).abs() <= px(1.), "the group starts at the section's edge: {group:?} in {section:?}");
     open.close();
 }
 
@@ -1537,7 +1578,7 @@ fn a_second_view_and_its_source_each_name_the_other_in_the_inspector() {
     assert_eq!(open.page(|page, cx| page.shared_with(view, cx)), ["position 1 of 4"]);
     assert_eq!(open.page(|page, cx| page.shared_with(source, cx)), ["position 4 of 4"]);
     // The copy lands under the fold, so it is inspected as its Inspect button does.
-    open.with_page(|page, window, cx| page.inspect(page.blocks[3].clone(), window, cx));
+    open.with_page(|page, window, cx| page.inspect(page.blocks[3].clone(), None, window, cx));
     assert!(open.label(Role::Group, "Source binding").is_some());
     let button = open.drawn("inspect-2".into()).center();
     open.click(button);

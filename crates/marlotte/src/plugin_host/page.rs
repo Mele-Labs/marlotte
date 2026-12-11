@@ -275,6 +275,8 @@ pub struct Page {
     pub gesture: Option<Gesture>,
     pub selected: Option<EntityId>,
     pub inspecting: Option<Entity<Block>>,
+    /// The control that opened the inspector, which focus goes back to when it closes.
+    inspected_from: Option<FocusHandle>,
     /// The inspector's close button, which focus moves to when it opens.
     pub close: FocusHandle,
     /// The inspector's height presets, in `PRESETS`' order.
@@ -305,7 +307,8 @@ pub struct Page {
     pub above: Option<Above>,
     /// Customising the page: every block shows its handle.
     pub customising: bool,
-    /// Two columns drawn one above the other, the first then the second, as a narrow window lays them out.
+    /// Two columns drawn one above the other, the first then the second, where the width the page leaves them, past
+    /// its padding and an inspector beside them, is under `columns_stack_below`. Set as the page draws.
     pub stacked: bool,
 }
 
@@ -343,6 +346,7 @@ impl Page {
             gesture: None,
             selected: None,
             inspecting: None,
+            inspected_from: None,
             close: cx.focus_handle().tab_stop(true),
             presets: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             focus: cx.focus_handle(),
@@ -913,18 +917,21 @@ impl Page {
         true
     }
 
-    pub fn inspect(&mut self, block: Entity<Block>, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the inspector on `block`, from the control with `from`, which takes focus back on close: the block's
+    /// Inspect button where it is `None`.
+    pub fn inspect(&mut self, block: Entity<Block>, from: Option<FocusHandle>, window: &mut Window, cx: &mut Context<Self>) {
         self.selected = Some(block.entity_id());
+        self.inspected_from = from;
         self.inspecting = Some(block);
         window.focus(&self.close, cx);
         cx.notify();
     }
 
-    /// Closes the inspector and gives focus back to the Inspect button that opened it.
+    /// Closes the inspector and gives focus back to the control that opened it.
     pub fn close_inspector(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(block) = self.inspecting.take() {
-            let inspect = block.read(cx).inspect.clone();
-            window.focus(&inspect, cx);
+            let from = self.inspected_from.take().unwrap_or_else(|| block.read(cx).inspect.clone());
+            window.focus(&from, cx);
             cx.notify();
         }
     }
@@ -1126,7 +1133,7 @@ impl Page {
         let inspect_el = button(SharedString::from(format!("inspect-{id}")), "Inspect", &inspect, look, window, theme)
             .debug_selector(|| format!("inspect-{place}"))
             .border(hairline).border_color(theme.color("divider"))
-            .on_click(cx.listener(move |page, _, window, cx| page.inspect(inspected.clone(), window, cx)));
+            .on_click(cx.listener(move |page, _, window, cx| page.inspect(inspected.clone(), None, window, cx)));
         let source = theme.text("caption-md").apply(div()).flex_none().px(theme.space("2")).rounded(theme.length("radius-xs"))
             .bg(theme.color("window")).text_color(theme.color("primary"))
             .child(format!("Plugin: {plugin}"));
@@ -1207,9 +1214,9 @@ impl Page {
                     }
                     _ => None,
                 };
-                let (page, inspected) = (cx.entity().downgrade(), block.clone());
+                let (page, inspected, from) = (cx.entity().downgrade(), block.clone(), read.clone());
                 let open: Run = Rc::new(move |window: &mut Window, cx: &mut App| {
-                    page.update(cx, |page, cx| page.inspect(inspected.clone(), window, cx)).ok();
+                    page.update(cx, |page, cx| page.inspect(inspected.clone(), Some(from.clone()), window, cx)).ok();
                 });
                 let (recover, read) = (run.map(|run| (&action, run)), Some((&read, open)));
                 let body = state_body(format!("state-{id}").into(), state, &plugin, saved, recover, read, window, theme);
@@ -1486,7 +1493,7 @@ impl Page {
         let chosen = PRESETS.iter().position(|(_, preset)| *preset == height);
         inspector_section("inspector.layout", "Layout & Placement", vec![
             field_row("Column", column, theme).into_any_element(),
-            field_row("Width", format!("{width} of {GRID}"), theme).into_any_element(),
+            field_row("Width", format!("{width} of {GRID} columns"), theme).into_any_element(),
             field_row("Height", format!("{height:.0} pt"), theme).into_any_element(),
             segmented("height", "Height", segments, chosen, window, theme).into_any_element(),
         ], theme).into_any_element()
@@ -1573,9 +1580,14 @@ impl Render for Page {
         let narrow = self.width.get().is_some_and(|width| width < least);
         let sheet = narrow && self.inspecting.is_some();
         let inspector = self.inspecting.clone().map(|block| self.inspector(&block, sheet, &theme, window, cx));
-        // The columns side by side on the 12-column grid, the first taking `split` of it where there are two.
+        // The columns side by side on the 12-column grid, the first taking `split` of it where there are two, or one
+        // above the other where the width left for them is too little for two.
+        let beside = if self.inspecting.is_some() && !sheet { theme.layout("inspector_width") } else { px(0.) };
+        let taken = beside + theme.layout("document_padding") * 2.;
+        let stack_below = theme.layout("columns_stack_below");
         let count = self.columns.len();
-        let stacked = self.stacked && count == 2;
+        self.stacked = count == 2 && self.width.get().is_some_and(|width| width - taken < stack_below);
+        let stacked = self.stacked;
         let columns: Vec<AnyElement> = self.columns.clone().into_iter().enumerate().map(|(index, column)| {
             let grow = match (count, index) {
                 (2, 0) => self.split,
@@ -1620,9 +1632,10 @@ impl Render for Page {
         let (page, width) = (cx.entity().downgrade(), self.width.clone());
         let crossed = page.clone();
         let follow = canvas(move |bounds, _, cx| {
-            // The first frame lays out wide; one that finds the page on the other side of the line draws again, once
+            // The first frame lays out wide; one that finds the page on the other side of a line draws again, once
             // this frame is done: a refresh asked for while drawing is dropped.
-            if width.replace(Some(bounds.size.width)).is_some_and(|was| was < least) != (bounds.size.width < least) {
+            let sides = |width: Pixels| (width < least, width - taken < stack_below);
+            if width.replace(Some(bounds.size.width)).map_or((false, false), sides) != sides(bounds.size.width) {
                 let crossed = crossed.clone();
                 cx.defer(move |cx| {
                     crossed.update(cx, |_, cx| cx.notify()).ok();
