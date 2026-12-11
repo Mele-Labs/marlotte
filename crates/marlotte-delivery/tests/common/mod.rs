@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{Config, Disk, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{Config, Disk, Fleet, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_FLEETD, BUNDLE_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -119,6 +119,34 @@ impl Relaunch for FakeRelaunch {
     }
 }
 
+/// A Fleet that answers with `pid`, or not at all, and records each call in order. It stops and starts nothing.
+#[derive(Default)]
+pub struct FakeFleet {
+    pub pid: Option<u32>,
+    pub stop_fails: bool,
+    pub calls: RefCell<Vec<String>>,
+}
+
+impl Fleet for FakeFleet {
+    fn pid(&self) -> Result<u32, String> {
+        self.calls.borrow_mut().push("status".into());
+        self.pid.ok_or_else(|| "Fleet isn't running".into())
+    }
+
+    fn stop(&self, pid: u32) -> Result<(), String> {
+        self.calls.borrow_mut().push(format!("stop {pid}"));
+        if self.stop_fails {
+            return Err("still running".into());
+        }
+        Ok(())
+    }
+
+    fn start(&self) -> Result<(), String> {
+        self.calls.borrow_mut().push("start".into());
+        Ok(())
+    }
+}
+
 /// An installed app, a data dir and a feed, all in one temp dir.
 pub struct World {
     pub dir: tempfile::TempDir,
@@ -149,6 +177,12 @@ impl World {
         self.dir.path().join("Application Support/Marlotte")
     }
 
+    /// Puts `fleetd` in the installed app as its `marlotte-fleetd`.
+    pub fn install_fleetd(&self, fleetd: &str) {
+        fs::create_dir_all(self.app().join("Contents/MacOS")).unwrap();
+        fs::write(self.app().join(BUNDLED_FLEETD), fleetd).unwrap();
+    }
+
     /// Which build the installed app is.
     pub fn installed(&self) -> String {
         fs::read_to_string(self.app().join("Contents/Resources/which")).unwrap()
@@ -173,7 +207,12 @@ impl World {
 
     /// Publishes a build with a real zip of a stand-in Marlotte.app whose `which` file names it.
     pub fn publish(&mut self, tag: &str, channels: &[&str]) -> Manifest {
-        let zip = make_zip(&self.dir.path().join("build").join(tag), tag);
+        self.publish_with_fleetd(tag, channels, None)
+    }
+
+    /// As [`publish`](Self::publish), the app carrying `fleetd` as its `marlotte-fleetd` when given.
+    pub fn publish_with_fleetd(&mut self, tag: &str, channels: &[&str], fleetd: Option<&str>) -> Manifest {
+        let zip = make_zip_with_fleetd(&self.dir.path().join("build").join(tag), tag, fleetd);
         let manifest = manifest(tag, channels, &zip);
         self.publish_raw(tag, Some(serde_json::to_vec(&manifest).unwrap()), Some(zip));
         manifest
@@ -231,9 +270,18 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
 
 /// Zips a stand-in Marlotte.app made in `dir`, as `scripts/bundle-app` does.
 pub fn make_zip(dir: &Path, which: &str) -> Vec<u8> {
+    make_zip_with_fleetd(dir, which, None)
+}
+
+/// As [`make_zip`], the app carrying `fleetd` as its `marlotte-fleetd` when given.
+pub fn make_zip_with_fleetd(dir: &Path, which: &str, fleetd: Option<&str>) -> Vec<u8> {
     let app = dir.join("Marlotte.app");
     fs::create_dir_all(app.join("Contents/Resources")).unwrap();
     fs::write(app.join("Contents/Resources/which"), which).unwrap();
+    if let Some(fleetd) = fleetd {
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join(BUNDLED_FLEETD), fleetd).unwrap();
+    }
     // Enough bytes that do not compress that a download takes several reads.
     let mut seed = 0x2545_f491_u32;
     let filler: Vec<u8> = (0..200_000)

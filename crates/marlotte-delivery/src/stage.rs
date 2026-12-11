@@ -184,7 +184,7 @@ pub(crate) fn stage(layout: &Layout, disk: &dyn Disk, verify: &dyn Verify, downl
     Ok(Staged { build: downloaded.build.clone(), app })
 }
 
-fn sha256(path: &Path) -> io::Result<String> {
+pub(crate) fn sha256(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hasher)?;
     Ok(hex(&hasher.finalize()))

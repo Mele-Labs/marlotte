@@ -3784,7 +3784,12 @@ version = "0.0.0"
 dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
+ "marlotte-delivery",
+ "marlotte-fleet-api",
+ "marlotte-fleet-client",
  "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

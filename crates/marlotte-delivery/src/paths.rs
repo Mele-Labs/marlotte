@@ -63,6 +63,11 @@ impl Layout {
         self.updates.join("recovered.json")
     }
 
+    /// Left by `confirm_healthy` when the switch it confirms changed `marlotte-fleetd`, until Fleet is restarted.
+    pub fn fleetd_changed(&self) -> PathBuf {
+        self.updates.join("fleetd-changed")
+    }
+
     pub fn downloads(&self) -> PathBuf {
         self.updates.join("downloads")
     }

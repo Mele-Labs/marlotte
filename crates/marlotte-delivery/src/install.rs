@@ -75,6 +75,10 @@ pub(crate) struct Pending {
     /// `build` confirms it started.
     #[serde(default)]
     pub revert: bool,
+    /// The swap to `build` changes the bundled `marlotte-fleetd`, so Fleet is restarted once `build` is healthy.
+    /// Decided while both bundles exist, since the one left may be gone by then.
+    #[serde(default)]
+    pub fleetd_changed: bool,
 }
 
 impl Pending {
