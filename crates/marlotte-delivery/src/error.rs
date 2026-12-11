@@ -1,0 +1,58 @@
+use std::fmt;
+use std::path::PathBuf;
+
+/// Why an update step failed. Each failure state the updater shows has its own variant, so the UI never has to read a
+/// message to know which one it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UpdateError {
+    /// The Releases feed or a build's manifest could not be read: offline, rate-limited, or GitHub answered an error.
+    CheckFailed { cause: String },
+    /// The download stopped part way. `bytes` of `total` are kept on disk, so a second `download` resumes from there.
+    DownloadInterrupted { bytes: u64, total: u64, cause: String },
+    /// There is not enough free space at `path` for what has to be written there.
+    NotEnoughSpace { needed: u64, free: u64, path: PathBuf },
+    /// The downloaded zip is not the one the manifest describes. It is deleted, so the next download starts over.
+    ShaMismatch { expected: String, actual: String },
+    /// The unpacked app's signature is broken, or it is not signed by Marlotte Dev as the manifest and the pin say.
+    SignatureMismatch { cause: String },
+    /// `ditto` could not unpack the zip, or the zip holds no Marlotte.app.
+    UnpackFailed { cause: String },
+    /// There is no kept previous build to go back to.
+    NoPreviousBuild,
+    /// Reading, writing or moving a file failed.
+    Io { cause: String },
+}
+
+impl UpdateError {
+    /// One line for the operation log's `cause`.
+    pub fn cause(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::CheckFailed { cause } => write!(f, "check failed: {cause}"),
+            Self::DownloadInterrupted { bytes, total, cause } => {
+                write!(f, "download interrupted at {bytes} of {total} bytes: {cause}")
+            }
+            Self::NotEnoughSpace { needed, free, path } => {
+                write!(f, "not enough disk space at {}: {needed} bytes needed, {free} free", path.display())
+            }
+            Self::ShaMismatch { expected, actual } => write!(f, "sha256 mismatch: the manifest says {expected}, the zip is {actual}"),
+            Self::SignatureMismatch { cause } => write!(f, "signature mismatch: {cause}"),
+            Self::UnpackFailed { cause } => write!(f, "unpack failed: {cause}"),
+            Self::NoPreviousBuild => write!(f, "no previous build is kept"),
+            Self::Io { cause } => write!(f, "{cause}"),
+        }
+    }
+}
+
+impl std::error::Error for UpdateError {}
+
+impl From<std::io::Error> for UpdateError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io { cause: error.to_string() }
+    }
+}
