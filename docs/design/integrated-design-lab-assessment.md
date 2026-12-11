@@ -114,7 +114,7 @@ A test fails if a pairing claims `equivalent` while its recorded sizes differ.
 | L3 | `LabScope`, the specimen snapshot refactor, the no-Fleet test | Implementation subagent | Tests, and a theme switch in the Lab that leaves the app's saved appearance unchanged |
 | L4 | `pairings.json`, the audit as data, fixture corrections, the comparison views | Implementation subagent | The equivalence test, and no `equivalent` pair with unequal sizes |
 | L5 | `motion::Driven`, `ScenarioClock`, the timeline, first scenarios | Implementation subagent | Deterministic replay and scrubbing in both themes, Reduce Motion |
-| L6 | Native screenshots and interaction evidence | Lead engineer | Stage 2 UX review, then the 18 criteria |
+| L6 | Native screenshots and interaction evidence | Lead engineer | Stage 2 UX review, then the 17 acceptance criteria |
 
 ## 10. The owner's ruling on sequence (10 Dec 2026)
 
