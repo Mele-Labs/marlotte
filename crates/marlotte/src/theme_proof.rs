@@ -19,6 +19,7 @@ use crate::labels::{label_root, labelled, Labelled};
 use crate::shared_states::{ring_around, tab_root};
 use crate::theme::pack::{Art, Fit};
 use crate::theme::{self, CrewStep, IllustrationPick, PackRef, Report, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
+use crate::view_state::{AcrossSwitch, ScrollPlace};
 
 pub const PATTERNS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/design/fixtures/test-pattern");
 pub const CREW_A: &str = "test-pattern-crew-a";
@@ -91,10 +92,8 @@ pub struct ThemeProof {
     pub blocks: Vec<Entity<Block>>,
     pub evidence: Arc<Image>,
     pub checks: Checks,
-    /// The generation this view last drew with.
-    pub drawn: u64,
     /// The top block and its offset, taken from the layout before a switch and restored from the one after.
-    anchor: Option<(usize, gpui::Pixels)>,
+    anchor: AcrossSwitch<Option<ScrollPlace>>,
     report: Option<SharedString>,
 }
 
@@ -110,10 +109,14 @@ impl ThemeProof {
                 .collect(),
             evidence,
             checks: Checks::Idle,
-            drawn: 0,
-            anchor: None,
+            anchor: AcrossSwitch::new(),
             report: None,
         }
+    }
+
+    /// The generation this view last drew with.
+    pub fn drawn(&self) -> u64 {
+        self.anchor.drawn()
     }
 
     pub fn evidence() -> Arc<Image> {
@@ -390,19 +393,9 @@ pub fn state_words(state: &str) -> &'static str {
 impl Render for ThemeProof {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
-        if let Some((ix, delta)) = self.anchor.take() {
-            if let Some(item) = self.scroll.bounds_for_item(ix) {
-                let offset = self.scroll.offset();
-                self.scroll.set_offset(point(offset.x, self.scroll.bounds().top() + delta - item.top()));
-            }
-        }
-        if theme.generation != self.drawn {
-            if self.drawn != 0 {
-                // The child bounds are still the old layout's: note the anchor now, restore it once the new one is laid out.
-                self.anchor = Some(self.scroll.logical_scroll_top());
-                window.request_animation_frame();
-            }
-            self.drawn = theme.generation;
+        let scroll = self.scroll.clone();
+        if let Some(Some(place)) = self.anchor.frame(theme.generation, window, || ScrollPlace::of_children(&scroll)) {
+            place.restore_children(&self.scroll);
         }
         let reduce_motion = cx.reduce_motion();
         let selection = &theme.selection;

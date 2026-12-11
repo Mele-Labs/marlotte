@@ -40,7 +40,7 @@ fn heading(window: WindowHandle<ThemeProof>, cx: &TestAppContext) -> Bounds<Pixe
 }
 
 fn drawn(window: WindowHandle<ThemeProof>, cx: &mut TestAppContext) -> u64 {
-    window.update(cx, |proof, _, _| proof.drawn).unwrap()
+    window.update(cx, |proof, _, _| proof.drawn()).unwrap()
 }
 
 /// Delivers the frame each window asked for, as the display link would.

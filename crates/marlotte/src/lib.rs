@@ -11,6 +11,7 @@ pub mod shared_states;
 pub mod theme;
 pub mod theme_proof;
 pub mod toast;
+pub mod view_state;
 pub mod voyage_row_fixture;
 pub mod voyage_slice;
 
