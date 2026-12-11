@@ -73,3 +73,58 @@ pub fn find(component: &str, state: &str, theme: &str, character_art: bool) -> O
             && reference.character_art.is_none_or(|shown| shown == character_art)
     })
 }
+
+/// How far a reference can stand for the native component, from `design/reference/pairings.json`.
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "kebab-case")]
+pub enum Verdict {
+    /// The same content at the same logical size: a fidelity comparison, with a score.
+    Equivalent,
+    /// The same parts with different content: not a fidelity comparison, and no score.
+    AnatomyOnly,
+    /// No accepted reference.
+    None,
+}
+
+#[derive(Deserialize, Debug)]
+pub struct Pairings {
+    pub pairings: Vec<Pairing>,
+}
+
+/// One reference against the native specimen that draws its component, or, with no state, what a component's other
+/// states and themes have: every catalogue entry has one of those.
+#[derive(Deserialize, Debug)]
+pub struct Pairing {
+    pub component: String,
+    pub state: Option<String>,
+    pub theme: Option<String>,
+    /// `monogram` for the character-art-off reference.
+    pub variant: Option<String>,
+    /// The reference's id in the manifest.
+    pub reference: Option<String>,
+    /// The component's logical size in each, in points: the crop less its outset, and the native component at Fit
+    /// reference.
+    pub reference_size: Option<[f32; 2]>,
+    pub native_size: Option<[f32; 2]>,
+    /// The character-art setting, crew and illustration the native specimen is drawn with.
+    pub assets: Option<serde_json::Value>,
+    /// The fixture the native specimen is drawn from.
+    pub fixture: Option<String>,
+    pub verdict: Verdict,
+    pub why: String,
+}
+
+pub fn pairings() -> &'static Pairings {
+    static PAIRINGS: LazyLock<Pairings> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../../design/reference/pairings.json")).expect("the reference pairings are valid JSON")
+    });
+    &PAIRINGS
+}
+
+/// The pairing for a component in a state and theme: its reference's, or else the component's own.
+pub fn pairing(component: &str, state: &str, theme: &str, character_art: bool) -> Option<&'static Pairing> {
+    let reference = find(component, state, theme, character_art).map(|reference| reference.id.as_str());
+    let all = &pairings().pairings;
+    reference.and_then(|id| all.iter().find(|pairing| pairing.reference.as_deref() == Some(id)))
+        .or_else(|| all.iter().find(|pairing| pairing.component == component && pairing.state.is_none()))
+}

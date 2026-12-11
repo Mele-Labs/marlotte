@@ -11,7 +11,7 @@ Render one with `cargo run -p marlotte --example design-lab -- --component ID --
 <!-- catalogue-index: begin -->
 | Id | Name | States | Source | Drawn by |
 |---|---|---|---|---|
-| `voyage-row` | Voyage row | rest, focused | `crates/marlotte/src/voyage_row_fixture.rs` | The interchange proof |
+| `voyage-row` | Voyage row | rest, focused | `crates/marlotte/src/voyage_row_fixture.rs` | The interchange proof. It has no reference: the `voyage-row` crops show a Document row from the compact list, a different component, so its pairings are `none` |
 | `block-wrapper` | Block wrapper | rest, selected, content-focused, inspecting | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |
 | `shared-states` | Shared states | unavailable, disabled, offline, repair, loading, error | `crates/marlotte/src/shared_states.rs`, in the wrapper of `plugin_host/page.rs` | The plugin proof |
 | `drag-resize` | Drag and resize | handle-focused, hover, grabbed, pointer-held, aimed, resizing, preview-move, preview-copy, placeholder, copy-unavailable, column-aimed | `crates/marlotte/src/plugin_host/page.rs` | The plugin proof |

@@ -1021,3 +1021,48 @@ fn the_voyage_atmosphere_is_drawn_in_10a_and_validation_08_boxes_and_collapses_w
     assert_eq!(drawn("thumbnail", 1024., &mut visual), None);
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn every_catalogue_entry_has_a_pairing_and_every_reference_its_own() {
+    let all = &references::pairings().pairings;
+    for pairing in all {
+        assert!(entry(&pairing.component).is_some(), "{} is not in the catalogue", pairing.component);
+    }
+    // Compare is offered on every entry and opens on its pairing's verdict, `none` included.
+    for listed in CATALOGUE {
+        assert!(all.iter().any(|pairing| pairing.component == listed.id && pairing.state.is_none()), "{} has no pairing", listed.id);
+        for state in listed.states {
+            for theme in [MIDNIGHT, FIELDNOTES] {
+                for art in [true, false] {
+                    assert!(references::pairing(listed.id, state, theme, art).is_some(), "{} {state} {theme}", listed.id);
+                }
+            }
+        }
+    }
+    for reference in &references::manifest().references {
+        let named: Vec<_> = all.iter().filter(|pairing| pairing.reference.as_deref() == Some(reference.id.as_str())).collect();
+        let [pairing] = named[..] else { panic!("{} has {} pairings", reference.id, named.len()) };
+        let at = (pairing.component.as_str(), pairing.state.as_deref(), pairing.theme.as_deref());
+        assert_eq!(at, (reference.component.as_str(), Some(reference.state.as_str()), Some(reference.theme.as_str())), "{}", reference.id);
+        assert_eq!(pairing.variant.as_deref() == Some("monogram"), reference.character_art == Some(false), "{}", reference.id);
+        let size = [reference.crop.width - 2. * reference.outset, reference.crop.height - 2. * reference.outset];
+        assert_eq!(pairing.reference_size, Some(size), "{}: the crop less its outset", reference.id);
+        let found = references::pairing(&reference.component, &reference.state, &reference.theme, reference.character_art.unwrap_or(true));
+        assert!(found.is_some_and(|found| std::ptr::eq(found, pairing)), "{} is found by its pick", reference.id);
+    }
+}
+
+#[test]
+fn no_equivalent_pairing_has_unequal_sizes() {
+    for pairing in &references::pairings().pairings {
+        if pairing.verdict != references::Verdict::None {
+            assert!(pairing.reference.is_some(), "{} {:?}: only a reference can be compared", pairing.component, pairing.state);
+        }
+        if pairing.verdict == references::Verdict::Equivalent {
+            let (Some(reference), Some(native)) = (pairing.reference_size, pairing.native_size) else {
+                panic!("{:?} is equivalent with no sizes", pairing.reference)
+            };
+            assert_eq!(reference, native, "{:?} is equivalent at different logical sizes", pairing.reference);
+        }
+    }
+}
