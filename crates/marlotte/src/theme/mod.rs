@@ -1,6 +1,8 @@
 //! The runtime theme: one immutable, numbered snapshot resolved from the selected appearance, crew and illustration
 //! packs. Views read [`current`] once per frame. [`select`] builds and checks a whole candidate before publishing it,
-//! so a refused selection leaves the previous snapshot drawn and the saved preference untouched.
+//! so a refused selection leaves the previous snapshot drawn and the saved preference untouched. A view drawn under a
+//! [`Scope`] of its own, as the Design Lab's specimens are, reads the scope's snapshot instead, which [`preview`]
+//! resolves without saving or publishing anything.
 
 pub mod pack;
 pub mod registry;
@@ -12,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gpui::{px, App, BorrowAppContext, Context, FontWeight, Global, Hsla, Pixels, SharedString, Styled, TextSystem, Window};
+use gpui::{px, App, BorrowAppContext, Context, Entity, FontWeight, Global, Hsla, Pixels, SharedString, Styled, TextSystem, Window};
 use serde::{Deserialize, Serialize};
 
 use pack::{Art, Decoded, Kind, Pack, Refusal, Store, Token};
@@ -195,6 +197,7 @@ pub struct CrewLook<'a> {
     pub monogram: &'static str,
 }
 
+#[derive(Clone)]
 pub struct ThemeSnapshot {
     pub generation: u64,
     pub selection: Selection,
@@ -203,9 +206,21 @@ pub struct ThemeSnapshot {
     builtin_crew: Option<Arc<Pack>>,
     pub illustration: Option<Arc<Pack>>,
     families: BTreeMap<String, SharedString>,
+    /// Reduce Motion as a scope sets it; `None` follows the app's.
+    reduce_motion: Option<bool>,
 }
 
 impl ThemeSnapshot {
+    /// Whether to draw stills in place of motion: the scope's setting, or else the app's.
+    pub fn reduce_motion(&self, cx: &App) -> bool {
+        self.reduce_motion.unwrap_or_else(|| cx.reduce_motion())
+    }
+
+    /// This snapshot with Reduce Motion set for its scope, whatever the app's.
+    pub fn with_reduce_motion(self, on: bool) -> Self {
+        ThemeSnapshot { reduce_motion: Some(on), ..self }
+    }
+
     pub fn color(&self, role: &str) -> Hsla {
         match self.appearance.tokens.get(role) {
             Some(Token::Color(color)) => *color,
@@ -363,6 +378,32 @@ pub fn current(cx: &App) -> Arc<ThemeSnapshot> {
     cx.global::<Theme>().current.clone()
 }
 
+/// What a view draws under: the app's snapshot, or a local one of its own, such as the Design Lab's preview, which
+/// changes without touching the app's.
+#[derive(Clone, Default)]
+pub enum Scope {
+    #[default]
+    App,
+    Local(Entity<Arc<ThemeSnapshot>>),
+}
+
+impl Scope {
+    /// The snapshot to draw this frame with. Take it once at the top of `render`.
+    pub fn theme(&self, cx: &App) -> Arc<ThemeSnapshot> {
+        match self {
+            Scope::App => current(cx),
+            Scope::Local(snapshot) => snapshot.read(cx).clone(),
+        }
+    }
+}
+
+/// Resolves `selection` in full into a snapshot numbered `generation`, for a scope of its own. Nothing is saved or
+/// published: the app's snapshot and its saved preference stay as they are.
+pub fn preview(selection: Selection, generation: u64, cx: &mut App) -> Result<ThemeSnapshot, Report> {
+    let text = cx.text_system().clone();
+    cx.update_global::<Theme, _>(|theme, _| theme.resolver.build(selection, generation, &text))
+}
+
 /// Copies a pack into the store and checks it. The selection does not change.
 pub fn import(source: &Path, cx: &mut App) -> Result<PackRef, Report> {
     let resolver = &mut cx.global_mut::<Theme>().resolver;
@@ -408,7 +449,7 @@ impl Resolver {
             };
             (slot.to_owned(), self.face(names, text))
         }).collect();
-        Ok(ThemeSnapshot { generation, selection, appearance, crew, builtin_crew, illustration, families })
+        Ok(ThemeSnapshot { generation, selection, appearance, crew, builtin_crew, illustration, families, reduce_motion: None })
     }
 
     /// Explicit choice, then the preset, then the built-in pack.

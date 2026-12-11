@@ -13,6 +13,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     canvas, deferred, div, linear_color_stop, linear_gradient, prelude::*, px, transparent_black, AccessibleAction, AnyElement, AnyView, App, Bounds,
@@ -310,6 +311,8 @@ pub struct Page {
     /// Two columns drawn one above the other, the first then the second, where the width the page leaves them, past
     /// its padding and an inspector beside them, is under `columns_stack_below`. Set as the page draws.
     pub stacked: bool,
+    /// What the page, its toast and its blocks' custom views draw under.
+    scope: theme::Scope,
 }
 
 impl Page {
@@ -365,7 +368,15 @@ impl Page {
             above: None,
             customising: false,
             stacked: false,
+            scope: theme::Scope::App,
         }
+    }
+
+    /// Draws the page, its toast and its blocks' custom views under `scope`. Set it before the first frame, which makes
+    /// the custom views.
+    pub fn set_scope(&mut self, scope: theme::Scope, cx: &mut Context<Self>) {
+        self.toast.update(cx, |toast, _| toast.scope = scope.clone());
+        self.scope = scope;
     }
 
     /// The blocks' scroll.
@@ -1008,7 +1019,7 @@ impl Page {
             };
             block.update(cx, |block, cx| match make {
                 Some(make) if enabled && block.view.is_none() => {
-                    block.view = Some(make(&block.spec["fields"], block.content.clone(), cx));
+                    block.view = Some(make(&block.spec["fields"], block.content.clone(), self.scope.clone(), cx));
                 }
                 _ if !enabled => block.view = None,
                 _ => {}
@@ -1035,7 +1046,7 @@ impl Page {
     }
 
     /// The block at `place` in its wrapper.
-    fn wrapper(&self, place: usize, block: &Entity<Block>, landing: Option<Landing>, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn wrapper(&self, place: usize, block: &Entity<Block>, landing: Option<Landing>, theme: &Arc<ThemeSnapshot>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
         let spot = self.spot_at(place);
         let instance = block.read(cx).spec["instance_id"].as_str().unwrap_or_default().to_owned();
@@ -1454,7 +1465,7 @@ impl Page {
     /// The inspector for `block`: a panel beside the blocks, or, as a `sheet`, the whole page with Close at its top left.
     /// Its sections are Layout & Placement, Source binding where the block names its source or another view shares it,
     /// and the block.
-    fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &ThemeSnapshot, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn inspector(&self, block: &Entity<Block>, sheet: bool, theme: &Arc<ThemeSnapshot>, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let id = block.entity_id();
         let page = cx.entity().downgrade();
         let data = block.read(cx);
@@ -1467,7 +1478,7 @@ impl Page {
     }
 
     /// Layout & Placement: the block's column and place, its width on the grid, and its height with the presets.
-    fn placement(&self, id: EntityId, data: &Block, page: WeakEntity<Self>, theme: &ThemeSnapshot, window: &Window, cx: &App) -> AnyElement {
+    fn placement(&self, id: EntityId, data: &Block, page: WeakEntity<Self>, theme: &Arc<ThemeSnapshot>, window: &Window, cx: &App) -> AnyElement {
         let spot = self.spot(id).unwrap_or(Spot::new(0, 0));
         let at = format!("position {} of {}", spot.index + 1, self.columns[spot.column].len);
         let column = match self.columns.len() {
@@ -1579,7 +1590,7 @@ impl Render for Page {
         self.make_views(cx);
         self.rehome_focus(window, cx);
         self.watch(window, cx);
-        let theme = theme::current(cx);
+        let theme = self.scope.theme(cx);
         let landing = self.landing(cx);
         let mut wrappers = self.blocks.clone().iter().enumerate()
             .map(|(place, block)| self.wrapper(place, block, landing, &theme, window, cx))

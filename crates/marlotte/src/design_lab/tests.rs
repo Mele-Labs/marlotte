@@ -178,7 +178,7 @@ fn the_lab_controls_take_focus_and_press_from_the_keyboard() {
     assert_eq!(focused(&mut visual), Some(fieldnotes.clone()));
     assert!(visual.debug_bounds(Box::leak(format!("{midnight}-check").into_boxed_str())).is_some());
     press(&mut visual, "space");
-    assert_eq!(visual.update(|_, cx| theme::current(cx).appearance.manifest.id.clone()), FIELDNOTES);
+    assert_eq!(visual.update(|_, cx| lab.read(cx).theme(cx).appearance.manifest.id.clone()), FIELDNOTES);
     assert!(visual.debug_bounds(Box::leak(format!("{fieldnotes}-check").into_boxed_str())).is_some());
     assert!(visual.debug_bounds(Box::leak(format!("{midnight}-check").into_boxed_str())).is_none());
 
@@ -191,11 +191,68 @@ fn the_lab_controls_take_focus_and_press_from_the_keyboard() {
     }
     assert_eq!(focused(&mut visual).as_deref(), Some("reduce-motion"));
     press(&mut visual, "enter");
-    assert!(visual.update(|_, cx| cx.reduce_motion()));
+    assert!(visual.update(|_, cx| lab.read(cx).theme(cx).reduce_motion(cx)));
     let labelled = visual.update(|window, cx| {
         cx.global::<crate::labels::LabelBook>().find(window.window_handle().window_id(), gpui::Role::Button, "Reduce Motion: On").is_some()
     });
     assert!(labelled, "Reduce Motion is a button named for its state");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_theme_switch_in_the_lab_leaves_the_apps_appearance_as_it_was() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-app-appearance");
+    cx.update(|cx| install(&dir, cx));
+    let saved = fs::read(dir.join("appearance.json")).ok();
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    window.update(&mut cx, |lab, _, cx| {
+        lab.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx);
+        lab.set_reduce_motion(true, cx);
+    }).unwrap();
+    cx.run_until_parked();
+
+    let previewed = window.read_with(&cx, |lab, cx| (lab.theme(cx).appearance.manifest.id.clone(), lab.theme(cx).reduce_motion(cx))).unwrap();
+    assert_eq!(previewed, (FIELDNOTES.into(), true), "the Lab previews Fieldnotes with Reduce Motion on");
+    let app = cx.update(|cx| (theme::current(cx).appearance.manifest.id.clone(), cx.reduce_motion()));
+    assert_eq!(app, (MIDNIGHT.into(), false), "the app still draws Midnight, Reduce Motion as it was");
+    assert_eq!(fs::read(dir.join("appearance.json")).ok(), saved, "and its saved appearance is unchanged");
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// A feed that fails the test if anything calls Fleet.
+struct Panics;
+
+impl Feed for Panics {
+    fn poll(&mut self) -> Option<Delivery> {
+        None
+    }
+
+    fn call(&mut self, call: Call) {
+        panic!("a specimen called Fleet: {call:?}");
+    }
+}
+
+#[test]
+fn no_specimen_calls_fleet() {
+    let mut cx = TestAppContext::build_with_text_system(gpui::TestDispatcher::new(0), None, Arc::new(gpui_apple::AppleTextSystem::new()));
+    let dir = scratch("lab-no-fleet");
+    cx.update(|cx| install(&dir, cx));
+    let window: WindowHandle<DesignLab> = cx.add_window(DesignLab::new);
+    window.update(&mut cx, |lab, _, _| lab.scope.feed = Rc::new(RefCell::new(Panics))).unwrap();
+    let mut visual = VisualTestContext::from_window(window.into(), &cx);
+    for entry in CATALOGUE {
+        for state in entry.states {
+            window.update(&mut visual, |lab, window, cx| lab.show(entry.id, state, window, cx)).unwrap();
+            visual.run_until_parked();
+        }
+    }
+    // The action card's Approve, pressed: the card locks, and nothing goes out.
+    window.update(&mut visual, |lab, window, cx| lab.show("action-card", "focused", window, cx)).unwrap();
+    visual.run_until_parked();
+    visual.simulate_keystrokes("cmd-enter");
+    visual.run_until_parked();
+    assert!(visual.update(|window, cx| cx.global::<crate::labels::LabelBook>().find(window.window_handle().window_id(), gpui::Role::Button, "Approving…").is_some()));
     fs::remove_dir_all(dir).unwrap();
 }
 
@@ -261,7 +318,7 @@ fn a_theme_switch_redraws_the_pick_in_place() {
     let midnight = lab.frame();
 
     lab.update(|lab, _, cx| lab.switch(|selection| selection.explicit.appearance = built_in(FIELDNOTES), cx));
-    assert_eq!(lab.read(|_, cx| theme::current(cx).appearance.manifest.id.clone()), FIELDNOTES);
+    assert_eq!(lab.read(|lab, cx| lab.theme(cx).appearance.manifest.id.clone()), FIELDNOTES);
     let fieldnotes = lab.frame();
     assert_eq!(lab.read(|lab, _| (lab.pick, lab.native.entity_id())), (pick, native), "the same pick, the same mounted component");
     assert_eq!(fieldnotes.dimensions(), midnight.dimensions());
@@ -528,7 +585,7 @@ fn a_card_is_drawn_from_its_card_roles_borderless_in_midnight_and_elevated_in_a_
             lab.switch(|selection| selection.explicit.appearance = built_in(id), cx);
             lab.show("block-wrapper", "rest", window, cx);
         });
-        let (theme, scale) = lab.cx.update_window(lab.window.into(), |_, window, cx| (theme::current(cx), window.scale_factor())).unwrap();
+        let (theme, scale) = lab.cx.update_window(lab.window.into(), |view, window, cx| (view.downcast::<DesignLab>().unwrap().read(cx).theme(cx), window.scale_factor())).unwrap();
         let frame = lab.frame();
         let pixel = |x: f32, y: f32| {
             let pixel = frame.get_pixel(((inset + x) * scale) as u32, ((inset + y) * scale) as u32).0;
@@ -591,8 +648,8 @@ fn an_on_control_reads_in_primary_edged_in_primary_and_fit_reference_keeps_its_p
         lab.show("crew-avatar", "neutral", window, cx);
     });
     // Each control's bounds by name, and the role nearest a point on its left edge at its middle and one inside it.
-    let look = |lab: &mut Lab| lab.cx.update_window(lab.window.into(), |_, window, cx| {
-        let theme = theme::current(cx);
+    let look = |lab: &mut Lab| lab.cx.update_window(lab.window.into(), |view, window, cx| {
+        let theme = view.downcast::<DesignLab>().unwrap().read(cx).theme(cx);
         let image = render_now(window, cx).unwrap();
         let book = cx.global::<crate::labels::LabelBook>();
         let id = window.window_handle().window_id();
@@ -665,7 +722,7 @@ fn reduce_motion_draws_the_poster_in_place_of_the_motion() {
         lab.show("crew-avatar", "working", window, cx);
     });
     // One frame of the Lab per frame of the motion, each caught halfway through its turn.
-    let step = lab.read(|_, cx| theme::current(cx).crew("first-mate", "working").art.unwrap().frame);
+    let step = lab.read(|lab, cx| lab.theme(cx).crew("first-mate", "working").art.unwrap().frame);
     lab.cx.advance_clock(step / 2);
     let mut moving = Vec::new();
     for _ in 0..6 {
@@ -675,7 +732,7 @@ fn reduce_motion_draws_the_poster_in_place_of_the_motion() {
     for (a, first) in moving.iter().enumerate() {
         assert!(moving[a + 1..].iter().all(|later| later != first), "frame {a} of the motion was caught twice");
     }
-    lab.update(|_, _, cx| cx.set_reduce_motion(true));
+    lab.update(|lab, _, cx| lab.set_reduce_motion(true, cx));
     let still = lab.frame();
     assert!(moving.iter().all(|frame| *frame != still), "the poster, not a frame of the motion");
     // What it draws is the poster: the art is fitted whole and centred, so the avatar's centre is the poster's.
@@ -703,7 +760,7 @@ fn the_still_and_the_motion_draw_in_one_box_inside_the_avatars_rounded_border() 
         lab.switch(|selection| selection.explicit.crew = pack(CREW_A), cx);
         lab.show("crew-avatar", "working", window, cx);
     });
-    let window = lab.read(|_, cx| theme::current(cx).color("window"));
+    let window = lab.read(|lab, cx| lab.theme(cx).color("window"));
     let window = window.to_rgb();
     let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
     // Where the art lies along the avatar's middle row, and what is drawn just inside its frame's top-left corner.
@@ -719,7 +776,7 @@ fn the_still_and_the_motion_draw_in_one_box_inside_the_avatars_rounded_border() 
         ((art[0], art[art.len() - 1]), corner)
     }).unwrap();
     let (moving, moving_corner) = look(&mut lab);
-    lab.update(|_, _, cx| cx.set_reduce_motion(true));
+    lab.update(|lab, _, cx| lab.set_reduce_motion(true, cx));
     let (still, still_corner) = look(&mut lab);
     assert_eq!(moving, still, "the motion spans {moving:?} of the avatar's middle row, the still {still:?}");
     // The art's own light edge never reaches the frame's rounded corner.
@@ -759,7 +816,7 @@ fn the_avatar_contains_or_covers_its_art_as_the_crew_pack_declares() {
             lab.switch(|selection| selection.explicit.crew = pack(&id), cx);
             lab.show("crew-avatar", "neutral", window, cx);
         });
-        let window = lab.read(|_, cx| theme::current(cx).color("window")).to_rgb();
+        let window = lab.read(|lab, cx| lab.theme(cx).color("window")).to_rgb();
         let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
         lab.cx.update_window(lab.window.into(), |_, window_, cx| {
             let image = render_now(window_, cx).unwrap();
@@ -788,8 +845,8 @@ fn the_crew_portraits_are_contained_at_every_avatar_size() {
         lab.switch(|selection| selection.explicit.crew = Some(portraits::shipped()), cx);
         lab.show("crew-portraits", "window", window, cx);
     });
-    let (window, hairline, radius) = lab.read(|_, cx| {
-        let theme = theme::current(cx);
+    let (window, hairline, radius) = lab.read(|lab, cx| {
+        let theme = lab.theme(cx);
         (theme.color("window").to_rgb(), f32::from(theme.layout("hairline")), f32::from(theme.length("radius-md")))
     });
     let window = [window.r, window.g, window.b].map(|channel| (channel * 255.).round() as u8);
@@ -854,10 +911,10 @@ fn the_crew_portraits_draw_at_their_frames_pixel_size() {
         lab.switch(|selection| selection.explicit.crew = Some(portraits::shipped()), cx);
         lab.show("crew-portraits", "window", window, cx);
     });
-    lab.cx.update_window(lab.window.into(), |_, window, cx| {
+    lab.cx.update_window(lab.window.into(), |view, window, cx| {
         render_now(window, cx).unwrap();
         let scale = window.scale_factor();
-        let theme = theme::current(cx);
+        let theme = view.downcast::<DesignLab>().unwrap().read(cx).theme(cx);
         let hairline = f32::from(theme.layout("hairline"));
         let renditions = cx.global::<crate::theme_proof::Renditions>();
         for role in registry().crew.roles.keys() {

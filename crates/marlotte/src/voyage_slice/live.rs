@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{div, point, prelude::*, px, App, Div, FocusHandle, KeyDownEvent, Pixels, Role, ScrollHandle, SharedString, Window};
@@ -449,7 +450,7 @@ pub fn action_card(
     press: Option<Press>,
     keys: bool,
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
     reduce_motion: bool,
 ) -> Labelled {
     let role = "first-mate";
@@ -475,7 +476,7 @@ pub fn action_card(
     // A locked button keeps its look and its focus, so a keyboard press doesn't drop focus, but takes no press.
     let locked = |why: &str| {
         let label = with_keys(widest_of(APPROVING, &approve_words), false);
-        inert(button("action-card.approve", label, approve, Look::Filled, window, theme).tab_stop(false), Role::Button, APPROVING, why.to_owned())
+        inert(button("action-card.approve", label, approve, Look::Filled, window, theme).tab_stop(false), Role::Button, APPROVING, why.to_owned(), theme)
     };
     // The card's name and description once Approve goes or is disabled: its new state, then what it says.
     let mut settled_as: Option<(String, String)> = None;

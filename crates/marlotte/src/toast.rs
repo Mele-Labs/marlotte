@@ -30,6 +30,8 @@ pub struct Toast {
     since: Option<Instant>,
     timer: Option<Task<()>>,
     watching: Vec<Subscription>,
+    /// What it draws under: the app's appearance, or its page's scope.
+    pub scope: theme::Scope,
 }
 
 impl Toast {
@@ -45,6 +47,7 @@ impl Toast {
             since: None,
             timer: None,
             watching: Vec::new(),
+            scope: theme::Scope::App,
         }
     }
 
@@ -128,7 +131,7 @@ impl Render for Toast {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.watch(window, cx);
         let Some(words) = self.words.clone() else { return div().into_any_element() };
-        let theme = theme::current(cx);
+        let theme = self.scope.theme(cx);
         let undo = self.undo_run.clone().map(|run| {
             let pressed = button("toast-undo", "Undo ⌘Z", &self.undo, Look::Open, window, &theme)
                 .debug_selector(|| "toast-undo".into())
@@ -147,7 +150,7 @@ impl Render for Toast {
             .children(undo);
         let toast = labelled(toast, Role::Group, words);
         // It comes in at the popover's pace, and under Reduce Motion it is simply there.
-        if cx.reduce_motion() {
+        if theme.reduce_motion(cx) {
             return toast.into_any_element();
         }
         let motion = &registry().host.motion;

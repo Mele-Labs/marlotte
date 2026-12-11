@@ -5,6 +5,7 @@
 //! tooltip, the menu and the focus ring.
 
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
@@ -16,7 +17,7 @@ use serde::Deserialize;
 
 use crate::glyphs::{glyph, Glyph, SIDE};
 use crate::labels::{labelled, labelled_disabled, Labelled};
-use crate::theme::{self, registry::registry, ThemeSnapshot};
+use crate::theme::{registry::registry, ThemeSnapshot};
 
 /// A shared state a kind's fixtures can ask for.
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -185,7 +186,7 @@ pub fn state_body(
     recover: Option<(&FocusHandle, Run)>,
     read: Option<(&FocusHandle, Run)>,
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> impl IntoElement {
     let (headline, detail) = state.words(plugin);
     let body = div().id(id.clone()).size_full().flex().flex_col().gap(theme.space("2"));
@@ -255,11 +256,11 @@ pub fn unusable_button(
     id: impl Into<gpui::ElementId>,
     words: impl Into<SharedString>,
     why: impl Into<SharedString>,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> Labelled {
     let words = words.into();
     let recessed = look(theme.text("label-md").apply(div().id(id.into())), Look::Recessed, theme).child(words.clone());
-    inert(recessed, Role::Button, words, why)
+    inert(recessed, Role::Button, words, why, theme)
 }
 
 /// A button whose kind is off for now, such as the scope's disabled Accent button: the `disabled-surface` fill and
@@ -269,19 +270,19 @@ pub fn disabled_button(
     id: impl Into<gpui::ElementId>,
     words: impl Into<SharedString>,
     why: impl Into<SharedString>,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> Labelled {
     let words = words.into();
     let disabled = look(theme.text("label-md").apply(div().id(id.into())), Look::Disabled, theme).child(words.clone());
-    inert(disabled, Role::Button, words, why)
+    inert(disabled, Role::Button, words, why, theme)
 }
 
 /// A control the person can't use here: marked disabled on its accessibility node, with `why` as its description and
 /// in the shared tooltip on hover. It takes no tab stop, so the pointer and assistive technology are how its reason
 /// is read.
-pub fn inert(element: Stateful<Div>, role: Role, name: impl Into<SharedString>, why: impl Into<SharedString>) -> Labelled {
+pub fn inert(element: Stateful<Div>, role: Role, name: impl Into<SharedString>, why: impl Into<SharedString>, theme: &Arc<ThemeSnapshot>) -> Labelled {
     let why = why.into();
-    labelled_disabled(with_tip(element.aria_description(why.clone()), why), role, name)
+    labelled_disabled(with_tip(element.aria_description(why.clone()), why, theme), role, name)
 }
 
 /// A square button drawn in `look` that shows `glyph` in place of words, such as ☰. Its accessible name is the
@@ -297,18 +298,21 @@ pub fn icon_button(id: impl Into<gpui::ElementId>, shows: Glyph, focus: &FocusHa
 /// The shared tooltip's view, which gpui shows on hover after its delay.
 pub struct Tip {
     words: SharedString,
+    /// The snapshot its control was drawn with, so it matches the control's scope.
+    theme: Arc<ThemeSnapshot>,
 }
 
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        tip(self.words.clone(), &theme::current(cx), cx.reduce_motion())
+        tip(self.words.clone(), &self.theme, self.theme.reduce_motion(cx))
     }
 }
 
-/// Gives `element` the shared tooltip, `words`, shown when the pointer rests on it for gpui's delay.
-pub fn with_tip(element: Stateful<Div>, words: impl Into<SharedString>) -> Stateful<Div> {
-    let words = words.into();
-    element.tooltip(move |_, cx| cx.new(|_| Tip { words: words.clone() }).into())
+/// Gives `element` the shared tooltip, `words`, shown when the pointer rests on it for gpui's delay, drawn with
+/// `theme` as the element is.
+pub fn with_tip(element: Stateful<Div>, words: impl Into<SharedString>, theme: &Arc<ThemeSnapshot>) -> Stateful<Div> {
+    let (words, theme) = (words.into(), theme.clone());
+    element.tooltip(move |_, cx| cx.new(|_| Tip { words: words.clone(), theme: theme.clone() }).into())
 }
 
 /// The shared tooltip as a focused control shows it: under the control, over whatever is drawn after it, and kept
@@ -389,7 +393,7 @@ pub struct MenuItem {
 /// The shared menu, ledger v21: its items in a column on the flat `elevated` fill with a 1pt `divider` edge and no
 /// shadow. Up and Down Arrow move between the items that can be used and Escape runs `close`. The caller places it,
 /// with `menu_below` or its own anchor, opens it with `open_floating`, and moves focus to its first usable item.
-pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<MenuItem>, close: Run, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+pub fn menu(id: impl Into<ElementId>, name: impl Into<SharedString>, items: Vec<MenuItem>, close: Run, window: &Window, theme: &Arc<ThemeSnapshot>) -> Labelled {
     let usable: Vec<FocusHandle> = items.iter().filter_map(|item| item.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
     let checks = items.iter().any(|item| item.on.is_some());
     let rows: Vec<Labelled> = items.into_iter().map(|item| menu_item(item, checks, window, theme)).collect();
@@ -422,7 +426,7 @@ pub fn menu_below(menu: Labelled, theme: &ThemeSnapshot) -> impl IntoElement {
 
 /// A menu item: a toggle's check column where the menu has toggles, then its words. One that can't be used here is
 /// inert, in `disabled-ink`, with its reason.
-fn menu_item(item: MenuItem, checks: bool, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+fn menu_item(item: MenuItem, checks: bool, window: &Window, theme: &Arc<ThemeSnapshot>) -> Labelled {
     let MenuItem { id, words, act, on } = item;
     let role = if on.is_some() { Role::MenuItemCheckBox } else { Role::MenuItem };
     let check = checks.then(|| div().flex_none().size(px(SIDE)).children(on.filter(|on| *on).map(|_| glyph(Glyph::Done, theme.color("primary")))));
@@ -430,7 +434,7 @@ fn menu_item(item: MenuItem, checks: bool, window: &Window, theme: &ThemeSnapsho
         .h(theme.layout("control_height_compact")).px(theme.space("2")).rounded(theme.length("radius-xs"))
         .children(check).child(words.clone());
     match act {
-        Err(why) => inert(row.text_color(theme.color("disabled-ink")), role, words, why),
+        Err(why) => inert(row.text_color(theme.color("disabled-ink")), role, words, why, theme),
         Ok((focus, run)) => {
             let row = row.text_color(theme.color("on-elevated")).track_focus(&focus).tab_stop(true)
                 .hover(|style| style.bg(theme.color("hover"))).active(|style| style.bg(theme.color("pressed")))
@@ -474,7 +478,7 @@ pub fn segmented(
     segments: Vec<Segment>,
     chosen: Option<usize>,
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> Labelled {
     let id = id.into();
     let usable: Vec<FocusHandle> = segments.iter().filter_map(|segment| segment.act.as_ref().ok()).map(|(focus, _)| focus.clone()).collect();
@@ -489,7 +493,7 @@ pub fn segmented(
             .children(on.then(|| div().debug_selector(move || format!("{group}.chosen")).absolute().inset_0().rounded(radius).bg(theme.color("selection"))))
             .child(div().relative().child(words.clone()));
         match act {
-            Err(why) => inert(look(segment, Look::Disabled, theme), Role::RadioButton, words, why),
+            Err(why) => inert(look(segment, Look::Disabled, theme), Role::RadioButton, words, why, theme),
             Ok((focus, run)) => {
                 let segment = segment.text_color(theme.color(if on { "on-selection" } else { "ink-secondary" }))
                     .track_focus(&focus.clone().tab_stop(stop == Some(at))).aria_toggled(Toggled::from(on))

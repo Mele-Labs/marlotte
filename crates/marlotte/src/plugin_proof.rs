@@ -55,16 +55,17 @@ pub struct Matrix {
     pub sweep: Option<((usize, usize), (usize, usize))>,
     sweeping: bool,
     focus: FocusHandle,
+    scope: theme::Scope,
 }
 
-fn matrix(fields: &Value, focus: FocusHandle, cx: &mut App) -> Result<AnyView, String> {
+fn matrix(fields: &Value, focus: FocusHandle, scope: theme::Scope, cx: &mut App) -> Result<AnyView, String> {
     let names = |key: &str| -> Result<Vec<String>, String> {
         let names: Vec<String> = fields[key].as_array().ok_or(format!("fields.{key} is not a list"))?
             .iter().filter_map(|name| name.as_str().map(str::to_owned)).collect();
         if names.is_empty() { Err(format!("fields.{key} is empty")) } else { Ok(names) }
     };
     let (inks, surfaces) = (names("inks")?, names("surfaces")?);
-    Ok(cx.new(|_| Matrix { inks, surfaces, cursor: (0, 0), sweep: None, sweeping: false, focus }).into())
+    Ok(cx.new(|_| Matrix { inks, surfaces, cursor: (0, 0), sweep: None, sweeping: false, focus, scope }).into())
 }
 
 fn luminance(color: Hsla) -> f32 {
@@ -101,7 +102,7 @@ impl Matrix {
 
 impl Render for Matrix {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme::current(cx);
+        let theme = self.scope.theme(cx);
         let focused = self.focus.is_focused(window);
         let min = crate::theme::registry::registry().host.accessibility.min_text_contrast;
         // Every column is at least as wide as its longest ink name, so the columns line up and a narrow block scrolls

@@ -3,11 +3,11 @@
 
 use gpui::{div, point, prelude::*, px, AnyView, App, Context, Entity, Modifiers, MouseButton, MouseMoveEvent, PlatformInput, Window};
 
-use super::{illustrations, portraits};
+use super::{illustrations, portraits, LabScope};
 use crate::plugin_host::page::{Page, Spot};
 use crate::plugin_proof::{column_specs, page_specs, AUDIT};
 use crate::shared_states::Outcome;
-use crate::theme;
+use crate::theme::{self, ThemeSnapshot};
 use crate::theme_proof::{avatar, illustration};
 use crate::voyage_row_fixture::{VoyageRow, EDITED};
 
@@ -19,8 +19,8 @@ pub struct Entry {
     pub specimens: &'static [&'static str],
     /// The host layout length between the frame's edge and the component, for one drawn inside a host page.
     pub inset: Option<&'static str>,
-    /// The component in `state`, as production code draws it.
-    pub mount: fn(state: &str, window: &mut Window, cx: &mut App) -> AnyView,
+    /// The component in `state`, as production code draws it, under the Lab's scope.
+    pub mount: fn(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView,
 }
 
 pub const CATALOGUE: &[Entry] = &[
@@ -259,8 +259,17 @@ pub fn entry(id: &str) -> Option<&'static Entry> {
     CATALOGUE.iter().find(|entry| entry.id == id)
 }
 
-fn voyage_row(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let row = cx.new(|cx| VoyageRow::new(serde_json::from_str(EDITED).expect("the edited Voyage row is JSON"), cx));
+/// A host page of `specs` drawn under the Lab's scope.
+pub fn scoped_page(specs: Vec<serde_json::Value>, scope: &LabScope, cx: &mut App) -> Entity<Page> {
+    cx.new(|cx| {
+        let mut page = Page::new(specs, cx);
+        page.set_scope(scope.theme.clone(), cx);
+        page
+    })
+}
+
+fn voyage_row(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
+    let row = cx.new(|cx| VoyageRow { scope: scope.theme.clone(), ..VoyageRow::new(serde_json::from_str(EDITED).expect("the edited Voyage row is JSON"), cx) });
     if state == "focused" {
         let focus = row.read(cx).focus.clone();
         window.focus(&focus, cx);
@@ -268,8 +277,8 @@ fn voyage_row(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     row.into()
 }
 
-fn block_wrapper(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let page = cx.new(|cx| Page::new(vec![page_specs().remove(AUDIT)], cx));
+fn block_wrapper(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = scoped_page(vec![page_specs().remove(AUDIT)], scope, cx);
     page.update(cx, |page, cx| {
         let block = page.blocks[0].clone();
         match state {
@@ -282,14 +291,14 @@ fn block_wrapper(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     page.into()
 }
 
-fn shared_states(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
+fn shared_states(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
     let outcome = serde_json::from_value::<Outcome>(state.into()).ok();
-    let page = cx.new(|cx| Page::new(vec![page_specs().remove(AUDIT)], cx));
+    let page = scoped_page(vec![page_specs().remove(AUDIT)], scope, cx);
     page.update(cx, |page, cx| page.set_outcome(0, outcome, cx));
     page.into()
 }
 
-fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+fn drag_resize(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
     // The audit alone, so it is the block at the frame's top-left where the reference crop starts; aimed keeps the
     // block above it, for the landing line.
     let (specs, audit_place) = match state {
@@ -297,7 +306,7 @@ fn drag_resize(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
         "preview-move" | "preview-copy" | "placeholder" | "copy-unavailable" | "column-aimed" => (column_specs(), 0),
         _ => (vec![page_specs().remove(AUDIT)], 0),
     };
-    let page = cx.new(|cx| Page::new(specs, cx));
+    let page = scoped_page(specs, scope, cx);
     page.update(cx, |page, cx| {
         let audit = page.blocks[audit_place].clone();
         let id = audit.entity_id();
@@ -388,8 +397,8 @@ fn carry(page: &Entity<Page>, place: usize, over: usize, up: bool, alt: bool, wi
 
 /// A page after a block moved to the other column, with the toast that says so, its Undo focused, after its Undo, or
 /// once it has gone.
-fn toast(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let page = cx.new(|cx| Page::new(column_specs(), cx));
+fn toast(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = scoped_page(column_specs(), scope, cx);
     page.update(cx, |page, cx| {
         let moved = page.blocks[0].entity_id();
         page.grab(moved, false, cx);
@@ -411,8 +420,8 @@ fn toast(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
 
 /// Two columns of the page on its 12-column grid, at the 7/5 default, with the divider focused, or at either end of
 /// the splits.
-fn column_layout(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
-    let page = cx.new(|cx| Page::new(column_specs(), cx));
+fn column_layout(state: &str, scope: &LabScope, window: &mut Window, cx: &mut App) -> AnyView {
+    let page = scoped_page(column_specs(), scope, cx);
     page.update(cx, |page, cx| match state {
         "focused" => window.focus(&page.divider.clone(), cx),
         "split-4-8" => page.split = 4,
@@ -422,39 +431,42 @@ fn column_layout(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     page.into()
 }
 
-/// Draws a production element from the current theme on every render, so a theme switch redraws it in place.
+/// Draws a production element from its scope's theme on every render, so a theme switch redraws it in place. The
+/// draw is given the snapshot and whether Reduce Motion is on.
 struct Drawn {
     state: String,
-    draw: fn(&str, &mut Window, &mut Context<Drawn>) -> gpui::AnyElement,
+    scope: theme::Scope,
+    draw: fn(&str, &ThemeSnapshot, bool) -> gpui::AnyElement,
 }
 
 impl Render for Drawn {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        (self.draw)(&self.state.clone(), window, cx)
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.scope.theme(cx);
+        (self.draw)(&self.state, &theme, theme.reduce_motion(cx))
     }
 }
 
-fn drawn(state: &str, draw: fn(&str, &mut Window, &mut Context<Drawn>) -> gpui::AnyElement, cx: &mut App) -> AnyView {
-    cx.new(|_| Drawn { state: state.to_owned(), draw }).into()
+fn drawn(state: &str, scope: &LabScope, draw: fn(&str, &ThemeSnapshot, bool) -> gpui::AnyElement, cx: &mut App) -> AnyView {
+    cx.new(|_| Drawn { state: state.to_owned(), scope: scope.theme.clone(), draw }).into()
 }
 
 /// The first mate in the state, the role the artwork-pack specimen draws, as its avatar alone.
-fn crew_avatar(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, |state, _, cx| avatar("first-mate", state, &theme::current(cx), cx.reduce_motion()), cx)
+fn crew_avatar(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, scope, |state, theme, reduce_motion| avatar("first-mate", state, theme, reduce_motion), cx)
 }
 
 /// Every role's portrait from the current crew pick, at each avatar size on a surface, through the crew chain, or
 /// under its alignment overlay.
-fn crew_portraits(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, |state, _, cx| portraits::draw(state, &theme::current(cx), cx.reduce_motion()), cx)
+fn crew_portraits(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, scope, portraits::draw, cx)
 }
 
 /// The slot's art, or nothing at all: an empty slot collapses.
-fn illustration_slot(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, |slot, _, cx| div().children(illustration(slot, &theme::current(cx))).into_any_element(), cx)
+fn illustration_slot(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, scope, |slot, theme, _| div().children(illustration(slot, theme)).into_any_element(), cx)
 }
 
 /// The voyage atmosphere art in 10A's banner or validation_08's thumbnail, from the current illustration pick.
-fn voyage_atmosphere(state: &str, _: &mut Window, cx: &mut App) -> AnyView {
-    drawn(state, |state, _, cx| illustrations::draw(state, &theme::current(cx)), cx)
+fn voyage_atmosphere(state: &str, scope: &LabScope, _: &mut Window, cx: &mut App) -> AnyView {
+    drawn(state, scope, |state, theme, _| illustrations::draw(state, theme), cx)
 }

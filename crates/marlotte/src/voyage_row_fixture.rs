@@ -25,17 +25,19 @@ pub struct VoyageRow {
     pub spec: Value,
     pub focus: FocusHandle,
     pub invoked: Option<String>,
+    /// What it draws under.
+    pub scope: theme::Scope,
 }
 
 impl VoyageRow {
     pub fn new(spec: Value, cx: &mut Context<Self>) -> Self {
-        Self { spec, focus: cx.focus_handle().tab_stop(true), invoked: None }
+        Self { spec, focus: cx.focus_handle().tab_stop(true), invoked: None, scope: theme::Scope::App }
     }
 }
 
 impl Render for VoyageRow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme::current(cx);
+        let theme = self.scope.theme(cx);
         let (label_style, action_style) = (theme.text("body-md"), theme.text("label-md"));
         let weight = theme.weight("row-font-weight");
         let action = &self.spec["parts"][ACTION];

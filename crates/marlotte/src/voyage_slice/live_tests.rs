@@ -8,6 +8,7 @@ use std::time::Duration;
 use gpui::{div, point, px, size, AnyView, Bounds, Context, Entity, Modifiers, Pixels, Role, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window};
 
 use super::*;
+use crate::design_lab::LabScope;
 use crate::labels::{label_root, Drawn, LabelBook};
 use crate::shared_states::tab_root;
 use crate::theme;
@@ -278,7 +279,7 @@ fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
 #[test]
 fn a_wrapped_presence_word_drops_its_separator() {
     for (state, wraps) in [("working", false), ("waiting", true)] {
-        let mut lab = mount(&format!("presence-{state}"), move |window, cx| presence_card_specimen(state, window, cx));
+        let mut lab = mount(&format!("presence-{state}"), move |window, cx| presence_card_specimen(state, &LabScope::app(), window, cx));
         let heading = lab.cx.debug_bounds("presence-card.heading").expect("the heading is drawn");
         let separator = lab.cx.debug_bounds("presence-card.separator").expect("the separator is laid out");
         let line = lab.cx.update(|_, cx| theme::current(cx).text("body-md").line_height);
@@ -290,7 +291,7 @@ fn a_wrapped_presence_word_drops_its_separator() {
 
 #[test]
 fn the_receipt_lists_failed_checks_first() {
-    let mut lab = mount("receipt-failed", |window, cx| run_receipt_specimen("failed", window, cx));
+    let mut lab = mount("receipt-failed", |window, cx| run_receipt_specimen("failed", &LabScope::app(), window, cx));
     let summary = "Contrast and focus checks, Failed, 1 failed · 4 passed · 9.4s";
     assert!(lab.find(Role::Region, summary).is_some(), "the receipt is named by its run and how it ended");
     let shown = receipt_summary(&at_mark("failed")).map(|(shape, words, ..)| (shape, words));
@@ -305,7 +306,7 @@ fn the_receipt_lists_failed_checks_first() {
 
 #[test]
 fn command_return_approves_once_and_locks_the_card() {
-    let mut lab = mount("action-approve", |window, cx| action_card_specimen("focused", window, cx));
+    let mut lab = mount("action-approve", |window, cx| action_card_specimen("focused", &LabScope::app(), window, cx));
     let specimen = lab.entity::<ActionSpecimen>();
     assert!(lab.find(Role::Group, "First mate's note, 14:22").is_some());
     let approve = lab.find(Role::Button, "Approve Step 2").expect("Approve is drawn");
@@ -329,7 +330,7 @@ fn command_return_approves_once_and_locks_the_card() {
 
 #[test]
 fn open_sitting_is_disabled_with_its_reason() {
-    let mut lab = mount("action-sitting", |window, cx| action_card_specimen("requested", window, cx));
+    let mut lab = mount("action-sitting", |window, cx| action_card_specimen("requested", &LabScope::app(), window, cx));
     let sitting = lab.find(Role::Button, "Open Sitting").expect("Open Sitting is drawn");
     assert!(sitting.disabled);
     assert_eq!(lab.tip(sitting.bounds), "Sittings aren't in this build.");
@@ -341,7 +342,7 @@ fn a_stale_or_offline_approval_disables_approve_and_says_why() {
         ("stale", "The plan changed to rev 4. Approve returns when Fleet sends the new request."),
         ("offline", "Offline. Approve once the feed reconnects."),
     ] {
-        let mut lab = mount(&format!("action-{state}"), move |window, cx| action_card_specimen(state, window, cx));
+        let mut lab = mount(&format!("action-{state}"), move |window, cx| action_card_specimen(state, &LabScope::app(), window, cx));
         let approve = lab.find(Role::Button, "Approve Step 2").unwrap_or_else(|| panic!("Approve is drawn {state}"));
         assert!(approve.disabled, "Approve is disabled {state}");
         assert_eq!(lab.tip(approve.bounds), why);
@@ -352,7 +353,7 @@ fn a_stale_or_offline_approval_disables_approve_and_says_why() {
 
 #[test]
 fn the_approved_line_reads_fleets_recorded_time() {
-    let mut lab = mount("action-approved", |window, cx| action_card_specimen("approved", window, cx));
+    let mut lab = mount("action-approved", |window, cx| action_card_specimen("approved", &LabScope::app(), window, cx));
     let specimen = lab.entity::<ActionSpecimen>();
     let line = lab.cx.update(|_, cx| match specimen.read(cx).slice.approval.as_ref().map(|view| &view.state) {
         Some(ApprovalState::Approved { by, at, revision }) => format!("Approved by {} · {} · rev {revision}", by.label(), clock(at)),
@@ -363,8 +364,8 @@ fn the_approved_line_reads_fleets_recorded_time() {
 
 #[test]
 fn approve_holds_its_width_while_sending() {
-    let mut requested = mount("action-width-requested", |window, cx| action_card_specimen("requested", window, cx));
-    let mut sending = mount("action-width-sending", |window, cx| action_card_specimen("sending", window, cx));
+    let mut requested = mount("action-width-requested", |window, cx| action_card_specimen("requested", &LabScope::app(), window, cx));
+    let mut sending = mount("action-width-sending", |window, cx| action_card_specimen("sending", &LabScope::app(), window, cx));
     let at = |lab: &mut Mounted, approve: &str| (lab.find(Role::Button, approve).unwrap().bounds, lab.find(Role::Button, "Open Sitting").unwrap().bounds);
     assert_eq!(at(&mut requested, "Approve Step 2"), at(&mut sending, "Approving…"));
 }
@@ -372,7 +373,7 @@ fn approve_holds_its_width_while_sending() {
 #[test]
 fn approve_and_retry_show_their_keys_from_768() {
     for (state, button) in [("requested", "Approve Step 2"), ("refused", "Retry")] {
-        let mut lab = mount(&format!("action-keys-{state}"), move |window, cx| action_card_specimen(state, window, cx));
+        let mut lab = mount(&format!("action-keys-{state}"), move |window, cx| action_card_specimen(state, &LabScope::app(), window, cx));
         let pressable = lab.find(Role::Button, button).unwrap_or_else(|| panic!("{button} is drawn {state}")).bounds;
         let keys = lab.cx.debug_bounds("action-card.keys");
         assert!(keys.is_some_and(|keys| pressable.contains(&keys.center())), "{button} shows ⌘↵ at 1024");
@@ -397,7 +398,7 @@ fn focus_moves_to_the_card_when_approve_goes_or_is_disabled() {
         ("approval-stale", "Plan changed · 2. Validate Fieldnotes in GPUI lab · rev 4"),
         ("interrupted", "Offline · 2. Validate Fieldnotes in GPUI lab · rev 3"),
     ] {
-        let mut lab = mount(&format!("action-hold-{mark}"), |window, cx| action_card_specimen("focused", window, cx));
+        let mut lab = mount(&format!("action-hold-{mark}"), |window, cx| action_card_specimen("focused", &LabScope::app(), window, cx));
         let specimen = lab.entity::<ActionSpecimen>();
         let (approve, card) = lab.cx.update(|_, cx| (specimen.read(cx).approve.clone(), specimen.read(cx).card.clone()));
         assert_eq!(lab.cx.update(|window, cx| window.focused(cx)), Some(approve));

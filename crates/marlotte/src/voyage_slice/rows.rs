@@ -2,6 +2,8 @@
 //! alone and carries its role and name. A row a person can use takes focus and shows the shared ring; one the slice
 //! cannot use yet says why.
 
+use std::sync::Arc;
+
 use gpui::{div, prelude::*, transparent_black, Div, FocusHandle, FontWeight, Role, SharedString, Stateful, Window};
 
 use super::workspace::{Place, Resource};
@@ -54,7 +56,7 @@ pub fn nav_row(
     pointer: Pointer,
     press: Option<Run>,
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> Labelled {
     let ink = |role: &str| theme.color(if place.enabled { role } else { "disabled-ink" });
     // Every row has the outline's hairline, clear until selected, so selecting one doesn't shift its contents.
@@ -85,7 +87,7 @@ pub fn nav_row(
         None => place.label.clone(),
     };
     match (&place.why, place.enabled) {
-        (Some(why), false) => inert(row, Role::ListItem, name, why.clone()),
+        (Some(why), false) => inert(row, Role::ListItem, name, why.clone(), theme),
         _ => labelled(row, Role::ListItem, name),
     }
 }
@@ -176,7 +178,7 @@ pub fn resource_row(
     focus: &FocusHandle,
     pointer: Pointer,
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
     reduce_motion: bool,
 ) -> Labelled {
     let meta = resource.meta.join(" · ");
@@ -187,7 +189,7 @@ pub fn resource_row(
     let chip = theme.text("mono-sm").apply(div()).flex_none().px(theme.space("2")).py(theme.space("0.5"))
         .rounded(theme.length("radius-sm")).bg(theme.color("window")).border(theme.layout("hairline"))
         .border_color(theme.color("divider")).text_color(theme.color("ink-primary")).child(resource.reference.clone());
-    let title = with_tip(div().id(SharedString::from(format!("resource.{}.title", resource.id))).min_w_0(), resource.title.clone())
+    let title = with_tip(div().id(SharedString::from(format!("resource.{}.title", resource.id))).min_w_0(), resource.title.clone(), theme)
         .child(row_title(resource.title.clone(), false, theme.color("ink-primary"), theme));
     let text = div().flex_1().min_w_0().flex().flex_col()
         .child(title)

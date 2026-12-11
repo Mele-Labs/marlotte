@@ -1,6 +1,7 @@
 //! The Design Lab: pick a component from the catalogue, a state, a theme, a width and Reduce Motion, and see the
 //! production component beside its reference crop from the design system. Compare captures the native component
-//! and scores it against the reference. Everything is drawn from the current snapshot's roles.
+//! and scores it against the reference. Everything is drawn from the Lab's own snapshot, its [`LabScope`]: a theme,
+//! crew, character art, illustration or Reduce Motion picked here previews in the Lab and never changes the app's.
 
 pub mod catalogue;
 pub mod compare;
@@ -9,7 +10,7 @@ pub mod launch;
 pub mod portraits;
 pub mod references;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -17,10 +18,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui::{
-    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, AnyView, App, Bounds, ClickEvent, Context, FocusHandle, Image, ImageFormat, ImageSource,
+    canvas, div, img, linear_color_stop, linear_gradient, prelude::*, px, AnyView, App, Bounds, ClickEvent, Context, Entity, FocusHandle, Image, ImageFormat, ImageSource,
     Pixels, Role, ScrollHandle, SharedString, Toggled, Window,
 };
 
+use crate::fleet::wire::Call;
+use crate::fleet::{Delivery, Feed};
 use crate::labels::{label_root, labelled, Labelled};
 use crate::shared_states::{ring_around, tab_root};
 use crate::theme::{self, registry::registry, IllustrationPick, PackRef, ThemeSnapshot, FIELDNOTES, MIDNIGHT};
@@ -61,8 +64,38 @@ pub enum Comparing {
     Scored { what: SharedString, crop: Crop, score: Score, diff: Arc<Image> },
 }
 
+/// What a specimen is mounted under: the Lab's own theme scope, and the feed that stands in for Fleet's.
+#[derive(Clone)]
+pub struct LabScope {
+    pub theme: theme::Scope,
+    pub feed: Rc<RefCell<dyn Feed>>,
+}
+
+/// The Lab's feed. The Lab never reaches Fleet: nothing arrives, and a call goes nowhere.
+pub struct Simulated;
+
+impl Feed for Simulated {
+    fn poll(&mut self) -> Option<Delivery> {
+        None
+    }
+
+    fn call(&mut self, _: Call) {}
+}
+
+#[cfg(test)]
+impl LabScope {
+    /// The app's theme and the simulated feed, for a specimen mounted outside the Lab.
+    pub fn app() -> Self {
+        LabScope { theme: theme::Scope::App, feed: Rc::new(RefCell::new(Simulated)) }
+    }
+}
+
 pub struct DesignLab {
     pub pick: Pick,
+    /// The Lab's own snapshot, which its specimens draw under, and its next generation's number.
+    preview: Entity<Arc<ThemeSnapshot>>,
+    generation: u64,
+    pub scope: LabScope,
     /// The component as mounted for the pick. A theme switch redraws it in place and never mounts it again.
     pub native: AnyView,
     pub comparing: Option<Comparing>,
@@ -78,11 +111,19 @@ pub struct DesignLab {
 }
 
 impl DesignLab {
+    /// The Lab, previewing the app's appearance and Reduce Motion as they are when it opens.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let app = theme::current(cx);
+        let reduce_motion = cx.reduce_motion();
+        let preview = cx.new(|_| Arc::new(ThemeSnapshot::clone(&app).with_reduce_motion(reduce_motion)));
+        let scope = LabScope { theme: theme::Scope::Local(preview.clone()), feed: Rc::new(RefCell::new(Simulated)) };
         let first = &CATALOGUE[0];
         let pick = Pick { component: first.id, state: first.states[0], width: Width::Fixed(widths()[0]) };
         Self {
-            native: (first.mount)(pick.state, window, cx),
+            native: (first.mount)(pick.state, &scope, window, cx),
+            preview,
+            generation: app.generation + 1,
+            scope,
             pick,
             comparing: None,
             frame: Rc::default(),
@@ -103,7 +144,7 @@ impl DesignLab {
         let state = *entry.states.iter().find(|known| **known == state).unwrap_or_else(|| panic!("{component} has no state {state}"));
         self.pick.component = entry.id;
         self.pick.state = state;
-        self.native = (entry.mount)(state, window, cx);
+        self.native = (entry.mount)(state, &self.scope, window, cx);
         cx.notify();
     }
 
@@ -112,11 +153,38 @@ impl DesignLab {
         cx.notify();
     }
 
-    /// Changes the theme selection; the pick and the mounted component stay as they are.
+    /// The snapshot the Lab and its specimens draw with.
+    pub fn theme(&self, cx: &App) -> Arc<ThemeSnapshot> {
+        self.preview.read(cx).clone()
+    }
+
+    /// Changes the preview's selection; the pick and the mounted component stay as they are. The app's appearance
+    /// and its saved preference are untouched.
     pub fn switch(&mut self, change: impl FnOnce(&mut theme::Selection), cx: &mut Context<Self>) {
-        let mut selection = theme::current(cx).selection.clone();
+        let now = self.theme(cx);
+        let mut selection = now.selection.clone();
         change(&mut selection);
-        self.report = theme::select(selection, cx).err().map(|report| report.to_string().into());
+        match theme::preview(selection, self.generation, cx) {
+            Ok(next) => {
+                self.generation += 1;
+                let next = Arc::new(next.with_reduce_motion(now.reduce_motion(cx)));
+                self.preview.update(cx, |preview, cx| {
+                    *preview = next;
+                    cx.notify();
+                });
+                self.report = None;
+            }
+            Err(report) => self.report = Some(report.to_string().into()),
+        }
+        cx.notify();
+    }
+
+    /// Turns Reduce Motion on or off in the preview alone.
+    pub fn set_reduce_motion(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.preview.update(cx, |preview, cx| {
+            *preview = Arc::new(ThemeSnapshot::clone(preview).with_reduce_motion(on));
+            cx.notify();
+        });
         cx.notify();
     }
 
@@ -149,7 +217,7 @@ impl DesignLab {
 
     /// Sizes the frame to the reference, lets it lay out, captures the component and runs the comparator on it.
     pub fn compare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let theme = theme::current(cx);
+        let theme = self.theme(cx);
         let Some(reference) = self.reference(&theme).cloned() else {
             self.comparing = Some(Comparing::Failed("No reference to compare with".into()));
             cx.notify();
@@ -314,9 +382,9 @@ fn caption(text: impl Into<SharedString>, theme: &ThemeSnapshot) -> gpui::Div {
 
 impl Render for DesignLab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme::current(cx);
+        let theme = self.theme(cx);
         let controls = &self.controls;
-        let reduce_motion = cx.reduce_motion();
+        let reduce_motion = theme.reduce_motion(cx);
         let selection = theme.selection.clone();
         let appearance = theme.appearance.manifest.id.clone();
         let reference = self.reference(&theme);
@@ -351,11 +419,7 @@ impl Render for DesignLab {
             .child(themes)
             .child(sizes)
             .child(control("reduce-motion", format!("Reduce Motion: {}", if reduce_motion { "On" } else { "Off" }), Press::Switch(reduce_motion),
-                cx.listener(|_, _, _, cx| {
-                    let reduce = !cx.reduce_motion();
-                    cx.set_reduce_motion(reduce);
-                    cx.notify();
-                }), controls, window, &theme))
+                cx.listener(move |lab, _, _, cx| lab.set_reduce_motion(!reduce_motion, cx)), controls, window, &theme))
             .child(control("crew", format!("Crew: {crew_label}"), Press::Act(theme.crew.is_some()),
                 cx.listener(|lab, _, _, cx| lab.switch(|selection| {
                     // The shipped crew, the same with one portrait gone, then the test patterns, then none.

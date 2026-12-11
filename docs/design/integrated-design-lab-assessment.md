@@ -84,6 +84,8 @@ A test fails if a pairing claims `equivalent` while its recorded sizes differ.
 - **Execution.** Every specimen is driven by `fixture::Player` behind the `Feed` trait. The Lab never constructs a live Fleet connection. A test builds every Lab view with a `Feed` that panics on `call`. The canvas frame carries the Simulated label (Engine Room D5).
 - **Reset** rebuilds the specimen from its fixture id. Two reviewers who open the same specimen id with the same scope get the same pixels, and `--shot` proves it.
 
+**As built (L3).** `LabScope` in `design_lab/mod.rs` holds a `theme::Scope::Local` snapshot and a `Simulated` feed. Reduce Motion lives in the snapshot; crew, character art and illustration come with its selection. A switch resolves through `theme::preview`, which neither saves nor publishes. The snapshot is copied from the app's when the Lab opens, and later changes to the app's don't reach it. The Lab's chrome draws from it too until L1 and L2 separate chrome from canvas. The theme proof, the plugin proof window and `composition.rs` still read the global. The feed delivers nothing yet; driving specimens from `fixture::Player` through it is still to do. Two tests hold the isolation: a switch leaves the app's appearance and saved preference as they were, and every catalogue state, and a press of Approve, draws under a feed that panics on `call`.
+
 ## 7. Motion on production infrastructure
 
 - **Driver.** `motion::Driven` wraps the same closure `with_animation` takes (`delta → look`) but gets its progress from a `Clock`. In the app the clock is the executor's. In the Motion Lab it's a `ScenarioClock` the timeline owns: play, pause, scrub, speed. The three current call sites move to it, and nothing draws twice.

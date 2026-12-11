@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::{fs, io};
 
 use gpui::{
@@ -125,6 +126,8 @@ pub struct SidebarShell {
     rows: Vec<FocusHandle>,
     /// Where focus goes when the overlay closes: the control that opens it.
     return_to: Option<FocusHandle>,
+    /// What it draws under: the app's appearance, or the Design Lab's preview.
+    pub scope: theme::Scope,
 }
 
 impl SidebarShell {
@@ -143,6 +146,7 @@ impl SidebarShell {
             edge: cx.focus_handle().tab_stop(true),
             rows: workspace.places.iter().map(|_| cx.focus_handle().tab_stop(true)).collect(),
             return_to: None,
+            scope: theme::Scope::App,
         }
     }
 
@@ -283,7 +287,7 @@ const STEP: f32 = 8.;
 
 impl Render for SidebarShell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = theme::current(cx);
+        let theme = self.scope.theme(cx);
         if !self.open {
             return div().into_any_element();
         }
@@ -323,7 +327,7 @@ impl Render for SidebarShell {
             .child(project)
             .child(places)
             .child(div().flex_1())
-            .child(presence_card(&self.slice, &theme, cx.reduce_motion()))
+            .child(presence_card(&self.slice, &theme, theme.reduce_motion(cx)))
             .child(edge)
             .children(follow);
         let shell = labelled(shell, Role::Navigation, "Sidebar");
@@ -386,7 +390,7 @@ pub struct TopBarState {
 /// `top_bar_compact_below` Customize blocks and Delegate Step move into More's menu, and the project crumb goes, so
 /// the current place reads: the Voyage crumb keeps [`VOYAGE_CRUMB_MIN`], and Marlotte gives way whole, with its "/",
 /// before the Voyage narrows past it.
-pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, window: &Window, theme: &ThemeSnapshot) -> Labelled {
+pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, window: &Window, theme: &Arc<ThemeSnapshot>) -> Labelled {
     let TopBarState { width, sidebar_open, customising, fixture, more_open, toggle, customise, more } = state;
     let mut sidebar = icon_button("top-bar.sidebar", Glyph::Sidebar, &focus.toggle, Look::Quiet, window, theme)
         .aria_expanded(sidebar_open).aria_keyshortcuts("Command+Backslash");
@@ -421,7 +425,7 @@ pub fn top_bar(workspace: &Workspace, focus: &TopBarFocus, state: TopBarState, w
     let path = crumbs.join(" / ");
     // The crumbs clip, rather than the whole left group, so ☰'s focus ring is never cut.
     // The compact row measures the Voyage at its least, so there the crumbs take the bar's free width to grow into.
-    let crumb_group = with_tip(div().id("top-bar.crumbs").debug_selector(|| "top-bar.crumbs".into()).flex().min_w_0().overflow_hidden(), path.clone())
+    let crumb_group = with_tip(div().id("top-bar.crumbs").debug_selector(|| "top-bar.crumbs".into()).flex().min_w_0().overflow_hidden(), path.clone(), theme)
         .when(compact, |group| group.flex_1()).child(crumb_row);
     let left = div().flex().items_center().gap(theme.space("4")).min_w_0().when(compact, |left| left.flex_1())
         .child(labelled(sidebar, Role::Button, "Sidebar"))
@@ -466,7 +470,7 @@ fn more_button(
     customise: Run,
     (toggle, close): (Run, Run),
     window: &Window,
-    theme: &ThemeSnapshot,
+    theme: &Arc<ThemeSnapshot>,
 ) -> impl IntoElement {
     let look = if open { Look::Open } else { Look::Quiet };
     let more = button("top-bar.more", "More", &focus.more, look, window, theme).aria_expanded(open)
@@ -489,7 +493,7 @@ fn more_button(
 
 /// Search and commands, disabled until the command palette: no tab stop, marked disabled, and its reason in its
 /// description and the shared tooltip.
-pub fn search_field(theme: &ThemeSnapshot) -> Labelled {
+pub fn search_field(theme: &Arc<ThemeSnapshot>) -> Labelled {
     let ink = theme.color("disabled-ink");
     let field = div().id("search-field").debug_selector(|| "search-field".into()).flex().flex_none().items_center()
         .gap(theme.space("2")).h(theme.layout("control_height_compact")).px(theme.space("3")).rounded(theme.length("radius-xs"))
@@ -498,18 +502,18 @@ pub fn search_field(theme: &ThemeSnapshot) -> Labelled {
         .child(glyph(Glyph::Search, ink))
         .child(theme.text("body-sm").apply(div()).text_color(ink).child("Search & commands"))
         .child(keycap("⌘K", "disabled-ink", "divider", theme));
-    inert(field, Role::SearchInput, "Search & commands", SEARCH_WHY)
+    inert(field, Role::SearchInput, "Search & commands", SEARCH_WHY, theme)
 }
 
 /// The search field folded to its ⌕ button, for a top bar narrower than `sidebar_overlay_below`: disabled as the field
 /// is, for the same reason.
-pub fn search_button(theme: &ThemeSnapshot) -> Labelled {
+pub fn search_button(theme: &Arc<ThemeSnapshot>) -> Labelled {
     let side = theme.layout("control_height_compact");
     let button = div().id("search-button").debug_selector(|| "search-button".into()).flex().flex_none().items_center()
         .justify_center().size(side).rounded(theme.length("radius-xs"))
         .bg(theme.color("disabled-surface")).border(theme.layout("hairline")).border_color(theme.color("divider"))
         .child(glyph(Glyph::Search, theme.color("disabled-ink")));
-    inert(button, Role::Button, "Search & commands", SEARCH_WHY)
+    inert(button, Role::Button, "Search & commands", SEARCH_WHY, theme)
 }
 
 /// The Voyage's eyebrow, its title and the rule under them. 10B places no atmosphere slot here (the scope's

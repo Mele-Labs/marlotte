@@ -110,9 +110,9 @@ impl Updates {
     }
 }
 
-/// Makes a custom view from the instance's fields. The host owns the focus handle the content must track, so it
-/// can move focus in and out.
-pub type MakeView = fn(&Value, FocusHandle, &mut App) -> Result<AnyView, String>;
+/// Makes a custom view from the instance's fields, drawn under the page's scope. The host owns the focus handle the
+/// content must track, so it can move focus in and out.
+pub type MakeView = fn(&Value, FocusHandle, crate::theme::Scope, &mut App) -> Result<AnyView, String>;
 
 pub struct Plugin {
     pub manifest: Manifest,

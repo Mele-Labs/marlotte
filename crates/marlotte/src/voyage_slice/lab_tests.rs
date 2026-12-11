@@ -10,6 +10,7 @@ use std::time::Duration;
 use gpui::{div, font, point, px, size, AnyView, Bounds, Context, Entity, FocusHandle, Font, FontWeight, Hsla, Modifiers, Pixels, Role, TestAppContext, TextRun, VisualTestContext, Window};
 
 use super::*;
+use crate::design_lab::LabScope;
 use crate::labels::{label_root, Drawn, LabelBook};
 use crate::shared_states::{open_floating, tab_root, Run};
 use crate::theme::registry::registry;
@@ -39,7 +40,7 @@ fn mount(name: &str, body: bool, state: &str, width: f32) -> Mounted {
         load_fonts(cx).unwrap();
     });
     let state = state.to_owned();
-    let window = cx.add_window(move |window, cx| Root(ShellSpecimen::mount(&state, body, None, window, cx)));
+    let window = cx.add_window(move |window, cx| Root(ShellSpecimen::mount(&state, &LabScope::app(), body, None, window, cx)));
     let specimen = window.read_with(&cx, |root, _| root.0.clone().downcast::<ShellSpecimen>().ok().unwrap()).unwrap();
     let cx = VisualTestContext::from_window(window.into(), &cx);
     cx.simulate_resize(size(px(width), px(800.)));
@@ -269,7 +270,7 @@ fn mount_inspector(name: &str, state: &str, width: f32) -> Mounted {
         crate::plugin_proof::install(cx).unwrap();
     });
     let state = state.to_owned();
-    let window = cx.add_window(move |window, cx| Root(inspector_panel_specimen(&state, window, cx)));
+    let window = cx.add_window(move |window, cx| Root(inspector_panel_specimen(&state, &LabScope::app(), window, cx)));
     let specimen = window.read_with(&cx, |root, _| root.0.clone().downcast::<ShellSpecimen>().ok().unwrap()).unwrap();
     let cx = VisualTestContext::from_window(window.into(), &cx);
     cx.simulate_resize(size(px(width), px(800.)));
