@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>14 Design Lab · Keyboard focus</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  body { background: var(--window); }
+  .sheet { padding: var(--s-8); display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: var(--s-8); align-items: start; }
+  .col { display: flex; flex-direction: column; gap: var(--s-8); min-width: 0; }
+  .tile { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
+  .tile > .name { display: flex; align-items: baseline; gap: var(--s-3); font: 500 13px/20px var(--family-body); color: var(--ink-primary); }
+  .tile > .name .keycap { font-weight: 500; }
+  .crop { border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm); overflow: hidden; position: relative; }
+  #lab-sidebar { height: 560px; width: 240px; border-right: 0; }
+  .crop .toolbar { border-top: 0; border-bottom: 0; }
+  .pad { padding: var(--s-4) var(--s-6); background: var(--canvas); }
+  /* Timeline fragment, as in 08 */
+  .ruler { position: relative; height: 24px; border-bottom: var(--hairline) solid var(--divider); }
+  .lane { position: relative; height: 32px; border-bottom: var(--hairline) solid var(--divider); }
+  .tick { position: absolute; bottom: 0; height: 6px; width: var(--hairline); background: var(--ink-decorative); }
+  .tick span { position: absolute; bottom: 8px; left: 0; transform: translateX(-50%); font: 500 11px/12px var(--family-mono); color: var(--ink-muted); white-space: nowrap; }
+  .playhead { position: absolute; top: -4px; bottom: 0; width: 2px; margin-left: -1px; background: var(--primary); }
+  .handle { position: absolute; top: -4px; left: -5px; width: 12px; height: 9px; border-radius: 2px; background: var(--primary); }
+  .handle.ring::after { border-radius: 6px; }
+  .bar { position: absolute; top: 8px; height: 16px; border-radius: var(--radius-xs); background: var(--primary); }
+  .tipv { position: absolute; top: -34px; left: 50%; transform: translateX(-50%); padding: var(--s-1) var(--s-2); border-radius: var(--radius-xs); background: var(--elevated); border: var(--hairline) solid var(--divider); font: 500 11px/16px var(--family-mono); color: var(--ink-primary); white-space: nowrap; }
+  .float { display: inline-flex; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--elevated); border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm); white-space: nowrap; }
+  .float .sep { width: var(--hairline); height: 16px; background: var(--divider); margin: 0 var(--s-1); }
+  .stagebg { background: var(--window); padding: var(--s-6); display: flex; justify-content: center; }
+  .row2 { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-8); }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="tile">
+    <span class="name">Tree row <span class="keycap">↑ ↓ ← →</span></span>
+    <div class="crop"><aside class="sidebar" id="lab-sidebar"></aside></div>
+  </div>
+
+  <div class="col">
+    <div class="tile">
+      <span class="name">Toolbar popup <span class="keycap">Tab</span></span>
+      <div class="crop"><div class="toolbar" id="tb"></div></div>
+    </div>
+
+    <div class="row2">
+      <div class="tile">
+        <span class="name">Mode switch <span class="keycap">← →</span></span>
+        <div class="crop pad"><div class="seg"><span class="on">Preview</span><span class="ring">Compare</span><span>States</span><span>Specification</span></div></div>
+      </div>
+      <div class="tile">
+        <span class="name">This preview summary <span class="keycap">Space</span></span>
+        <div class="crop"><div class="toolbar" id="tb2"></div></div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <span class="name">Timeline playhead <span class="keycap">← →</span><span class="keycap">⇧← ⇧→</span></span>
+      <div class="crop pad" style="padding-top:var(--s-12)">
+        <div class="ruler" id="ruler"></div>
+        <div class="lane" id="lane"></div>
+      </div>
+    </div>
+
+    <div class="tile">
+      <span class="name">Full canvas control <span class="keycap">Tab</span></span>
+      <div class="crop stagebg">
+        <div class="float">
+          <span class="btn quiet ring"><i data-g="chevron-left"></i>Back to review<span class="keycap" style="margin-left:var(--s-2)">⇧⌘F</span></span>
+          <span class="sep"></span>
+          <span class="popup"><span class="lbl">Window</span>1024<i data-g="updown"></i></span>
+          <span class="popup"><span class="lbl">Zoom</span>Actual size<i data-g="updown"></i></span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  // Focus is a ring in the focus colour, 2 wide, 2 off the control. Selection keeps its fill; the ring sits on top.
+  labSidebar({ open: 'catalogue', family: 'Controls and inputs', item: 'Segmented control', focus: 'Search field' });
+  labToolbar('tb', { state: 'Chosen', host: 'Inspector section', zoom: 'Fit · 200%', focus: 'state' });
+  labToolbar('tb2', { focus: 'psum', summary: 'Fieldnotes · Reduce Motion on' });
+  // tb2 shows only the right-hand group.
+  document.querySelectorAll('#tb2 > .grow').forEach(function (g) { g.remove(); });
+
+  var D = 2.6;
+  function pct(t) { return (t / D * 100) + '%'; }
+  for (var t = 0; t <= D + 0.0001; t += 0.5) document.getElementById('ruler').insertAdjacentHTML('beforeend', '<span class="tick" style="left:' + pct(t) + '"><span>' + t.toFixed(1) + ' s</span></span>');
+  document.getElementById('lane').innerHTML = '<span class="bar" style="left:' + pct(0.6) + ';width:' + pct(0.1) + '"></span>';
+  document.getElementById('ruler').insertAdjacentHTML('beforeend',
+    '<span class="playhead" style="left:' + pct(1.2) + '"><span class="handle ring"></span><span class="tipv">00:01.200</span></span>');
+  document.getElementById('lane').insertAdjacentHTML('beforeend', '<span class="playhead" style="left:' + pct(1.2) + ';top:0"></span>');
+</script>
+</body>
+</html>

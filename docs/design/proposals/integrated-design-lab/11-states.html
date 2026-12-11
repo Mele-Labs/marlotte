@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>11 Design Lab · Segmented control · States</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { background: var(--sidebar); align-items: flex-start; justify-content: flex-start; overflow: auto; }
+  .tiles { display: grid; grid-template-columns: repeat(2, max-content); gap: var(--s-8) var(--s-12); }
+  .tile { display: flex; flex-direction: column; gap: var(--s-2); }
+  .tile .name { display: flex; align-items: baseline; gap: var(--s-2); font: 500 13px/20px var(--family-body); color: var(--ink-primary); }
+  .tile .name .mono { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); font-weight: 500; }
+  .stage-area > .frame { margin-top: var(--s-6); }
+  .section { padding: var(--s-3); border-radius: var(--radius-sm); background: var(--elevated); border: var(--hairline) solid var(--divider); display: inline-flex; }
+  .seg > span.ring::after { border-radius: calc(var(--radius-xs) + 4px); }
+  .tip { position: absolute; white-space: nowrap; padding: var(--s-1) var(--s-2); border-radius: var(--radius-xs); background: var(--elevated); border: var(--hairline) solid var(--divider); font: 400 12px/16px var(--family-body); color: var(--ink-primary); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Segmented control</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Controls and inputs', item: 'Segmented control' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Controls and inputs</span>
+          <h1 class="t-headline-lg">Segmented control</h1>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/shared_states.rs · segmented</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial · 3 known discrepancies</span>
+          </div>
+        </div>
+        <div class="seg"><span>Preview</span><span>Compare</span><span class="on">States</span><span>Specification</span></div>
+      </div>
+
+      <!-- States mode shows every registered state at once, so the State popup is not here. -->
+      <div class="toolbar" id="tb"></div>
+      <script>labToolbar('tb', { host: 'Inspector section', zoom: '100%' });</script>
+
+      <div class="stage-area">
+        <div class="frame">
+          <div class="over"><span class="sim"><i></i>Simulated</span></div>
+          <div class="tiles" id="tiles"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  // segmented_specimen's four registered states (voyage_slice/lab.rs), at actual size.
+  function seg(parts) {
+    return '<div class="section"><div class="seg">' + parts.map(function (p) {
+      return '<span class="' + (p[1] || '') + '"' + (p[2] ? ' title="' + p[2] + '"' : '') + '>' + p[0] + '</span>';
+    }).join('') + '</div></div>';
+  }
+  var TILES = [
+    ['Chosen', 'chosen', [['Compact'], ['Standard', 'on'], ['Tall']]],
+    ['None chosen', 'none', [['Compact'], ['Standard'], ['Tall']]],
+    ['Focused', 'focused', [['Compact'], ['Standard', 'on'], ['Tall', 'ring']]],
+    ['Disabled choices', 'disabled', [['Compact', 'off', "This block's shortest is 200"], ['Standard', 'on'], ['Tall', 'off', "This block's tallest is 400"]]]
+  ];
+  document.getElementById('tiles').innerHTML = TILES.map(function (t, i) {
+    return '<div class="tile" title="Open in Preview"><span class="name">' + t[0] + '<span class="mono">' + t[1] + '</span></span>' +
+      seg(t[2]) + '</div>';
+  }).join('');
+  // The disabled tile shows its reason the way the app does: the shared tooltip under the control.
+  addEventListener('load', function () {
+    var off = document.querySelectorAll('.tile')[3].querySelector('.seg > span.off:last-child');
+    var r = off.getBoundingClientRect(), fr = document.querySelector('.frame').getBoundingClientRect();
+    var tip = document.createElement('span'); tip.className = 'tip'; tip.textContent = off.title;
+    tip.style.left = (r.left - fr.left) + 'px'; tip.style.top = (r.bottom - fr.top + 16) + 'px';
+    document.querySelector('.frame').appendChild(tip);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>12 Design Lab · Segmented control · Specification</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 420px; }
+  .stage-area { background: var(--sidebar); }
+  .spec { transform: scale(2); transform-origin: top left; }
+  .section { padding: var(--s-3); border-radius: var(--radius-sm); background: var(--elevated); border: var(--hairline) solid var(--divider); display: inline-flex; }
+  /* Redlines: measurement ink, never a status colour. */
+  .rl { position: absolute; pointer-events: none; }
+  .rl.h { height: 0; border-top: var(--hairline) solid var(--ink-secondary); }
+  .rl.v { width: 0; border-left: var(--hairline) solid var(--ink-secondary); }
+  .rl.h::before, .rl.h::after { content: ""; position: absolute; top: -4px; height: 7px; border-left: var(--hairline) solid var(--ink-secondary); }
+  .rl.h::before { left: 0; } .rl.h::after { right: 0; }
+  .rl.v::before, .rl.v::after { content: ""; position: absolute; left: -4px; width: 7px; border-top: var(--hairline) solid var(--ink-secondary); }
+  .rl.v::before { top: 0; } .rl.v::after { bottom: 0; }
+  .rl span { position: absolute; font: 500 11px/16px var(--family-mono); color: var(--ink-primary); white-space: nowrap; }
+  .rl.h span { left: 50%; transform: translateX(-50%); bottom: 4px; }
+  .rl.v span { top: 50%; transform: translateY(-50%); left: 8px; }
+  .tokens { border-left: var(--hairline) solid var(--divider); background: var(--canvas); overflow: auto; padding: var(--s-4) var(--s-6); display: flex; flex-direction: column; gap: var(--s-4); }
+  .tokens h2 { font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-muted); }
+  .tokens table { width: 100%; border-collapse: collapse; }
+  .tokens td { padding: 6px 0; font: 400 13px/20px var(--family-body); color: var(--ink-secondary); vertical-align: top; border-bottom: var(--hairline) solid var(--divider); }
+  .tokens td + td { font: 400 12px/20px var(--family-mono); color: var(--ink-primary); text-align: right; padding-left: var(--s-3); }
+  .tokens tr:last-child td { border-bottom: 0; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; border: var(--hairline) solid var(--divider); margin-right: 6px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Segmented control</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+    <script>labSidebar({ open: 'catalogue', family: 'Controls and inputs', item: 'Segmented control' });</script>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Controls and inputs</span>
+          <h1 class="t-headline-lg">Segmented control</h1>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/shared_states.rs · segmented</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_07 · Slim top project bar, segmented views</span>
+            <span class="status st-att"><i data-g="decision"></i>Partial · 3 known discrepancies</span>
+          </div>
+        </div>
+        <div class="seg"><span>Preview</span><span>Compare</span><span>States</span><span class="on">Specification</span></div>
+      </div>
+
+      <div class="toolbar" id="tb"></div>
+      <script>labToolbar('tb', { state: 'Chosen', host: 'Inspector section', zoom: 'Fit · 200%' });</script>
+
+      <div class="work">
+        <div class="stage-area">
+          <div class="frame" id="frame">
+            <div class="over"><span class="sim"><i></i>Simulated</span></div>
+            <div class="spec">
+              <div class="section">
+                <div class="seg"><span>Compact</span><span class="on" id="chosen">Standard</span><span>Tall</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <aside class="tokens">
+          <div>
+            <h2>Measure</h2>
+            <table>
+              <tr><td>Segment height</td><td>control_height_compact · 28</td></tr>
+              <tr><td>Segment padding</td><td>s-3 · 12</td></tr>
+              <tr><td>Gap</td><td>s-1 · 4</td></tr>
+              <tr><td>Radius</td><td>radius-xs · 2</td></tr>
+              <tr><td>Label</td><td>label-md · 13 / 500</td></tr>
+            </table>
+          </div>
+          <div>
+            <h2>Colour</h2>
+            <table>
+              <tr><td>Chosen</td><td><span class="sw" style="background:var(--selection)"></span>selection · on-selection</td></tr>
+              <tr><td>Rest</td><td>ink-secondary</td></tr>
+              <tr><td>Hover</td><td><span class="sw" style="background:var(--hover)"></span>hover · ink-primary</td></tr>
+              <tr><td>Disabled</td><td><span class="sw" style="background:var(--disabled-surface)"></span>disabled-surface · disabled-ink</td></tr>
+              <tr><td>Focus</td><td><span class="sw" style="background:var(--focus)"></span>focus · ring 2, offset 2</td></tr>
+            </table>
+          </div>
+          <div>
+            <h2>Keyboard</h2>
+            <table>
+              <tr><td>Tab stop</td><td>chosen, else first usable</td></tr>
+              <tr><td>Move</td><td>← → ↑ ↓, wrapping</td></tr>
+              <tr><td>Choose</td><td>Space · Return</td></tr>
+            </table>
+          </div>
+        </aside>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  addEventListener('load', function () {
+    var frame = document.getElementById('frame'), fr = frame.getBoundingClientRect();
+    var sec = document.querySelector('.spec .section').getBoundingClientRect();
+    frame.style.width = sec.width + 'px'; frame.style.height = sec.height + 'px';
+    fr = frame.getBoundingClientRect();
+    sec = document.querySelector('.spec .section').getBoundingClientRect();
+    var c = document.getElementById('chosen').getBoundingClientRect();
+    function line(cls, x, y, len, label) {
+      var d = document.createElement('div'); d.className = 'rl ' + cls;
+      d.style.left = x + 'px'; d.style.top = y + 'px';
+      if (cls === 'h') d.style.width = len + 'px'; else d.style.height = len + 'px';
+      d.innerHTML = '<span>' + label + '</span>'; frame.appendChild(d);
+    }
+    // Segment height to the right, the chosen segment's width above, its padding and the gap below. Values in pt.
+    line('v', sec.right - fr.left + 16, c.top - fr.top, c.height, Math.round(c.height / 2));
+    line('h', c.left - fr.left, c.top - fr.top - 40, c.width, Math.round(c.width / 2));
+    line('h', c.left - fr.left, sec.bottom - fr.top + 24, 24, '12');
+    var p = document.getElementById('chosen').previousElementSibling.getBoundingClientRect();
+    line('h', p.right - fr.left, sec.bottom - fr.top + 52, c.left - p.right, Math.round((c.left - p.right) / 2));
+  });
+</script>
+</body>
+</html>

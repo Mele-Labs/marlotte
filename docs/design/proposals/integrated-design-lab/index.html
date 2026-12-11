@@ -24,32 +24,43 @@
 <body>
 <div class="page">
   <div class="intro">
-    <span class="eyebrow">Proposal · integrated Design Lab · stage 1</span>
+    <span class="eyebrow">Proposal · integrated Design Lab · stage 1 redraw</span>
     <h1 class="t-headline-lg">Integrated Design Lab: visual proposal</h1>
-    <p>HTML mocks of native gpui screens at 1440 × 900, in Midnight, with Fieldnotes versions of screens 03, 04, 06 and 08. Section numbers refer to docs/design/integrated-design-lab-direction.md. Decisions and open matches are in README.md.</p>
+    <p>HTML mocks of native gpui screens at 1440 × 900 in both themes, with 04 and 08 also at 1024 and 768. Section numbers refer to docs/design/integrated-design-lab-direction.md. Decisions are in README.md.</p>
   </div>
   <div class="grid" id="grid"></div>
 </div>
 <script>
+  // [page, title, sections, [png suffixes], query per suffix when the page draws more than one screen]
+  var B = ['midnight', 'fieldnotes'];
   var SCREENS = [
-    ['01-above-deck', 'Above Deck', 'The Voyage workspace inside the shared sidebar. §3, §4', ['midnight']],
-    ['02-engine-room', 'Engine Room landing', 'Design Lab is one place in the Engine Room context. §3, §4, §5', ['midnight']],
-    ['03-catalogue-component', 'Catalogue component', 'One component, canvas first, fit to content. §5, §6, §15', ['midnight', 'fieldnotes']],
-    ['04-compare', 'Compare, equivalent pair', 'Reference and native side by side with a score. §7', ['midnight', 'fieldnotes']],
-    ['05-compare-no-reference', 'Compare, no reference', 'Verdict none: nothing compared, no score. §7', ['midnight']],
-    ['05b-compare-anatomy-only', 'Compare, anatomy only', 'Same parts, different content, no score. §7', ['midnight']],
-    ['06-full-composition', 'Full composition', 'Fit, presets, actual size and a built status overlay. §8', ['midnight', 'fieldnotes']],
-    ['07-full-canvas', 'Full canvas', 'Lab chrome hidden, actual size, one way back. §8', ['midnight']],
-    ['08-motion-lab', 'Motion Lab', 'Timeline, events, motion tokens and simulated Fleet time. §10, §11', ['midnight', 'fieldnotes']],
-    ['09-preview-controls', 'This preview', 'Per-canvas appearance, assets and motion, apart from app settings. §9, §13', ['midnight']]
+    ['01-above-deck', 'Above Deck', '§3, §4', B],
+    ['02-engine-room', 'Engine Room landing', '§3, §4, §5', B],
+    ['03-catalogue-component', 'Catalogue component', '§5, §6, §15', B],
+    ['04-compare', 'Compare, equivalent', '§7, §8', B.concat(['1024.midnight', '1024.fieldnotes', '768.midnight', '768.fieldnotes', 'pinned.midnight'])],
+    ['05-compare-no-reference', 'Compare, no reference', '§7', B],
+    ['05b-compare-anatomy-only', 'Compare, anatomy only', '§7', B],
+    ['06-full-composition', 'Full composition', '§8', B.concat(['zoom-menu.midnight', 'zoom-menu.fieldnotes'])],
+    ['07-full-canvas', 'Full canvas', '§8', B],
+    ['08-motion-lab', 'Motion Lab, action confirmation', '§10, §11', B.concat(['1024.midnight', '1024.fieldnotes', '768.midnight', '768.fieldnotes'])],
+    ['08b-motion-pending', 'Motion Lab, pending scenario', '§10, §11', B, '08-motion-lab', 'scenario=delayed'],
+    ['08c-motion-reduce-motion', 'Motion Lab, Reduce Motion', '§9, §10', B, '08-motion-lab', 'rm=on'],
+    ['09-preview-controls', 'This preview', '§9, §13', B],
+    ['10-search', 'Lab search', '§5', B, '13-action-card', 'search=approv'],
+    ['10b-search-empty', 'Lab search, no matches', '§5', B, '13-action-card', 'search=toolbar'],
+    ['11-states', 'States mode', '§6', B],
+    ['12-specification', 'Specification mode', '§6, §15', B],
+    ['13-action-card', 'Action card, pressed', '§6, §13', B, '13-action-card', 'pressed=1'],
+    ['14-focus', 'Keyboard focus', '§15', B]
   ];
   var grid = document.getElementById('grid');
   SCREENS.forEach(function (s) {
     var c = document.createElement('div'); c.className = 'card';
+    var page = (s[4] || s[0]) + '.html?' + (s[5] ? s[5] + '&' : '');
     var links = s[3].map(function (t) {
-      return '<a href="' + s[0] + '.html?theme=' + t + '">' + t + '</a><a href="' + s[0] + '.' + t + '.png">png</a>';
+      return '<a href="' + s[0] + '.' + t + '.png">' + t + '</a>';
     }).join('');
-    c.innerHTML = '<a href="' + s[0] + '.html"><img src="' + s[0] + '.midnight.png" alt="' + s[1] + '"></a>' +
+    c.innerHTML = '<a href="' + page + 'theme=midnight"><img src="' + s[0] + '.midnight.png" alt="' + s[1] + '"></a>' +
       '<b>' + s[0].slice(0, s[0].indexOf('-')) + ' · ' + s[1] + '</b><span>' + s[2] + '</span><div class="links">' + links + '</div>';
     grid.appendChild(c);
   });

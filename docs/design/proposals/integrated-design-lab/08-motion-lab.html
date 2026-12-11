@@ -2,46 +2,42 @@
 <html lang="en" data-theme="midnight">
 <head>
 <meta charset="utf-8">
-<title>08 Design Lab · Motion Lab · Delayed Fleet acknowledgment</title>
+<title>08 Design Lab · Motion Lab · Action confirmation</title>
 <link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="lab.css">
 <script src="lab.js"></script>
 <script src="labshell.js"></script>
 <style>
   .review-head { padding-bottom: var(--s-3); }
-  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; border-top: var(--hairline) solid var(--divider); }
+  .work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  .work.nodetail { grid-template-columns: minmax(0, 1fr); }
+  .work.nodetail .detail { display: none; }
   .lpane { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
   .stage-area { background: var(--window); }
-  .sframe { position: relative; }
+  .sframe { position: relative; flex: none; }
   .sframe .over { position: absolute; left: 0; bottom: calc(100% + 8px); display: flex; gap: var(--s-3); align-items: center; white-space: nowrap; }
   .sframe .over .mono { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); }
-  .scaled { transform: scale(1.25); transform-origin: top left; }
-  .card { width: 360px; display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); border-radius: var(--radius-md); border: var(--hairline) solid var(--divider); background: var(--elevated); }
-  .card p { font: 400 14px/20px var(--family-body); }
-  .card .avatar { width: 40px; height: 40px; }
-  .sent { display: inline-flex; align-items: center; gap: var(--s-2); height: 28px; padding: 0 var(--s-2); border-radius: var(--radius-xs); background: var(--execution-surface); color: var(--execution); font: 500 13px/20px var(--family-body); }
-  .sent i { width: 6px; height: 6px; border-radius: 50%; background: var(--execution); display: block; }
-  .sent .t { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); }
-
+  .scaled { transform-origin: top left; }
   /* Timeline */
-  .tl { flex: none; background: var(--canvas); border-top: var(--hairline) solid var(--divider); padding: var(--s-3) var(--s-6) var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); }
+  .tl { flex: none; background: var(--canvas); border-top: var(--hairline) solid var(--divider); padding: var(--s-3) var(--s-8) var(--s-4); display: flex; flex-direction: column; gap: var(--s-2); }
   .transport { display: flex; align-items: center; gap: var(--s-1); height: 32px; }
-  .transport .time { font: 500 12px/16px var(--family-mono); color: var(--ink-primary); margin: 0 var(--s-3); font-variant-numeric: tabular-nums; }
+  .transport .time { font: 500 12px/16px var(--family-mono); color: var(--ink-primary); margin: 0 var(--s-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .transport .time span { color: var(--ink-muted); }
-  .check { display: inline-flex; align-items: center; gap: var(--s-2); font: 400 13px/20px var(--family-body); color: var(--ink-primary); }
-  .check .box { width: 14px; height: 14px; border-radius: var(--radius-xs); border: var(--hairline) solid var(--control-border); background: var(--window); }
-  .grid { display: grid; grid-template-columns: 150px minmax(0, 1fr); row-gap: 0; }
-  .grid .lbl { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); display: flex; align-items: center; height: 32px; }
+  .transport .lab { font: 400 12px/16px var(--family-body); color: var(--ink-muted); margin-right: var(--s-2); }
+  .grid { display: grid; grid-template-columns: 168px minmax(0, 1fr); }
+  .grid .lbl { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); display: flex; align-items: center; height: 32px; white-space: nowrap; }
   .grid .lbl b { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); font-weight: 500; margin-left: 6px; }
   .lane { position: relative; height: 32px; border-bottom: var(--hairline) solid var(--divider); }
   .ruler { height: 24px; border-bottom: var(--hairline) solid var(--divider); }
   .tick { position: absolute; bottom: 0; height: 6px; width: var(--hairline); background: var(--ink-decorative); }
   .tick span { position: absolute; bottom: 8px; left: 0; transform: translateX(-50%); font: 500 11px/12px var(--family-mono); color: var(--ink-muted); white-space: nowrap; }
-  .bar { position: absolute; top: 8px; height: 16px; border-radius: var(--radius-xs); background: var(--primary); }
-  .bar.sel { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3px var(--focus); }
+  .bar { position: absolute; top: 8px; height: 16px; border-radius: var(--radius-xs); background: var(--primary); min-width: 3px; }
+  .bar.sel { box-shadow: 0 0 0 2px var(--canvas), 0 0 0 3px var(--ink-primary); }
+  .inst { position: absolute; top: 6px; width: 3px; height: 20px; margin-left: -1px; border-radius: 1px; background: var(--ink-secondary); }
   .blab { position: absolute; top: 8px; font: 400 12px/16px var(--family-body); color: var(--ink-secondary); white-space: nowrap; }
   .blab b { font: 500 11px/16px var(--family-mono); color: var(--ink-primary); font-weight: 500; }
-  .wait { position: absolute; top: 8px; height: 16px; border-radius: var(--radius-xs); border: var(--hairline) solid var(--coordination); background: var(--canvas); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 11px/16px var(--family-mono); color: var(--coordination); white-space: nowrap; }
+  .wait { position: absolute; top: 8px; height: 16px; border-radius: var(--radius-xs); border: var(--hairline) solid var(--coordination); background: var(--canvas); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 11px/16px var(--family-mono); color: var(--coordination); white-space: nowrap; overflow: hidden; }
+  .lanemsg { position: absolute; left: 0; top: 4px; z-index: 1; background: var(--canvas); padding: var(--s-1) var(--s-2); display: inline-flex; align-items: center; gap: 6px; font: 400 12px/16px var(--family-body); color: var(--ink-muted); }
   .mark { position: absolute; top: 0; bottom: 0; width: var(--hairline); background: var(--ink-decorative); }
   .mlab { position: absolute; top: 8px; display: inline-flex; align-items: center; gap: 6px; transform: translateX(-5px); font: 400 12px/16px var(--family-body); color: var(--ink-primary); white-space: nowrap; z-index: 1; background: var(--canvas); padding-right: 4px; }
   .mlab i { width: 9px; height: 9px; transform: rotate(45deg); background: var(--ink-secondary); display: block; flex: none; }
@@ -51,18 +47,19 @@
   /* Detail panel */
   .detail { border-left: var(--hairline) solid var(--divider); background: var(--canvas); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
   .detail .sec { padding: var(--s-4); border-bottom: var(--hairline) solid var(--divider); display: flex; flex-direction: column; gap: var(--s-2); }
-  .detail h4 { font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-muted); font-weight: 500; }
+  .detail h2 { font: 500 11px/16px var(--family-mono); text-transform: uppercase; color: var(--ink-muted); font-weight: 500; }
   .kv { display: flex; justify-content: space-between; gap: var(--s-3); font: 400 13px/20px var(--family-body); }
   .kv .v { font: 400 12px/20px var(--family-mono); color: var(--ink-primary); text-align: right; }
   .kv .n { color: var(--ink-secondary); }
-  .curve { width: 100%; height: 120px; background: var(--window); border-radius: var(--radius-sm); border: var(--hairline) solid var(--divider); }
-  .seq { display: grid; grid-template-columns: 56px 1fr; row-gap: 4px; font: 400 13px/20px var(--family-body); }
+  .kv .v.none { color: var(--ink-muted); font-family: var(--family-body); }
+  .seq { display: grid; grid-template-columns: 52px 1fr; row-gap: 4px; font: 400 13px/20px var(--family-body); }
   .seq .t { font: 400 12px/20px var(--family-mono); color: var(--ink-muted); }
   .seq .now { color: var(--primary); }
   .ba { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
   .ba > div { background: var(--window); border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm); padding: var(--s-2); display: flex; flex-direction: column; gap: 6px; }
   .ba .cap { font: 500 11px/16px var(--family-mono); color: var(--ink-muted); }
-  .mini { height: 22px; border-radius: var(--radius-xs); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 12px/16px var(--family-body); white-space: nowrap; }
+  .mini { height: 22px; border-radius: var(--radius-xs); display: flex; align-items: center; padding: 0 var(--s-2); font: 500 12px/16px var(--family-body); white-space: nowrap; background: var(--primary); color: var(--on-primary); }
+  @media (max-width: 900px) { .tl { padding-left: var(--s-6); padding-right: var(--s-6); } }
 </style>
 </head>
 <body>
@@ -70,7 +67,7 @@
   <header class="topbar">
     <div class="left">
       <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
-      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span class="mid">Motion Lab</span><span class="slash">/</span><span>Delayed Fleet acknowledgment</span></div>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span class="mid">Motion Lab</span><span class="slash">/</span><span id="crumb">Action confirmation</span></div>
     </div>
     <div class="right">
       <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
@@ -78,35 +75,36 @@
   </header>
   <div class="body">
     <aside class="sidebar" id="lab-sidebar"></aside>
-    <script>labSidebar({ open: 'motion', family: 'Interruptions and recovery', item: 'Delayed Fleet acknowledgment' });</script>
 
     <main class="main">
       <div class="review-head">
         <div class="titles">
-          <span class="eyebrow">Motion scenario · Interruptions and recovery</span>
-          <h1 class="t-headline-lg">Delayed Fleet acknowledgment</h1>
+          <span class="eyebrow" id="eyebrow">Motion scenario · Interaction feedback</span>
+          <h1 class="t-headline-lg" id="title">Action confirmation</h1>
           <div class="idline">
-            <span class="mono">fixture motion/delayed-ack</span>
+            <span class="mono" id="fixture">fixture motion/approval-card</span>
             <span><span class="k">Timing</span>&nbsp; registry durations</span>
-            <span class="status st-att"><i data-g="decision"></i>Motion specification for this family pending</span>
+            <span id="status"></span>
           </div>
         </div>
         <div class="seg"><span class="on">Preview</span><span>Specification</span></div>
       </div>
 
-      <div class="work">
+      <div class="toolbar" id="tb"></div>
+
+      <div class="work" id="work">
         <div class="lpane">
           <div class="stage-area">
-            <div class="sframe" style="width:450px;height:242px">
-              <div class="over"><span class="sim"><i></i>Simulated</span><span class="mono">fixture · Fleet ack held 2.4 s · 125%</span></div>
-              <div class="scaled">
-                <div class="card">
-                  <div class="row" style="gap:var(--s-3);align-items:flex-start">
-                    <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt="First mate"></span>
-                    <p>Two approvals queued during the gap would send twice without a dedupe key. Step 3 adds one.</p>
-                  </div>
-                  <div class="row" style="gap:var(--s-2);padding-left:52px">
-                    <span class="sent"><i></i>Sent, waiting for Fleet<span class="t">1.5 s</span></span>
+            <div class="sframe" id="sframe">
+              <div class="over"><span class="sim"><i></i>Simulated</span><span class="mono" id="overnote">fixture · response 1.2 s</span></div>
+              <div class="scaled" id="scaled">
+                <div class="acard">
+                  <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt="First mate"></span>
+                  <div class="body">
+                    <div class="who">First mate<span class="t">14:22</span></div>
+                    <p>Fieldnotes passed all 48 contrast assertions. Ready to capture the baseline diff once you approve Step 2.</p>
+                    <span class="stepref">2. Validate Fieldnotes in GPUI lab · rev 3</span>
+                    <div class="acts" id="acts"></div>
                   </div>
                 </div>
               </div>
@@ -114,84 +112,119 @@
           </div>
 
           <div class="tl">
-            <div class="transport">
-              <span class="btn quiet icon-btn" title="Play (Space)"><i data-g="play"></i></span>
-              <span class="btn quiet icon-btn" title="Replay"><i data-g="replay"></i></span>
-              <span class="btn quiet icon-btn" title="Reset to start"><i data-g="reset"></i></span>
-              <span class="time">00:01.620 <span>/ 00:04.200</span></span>
-              <span class="lab" style="font:400 12px/16px var(--family-body);color:var(--ink-muted);margin-right:var(--s-2)">Speed</span>
-              <div class="seg"><span>0.25×</span><span>0.5×</span><span class="on">1×</span><span>2×</span></div>
-              <span class="grow"></span>
-              <span class="check"><span class="box"></span>Reduce Motion</span>
-              <span class="btn quiet" style="margin-left:var(--s-3)"><i data-g="appearance"></i>This preview</span>
-              <span class="btn on icon-btn" title="Hide detail"><i data-g="inspector"></i></span>
-            </div>
-            <div class="grid" id="tl">
+            <div class="transport" id="transport"></div>
+            <div class="grid">
               <div class="lbl"></div><div class="lane ruler" id="ruler"></div>
               <div class="lbl">Events</div><div class="lane" id="events"></div>
               <div class="lbl">Motion <b>ms</b></div><div class="lane" id="motion"></div>
-              <div class="lbl">Simulated Fleet time</div><div class="lane" id="fleet"></div>
+              <div class="lbl">Simulated response time</div><div class="lane" id="resp"></div>
             </div>
           </div>
         </div>
 
-        <aside class="detail">
-          <div class="sec">
-            <h4>Selected · Press</h4>
-            <div class="kv"><span class="n">Token</span><span class="v">dur-press</span></div>
-            <div class="kv"><span class="n">Duration</span><span class="v">100 ms</span></div>
-            <div class="kv"><span class="n">Curve</span><span class="v">curve-standard</span></div>
-            <svg class="curve" viewBox="0 0 268 120" preserveAspectRatio="none" aria-label="cubic-bezier(0.2, 0, 0, 1)">
-              <line x1="16" y1="104" x2="252" y2="16" stroke="var(--divider)" stroke-width="1"/>
-              <line x1="16" y1="104" x2="63" y2="104" stroke="var(--ink-decorative)" stroke-width="1"/>
-              <line x1="252" y1="16" x2="16" y2="16" stroke="var(--ink-decorative)" stroke-width="1" stroke-dasharray="0"/>
-              <path d="M16 104 C63 104, 16 16, 252 16" fill="none" stroke="var(--primary)" stroke-width="2"/>
-              <circle cx="63" cy="104" r="3" fill="var(--ink-secondary)"/><circle cx="16" cy="16" r="3" fill="var(--ink-secondary)"/>
-            </svg>
-            <div class="kv"><span class="n"></span><span class="v" style="color:var(--ink-muted)">cubic-bezier(0.2, 0, 0, 1)</span></div>
-          </div>
-          <div class="sec">
-            <h4>Event sequence</h4>
-            <div class="seq">
-              <span class="t">0.000</span><span>Press on Approve Step 3</span>
-              <span class="t">0.100</span><span>Sent to Fleet</span>
-              <span class="t now">1.620</span><span class="ink-p">Waiting, no acknowledgment yet</span>
-              <span class="t">2.500</span><span>Fleet acknowledges</span>
-              <span class="t">2.780</span><span>Approved settles in</span>
-            </div>
-          </div>
-          <div class="sec">
-            <h4>Before and after Press</h4>
-            <div class="ba">
-              <div><span class="cap">0.000</span><span class="mini" style="background:var(--primary);color:var(--on-primary)">Approve Step 3</span></div>
-              <div><span class="cap">0.100</span><span class="mini" style="background:var(--execution-surface);color:var(--execution)">Sent, waiting</span></div>
-            </div>
-            <span class="t-caption-md ink-2">Durations come from the registry. Until this family's motion specification lands, the scenario sets no timing of its own.</span>
-          </div>
-        </aside>
+        <aside class="detail" id="detail"></aside>
       </div>
     </main>
   </div>
 </div>
 <script>
-  // Timeline drawn from the scenario's numbers; times in seconds, positions as a share of 4.2 s.
-  var D = 4.2, NOW = 1.62;
+  // One page, three drawings: ?scenario=delayed is the pending scenario (08b); ?rm=on is Reduce Motion (08c).
+  var q = new URLSearchParams(location.search);
+  var PENDING = q.get('scenario') === 'delayed';
+  var RM = q.get('rm') === 'on';
+  var wide = innerWidth >= 1200;
+  var $ = function (id) { return document.getElementById(id); };
+
+  if (PENDING) {
+    labSidebar({ open: 'motion', family: 'Interruptions and recovery', item: 'Delayed acknowledgment' });
+    $('crumb').textContent = 'Delayed acknowledgment';
+    $('title').textContent = 'Delayed acknowledgment';
+    $('eyebrow').textContent = 'Motion scenario · Interruptions and recovery';
+    $('fixture').textContent = 'fixture motion/delayed-ack';
+    $('status').innerHTML = '<span class="status st-mute"><i data-g="waiting"></i>Waiting on the motion specification</span>';
+    $('overnote').textContent = 'fixture · response held 2.4 s';
+    document.title = '08b Design Lab · Motion Lab · Delayed acknowledgment';
+  } else {
+    labSidebar({ open: 'motion', family: 'Interaction feedback', item: 'Action confirmation' });
+    $('status').innerHTML = '<span class="status st-ok"><i data-g="done"></i>Playable</span>';
+    if (RM) document.title = '08c Design Lab · Motion Lab · Action confirmation · Reduce Motion';
+  }
+  labToolbar('tb', { zoom: wide ? 'Fit · 125%' : 'Fit · 100%', summary: RM ? 'Reduce Motion on' : 'Follows app', insp: wide, inspTitle: 'Detail' });
+  if (!wide) $('work').classList.add('nodetail');
+  var Z = wide ? 1.25 : 1;
+  $('scaled').style.transform = 'scale(' + Z + ')';
+  $('sframe').style.width = 400 * Z + 'px';
+
+  // The card at the playhead. Requested, pressed, sending ("Approving…"), approved: the slice's four states, nothing else.
+  var keycap = '<span class="keycap" style="margin-left:var(--s-1)">⌘↵</span>';
+  var sitting = '<span class="btn disabled" title="Sittings aren\'t in this build.">Open Sitting</span>';
+  var STATES = {
+    requested: '<span class="btn filled">Approve Step 2' + keycap + '</span>' + sitting,
+    sending: '<span class="btn locked">Approving…</span>' + sitting,
+    approved: '<span class="receipt"><i data-g="done"></i>Approved by you · 14:23 · rev 3</span>'
+  };
+
+  // Timeline. Times in seconds.
+  var D = PENDING ? 3.6 : 2.6, NOW = PENDING ? 0 : 1.2;
+  var EV = PENDING
+    ? [[0, 'Requested'], [0.6, 'Pressed'], [0.7, 'Sending'], [3.1, 'Approved']]
+    : [[0, 'Requested'], [0.6, 'Pressed'], [0.7, 'Sending'], [1.9, 'Approved']];
+  $('acts').innerHTML = PENDING ? STATES.requested : STATES.sending;
+
   function pct(t) { return (t / D * 100) + '%'; }
-  function add(id, html) { document.getElementById(id).insertAdjacentHTML('beforeend', html); }
-  for (var t = 0; t <= 4.0001; t += 0.5) add('ruler', '<span class="tick" style="left:' + pct(t) + '"><span>' + t.toFixed(1) + ' s</span></span>');
-  [[0, 'Press'], [0.1, 'Sent'], [2.5, 'Fleet ack'], [2.78, 'Approved']].forEach(function (m, i) {
-    add('events', '<span class="mlab" style="left:' + (i === 1 ? 'calc(' + pct(0.1) + ' + 48px)' : i === 3 ? 'calc(' + pct(2.78) + ' + 70px)' : pct(m[0])) + '"><i></i>' + m[1] + '</span>');
+  function add(id, html) { $(id).insertAdjacentHTML('beforeend', html); }
+  for (var t = 0; t <= D + 0.0001; t += 0.5) add('ruler', '<span class="tick" style="left:' + pct(t) + '"><span>' + t.toFixed(1) + ' s</span></span>');
+  EV.forEach(function (m, i) {
+    // Pressed and Sending are 100 ms apart: Sending's label sits after Pressed's.
+    var left = i === 2 ? 'calc(' + pct(m[0]) + ' + ' + (wide ? 52 : 36) + 'px)' : pct(m[0]);
+    if (i === 2 && !wide) return;
+    add('events', '<span class="mlab" style="left:' + left + '"><i></i>' + (i === 1 && !wide ? 'Pressed, Sending' : m[1]) + '</span>');
   });
-  add('motion', '<span class="bar sel" style="left:' + pct(0) + ';width:' + pct(0.1) + '"></span>');
-  add('motion', '<span class="bar" style="left:' + pct(0.1) + ';width:' + pct(0.08) + ';opacity:.7"></span>');
-  add('motion', '<span class="blab" style="left:calc(' + pct(0.18) + ' + 8px)"><b>press 100</b> · <b>feedback 80</b></span>');
-  add('motion', '<span class="bar" style="left:' + pct(2.5) + ';width:' + pct(0.28) + '"></span>');
-  add('motion', '<span class="blab" style="left:calc(' + pct(2.78) + ' + 8px)"><b>arrival 280</b></span>');
-  add('fleet', '<span class="wait" style="left:' + pct(0.1) + ';width:' + pct(2.4) + '">ack held 2.4 s</span>');
-  [0, 0.1, 2.5, 2.78].forEach(function (t) {
-    ['events', 'motion', 'fleet'].forEach(function (id) { add(id, '<span class="mark" style="left:' + pct(t) + '"></span>'); });
+
+  if (PENDING) {
+    add('motion', '<span class="lanemsg"><i data-g="waiting"></i>Waiting on the motion specification</span>');
+    add('resp', '<span class="wait" style="left:' + pct(0.7) + ';width:' + pct(2.4) + '">response held 2.4 s</span>');
+  } else if (RM) {
+    add('motion', '<span class="inst" style="left:' + pct(0.6) + '"></span>');
+    add('motion', '<span class="blab" style="left:calc(' + pct(0.6) + ' + 8px)"><b>press 0</b> · Reduce Motion</span>');
+    add('resp', '<span class="wait" style="left:' + pct(0.7) + ';width:' + pct(1.2) + '">response 1.2 s</span>');
+  } else {
+    add('motion', '<span class="bar sel" style="left:' + pct(0.6) + ';width:' + pct(0.1) + '"></span>');
+    add('motion', '<span class="blab" style="left:calc(' + pct(0.7) + ' + 8px)"><b>press 100</b></span>');
+    add('resp', '<span class="wait" style="left:' + pct(0.7) + ';width:' + pct(1.2) + '">response 1.2 s</span>');
+  }
+  if (!PENDING) {
+    add('motion', '<span class="inst" style="left:' + pct(1.9) + '"></span>');
+    add('motion', '<span class="blab" style="left:calc(' + pct(1.9) + ' + 8px)"><b>0</b> · receipt swaps in</span>');
+  }
+  EV.forEach(function (m) { ['events', 'motion', 'resp'].forEach(function (id) { add(id, '<span class="mark" style="left:' + pct(m[0]) + '"></span>'); }); });
+  if (!PENDING) ['ruler', 'events', 'motion', 'resp'].forEach(function (id) { add(id, '<span class="playhead" style="left:' + pct(NOW) + '"></span>'); });
+
+  // Transport: play, reset; time; speed. Pending scenarios keep the fixture but do not play.
+  var dis = PENDING ? ' disabled" title="Waiting on the motion specification' : ' quiet';
+  $('transport').innerHTML =
+    '<span class="btn icon-btn' + dis + '"' + (PENDING ? '' : ' title="Play (Space)"') + '><i data-g="play"></i></span>' +
+    '<span class="btn icon-btn' + dis + '"' + (PENDING ? '' : ' title="Reset (Home)"') + '><i data-g="reset"></i></span>' +
+    '<span class="time">' + (PENDING ? '00:00.000' : '00:01.200') + ' <span>/ 00:0' + D.toFixed(3) + '</span></span>' +
+    (PENDING ? '' : '<span class="lab">Speed</span><div class="seg"><span>0.25×</span><span>0.5×</span><span class="on">1×</span><span>2×</span></div>');
+
+  // Detail panel: what is selected, the sequence, before and after.
+  var seq = EV.map(function (m, i) {
+    var label = ['Requested', 'Pressed · buttons lock', 'Sending · “Approving…”', 'Approved · receipt'][i];
+    return '<span class="t">' + m[0].toFixed(3) + '</span><span>' + label + '</span>';
   });
-  ['ruler', 'events', 'motion', 'fleet'].forEach(function (id) { add(id, '<span class="playhead" style="left:' + pct(NOW) + '"></span>'); });
+  if (!PENDING) seq.splice(3, 0, '<span class="t now">1.200</span><span class="ink-p">Playhead</span>');
+  $('detail').innerHTML = PENDING
+    ? '<div class="sec"><h2>Event sequence</h2><div class="seq">' + seq.join('') + '</div></div>'
+    : '<div class="sec"><h2>Selected · Press</h2>' +
+        '<div class="kv"><span class="n">Token</span><span class="v">dur-press</span></div>' +
+        '<div class="kv"><span class="n">Duration</span><span class="v">' + (RM ? '0 ms' : '100 ms') + '</span></div>' +
+        (RM ? '<div class="kv"><span class="n">Without Reduce Motion</span><span class="v">100 ms</span></div>' : '') +
+        '<div class="kv"><span class="n">Curve</span><span class="v none">Not in the registry</span></div></div>' +
+      '<div class="sec"><h2>Event sequence</h2><div class="seq">' + seq.join('') + '</div></div>' +
+      '<div class="sec"><h2>Before and after Press</h2><div class="ba">' +
+        '<div><span class="cap">0.600</span><span class="mini">Approve Step 2</span></div>' +
+        '<div><span class="cap">0.700</span><span class="mini" style="opacity:.72">Approving…</span></div></div></div>';
 </script>
 </body>
 </html>

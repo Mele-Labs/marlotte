@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+<meta charset="utf-8">
+<title>13 Design Lab · Action card</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="lab.css">
+<script src="lab.js"></script>
+<script src="labshell.js"></script>
+<style>
+  .stage-area { background: var(--canvas); gap: var(--s-12); align-items: center; }
+  .stage-area .inset1x { position: static; }
+  .spec { transform: scale(1.5); transform-origin: top left; }
+  .after { position: absolute; left: 0; top: calc(100% + 12px); display: flex; align-items: center; gap: var(--s-3); white-space: nowrap; }
+  .after .t { font: 400 13px/20px var(--family-body); color: var(--ink-secondary); }
+  .sr-group .nav-row .title b { font-weight: 600; color: var(--ink-primary); }
+  .sr-group .nav-row.selected .title b { color: var(--on-selection); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="left">
+      <span class="btn quiet icon-btn"><i data-g="sidebar"></i></span>
+      <div class="crumbs trunc"><span class="app-name">Marlotte</span><span class="slash">/</span><span class="mid">Engine Room</span><span class="slash">/</span><span class="mid">Design Lab</span><span class="slash">/</span><span>Action card</span></div>
+    </div>
+    <div class="right">
+      <span class="search"><i data-g="search"></i><span>Search &amp; commands</span><span class="keycap">⌘K</span></span>
+    </div>
+  </header>
+  <div class="body">
+    <aside class="sidebar" id="lab-sidebar"></aside>
+
+    <main class="main">
+      <div class="review-head">
+        <div class="titles">
+          <span class="eyebrow">Component · Action and decision cards</span>
+          <h1 class="t-headline-lg">Action card</h1>
+          <div class="idline">
+            <span class="mono">crates/marlotte/src/voyage_slice/live.rs</span>
+            <span><span class="k">Reference</span>&nbsp; accepted_04 · Native compact action card</span>
+            <span class="status st-ok"><i data-g="done"></i>Built</span>
+          </div>
+        </div>
+        <div class="seg"><span class="on">Preview</span><span>Compare</span><span>States</span><span>Specification</span></div>
+      </div>
+
+      <div class="toolbar" id="tb"></div>
+
+      <div class="stage-area">
+        <div class="frame" id="frame">
+          <div class="over"><span class="sim"><i></i>Simulated</span></div>
+          <div class="spec">
+            <div class="acard">
+              <span class="avatar"><img src="../../../../crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png" alt="First mate"></span>
+              <div class="body">
+                <div class="who">First mate<span class="t">14:22</span></div>
+                <p>Fieldnotes passed all 48 contrast assertions. Ready to capture the baseline diff once you approve Step 2.</p>
+                <span class="stepref">2. Validate Fieldnotes in GPUI lab · rev 3</span>
+                <div class="acts" id="acts"></div>
+              </div>
+            </div>
+          </div>
+          <div class="after" id="after"></div>
+        </div>
+        <div class="inset1x" id="inset"></div>
+      </div>
+
+      <div class="notes">
+        <div class="note-col">
+          <h2>Behaviour</h2>
+          <span class="t-body-sm">⌘↵ approves. Approve locks both buttons until the receipt arrives.</span>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<script>
+  var q = new URLSearchParams(location.search);
+  var PRESSED = q.get('pressed') === '1';
+  var SEARCH = q.get('search');
+
+  // Search (10, 10b): the query filters the whole Lab, grouped by where each result lives. ↓ and Return open one.
+  if (SEARCH) {
+    var hits = SEARCH === 'approv' ? [
+      ['Component catalogue', [['Action card', 'Decision cards', true]]],
+      ['Motion Lab', [['Action confirmation', 'Interaction']]],
+      ['Application experiences', [['Voyage workspace', 'Above Deck screens']]]
+    ] : [];
+    var mark = function (s) { return s.replace(/(approv\w*)/i, '<b>$1</b>'); };
+    var results = hits.length ? hits.map(function (g) {
+      return '<div class="sr-group"><span class="eyebrow t-label-sm">' + g[0] + '</span>' + g[1].map(function (r) {
+        return '<div class="nav-row compact' + (r[2] ? ' selected' : '') + '" title="' + r[1] + '"><span class="title">' + mark(r[0]) + '</span></div>';
+      }).join('') + '</div>';
+    }).join('') : '<div class="sr-empty">No matches</div>';
+    labSidebar({ query: SEARCH, results: results });
+  } else {
+    labSidebar({ open: 'catalogue', family: 'Action and decision cards', item: 'Action card' });
+  }
+
+  labToolbar('tb', { state: 'Requested', host: 'Conversation', zoom: 'Fit · 150%' });
+
+  var keycap = '<span class="keycap" style="margin-left:var(--s-1)">⌘↵</span>';
+  var sitting = '<span class="btn disabled" title="Sittings aren\'t in this build.">Open Sitting</span>';
+  var acts = PRESSED
+    ? '<span class="btn locked">Approving…</span>' + sitting
+    : '<span class="btn filled">Approve Step 2' + keycap + '</span>' + sitting;
+  document.getElementById('acts').innerHTML = acts;
+  document.getElementById('inset').innerHTML = '<div class="acard">' + document.querySelector('.spec .acard').innerHTML + '</div><span class="t-mono-sm">1×</span>';
+  // A pressed fixture action runs in the Lab only. The line says so, and Reset puts the card back to its state.
+  if (PRESSED) document.getElementById('after').innerHTML = '<span class="t">Simulated: nothing was sent</span><span class="btn quiet">Reset</span>';
+
+  addEventListener('load', function () {
+    var c = document.querySelector('.spec .acard').getBoundingClientRect();
+    var f = document.getElementById('frame'); f.style.width = c.width + 'px'; f.style.height = c.height + 'px';
+  });
+</script>
+</body>
+</html>

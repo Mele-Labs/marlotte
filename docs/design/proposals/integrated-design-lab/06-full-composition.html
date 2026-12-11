@@ -9,15 +9,17 @@
 <script src="labshell.js"></script>
 <style>
   .review-head { padding-bottom: var(--s-3); }
-  .stage-area { background: var(--window); padding: var(--s-6) var(--s-8) 56px; }
+  .stage-area { background: var(--window); padding: 48px var(--s-8) 56px; justify-content: flex-start; }
+  .vpwrap { position: relative; flex: none; }
+  .vpwrap .over { position: absolute; left: 0; bottom: calc(100% + 8px); display: flex; gap: var(--s-3); align-items: center; }
   .viewport { position: relative; flex: none; outline: var(--hairline) solid var(--divider); outline-offset: 0; border-radius: var(--radius-xs); overflow: hidden; }
   .viewport iframe { border: 0; display: block; transform-origin: top left; pointer-events: none; }
   .layer { position: absolute; inset: 0; pointer-events: none; }
-  /* Status tags sit inside each region's top-right corner, over the composition, flat on elevated. */
-  .tag { position: absolute; display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 var(--s-2); border-radius: var(--radius-xs);
-    background: var(--elevated); border: var(--hairline) solid var(--divider); font: 500 11px/16px var(--family-body); color: var(--ink-primary); white-space: nowrap; transform: translate(-100%, 0); }
-  .tag .dot, .legend .dot { width: 6px; height: 6px; border-radius: 50%; flex: none; }
-  .k-built { background: var(--success); } .k-partial { background: var(--attention); } .k-none { box-shadow: inset 0 0 0 1px var(--ink-muted); }
+  /* Status tags sit in a gutter right of the composition, level with their region, joined by a hairline leader. */
+  .gut { position: absolute; top: 0; bottom: 0; width: 176px; }
+  .tag { position: absolute; left: 12px; display: inline-flex; align-items: center; gap: 6px; height: 20px; font: 500 12px/16px var(--family-body); color: var(--ink-primary); white-space: nowrap; }
+  .tag .g, .legend .g { width: 12px; height: 12px; }
+  .lead { position: absolute; height: var(--hairline); background: var(--ink-decorative); }
   .region { position: absolute; border: var(--hairline) dashed var(--ink-decorative); border-radius: var(--radius-xs); }
   .caption { position: absolute; left: var(--s-8); right: var(--s-8); bottom: var(--s-4); display: flex; align-items: center; gap: var(--s-4); font: 400 12px/16px var(--family-body); color: var(--ink-muted); white-space: nowrap; }
   .caption .mono { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); }
@@ -51,34 +53,27 @@
             <span class="status st-att"><i data-g="decision"></i>Partial · 5 built, 4 partial, 3 not built</span>
           </div>
         </div>
-        <div class="seg"><span class="on">Preview</span><span>Compare</span><span>Specification</span></div>
+        <div class="seg"><span class="on">Preview</span><span>Compare</span><span>States</span><span>Specification</span></div>
       </div>
 
-      <div class="toolbar">
-        <span class="lab" style="margin-right:var(--s-2)">Window</span>
-        <div class="seg presets"><span class="on">1440</span><span>1024</span><span>768</span><span>360</span></div>
-        <span class="sep"></span>
-        <span class="popup" id="zoom"><span class="lbl">Zoom</span>Fit · 62%<i data-g="updown"></i></span>
-        <span class="btn quiet">Actual size</span>
-        <span class="sep"></span>
-        <span class="btn on" id="statusbtn">Status</span>
-        <span class="grow"></span>
-        <span class="btn quiet" id="thisprev"><i data-g="appearance"></i>This preview</span>
-        <span class="btn quiet icon-btn"><i data-g="inspector"></i></span>
-        <span class="btn quiet icon-btn" title="Full canvas ⇧⌘F"><i data-g="expand"></i></span>
-      </div>
+      <div class="toolbar" id="tb"></div>
+      <script>labToolbar('tb', { window: '1440', zoom: '<span id="zv">Fit · 62%</span>', status: true, openMenu: new URLSearchParams(location.search).get('zoom') === 'open' ? 'zoom' : '' });</script>
 
       <div class="stage-area" id="stage">
-        <div class="viewport" id="vp">
-          <iframe id="comp" width="1440" height="900" title="Voyage workspace at 1440 by 900"></iframe>
-          <div class="layer" id="layer"></div>
+        <div class="vpwrap" id="wrap">
+          <div class="over"><span class="sim"><i></i>Simulated</span></div>
+          <div class="viewport" id="vp">
+            <iframe id="comp" width="1440" height="900" title="Voyage workspace at 1440 by 900"></iframe>
+            <div class="layer" id="layer"></div>
+          </div>
+          <div class="gut" id="gut"></div>
         </div>
         <div class="caption">
-          <span class="mono" id="size">1440 × 900 pt</span><span id="shown">shown at 62%</span><span>·</span><span>Fixture feed, simulated</span>
+          <span class="mono" id="size">1440 × 900 pt</span><span id="shown">62%</span>
           <span class="grow"></span>
-          <span class="legend"><span class="dot k-built"></span>Built</span>
-          <span class="legend"><span class="dot k-partial"></span>Partial: fixture data or a disabled action</span>
-          <span class="legend"><span class="dot k-none"></span>Not built: project switcher, header chips, atmosphere</span>
+          <span class="legend st-ok"><i data-g="done"></i><span class="ink-2">Built</span></span>
+          <span class="legend st-att"><i data-g="decision"></i><span class="ink-2">Partial</span></span>
+          <span class="legend st-mute" title="Project switcher, header chips, atmosphere"><i data-g="waiting"></i><span class="ink-2">Not built · 3</span></span>
         </div>
       </div>
     </main>
@@ -87,7 +82,7 @@
 <script>
   // Regions of the composition and what the slice has built of each (docs/design/voyage-slice-scope.md).
   var REGIONS = [
-    ['.topbar', 'built', 'Top bar', 'mid'],
+    ['.topbar', 'built', 'Top bar'],
     ['.places', 'built', 'Sidebar and places'],
     ['.presence', 'partial', 'Presence card'],
     ['.vh', 'partial', 'Voyage header'],
@@ -98,7 +93,7 @@
     ['.inspector', 'built', 'Inspector']
   ];
   var theme = document.documentElement.dataset.theme;
-  if (theme !== 'midnight') document.getElementById('thisprev').className = 'btn quiet';
+  var GL = { built: ['done', 'st-ok'], partial: ['decision', 'st-att'] };
   var frame = document.getElementById('comp');
   frame.src = '01-above-deck.html?theme=' + theme;
   frame.addEventListener('load', function () {
@@ -108,25 +103,33 @@
     st.textContent = '.vh .mchip, .sb-header .g { display: none !important; }';
     d.head.appendChild(st);
     var stage = document.getElementById('stage').getBoundingClientRect();
-    var s = Math.min((stage.width - 64) / 1440, (stage.height - 24 - 56) / 900);
+    var s = Math.min((stage.width - 64 - 176) / 1440, (stage.height - 48 - 56) / 900);
     s = Math.floor(s * 100) / 100;
     frame.style.transform = 'scale(' + s + ')';
     var vp = document.getElementById('vp');
     vp.style.width = Math.round(1440 * s) + 'px'; vp.style.height = Math.round(900 * s) + 'px';
     var pct = Math.round(s * 100) + '%';
-    document.getElementById('shown').textContent = 'shown at ' + pct;
-    document.getElementById('zoom').innerHTML = '<span class="lbl">Zoom</span>Fit · ' + pct + '<svg class="g"><use href="glyphs.svg#updown"/></svg>';
-    var layer = document.getElementById('layer');
-    REGIONS.forEach(function (r) {
-      var el = d.querySelector(r[0]); if (!el) return;
+    document.getElementById('shown').textContent = pct;
+    document.getElementById('zv').textContent = 'Fit · ' + pct;
+    var layer = document.getElementById('layer'), gut = document.getElementById('gut');
+    gut.style.left = Math.round(1440 * s) + 'px';
+    var lastY = -100;
+    REGIONS.filter(function (r) { return d.querySelector(r[0]); }).sort(function (a, b) {
+      var A = d.querySelector(a[0]).getBoundingClientRect(), B = d.querySelector(b[0]).getBoundingClientRect();
+      return A.top - B.top || A.left - B.left;
+    }).forEach(function (r) {
+      var el = d.querySelector(r[0]);
       var b = el.getBoundingClientRect();
       var box = document.createElement('div'); box.className = 'region';
       box.style.cssText = 'left:' + (b.left * s) + 'px;top:' + (b.top * s) + 'px;width:' + (b.width * s) + 'px;height:' + (b.height * s) + 'px';
       layer.appendChild(box);
-      var t = document.createElement('span'); t.className = 'tag';
-      t.innerHTML = '<span class="dot k-' + r[1] + '"></span>' + r[2];
-      t.style.left = (r[3] === 'mid' ? b.left * s + b.width * s * 0.62 : b.right * s - 4) + 'px'; t.style.top = (b.top * s + 4) + 'px';
-      layer.appendChild(t);
+      var y = Math.max(b.top * s + 4, lastY + 24); lastY = y;
+      var t = document.createElement('span'); t.className = 'tag ' + GL[r[1]][1];
+      t.innerHTML = '<svg class="g"><use href="glyphs.svg#' + GL[r[1]][0] + '"/></svg><span class="ink-p" style="color:var(--ink-primary)">' + r[2] + '</span>';
+      t.style.top = (y - 2) + 'px'; gut.appendChild(t);
+      var l = document.createElement('span'); l.className = 'lead';
+      l.style.left = '0px'; l.style.width = '8px'; l.style.top = (y + 8) + 'px';
+      gut.appendChild(l);
     });
   });
 </script>

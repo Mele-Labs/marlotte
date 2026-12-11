@@ -50,7 +50,7 @@ body { background: var(--window); color: var(--ink-primary); font: 400 14px/20px
   border: var(--hairline) solid var(--divider); color: var(--ink-secondary); flex: none; white-space: nowrap; }
 
 /* Search field, disabled until the command palette (shell.rs search_field) */
-.search { display: flex; align-items: center; gap: var(--s-2); height: 28px; padding: 0 var(--s-3); border-radius: var(--radius-xs);
+.search { display: flex; align-items: center; gap: var(--s-2); height: 28px; padding: 3px var(--s-3); border-radius: var(--radius-xs);
   background: var(--disabled-surface); border: var(--hairline) solid var(--divider); color: var(--disabled-ink); font: 400 13px/20px var(--family-body); }
 .search .keycap { color: var(--disabled-ink); }
 
@@ -168,7 +168,7 @@ body { background: var(--window); color: var(--ink-primary); font: 400 14px/20px
 .review-head .eyebrow { color: var(--primary); }
 .review-head .purpose { font: 400 14px/20px var(--family-body); color: var(--ink-secondary); max-width: 640px; }
 .idline { display: flex; align-items: center; gap: var(--s-4); margin-top: var(--s-2); font: 400 12px/16px var(--family-body); color: var(--ink-secondary); flex-wrap: wrap; }
-.idline .mono { font: 400 12px/18px var(--family-mono); color: var(--ink-primary); }
+.idline .mono { font: 400 12px/18px var(--family-mono); color: var(--ink-secondary); }
 .idline .k { color: var(--ink-muted); }
 .toolbar { display: flex; align-items: center; gap: var(--s-2); height: 44px; padding: 0 var(--s-8); border-top: var(--hairline) solid var(--divider);
   border-bottom: var(--hairline) solid var(--divider); background: var(--canvas); flex: none; }
@@ -192,7 +192,7 @@ body { background: var(--window); color: var(--ink-primary); font: 400 14px/20px
 /* Notes under the stage */
 .notes { display: flex; gap: var(--s-8); padding: var(--s-4) var(--s-8) var(--s-6); border-top: var(--hairline) solid var(--divider); background: var(--canvas); flex: none; }
 .note-col { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
-.note-col h4 { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); text-transform: uppercase; font-weight: 500; }
+.note-col h2 { font: 500 11px/16px var(--family-mono); color: var(--ink-secondary); text-transform: uppercase; font-weight: 500; }
 .disc-row { display: flex; align-items: flex-start; gap: var(--s-2); font: 400 13px/20px var(--family-body); color: var(--ink-primary); }
 .disc-row .g { margin-top: 4px; }
 .disc-row .sub { color: var(--ink-secondary); }
@@ -226,3 +226,66 @@ body { background: var(--window); color: var(--ink-primary); font: 400 14px/20px
 .dot.hollow { border: 1.5px solid var(--ink-muted); }
 .mchip { font: 500 11px/16px var(--family-mono); padding: var(--s-1) var(--s-3); border-radius: var(--radius-sm);
   border: var(--hairline) solid var(--divider); color: var(--ink-secondary); white-space: nowrap; flex: none; }
+
+/* ---------- Redraw additions ---------- */
+/* Pending motion scenario: the waiting glyph after the name; the full reason is the row's tooltip. */
+.tree .nav-row .pend { color: var(--ink-muted); width: 12px; height: 12px; }
+.tree .nav-row.waiting .title.item { color: var(--ink-secondary); }
+.field.active { border-color: var(--control-border); }
+.field .clr { color: var(--ink-muted); }
+.sr-group { display: flex; flex-direction: column; gap: 0; margin-bottom: var(--s-3); }
+.sr-group .eyebrow { padding: var(--s-1) var(--s-3); color: var(--ink-muted); }
+.sr-group .nav-row .sub { font: 400 12px/16px var(--family-body); color: var(--ink-muted); flex: none; }
+.sr-empty { padding: var(--s-2) var(--s-3); font: 400 13px/20px var(--family-body); color: var(--ink-secondary); }
+
+/* Toolbar: the preview summary reads as text and opens This preview. */
+.popup.open { background: var(--selection); color: var(--on-selection); }
+.popup.open .lbl, .popup.open .g { color: var(--on-selection); }
+.psum { position: relative; font: 400 12px/16px var(--family-body); color: var(--ink-secondary); white-space: nowrap; overflow: hidden;
+  padding: var(--s-1) var(--s-1); border-radius: var(--radius-xs); flex: none; }
+.psum.ring { overflow: visible; }
+.psum b { font-weight: 500; color: var(--ink-primary); }
+.toolbar { position: relative; }
+
+/* 1x inset: any specimen shown above 100% also appears once at actual size. */
+.inset1x { position: absolute; right: var(--s-8); bottom: var(--s-4); display: flex; flex-direction: column; align-items: flex-end; gap: var(--s-1); }
+.inset1x .t-mono-sm { color: var(--ink-muted); }
+
+/* Narrow windows: the sidebar collapses behind the top bar's sidebar button. */
+@media (max-width: 900px) { .sidebar { display: none; } .review-head, .toolbar, .notes { padding-left: var(--s-6); padding-right: var(--s-6); } }
+.toolbar .menu .sep { width: auto; height: var(--hairline); margin: var(--s-1) calc(-1 * var(--s-1)); }
+
+/* This preview popover: flat on elevated with a divider edge, anchored under its button. */
+.pop { position: absolute; top: 36px; right: 0; width: 320px; z-index: 25; background: var(--elevated); border: var(--hairline) solid var(--divider); border-radius: var(--radius-sm);
+  display: flex; flex-direction: column; color: var(--ink-primary); font: 400 13px/20px var(--family-body); white-space: normal; cursor: default; }
+.pop .hd { padding: var(--s-3) var(--s-4) var(--s-2); display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-3); }
+.pop .hd b { font: 600 13px/20px var(--family-body); }
+.pop .hd span { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+.pop .grp { padding: var(--s-2) var(--s-4) var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
+.pop .gh { font: 500 12px/16px var(--family-body); color: var(--ink-secondary); }
+.pop .r { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 28px; }
+.pop .seg { width: 100%; display: flex; }
+.pop .seg > span { flex: 1; justify-content: center; }
+.pop .popup { background: var(--window); }
+.pop .why { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+.pop .ft { border-top: var(--hairline) solid var(--divider); padding: var(--s-2) var(--s-4); display: flex; align-items: center; gap: var(--s-2); }
+.pop .lk { display: inline-flex; align-items: center; gap: var(--s-2); font: 500 13px/18px var(--family-body); color: var(--ink-secondary); }
+.host[data-theme], .inset1x[data-theme], .pair[data-theme] { color: var(--ink-primary); }
+.inset1x[data-theme] .t-mono-sm { color: var(--ink-muted); }
+
+/* The slice's approval card (voyage_slice/live.rs): avatar first, card surface, divider edge. */
+.acard { width: 400px; display: flex; gap: var(--s-3); padding: var(--s-3); border-radius: var(--radius-md); border: var(--hairline) solid var(--divider); background: var(--card); color: var(--ink-primary); }
+.acard .avatar { width: 32px; height: 32px; }
+.acard .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.acard .who { display: flex; align-items: baseline; gap: var(--s-2); font: 600 13px/20px var(--family-body); }
+.acard .who .t { font: 400 12px/16px var(--family-mono); color: var(--ink-muted); font-weight: 400; }
+.acard p { font: 400 14px/20px var(--family-body); }
+.acard .stepref { font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+.acard .acts { display: flex; align-items: center; gap: var(--s-2); }
+.acard .btn.filled .keycap { border-color: color-mix(in srgb, var(--on-primary) 30%, transparent); color: var(--on-primary); }
+.acard .btn.locked { background: var(--primary); color: var(--on-primary); opacity: 0.72; }
+.acard .receipt { display: inline-flex; align-items: center; gap: 6px; font: 400 12px/16px var(--family-body); color: var(--ink-secondary); }
+.acard .receipt .g { color: var(--success); }
+
+/* A focused tree row: the ring sits inside the row, since rows stack with no gap between them. */
+.tree .nav-row.ring::after { inset: 0; border-radius: var(--radius-xs); z-index: 1; }

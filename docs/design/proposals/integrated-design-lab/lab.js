@@ -14,5 +14,6 @@
       i.replaceWith(s);
     });
   }
+  window.labGlyphs = glyphs;
   document.addEventListener('DOMContentLoaded', function () { glyphs(document); });
 })();
