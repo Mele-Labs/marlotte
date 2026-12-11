@@ -7,7 +7,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    canvas, div, img, prelude::*, px, AnyElement, AnyView, App, Bounds, Context, Entity, FocusHandle, ImageSource, KeyDownEvent, Pixels, Role,
+    canvas, div, img, prelude::*, px, relative, AnyElement, AnyView, App, Bounds, Context, Entity, FocusHandle, ImageSource, KeyDownEvent, Pixels, Role,
     SharedString, WeakEntity, Window,
 };
 
@@ -465,7 +465,7 @@ fn simulated(fixture: Option<&str>, theme: &ThemeSnapshot) -> gpui::Div {
         None => "SIMULATED".into(),
     };
     theme.text("mono-sm").apply(div()).flex().items_center().gap(theme.space("1")).text_color(theme.color("coordination"))
-        .child(div().flex_none().size(theme.space("1")).rounded_full().bg(theme.color("coordination"))).child(label)
+        .child(div().flex_none().size(theme.space("1")).rounded_full().bg(theme.color("coordination"))).child(div().min_w_0().truncate().child(label))
 }
 
 impl Review {
@@ -747,11 +747,14 @@ impl Review {
             None => preview.appearance.manifest.label.to_string(),
         };
         // The pair sits on the preview's window, so its captions and wells take the preview's ink. Each side is a head,
-        // the picture in a dashed well and the picture's size under it.
-        let well = |picture: AnyElement| div().flex().p(theme.space("1")).border(theme.layout("hairline")).border_dashed()
+        // the picture in a dashed well and the picture's size under it. Side by side, each takes half the canvas, or its
+        // well's width where that is more. The head takes no width of its own: it runs as wide as its side and is cut
+        // short there, so a long source never pushes the pair off the canvas.
+        let stacked = self.stacked || !side_by_side;
+        let well = |picture: AnyElement| div().flex().flex_none().p(theme.space("1")).border(theme.layout("hairline")).border_dashed()
             .border_color(preview.color("divider")).child(picture);
-        let side = |head: gpui::Div, picture: AnyElement, foot: String| div().flex().flex_col().flex_none().items_start().gap(theme.space("2"))
-            .child(head).child(well(picture)).child(small(foot, "ink-muted", preview));
+        let side = |head: gpui::Div, picture: AnyElement, foot: String| div().flex().flex_col().items_start().gap(theme.space("2"))
+            .child(div().w(px(0.)).min_w(relative(1.)).truncate().child(head)).child(well(picture)).child(small(foot, "ink-muted", preview));
         let crop = &reference.crop;
         let reference_side = side(small(format!("REFERENCE · {} · crop {}, {}", reference.specimen, crop.x, crop.y), "ink-secondary", preview),
             match lab.images.get(reference.id.as_str()) {
@@ -763,14 +766,16 @@ impl Review {
         let (width, height) = lab.content_size().unwrap_or_else(|| lab.frame_size(preview));
         let native_side = side(simulated(Some(&native_head), preview), frame(lab, Some(lab.frame_size(preview)), false, preview, theme, this.clone())
             .into_any_element(), format!("{} × {} pt", width.round(), height.round()));
-        let stacked = self.stacked || !side_by_side;
-        let pair = div().flex().items_center().gap(theme.space("8")).when(stacked, |pair| pair.flex_col()).child(reference_side).child(native_side);
+        let fill = |side: gpui::Div| if stacked { side.w_full() } else { side.flex_1() };
+        let pair = div().w_full().flex().items_start().gap(theme.space("8")).when(stacked, |pair| pair.flex_col())
+            .child(fill(reference_side)).child(fill(native_side));
         // Labelled by what it is, so its numbers read as a measurement rather than an approval. Docked at the canvas's
         // foot, under the pair however far the pair scrolls.
         let bar = div().debug_selector(|| "review.comparator".into()).flex().flex_none().items_center().gap(theme.space("4"))
             .px(theme.space("8")).py(theme.space("3")).bg(theme.color("window")).border_t(theme.layout("hairline")).border_color(theme.color("divider"))
             .child(small("COMPARATOR", "ink-secondary", theme));
-        let line = |words: String, ink: &str| theme.text("body-sm").apply(div()).text_color(theme.color(ink)).child(words);
+        // Wraps rather than running past the bar's end.
+        let line = |words: String, ink: &str| theme.text("body-sm").apply(div()).min_w_0().text_color(theme.color(ink)).child(words);
         let (bar, diff) = match (found.map(|pairing| pairing.verdict), &lab.comparing) {
             (Some(Verdict::Equivalent), Some(Comparing::Scored { score, diff, .. })) => {
                 let shows = if self.differences { "Hide differences" } else { "Show differences" };
@@ -801,10 +806,11 @@ impl Review {
         };
         let differences = diff.map(|diff| side(small("DIFFERENCES", "ink-secondary", preview),
             img(ImageSource::Image(diff)).debug_selector(|| "review.diff".into()).w(px(crop.width)).h(px(crop.height)).into_any_element(),
-            format!("{} × {} pt", crop.width, crop.height)));
-        // Auto margins centre the pair where it fits and let it scroll from its top-left where it doesn't.
+            format!("{} × {} pt", crop.width, crop.height)).w_full());
+        // Auto margins centre the pair where it fits and let it scroll from its top-left where it doesn't. It is at least
+        // as wide as the canvas, so each side has its half; wells wider than that widen it, and the canvas scrolls.
         let stage = div().id("review.stage").flex_1().min_h_0().flex().flex_col().overflow_scroll().p(theme.space("8"))
-            .child(div().m_auto().flex().flex_col().items_center().gap(theme.space("8")).child(pair).children(differences));
+            .child(div().m_auto().min_w(relative(1.)).flex().flex_col().items_center().gap(theme.space("8")).child(pair).children(differences));
         base.child(stage).child(bar).into_any_element()
     }
 }

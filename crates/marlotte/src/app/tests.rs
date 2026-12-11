@@ -274,6 +274,23 @@ fn this_preview_changes_the_lab_alone_and_compare_pins_the_reference_theme() {
 }
 
 #[test]
+fn compare_keeps_both_wells_on_the_canvas_however_long_their_captions() {
+    use crate::design_lab::chrome::Mode;
+    let mut app = mount("app-compare-captions", true);
+    let (review, _) = lab_on(&mut app, "shared-states", "offline");
+    app.cx.update(|window, cx| review.update(cx, |review, cx| review.set_mode(Mode::Compare, window, cx)));
+    for _ in 0..3 {
+        app.cx.update(|window, _| window.refresh());
+        app.cx.run_until_parked();
+    }
+    let canvas = app.cx.debug_bounds("review.canvas").expect("the canvas");
+    for well in ["review.reference", "review.frame"] {
+        let bounds = app.cx.debug_bounds(well).unwrap_or_else(|| panic!("{well}"));
+        assert!(bounds.left() >= canvas.left() && bounds.right() <= canvas.right(), "{well} {bounds:?} lies across the canvas {canvas:?}");
+    }
+}
+
+#[test]
 fn tab_past_either_end_of_this_preview_closes_it() {
     let mut app = mount("app-preview-tab", true);
     let (review, _) = lab_on(&mut app, "block-wrapper", "rest");
