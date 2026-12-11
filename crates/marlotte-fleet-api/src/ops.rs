@@ -134,6 +134,8 @@ pub struct FleetStatus {
     /// The Fleet library's version.
     pub version: String,
     pub home: String,
+    /// The process id of the running Fleet, so an updater can stop the one that runs.
+    pub pid: u32,
     /// Since this Fleet opened its store.
     pub uptime_ms: u64,
     pub reports: ReportCounts,

@@ -814,6 +814,7 @@ fn fleet_status_reports_the_store() {
     let status = h.ok("fleet.status", json!({}));
     assert_eq!(status["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(status["home"], h.home().to_string_lossy().as_ref());
+    assert_eq!(status["pid"], std::process::id());
     assert_eq!(status["uptime_ms"], 3000);
     assert_eq!(status["reports"], json!({ "latest": 1, "count": 1 }));
     assert_eq!(status["attachment_bytes"], 5);

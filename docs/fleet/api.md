@@ -77,6 +77,7 @@ Names are a plural noun and a verb. A change that would break a client adds a ve
 |---|---|
 | `version` | The Fleet library's version |
 | `home` | Fleet's home folder |
+| `pid` | The running Fleet's process id |
 | `uptime_ms` | Milliseconds since this Fleet opened its store |
 | `reports` | `{ latest, count }`: the newest number issued, removed or not (null before the first), and the reports kept |
 | `attachment_bytes` | Screenshots and logs kept, not counting removed ones |
@@ -316,6 +317,8 @@ Designed now so adding it changes no operation.
 A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Fleet finds the lock held and exits.
 
 The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts Fleet only after it fails. A Fleet that finds the lock held exits 0. With a plain `KeepAlive true`, launchd would restart that Fleet about every 10 seconds for as long as a client-started Fleet held the lock, and each restart would write to `fleet.log`. In exchange, a Fleet stopped cleanly stays down until the next login or the next client that starts it.
+
+**After an update, the new app restarts Fleet when its binary changed.** On its first healthy launch, the app reads `fleet.status`. If the bundled `marlotte-fleetd` is a different version, the app sends `SIGTERM` to the returned `pid` and then starts Fleet again the way any client does, from beside its own binary. This works whether launchd or a client started the old Fleet; `launchctl kickstart` would miss one a client started. Event streams close with 1001, and subscribers resume from their cursor. If Fleet can't be reached, nothing is stopped. Agents will run under keepers outside Fleet's process group (see [the Fleet contract](../contracts/fleet.md)), so this restart doesn't stop them.
 
 `GET /v1/health` answers `{ "ok": true }` while Fleet runs. It writes no receipt and needs no permission.
 

@@ -400,6 +400,7 @@ impl Fleet {
         Ok(FleetStatus {
             version: env!("CARGO_PKG_VERSION").to_owned(),
             home: self.home.to_string_lossy().into_owned(),
+            pid: std::process::id(),
             uptime_ms: (now - self.opened_at).whole_milliseconds().max(0) as u64,
             reports: store::report_counts(conn)?,
             attachment_bytes: store::attachment_bytes(conn)?,
