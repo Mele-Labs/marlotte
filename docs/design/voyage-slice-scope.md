@@ -130,7 +130,7 @@ A test replays the script into the slice and reads each state below at its `mark
 | pressed | The person presses Approve or ⌘↵ (local acknowledgment, no event) | Pressed button at once; the card's buttons lock so it can't be sent twice |
 | sending | The `approvals.approve { approval: "ap_…", revision }` call is out, no reply yet | "Approving…". Nothing claims success. |
 | approved | `approval.recorded { approval, revision, by, at }` | A receipt line, "Approved by you · 14:23 · rev 3". Approve is gone. |
-| stale | Reply error `stale_revision { current_revision, prior_decision: { decision, revision, by, at } }`, or `plan.revised` while requested | "The plan changed to rev 4. Review it before approving." Approve disabled with that reason; the prior decision shown if there is one. |
+| stale | Reply error `stale_revision { current_revision, prior_decision: { decision, revision, by, at } }`, or `plan.revised` while requested | "The plan changed to rev 4. Approve returns when Fleet sends the new request." Approve disabled with that reason; the prior decision shown if there is one. |
 | refused | Reply error `refused { reason }` | The shared error state with the reason, and Retry |
 | offline | Feed disconnected while requested | Approve disabled with the shared offline state. Nothing is queued silently. |
 | replayed | `approval.recorded` again with the same event id | No change: one approval, one assignment |

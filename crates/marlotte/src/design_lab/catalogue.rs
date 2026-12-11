@@ -166,6 +166,14 @@ pub const CATALOGUE: &[Entry] = &[
         mount: crate::voyage_slice::lab::search_field_specimen,
     },
     Entry {
+        id: "keycap",
+        name: "Keycap",
+        states: &["field", "filled"],
+        specimens: &["accepted_02_foundational_ui_primitives_sheet"],
+        inset: None,
+        mount: crate::voyage_slice::lab::keycap_specimen,
+    },
+    Entry {
         id: "voyage-header",
         name: "Voyage header",
         states: &["rest"],

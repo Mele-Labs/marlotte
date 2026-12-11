@@ -87,6 +87,7 @@
       "sidebar_overlay_below": 1024,
       "columns_stack_below": 1024,
       "top_bar_compact_below": 768,
+      "keycaps_hidden_below": 768,
       "content_min_width": 500,
       "document_padding": 32,
       "control_height_compact": 28,

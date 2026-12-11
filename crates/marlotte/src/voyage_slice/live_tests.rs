@@ -14,7 +14,7 @@ use crate::theme;
 use crate::theme::tests::scratch;
 use crate::voyage_row_fixture::load_fonts;
 use crate::voyage_slice::at_mark;
-use crate::voyage_slice::lab::{action_card_specimen, run_receipt_specimen, ActionSpecimen, LiveSpecimen};
+use crate::voyage_slice::lab::{action_card_specimen, presence_card_specimen, run_receipt_specimen, ActionSpecimen, LiveSpecimen};
 
 struct Root(AnyView);
 
@@ -96,15 +96,20 @@ fn elapsed_and_durations_are_worked_out_from_fleets_times() {
 
 #[test]
 fn the_status_line_says_each_run_state_in_words_from_fleets_times() {
-    let words = |mark: &str| run_status(&at_mark(mark), None).map(|(_, words, tone)| (words, tone));
+    // The words, then the count drawn after them, which stays out of the status's name.
+    let words = |mark: &str| run_status(&at_mark(mark), None).map(|(_, words, count, tone)| (words, count, tone));
+    let counted = |words: &str, count: &str, tone| Some((words.to_owned(), Some(count.to_owned()), tone));
+    let said = |words: &str, tone| Some((words.to_owned(), None, tone));
     assert_eq!(words("presence-none"), None, "no run yet");
-    assert_eq!(words("queued"), Some(("Queued".into(), "ink-secondary")));
-    assert_eq!(words("executing"), Some(("Running · 10s".into(), "execution")));
-    assert_eq!(words("rest"), Some(("Streaming · 25s".into(), "execution")));
-    assert_eq!(words("interrupted"), Some(("Interrupted · last update 14:22:39".into(), "attention")));
-    assert_eq!(words("reconnecting"), Some(("Reconnecting… · last update 14:22:39".into(), "attention")));
-    assert_eq!(words("gap"), Some(("Streaming · 52s".into(), "execution")));
-    assert_eq!(words("unresolved"), Some(("Outcome not known yet. Fleet is checking.".into(), "attention")));
+    assert_eq!(words("queued"), said("Queued", "ink-secondary"));
+    assert_eq!(words("executing"), counted("Running", "10s", "execution"));
+    assert_eq!(words("rest"), counted("Streaming", "25s", "execution"));
+    assert_eq!(words("interrupted"), said("Interrupted · last update 14:22:39", "attention"));
+    assert_eq!(words("reconnecting"), said("Reconnecting… · last update 14:22:39", "attention"));
+    assert_eq!(words("gap"), counted("Streaming", "52s", "execution"));
+    assert_eq!(words("unresolved"), said("Outcome not known yet. Fleet is checking.", "attention"));
+    let shape = |mark: &str| run_status(&at_mark(mark), None).map(|(shape, ..)| shape);
+    assert_eq!(shape("unresolved"), Some(Glyph::Waiting), "unresolved waits on Fleet, as interrupted does");
     for ended in ["failed", "cancelled", "receipt"] {
         assert_eq!(words(ended), None, "the receipt says how the run ended at {ended}");
     }
@@ -233,7 +238,13 @@ fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
         lab.cx.executor().advance_clock(Duration::from_secs(seconds));
         lab.cx.run_until_parked();
     };
-    let status = |lab: &mut Mounted| lab.drawn().into_iter().find(|drawn| drawn.role == Role::Status).map(|drawn| drawn.name.to_string());
+    // The status's name, then the count's: only the count ticks.
+    let status = |lab: &mut Mounted| {
+        let drawn = lab.drawn();
+        let name = |role| drawn.iter().find(|drawn| drawn.role == role).map(|drawn| drawn.name.to_string());
+        name(Role::Status).map(|status| name(Role::Timer).map_or(status.clone(), |count| format!("{status} · {count}")))
+    };
+    let named = |lab: &mut Mounted| lab.drawn().into_iter().find(|drawn| drawn.role == Role::Status).map(|drawn| drawn.name.to_string());
     let set = |lab: &mut Mounted, change: &dyn Fn(&mut Slice)| {
         lab.cx.update(|_, cx| specimen.update(cx, |specimen, cx| {
             change(&mut specimen.slice);
@@ -246,6 +257,7 @@ fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
     assert_eq!(status(&mut lab).as_deref(), Some("Running · 11s"), "a second on the local clock");
     wait(&mut lab, 5);
     assert_eq!(status(&mut lab).as_deref(), Some("Running · 16s"));
+    assert_eq!(named(&mut lab).as_deref(), Some("Running"), "the seconds stay out of the status's name");
 
     // Fleet's next time, ahead of the local count, moves it on; one behind it doesn't take it back.
     set(&mut lab, &|slice| *slice = at_mark("rest"));
@@ -264,10 +276,27 @@ fn the_count_ticks_each_second_and_stops_when_the_feed_drops() {
 }
 
 #[test]
+fn a_wrapped_presence_word_drops_its_separator() {
+    for (state, wraps) in [("working", false), ("waiting", true)] {
+        let mut lab = mount(&format!("presence-{state}"), move |window, cx| presence_card_specimen(state, window, cx));
+        let heading = lab.cx.debug_bounds("presence-card.heading").expect("the heading is drawn");
+        let separator = lab.cx.debug_bounds("presence-card.separator").expect("the separator is laid out");
+        let line = lab.cx.update(|_, cx| theme::current(cx).text("body-md").line_height);
+        assert_eq!(heading.size.height > line, wraps, "{state} wraps at the sidebar's width: {heading:?}");
+        // Wrapped, the word starts its own line and the "·" lies left of the heading, which clips it.
+        assert_eq!(separator.right() <= heading.left(), wraps, "{state}: {separator:?} in {heading:?}");
+    }
+}
+
+#[test]
 fn the_receipt_lists_failed_checks_first() {
     let mut lab = mount("receipt-failed", |window, cx| run_receipt_specimen("failed", window, cx));
-    let summary = "Contrast and focus checks, Failed · 1 failed · 4 passed · 9.4s";
+    let summary = "Contrast and focus checks, Failed, 1 failed · 4 passed · 9.4s";
     assert!(lab.find(Role::Region, summary).is_some(), "the receipt is named by its run and how it ended");
+    let shown = receipt_summary(&at_mark("failed")).map(|(shape, words, ..)| (shape, words));
+    assert_eq!(shown, Some((Some(Glyph::Failed), "1 failed · 4 passed · 9.4s".into())), "the glyph says how it ended, the words how many");
+    let cancelled = receipt_summary(&at_mark("cancelled")).map(|(shape, words, ..)| (shape, words));
+    assert_eq!(cancelled, Some((None, "Cancelled by Navigator".into())), "a cancelled run has no glyph");
     let lines: Vec<_> = lab.drawn().into_iter().filter(|drawn| drawn.role == Role::ListItem).map(|drawn| drawn.name.to_string()).collect();
     assert_eq!(lines.len(), 5);
     assert!(lines[0].starts_with("test_inspector_sheet_width ... FAILED"), "the failed check leads: {lines:?}");
@@ -309,7 +338,7 @@ fn open_sitting_is_disabled_with_its_reason() {
 #[test]
 fn a_stale_or_offline_approval_disables_approve_and_says_why() {
     for (state, why) in [
-        ("stale", "The plan changed to rev 4. Review it before approving."),
+        ("stale", "The plan changed to rev 4. Approve returns when Fleet sends the new request."),
         ("offline", "Offline. Approve once the feed reconnects."),
     ] {
         let mut lab = mount(&format!("action-{state}"), move |window, cx| action_card_specimen(state, window, cx));
@@ -338,6 +367,27 @@ fn approve_holds_its_width_while_sending() {
     let mut sending = mount("action-width-sending", |window, cx| action_card_specimen("sending", window, cx));
     let at = |lab: &mut Mounted, approve: &str| (lab.find(Role::Button, approve).unwrap().bounds, lab.find(Role::Button, "Open Sitting").unwrap().bounds);
     assert_eq!(at(&mut requested, "Approve Step 2"), at(&mut sending, "Approving…"));
+}
+
+#[test]
+fn approve_and_retry_show_their_keys_from_768() {
+    for (state, button) in [("requested", "Approve Step 2"), ("refused", "Retry")] {
+        let mut lab = mount(&format!("action-keys-{state}"), move |window, cx| action_card_specimen(state, window, cx));
+        let pressable = lab.find(Role::Button, button).unwrap_or_else(|| panic!("{button} is drawn {state}")).bounds;
+        let keys = lab.cx.debug_bounds("action-card.keys");
+        assert!(keys.is_some_and(|keys| pressable.contains(&keys.center())), "{button} shows ⌘↵ at 1024");
+
+        lab.cx.simulate_resize(size(px(767.), px(800.)));
+        lab.cx.run_until_parked();
+        assert!(lab.cx.debug_bounds("action-card.keys").is_none(), "{button} leaves ⌘↵ out below 768");
+    }
+}
+
+#[test]
+fn a_number_keeps_to_the_word_before_it() {
+    assert_eq!(bound("Approved by you · 14:23 · rev 4"), "Approved by you · 14:23 · rev\u{a0}4");
+    assert_eq!(bound("PR #42 and Step 2."), "PR\u{a0}#42 and Step\u{a0}2.");
+    assert_eq!(bound("all 48 checks · 2. Validate"), "all\u{a0}48 checks · 2. Validate", "a number after a word only");
 }
 
 #[test]

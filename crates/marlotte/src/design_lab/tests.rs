@@ -44,6 +44,7 @@ fn the_catalogue_lists_each_component_with_its_states() {
         ("sidebar-shell", &["rest", "edge-focused", "resizing", "min", "max", "overlay"]),
         ("top-bar", &["rest", "toggle-focused", "customising", "more-open"]),
         ("search-field", &["disabled"]),
+        ("keycap", &["field", "filled"]),
         ("voyage-header", &["rest"]),
         ("presence-card", &["none", "idle", "working", "waiting", "offline"]),
         ("tooltip", &["disabled-reason", "full-title"]),

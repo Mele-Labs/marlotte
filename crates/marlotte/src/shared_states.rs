@@ -242,6 +242,13 @@ pub fn widest_of(words: impl Into<SharedString>, all: &[SharedString]) -> Div {
     div().flex().flex_col().child(words.clone()).children(others)
 }
 
+/// The keys a control answers to, such as ⌘K or ⌘↵, drawn as a keycap: `mono-sm` in a hairline box, its words in
+/// `ink` and its edge in `edge`, the roles of what it sits on. Below `keycaps_hidden_below` the caller leaves it out.
+pub fn keycap(keys: impl Into<SharedString>, ink: &str, edge: &str, theme: &ThemeSnapshot) -> Div {
+    theme.text("mono-sm").apply(div()).flex_none().px(theme.space("1")).rounded(theme.length("radius-xs"))
+        .border(theme.layout("hairline")).border_color(theme.color(edge)).text_color(theme.color(ink)).child(keys.into())
+}
+
 /// A button that cannot be used here, drawn recessed as A2 draws one, with `why` as its description and in the shared
 /// tooltip. It has no tab stop: there is nothing it can do.
 pub fn unusable_button(

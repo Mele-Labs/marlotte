@@ -19,8 +19,8 @@ use crate::fleet::wire::{clock, Ref};
 use crate::glyphs::{glyph, Glyph};
 use crate::labels::{labelled, Labelled};
 use crate::shared_states::{
-    button, chip, disabled_button, dismiss_layer, icon_button, inert, menu, menu_below, ring, state_chip, with_tip, Look,
-    MenuItem, Run, State,
+    button, chip, disabled_button, dismiss_layer, icon_button, inert, keycap, menu, menu_below, ring, state_chip, with_tip,
+    Look, MenuItem, Run, State,
 };
 use crate::theme::registry::registry;
 use crate::theme::{self, ThemeSnapshot};
@@ -499,15 +499,13 @@ fn more_button(
 /// description and the shared tooltip.
 pub fn search_field(theme: &ThemeSnapshot) -> Labelled {
     let ink = theme.color("disabled-ink");
-    let keycap = theme.text("mono-sm").apply(div()).flex_none().px(theme.space("1")).rounded(theme.length("radius-xs"))
-        .border(theme.layout("hairline")).border_color(theme.color("divider")).text_color(ink).child("⌘K");
     let field = div().id("search-field").debug_selector(|| "search-field".into()).flex().flex_none().items_center()
         .gap(theme.space("2")).h(theme.layout("control_height_compact")).px(theme.space("3")).rounded(theme.length("radius-xs"))
         .bg(theme.color("disabled-surface")).border(theme.layout("hairline")).border_color(theme.color("divider"))
         .aria_placeholder("Search & commands")
         .child(glyph(Glyph::Search, ink))
         .child(theme.text("body-sm").apply(div()).text_color(ink).child("Search & commands"))
-        .child(keycap);
+        .child(keycap("⌘K", "disabled-ink", "divider", theme));
     inert(field, Role::SearchInput, "Search & commands", SEARCH_WHY)
 }
 
@@ -566,11 +564,16 @@ pub fn presence_card(slice: &Slice, theme: &ThemeSnapshot, reduce_motion: bool) 
     let (word, line) = presence_words(slice);
     let pose = if state == "working" { "working" } else { "neutral" };
     let offline = state == "offline";
-    // The state word keeps its separator, so a narrow card wraps before "·" and never after it.
-    let heading = theme.text("body-md").apply(div()).flex().flex_wrap().gap_x(theme.space("1")).min_w_0()
+    // The "·" sits in the gap before the state word, outside the word's box. When a narrow card wraps the word onto its
+    // own line, the "·" falls left of the heading, which clips it, so the wrapped word reads alone.
+    let gap = theme.space("3");
+    let separator = div().absolute().top_0().right_full().w(gap).flex().justify_center()
+        .debug_selector(|| "presence-card.separator".into()).child("·");
+    let heading = theme.text("body-md").apply(div()).flex().flex_wrap().gap_x(gap).min_w_0().overflow_hidden()
+        .debug_selector(|| "presence-card.heading".into())
         .text_color(theme.color("ink-primary"))
         .child(name.clone())
-        .children(word.filter(|_| !offline).map(|word| div().flex_none().whitespace_nowrap().child(format!("· {word}"))));
+        .children(word.filter(|_| !offline).map(|word| div().relative().min_w_0().child(word).child(separator)));
     let first = div().flex().items_center().gap(theme.space("2")).min_w_0()
         .child(heading)
         .children(offline.then(|| state_chip(&State::Offline, theme)));

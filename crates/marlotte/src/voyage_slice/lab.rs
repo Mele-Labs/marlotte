@@ -4,7 +4,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Task, Window};
+use gpui::{canvas, div, prelude::*, px, AnyElement, AnyView, App, Context, Entity, FocusHandle, Pixels, Role, Task, Window};
 
 use super::live::{action_card, hold_card_focus, live_output, run_receipt, ticks, Follow, Ticker};
 use super::rows::{nav_row, plan_step_row, resource_row, Pointer};
@@ -12,7 +12,9 @@ use super::shell::{presence_card, search_field, top_bar, voyage_header, Sidebar,
 use super::workspace::workspace;
 use super::{at_mark, Slice, StepView};
 use crate::glyphs::{glyph, Glyph};
-use crate::shared_states::{closed_floating, disabled_button, focus_tip, menu, open_floating, MenuItem, Run};
+use crate::labels::labelled;
+use crate::shared_states::{button, closed_floating, disabled_button, focus_tip, keycap, menu, open_floating, Look, MenuItem, Run};
+use crate::theme::registry::registry;
 use crate::theme::{self, ThemeSnapshot};
 
 type Draw = fn(&str, &FocusHandle, &mut Window, &mut Context<Specimen>) -> AnyElement;
@@ -51,8 +53,20 @@ fn pointer(state: &str) -> Pointer {
 /// A row on the surface it sits on in the slice, padded as the document pads, in a column as narrow as the slice
 /// draws one: close to the width of 10B's half column, and inside the frame at every Lab width.
 fn ground(role: &str, theme: &ThemeSnapshot, row: impl IntoElement) -> AnyElement {
+    grounded(role, theme.layout("narrow_min_width"), theme, row)
+}
+
+/// The live output's and the receipt's column: wider than a row's, so their check lines read at length.
+const WIDE_COLUMN: f32 = 640.;
+
+/// A wide component on its surface, padded as the document pads, at [`WIDE_COLUMN`] or the frame, whichever is less.
+fn wide_ground(role: &str, theme: &ThemeSnapshot, row: impl IntoElement) -> AnyElement {
+    grounded(role, px(WIDE_COLUMN), theme, row)
+}
+
+fn grounded(role: &str, most: Pixels, theme: &ThemeSnapshot, row: impl IntoElement) -> AnyElement {
     div().size_full().bg(theme.color(role)).p(theme.layout("document_padding"))
-        .child(div().w_full().max_w(theme.layout("narrow_min_width")).child(row)).into_any_element()
+        .child(div().w_full().max_w(most).child(row)).into_any_element()
 }
 
 pub fn nav_row_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
@@ -298,6 +312,23 @@ pub fn search_field_specimen(state: &str, window: &mut Window, cx: &mut App) -> 
     }, window, cx)
 }
 
+/// The shared keycap on what it sits on: the search field's ⌘K, and ⌘↵ on a Filled button as the action card draws it.
+pub fn keycap_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
+    specimen(state, |state, focus, window, cx| {
+        let theme = theme::current(cx);
+        let shown = match state {
+            "filled" => {
+                let words = div().flex().items_center().gap(theme.space("2"))
+                    .child("Approve Step 2").child(keycap("⌘↵", "on-primary", "on-primary", &theme));
+                labelled(button("lab.keycap", words, focus, Look::Filled, window, &theme), Role::Button, "Approve Step 2").into_any_element()
+            }
+            _ => search_field(&theme).into_any_element(),
+        };
+        div().size_full().bg(theme.color("window")).p(theme.layout("document_padding")).child(div().flex().child(shown))
+            .into_any_element()
+    }, window, cx)
+}
+
 pub fn voyage_header_specimen(state: &str, window: &mut Window, cx: &mut App) -> AnyView {
     specimen(state, |_, _, _, cx| {
         let theme = theme::current(cx);
@@ -354,7 +385,7 @@ impl Render for LiveSpecimen {
                 this.update(cx, |_, cx| cx.notify()).ok();
             })
         });
-        ground("surface", &theme, div().when_some(self.frame, |frame, height| frame.h(height)).child(output))
+        wide_ground("surface", &theme, div().when_some(self.frame, |frame, height| frame.h(height)).child(output))
     }
 }
 
@@ -383,7 +414,7 @@ pub fn run_receipt_specimen(state: &str, window: &mut Window, cx: &mut App) -> A
     specimen(state, |state, _, _, cx| {
         let theme = theme::current(cx);
         let mark = if state == "complete" { "receipt" } else { state };
-        ground("surface", &theme, run_receipt(&at_mark(mark), &theme).expect("the run has ended at the mark"))
+        wide_ground("surface", &theme, run_receipt(&at_mark(mark), &theme).expect("the run has ended at the mark"))
     }, window, cx)
 }
 
@@ -393,6 +424,8 @@ pub struct ActionSpecimen {
     pub slice: Slice,
     pub approve: FocusHandle,
     pub card: FocusHandle,
+    /// The frame's width as last laid out, which stands for the window's: below `keycaps_hidden_below`, no ⌘↵.
+    width: Rc<Cell<f32>>,
 }
 
 impl Render for ActionSpecimen {
@@ -408,7 +441,9 @@ impl Render for ActionSpecimen {
         });
         let note = workspace().blocks.iter().find_map(|block| block.note.as_deref()).expect("the workspace has a note");
         hold_card_focus(&self.slice, &self.approve, &self.card, window, cx);
-        ground("surface", &theme, action_card(&self.slice, note, &self.approve, &self.card, Some(press), window, &theme, cx.reduce_motion()))
+        let keys = self.width.get() >= registry().host.layout["keycaps_hidden_below"];
+        let card = action_card(&self.slice, note, &self.approve, &self.card, Some(press), keys, window, &theme, cx.reduce_motion());
+        div().size_full().relative().child(measure(&self.width, cx)).child(ground("surface", &theme, card))
     }
 }
 
@@ -418,7 +453,12 @@ pub fn action_card_specimen(state: &str, window: &mut Window, cx: &mut App) -> A
         "offline" => "interrupted".to_owned(),
         other => format!("approval-{other}"),
     };
-    let view = cx.new(|cx| ActionSpecimen { slice: at_mark(&mark), approve: cx.focus_handle(), card: cx.focus_handle() });
+    let view = cx.new(|cx| ActionSpecimen {
+        slice: at_mark(&mark),
+        approve: cx.focus_handle(),
+        card: cx.focus_handle(),
+        width: Rc::new(Cell::new(window.viewport_size().width.into())),
+    });
     if state == "focused" {
         let approve = view.read(cx).approve.clone();
         window.focus(&approve, cx);
