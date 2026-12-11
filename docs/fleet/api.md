@@ -12,7 +12,7 @@ How clients talk to Marlotte's Fleet: the operation catalogue, the wire, the eve
 | Startup | Always on as a login item; the CLI starts Fleet when it is missing |
 | Report numbers | One count across all of Fleet |
 
-This slice has no worktree operations. Whether Fleet allocates and reclaims worktrees for Voyages, Skiffs and crew is pending the owner's review (see [the Fleet contract](../contracts/fleet.md)). If it does, they will be operations and events in this catalogue.
+This slice has no worktree operations. Fleet owns worktrees (see [the Fleet contract](../contracts/fleet.md)), and they arrive as `workspaces.*` operations and `workspace.*` events in the next slice.
 
 ## Quality targets
 
