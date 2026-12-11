@@ -394,7 +394,7 @@ impl Render for ThemeProof {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = theme::current(cx);
         let scroll = self.scroll.clone();
-        if let Some(Some(place)) = self.anchor.frame(theme.generation, window, || ScrollPlace::of_children(&scroll)) {
+        if let Some(Some(place)) = self.anchor.frame(theme.generation, window, |_| ScrollPlace::of_children(&scroll)) {
             place.restore_children(&self.scroll);
         }
         let reduce_motion = cx.reduce_motion();

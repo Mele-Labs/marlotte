@@ -18,6 +18,7 @@ use crate::shared_states::{button, disabled_button, inert, keycap, ring_around, 
 use crate::theme::registry::registry;
 use crate::theme::ThemeSnapshot;
 use crate::theme_proof::avatar_at;
+use crate::view_state::ScrollPlace;
 
 /// Whether the live output follows its newest line, study 3's Follow and Pause. Scrolling away from the newest line
 /// pauses it, and the reading position holds while lines arrive; scrolling back to the newest line, or pressing the
@@ -67,6 +68,22 @@ impl Follow {
 
     pub fn scroll(&self) -> &ScrollHandle {
         &self.scroll
+    }
+
+    /// Where the reader is: paused with how many lines were shown then, or following, and the log's top line as
+    /// last laid out.
+    pub fn place(&self) -> (Option<usize>, Option<ScrollPlace>) {
+        (self.paused_at.get(), ScrollPlace::of_children(&self.scroll))
+    }
+
+    /// Puts the reader back where [`Follow::place`] found them, in the log as now laid out. The move is the view's,
+    /// so the next draw doesn't take it for the reader scrolling.
+    pub fn hold(&self, paused_at: Option<usize>, top: Option<ScrollPlace>) {
+        self.paused_at.set(paused_at);
+        if let (Some(_), Some(top)) = (paused_at, top) {
+            top.restore_children(&self.scroll);
+            self.last.set(self.scroll.offset().y);
+        }
     }
 
     pub fn log(&self) -> &FocusHandle {
