@@ -107,7 +107,7 @@ These are engineering calls within the approved system. They cost little now and
 
 ## 8. For the design owner
 
-One question is put to the owner now, because it shapes E3 and Fleet's next slice. How much of each agent's work should Fleet keep for the Engine Room?
+One question went to the owner first, because it shapes E3 and Fleet's next slice: how much of each agent's work should Fleet keep for the Engine Room? He answered on 10 Dec 2026: **everything, always**. Fleet keeps every model request and response along with the activity markers and tool calls. That means E3 needs a retention and pruning rule and a disk budget from its first slice, since nothing is captured selectively.
 
 Two more are flagged for later, each when its step comes:
 

@@ -1,6 +1,6 @@
 # Integrated Design Lab: engineering assessment
 
-The response §20 of [integrated-design-lab-direction.md](integrated-design-lab-direction.md) asks for, 10 Dec 2026. It reads the tree at `4615c6d`. Paths are under `crates/marlotte/` unless they say otherwise. It gives one decision to the owner (§10). Everything else is routine under the authority and is decided here.
+The response §20 of [integrated-design-lab-direction.md](integrated-design-lab-direction.md) asks for, 10 Dec 2026. It reads the tree at `4615c6d`. Paths are under `crates/marlotte/` unless they say otherwise. The owner ruled on its one open decision, the sequence (§10). Everything else is routine under the authority and is decided here.
 
 ## 1. What is kept
 
@@ -116,9 +116,39 @@ A test fails if a pairing claims `equivalent` while its recorded sizes differ.
 | L5 | `motion::Driven`, `ScenarioClock`, the timeline, first scenarios | Implementation subagent | Deterministic replay and scrubbing in both themes, Reduce Motion |
 | L6 | Native screenshots and interaction evidence | Lead engineer | Stage 2 UX review, then the 18 criteria |
 
-## 10. For the owner
+## 10. The owner's ruling on sequence (10 Dec 2026)
 
-**Where this sits against the Voyage slice.** L1 builds the application window the slice will live in, and it changes `shell.rs` and the slice page that the slice agent is editing now. My pick: finish batch 6, #22 and the batch 5 fixes first. Then run L0 (proposal and Stage 1 review) alongside the g5 screenshots and checkpoint (#23, #24), because L0 builds no code. Build L1–L6 after the g5 checkpoint. Cost: the integrated Lab arrives after g5, not alongside it.
+Asked where this sits against the Voyage slice, the owner put the integrated Design Lab first. Word for word:
+
+> Prioritize the integrated Design Lab before the Voyage vertical slice.
+>
+> The immediate priority is establishing confidence in the visual quality, fidelity and interaction behavior of our production components before composing them into larger application experiences.
+>
+> The Design Lab should become our ongoing visual acceptance environment, not a retrospective showcase of components that have already been implemented.
+>
+> Proceed in the following order:
+>
+> 1. Produce the corrected integrated Design Lab visual proposal and dispatch independent UX review.
+> 2. Implement the integrated application shell, contextual single-sidebar navigation and focused specimen review experience.
+> 3. Establish meaningful reference-to-native comparisons.
+> 4. Populate and validate the foundational production components in Midnight and Fieldnotes.
+> 5. Populate and validate the workspace components required by the Voyage 10B slice.
+> 6. Establish the Motion Lab playback infrastructure and validate the interactions required by the slice.
+> 7. Resume the Voyage vertical slice using those same validated production components.
+>
+> Do not wait for every future Design Lab capability, component or motion scenario to be implemented before resuming Voyage work.
+>
+> The checkpoint is a functioning, visually polished review environment with independently reviewed production components sufficient to support the Voyage slice.
+>
+> As new components are developed, add their specimens and relevant interaction scenarios to the Design Lab as part of their normal implementation workflow.
+>
+> The Design Lab must not become a separate implementation of the application. It must exercise the actual production components.
+>
+> Coordinate parallel work where dependencies permit, preserve existing implementation progress and use the autonomous UX review process to resolve routine design decisions.
+>
+> Provide actual native visual evidence at the foundation checkpoint before proceeding with substantial composition work.
+
+**How §9 maps to it.** L0 is step 1. L1, with L2's review surface, is step 2. L4 is step 3. L3 and the foundation specimens are step 4, which ends on the **foundation checkpoint**: native screenshots in both themes and an independent review, before any composition work. The 10B workspace components are step 5. L5 is step 6. The slice's #23 and #24 resume at step 7. The slice work already in progress (batch 6, `ViewState` from #22, the batch 5 fixes) is finished and kept, because steps 2 and 5 build on it.
 
 ## 11. Known limitations
 
