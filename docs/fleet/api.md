@@ -97,6 +97,10 @@ Content-Type: application/json
 
 `v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something. A repeat with the same key and the same caller returns the first reply and its receipt, writes no new receipt and changes nothing.
 
+#### What a client skips
+
+Fleet may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. Fleet still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when Fleet does not know it, because the same object appears in results.
+
 - Only a successful reply is remembered. A call that failed runs again when sent again.
 - Fleet compares the repeat with the first call: `op`, `v` and `input`, as canonical JSON with every object's keys sorted, so key order does not matter. A repeat that differs in any of them is `refused` with `reason` `idempotency_key_reused`. A key Fleet stored before it kept the input (schema version 1) is compared on `op` and `v` only.
 - Fleet forgets a key after 90 days.

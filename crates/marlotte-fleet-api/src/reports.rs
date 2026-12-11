@@ -12,8 +12,10 @@ pub const MAX_ATTACHMENT_BYTES: u64 = 25 * 1024 * 1024;
 pub const SUMMARY_MAX_CHARS: usize = 120;
 
 /// The Marlotte that sent a report. A report sent from no particular build has none.
+///
+/// `Build`, `Part`, `VoyageInView` and `Ref` take unknown fields, because results carry them
+/// and a client must read a report from a newer Fleet (api.md, "What a client skips").
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Build {
     pub version: String,
     pub channel: String,
@@ -24,7 +26,6 @@ pub struct Build {
 
 /// The part the Report key was pressed on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Part {
     pub id: String,
     pub file: String,
@@ -33,7 +34,6 @@ pub struct Part {
 
 /// The Voyage in view when the report was sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct VoyageInView {
     pub id: String,
     pub title: String,
@@ -41,7 +41,6 @@ pub struct VoyageInView {
 
 /// A reference to anything: a client draws `title`, or kind and id without one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct Ref {
     pub kind: String,
     pub id: String,
@@ -241,4 +240,30 @@ pub struct Pruned {
     pub at: String,
     /// Such as "Removed on 10 Mar 2027 to keep reports under 2 GB."
     pub note: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_from_a_newer_fleet_still_reads() {
+        let json = serde_json::json!({
+            "report": 142,
+            "created_at": "2026-12-10T09:00:00Z",
+            "note": "The composer jumps",
+            "build": {"version": "0.4.0", "channel": "nightly", "commit": null, "arch": "arm64"},
+            "part": {"id": "composer", "file": "src/composer.rs", "line": 88, "column": 4},
+            "voyage": {"id": "v_1", "title": "Composer", "state": "running"},
+            "attached": [{"kind": "pr", "id": "8", "url": "https://example.com"}],
+            "sent_by": {"kind": "agent", "id": "job-8b03ffe6", "via": "socket"},
+            "attachments": [],
+            "expired": false,
+            "severity": "high"
+        });
+        let shown: ReportShown = serde_json::from_value(json).unwrap();
+        let ReportShown::Kept(report) = shown else { panic!("read as expired") };
+        assert_eq!(report.build.unwrap().version, "0.4.0");
+        assert_eq!(report.part.unwrap().line, 88);
+    }
 }
