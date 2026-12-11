@@ -23,11 +23,11 @@ use std::time::SystemTime;
 
 pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
-pub use feed::{run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
+pub use feed::{offer_here, run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
 pub use fleet::{Fleet, FleetRestart, BUNDLED_FLEETD};
 pub use install::{Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
-pub use paths::{data_dir, installed_app, BUNDLE_ID, FEED, SIGNER_SHA1};
+pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, FEED, SIGNER_SHA1};
 pub use stage::{Codesign, Df, Disk, Downloaded, Staged, Verify};
 
 use install::{read_json, remove, write_json, Pending, State};
@@ -84,8 +84,11 @@ impl Updater {
 
     /// The ready builds on `channel` that pass the running build and are not skipped. A channel change offers
     /// nothing until the new channel passes the running build, so it never downgrades. A dev build is offered nothing.
+    /// Preview has no order to pass: it offers every Job preview other than the running one, those handed to this Mac
+    /// and those published.
     pub fn check(&self, channel: Channel) -> Result<Check, UpdateError> {
         let result = match run_number(&self.running) {
+            _ if channel == Channel::Preview && self.running != "dev" => self.previews(),
             Some(running) => feed::check(&*self.parts.http, &self.config.feed, channel, running, &self.state().skipped),
             None => Ok(Check { channel, builds: Vec::new(), rejected: Vec::new() }),
         };
@@ -220,6 +223,24 @@ impl Updater {
     /// The data snapshots kept, oldest first.
     pub fn snapshots(&self) -> Vec<PathBuf> {
         snapshot::list(&self.layout.snapshots()).unwrap_or_default()
+    }
+
+    /// The previews handed to this Mac, then the published ones it does not have, oldest built first. When the feed
+    /// cannot be read, the ones on this Mac are still offered and the failure is logged; with none, it is the error.
+    fn previews(&self) -> Result<Check, UpdateError> {
+        let skipped = self.state().skipped;
+        let mut found = feed::local_offers(&self.layout.offers(), &self.running, &skipped);
+        let passed: Vec<String> = skipped.into_iter().chain(found.builds.iter().map(|build| build.tag.clone())).collect();
+        match feed::previews(&*self.parts.http, &self.config.feed, &self.running, &passed) {
+            Ok(published) => {
+                found.builds.extend(published.builds);
+                found.rejected.extend(published.rejected);
+            }
+            Err(error) if found.builds.is_empty() => return Err(error),
+            Err(error) => self.note::<()>(Op::Check, None, &Err(error)),
+        }
+        found.builds.sort_by(|a, b| (&a.manifest.built_at, &a.tag).cmp(&(&b.manifest.built_at, &b.tag)));
+        Ok(found)
     }
 
     fn install(&self, staged: &Staged, windows: Vec<WindowState>) -> Result<(), UpdateError> {

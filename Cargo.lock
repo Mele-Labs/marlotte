@@ -3799,6 +3799,7 @@ dependencies = [
  "base64 0.22.1",
  "clap",
  "getrandom 0.2.17",
+ "marlotte-delivery",
  "marlotte-fleet",
  "marlotte-fleet-api",
  "marlotte-fleet-client",

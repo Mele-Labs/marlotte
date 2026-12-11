@@ -20,6 +20,12 @@ pub fn data_dir() -> Option<PathBuf> {
     Some(PathBuf::from(home).join("Library/Application Support/Marlotte"))
 }
 
+/// Where `marlotte build offer` hands a preview to this Mac's app: `Updates/offers/` in `data_dir`, one `<build>/`
+/// each holding the zip and its manifest.json. Snapshots leave it out with the rest of `Updates/`.
+pub fn offers_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("Updates/offers")
+}
+
 /// The `.app` bundle an executable runs from, such as `/Applications/Marlotte.app` for
 /// `/Applications/Marlotte.app/Contents/MacOS/Marlotte`. `None` for a binary outside a bundle, such as `cargo run`'s.
 pub fn installed_app(exe: &Path) -> Option<PathBuf> {
@@ -72,6 +78,10 @@ impl Layout {
         self.updates.join("downloads")
     }
 
+    pub fn offers(&self) -> PathBuf {
+        offers_dir(&self.data)
+    }
+
     pub fn snapshots(&self) -> PathBuf {
         self.updates.join("snapshots")
     }
@@ -119,5 +129,6 @@ mod tests {
         assert_eq!(layout.staging("build-2-abcdef0"), Path::new("/Apps/.Marlotte-updates/staged/build-2-abcdef0"));
         assert_eq!(layout.previous(), Path::new("/Apps/.Marlotte-updates/previous/Marlotte.app"));
         assert_eq!(layout.log(), Path::new("/data/Updates/log.jsonl"));
+        assert_eq!(layout.offers(), Path::new("/data/Updates/offers"));
     }
 }

@@ -334,6 +334,7 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 | `marlotte events follow [--cursor c_… \| --from-start]` | The WebSocket stream |
 | `marlotte fleet status` | `fleet.status` |
 | `marlotte call <op> --input '{…}'` | Any operation |
+| `marlotte build offer --name … [--title …] [--job …] [--no-publish]` | None: it builds a preview of the app and calls no Fleet (see [Build offer](#build-offer)) |
 
 Output is written for people. `--json` prints the reply exactly as the API sent it, for agents.
 
@@ -357,8 +358,9 @@ Under `--json`, every failure is one object on stdout and stderr stays empty. An
 | a Fleet code, such as `not_found` | Fleet | 1 |
 | `usage` | The CLI, CLI-only | 64 |
 | `unreachable` | The CLI, CLI-only: no home folder, Fleet not running and not startable, or the stream ended because Fleet stopped | 2 |
+| `failed` | The CLI, CLI-only: a step of `build offer` failed, such as cargo, `scripts/bundle-app` or `gh` | 1 |
 
-`usage` and `unreachable` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, Fleet's included.
+`usage`, `unreachable` and `failed` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, Fleet's included.
 
 When `events follow --json` ends because Fleet stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 
@@ -405,6 +407,32 @@ A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 bef
 - Ctrl-C ends it with status 0. Either way it ends, it prints on stderr where to pick up: `Stopped after c_…. To pick up from here: marlotte events follow --cursor c_…`. If no event arrived, the cursor is the one it started from.
 - Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `Fleet stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
 - A cursor Fleet refuses gets the sentence Fleet sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
+
+### Build offer
+
+`marlotte build offer` builds and signs Marlotte.app from the current worktree, as a preview build of a Job's work that the person can try before it merges. It is the one command that calls no Fleet.
+
+1. It stamps the build `preview-<job's first 8>-<sha7>` on the `preview` channel, builds `marlotte-app`, `marlotte-fleetd` and `marlotte-cli` in release, and runs `scripts/bundle-app` into `<target>/offer/`.
+2. It adds `job`, `job_title` and `name` to the manifest, then hands the zip and manifest to this Mac's app in `~/Library/Application Support/Marlotte/Updates/offers/<build>/`. The app lists it under Preview builds beside published ones. Installing it copies the zip from disk, and the sha256 and signature are checked as for a download.
+3. Unless `--no-publish` is given, it publishes the same zip, its `.sha256` and the manifest with `gh release create <build> --prerelease --target <commit>`, titled `Preview build: <name>`. The notes hold the full title and the commit.
+
+| Flag | Meaning |
+|---|---|
+| `--name` | Required. The short name the person reads, 1 to 4 words |
+| `--title` | The full title, shown only under Build details. Defaults to the last commit's subject |
+| `--job` | The Job id. Defaults to the id in a branch named `armada/session-<id>` |
+| `--no-publish` | Build and hand it to this Mac only |
+
+Every refusal comes before anything is built, with status 64:
+
+| Wrong | Says |
+|---|---|
+| No `--name` | `A preview needs a short name of 1 to 4 words: marlotte build offer --name <short>` |
+| `--name` of 5 words | `--name is 5 words, and a preview's name is 1 to 4; put the rest in --title.` |
+| On `main` with no `--job` | `The branch main doesn't name a Job, as armada/session-<id> does. Name one: marlotte build offer --job <id>` |
+| Publishing a commit not on origin | `Commit 1b20889 isn't on origin yet, so GitHub can't make a release of it. Push it first: git push origin HEAD` |
+
+cargo's and the script's output, and each step as it starts, go to stderr even under `--json`, so stdout holds only the result: `{"ok":true,"result":{"build":…,"job":…,"name":…,"title":…,"commit":…,"zip":…,"size":…,"sha256":…,"offer":…,"published":…}}`.
 
 ### Other commands
 

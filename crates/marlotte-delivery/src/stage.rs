@@ -8,7 +8,7 @@ use std::process::Command;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
-use crate::feed::{Build, Http, Manifest};
+use crate::feed::{Build, Channel, Http, Manifest};
 use crate::paths::{Layout, BUNDLE_ID, SIGNER_SHA1};
 use crate::UpdateError;
 
@@ -112,6 +112,9 @@ pub(crate) fn download(layout: &Layout, http: &dyn Http, disk: &dyn Disk, build:
         return Ok(Downloaded { build: build.clone(), zip });
     }
     let part = dir.join(format!("{}.part", build.manifest.zip));
+    if let Some(offered) = offered_here(layout, build) {
+        return copy_offer(&offered, &part, &zip, disk, build, progress);
+    }
     let mut have = fs::metadata(&part).map(|meta| meta.len()).unwrap_or(0);
     if have > total {
         fs::remove_file(&part)?;
@@ -149,6 +152,31 @@ pub(crate) fn download(layout: &Layout, http: &dyn Http, disk: &dyn Disk, build:
     }
     fs::rename(&part, &zip)?;
     Ok(Downloaded { build: build.clone(), zip })
+}
+
+/// The zip of a preview handed to this Mac, which is copied from the offers dir rather than fetched. None for any
+/// other build, or a `file://` URL outside the offers dir.
+fn offered_here(layout: &Layout, build: &Build) -> Option<PathBuf> {
+    let path = Path::new(build.zip_url.strip_prefix("file://")?);
+    (build.channel == Channel::Preview && path.starts_with(layout.offers())).then(|| path.to_path_buf())
+}
+
+/// Copies an offer's zip into the downloads dir, as a download would leave it. `stage` checks it all the same.
+fn copy_offer(offered: &Path, part: &Path, zip: &Path, disk: &dyn Disk, build: &Build, progress: &mut dyn FnMut(u64, u64)) -> Result<Downloaded, UpdateError> {
+    let total = build.manifest.size;
+    let dir = part.parent().unwrap_or(part);
+    let free = disk.free(dir)?;
+    if free < total {
+        return Err(UpdateError::NotEnoughSpace { needed: total, free, path: dir.to_path_buf() });
+    }
+    let copied = fs::copy(offered, part)?;
+    if copied != total {
+        let _ = fs::remove_file(part);
+        return Err(UpdateError::DownloadInterrupted { bytes: copied, total, cause: "the offer's zip is not the size its manifest says".into() });
+    }
+    progress(total, total);
+    fs::rename(part, zip)?;
+    Ok(Downloaded { build: build.clone(), zip: zip.to_path_buf() })
 }
 
 /// Checks the zip's sha256, unpacks it with `ditto` beside the installed app, and verifies the app's signature.
