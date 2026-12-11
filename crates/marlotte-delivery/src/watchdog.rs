@@ -1,8 +1,10 @@
 //! The watchdog: a `/bin/sh` script that outlives the process that switched or reverted, and rolls back a build that
 //! never confirmed it started, so a build that crashes at launch does not wait for the person to open Marlotte again.
 //!
-//! The script finds the new build's process by its executable path: any process other than the old one whose
-//! arguments start with `<app>/Contents/MacOS/`, from `ps -axo pid=,args=`. Its decision table is generated from
+//! The script finds the new build's process by its main executable: any process other than the old one whose first
+//! argument is `<app>/Contents/MacOS/Marlotte`, from `ps -axo pid=,args=`. Only that one counts, so a helper run from
+//! the bundle, such as a voyage's keeper that outlives the app, never passes for a build that started. Its decision
+//! table is generated from
 //! [`verdict`], so the script and the tested function cannot disagree.
 
 use std::io;
@@ -58,13 +60,13 @@ pub(crate) fn script(layout: &Layout, pending: &Pending, rolled_back: &State, ol
     let [failed, recovered] = pending.rollback_records(TIME);
     let (failed_before, failed_after) = around_time(&failed)?;
     let (recovered_before, recovered_after) = around_time(&recovered)?;
-    let exe_dir = format!("{}/Contents/MacOS/", layout.app.to_string_lossy());
+    let exe = format!("{}/Contents/MacOS/Marlotte", layout.app.to_string_lossy());
     Ok(format!(
         r#"#!/bin/sh
 # Marlotte's update watchdog, written by the build that switched. It waits for the new build to confirm it started,
 # and if it never does and is not running, puts the previous build back, as the next launch would.
 APP={app}
-EXE_DIR={exe_dir}
+EXE={exe}
 PREVIOUS={previous}
 LEAVING={leaving}
 PENDING={pending}
@@ -81,12 +83,12 @@ FAILED_AFTER={failed_after}
 RECOVERED_BEFORE={recovered_before}
 RECOVERED_AFTER={recovered_after}
 
-# A process other than the one exiting, run from inside the app.
+# A process other than the one exiting, running the app's main executable.
 running() {{
   ps -axo pid=,args= | {{
     while read -r pid args; do
       [ "$pid" = "$OLD_PID" ] && continue
-      case "$args" in "$EXE_DIR"*) exit 0 ;; esac
+      case "$args" in "$EXE"|"$EXE "*) exit 0 ;; esac
     done
     exit 1
   }}
@@ -119,7 +121,7 @@ printf '%s%s%s\n' "$RECOVERED_BEFORE" "$now" "$RECOVERED_AFTER" >> "$LOG"
 {relaunch}
 "#,
         app = path(&layout.app),
-        exe_dir = quote(&exe_dir),
+        exe = quote(&exe),
         previous = path(&layout.previous()),
         leaving = path(&layout.leaving()),
         pending = path(&layout.pending()),
@@ -238,9 +240,14 @@ mod tests {
         /// Runs `program` as the app's executable, as `open` starts it: its first argument is the executable's path.
         /// A copy of a system binary cannot stand in, since macOS kills or holds one run from elsewhere.
         fn start_app(&self, program: &str, args: &[&str]) -> Child {
+            self.start_from_bundle("Marlotte", program, args)
+        }
+
+        /// Runs `program` as `Contents/MacOS/<name>` in the installed bundle.
+        fn start_from_bundle(&self, name: &str, program: &str, args: &[&str]) -> Child {
             Command::new("/bin/bash")
                 .args(["-c", r#"exec -a "$0" "$@""#])
-                .arg(self.layout.app.join("Contents/MacOS/Marlotte"))
+                .arg(self.layout.app.join("Contents/MacOS").join(name))
                 .arg(program)
                 .args(args)
                 .spawn()
@@ -312,6 +319,19 @@ mod tests {
         assert!(switched.layout.pending().exists(), "the next launch decides");
         assert!(!switched.layout.recovery().exists());
         assert!(log::read(&switched.layout.log()).is_empty());
+    }
+
+    #[test]
+    fn a_helper_running_from_the_bundle_is_not_the_new_build() {
+        let switched = Switched::new(2);
+        let mut keeper = switched.start_from_bundle("marlotte-keeper", "/bin/sleep", &["30"]);
+        let mut prefixed = switched.start_from_bundle("Marlotte-helper", "/bin/sleep", &["30"]);
+        switched.watch();
+        for child in [&mut keeper, &mut prefixed] {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+        assert_rolled_back(&switched);
     }
 
     #[test]

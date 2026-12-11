@@ -32,7 +32,7 @@ fn a_switch_snapshots_saves_the_session_swaps_and_relaunches() {
     assert_eq!(launches.exits, 1);
     let [script] = launches.watched.as_slice() else { panic!("one watchdog: {:?}", launches.watched) };
     let script = fs::read_to_string(script).unwrap();
-    assert!(script.contains(&format!("EXE_DIR='{}/Contents/MacOS/'", world.app().display())));
+    assert!(script.contains(&format!("EXE='{}/Contents/MacOS/Marlotte'", world.app().display())));
     assert!(script.contains(&format!("OLD_PID={}", std::process::id())));
     assert!(script.contains("LIMIT=90"));
     assert!(script.contains(&format!("open -n '{}'", world.app().display())));
