@@ -19,6 +19,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [README.md](../README.md) | What Marlotte is, what is built today, and a quick start |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to contribute, and what to discuss first |
 | [docs/development.md](development.md) | Building, testing and running each part |
+| [docs/engineering-notes.md](engineering-notes.md) | Consequential findings with no better home, each with its evidence, revision and when to recheck it |
 
 ## Product and decisions
 
