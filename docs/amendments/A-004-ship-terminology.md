@@ -5,7 +5,7 @@
 | Status | Accepted |
 | Authorized | Owner, canonical UX repository integration directive of 12 Dec 2026 ("Resolve V2 through verified terminology reconciliation"), on the accepted Ship Experience direction and its product model |
 | Closes | V2 |
-| Changes | docs/design/product-terminology.md, docs/design/voyage-slice-scope.md, docs/design/integrated-design-lab-direction.md |
+| Changes | docs/design/product-terminology.md (a new Ship row), docs/design/voyage-slice-scope.md, docs/design/integrated-design-lab-direction.md |
 
 ## Change
 

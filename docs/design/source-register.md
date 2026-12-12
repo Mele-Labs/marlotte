@@ -7,7 +7,7 @@ Evidence only. Authority is in [authority.md](authority.md). Archives stay outsi
 | | |
 |---|---|
 | Package | *Marlotte Canonical UX Integration v1.0*, sha256 `c45e7d480a8882ed5eec45c002dee8030ab1a796ff388ad90c846c0374fd45a1` |
-| Package manifest | 105 rows in `MANIFEST.csv`. 104 match by size and sha256. `START_HERE.md` is 2,763 bytes; the manifest records 2,412 bytes and sha256 `c6046c1d…5288`. Its content was read and used; the mismatch is UX's to explain |
+| Package manifest | 82 rows in `MANIFEST.csv`. 70 name files inside the package: 69 match by size and sha256, and `START_HERE.md` does not. It is 2,763 bytes; the manifest records 2,412 bytes and sha256 `c6046c1d…5288`. Its content was read and used; the mismatch is UX's to explain. The other 12 rows name archives held outside the package, each found locally with the expected hash |
 | How each source was checked | sha256 of every candidate file under `~/Downloads` and `~/Development`, compared with the package inventory |
 
 ## Classes
@@ -53,7 +53,7 @@ All 24 were found with the expected size and hash. None is committed to this rep
 
 ### Notes on the table
 
-- **Stitch export (10) and (11).** [reference-index.md](reference-index.md) cites `stitch_armada_midnight_design_system (10).zip`, sha256 `27d2b04e…190a`. The package names (11), sha256 `cc679e3e…511b9`. Both hold the same 120 entries with the same names and CRC-32 values; only the archive's own metadata differs. Same frozen content, so the reference index stands unchanged.
+- **Stitch export (10) and (11).** [reference-index.md](reference-index.md) cites `stitch_armada_midnight_design_system (10).zip`, sha256 `27d2b04e…190a`. The package names (11), sha256 `cc679e3e…11b9`. Both hold the same 120 entries with the same names and CRC-32 values; only the archive's own metadata differs. Same frozen content, so the reference index stands unchanged.
 - **Durable copies not in the tree.** [reference-index.md](reference-index.md) and [authority.md](authority.md) name durable copies under `crates/marlotte/design/reference/`. Current main tracks no file there. That gap predates this integration and is listed under Residual issues in [canonical-ux-integration.md](canonical-ux-integration.md#remaining-conflicts-and-limitations).
 - **Reconstructed studies.** The quiz, planning and First mate packages are reconstructions. They stand in for interactive originals that are unavailable (below), and they are not those originals.
 

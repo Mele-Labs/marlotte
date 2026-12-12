@@ -1,10 +1,10 @@
 # Marlotte
 
-<p align="center"><img src="docs/assets/readme/readme-hero.png" alt="Marlotte: a crew for the work that continues" width="100%"></p>
+<p align="center"><img src="docs/assets/readme/readme-hero.png" alt="Marlotte. A crew for the work that continues. Collaborate. Leave. Return with clarity." width="100%"></p>
 
 Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. The First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
 
-Marlotte is early. Most of what this README describes is specified but not yet built. The [status table](#status) shows which parts exist today, and the [prototype pictures](#prototypes) are throwaway browser studies, not the app.
+Marlotte is early. Most of what this README describes is specified but not yet built. The [status table](#status) shows which parts exist today.
 
 ## How you work with the crew
 
@@ -40,7 +40,7 @@ No release is Beta or Stable yet. Nightly builds are published as pre-releases o
 
 ## Prototypes
 
-These are captures of two throwaway browser prototypes with simulated activity. None of it is built, and later decisions on navigation, crew targeting and the Engine Room supersede some of what they show ([ship-experience.md](docs/design/ship-experience.md)). Their reviews are in [docs/design/reviews/prototypes/](docs/design/reviews/prototypes/README.md).
+These are captures of two throwaway browser prototypes with simulated activity. Nothing in them is built, and later decisions on navigation, how you address the crew and the Engine Room supersede some of what they show ([ship-experience.md](docs/design/ship-experience.md)). Their reviews are in [docs/design/reviews/prototypes/](docs/design/reviews/prototypes/README.md).
 
 ![A Ship's home: recent work, Voyages, crew, and the folders and repositories the Ship binds](docs/assets/readme/ship-midnight-1440-01-ship-home.jpg)
 
@@ -55,11 +55,11 @@ These are captures of two throwaway browser prototypes with simulated activity. 
   <img src="docs/assets/readme/voyage-fieldnotes-workspace.png" alt="The same workspace in Fieldnotes" width="49%">
 </p>
 
-*The workspace in Midnight and Fieldnotes. Two independent views of one artifact sit side by side.*
+*The workspace in Midnight and Fieldnotes.*
 
 ![A consultation: three questions from the First mate, reviewed before anything is submitted](docs/assets/readme/voyage-midnight-consult-summary.png)
 
-*A consultation with simulated questions. Nothing is sent until you submit.*
+*A consultation with simulated questions.*
 
 ![The Engine Room inspecting one crew session's tests and events](docs/assets/readme/voyage-midnight-engine.png)
 

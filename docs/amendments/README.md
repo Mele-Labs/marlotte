@@ -7,7 +7,7 @@ An amendment is the only way to change an accepted contract's guarantee, settle 
 - One file per amendment: `docs/amendments/A-NNN-<slug>.md`, numbered in order. Numbers are never reused.
 - Never edit an accepted amendment. Supersede it with a new one.
 - The text it changes stays as written. Add one line at the changed section instead, such as:
-  `> Amended by [A-004](../amendments/A-004-durable-retries.md): consequential retries are deduplicated durably.`
+  `> Amended by [A-0NN](../amendments/A-0NN-durable-retries.md): consequential retries are deduplicated durably.`
 - List every amendment in the source map from the day it is proposed, with its status.
 - On acceptance, in the same change: add the pointer to each changed file, and move the conflict rows it closes from "Open conflicts" to "Settled" in the source map.
 

@@ -122,7 +122,7 @@ The Engine still answered 422 for both sessions at about 18:10 UTC, and `armada 
 - **PR 17.** Left open and unmerged. The owner decides whether to close it as superseded by this change.
 - **This change.** Not opened from the session that holds the bypass. The branch is pushed, and the owner opens the PR.
 - **Enforcement.** Nothing was disabled or weakened. The cause is outside this repository: the Engine does not host these sessions, and the hook fails open on a second attempt. Both belong to the owner and Armada. This repository's own checks (`scripts/check-guidance`, `scripts/check-engine-deps`) ran locally and in CI on every PR above.
-- **The merged PRs.** 14, 15, 16, 18, 19 and 20 were each reviewed and passed CI. Nothing in them is reverted; the gap was the missing local gate, not their content.
+- **The merged PRs.** 14, 15, 16, 18, 19 and 20 each passed CI. 19 and 20 record an independent review in their commits; GitHub shows no review on any of the six. Nothing in them is reverted; the gap was the missing local gate, not their content.
 
 The mechanism is recorded in [engineering-notes.md](../engineering-notes.md#the-pre-pr-hook-fails-open-on-a-second-attempt).
 

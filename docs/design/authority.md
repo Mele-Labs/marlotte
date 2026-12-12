@@ -26,8 +26,8 @@ Accepted amendments supersede conflicting earlier requirements only within their
 
 | Level | What it holds here |
 |---|---|
-| 1 | Every approved ledger entry, the owner's [principles](principles.md), the [editorial restraint amendment](editorial-restraint-amendment.md), and the [amendments](../amendments/README.md) |
-| 2 | [A-003](../architecture/working-environment.md) and the other accepted architecture in [SOURCES.md](../SOURCES.md) |
+| 1 | Every approved ledger entry, the owner's [principles](principles.md), the [editorial restraint amendment](editorial-restraint-amendment.md), and the [amendments](../amendments/README.md). The architecture A-003 accepts is read at level 2, with the rest of the governing architecture |
+| 2 | Accepted joint UX–Architecture directions and the governing architectural constraints: [A-003](../architecture/working-environment.md), and the accepted architecture in [SOURCES.md](../SOURCES.md) where it applies. Which of the latter applies is this integration's reading, for joint review |
 | 3 | Tier 1 (R03, the consolidation inventory), and tier 2, the accepted individual specimens (`accepted_02_*` to `accepted_07_*`), as the ledger corrects them |
 | 4 | [ship-experience.md](ship-experience.md), [working-environment-ux.md](working-environment-ux.md), the [craftsmanship addendum](craftsmanship/ADDENDUM.md) within its scope, and the accepted requirements in [joint-baseline/](joint-baseline/) |
 | 5 | Tier 3: appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)), crew and illustration packs |
@@ -111,7 +111,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The Ship experience: SHX-01 to SHX-05 and dispositions SHX-D01 to SHX-D07, the product model and glossary, the Working Environment UX requirements, correction dispositions UC01 to UC22, acceptance scenarios SHX-A01 to SHX-A08 (`ship-experience-v1`). Candidate layouts, widths and settings compositions stay candidates | [ship-experience.md](ship-experience.md), [product-model.md](product-model.md), [working-environment-ux.md](working-environment-ux.md), [supersession.md](supersession.md), [acceptance-closeout.md](acceptance-closeout.md) |
 | Design Craftsmanship Addendum v1.0, DC01 to DC09, and its checks DC-A01 to DC-A11 (`craftsmanship-v1`). Specimen dimensions are candidates; the icon family is unresolved; not built | [craftsmanship/ADDENDUM.md](craftsmanship/ADDENDUM.md), [craftsmanship/ACCEPTANCE.md](craftsmanship/ACCEPTANCE.md) |
 | Crew portraits at contain fit, whole silhouette, no forced circular clip (`crew-portrait-contain`); not bound | [design-ledger.md](design-ledger.md#crew-portrait-contain) |
-| Ship as the product-level place in the interface ([A-004](../amendments/A-004-ship-terminology.md)) | [product-terminology.md](product-terminology.md) |
+| Ship as the product-level place in the interface (amendment [A-004](../amendments/A-004-ship-terminology.md)) | [product-terminology.md](product-terminology.md) |
 
 ### Provisional
 
@@ -143,7 +143,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The five-step precedence of `ux-review-capability` | The six levels of `ux-design-authority` |
 | The decorative uppercase Voyage header eyebrow (`02_foundational` §1) and the Inspector eyebrow | `craftsmanship-v1` (DC01); the code still draws both |
 | A crew pack's `fit: cover` for crew portraits | `crew-portrait-contain` (DC04); other illustration slots keep it |
-| Project as the product-level place in the design specs | Ship ([A-004](../amendments/A-004-ship-terminology.md)) |
+| Project as the product-level place in the design specs | Ship (amendment [A-004](../amendments/A-004-ship-terminology.md)) |
 | PR 17's `craftsmanship-addendum.md`, never merged | [craftsmanship/ADDENDUM.md](craftsmanship/ADDENDUM.md) ([governance record](canonical-ux-integration.md#pr-17-and-the-pre-pr-checks)) |
 | "Marlotte ships no Expedition Crew art" | `expedition-crew-portraits` |
 | "The default crew stays none" (in `expedition-crew-portraits`), once a crew picker exists | `owner-rulings-2026-12-10-round-2` (ruling 4) |
