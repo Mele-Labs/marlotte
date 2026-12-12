@@ -12,7 +12,7 @@ During a proposed plan change, hold affected steps and continue independent work
 
 The First mate reviews crew suggestions before adding human tasks. Show the task in its Voyage, project Home and My tasks with its waiting step. The person and First mate can adjust Whenever, Soon or Urgent. Raising a task to Urgent creates an Inbox alert. Snoozing retains it in the Voyage and produces a reminder when due. The person may complete it, or the First mate may do so with a link to the answer. Respect the project's authority over the dependent step. Dismissing a prerequisite asks what to do with that step. [Product plan](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/PRODUCT-PLAN.md)
 
-> Amended by [A-003](../amendments/A-003-working-environment.md): read "project" here as Ship. A command an agent recommends grants nothing. A person runs it deliberately, shown the exact command, working directory, environment and permissions (WE-F04).
+> Amended by [A-003](../amendments/A-003-working-environment.md): in this file, "project" read as the product-level place (project defaults, project Home, the project's authority) means the Ship. A command an agent recommends grants nothing. Running it needs its own authority, and execution exposes the exact command, working directory, environment, permissions and material consequences (WE-F04).
 
 ## Agents building the product
 

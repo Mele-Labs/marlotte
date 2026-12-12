@@ -10,7 +10,7 @@ From first launch, add an existing repository, clone one or create one. Edit fol
 
 Keep one document identity across pages and Voyages. Auto-file new artifacts in their originating Voyage and allow moving them. Preserve paragraph links across moves and renames, show each file’s changelog, and open receipts at the reviewed revision with a link to current. A conflicting paragraph save preserves the first save and returns both texts. Render live results, inline images, durable resource links and saved evidence in threads. Search returns likely documents with their source Voyage and matching passages. [Document journey](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/PRODUCT-PLAN.md#find-the-work-after-the-voyage-ends)
 
-> Amended by [A-003](../amendments/A-003-working-environment.md): each repository or folder added is a working root bound to the Ship. Binding grants nothing beyond the selected root (WE-F09). Filing an artifact in its Voyage is an association, not ownership, and archiving the Voyage keeps the Ship's shared resources (WE-F02). Search is a permission-aware projection (WE-F06), and pages follow WE-F05.
+> Amended by [A-003](../amendments/A-003-working-environment.md): each repository or folder added is a working root bound to the Ship. Binding is an association, not a grant, and a selected root implies no access beyond it (WE-F09). Filing an artifact in its Voyage is an association, not ownership, and archiving the Voyage keeps the Ship's shared resources (WE-F02). Search is a permission-aware projection (WE-F06), and pages follow WE-F05.
 
 ## Components and extensions
 

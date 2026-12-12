@@ -1,6 +1,6 @@
 # Architecture specification
 
-Specification version: **1.2**, installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline, except [working-environment.md](working-environment.md), which an amendment added; the [import manifest](#import-manifest) says where each came from and what was removed.
+Specification version: **1.2** (12 Dec 2026, by A-003). Version 1.0 was installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline, except [working-environment.md](working-environment.md), which an amendment added; the [import manifest](#import-manifest) says where each came from and what was removed.
 
 This folder holds the joint architecture baseline: its decision ledger, evolution obligations, open findings and readiness gates. [docs/SOURCES.md](../SOURCES.md) lists each file with its status. Design and UX keep their own index, [docs/design/authority.md](../design/authority.md), and this folder never repeats it.
 

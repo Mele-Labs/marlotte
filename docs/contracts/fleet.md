@@ -14,7 +14,7 @@ Running agents and their processes survive a restart of Fleet or the app, includ
 
 Expose operations through one versioned catalogue usable by an API client, CLI or agent tool. Setup accepts interactive answers or equivalent scripted input. Apply the same permissions, revision checks and receipts at every entry point. A stale approval returns the current state and prior decision. Approval of a specific revision starts eligible work once, including after replay or restart. Retain the checkpoint and identity of running work across client and daemon restarts. If an external side effect has uncertain status, reconcile with its provider before retrying and surface an unresolved outcome. [Product plan](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/PRODUCT-PLAN.md)
 
-> Amended by [A-003](../amendments/A-003-working-environment.md): "project state" is Ship state, and an operation that does not concern a Voyage needs no Voyage id (WE-F01). Human terminals and commands share supervision, identity, output and recovery primitives without being provider attempts. Closing a terminal detaches it, and termination is explicit (WE-F04).
+> Amended by [A-003](../amendments/A-003-working-environment.md): "project state" is Ship state, and an operation that does not concern a Voyage needs no Voyage id (WE-F01). Human terminals and commands share appropriate supervision, admission, identity, output and recovery primitives without being provider attempts. Closing a terminal detaches it, and termination is explicit (WE-F04).
 
 ## Observation and delivery
 
