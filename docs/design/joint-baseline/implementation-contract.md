@@ -5,6 +5,8 @@
 > - Removed: nothing
 > - Status on import: none in the design authority index until the design system owner records a design ledger entry for this folder (see [docs/design/authority.md](../authority.md))
 
+> Amended by [`ux-design-authority`](../design-ledger.md#ux-design-authority) and [`ship-experience-v1`](../design-ledger.md#ship-experience-v1), ledger version 22: the accepted requirements below rank at level 4 in [authority.md](../authority.md#precedence); candidates (P) and unresolved items (U) rank at no level. Read it with [supersession.md](../supersession.md) and [ship-experience.md](../ship-experience.md), which win where they conflict. Product-level Project reads as Ship ([A-004](../../amendments/A-004-ship-terminology.md)).
+
 # Consolidated UX implementation contract
 Status: existing accepted direction unless marked candidate (P) or unresolved (U). This is a navigational consolidation of the supplied UX sources and owner checkpoints, not a replacement for exact source contracts. S1–S4 scope is governed by ../01_JOINT_DELIVERY.md.
 

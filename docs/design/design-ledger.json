@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 21,
+  "version": 22,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -596,6 +596,46 @@
         "Not built: no shared popover or menu component draws this edge yet (docs/design/components.md). The Update popover and preview popover sketches already draw `divider`."
       ],
       "bound_in": "5a2497a: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Update channel proposal review and the ledger."
+    },
+    {
+      "id": "ux-design-authority",
+      "version": 22,
+      "date": "2026-12-12",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The five-step precedence list in authority.md that `ux-review-capability` adopted (ledger version 10). It settles the authority.md Missing row on whether, and at which step, the joint baseline's UX supplement governs design",
+      "rests_on": "Owner approval of the final Ship Experience and Voyage craftsmanship directions, with Architecture concurrence, delivered as Marlotte Canonical UX Integration v1.0 (archive sha256 c45e7d480a8882ed5eec45c002dee8030ab1a796ff388ad90c846c0374fd45a1), 2026-12-12; the text is ux-design-authority.md, imported verbatim",
+      "decision": "Design precedence is the six levels of ux-design-authority.md: 1 explicit owner-approved decisions and accepted amendments; 2 accepted joint UX and Architecture directions and governing architectural constraints; 3 accepted component contracts and R03 implementation-facing specifications, as amended; 4 accepted interaction and composition requirements in the finalized UX supplement, including the Ship Experience and Working Environment directions; 5 approved appearance, theme, branding, crew and illustration specifications; 6 reference compositions, exploratory specimens, historical screenshots and prototypes. Architecture clarification 1 places the craftsmanship addendum; clarification 2 says neither UX nor architecture authority silently supersedes the other, and an apparent conflict goes to joint reconciliation. Accepted tier-2 specimens are read at level 3 as the visual form of the accepted component contracts, so they still rank above tier-3 theme and pack specs (level 5), as `owner-rulings-2026-12-10` ruled; this reading is the integration's and is put to joint review. The joint baseline UX supplement's accepted requirements rank at level 4; its candidates, proposals and unresolved corrections rank nowhere."
+    },
+    {
+      "id": "ship-experience-v1",
+      "version": 22,
+      "date": "2026-12-12",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Product-level Project (see A-004); rail-only orientation; a click on Ship crew opening a direct chat; Voyage-only Engine Room entry; a participant seeing a conversation's whole history. Each as listed in supersession.md, Additional supersessions; the sources stay as written",
+      "rests_on": "Owner approval of the final Ship Experience and Voyage craftsmanship directions, with Architecture concurrence, delivered as Marlotte Canonical UX Integration v1.0 (archive sha256 c45e7d480a8882ed5eec45c002dee8030ab1a796ff388ad90c846c0374fd45a1), 2026-12-12",
+      "decision": "The Ship experience is SHX-01 to SHX-05 with the dispositions SHX-D01 to SHX-D07 (ship-experience.md), the product model and glossary (product-model.md), the Working Environment UX requirements WE-01 to WE-08 (working-environment-ux.md), the scoped correction dispositions UC01 to UC22 (supersession.md) and the acceptance scenarios SHX-A01 to SHX-A08 (acceptance-closeout.md). Architecture for all of it is A-003, docs/architecture/working-environment.md. Exact layouts, widths and settings compositions the dispositions call candidate or proposed stay candidates. Nothing here authorizes implementation, closes a finding or ADR, or changes D-01, D-10, K6, K9 or K10."
+    },
+    {
+      "id": "craftsmanship-v1",
+      "version": 22,
+      "date": "2026-12-12",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The decorative uppercase Voyage header eyebrow in accepted_02_foundational_ui_primitives_sheet section 1 (voyage-slice-scope.md element 12), and the Inspector eyebrow in components.md (inspector-panel). PR 17's unmerged craftsmanship-addendum.md, which this import replaces",
+      "rests_on": "Owner approval of the final Ship Experience and Voyage craftsmanship directions, with Architecture concurrence, delivered as Marlotte Canonical UX Integration v1.0 (archive sha256 c45e7d480a8882ed5eec45c002dee8030ab1a796ff388ad90c846c0374fd45a1), 2026-12-12; craftsmanship/authority-entry.md",
+      "decision": "The Design Craftsmanship Addendum v1.0, DC01 to DC09, is governing implementation-facing design at docs/design/craftsmanship/ADDENDUM.md, with its regression checks DC-A01 to DC-A11 at docs/design/craftsmanship/ACCEPTANCE.md, both imported verbatim. It governs craftsmanship and composition within its scope. Its corrected specimens demonstrate it and replace no component contract, token, icon, theme spec or interaction invariant. Exact specimen dimensions, such as the 36px roster slot, are implementation candidates; narrow-width targets are candidate fixtures; the icon family is unresolved. DC-A04 and DC-A11 need validation in the target application; browser evidence is not native acceptance. Remove a superseded eyebrow where it is redundant, or set it in sentence case. Not built: the code still draws both eyebrows."
+    },
+    {
+      "id": "crew-portrait-contain",
+      "version": 22,
+      "date": "2026-12-12",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "`crew-art-fit` (ledger version 6) for crew portraits only: a crew pack may no longer declare cover for its portraits. Other approved illustration slots keep cover where their pack declares it",
+      "rests_on": "`craftsmanship-v1`, DC04",
+      "decision": "Crew portraits draw at contain fit, showing the whole silhouette: no forced circular clip, no arbitrary enlargement, no distortion. Status shows actual activity, never spins while idle, and has accessible text. Not bound: pack.rs still honours a crew pack's fit: cover."
     }
   ]
 }

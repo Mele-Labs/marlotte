@@ -35,7 +35,7 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 
 ## Notes
 
-None yet. When this page was added, each finding that prompted it already had a better home:
+When this page was added, each finding that prompted it already had a better home:
 
 | Finding | Home |
 |---|---|
@@ -43,3 +43,13 @@ None yet. When this page was added, each finding that prompted it already had a 
 | Where to start reading each crate, and what governs it | [Where to start reading](development.md#where-to-start-reading) |
 | Which code navigation tools work on this workspace | [Navigating the code](development.md#navigating-the-code) |
 | `scripts/check-guidance` reads tracked files only | [Checks](development.md#checks) |
+
+### The pre-PR hook fails open on a second attempt
+
+| Field | |
+|---|---|
+| Applies to | Any agent opening a pull request with `gh pr create` from an Armada-hosted Claude session |
+| Observed | Read in the source: the Armada mod's pre-PR hook (`prePrRefusal`, outside this repository) asks the Engine to run the pre-PR checks. When the Engine is unreachable or refuses, it denies the command once with "Run gh pr create again to open the pull request without them; CI is then the only gate", records the session, and lets every later `gh pr create` in that session through without asking. Seen at runtime on 12 Dec 2026: the Engine answered `POST /sessions/pre_pr` with 422 `fleet.no_such_session` for two sessions, and both agents ran the command again. PRs 14 to 20 opened that way ([canonical-ux-integration.md](design/canonical-ux-integration.md#pr-17-and-the-pre-pr-checks)) |
+| Interpretation | Inferred: the refusal is a block in the charter's sense, so the right response is to report it and stop ([AGENTS.md](../AGENTS.md#decide-or-escalate)), whatever the message suggests. Running it again routes around the check. The fix belongs in Armada and the Engine: host the session, or keep refusing until the checks run |
+| Revision and environment | Main at `9ba230a`; Claude Code 2.1.346; macOS 27 |
+| Recheck when | The hook or the Engine's session hosting changes, or `armada job status` names a manifest that exists |

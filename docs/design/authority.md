@@ -5,42 +5,50 @@ The specimens themselves, with their paths and tiers, are in [reference-index.md
 
 ## Precedence
 
-Where two sources disagree, the higher step wins. Name the conflict in the work or the review record, and say which step decided it.
+Where two sources disagree, the higher level wins. Name the conflict in the work or the review record, and say which level decided it. The owner approved these six levels with Architecture's two clarifications on 12 Dec 2026; ledger entry [`ux-design-authority`](design-ledger.md#ux-design-authority) adopts them, and [ux-design-authority.md](ux-design-authority.md) holds the approved wording.
 
-1. R03 plus explicitly approved, versioned design amendments.
-2. Canonical tier-2 component specimens.
-3. Composition specimens for layout, hierarchy and content.
-4. Native Design Lab implementation and validation evidence.
-5. Exploratory mockups and unapproved prototypes.
+1. Explicit owner-approved decisions and subsequent accepted amendments.
+2. Accepted joint UX–Architecture directions and applicable governing architectural constraints.
+3. Accepted component contracts and R03 implementation-facing specifications, as amended.
+4. Accepted interaction and composition requirements in the finalized UX supplement, including the Ship Experience and Working Environment directions.
+5. Approved appearance, theme, branding, crew and illustration specifications.
+6. Reference compositions, exploratory specimens, historical screenshots and prototypes.
 
-## The steps and the reference index's tiers
+Accepted amendments supersede conflicting earlier requirements only within their stated scope. UX authority does not supersede security, authorization, durability, execution, isolation or data-integrity requirements, and engineering convenience does not supersede accepted UX requirements. Where they appear to conflict, name it and take it to joint UX–Architecture reconciliation (clarification 2).
 
-[reference-index.md](reference-index.md#index-by-family) gives every specimen a tier from 1 to 5. Each tier sits in one step:
+> Amended by [`ux-design-authority`](design-ledger.md#ux-design-authority), ledger version 22: these six levels replace the five steps `ux-review-capability` adopted on 10 Dec 2026. They were: 1 R03 plus approved amendments; 2 tier-2 specimens; 3 composition specimens; 4 native Design Lab evidence; 5 exploratory mockups and unapproved prototypes.
 
-| Step | Tiers it holds | What the tier means |
-|---|---|---|
-| 1 | Tier 1, and every ledger amendment and correction | Tier 1: invariant component and interaction contracts (R03, the consolidation inventory). |
-| 2 | Tier 2 | Accepted individual specimens (`accepted_02_*` to `accepted_07_*`), as the ledger corrects them |
-| after 2, before 3 | Tier 3 | Appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)) |
-| 3 | Tier 4 | Representative compositions (`final_10*`, `accepted_09_*`, and 10B-FN once accepted). They never redefine a component. |
-| 4 | None: new | Design Lab renders, `--report` scores and tests. Evidence that an implementation conforms, never a source of a decision. |
-| 5 | Tier 5 | Exploratory and historical specimens |
+<a id="the-steps-and-the-reference-indexs-tiers"></a>
 
-Within step 1, a ledger entry wins over the source its `supersedes` names, and otherwise tier 1 wins.
-Tier 3 sits after step 2 and before step 3, as the tier table always had it. The owner confirmed this on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). Accepted tier-2 specimens rank above theme and pack specs.
+## The levels and the reference index's tiers
+
+[reference-index.md](reference-index.md#index-by-family) gives every specimen a tier from 1 to 5. Each tier sits at one level:
+
+| Level | What it holds here |
+|---|---|
+| 1 | Every approved ledger entry, the owner's [principles](principles.md), the [editorial restraint amendment](editorial-restraint-amendment.md), and the [amendments](../amendments/README.md) |
+| 2 | [A-003](../architecture/working-environment.md) and the other accepted architecture in [SOURCES.md](../SOURCES.md) |
+| 3 | Tier 1 (R03, the consolidation inventory), and tier 2, the accepted individual specimens (`accepted_02_*` to `accepted_07_*`), as the ledger corrects them |
+| 4 | [ship-experience.md](ship-experience.md), [working-environment-ux.md](working-environment-ux.md), the [craftsmanship addendum](craftsmanship/ADDENDUM.md) within its scope, and the accepted requirements in [joint-baseline/](joint-baseline/) |
+| 5 | Tier 3: appearance theme and pack specs (`validation_*`, the appearance tokens JSON as [reconciled](token-reconciliation.md)), crew and illustration packs |
+| 6 | Tier 4 compositions (`final_10*`, `accepted_09_*`, 10B-FN once accepted), which never redefine a component; tier 5; both concluded [prototypes](reviews/prototypes/README.md) and their captures |
+
+Design Lab renders, `--report` scores and tests rank at no level. They are evidence that an implementation conforms, never a source of a decision ([Acceptance evidence](ux-design-authority.md#acceptance-evidence)).
+
+Tier 2 sits at level 3 as the visual form of the accepted component contracts, so accepted tier-2 specimens still rank above tier-3 theme and pack specs, as the owner confirmed on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). The approved text does not name tiers; this placement is the integration's reading and goes to joint review. Inside level 6, an accepted composition is read before an exploratory one, as before.
 
 ## What each source governs
 
-The precedence above is unchanged. The design lead clarified on 10 Dec 2026 ([ledger version 14](design-ledger.md#design-lead-clarifications-2026-12-10)) what each source is for:
+The design lead clarified on 10 Dec 2026 ([ledger version 14](design-ledger.md#design-lead-clarifications-2026-12-10)) what each source is for:
 
 - R03 and explicitly approved, versioned amendments stay canonical over every other source.
 - Tier-2 specimens govern component appearance, geometry and interaction states.
 - Tier-3 theme and pack specs govern semantic token bindings, asset resolution and the theme-specific variation that is permitted.
-- Where the two overlap, the precedence above decides, so tier 2 comes before tier 3. An explicitly approved ledger amendment that names the exception is the only thing that changes this.
+- Where the two overlap, the precedence above decides, so tier 2 (level 3) comes before tier 3 (level 5). An explicitly approved ledger amendment that names the exception is the only thing that changes this.
 
 ## Where these principles sit
 
-The owner's [design principles](principles.md) are owner direction, recorded in the ledger. They rank in step 1.
+The owner's [design principles](principles.md) are owner direction, recorded in the ledger. They rank at level 1.
 A ledger entry supersedes only what it names, so where a principle and an earlier approved decision disagree and the entry does not name that decision, the earlier decision holds on that point and the disagreement goes to the owner. [principles.md](principles.md#disagreements-to-settle) lists each one.
 
 ## What never changes
@@ -53,16 +61,16 @@ A ledger entry supersedes only what it names, so where a principle and an earlie
 
 None of these becomes an approved decision without the owner's approval, recorded as a ledger entry:
 
-- an exploratory mockup or prototype (step 5);
+- an exploratory mockup or prototype (level 6);
 - a reviewer's suggestion, or a design a reviewer proposes;
 - a value whose ledger status is `provisional until native validation`, `open` or `review candidate`;
-- a Design Lab render or score (step 4).
+- a Design Lab render or score, which is acceptance evidence and holds no level.
 
 A role bound provisionally in `registry/v1.json` stays provisional though code draws it.
 
 ## When a decision is missing
 
-A decision is missing when no step answers the question, or when two sources at the same step disagree and no entry settles it.
+A decision is missing when no level answers the question, or when two sources at the same level disagree and no entry settles it.
 
 1. Don't invent the answer, and don't build on a guess. A review in this state returns the verdict "Design decision required".
 2. Ask the owner, with the options and what each costs. Design's rulings reach the repository through him, as the ledger's "design lead approval, relayed by the owner" entries show.
@@ -85,7 +93,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | `focus-ring-offset`, `drag-gutter-24`, `type-and-motion-host-owned`, `component-sheets-reconciled`, `readable-muted-ink`, `crew-art-fit`, `pack-manifest-fields`, `fieldnotes-card-header` | [design-ledger.md](design-ledger.md#entries) |
 | `voyage-atmosphere-asset`, `voyage-atmosphere-art`, `pack-side-limit-2400` | [design-ledger.md](design-ledger.md#voyage-atmosphere-asset) |
 | Corrections `focus-spatial-handle`, `focus-collection-row-offset`, `gutter-spatial-24`, `gutter-keyboard-24`, `renderer-chromium-159` | [reference-index.md](reference-index.md#corrections-applied-to-specimens) |
-| The owner's design principles and this precedence (`ux-review-capability`) | [principles.md](principles.md), this file |
+| The owner's design principles (`ux-review-capability`) | [principles.md](principles.md), this file |
 | Tier-3 theme and pack specs rank after tier-2 specimens; crew art may loop while working; Engine Room is the Debug place; implementation review of substantial UI uses the `ux-reviewer` subagent; the quiz's agent may attach pictures to its options, not the person to an answer, as ledger v18 corrects ruling 5 (`owner-rulings-2026-12-10`; `quiz-agent-pictures`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10); correction: [`quiz-agent-pictures`](design-ledger.md#quiz-agent-pictures), ledger version 18 |
 | An in-app Reduce Motion override (System, On, Off; default System; not built); the Voyage ship moves only from real plan steps done; the Small or substantial definition confirmed; a new install shows the Expedition Crew once a crew picker exists; every UX review uses a subagent, never a separate Job (`owner-rulings-2026-12-10-round-2`) | [design-ledger.md](design-ledger.md#owner-rulings-2026-12-10-round-2) |
 | The design lead's two clarifications: tier-2 specimens govern component appearance, geometry and interaction states, and tier-3 theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation, with the precedence unchanged; small work is classified by impact, the reviewer may reclassify it as substantial, and routine classifications never go to the owner (`design-lead-clarifications-2026-12-10`) | [design-ledger.md](design-ledger.md#design-lead-clarifications-2026-12-10) |
@@ -99,6 +107,11 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The integrated Design Lab: the standalone Lab window is not accepted as the review experience and is kept only as an engineering utility. The Lab lives inside Marlotte, in the Engine Room, built from production components. One shared sidebar changes its content by context (Above Deck, Engine Room, Design Lab), and each context keeps its own state. Five areas: Foundations, Component catalogue, Application experiences, Motion Lab, Specifications and reviews. Comparisons are only between equivalent reference and native specimens, and any limitation is named. A dominant, fit-to-content canvas. Local review overrides, kept apart from app settings. A Motion Lab with scenario playback, scrubbing and speed, labelled as simulated, and fixtures that can't reach real work. Two UX reviews: the visual proposal before building, the running app after. Done when the 17 acceptance criteria are shown in the running app (owner, 10 Dec 2026) | [integrated-design-lab-direction.md](integrated-design-lab-direction.md); response: [integrated-design-lab-assessment.md](integrated-design-lab-assessment.md); visual proposal approved by the owner on 10 Dec 2026 at 8f830e4: [proposals/integrated-design-lab/](proposals/integrated-design-lab/README.md), Stage 1 review [r2](reviews/2026-12-10-integrated-design-lab-proposal-r2.md) |
 | Editorial restraint, product terminology and interface composition (permanent amendment): Marlotte is its own product and should feel designed, not narrated. Engine is the infrastructure name; Engine and Engine Room are distinct; Job and Fleet are Armada Classic concepts and never Marlotte product concepts in user-facing copy (compatibility types, raw diagnostics and historical records keep theirs). A canonical product glossary; ordinary words for ordinary things, no invented nautical synonyms; a precise, economical system voice with copy budgets, while agent-authored content keeps its freedom; information before explanation, progressive disclosure, visual restraint; material risks stated plainly in confirmations. An editorial pass before every UX review, and reviewers judge terminology, editorial quality and composition as actionable defects. Applied first to the update and preview experience (Preview build, not Job preview). Routine wording is never escalated (owner, 10 Dec 2026) | [editorial-restraint-amendment.md](editorial-restraint-amendment.md); glossary: [product-terminology.md](product-terminology.md) |
 | Motion Lab v1.4, the consolidated motion and interaction reference, as approved behaviour for the native Motion Lab in the integrated Design Lab: content-driven motion with stationary tool glyphs; compact inline operational activity; text-height source references with expandable evidence; Balanced crew visibility by default; expressive, extensible agent presentations; truthful operational feedback and localized recovery; Engine terminology and editorial restraint; no decorative coloured left-edge borders on alerts, cards, messages or decisions, while the approved selection, insertion and resize indicators stay. The HTML is a behavioural reference, not an application design or pixel target; tier-2 specimens and the amendments above govern appearance; its tokens are provisional (below). Built with production components, shared motion infrastructure and isolated deterministic fixtures; the Design Lab-first order stands. Approved decisions are not reopened (owner, 10 Dec 2026) | [motion-lab-v1.4/](motion-lab-v1.4/README.md), [IMPLEMENTATION.md](motion-lab-v1.4/IMPLEMENTATION.md); package: `crates/marlotte/design/reference/motion/marlotte-motion-v1.4.zip` (SHA-256 `b9394b92…57e9`) |
+| The six-level design precedence, with Architecture's two clarifications (`ux-design-authority`, ledger version 22) | [ux-design-authority.md](ux-design-authority.md), [Precedence](#precedence) |
+| The Ship experience: SHX-01 to SHX-05 and dispositions SHX-D01 to SHX-D07, the product model and glossary, the Working Environment UX requirements, correction dispositions UC01 to UC22, acceptance scenarios SHX-A01 to SHX-A08 (`ship-experience-v1`). Candidate layouts, widths and settings compositions stay candidates | [ship-experience.md](ship-experience.md), [product-model.md](product-model.md), [working-environment-ux.md](working-environment-ux.md), [supersession.md](supersession.md), [acceptance-closeout.md](acceptance-closeout.md) |
+| Design Craftsmanship Addendum v1.0, DC01 to DC09, and its checks DC-A01 to DC-A11 (`craftsmanship-v1`). Specimen dimensions are candidates; the icon family is unresolved; not built | [craftsmanship/ADDENDUM.md](craftsmanship/ADDENDUM.md), [craftsmanship/ACCEPTANCE.md](craftsmanship/ACCEPTANCE.md) |
+| Crew portraits at contain fit, whole silhouette, no forced circular clip (`crew-portrait-contain`); not bound | [design-ledger.md](design-ledger.md#crew-portrait-contain) |
+| Ship as the product-level place in the interface ([A-004](../amendments/A-004-ship-terminology.md)) | [product-terminology.md](product-terminology.md) |
 
 ### Provisional
 
@@ -127,6 +140,11 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | The 2048 px pack image limit | `pack-side-limit-2400` |
 | References cut with Chromium 151 | `renderer-chromium-159` |
 | The tier table as the only precedence | This file (`ux-review-capability`) |
+| The five-step precedence of `ux-review-capability` | The six levels of `ux-design-authority` |
+| The decorative uppercase Voyage header eyebrow (`02_foundational` §1) and the Inspector eyebrow | `craftsmanship-v1` (DC01); the code still draws both |
+| A crew pack's `fit: cover` for crew portraits | `crew-portrait-contain` (DC04); other illustration slots keep it |
+| Project as the product-level place in the design specs | Ship ([A-004](../amendments/A-004-ship-terminology.md)) |
+| PR 17's `craftsmanship-addendum.md`, never merged | [craftsmanship/ADDENDUM.md](craftsmanship/ADDENDUM.md) ([governance record](canonical-ux-integration.md#pr-17-and-the-pre-pr-checks)) |
 | "Marlotte ships no Expedition Crew art" | `expedition-crew-portraits` |
 | "The default crew stays none" (in `expedition-crew-portraits`), once a crew picker exists | `owner-rulings-2026-12-10-round-2` (ruling 4) |
 | Ruling 5 of `owner-rulings-2026-12-10` as recorded: quiz answers take text plus images and screenshots from the person | `quiz-agent-pictures` (the agent attaches pictures to its options) |
@@ -140,7 +158,9 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Midnight `coordination`, proposed by engineering as `#C9A7EC` (was `#8FA2F7`, the same as `focus`), provisional: `coordination` now means simulated only, and a simulated mark and a focus ring shared one hue. It reads 7.21:1 on `elevated` and sits 41 degrees from `focus`, held by `a_simulated_mark_never_shares_the_focus_hue`. Fieldnotes is unchanged (`#5B4B7D` against focus `#586FD5`) | [Design Lab proposal](proposals/integrated-design-lab/README.md) decision 20; [Stage 1 review r2](reviews/2026-12-10-integrated-design-lab-proposal-r2.md) finding 20 |
 | The drag preview's role names, proposed by engineering as `drag-preview-fill` (a reference to `elevated`) and `drag-edge` (a reference to `primary`) in the registry and both built-in packs, held to 3:1 by `the_drag_edge_holds_against_the_preview_and_the_canvas` | [`drag-preview-flat-lift-spec`](design-ledger.md#drag-preview-flat-lift-spec), ledger version 17 |
 | General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
-| Whether, and at which precedence step, the joint baseline's UX supplement in [joint-baseline/](joint-baseline/) governs design. Until a ledger entry places it, it is reference only and ranks in no step; its own source order ([authority-order.md](joint-baseline/authority-order.md)) does not change the precedence above | Import of 12 Dec 2026, [docs/architecture/README.md](../architecture/README.md#import-manifest). No ledger entry yet; the design system owner records it as an `open-question` |
+| The WE-K01 to WE-K06 shared knowledge refinements, which the integration package cites under WE-05 to WE-07 and P03.3 but does not contain | [source-register.md](source-register.md#outstanding-from-the-owner) |
+| The icon family for DC02's aligned slots | [`craftsmanship-v1`](design-ledger.md#craftsmanship-v1) |
+| Joint review of reading tier-2 specimens at level 3 | [`ux-design-authority`](design-ledger.md#ux-design-authority) |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling: the in-app text size setting is ruled (`text-size-setting`), but whether Marlotte also reads the macOS text size is open | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |

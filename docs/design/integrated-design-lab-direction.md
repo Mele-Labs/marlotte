@@ -69,6 +69,8 @@ The three relevant contexts are:
 
 **Above Deck**
 
+> Amended by [A-004](../amendments/A-004-ship-terminology.md): Project navigation is Ship navigation.
+
 - Project navigation.
 - Voyages.
 - Skiffs.
@@ -368,6 +370,8 @@ Where useful, expose:
 Distinguish motion duration from the simulated duration of a Fleet operation.
 
 Changing playback speed or scrubbing the timeline must not initiate real Fleet requests or modify actual project data.
+
+> Amended by [A-004](../amendments/A-004-ship-terminology.md): actual project data is actual Ship data.
 
 Simulated scenarios must be clearly identified as simulations.
 

@@ -24,6 +24,8 @@ Every element of 10B, its `CATALOGUE` id, the tier-2 specimen it takes its look 
 
 ### Top bar and sidebar
 
+> Amended by [A-004](../amendments/A-004-ship-terminology.md): the project switcher, "Project Home" and the project name are the Ship switcher, Ship Home and the Ship's name. The fixture copy below is unchanged until the slice is next built.
+
 | # | Element | Id | Tier-2 specimen | Slice | Note |
 |---|---|---|---|---|---|
 | 1 | Top bar and breadcrumb "Marlotte / Marlotte Redesign / Voyage · GPUI Consolidation" | **`top-bar`** | `07_navigation_shell_drawer_two_zone_grid` (48px project bar) | fixture | Crumbs are text, not links: no other place exists in the build. |
@@ -42,7 +44,7 @@ Every element of 10B, its `CATALOGUE` id, the tier-2 specimen it takes its look 
 
 | # | Element | Id | Tier-2 specimen | Slice | Note |
 |---|---|---|---|---|---|
-| 12 | Eyebrow "VOYAGE · V-04 · GPUI CONSOLIDATION", title, rule | **`voyage-header`** | `02_foundational…` §1 | fixture | |
+| 12 | Eyebrow "VOYAGE · V-04 · GPUI CONSOLIDATION", title, rule | **`voyage-header`** | `02_foundational…` §1 | fixture | DC01 supersedes the decorative uppercase eyebrow ([`craftsmanship-v1`](design-ledger.md#craftsmanship-v1)): remove it where redundant, or set it in sentence case. The slice still draws it. |
 | 13 | Chips "2 Columns", "4 Live Blocks" | none | none | absent | Decision 2. |
 | 14 | Two columns and their divider ("W: 55%") | **`column-layout`** | `07_navigation_shell…` (12-column grid, 7/5); `05_keyboard_reordering_resize_handle_specs` (⌥←/⌥→) | live | Default 7/5. The split moves by whole grid columns, 4/8 to 8/4, and pointer and ⌥←/⌥→ land on the same splits (finding 4). 1pt line in an 8pt hit area ([`drag-gutter-24`](design-ledger.md#drag-gutter-24)). |
 | 15 | Block frame, four blocks | `block-wrapper` | `03_extensible_host_wrapper_plugin_surfaces_study_a1`; `02_shared_interaction_states…study_c` | live | Header holds handle, title and source, and Host Actions (study A1). |

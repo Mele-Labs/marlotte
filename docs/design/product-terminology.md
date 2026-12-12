@@ -12,6 +12,7 @@ Where an existing doc defined a term more precisely, that definition is kept and
 | Crew | The agents collaborating with the person | [Crew packs](reference-index.md#crew-packs) |
 | Crew member | One agent, in one of the seven crew roles (First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor, Quartermaster) | [Crew packs](reference-index.md#crew-packs) |
 | First mate | The crew member who agrees outcomes and the plan with the person and brings decisions to them | [agent contract](../contracts/agents.md) |
+| Ship | The persistent place where people and crew work. It has independently scoped working roots: whole repositories, selected directories, standalone resources and non-software material. Not a repository, filesystem root, Engine or execution environment | [product-model.md](product-model.md), [A-003](../architecture/working-environment.md) |
 | Voyage | A subproject: a coordinated work initiative that can span weeks of discussion, investigation and delivery, including stretches where the next action is the person's | [DIRECTION.md](../DIRECTION.md) |
 | Skiff | A standalone agent session that may link back to a Voyage, its source and evidence, and shares results back on request | [agent contract](../contracts/agents.md#working-an-assignment) |
 | Sitting | Where the person reviews evidence and decides | [DIRECTION.md](../DIRECTION.md), [agent contract](../contracts/agents.md) |
@@ -27,6 +28,8 @@ Where an existing doc defined a term more precisely, that definition is kept and
 | Reference | A link to supporting material, an artifact or evidence, carrying source identity and revision, and an excerpt where there is one | Amendment §4; [principles.md](principles.md#evidence-and-source-references) |
 | Block | A spatial presentation unit in a workspace: an instance of a registered kind with its own identity, placement, size and configuration, which outlives its plugin. In engineering every part is of a kind in a slot ([Blocks of a kind](../DECISIONS.md#blocks-of-a-kind)); in the interface, Block means the workspace unit | Amendment §4; [component interchange](../contracts/component-interchange.md) |
 | Preview build | A temporary build available for evaluation, kept apart from release channels | Amendment §19; [ledger v19](design-ledger.md#voyage-slice-rulings-2026-12-10-round-2) |
+
+> Amended by [A-004](../amendments/A-004-ship-terminology.md): Marlotte is a workspace of Ships, not "a project workspace". Read Project as Ship where it names the product place, and a Voyage as a focused body of work within a Ship, not a subproject. Technical uses of project are unchanged.
 
 ## Operational vocabulary
 

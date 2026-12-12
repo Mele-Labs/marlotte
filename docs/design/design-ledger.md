@@ -65,6 +65,10 @@ Every entry has these fields:
 | 19 | `voyage-slice-rulings-2026-12-10-round-2` | amendment | approved | The owner's earlier pick of the "2 new" count badge and the Previews tab on the Updates page, and the regular-build footer wording "Saved on this Mac for the next Job working on Marlotte" | Owner, quiz Voyage slice round 2 |
 | 20 | `fieldnotes-selection-edge` | amendment | approved | Nothing in R03 or the export. It settles `fieldnotes-state-surfaces` and replaces Fieldnotes `selection` `#DFEAE2` with `#D5E4D9` and a 1pt `selection-edge` outline | Owner, picture takes "Fieldnotes selected row", 2026-12-10 |
 | 21 | `popover-divider-edge` | amendment | approved | Nothing in R03 or the export. It answers the popover and floating-menu edge part of `control-roles-provisional` and Update channel finding 20, and overrides the engineering pick of `control-border` | Owner, picture takes "Popover edge", 2026-12-10 |
+| 22 | `ux-design-authority` | amendment | approved | The five-step precedence of `ux-review-capability`; the Missing row on the joint baseline's UX supplement | Owner approval with Architecture concurrence, canonical UX integration of 2026-12-12 |
+| 22 | `ship-experience-v1` | amendment | approved | Product-level Project; rail-only orientation; Ship crew click to direct chat; Voyage-only Engine Room entry; whole-history access, as [supersession.md](supersession.md) lists them | As `ux-design-authority` |
+| 22 | `craftsmanship-v1` | amendment | approved | The uppercase Voyage header eyebrow in `02_foundational` §1; the Inspector eyebrow in [components.md](components.md); PR 17's unmerged addendum file | As `ux-design-authority` |
+| 22 | `crew-portrait-contain` | amendment | approved | `crew-art-fit`'s per-pack `cover`, for crew portraits only | `craftsmanship-v1`, DC04 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -516,6 +520,63 @@ The rest of `control-roles-provisional` stays open: `primary-tint`, and `control
 Not built yet: no shared popover or menu component draws this edge ([components.md](components.md)).
 
 Bound in `5a2497a`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Update channel proposal review and the ledger.
+
+## Owner rulings (version 22)
+
+The owner accepted the final Ship Experience and Voyage craftsmanship directions on 12 Dec 2026, and Architecture concurred. UX delivered them as *Marlotte Canonical UX Integration v1.0* (archive sha256 `c45e7d480a8882ed5eec45c002dee8030ab1a796ff388ad90c846c0374fd45a1`). Each file below is imported verbatim, with a header naming its source hash. [canonical-ux-integration.md](canonical-ux-integration.md) maps the package's paths to these.
+
+### `ux-design-authority`
+
+Design precedence is now the six levels of [ux-design-authority.md](ux-design-authority.md), with Architecture's two clarifications. [authority.md](authority.md#precedence) states them and maps the old steps and tiers onto them.
+
+| Level | Holds |
+|---|---|
+| 1 | Explicit owner-approved decisions and accepted amendments: every approved entry in this ledger, and the [amendments](../amendments/README.md) |
+| 2 | Accepted joint UX and Architecture directions and governing architectural constraints, such as [A-003](../architecture/working-environment.md) |
+| 3 | Accepted component contracts and R03 implementation-facing specifications, as amended. Tier 1, and tier-2 specimens as the visual form of the component contracts |
+| 4 | Accepted interaction and composition requirements in the finalized UX supplement: [ship-experience.md](ship-experience.md), [working-environment-ux.md](working-environment-ux.md), [craftsmanship](craftsmanship/ADDENDUM.md) within its scope, and the accepted parts of [joint-baseline/](joint-baseline/) |
+| 5 | Approved appearance, theme, branding, crew and illustration specifications. Tier 3 |
+| 6 | Reference compositions, exploratory specimens, historical screenshots and prototypes. Tiers 4 and 5, and both concluded prototypes |
+
+Reading tier-2 specimens at level 3 keeps `owner-rulings-2026-12-10`'s order, tier 2 before tier 3. The package does not say this in words; it is this integration's reading, put to joint review. The joint baseline's UX supplement now ranks: its accepted requirements at level 4, and its candidates, proposals and unresolved corrections nowhere. That settles the Missing row authority.md carried since the import of 12 Dec 2026.
+
+### `ship-experience-v1`
+
+The Ship experience, accepted:
+
+| Part | File |
+|---|---|
+| SHX-01 to SHX-05, and the dispositions SHX-D01 to SHX-D07 | [ship-experience.md](ship-experience.md) |
+| Product model and glossary | [product-model.md](product-model.md); the interface words in [product-terminology.md](product-terminology.md), amended by [A-004](../amendments/A-004-ship-terminology.md) |
+| Working Environment UX requirements WE-01 to WE-08 | [working-environment-ux.md](working-environment-ux.md). Architecture, delivery sequencing and the WE-F and WE-T obligations stay in [A-003](../architecture/working-environment.md) |
+| Dispositions of corrections UC01 to UC22, and the further supersessions | [supersession.md](supersession.md). The originals stay in [corrections-and-open.md](joint-baseline/corrections-and-open.md) |
+| Acceptance scenarios SHX-A01 to SHX-A08 and evidence dispositions | [acceptance-closeout.md](acceptance-closeout.md) |
+
+Layouts, widths and settings compositions that a disposition calls candidate or proposed stay candidates. Nothing here authorizes implementation, closes a finding or ADR, or changes D-01, D-10, K6, K9 or K10.
+
+### `craftsmanship-v1`
+
+The Design Craftsmanship Addendum v1.0 governs craftsmanship and composition within its scope: DC01 to DC09 in [craftsmanship/ADDENDUM.md](craftsmanship/ADDENDUM.md), and the regression checks DC-A01 to DC-A11 in [craftsmanship/ACCEPTANCE.md](craftsmanship/ACCEPTANCE.md). Its registration note is [craftsmanship/authority-entry.md](craftsmanship/authority-entry.md).
+
+| Part | Status |
+|---|---|
+| DC01 to DC09 | Approved, version 1.0 |
+| Exact specimen dimensions, such as DC04's 36px roster slot | Implementation candidates |
+| Narrow-width targets in the checks | Candidate fixtures, not a support commitment |
+| The icon family | Unresolved |
+| DC-A04 and DC-A11 | Need the target application; browser evidence is not native acceptance |
+
+It supersedes the decorative uppercase Voyage header eyebrow in `02_foundational` §1 ([voyage-slice-scope.md](voyage-slice-scope.md), element 12) and the Inspector eyebrow in [components.md](components.md). Remove each where it is redundant, or set it in sentence case. Its corrected specimens replace no component contract, token, icon, theme spec or interaction invariant.
+
+PR 17 proposed the same addendum as `craftsmanship-addendum.md`. That PR stays unmerged, and this entry replaces its file ([governance record](canonical-ux-integration.md#pr-17-and-the-pre-pr-checks)).
+
+Not built: the code still draws both eyebrows.
+
+### `crew-portrait-contain`
+
+DC04 amends [`crew-art-fit`](#crew-art-fit) for crew portraits only. A crew portrait draws at contain fit and shows the whole silhouette, with no forced circular clip, enlargement or distortion. A crew pack may no longer declare `cover` for its portraits. Other approved illustration slots keep `cover` where their pack declares it. Status shows actual activity, never spins while idle, and has accessible text.
+
+Not bound: `pack.rs` still honours a crew pack's `fit: cover`.
 
 ## Focus validation (version 1)
 

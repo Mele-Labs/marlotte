@@ -43,11 +43,29 @@ One block per finding, Blocking first.
 | Surface | The surface or component, with its `CATALOGUE` id if it has one |
 | Issue | What you observed |
 | Evidence | The render, report, test or file and line you saw it in |
-| Authority | The spec, ledger entry or principle, and its step in `authority.md` |
+| Authority | The spec, ledger entry or principle, and its level in `authority.md` |
 | User impact | Why it matters to the person |
 | Correction | What to change |
 | Acceptance criteria | How the owning Job and a re-review know it is fixed |
 | Design system gap | Yes, with the earlier finding's id, or No |
+
+## Craftsmanship checks
+
+From [craftsmanship/ACCEPTANCE.md](craftsmanship/ACCEPTANCE.md), and SHX-A01 to SHX-A08 from [acceptance-closeout.md](acceptance-closeout.md) where they bear on the change. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row.
+
+| ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
+|---|---|---|---|---|---|---|---|
+| DC-A01 | | | | | | | |
+| DC-A02 | | | | | | | |
+| DC-A03 | | | | | | | |
+| DC-A04 | | | | | | | |
+| DC-A05 | | | | | | | |
+| DC-A06 | | | | | | | |
+| DC-A07 | | | | | | | |
+| DC-A08 | | | | | | | |
+| DC-A09 | | | | | | | |
+| DC-A10 | | | | | | | |
+| DC-A11 | | | | | | | |
 
 ## Shared component assessment
 
@@ -78,6 +96,7 @@ What the renders show, copy included, under each heading of `ux-review.md`, What
 | Themes | | | |
 | Widths | | | |
 | Interaction states | | | |
+| Assembled composition and long content | | | |
 | Visible copy | | | |
 | Contrast | | | |
 | Keyboard and focus | | | |

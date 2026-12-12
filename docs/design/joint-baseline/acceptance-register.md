@@ -5,6 +5,8 @@
 > - Removed: nothing
 > - Status on import: none in the design authority index until the design system owner records a design ledger entry for this folder (see [docs/design/authority.md](../authority.md))
 
+> Amended by [`ship-experience-v1`](../design-ledger.md#ship-experience-v1), ledger version 22: SHX-A01 to SHX-A08 and the evidence dispositions are in [acceptance-closeout.md](../acceptance-closeout.md), and the craftsmanship checks DC-A01 to DC-A11 in [craftsmanship/ACCEPTANCE.md](../craftsmanship/ACCEPTANCE.md). They add to this register and do not renumber it. Every scenario is still unexecuted.
+
 # Acceptance source register
 All tests unexecuted here. Preserve original IDs and status. Do not sum overlapping registers as coverage.
 

@@ -1,10 +1,10 @@
 # Marlotte
 
+<p align="center"><img src="docs/assets/readme/readme-hero.png" alt="Marlotte: a crew for the work that continues" width="100%"></p>
+
 Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. The First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
 
-<!-- Reserved for UX: the canonical application showcase. Add it under docs/ so a README image change builds and publishes nothing. -->
-
-Marlotte is early. Most of what this README describes is specified but not yet built. The [status table](#status) shows which parts exist today.
+Marlotte is early. Most of what this README describes is specified but not yet built. The [status table](#status) shows which parts exist today, and the [prototype pictures](#prototypes) are throwaway browser studies, not the app.
 
 ## How you work with the crew
 
@@ -18,9 +18,12 @@ Marlotte is early. Most of what this README describes is specified but not yet b
 | Sitting | Where you review evidence and decide |
 | Engine | Marlotte's own service, which keeps the shared state that the app and the crew work from |
 
-The full vocabulary is in [docs/design/product-terminology.md](docs/design/product-terminology.md). It doesn't define Ship yet, and older docs say project for it; [docs/architecture/working-environment.md](docs/architecture/working-environment.md) defines it. The product direction is in [docs/DIRECTION.md](docs/DIRECTION.md).
+The full vocabulary is in [docs/design/product-terminology.md](docs/design/product-terminology.md). Older docs say project where they mean a Ship ([A-004](docs/amendments/A-004-ship-terminology.md)). The product direction is in [docs/DIRECTION.md](docs/DIRECTION.md).
 
-<!-- Reserved for UX: crew portraits and an interaction demonstration of the first journey. -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/crew-midnight.png">
+  <img src="docs/assets/readme/crew-fieldnotes.png" alt="The crew: First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor and Quartermaster" width="100%">
+</picture>
 
 ## Status
 
@@ -34,6 +37,33 @@ The full vocabulary is in [docs/design/product-terminology.md](docs/design/produ
 | Ships, working roots, pages and terminals | Not built | [Working environment](docs/architecture/working-environment.md) |
 
 No release is Beta or Stable yet. Nightly builds are published as pre-releases on GitHub. They are self-signed with the project's own certificate, not notarised by Apple, so macOS asks you to approve the first launch.
+
+## Prototypes
+
+These are captures of two throwaway browser prototypes with simulated activity. None of it is built, and later decisions on navigation, crew targeting and the Engine Room supersede some of what they show ([ship-experience.md](docs/design/ship-experience.md)). Their reviews are in [docs/design/reviews/prototypes/](docs/design/reviews/prototypes/README.md).
+
+![A Ship's home: recent work, Voyages, crew, and the folders and repositories the Ship binds](docs/assets/readme/ship-midnight-1440-01-ship-home.jpg)
+
+*Ship study, simulated. A reference layout, not the final navigation.*
+
+![A Voyage overview: the First mate's briefing, what needs you, and the Voyage's artifacts](docs/assets/readme/voyage-midnight-overview.png)
+
+*Voyage prototype, scripted crew activity.*
+
+<p>
+  <img src="docs/assets/readme/voyage-midnight-workspace.png" alt="The Voyage workspace in Midnight: two views of one chart, a code diff and a diagram" width="49%">
+  <img src="docs/assets/readme/voyage-fieldnotes-workspace.png" alt="The same workspace in Fieldnotes" width="49%">
+</p>
+
+*The workspace in Midnight and Fieldnotes. Two independent views of one artifact sit side by side.*
+
+![A consultation: three questions from the First mate, reviewed before anything is submitted](docs/assets/readme/voyage-midnight-consult-summary.png)
+
+*A consultation with simulated questions. Nothing is sent until you submit.*
+
+![The Engine Room inspecting one crew session's tests and events](docs/assets/readme/voyage-midnight-engine.png)
+
+*The Engine Room, opened from the Voyage, with scripted sessions and output.*
 
 ## Quick start
 

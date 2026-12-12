@@ -5,6 +5,8 @@
 > - Removed: nothing
 > - Status on import: none in the design authority index until the design system owner records a design ledger entry for this folder (see [docs/design/authority.md](../authority.md))
 
+> Amended by [`ship-experience-v1`](../design-ledger.md#ship-experience-v1), ledger version 22: UC01 to UC22 below stay as written. Their dispositions, and the further supersessions, are in [supersession.md](../supersession.md). No finding, ADR or gap closes.
+
 # Proposed corrections and outstanding requirements
 All entries are reconciliation inputs, not edits to the original joint baseline. Confirm exact wording where needed; no finding or gap closed.
 

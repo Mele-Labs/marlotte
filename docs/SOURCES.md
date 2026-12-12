@@ -53,6 +53,17 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
+| [docs/design/ux-design-authority.md](design/ux-design-authority.md) | Accepted, owner approved with Architecture concurrence, 12 Dec 2026 | The approved wording of the six design precedence levels and Architecture's two clarifications |
+| [docs/design/product-model.md](design/product-model.md) | Accepted direction, 12 Dec 2026 | Ship, Voyage, conversation, crew, workspace and resource as product concepts |
+| [docs/design/ship-experience.md](design/ship-experience.md) | Accepted, 12 Dec 2026. Candidate layouts and widths stay candidates | SHX-01 to SHX-05 and the dispositions SHX-D01 to SHX-D07 |
+| [docs/design/working-environment-ux.md](design/working-environment-ux.md) | Accepted, 12 Dec 2026. Architecture stays in A-003 | The Working Environment UX requirements WE-01 to WE-08 |
+| [docs/design/supersession.md](design/supersession.md) | Accepted, 12 Dec 2026 | Dispositions of corrections UC01 to UC22, and what the Ship and craftsmanship directions supersede |
+| [docs/design/acceptance-closeout.md](design/acceptance-closeout.md) | Accepted, 12 Dec 2026. Scenarios unexecuted | Acceptance scenarios SHX-A01 to SHX-A08 and evidence dispositions |
+| [docs/design/craftsmanship/ADDENDUM.md](design/craftsmanship/ADDENDUM.md) | Accepted, version 1.0, 12 Dec 2026. Not built | DC01 to DC09: craftsmanship and composition within its scope |
+| [docs/design/craftsmanship/ACCEPTANCE.md](design/craftsmanship/ACCEPTANCE.md) | Accepted, version 1.0, 12 Dec 2026 | The craftsmanship regression checks DC-A01 to DC-A11 |
+| [docs/design/canonical-ux-integration.md](design/canonical-ux-integration.md) | Record | How the canonical UX integration package maps onto this repository, and the specs it affects |
+| [docs/design/source-register.md](design/source-register.md) | Evidence | Which design sources are installed, held outside the repository, derived or missing, with their hashes |
+| [docs/design/reviews/prototypes/](design/reviews/prototypes/README.md) | Evidence | The two concluded prototypes' review records. Not design authority |
 
 Some design specs cite code, assets and review records under `crates/marlotte/` and `docs/design/` that arrive with the rest of the UX work. Until they do, a cited path that is missing is not an error in the spec. Don't recreate it.
 
@@ -110,7 +121,6 @@ Each row names text that stays as written until the owner approves an amendment 
 | K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. A recovery search on 12 Dec 2026 covered the local archives, every branch of the related repositories and the local session stores, and found none of them. They are cited only, in the baseline's own documents. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
 | K10 | contracts/fleet.md:9, "Fleet owns worktrees" | [A-003](amendments/A-003-working-environment.md), WE-F09: a Ship may bind selected directories of a repository, and a selected directory implies no access to its parent, its siblings, Git metadata or history. A worktree of the whole repository for each Voyage gives the holder all of them. | Unchanged for a Ship that binds whole repositories. For selected directories, settle it by amendment at slice planning, with the root binding, containment and Git access decisions the addendum leaves open. Until then a whole-repository worktree must not stand in for containment of a selected-directory root. |
 | V1 | Fleet as a product word in DIRECTION.md and the contracts | The [editorial amendment](design/editorial-restraint-amendment.md) and [product terminology](design/product-terminology.md): the interface says Engine, and code and contracts keep Fleet. | Interface copy says Engine. Don't rename code or contracts for it. |
-| V2 | design/product-terminology.md:11, Project; also :10, "a project workspace", and :15, "A subproject" | [A-003](amendments/A-003-working-environment.md): the product-level place is a Ship. The glossary and several design specs still call it a project, and the glossary has no Ship row. | UX owns the glossary and the design specs, and integrates Ship after prototype evaluation. Until then, read a product-level project in them as Ship, and keep the technical uses of project. |
 
 ## Amendments
 
@@ -121,13 +131,15 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-001-classic-isolation.md](amendments/A-001-classic-isolation.md) | Accepted, 12 Dec 2026. Its mechanisms are unvalidated candidates | docs/contracts/agents.md: agents Marlotte starts inherit nothing from Armada Classic |
 | [docs/amendments/A-002-e0a-v1-scope.md](amendments/A-002-e0a-v1-scope.md) | Accepted, 12 Dec 2026. The envelope it narrows stays not granted | docs/architecture/candidate-scope.md: E0-A V1 is the feedback-domain comments only |
 | [docs/amendments/A-003-working-environment.md](amendments/A-003-working-environment.md) | Accepted, 12 Dec 2026. Its roadmap placements are progressive direction, its scenarios are unexecuted, and it authorizes no implementation | Adds docs/architecture/working-environment.md, the one specification of Ships, scoped working roots and resource continuity. Points DIRECTION, DECISIONS, the app, agent and Fleet contracts, and the joint delivery, evolution, decision ledger and candidate scope files to it |
+| [docs/amendments/A-004-ship-terminology.md](amendments/A-004-ship-terminology.md) | Accepted, 12 Dec 2026. Documentation only; interface copy changes when each surface is next built | docs/design/product-terminology.md, docs/design/voyage-slice-scope.md, docs/design/integrated-design-lab-direction.md: Ship in the design glossary and specs. Closes V2 |
 
 ## Settled
 
-Conflicts closed by an accepted amendment. None yet.
+Conflicts closed by an accepted amendment.
 
 | ID | Closed by |
 |---|---|
+| V2 | [A-004](amendments/A-004-ship-terminology.md) |
 
 ## Architecture specification
 
