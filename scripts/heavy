@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs one heavy command at a time across every worktree of this repository on this Mac.
+#
+#     scripts/heavy cargo test --workspace
+#     scripts/heavy cargo build --release -p marlotte-app
+#
+# Sets CARGO_BUILD_JOBS=2 and RUST_TEST_THREADS=2 unless they are already set, then waits
+# for a lock in the repository's shared git directory, which every worktree sees.
+# HEAVY_WAIT is the longest wait in seconds (default 3600). In CI it runs the command at once.
+#
+# It is advisory: a heavy command started without it is not stopped and does not wait.
+set -eu
+[ $# -gt 0 ] || { echo "usage: scripts/heavy <command> [args...]" >&2; exit 64; }
+: "${CARGO_BUILD_JOBS:=2}" "${RUST_TEST_THREADS:=2}"
+export CARGO_BUILD_JOBS RUST_TEST_THREADS
+[ -z "${CI:-}" ] || exec "$@"
+lock="$(git rev-parse --path-format=absolute --git-common-dir)/marlotte-heavy.lock"
+if ! /usr/bin/lockf -k -s -t 0 "$lock" true; then
+    echo "heavy: another worktree is running a heavy command; waiting up to ${HEAVY_WAIT:-3600}s" >&2
+fi
+exec /usr/bin/lockf -k -t "${HEAVY_WAIT:-3600}" "$lock" "$@"

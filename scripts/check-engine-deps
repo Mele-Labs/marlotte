@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Checks the crate boundaries in docs/fleet/api.md (Modular) without compiling anything.
+
+    scripts/check-engine-deps [--metadata FILE]
+
+- No Engine crate depends, at any depth and for any target, on a UI toolkit or on the app's crates.
+- The app's crates reach the Engine only through marlotte-fleet-api and marlotte-fleet-client.
+
+- Every workspace member is classified below. A new crate fails the check until it is.
+
+Reads `cargo metadata --locked` unless --metadata names a saved copy.
+
+What it cannot see. A pass means only that no declared dependency breaks these rules.
+- Only dependency edges in Cargo's resolve graph: not build.rs output, `#[link]`, dlopen,
+  a framework loaded at run time, a subprocess, or a copy of a toolkit's code.
+- Only the toolkits named in ui_toolkit(). egui, iced, winit, slint, dioxus or AppKit
+  bindings in an Engine crate pass until they are added there.
+- Dependencies for every target and every feature that Cargo resolves for the workspace.
+  An optional dependency behind a feature that is off by default is not in the graph.
+- Dev-dependencies of a crate's own dependencies are skipped: they never reach it.
+- marlotte-cli and marlotte-delivery are listed but not checked: no contract sets their
+  boundary. (Today marlotte-cli links marlotte-fleet and marlotte-fleetd, unlike
+  docs/fleet/api.md's crate table.)
+"""
+import json
+import subprocess
+import sys
+
+ENGINE = {"marlotte-fleet-api", "marlotte-fleet", "marlotte-fleet-client", "marlotte-fleetd"}
+APP = {"marlotte", "marlotte-app"}
+ENGINE_ONLY = {"marlotte-fleet", "marlotte-fleetd"}
+UNCHECKED = {"marlotte-cli", "marlotte-delivery"}
+
+
+def ui_toolkit(name):
+    # gpui today; Tauri and its webview and windowing crates if the app moves to it (K1).
+    return name.startswith(("gpui", "tauri")) or name in {"wry", "tao"} or name in APP
+
+
+if len(sys.argv) == 3 and sys.argv[1] == "--metadata":
+    meta = json.load(open(sys.argv[2]))
+else:
+    out = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--locked"], check=True, capture_output=True, text=True
+    ).stdout
+    meta = json.loads(out)
+
+names = {p["id"]: p["name"] for p in meta["packages"]}
+nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+members = {names[i]: i for i in meta["workspace_members"]}
+problems = []
+
+for need in ENGINE | APP:
+    if need not in members:
+        problems.append(f"{need}: not a workspace member; update this script with the crate's new name")
+for name in sorted(members.keys() - ENGINE - APP - UNCHECKED):
+    problems.append(f"{name}: a workspace member this script does not classify; add it to ENGINE, APP or UNCHECKED")
+
+
+def reach(start):
+    """Every package `start` depends on, with the path that first reached it."""
+    seen, stack = {start: [names[start]]}, [start]
+    while stack:
+        here = stack.pop()
+        for dep in nodes[here]["deps"]:
+            # A dependency's own dev-dependencies never reach its dependents.
+            if here != start and all(k["kind"] == "dev" for k in dep["dep_kinds"]):
+                continue
+            if dep["pkg"] not in seen:
+                seen[dep["pkg"]] = seen[here] + [names[dep["pkg"]]]
+                stack.append(dep["pkg"])
+    del seen[start]
+    return seen
+
+
+for crate in sorted(ENGINE & members.keys()):
+    for pkg, path in sorted(reach(members[crate]).items(), key=lambda kv: kv[1]):
+        if ui_toolkit(names[pkg]):
+            problems.append(f"{crate}: links {names[pkg]} via {' -> '.join(path)}")
+            break
+
+for crate in sorted(APP & members.keys()):
+    for pkg, path in sorted(reach(members[crate]).items(), key=lambda kv: kv[1]):
+        if names[pkg] in ENGINE_ONLY:
+            problems.append(f"{crate}: links {names[pkg]} via {' -> '.join(path)}; use marlotte-fleet-client")
+            break
+
+for p in problems:
+    print(p)
+if problems:
+    sys.exit(1)
+print(f"engine deps: ok ({len(ENGINE)} Engine crates, {len(APP)} app crates, {len(UNCHECKED)} unchecked)")
