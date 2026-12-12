@@ -12,7 +12,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # A change to docs alone still reports `ci`, passed, without the four-minute gpui build.
+      # Runs on every change, docs included: the charter and the source map are docs.
+      - name: Guidance and crate boundaries
+        run: |
+          scripts/check-guidance
+          scripts/check-engine-deps
+      # A change to docs and guidance alone still reports `ci`, passed, without the four-minute gpui build.
+      # Guidance: AGENTS.md and its CLAUDE.md link, docs/, scripts/check-guidance, scripts/check-engine-deps, scripts/heavy, and .gitignore.
       - name: Does the change touch code
         id: code
         env:
@@ -20,10 +26,10 @@ jobs:
         run: |
           if ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md)$'; then
+          elif printf '%s\n' "$files" | grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/heavy|\.gitignore)$'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only docs changed; skipping the build"
+            echo "Only docs and guidance changed; skipping the build"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: Swatinem/rust-cache@v2

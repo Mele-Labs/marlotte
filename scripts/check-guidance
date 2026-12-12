@@ -1,0 +1,125 @@
+#!/usr/bin/env python3
+"""Checks that every harness reads the same charter and that docs/SOURCES.md matches the tree.
+
+    scripts/check-guidance [repo-root]
+
+Fails, with one line per problem, when:
+- CLAUDE.md is anything but a symlink to AGENTS.md. Codex reads AGENTS.md itself. Claude reads CLAUDE.md, and an
+  `@AGENTS.md` import is skipped when a headless session starts below the repository root, so a link is used instead.
+- AGENTS.md is over 200 lines or 32 KiB (Claude's advice and Codex's default read limit)
+- an instruction file deeper in the tree has no twin: a nested AGENTS.md needs a CLAUDE.md symlink to it beside it
+- a harness-only override is committed (AGENTS.override.md, CLAUDE.local.md)
+- a path named in AGENTS.md or docs/SOURCES.md is not in the tree, or a cited line (`path:N`) is past the file's end
+- a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
+- an amendment (docs/amendments/A-NNN-*.md) lacks a valid Status, or is Accepted while it names no authorization,
+  a file it changes does not link back to it, or a conflict it closes is still under "Open conflicts"
+"""
+import os
+import pathlib
+import re
+import subprocess
+import sys
+
+root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
+files = set(
+    subprocess.run(["git", "ls-files"], cwd=root, check=True, capture_output=True, text=True).stdout.split("\n")
+) - {""}
+problems = []
+
+charter = root / "AGENTS.md"
+sources = root / "docs/SOURCES.md"
+for need in ("AGENTS.md", "CLAUDE.md", "docs/SOURCES.md"):
+    if need not in files:
+        problems.append(f"{need}: missing")
+
+
+def links_to_agents(path):
+    p = root / path
+    return p.is_symlink() and os.readlink(p) == "AGENTS.md"
+
+
+if "CLAUDE.md" in files and not links_to_agents("CLAUDE.md"):
+    problems.append("CLAUDE.md: must be a symlink to AGENTS.md, so Claude reads what Codex reads")
+
+if "AGENTS.md" in files:
+    text = charter.read_text()
+    if text.count("\n") > 200 or len(text.encode()) > 32 * 1024:
+        problems.append("AGENTS.md: over 200 lines or 32 KiB; move detail into docs/ and link it")
+
+for f in sorted(files):
+    name = f.rsplit("/", 1)[-1]
+    folder = f[: -len(name)]
+    if name in ("AGENTS.override.md", "CLAUDE.local.md"):
+        problems.append(f"{f}: harness-only override; put the rule in AGENTS.md so every harness reads it")
+    elif name == "AGENTS.md" and folder:
+        twin = folder + "CLAUDE.md"
+        if twin not in files or not links_to_agents(twin):
+            problems.append(f"{f}: needs {twin} as a symlink to AGENTS.md, or Claude never reads it")
+    elif name == "CLAUDE.md" and folder and folder != ".claude/" and folder + "AGENTS.md" not in files:
+        problems.append(f"{f}: Claude-only instructions; write {folder}AGENTS.md and make this a symlink to it")
+
+
+def check_paths(doc, base):
+    text = (root / doc).read_text()
+    cited = [(m, base) for m in re.findall(r"\]\(([^)#\s]+)(?:#[^)]*)?\)", text) if not re.match(r"[a-z]+:", m)]
+    cited += [(m, "") for m in re.findall(r"`([\w.-]+(?:/[\w.-]+)+(?::\d+)?)`", text)]
+    for target, rel in cited:
+        path, _, line = target.partition(":")
+        full = (root / rel / path).resolve()
+        try:
+            key = full.relative_to(root).as_posix()
+        except ValueError:
+            problems.append(f"{doc}: {target} points outside the repository")
+            continue
+        if key not in files and not any(f.startswith(key + "/") for f in files):
+            problems.append(f"{doc}: {target} is not in the tree")
+        elif line and int(line) > (root / key).read_text().count("\n"):
+            problems.append(f"{doc}: {target} is past the end of {key}")
+    return text
+
+
+if "AGENTS.md" in files:
+    check_paths("AGENTS.md", "")
+if "docs/SOURCES.md" in files:
+    listed = check_paths("docs/SOURCES.md", "docs")
+    # Line citations in the conflict table are written relative to docs/.
+    for path, line in re.findall(r"\| (?:K|V)\d+ \| ([\w./-]+\.md):(\d+)", listed):
+        key = "docs/" + path
+        if key not in files:
+            problems.append(f"docs/SOURCES.md: {path}:{line} is not in the tree")
+        elif int(line) > (root / key).read_text().count("\n"):
+            problems.append(f"docs/SOURCES.md: {path}:{line} is past the end of {key}")
+    record = re.compile(
+        r"^(docs/contracts/.+\.md|docs/fleet/.+\.md|docs/[A-Z]+\.md|docs/architecture/.+\.md|docs/amendments/A-\d{3}-.+\.md)$"
+    )
+    for f in sorted(files):
+        if record.match(f) and f != "docs/SOURCES.md":
+            rel = f[len("docs/"):]
+            if f"]({rel})" not in listed:
+                problems.append(f"docs/SOURCES.md: {f} is not listed; add it with its status")
+
+    open_part = listed.split("## Open conflicts", 1)[-1].split("\n## ", 1)[0] if "## Open conflicts" in listed else ""
+    for f in sorted(x for x in files if re.match(r"^docs/amendments/A-\d{3}-.+\.md$", x)):
+        fields = dict(re.findall(r"^\| (Status|Authorized|Closes|Changes) \| (.*?) \|$", (root / f).read_text(), re.M))
+        status = fields.get("Status", "")
+        if status not in ("Proposed", "Accepted", "Superseded"):
+            problems.append(f"{f}: Status must be Proposed, Accepted or Superseded")
+        if status != "Accepted":
+            continue
+        if fields.get("Authorized", "").strip(" -") == "":
+            problems.append(f"{f}: Accepted, but names no authorization")
+        name = f.rsplit("/", 1)[-1]
+        for changed in re.findall(r"[\w./-]+\.md", fields.get("Changes", "")):
+            if changed not in files:
+                problems.append(f"{f}: changes {changed}, which is not in the tree")
+            elif f"amendments/{name}" not in (root / changed).read_text():
+                problems.append(f"{changed}: amended by {f} but has no pointer to it")
+        for k in re.findall(r"\b[KV]\d+\b", fields.get("Closes", "")):
+            if re.search(rf"^\| {k} \|", open_part, re.M):
+                problems.append(f"docs/SOURCES.md: {k} is closed by {f} but still listed under Open conflicts")
+
+for p in problems:
+    print(p)
+if problems:
+    sys.exit(1)
+print(f"guidance: ok ({len(files)} tracked files)")

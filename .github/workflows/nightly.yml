@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      # A merge of docs alone publishes nothing. A run started by hand always publishes.
+      # A merge of docs and guidance alone publishes nothing, nor does a change to ci.yml, nightly.yml or .gitignore. A run started by hand always publishes.
       - name: Does the change touch code
         id: code
         env:
@@ -32,10 +32,10 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           elif ! files=$(git diff --name-only "$BASE" HEAD 2>/dev/null); then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif grep -qvE '^(docs/.*|.*\.md)$' <<< "$files"; then
+          elif grep -qvE '^(docs/.*|.*\.md|scripts/check-guidance|scripts/check-engine-deps|scripts/heavy|\.github/workflows/ci\.yml|\.github/workflows/nightly\.yml|\.gitignore)$' <<< "$files"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Only docs changed; publishing nothing"
+            echo "Only docs and guidance changed; publishing nothing"
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
       - name: Name the build

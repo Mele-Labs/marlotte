@@ -1,1 +1,7 @@
 /target
+
+# Local tool output, never committed
+/.armada/
+/.playwright-mcp/
+/.impeccable/
+/.claude/worktrees/
