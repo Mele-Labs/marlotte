@@ -47,7 +47,7 @@ scripts/check-guidance       # Verified, CI. Charter, source map and the paths c
 scripts/check-engine-deps    # Verified, CI. No Engine crate depends on a UI toolkit
 ```
 
-`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
+`scripts/check-guidance` checks that every path these entry docs cite exists, and that each `-p <crate>` they name is a crate in the workspace. It reads tracked files only, so `git add` a new file before you run it (Verified). `scripts/check-engine-deps` reads declared dependencies with `cargo metadata`. Its header lists what it cannot see.
 
 ## Crates
 
@@ -64,6 +64,35 @@ The workspace is every folder in `crates/`.
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
 | `marlotte` | App | The Voyage row and its interchange proof, drawn with gpui |
 
+### Where to start reading
+
+Each entry point was read in the source at the commit that added this table. A symbol can move; find it with `rg`, as [Navigating the code](#navigating-the-code) shows.
+
+| Crate | Start at | Governed by |
+|---|---|---|
+| `marlotte-fleet-api` | `catalogue` in `crates/marlotte-fleet-api/src/ops.rs`; `Call`, `Reply` and `Receipt` in `crates/marlotte-fleet-api/src/protocol.rs` | [Engine API](fleet/api.md). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-fleet` | `Fleet::open`, `Fleet::dispatch` and `Fleet::subscribe` in `crates/marlotte-fleet/src/fleet.rs` | [Fleet contract](contracts/fleet.md), [Engine API](fleet/api.md). Conflicts are open, K3 among them: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-fleet-client` | `FleetClient::connect_or_start` and `FleetClient::call` in `crates/marlotte-fleet-client/src/lib.rs` | [Engine API](fleet/api.md) |
+| `marlotte-fleetd` | `main` in `crates/marlotte-fleetd/src/main.rs`, then `Server::run` in `crates/marlotte-fleetd/src/server.rs`; the routes in `crates/marlotte-fleetd/src/routes.rs` | [Fleet contract](contracts/fleet.md), [Running Fleet](fleet/api.md#running-fleet). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-cli` | `main` in `crates/marlotte-cli/src/main.rs` | [The CLI](fleet/api.md#the-cli) |
+| `marlotte-delivery` | `Updater` and `Parts` in `crates/marlotte-delivery/src/lib.rs` | Direction only, no detailed contract. See below |
+| `marlotte-app` | `main` in `crates/marlotte-app/src/main.rs`; `Launch` in `crates/marlotte-app/src/lib.rs` | [App contract](contracts/app.md). The UI stack is open: K1 in [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte` | `crates/marlotte/src/voyage_row_fixture.rs`, `crates/marlotte/src/interchange_fixture.rs` | [Component interchange](contracts/component-interchange.md) |
+
+`marlotte-delivery` has accepted architectural direction but no detailed implementation contract:
+
+| What | Where | Status |
+|---|---|---|
+| Independently versioned components, with verified staged updates and explicit recovery | P08-R03 in the [decision ledger](architecture/decisions.md). Consistent local backups: P02.1-R01–04 there | Accepted. [Package 08](architecture/packages/08-delivery-evolution.md) still calls its directions pending, and the ledger decides |
+| Running agents survive an Engine restart caused by installing an update | `docs/contracts/fleet.md:13` | Accepted. K2 is open on how it is worded; the behaviour stands |
+| Stage tested builds for an explicit Update, with Revert | `docs/contracts/app.md:23` | Accepted |
+| Channels and enrollment, signed builds, staging, drain, health check and recovery. Binary rollback, schema migration and data restore kept apart. Versioning and compatibility | A21-C04 and A21-C05 in [Package 08](architecture/packages/08-delivery-evolution.md) | Proposed reasoning |
+| The prior Engine's update backup and rollback path is unsafe. Gate: before the first update | F-ENG-04 in [findings](architecture/findings.md) | Open |
+| Updater snapshot and rollback, and macOS update and rollback | INV-A01-003 and P02-INV-001 in the [decision ledger](architecture/decisions.md) | Outstanding |
+| How builds are published and promoted | `.github/workflows/nightly.yml`, `.github/workflows/promote.yml` | Practice, not a contract |
+
+No contract yet says how channel enrollment, staging, the data snapshot, binary rollback against data restore, or compatibility windows must behave. Until one does, the crate's behaviour is held by its tests and the direction above.
+
 The app and the CLI reach the Engine only through `marlotte-fleet-api` and `marlotte-fleet-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
 Each part builds and tests on its own:
@@ -73,6 +102,25 @@ Each part builds and tests on its own:
 | Engine | `cargo test -p marlotte-fleet-api -p marlotte-fleet -p marlotte-fleet-client -p marlotte-fleetd` | `cargo run -p marlotte-fleetd` (Verified) |
 | CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Verified) |
 | App | `cargo test -p marlotte-app -p marlotte -p marlotte-delivery` | `cargo run -p marlotte-app` (Read; see [The app](#the-app)) |
+
+## Navigating the code
+
+| To find | Use | Cost | Mark |
+|---|---|---|---|
+| Where a name is defined or used | `rg -n 'fn dispatch' crates` | None | Verified |
+| A crate's direct dependencies | `cargo tree -p marlotte-app --depth 1 -e normal --offline` | No compile, once crates are downloaded | Verified |
+| The workspace graph as JSON | `cargo metadata --no-deps --format-version 1` | No compile | Verified |
+| Whether the crate boundaries hold | `scripts/check-engine-deps` | No compile | Verified, CI |
+| Why a line changed | `git log -L`, then `gh pr view <number>` for the change note | None | Verified |
+| A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-fleet-api` | Compiles the crate's dependencies | Read |
+| Definitions, references and types | rust-analyzer, in an editor or a harness's language-server tool | Background compiling, below | Unverified on this workspace |
+| Call graphs and impact | GitNexus, if you already use it | Builds a local index | Unverified. An optional experiment, not validated for Marlotte |
+
+At about 13,000 lines of Rust, `rg` and the crate tables above answer most questions.
+
+What follows is inferred from rust-analyzer's documented defaults and was not measured here. A language server compiles in the background, outside `scripts/heavy`. When it loads the workspace, it runs the build scripts and proc macros, gpui's among them. After each save it runs `cargo check` again, in the worktree's own `target/`, so a `cargo` command you start can wait on the build-directory lock until the check ends. Don't hold the heavy lock for a language server's lifetime: it would block every other worktree's heavy commands for as long as the server stays open. To keep the cost down, run a server in the worktree you are working in, not in every worktree at once.
+
+GitNexus, or any other indexer, stays local. Don't commit its index, its configuration or any edit it makes to instruction files such as `AGENTS.md`. What it reports is an interpretation of the code, not a source.
 
 ## Run the Engine and the CLI
 
@@ -113,6 +161,8 @@ cargo run -p marlotte-app -- --smoke   # Verified. Opens the window hidden, prin
 cargo run -p marlotte-app -- --hidden  # Read. Opens the window without showing it or taking focus
 cargo run -p marlotte-app              # Read. Opens a window that names the build
 ```
+
+A script or agent that runs the app, or any gpui render, more than once uses `--hidden` or `--smoke`. A window that shows itself or takes focus pulls the person at the Mac out of their work each time. A new scripted mode opens its window with `show` and `focus` off and calls `cx.activate` only when it shows the window, as `main` and `open_main_window` in `crates/marlotte-app/src/main.rs` do.
 
 A build from source reports itself as `dev`. Outside an installed bundle the app skips the updater, restarts no Engine and links no CLI. The UI stack for the full app shell is still under review (K1 in [SOURCES.md](SOURCES.md#open-conflicts), D-01 in [architecture/decisions.md](architecture/decisions.md)). This page will gain the shell's commands when that decision lands, and lists none until then.
 
@@ -164,6 +214,7 @@ From a clean clone of `main` at `23ee2f9`, on 12 Dec 2026. The Mac was on a macO
 | `scripts/check-engine-deps` | `engine deps: ok (4 Engine crates, 2 app crates, 2 unchecked)` |
 | `scripts/heavy cargo build --tests` | Exit 0 in 121 s, crates downloaded |
 | `scripts/heavy cargo test` | Exit 0 in 8 s: 190 passed, 1 ignored |
+
 | `scripts/heavy cargo test -p marlotte-fleet-api` | Exit 0 |
 | `scripts/heavy cargo build -p marlotte-app` | Exit 0 in 41 s after the build above |
 | `marlotte-app --smoke` | `{"build":"dev","channel":"dev","commit":"unknown"}`, exit 0 |
@@ -172,5 +223,7 @@ From a clean clone of `main` at `23ee2f9`, on 12 Dec 2026. The Mac was on a macO
 | `marlotte fleet status`, `reports send`, `reports list`, `call catalogue.list`, with an Engine running | Exit 0. The catalogue lists 8 operations |
 | `marlotte fleet status` with no Engine and no `marlotte-fleetd` to start | Not-running message, exit 2 |
 | `marlotte fleet status` with `HOME` and `MARLOTTE_FLEET_HOME` empty | Home-folder message, exit 2 |
+
+The commands marked Verified in [Navigating the code](#navigating-the-code) were run later, at `1706a07`, in a worktree with no `target/`. None of them compiled anything.
 
 Not run: `cargo run -p marlotte-app` without `--smoke` (it shows a window), Ctrl-C on a foreground Engine, `marlotte-fleetd install`, `events follow`, a build with Rust 1.90, a build on macOS 14 or on an Intel Mac, and the first launch of a Nightly. When you change a command on this page, update its mark in the same change.

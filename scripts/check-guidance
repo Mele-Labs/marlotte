@@ -9,7 +9,7 @@ Fails, with one line per problem, when:
 - AGENTS.md is over 200 lines or 32 KiB (Claude's advice and Codex's default read limit)
 - an instruction file deeper in the tree has no twin: a nested AGENTS.md needs a CLAUDE.md symlink to it beside it
 - a harness-only override is committed (AGENTS.override.md, CLAUDE.local.md)
-- a path named in AGENTS.md, docs/SOURCES.md or a guide (README.md, CONTRIBUTING.md, docs/development.md) is not in
+- a path named in AGENTS.md, docs/SOURCES.md or a guide (README.md, CONTRIBUTING.md, docs/development.md, docs/engineering-notes.md) is not in
   the tree, or a cited line (`path:N`) is past the file's end
 - a guide names a crate with `-p <name>` that is not a package in crates/
 - a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
@@ -90,7 +90,7 @@ crates = {
     for m in [re.search(r'^\[package\][^\[]*?^name\s*=\s*"([^"]+)"', (root / f).read_text(), re.M | re.S)]
     if m
 }
-for guide, base in (("README.md", ""), ("CONTRIBUTING.md", ""), ("docs/development.md", "docs")):
+for guide, base in (("README.md", ""), ("CONTRIBUTING.md", ""), ("docs/development.md", "docs"), ("docs/engineering-notes.md", "docs")):
     if guide in files:
         for name in re.findall(r"(?<![\w-])-p ([\w-]+)", check_paths(guide, base)):
             if name not in crates:
