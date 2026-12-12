@@ -19,6 +19,7 @@ An independent UX review is required for:
 
 A backend-only change needs no review unless it alters what a person sees or does.
 A Job does not skip a required review because its own tests pass. Tests show the code does what the Job meant; the review asks whether that was the right thing for the person.
+Functional tests never waive a visual finding, and component compliance alone does not pass a review ([craftsmanship addendum](craftsmanship-addendum.md), DC09).
 
 These review docs are not themselves reviewed. Don't dispatch a UX review of `docs/design/ux-review*.md`, `docs/design/reviews/` or `.claude/agents/ux-reviewer.md`.
 
@@ -89,6 +90,7 @@ Give the reviewer, in the dispatch prompt or a file it names:
 | Authority | The specs, ledger entries and specimens it rests on ([authority.md](authority.md), [reference-index.md](reference-index.md)) |
 | Evidence | Screenshots, `--shot` and `--report` output, Design Lab ids and states, or for a proposal the document or sketch |
 | Editorial pass | What [the editorial pass](#the-editorial-pass) removed or changed, on which renders |
+| Composition evidence | Renders of the assembled surface, not only its components: Midnight and Fieldnotes, 1440×900 and the narrower widths in [ux-review.md](ux-review.md#evidence), long content, and selected, hovered and focused states. Which [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regression-checks) (DC-A01 to DC-A11) bear on the change |
 | Reused | Shared components it uses, from [components.md](components.md) |
 | New | Components or patterns it introduces |
 | Limitations | What is known not to work or not to be built |
@@ -100,6 +102,7 @@ The reviewer checks the input against the repository's design authority. It does
 
 The owning Job resolves each finding. A Blocking finding is resolved, or ruled on by the owner, before the work moves to the next step of [the flow](#the-flow).
 A finding that needs a design decision goes to the owner as [authority.md](authority.md#when-a-decision-is-missing) describes; its status is `awaiting decision` until he rules.
+A passing functional test never resolves or declines a visual finding. Blocking and Major craftsmanship findings are corrected or explicitly dispositioned (DC-A11); routine ones never go to the owner (DC09).
 
 A finding's status in [reviews/findings.md](reviews/findings.md):
 
