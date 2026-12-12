@@ -10,13 +10,22 @@ Where Marlotte's contracts and decisions live, and how far each one binds. Paths
 | Proposed | Not decided. |
 | Evidence | Shows what was observed. It is never the source of a decision. |
 
+## Guides
+
+Guides explain and link the sources below. They decide nothing: where a guide and a source disagree, the source wins and the guide is fixed. `scripts/check-guidance` checks the paths and crate names they cite.
+
+| Path | What |
+|---|---|
+| [README.md](../README.md) | What Marlotte is, what is built today, and a quick start |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | How to contribute, and what to discuss first |
+| [docs/development.md](development.md) | Building, testing and running each part |
+
 ## Product and decisions
 
 | Path | Status | Governs |
 |---|---|---|
 | [docs/DIRECTION.md](DIRECTION.md) | Accepted | Product direction, the first journey, product vocabulary |
 | [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1) | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
-| [HANDOFF.md](../HANDOFF.md) | Historical, 9 Dec 2026 | Start-up notes for the rebuild. Some lines are out of date, such as "Not here yet: … a CLAUDE.md" |
 
 ## Contracts
 
@@ -58,6 +67,30 @@ Some design specs cite code, assets and review records under `crates/marlotte/` 
 | [scripts/check-guidance](../scripts/check-guidance) | Checks this map and the charter |
 | [scripts/check-engine-deps](../scripts/check-engine-deps) | Checks the crate boundaries. Its header lists what it cannot see |
 | [scripts/heavy](../scripts/heavy) | Runs one heavy command at a time across the worktrees on a Mac |
+
+## Code provenance
+
+The seed commit, `9000589` of 9 Dec 2026, copied the Voyage row interchange proof from Armada Classic: [Mele-Labs/armada at 1f948c10b2](https://github.com/Mele-Labs/armada/tree/1f948c10b28466d2f2c4a6eb6be280cf4212e705/crates/armada-mac), under crates/armada-mac. Later commits changed these files; `git log --follow` shows how.
+
+| Here | From crates/armada-mac | Changed when copied |
+|---|---|---|
+| `crates/marlotte/src/labels.rs` | src/labels.rs | Nothing. The next commit, `c94bdec`, cut its calls into Classic's embedded web pages |
+| `crates/marlotte/src/voyage_row_fixture.rs` | src/voyage_row_fixture.rs | Its first doc line, which named a Classic check |
+| `crates/marlotte/src/interchange_fixture.rs` | src/interchange_fixture.rs | Classic's IPC decoder replaced by `serde_json`, so no Classic crate is linked |
+| [crates/marlotte/design/fixtures/voyage-row/](../crates/marlotte/design/fixtures/voyage-row/) | design/fixtures/voyage-row | Nothing |
+
+`Cargo.lock` started as Classic's full lockfile. Cargo has since rewritten it, and it names no Classic crate.
+
+The seed's start-up notes, `HANDOFF.md`, were retired on 12 Dec 2026. They are no longer a current plan or instruction. Read them with `git show 23ee2f9:HANDOFF.md`. They pointed to two historical sources:
+
+| Source | Where it is now |
+|---|---|
+| Round 3's longer documents, at the tag armada-mac-v3-final in Mele-Labs/armada (commit 949f7b1da4) | DIRECTION.md links the versions at f3766b3acc. Of the five, PRODUCT-PLAN.md and FOUNDATIONS.md differ between the tag and f3766b3acc |
+| Design's reply of 9 Dec 2026 | Not at the tag and no longer on Classic's main. DIRECTION.md and the contracts link it at f3766b3acc |
+
+Neither is a missing source in the sense of K9 below.
+
+They also pointed at archive code under crates/armada-mac at the tag, which nobody has reviewed against the current contracts: the interchange spec checker design/fixtures/interchange/check.py, whose token names are Classic's and Chartroom's; the visual-check comparator in design/fixtures/visual-check; src/onboarding/preview_theme.rs, a theme preview built for Chartroom; ui/src/tokens.rs, which loads Classic's token files; and a later src/voyage_row_fixture.rs that differs from the copy here by 15 lines.
 
 ## Open conflicts
 

@@ -9,7 +9,9 @@ Fails, with one line per problem, when:
 - AGENTS.md is over 200 lines or 32 KiB (Claude's advice and Codex's default read limit)
 - an instruction file deeper in the tree has no twin: a nested AGENTS.md needs a CLAUDE.md symlink to it beside it
 - a harness-only override is committed (AGENTS.override.md, CLAUDE.local.md)
-- a path named in AGENTS.md or docs/SOURCES.md is not in the tree, or a cited line (`path:N`) is past the file's end
+- a path named in AGENTS.md, docs/SOURCES.md or a guide (README.md, CONTRIBUTING.md, docs/development.md) is not in
+  the tree, or a cited line (`path:N`) is past the file's end
+- a guide names a crate with `-p <name>` that is not a package in crates/
 - a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
 - an amendment (docs/amendments/A-NNN-*.md) lacks a valid Status, or is Accepted while it names no authorization,
   a file it changes does not link back to it, or a conflict it closes is still under "Open conflicts"
@@ -80,6 +82,19 @@ def check_paths(doc, base):
 
 if "AGENTS.md" in files:
     check_paths("AGENTS.md", "")
+
+crates = {
+    m.group(1)
+    for f in files
+    if re.match(r"^crates/[^/]+/Cargo\.toml$", f)
+    for m in [re.search(r'^\[package\][^\[]*?^name\s*=\s*"([^"]+)"', (root / f).read_text(), re.M | re.S)]
+    if m
+}
+for guide, base in (("README.md", ""), ("CONTRIBUTING.md", ""), ("docs/development.md", "docs")):
+    if guide in files:
+        for name in re.findall(r"(?<![\w-])-p ([\w-]+)", check_paths(guide, base)):
+            if name not in crates:
+                problems.append(f"{guide}: -p {name} is not a crate in crates/")
 if "docs/SOURCES.md" in files:
     listed = check_paths("docs/SOURCES.md", "docs")
     # Line citations in the conflict table are written relative to docs/.
