@@ -15,6 +15,8 @@ Reduce implementation breadth, not product ambition. Avoid speculative infrastru
 | S3 Collaboration depth | Richer presentations, comparative reviews, consultation revisions, deeper plans, finding resolution and verification | Revision applicability, preserved dissent, correction and independent verification, safe interaction updates |
 | S4 Collaboration breadth | Same-Engine related Voyages, independent First mates, partial delivery, advanced arrangement and organization | Scoped commitments, consumer-specific fulfillment, explicit exceptions, protected arrangement and resource bounds |
 
+> Amended by [A-003](../amendments/A-003-working-environment.md): [working-environment.md](working-environment.md) places WE-01 to WE-08 across S1 to S4 as progressive direction. They add nothing to the S2 gate, and S2 remains the minimum differentiated milestone.
+
 Federation follows validated requirements; installed extensions and advanced freeform mechanics remain deferred, not abandoned. S1 is not product differentiation. Trusted interactive components can precede custom active content; no static preview counts as interactive delivery. H1–H10 apply before untrusted content, regardless of slice. Cross-harness S2 cannot pass with fixtures alone; live authorization and terms remain prerequisites. No arbitrary calendar or effort commitment.
 
 ## Integrated Marlotte test (candidate shared acceptance)
@@ -32,3 +34,5 @@ Open a Voyage and discuss a meaningful objective with First mate. Relevant crew 
 
 ## Terminology and interaction authority
 Voyage, Crew, First mate, Above Deck, Below Deck, Engine Room and Waterline remain meaningful vocabulary; ordinary actions use ordinary language. Engine is infrastructure, Fleet/Job Classic-only compatibility vocabulary. Audit Skiff/Sitting/Post individually; no invented lifecycle. Seven recognizable roles with configurable capabilities and progressive roster are joint direction, not fixed process topology. No mandatory onboarding quiz. Reduced rich consultation supports rich options, single/multi-choice/free text, partial submission and exact basis; preserve adaptive target. 14/20 reported owner typography ruling; no decorative colored leading borders. Actual shipped shell is behavioral authority; browser fixtures are design references. Production-component Labs, semantic themes, keyboard, VoiceOver and Reduce Motion. Preserve F06, UX–ARCH01/02, ARCH–UX03, F08 and living-thread 4.1–4.3; F07B adaptive direction retained, exact mechanics candidate; 4.4 exploration-first candidate, remaining unfinished studies documented, not accepted by omission. No mandatory First mate relay, no implicit authority from mention or visibility.
+
+> Amended by [A-003](../amendments/A-003-working-environment.md): Ship joins this vocabulary: the persistent place where people and agents work, which holds Voyages. Files, pages, repositories, terminals and technical projects keep their ordinary words.

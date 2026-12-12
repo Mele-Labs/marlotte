@@ -1,6 +1,6 @@
 # Architecture specification
 
-Specification version: **1.0**, installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline; the [import manifest](#import-manifest) says where each came from and what was removed.
+Specification version: **1.2**, installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline, except [working-environment.md](working-environment.md), which an amendment added; the [import manifest](#import-manifest) says where each came from and what was removed.
 
 This folder holds the joint architecture baseline: its decision ledger, evolution obligations, open findings and readiness gates. [docs/SOURCES.md](../SOURCES.md) lists each file with its status. Design and UX keep their own index, [docs/design/authority.md](../design/authority.md), and this folder never repeats it.
 
@@ -22,6 +22,7 @@ Importing it promotes nothing. A decision the ledger marks proposed stays propos
 | [readiness.md](readiness.md) | 06_READINESS, and the gates and experiments of 11 Dec 2026 | Verbatim. One defect line of the gates made neutral | As the baseline |
 | [candidate-scope.md](candidate-scope.md) | The candidate E0 scope of 11 Dec 2026 | Verbatim | Not granted, as it says |
 | [owner-directions.md](owner-directions.md) | The owner's decisions of 11 Dec 2026 | Verbatim. One private file name removed | Owner direction |
+| [working-environment.md](working-environment.md) | Not from the baseline: the *Working Environment and Resource Continuity Architecture Addendum v1.0* of 12 Dec 2026, added by [A-003](../amendments/A-003-working-environment.md) | Verbatim | Owner direction. Roadmap placements are progressive, every WE-T scenario is unexecuted, and no ADR, finding or gap changes status |
 | [packages/](packages/) | Packages 01 to 08, F06, the UX_ARCH01 response and reconciliation, the reconciliation proposal (22 files) | Verbatim. Retrieval notes, library identifiers and provider-terms wording made neutral in ten of them | Proposed. The reasoning behind the ledger; the ledger decides |
 
 The baseline's UX supplement is in [docs/design/joint-baseline/](../design/joint-baseline/). It enters the design authority index only through a design ledger entry. None is recorded yet, so nothing in that folder ranks in the design precedence.
@@ -78,6 +79,7 @@ Imported. The sha256 is the file's own, inside its archive. A redacted line keep
 | `docs/design/joint-baseline/study-register.md` | `STUDY_REGISTER.md` (UX Supplement 1) | `d5706cf4faaa5e1d1b9564eb8155b21cb95fccdaaeb381f211de93d4f7e02717` | Verbatim | None |
 | `docs/design/joint-baseline/ux-baseline.md` | `UX_BASELINE.md` (UX Supplement 1) | `61479fcd746b29074f28948dbbd7abbd6193a60aaf5714948b1130c27dd3c64a` | Verbatim | None |
 | `docs/design/joint-baseline/reconciliation.md` | `RECONCILIATION.md` (UX Supplement 1) | `e73f6e5d772f4e55989364355e53f99e3ba9843eacc76d20ed5428e2f273b656` | Verbatim | None |
+| `docs/architecture/working-environment.md` | `Marlotte_Working_Environment_Architecture_Addendum_v1.0.md` (a single file, kept outside the repository) | `d334059249127734dc4ccf552941c6422580a94f0f81dce422515ae36f1658fa` | Verbatim | None |
 
 Not imported.
 
@@ -102,3 +104,5 @@ Not imported.
 | Version | Date | What changed |
 |---|---|---|
 | 1.0 | On import | Imported from the joint baseline |
+| 1.1 | 12 Dec 2026 | [A-002](../amendments/A-002-e0a-v1-scope.md): V1 in the candidate E0 scope is the feedback-domain comments only. This row was added with A-003 |
+| 1.2 | 12 Dec 2026 | [A-003](../amendments/A-003-working-environment.md): adds [working-environment.md](working-environment.md), and joint-delivery, evolution, decisions and candidate-scope point to it |

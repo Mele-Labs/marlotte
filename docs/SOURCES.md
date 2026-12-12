@@ -24,17 +24,17 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 
 | Path | Status | Governs |
 |---|---|---|
-| [docs/DIRECTION.md](DIRECTION.md) | Accepted | Product direction, the first journey, product vocabulary |
-| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1) | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
+| [docs/DIRECTION.md](DIRECTION.md) | Accepted, amended by A-003 | Product direction, the first journey, product vocabulary |
+| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1), amended by A-003 | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
 
 ## Contracts
 
 | Path | Status | Governs |
 |---|---|---|
-| [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflict open (K2) | The Engine's ownership, recovery, worktrees and keeper |
+| [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003 | The Engine's ownership, recovery, worktrees and keeper |
 | [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7) | The Engine's wire API, quality targets and crate boundaries |
-| [docs/contracts/app.md](contracts/app.md) | Accepted | The app and workspace |
-| [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001 | Crew, assignments, work for the person, and agents building the product |
+| [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003 | The app and workspace |
+| [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001 and A-003 | Crew, assignments, work for the person, and agents building the product |
 | [docs/contracts/component-interchange.md](contracts/component-interchange.md) | Accepted | The component interchange format: media, plugin views and shared states |
 | [docs/contracts/runtime-themes.md](contracts/runtime-themes.md) | Accepted | Runtime themes and packs |
 
@@ -99,7 +99,7 @@ Each row names text that stays as written until the owner approves an amendment 
 | ID | Where | What disagrees | Until it is settled |
 |---|---|---|---|
 | K1 | DECISIONS.md, "Rust, with a fast loop from data" | The owner is reviewing the app's UI stack. Later direction outside this file differs from this section. | Don't reopen or act on the stack question. Keep Engine work independent of any shell. |
-| K2 | contracts/fleet.md:11, "Port Fleet Classic's session keeper" | The owner accepted the behaviour, not a verbatim port: agents survive a restart and replay from the last committed output. | Build the behaviour. Classic's acknowledge-before-commit and its lost spool do not carry over. |
+| K2 | contracts/fleet.md:13, "Port Fleet Classic's session keeper" | The owner accepted the behaviour, not a verbatim port: agents survive a restart and replay from the last committed output. | Build the behaviour. Classic's acknowledge-before-commit and its lost spool do not carry over. |
 | K3 | fleet/api.md:21, Durable | The guarantee does not hold today. An acknowledged report can be lost and its number reused. | Treat it as a known defect, and don't build on the guarantee. Fixing the code to meet the guarantee needs no addendum. It does need an authorization that covers it and an independent review. |
 | K4 | fleet/api.md:107, keys forgotten after 90 days | Owner direction: consequential retries are deduplicated durably, and an expired ordinary retry is refused. | The change that implements it carries the addendum. |
 | K5 | fleet/api.md:162 against :123, receipts | The two lines disagree with each other. Owner direction: consequential mutations, access and authenticated refusals leave receipts, ordinary reads need not, and the refusal flood is bounded. | As K4. |
@@ -107,7 +107,9 @@ Each row names text that stays as written until the owner approves an amendment 
 | K7 | fleet/api.md:226, a cursor not in Fleet's form is `bad_input` | Planned: a typed refusal for an incompatible cursor. | As K4. |
 | K8 | Joint baseline, WS1 PROP-3: the Engine's identity | Not decided: `engine_id` with an epoch, or a lineage record. | Don't freeze the Engine's identity on the wire. Work that needs it stops and asks. |
 | K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. A recovery search on 12 Dec 2026 covered the local archives, every branch of the related repositories and the local session stores, and found none of them. They are cited only, in the baseline's own documents. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
+| K10 | contracts/fleet.md:9, "Fleet owns worktrees" | [A-003](amendments/A-003-working-environment.md), WE-F09: a Ship may bind selected directories of a repository, and a selected directory implies no access to its parent, its siblings, Git metadata or history. A worktree of the whole repository for each Voyage gives the holder all of them. | Unchanged for a Ship that binds whole repositories. For selected directories, settle it at slice planning with the root binding, containment and Git access decisions the addendum leaves open. Don't build a selected-directory root on a whole-repository worktree. |
 | V1 | Fleet as a product word in DIRECTION.md and the contracts | The [editorial amendment](design/editorial-restraint-amendment.md) and [product terminology](design/product-terminology.md): the interface says Engine, and code and contracts keep Fleet. | Interface copy says Engine. Don't rename code or contracts for it. |
+| V2 | design/product-terminology.md:11, Project | [A-003](amendments/A-003-working-environment.md): the product-level place is a Ship. The glossary and several design specs still call it a project, and the glossary has no Ship row. | UX owns the glossary and the design specs, and integrates Ship after prototype evaluation. Until then, read a product-level project in them as Ship, and keep the technical uses of project. |
 
 ## Amendments
 
@@ -117,6 +119,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 |---|---|---|
 | [docs/amendments/A-001-classic-isolation.md](amendments/A-001-classic-isolation.md) | Accepted, 12 Dec 2026. Its mechanisms are unvalidated candidates | docs/contracts/agents.md: agents Marlotte starts inherit nothing from Armada Classic |
 | [docs/amendments/A-002-e0a-v1-scope.md](amendments/A-002-e0a-v1-scope.md) | Accepted, 12 Dec 2026. The envelope it narrows stays not granted | docs/architecture/candidate-scope.md: E0-A V1 is the feedback-domain comments only |
+| [docs/amendments/A-003-working-environment.md](amendments/A-003-working-environment.md) | Accepted, 12 Dec 2026. Its roadmap placements are progressive direction, its scenarios are unexecuted, and it authorizes no implementation | Adds docs/architecture/working-environment.md, the one specification of Ships, scoped working roots and resource continuity. Points DIRECTION, DECISIONS, the app, agent and Fleet contracts, and the joint delivery, evolution, decision ledger and candidate scope files to it |
 
 ## Settled
 
@@ -138,6 +141,7 @@ Conflicts closed by an accepted amendment. None yet.
 | [docs/architecture/readiness.md](architecture/readiness.md) | As the baseline | Readiness and authorization, and the acceptance and experiment gates of 11 Dec 2026 |
 | [docs/architecture/candidate-scope.md](architecture/candidate-scope.md) | Not granted | The candidate E0 authorization envelope |
 | [docs/architecture/owner-directions.md](architecture/owner-directions.md) | Owner direction | The owner-reviewed directions of 11 Dec 2026 |
+| [docs/architecture/working-environment.md](architecture/working-environment.md) | Owner direction, by A-003. Roadmap placements progressive; scenarios unexecuted; no ADR promotion | Ships, Voyages within them, scoped working roots, resource continuity, pages, discovery, human execution and terminals: WE-01 to WE-08, WE-F01 to WE-F09, WE-T01 to WE-T13 |
 | [docs/architecture/packages/01-consolidation.md](architecture/packages/01-consolidation.md) | Proposed reasoning; the ledger decides | Package 01: system and domain foundations |
 | [docs/architecture/packages/02-engine.md](architecture/packages/02-engine.md) | Proposed reasoning; the ledger decides | Package 02: Engine and durable state |
 | [docs/architecture/packages/02.1-persistence.md](architecture/packages/02.1-persistence.md) | Proposed reasoning; the ledger decides | Package 02.1: persistence, transactions and historical integrity |
