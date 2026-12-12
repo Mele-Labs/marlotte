@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+description = "The engine half of Marlotte's in-app updater: the release feed, download and verification, snapshot, swap, revert and roll back. No UI."
 
 [lib]
 doctest = false

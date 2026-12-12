@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+description = "Marlotte.app's executable: a window that names its build and, run from an installed bundle, keeps itself up to date"
 
 [lib]
 doctest = false

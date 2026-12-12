@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2021"
 rust-version = "1.90"
 publish = false
+description = "Marlotte's Mac app drawn with gpui. For now, the Voyage row and its interchange proof."
 build = "build.rs"
 
 [lib]
