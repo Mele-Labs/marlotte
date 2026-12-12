@@ -12,10 +12,10 @@ Nothing requires you to write a note. Write one when you learn something consequ
 | A behaviour that must hold | A test, named for the behaviour |
 | How to build, run or check something | [development.md](development.md), or its Troubleshooting table for a symptom and its fix |
 | A decision, or a change to a guarantee | A decision record or [amendment](amendments/README.md), with the owner |
-| Raw evidence from an investigation | Kept as evidence and listed in [SOURCES.md](SOURCES.md), never edited |
+| Raw evidence from an investigation | Kept unchanged as evidence. Anything sensitive stays outside the repository, as [SOURCES.md](SOURCES.md) says |
 | Anything else that is consequential and reusable | A note on this page |
 
-Private harness memory is not a home. Anything needed to work correctly on Marlotte is written in the repository.
+Private harness memory must not be the sole source of knowledge required to work correctly on Marlotte.
 
 ## How to write a note
 
@@ -31,7 +31,7 @@ Each note is a `###` heading under [Notes](#notes) and this table:
 
 Keep secrets, private paths, personal details and raw provider captures out, as [AGENTS.md](../AGENTS.md#architecture-to-keep) requires.
 
-When a note is wrong or stale, fix or delete it in the change that shows it. A note that supports a decision or an open finding is evidence: don't delete it, list it in SOURCES.md as evidence and say beside it what superseded it.
+When a note is wrong or stale, fix or delete it in the change that shows it. A note that a decision or an open finding relies on is evidence: don't delete it. Mark it superseded in place and say what replaced it.
 
 ## Notes
 
