@@ -35,7 +35,7 @@ Accepted amendments supersede conflicting earlier requirements only within their
 
 Design Lab renders, `--report` scores and tests rank at no level. They are evidence that an implementation conforms, never a source of a decision ([Acceptance evidence](ux-design-authority.md#acceptance-evidence)).
 
-Tier 2 sits at level 3 as the visual form of the accepted component contracts, so accepted tier-2 specimens still rank above tier-3 theme and pack specs, as the owner confirmed on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). The approved text does not name tiers; this placement is the integration's reading and goes to joint review. Inside level 6, an accepted composition is read before an exploratory one, as before.
+Tier 2 sits at level 3 as the visual form of the accepted component contracts, so accepted tier-2 specimens still rank above tier-3 theme and pack specs, as the owner confirmed on 10 Dec 2026 ([ledger version 12](design-ledger.md#owner-rulings-2026-12-10)). The approved text does not name tiers; this placement is the integration's reading. Architecture concurred on 12 Dec 2026, subject to UX concurrence. Where a specimen conflicts with an explicit contract, a ledger correction or a later amendment, those govern. Inside level 6, an accepted composition is read before an exploratory one, as before.
 
 ## What each source governs
 
@@ -158,9 +158,9 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | Midnight `coordination`, proposed by engineering as `#C9A7EC` (was `#8FA2F7`, the same as `focus`), provisional: `coordination` now means simulated only, and a simulated mark and a focus ring shared one hue. It reads 7.21:1 on `elevated` and sits 41 degrees from `focus`, held by `a_simulated_mark_never_shares_the_focus_hue`. Fieldnotes is unchanged (`#5B4B7D` against focus `#586FD5`) | [Design Lab proposal](proposals/integrated-design-lab/README.md) decision 20; [Stage 1 review r2](reviews/2026-12-10-integrated-design-lab-proposal-r2.md) finding 20 |
 | The drag preview's role names, proposed by engineering as `drag-preview-fill` (a reference to `elevated`) and `drag-edge` (a reference to `primary`) in the registry and both built-in packs, held to 3:1 by `the_drag_edge_holds_against_the_preview_and_the_canvas` | [`drag-preview-flat-lift-spec`](design-ledger.md#drag-preview-flat-lift-spec), ledger version 17 |
 | General alert anatomy and dismiss behaviour: the alert reference is Partial | [reference-index.md](reference-index.md#the-ten-missing-component-sheets) |
-| The WE-K01 to WE-K06 shared knowledge refinements, which the integration package cites under WE-05 to WE-07 and P03.3 but does not contain | [source-register.md](source-register.md#outstanding-from-the-owner) |
+| The WE-K01 to WE-K06 shared knowledge refinements, which the integration package cites under WE-05 to WE-07 and P03.3 but does not contain. Architecture owns their reconciliation | [source-register.md](source-register.md#unavailable-originals) |
 | The icon family for DC02's aligned slots | [`craftsmanship-v1`](design-ledger.md#craftsmanship-v1) |
-| Joint review of reading tier-2 specimens at level 3 | [`ux-design-authority`](design-ledger.md#ux-design-authority) |
+| UX concurrence on reading tier-2 specimens at level 3; Architecture concurred on 12 Dec 2026 | [`ux-design-authority`](design-ledger.md#ux-design-authority) |
 | Dependency resolution's 240 ms, on no step of the motion scale | [`motion-curves-and-durations`](design-ledger.md#motion-curves-and-durations) |
 | Honouring macOS text scaling: the in-app text size setting is ruled (`text-size-setting`), but whether Marlotte also reads the macOS text size is open | [runtime themes](../contracts/runtime-themes.md#type-and-motion) |
 | The Expedition Crew's per-role colour, attribution and redistribution, small-size edges, framing, and thinking and working poses | [`expedition-crew-portraits`](design-ledger.md#expedition-crew-portraits), ledger version 11 |

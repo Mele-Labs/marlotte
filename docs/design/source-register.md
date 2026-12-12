@@ -97,10 +97,20 @@ The owner can close these. Until then, each stays unavailable, and nothing is dr
 
 | # | Needed | Expected name and hash | Unblocks |
 |---|---|---|---|
-| 1 | The text of WE-K01 to WE-K06. The integration brief asks for them to be kept "under WE-05–07 and P03.3"; no file in the package, the joint baseline, A-003 or P03.3 defines them | Unknown | Recording them as proposed roadmap refinements |
-| 2 | The interactive originals of quiz Q01–Q07, planning V01–V09 and First mate F01–F08, R01 and F07B, if they still exist as files | Unknown; the package says no filename was established | Replacing the reconstructions as evidence |
-| 3 | The ten R03 component sheets above | Unknown; the freeze advertises paths its export does not contain | Tier-1 coverage of those components |
-| 4 | The living-thread studies and the ARCH–UX03 exchange, if they were ever exported | Unknown | Evidence behind the joint baseline's summary |
-| 5 | Why `START_HERE.md` differs from its manifest row | `START_HERE.md`, 2,412 bytes, sha256 `c6046c1df6480a512d523c0e3d56d4510d534cf3a54fc5c5907bf3a260295288` | A clean package manifest |
+| 1 | The interactive originals of quiz Q01–Q07, planning V01–V09 and First mate F01–F08, R01 and F07B, if they still exist as files | Unknown; the package says no filename was established | Replacing the reconstructions as evidence |
+| 2 | The ten R03 component sheets above | Unknown; the freeze advertises paths its export does not contain | Tier-1 coverage of those components |
+| 3 | The living-thread studies and the ARCH–UX03 exchange, if they were ever exported | Unknown | Evidence behind the joint baseline's summary |
+| 4 | UX's disposition of `START_HERE.md`'s difference from its manifest row | `START_HERE.md`, 2,412 bytes, sha256 `c6046c1df6480a512d523c0e3d56d4510d534cf3a54fc5c5907bf3a260295288` | A clean package manifest |
 
-The full ADR, DOM and DT originals are Architecture's to recover, not the owner's: [decisions.md](../architecture/decisions.md) holds their statuses, and this integration changes none of them.
+Architecture's to recover or reconcile, not the owner's:
+
+| Item | Status |
+|---|---|
+| The full ADR, DOM and DT originals | [decisions.md](../architecture/decisions.md) holds their statuses, and this integration changes none of them |
+| WE-K01 to WE-K06 | No file in the package, the joint baseline, A-003 or P03.3 defines them. Architecture owns their reconciliation (12 Dec 2026). Until then they stay unavailable, and nothing is drafted in their place |
+
+## Outstanding documentation
+
+| Deliverable | Status |
+|---|---|
+| The Product Evolution Register | Neither the package nor this repository holds it. Tracked as a separate documentation deliverable, as Architecture directed on 12 Dec 2026, outside this integration |

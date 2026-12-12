@@ -538,7 +538,7 @@ Design precedence is now the six levels of [ux-design-authority.md](ux-design-au
 | 5 | Approved appearance, theme, branding, crew and illustration specifications. Tier 3 |
 | 6 | Reference compositions, exploratory specimens, historical screenshots and prototypes. Tiers 4 and 5, and both concluded prototypes |
 
-Reading tier-2 specimens at level 3 keeps `owner-rulings-2026-12-10`'s order, tier 2 before tier 3. The package does not say this in words; it is this integration's reading, put to joint review. The joint baseline's UX supplement now ranks: its accepted requirements at level 4, and its candidates, proposals and unresolved corrections nowhere. That settles the Missing row authority.md carried since the import of 12 Dec 2026.
+Reading tier-2 specimens at level 3 keeps `owner-rulings-2026-12-10`'s order, tier 2 before tier 3. The package does not say this in words; it is this integration's reading. Architecture concurred on 12 Dec 2026, subject to UX concurrence; an explicit contract, a ledger correction or a later amendment governs a conflict. The joint baseline's UX supplement now ranks: its accepted requirements at level 4, and its candidates, proposals and unresolved corrections nowhere. That settles the Missing row authority.md carried since the import of 12 Dec 2026.
 
 ### `ship-experience-v1`
 
