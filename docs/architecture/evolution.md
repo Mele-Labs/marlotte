@@ -18,4 +18,6 @@
 | Initial supervision | Resilient independent host | Operation identity, ownership, durable outcomes, lifecycle | Compare keeper/in-Engine, restart/update/interruption/recovery |
 | Evidence briefing | Advanced understanding | Provenance, applicability, scoped access, durable refs | Long absence and correction of stale understanding |
 
+> Amended by [A-003](../amendments/A-003-working-environment.md): WE-F01 to WE-F09 and the unexecuted scenarios WE-T01 to WE-T13 in [working-environment.md](working-environment.md) extend these nine obligations and replace none.
+
 For each slice record actual contract, migration seam, trigger, experiment, result and residual risk. No requirement to build deferred mechanisms now. If a seam fails, redesign before locking in incompatible foundations. No universal graph, workflow engine, global coordinator or speculative registry. Do not promise zero refactoring.

@@ -19,7 +19,7 @@ Two maps were read for this assessment. The first is Marlotte's client, `crates/
 | Contextual panel (§5) | `inspector.rs` is content-agnostic: panel, section and field rows, beside the blocks or as a sheet | batch 5, `2247c25` |
 | Waterline timing (§4) | `waterline` 320 ms is in the motion registry, and Reduce Motion is read | `design/registry/v1.json:102-112`, `theme/mod.rs:346` |
 | Presentation host (§9) | Registered block kinds, a render description, one bounded custom view, a status of Enabled, Disabled or Failed, block identity kept, and unknown instances exported unchanged | `plugin_host/mod.rs` |
-| Engine Room is the Debug place | Owner ruling, 10 Dec 2026. DECISIONS.md already sets the Debug place's rows: raw thread, tool calls, wire events, terminal, checks and log | `principles.md:190`, `DECISIONS.md:59-66` |
+| Engine Room is the Debug place | Owner ruling, 10 Dec 2026. DECISIONS.md already sets the Debug place's rows: raw thread, tool calls, wire events, terminal, checks and log | `principles.md:190`, `DECISIONS.md:61-68` |
 
 ## 2. Gaps and dependencies
 

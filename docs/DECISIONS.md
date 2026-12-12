@@ -56,6 +56,8 @@ He wants a third agent CLI, Gemini, for an artist post, but on 10 Dec he moved i
 
 *7 Dec 2026.* He is "sick of artifacts being stuck to a job and lost when it closes". Whatever a Voyage makes (pages, sketches, drafts, quizzes, plans, screenshots) keeps a stable id, can be searched across the project, and is archived, never deleted. Filing follows `contracts/app.md`: new artifacts go in their originating Voyage and can be moved.
 
+> Amended by [A-003](amendments/A-003-working-environment.md): filing an artifact in its originating Voyage is an association, not ownership. Two Voyages can reference one Ship resource without a copy, and archiving a Voyage keeps the Ship's shared resources (WE-F02, WE-07). The decision above stands.
+
 ## Debugging from day one
 
 *7 Dec 2026.* When the app breaks early, he and agents must be able to get at what happened.

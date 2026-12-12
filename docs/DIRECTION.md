@@ -4,6 +4,8 @@
 
 Marlotte is a project workspace for people working with agents. Fleet is its execution service. A Voyage is a subproject. It can span weeks of design discussion, investigation and delivery, including periods when the next action belongs to a person. A Skiff is an independent agent session that can optionally link back to a Voyage.
 
+> Amended by [A-003](amendments/A-003-working-environment.md): the place this file calls a project is a Ship. A Voyage is a focused objective or body of work within a Ship, and Ship work needs no Voyage. A Ship binds its own working roots: whole repositories, selected directories, files, other resources or none. See [working-environment.md](architecture/working-environment.md).
+
 ## First complete journey
 
 Set up a project and its repositories, land on Home, and choose whether to explore or start a Voyage. Work with the First mate to agree outcomes and approve a specific plan revision. Follow one crew assignment, review its evidence in a Sitting and land eligible work. A second journey revises the plan while unaffected crew continue. A third reopens the project after a quiet week and finds the current state, saved decisions and original evidence.

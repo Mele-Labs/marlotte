@@ -1,6 +1,6 @@
 # Marlotte
 
-Marlotte is a project workspace for people working with agents. You work with a crew of agents on Voyages, which are subprojects that can run for weeks of discussion, investigation and delivery. The First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
+Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. The First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
 
 <!-- Reserved for UX: the canonical application showcase. Add it under docs/ so a README image change builds and publishes nothing. -->
 
@@ -12,12 +12,13 @@ Marlotte is early. Most of what this README describes is specified but not yet b
 |---|---|
 | Crew | The agents working with you. Each crew member has a role, such as Navigator, Bosun or Lookout |
 | First mate | The crew member who agrees outcomes and the plan with you and brings decisions to you |
-| Voyage | A subproject. It can include stretches where the next action is yours |
+| Ship | The place where you and the crew work: its resources, knowledge, crew and Voyages. Work in a Ship needs no Voyage |
+| Voyage | A focused objective or ongoing body of work within a Ship. It can include stretches where the next action is yours |
 | Skiff | A standalone agent session that can link back to a Voyage and share its results |
 | Sitting | Where you review evidence and decide |
 | Engine | Marlotte's own service, which keeps the shared state that the app and the crew work from |
 
-The full vocabulary is in [docs/design/product-terminology.md](docs/design/product-terminology.md). The product direction is in [docs/DIRECTION.md](docs/DIRECTION.md).
+The full vocabulary is in [docs/design/product-terminology.md](docs/design/product-terminology.md). It doesn't define Ship yet, and older docs say project for it; [docs/architecture/working-environment.md](docs/architecture/working-environment.md) defines it. The product direction is in [docs/DIRECTION.md](docs/DIRECTION.md).
 
 <!-- Reserved for UX: crew portraits and an interaction demonstration of the first journey. -->
 
@@ -30,6 +31,7 @@ The full vocabulary is in [docs/design/product-terminology.md](docs/design/produ
 | App | A window that names its build. An installed build puts back the previous build if a new one fails to start, and links the `marlotte` command. The logic to fetch updates exists in `marlotte-delivery`, but the app doesn't use it yet | The workspace: [app contract](docs/contracts/app.md). The UI stack for the shell is still under review: K1 in [docs/SOURCES.md](docs/SOURCES.md#open-conflicts) and D-01 in the [decision ledger](docs/architecture/decisions.md) |
 | Design system | The Voyage row, with a proof that it can be exchanged with an HTML prototype | [Design authority](docs/design/authority.md) |
 | Crew and Voyages | Not built | [Agent contract](docs/contracts/agents.md) |
+| Ships, working roots, pages and terminals | Not built | [Working environment](docs/architecture/working-environment.md) |
 
 No release is Beta or Stable yet. Nightly builds are published as pre-releases on GitHub. They are self-signed with the project's own certificate, not notarised by Apple, so macOS asks you to approve the first launch.
 

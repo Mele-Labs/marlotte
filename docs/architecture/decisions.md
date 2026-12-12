@@ -92,6 +92,8 @@ Receive unchanged Claude findings; record reviewed snapshot and post-baseline de
 | G18 | Local feedback, submission, commit, observed execution distinct | A04/A09/A13 | Immediate feedback during lost acknowledgement |
 | G19 | Organizational undo is new validated intent; external compensation separate | A09/A10/A13 | Undo move while attempt runs |
 
+> Amended by [A-003](../amendments/A-003-working-environment.md): [working-environment.md](working-environment.md) traces WE-01 to WE-08 to P02.3, P03.1, P03.3, P04.1, P06 and gaps G06, G08, G15 and G16. No decision or gap changes status.
+
 
 F06, UX–ARCH 02 and ARCH–UX 03 additions remain applicable throughout slices; direct specialist initiation, instruction incorporation, late results, compound state, organization proposals first, profiles not grants, permission-aware awareness, review-specific configuration and bounded critique. G12 full source recovery remains open. Final joint reconciliation outstanding.
 
