@@ -1,0 +1,601 @@
+{
+  "ledger": "Marlotte design ledger",
+  "version": 21,
+  "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
+  "entries": [
+    {
+      "id": "focus-ring-offset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "R03 Component contract, state rules: \"Focus ring 2pt periwinkle\" (no offset given)",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "decision": "One focus role, 2pt wide, standing 2pt off the control (host.accessibility.focus_ring_width and focus_ring_offset). Flush on a primary fill the ring fails 3:1, so the offset is required."
+    },
+    {
+      "id": "fieldnotes-focus-colour",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "accepted_01_marlotte_appearance_tokens_midnight_fieldnotes.json themes.fieldnotes.colors.focus #2E5A44",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "decision": "Fieldnotes focus is #586FD5 (packs/fieldnotes/pack.json). It holds 3:1 on every ground and control fill a ring sits beside; the lowest is sidebar 3.64. #2E5A44 was 2.09 on code-surface. Midnight focus stays #8FA2F7."
+    },
+    {
+      "id": "focus-spatial-handle",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: keyboard-focused handle ring-2 ring-primary",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "reason": "The keyboard-focused handle draws focus with primary; focus is the focus role, 2pt wide, standing 2pt off the handle on its elevated row.",
+      "specimen": "accepted_05_spatial_drag_handles_previews_insertion_indicators",
+      "markup": [
+        {
+          "find": "bg-selection text-primary ring-2 ring-primary flex",
+          "replace": "bg-selection text-primary ring-2 ring-focus ring-offset-2 ring-offset-elevated flex"
+        }
+      ]
+    },
+    {
+      "id": "focus-collection-row-offset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_03_collection_compact_list_rows: focused row ring-2 ring-focus drawn flush",
+      "rests_on": "Owner ruling 1 (Focus); design lead approval 2026-12-10",
+      "reason": "The focused row's ring is flush; the focus ring stands 2pt off the row on the canvas.",
+      "specimen": "accepted_03_collection_compact_list_rows",
+      "markup": [
+        {
+          "find": "px-2 ring-2 ring-focus rounded-sm",
+          "replace": "px-2 ring-2 ring-focus ring-offset-2 ring-offset-canvas rounded-sm"
+        }
+      ]
+    },
+    {
+      "id": "voyage-atmosphere-asset",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "accepted_01_marlotte_appearance_tokens_midnight_fieldnotes.json packs.celestial-seas.asset images/voyage_atmosphere_horizon.jpg, and the \"voyage_atmosphere_horizon.jpg 1920×1080\" caption in accepted_06_images_visual_artifacts_study_2",
+      "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
+      "decision": "Production asset specification for the voyage.atmosphere illustration slot.",
+      "spec": [
+        "Source 2400×800 px, 3:1 aspect.",
+        "Essential content within the centred 1600 px horizontal safe area and within the centred 680 px vertical region, so wider banner crops keep it.",
+        "Fit: centred cover, aspect preserved, never stretched. The host owns clipping and radius.",
+        "PNG or lossless WebP, sRGB, no text baked in.",
+        "The accessible description comes from the pack manifest.",
+        "Coordinated Midnight and Fieldnotes illustration variants.",
+        "Static artwork at first.",
+        "The slot collapses when the asset is unavailable or invalid (registry v1 illustration voyage.atmosphere fallback collapse).",
+        "Not used in 10B."
+      ]
+    },
+    {
+      "id": "missing-component-sheets",
+      "version": 1,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "settled",
+      "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets, none of which is in the export",
+      "rests_on": "Design lead approval 2026-12-10, relayed by the owner",
+      "decision": "Design will reconcile the ten missing components/*.html paths against the real archive before making replacement specimens. Until then accepted_02_foundational_ui_primitives_sheet is the primitives reference.",
+      "settled_by": "component-sheets-reconciled"
+    },
+    {
+      "id": "drag-gutter-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: a 24px gutter in its text and a 20px (w-5) gutter in its markup; reference-index conflict C left the width open",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "decision": "The 24pt host.layout.drag_gutter is always reserved. The title and content keep their x and width whether the handle is hidden, shown, hovered, focused or held. The handle is 20pt wide, centred in the gutter. resize_hit_min stays 8."
+    },
+    {
+      "id": "gutter-spatial-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_spatial_drag_handles_previews_insertion_indicators: w-5 (20px) handle gutter",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "reason": "The gutter is 24pt in every handle state: the resting and hover gutters widen to w-6, and the 20pt focused handle keeps 2pt either side.",
+      "specimen": "accepted_05_spatial_drag_handles_previews_insertion_indicators",
+      "markup": [
+        {
+          "find": "<span class=\"w-5 text-center text-ink-secondary opacity-0",
+          "replace": "<span class=\"w-6 text-center text-ink-secondary opacity-0"
+        },
+        {
+          "find": "<span class=\"w-5 text-center text-ink-primary cursor-grab",
+          "replace": "<span class=\"w-6 text-center text-ink-primary cursor-grab"
+        },
+        {
+          "find": "class=\"w-5 h-6 rounded-xs bg-selection text-primary ring-2 ring-focus",
+          "replace": "class=\"w-5 mx-0.5 h-6 rounded-xs bg-selection text-primary ring-2 ring-focus"
+        }
+      ]
+    },
+    {
+      "id": "gutter-keyboard-24",
+      "version": 2,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "specimen accepted_05_keyboard_reordering_resize_handle_specs: the grabbed handle's w-5 (20px) gutter",
+      "rests_on": "Owner ruling 3 (Drag gutter); design lead approval 2026-12-10",
+      "reason": "The grabbed handle is 20pt wide and keeps 2pt either side, so its gutter is the reserved 24pt.",
+      "specimen": "accepted_05_keyboard_reordering_resize_handle_specs",
+      "markup": [
+        {
+          "find": "class=\"w-5 h-6 rounded-xs bg-selection text-primary flex",
+          "replace": "class=\"w-5 mx-0.5 h-6 rounded-xs bg-selection text-primary flex"
+        }
+      ]
+    },
+    {
+      "id": "type-and-motion-host-owned",
+      "version": 3,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Export JSON invariant.typographyScale and invariant.motion, which runtime-themes had placed in appearance (text roles with family, weight, size and line height, and named motion); token-reconciliation contradiction 1",
+      "rests_on": "Owner ruling 4 (Type and motion)",
+      "decision": "The type scale, line heights and host.motion_ms are host-owned in registry v1. A pack rebinds font families and the other appearance roles the registry lists only; the loader refuses a pack that sets the rest. Registry v2 may add bounded overrides additively. macOS accessibility settings apply on top of host defaults: Reduce Motion is honoured, text scaling is not yet. Crew and illustration playback runs on each animation's frame_ms, separate from motion_ms."
+    },
+    {
+      "id": "addendum-01",
+      "version": 4,
+      "date": "2026-12-10",
+      "kind": "addendum",
+      "status": "review candidate",
+      "supersedes": "Nothing: it adds design inputs beside the v1 ZIP. Its 10b-fieldnotes.html answers engineering's request for a Fieldnotes 10B specimen; its component-reconciliation.md answers open question missing-component-sheets.",
+      "rests_on": "Marlotte design addendum 01 from design, received 2026-12-10",
+      "archive": "crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip",
+      "sha256": "d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd",
+      "files": [
+        "README.md",
+        "component-reconciliation.md",
+        "10b-fieldnotes.html"
+      ],
+      "decision": "Registered byte for byte beside its .sha256 and never edited. 10b-fieldnotes.html (10B-FN) is a review candidate until its visual validation is accepted, and ranks as a composition: layout and content only, never a component's look. docs/design/reference-index.md#addenda gives each file's status and precedence."
+    },
+    {
+      "id": "component-sheets-reconciled",
+      "version": 4,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "accepted_01_start_here_marlotte_design_system_freeze.md claim of 10 components/*.html sticker sheets; settles open question missing-component-sheets",
+      "rests_on": "Design addendum 01, component-reconciliation.md (2026-12-10)",
+      "decision": "The ten components/*.html sheets do not exist and are not recreated. Each path maps to existing accepted studies in the v1 ZIP, which are its references: alert is Partial, the other nine are Covered visually. Coverage is visual, not proof of behaviour, and each row's remaining work stays open. Every cited study and section exists in the v1 ZIP; docs/design/reference-index.md#the-ten-missing-component-sheets maps them with real paths."
+    },
+    {
+      "id": "midnight-state-surfaces",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Registry v1 optional colours hover (fallback elevated) and pressed (fallback selection), which tie interaction state to elevation; the specimens reuse bg-elevated for hover",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Midnight hover #1D2B38, pressed #223441 and selected #263A46 are semantic state roles, independent of elevation: a hovered, pressed or selected row keeps its own colour whatever surface it sits on.",
+      "spec": [
+        "on-surface #E3E9EE reads 11.79 on hover, 10.49 on pressed and 9.66 on selected.",
+        "Readable muted ink #8FA3B3 reads 5.54, 4.93 and 4.54.",
+        "Midnight focus #8FA2F7 reads 5.97, 5.31 and 4.89."
+      ],
+      "bound_in": "124c92d: packs/midnight/pack.json binds hover and pressed (selection was already #263A46); theme/tests.rs holds text 4.5:1 and focus 3:1 on each."
+    },
+    {
+      "id": "error-chip-status-surfaces",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "R03 colour pair failure / on-failure, which gives only a filled failure treatment; the registry has no status surface roles",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "The error chip uses semantic status surface roles: an accessible failure ink and icon on a subtle failure-tinted surface. A stronger, filled treatment is kept for actionable failures only. The ink and icon hold 4.5:1 on the tinted surface.",
+      "spec": [
+        "Registry roles success-surface, execution-surface, attention-surface and failure-surface, optional, falling back to window (the chip's ground before).",
+        "Midnight: a 12% tint of the status ink over sidebar. success-surface #22343C, execution-surface #213140, attention-surface #2D3135, failure-surface #2C2B35. Each status ink reads 4.96 (failure) or more on its own surface.",
+        "Fieldnotes: an 8% tint over white. success-surface #EEF2F0, execution-surface #EEF2F4, attention-surface #F6F1ED, failure-surface #F7F0EE. Each status ink reads 5.65 (attention) or more on its own surface.",
+        "The shared chip (shared_states.rs State::chip) draws Error and Failed in failure ink on failure-surface. Both offer Retry and the component has no separate non-actionable failure, so it draws no filled variant yet."
+      ],
+      "bound_in": "124c92d: registry/v1.json, both packs, shared_states.rs; theme/tests.rs holds each status ink at 4.5:1 on its surface."
+    },
+    {
+      "id": "block-height-presets",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Nothing in R03 or the export: the 10B specimens size blocks by content",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Block placement offers three height presets: Compact 160, Standard 280 and Tall 440. Resizing stays continuous between and beyond them, a component's own minimum height still holds, and a size the user set is kept."
+    },
+    {
+      "id": "motion-curves-and-durations",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "provisional until native validation",
+      "supersedes": "Export JSON invariant.motion (hover 80, popover 140, inspector 180 and dependency-resolution 240 on one curve), carried as host.motion_ms; token-reconciliation's note that easing is missing",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Named curves and a duration scale. Motion stays host-owned (type-and-motion-host-owned). Every motion is interruptible and follows macOS Reduce Motion.",
+      "spec": [
+        "Curves: standard cubic-bezier(0.2,0,0,1), enter cubic-bezier(0.2,0.8,0.2,1), exit cubic-bezier(0.4,0,1,1), and linear.",
+        "Durations in ms: direct manipulation 0, feedback 80, press 100, fast 140, standard 180, navigation 220, arrival 280, Waterline 320.",
+        "The export's hover 80, popover 140 and inspector 180 fall on feedback, fast and standard. Its dependency-resolution 240 is on no step of the scale."
+      ],
+      "bound_in": "afc1353: registry/v1.json host.motion (curves, durations_ms, transitions, unmapped_ms) replaces host.motion_ms. hover, popover and inspector sit on feedback 80, fast 140 and standard 180; pointer-resize and drag on direct-manipulation 0. dependency-resolution 240 is on no step and stays in unmapped_ms. No host transition animates yet, so none is wired."
+    },
+    {
+      "id": "readable-muted-ink",
+      "version": 5,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "ink-muted #718494 in every Midnight specimen's Tailwind config; token-reconciliation's ink-muted-legacy row, which dropped #718494",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "Midnight ink-muted is the readable #8FA3B3; it holds 4.5:1 on every Midnight surface and state, the lowest is 4.54 on selected. #718494 is kept as the decorative-only role ink-decorative, never used for text: it reads 3.06 on selected and 3.83 on elevated.",
+      "bound_in": "124c92d: registry role ink-decorative (optional, falls back to ink-muted); Midnight #718494, Fieldnotes #767E78 (3.10 on pressed, lowest). theme/tests.rs holds it to 3:1 as a non-text mark and decorative_ink_draws_no_text keeps it off every text role and text paint."
+    },
+    {
+      "id": "fieldnotes-state-surfaces",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "settled",
+      "supersedes": "Fieldnotes hover and pressed falling back to elevated and selection, and selection #DFEAE2, which reads 1.01:1 on sidebar so a selected nav row shows only through ink and weight",
+      "rests_on": "Design review 2026-12-10, which asked engineering to propose values",
+      "decision": "An engineering proposal awaiting design, bound provisionally. No fill can reach 3:1 on sidebar and still hold muted ink at 4.5:1 (a fill would need relative luminance at most 0.23 and at least 0.71 at once), so the selected state's 3:1 is carried by an edge: the new optional role selection-edge, which Fieldnotes binds to primary.",
+      "spec": [
+        "hover #E8E1D2: muted ink 4.76, focus 3.47.",
+        "pressed #E5DDCD: muted ink 4.59, focus 3.35.",
+        "selection #D5E4D9 (was #DFEAE2): muted ink 4.70, focus 3.43, 1.06 on sidebar.",
+        "selection-edge ref primary #2E5A44: 6.35 on sidebar, 5.98 on selection. A component draws it as the selected row's leading or outer edge; none draws it yet.",
+        "Midnight binds selection-edge to selection (no edge): its selected fill reads 1.41 on sidebar and is carried by ink and weight, as the design review approved."
+      ],
+      "bound_in": "124c92d",
+      "settled_by": "fieldnotes-selection-edge"
+    },
+    {
+      "id": "code-output-inks",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing: the 10B Live Verification block draws test output on code-surface, where the status inks read 2.09 to 2.59 in Fieldnotes",
+      "rests_on": "Design review 2026-12-10 (gap); engineering proposal",
+      "decision": "An engineering proposal awaiting design, bound provisionally. Registry roles code-success, code-running, code-failure and code-attention, optional, falling back to the status inks, each at least 4.5:1 on code-surface.",
+      "spec": [
+        "Midnight refs the status inks on #0D141C: success 9.94, execution 8.52, failure 6.58, attention 9.78.",
+        "Fieldnotes code-surface #1A2023 is dark, so it takes the Midnight inks: code-success #86CBBB 8.84, code-running #83B6D9 7.58, code-failure #D98282 5.86, code-attention #E3B47D 8.70."
+      ],
+      "bound_in": "124c92d"
+    },
+    {
+      "id": "crew-art-fit",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: the crew manifest had no pack-level fit, only each asset's own",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "A crew pack declares fit: contain (the default when absent) or cover. Aspect ratio is always kept and art is never stretched. The host owns the frame geometry and clipping.",
+      "bound_in": "e0d8b44: pack.rs reads a crew pack's fit, contain when absent; an asset's own fit overrides it and other kinds are refused the field. design_lab/tests.rs renders the avatar with contain, cover and no field."
+    },
+    {
+      "id": "pack-manifest-fields",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: crew characters and illustration descriptions had no manifest field",
+      "rests_on": "Design review 2026-12-10",
+      "decision": "A crew pack may name and describe the character for each registry crew role. Every illustration asset carries a non-blank accessible description. The manifest keeps deny_unknown_fields.",
+      "bound_in": "e0d8b44: pack.rs characters and description; docs/contracts/runtime-themes.md lists the fields. No component reads either yet."
+    },
+    {
+      "id": "fieldnotes-card-header",
+      "version": 6,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "2b4a60f's Fieldnotes card, elevated in a divider border with no header tint",
+      "rests_on": "Design review 2026-12-10: the approved card, as validation 02 and 10B-FN draw it",
+      "decision": "A Fieldnotes block card is elevated in a divider border under a sidebar-tinted header strip with a divider rule below it. Midnight keeps A1's borderless card of one fill.",
+      "bound_in": "c8e94ed: registry role card-header (optional, falls back to card); Fieldnotes refs sidebar. page.rs fills an absolute strip behind the header, 49pt, ruled in card-border, following the card's fill on hover, focus and hold. design_lab/tests.rs holds both themes; all seven Midnight design-lab shots are byte-identical."
+    },
+    {
+      "id": "renderer-chromium-159",
+      "version": 7,
+      "date": "2026-12-10",
+      "kind": "correction",
+      "status": "approved",
+      "supersedes": "The reference renders cut with Chromium 151.0.7922.34 (headless shell 1234), which no file in the repository pinned",
+      "rests_on": "Coordinator ruling: take the Chromium of the pinned playwright-core; the lockfile makes the pipeline reproducible",
+      "reason": "capture.cjs now loads playwright-core 1.66.0-alpha-2026-11-18 from package-lock.json, whose browsers.json asks for Chromium 159.0.8154.6 (headless shell 1255). One reference hash was re-blessed: shared-states.offline.fieldnotes, from ad367be90a40cb16bc4524c45dc2358c9adef88af1b8efdb82403a4d48afb3c8 to 1513afbf8bfed278e72da772950274e96d80cf64ceaddd6abc1566f84f096502. The cause is text rasterisation: Chromium 159 draws the same Courier and Helvetica faces, in the same text boxes, with different glyph shapes and advances (the mono header caption and the em dash in the body); the specimen, the corrections, the fonts used and the layout are unchanged. The other 19 reference hashes held. Its audit score read 37.5% before and after.",
+      "bound_in": "capture.cjs and package-lock.json: playwright-core, postcss 8.5.34 and tailwindcss 3.4.17 are pinned in design/fixtures/visual-check, and setup.sh installs them with the headless shell. The two 10B compositions were re-rendered at device scale 2 in the same run."
+    },
+    {
+      "id": "pack-side-limit-2400",
+      "version": 8,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Engineering's MAX_SIDE of 2048 pixels in crates/marlotte/src/theme/pack.rs, which no design decision set and which refused the approved 2400x800 voyage.atmosphere art",
+      "rests_on": "voyage-atmosphere-asset (version 1): source 2400x800 px; design's illustrations-01 package at that size",
+      "decision": "A pack image side may be 1 to 2400 pixels, declared and decoded, for every kind. One bound keeps a decoded image within 2400 x 2400 x 4 bytes, 22 MiB.",
+      "bound_in": "ddd789f: pack::MAX_SIDE 2400; an_illustration_side_may_be_2400_pixels in crates/marlotte/src/theme/tests.rs loads 2400x800 and refuses 2401 declared and decoded; docs/contracts/runtime-themes.md states the limit."
+    },
+    {
+      "id": "voyage-atmosphere-art",
+      "version": 8,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The 1376×768 atmosphere PNG inlined in 17 specimens (sha256 prefix a60ff6a2eceb), which stood in for the voyage.atmosphere asset; no production art filled the slot",
+      "rests_on": "voyage-atmosphere-asset (version 1); design's illustrations-01 package, sha256 754ea2ebeaf5053cacef44f756dc61ae6d9530124626ff6fa5fb46bae5f2e857, its two approved voyage.atmosphere variants",
+      "decision": "Design's two voyage.atmosphere illustrations ship as built-in illustration packs, copied byte for byte. Midnight follows Voyage Midnight and Fieldnotes follows Voyage Fieldnotes until the person picks either pack or none.",
+      "spec": [
+        "crates/marlotte/design/packs/voyage-midnight/voyage-atmosphere-midnight.png: 2400×800, sha256 641c22649d69d011071c8f444fd85696891dfef873ef4f5b83d61f3d957407ab.",
+        "crates/marlotte/design/packs/voyage-fieldnotes/voyage-atmosphere-fieldnotes.png: 2400×800, sha256 23a42daf086386e44ac3306ac7ac9ccdaf86999791ad70db6d91fc1c8a33aa25.",
+        "Upscaled: the inventory gives source_dimensions 2172×724, so each image is about 10.5% larger than its generated original.",
+        "Design's package gives no attribution or redistribution terms; each pack.json says so.",
+        "The package ZIP is not kept in the repository; the hashes above identify its files."
+      ],
+      "bound_in": "7ffd975: the two packs and their install at startup; e50843c: default_illustration on each appearance and the Follow, pack and none picks; 690ba78: the Design Lab's voyage-atmosphere entry."
+    },
+    {
+      "id": "control-roles-provisional",
+      "version": 9,
+      "date": "2026-12-10",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "The specimens' opacity modifiers primary/20 and primary/40, which R03 forbids (token-reconciliation proposes primary-tint instead), and divider as a control's only edge, which reads 1.24 to 1.26:1 at its worst and fails WCAG 1.4.11's 3:1",
+      "rests_on": "Engineering proposal for the shared updater controls; token-reconciliation.md, Opacity modifiers",
+      "decision": "An engineering proposal awaiting design, bound provisionally. Registry roles primary-tint (optional, falls back to selection) and control-border (optional, falls back to divider).",
+      "spec": [
+        "primary-tint is a subtle primary-hued surface, such as the updater's update-ready state. Midnight #1E2E35, primary at 12% over surface: primary 7.53, ink-primary 11.46; against surface 1.26, sidebar and card 1.19. Fieldnotes #D3D7CC, primary at 18% over surface: primary 5.39, ink-primary 10.78; against surface 1.32, sidebar 1.18, card 1.46.",
+        "On Fieldnotes primary-tint ink-muted reads 4.24 and focus 3.09, so muted text does not belong on it; ink-secondary reads 5.34. On Midnight's, ink-muted reads 5.38 and focus 5.80.",
+        "control-border is a control's sole edge (select, text area, checkbox), at least 3:1 on window, canvas, surface, sidebar, elevated and card. Each is the lowest ink-muted-over-divider blend in 1% steps that clears 3:1 on its worst ground. Midnight #617382 (55%): 3.02 on elevated, 3.40 on sidebar and card, 3.61 on canvas and surface, 3.78 on window. Fieldnotes #82857D (68%): 3.02 on sidebar, 3.13 on window, 3.39 on canvas and surface, 3.75 on elevated and card.",
+        "control-border is under 3:1 on the state fills: Midnight hover 2.94, pressed 2.62, selection 2.41; Fieldnotes hover 2.88, pressed 2.78, selection 2.84.",
+        "No component draws either role yet. Both appearance packs ship at 1.3.0."
+      ],
+      "bound_in": "e13455a: registry/v1.json primary-tint and control-border; both appearance packs bind them at 1.3.0 (theme::BUILT_IN_VERSION). both_appearances_meet_the_contrast_minimums in crates/marlotte/src/theme/tests.rs holds primary and ink-primary at 4.5:1 on primary-tint and control-border at 3:1 on the six grounds."
+    },
+    {
+      "id": "ux-review-capability",
+      "version": 10,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "docs/design/reference-index.md §Precedence: the design lead's five-tier table as the only order of design sources",
+      "rests_on": "Owner direction 2026-12-10: the request establishing Marlotte's UX review capability, sections 3 and 4; the ux-review-capability proposal, approved by the owner as written",
+      "decision": "The owner's design principles are owner direction and rank in step 1; they supersede nothing by name, so an earlier decision they disagree with holds until the owner rules. The owner's five-step precedence replaces the tier table: R03 and approved amendments, tier-2 specimens, compositions, native Design Lab evidence, exploratory work. A user-facing change gets an independent UX review.",
+      "spec": [
+        "docs/design/principles.md: the principles word for word, and the disagreements to settle.",
+        "docs/design/authority.md: the five steps, each tier's step, and the status index.",
+        "Tier 3 (appearance theme and pack specs) sits in step 1, above tier-2 specimens; open until the owner confirms.",
+        "docs/design/ux-review-workflow.md: triggers, dispatch, input contract and finding statuses; docs/design/reviews/ holds the records."
+      ],
+      "bound_in": "f53b98e: the UX review docs and .claude/agents/ux-reviewer.md."
+    },
+    {
+      "id": "expedition-crew-portraits",
+      "version": 11,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "reference-index.md, Crew packs: \"Marlotte ships no Expedition Crew art. The built-in crew is the role monogram.\" No crew art had shipped; the specimens' crew art is a remote hotlink that must not be fetched or shipped",
+      "rests_on": "Owner's ruling 2 (the crew's identities); design's crew-01 package, sha256 102b296cf99a3fdadfb6ee5c9aa11280dc9fd487c7911766931cdbf003ffbe39, its approved Expedition Crew v1 neutral portraits",
+      "decision": "Design's seven neutral portraits ship byte for byte as the built-in crew pack expedition-crew 1.0.0, contained, with a characters map. It installs with the app and is the person's pick, apart from appearance and illustration; the default crew stays none, so a role draws its monogram until it is picked. Thinking and working draw each role's neutral through the crew chain; nothing animates.",
+      "spec": [
+        "crates/marlotte/design/packs/expedition-crew/first-mate.neutral.png: 512×512, sha256 58fb537d32715da5a3ee74aad37d8d83c2899b22c7b4948e5f61c786db25821f.",
+        "navigator.neutral.png: 512×512, sha256 cbab0cbb99b821e43e9a06cef657c8b74da938d33e9969f0e49038eb9e07f52f.",
+        "bosun.neutral.png: 512×512, sha256 1bfcb908c679c57db6651855e8c82913b0d0be118b96de2670652d670217a3fc.",
+        "carpenter.neutral.png: 512×512, sha256 c82313f4ded8faf4a965340da172f5ee093de537a2f5bce00a62e1cc64f38861.",
+        "lookout.neutral.png: 512×512, sha256 99a7933f465233221a78a7efebd5c636720709efc792b5d9f58983f61743f20c.",
+        "surveyor.neutral.png: 512×512, sha256 ba90e0bdc8a3de8431374be67dbb9cac15f11ece047704c5e6aad5a0c47651b1.",
+        "quartermaster.neutral.png: 512×512, sha256 3025c7cd266cf4d73b225b07b9174016b1b9284b168cda84070e955e92ebddbd.",
+        "Inventory to pack.json: pack becomes label; version 1 becomes 1.0.0; role and state become the asset key role.neutral; file becomes path; sha256, width and height carry over; each asset's fit contain becomes the pack's fit; species becomes characters[role].name, with a description written from the art for design to confirm; color has no field and is not carried.",
+        "Design's package gives no attribution or redistribution terms; pack.json says so.",
+        "Every portrait's alpha is binary, 0 or 255, with black under the transparent area: no light fringe, no leftover checkerboard, and straight and premultiplied draw alike. Opaque boxes all end at y 496 of 512; tops run 61 to 133 and alpha centroids 290 to 330 down.",
+        "The package ZIP is not kept in the repository; the hashes above identify its files.",
+        "For design 1: each role's inventory color (#8FA2F7 to #D99585) has no place in the pack schema. Is it a per-role accent, and if so what draws it?",
+        "For design 2: attribution and redistribution terms.",
+        "For design 3: confirm the seven character descriptions in pack.json.",
+        "For design 4: with binary alpha and gpui's unmipmapped sampling, outlines stair-step at 24 and 32 pt and fine whiskers break up. Anti-aliased edges, or renditions drawn for the small sizes, would fix it.",
+        "For design 5: the portraits are framed differently. The opaque top varies by 72 source pixels and the centroid by 40, so heads sit at different heights in a row of avatars.",
+        "For design 6: thinking and working poses, and posters, which runtime-themes asks design to supply."
+      ],
+      "bound_in": "952b1f9: the pack, its install at startup (theme::BUILT_IN_CREWS), the Design Lab's crew-portraits entry and the tests in crates/marlotte/src/theme/tests.rs and design_lab/tests.rs."
+    },
+    {
+      "id": "owner-rulings-2026-12-10",
+      "version": 12,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "authority.md and ux-review-capability: tier 3 (appearance theme and pack specs) in step 1, above tier-2 specimens. principles.md disagreements 1 and 2, now settled. ux-review-workflow.md: the row \"Implementation review of substantial UI: not decided by the owner\". accepted_04_action_card_collaborative_clarification: its optional plain-text field as the only answer",
+      "rests_on": "Owner, quiz UX review principles round 1, and owner message, 2026-12-10",
+      "decision": "Five owner rulings. 1. Tier 3 theme and pack specs do not rank above accepted tier-2 specimens: step 1 is R03 plus approved versioned amendments (tier 1 and every ledger amendment and correction), step 2 is canonical tier-2 specimens, tier 3 sits after step 2 and before step 3 as the tier table always had it, then compositions (tier 4), Design Lab evidence, and exploratory mockups (tier 5). 2. Crew art motion: the working loop stays. Crew art is otherwise static, and an avatar may play a small bounded loop while working, as docs/DECISIONS.md says. This settles principles.md disagreement 1. 3. Engine Room and the Debug place are one place, named Engine Room. This settles principles.md disagreement 2. 4. Implementation review of substantial UI uses the ux-reviewer subagent. 5. Marlotte's quiz, the collaborative clarification action card (specimen accepted_04_action_card_collaborative_clarification, tier 2), must take rich answers: typed text plus images and screenshots. The specimen today has only an optional plain-text field. Where a rich answer attaches (the whole answer, each option, or in place of an option) is not decided. The owner wants to work it out through design, and it is sent to design in the checkpoint.",
+      "spec": [
+        "docs/design/authority.md: the precedence table puts tier 3 after step 2 and before step 3; the Missing row on tier 3 is closed.",
+        "docs/design/principles.md: disagreements 1 and 2 are settled; Engine Room is also the Debug place.",
+        "docs/design/ux-review-workflow.md: implementation review of substantial UI uses the ux-reviewer subagent.",
+        "docs/design/reference-index.md: the accepted_04_action_card_collaborative_clarification row records that answers take text plus images and screenshots.",
+        "Open, for design: where a rich quiz answer attaches (whole answer, each option, or in place of an option)."
+      ],
+      "bound_in": "24f69ca: authority.md, principles.md, ux-review-workflow.md and the reference-index row for the clarification card."
+    },
+    {
+      "id": "owner-rulings-2026-12-10-round-2",
+      "version": 13,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "principles.md disagreements 4 and 5, now settled. type-and-motion-host-owned and runtime-themes.md §Type and motion: Marlotte follows the system Reduce Motion setting and has no in-app preference. expedition-crew-portraits: \"The default crew stays none, so each role draws its monogram until the pack is picked\", once a crew picker exists. ux-review-workflow.md: the Dispatch rows that start a separate Armada Job for a proposal review or a review of a new shared component, and the row that left it to the Job to choose a mechanism for substantial UI implementation review",
+      "rests_on": "Owner, quiz UX review principles round 2, 2026-12-10",
+      "decision": "Five owner rulings. 1. Reduce Motion: Marlotte gets its own in-app override with three values, System, On and Off, defaulting to System, which follows macOS. It extends type-and-motion-host-owned, which honoured only the system setting. It is not built yet. This settles principles.md disagreement 4. 2. The Voyage route ship stays. It moves only from real plan progress (steps done), never decoratively. Reviewers check that it never moves without a real step done. This settles principles.md disagreement 5. 3. The definition of small work in ux-review-workflow.md, under Small or substantial, is confirmed as written. 4. Default crew: once a crew picker exists, a new install shows the Expedition Crew (expedition-crew-portraits). Until a picker exists the default stays none and each role draws its monogram. 5. Reviews use subagents, not Jobs. The owner said \"Stop dispatching jobs, use subagents\". Every UX review, proposal or implementation, small or substantial, uses the ux-reviewer subagent (in another harness, its own subagent told to read ux-review.md). Separate Armada Jobs are no longer used for reviews. The fallback checkpoint stays, for when no subagent can run. Review records already written stay as they are.",
+      "spec": [
+        "docs/design/principles.md: disagreements 4 and 5 are settled, and the Motion section records the Reduce Motion ruling. Disagreement 3 (text scaling) stays open.",
+        "docs/design/authority.md: the Missing row on the disagreements names only 3 as open; an Approved row records these rulings.",
+        "docs/design/ux-review-workflow.md: the owner confirmed the Small or substantial definition; the Dispatch intro and table name the ux-reviewer subagent for every review and keep the fallback checkpoint.",
+        "docs/contracts/runtime-themes.md: Type and motion records the in-app Reduce Motion override, not built yet.",
+        "Not built: the in-app Reduce Motion setting (System, On, Off, default System) and the crew picker with the Expedition Crew as the new-install default."
+      ],
+      "bound_in": "341c3bd: principles.md, authority.md, ux-review-workflow.md and runtime-themes.md."
+    },
+    {
+      "id": "design-lead-clarifications-2026-12-10",
+      "version": 14,
+      "date": "2026-12-10",
+      "kind": "clarification",
+      "status": "approved",
+      "supersedes": "Nothing: it clarifies, and the precedence in authority.md is unchanged",
+      "rests_on": "ux-review-capability, owner-rulings-2026-12-10, owner-rulings-2026-12-10-round-2; design lead approval, relayed by the owner, 2026-12-10",
+      "decision": "Two design lead clarifications. 1. Authority: the UX review instructions were not meant to promote theme and pack specs above accepted tier-2 specimens. R03 and explicitly approved design amendments stay canonical. Tier-2 specimens govern component appearance, geometry and interaction states. Theme and pack specs govern semantic token bindings, asset resolution and permitted theme-specific variation. Where these overlap, the existing precedence decides (tier 2 before tier 3), unless an explicitly approved amendment establishes an exception. 2. Small or substantial: the definition in ux-review-workflow.md is approved as written. Small, localized changes that follow established design specifications need one independent implementation review. Work is classified by its impact, not its implementation size: a small code change to a widely shared component or a critical user workflow can still warrant two reviews. The independent reviewer may reclassify work as substantial when it finds broader design implications. Engineering agents classify autonomously, and the owner is not asked to approve routine classifications, only a genuinely new design decision.",
+      "spec": [
+        "docs/design/authority.md: a section, What each source governs, and the Approved row for this entry. The precedence and the tier table are unchanged.",
+        "docs/design/ux-review-workflow.md: Small or substantial gains three points: classify by impact, the reviewer may reclassify as substantial, and the implementing agent classifies without asking the owner.",
+        "docs/design/ux-review.md and .claude/agents/ux-reviewer.md: the reviewer may reclassify small work as substantial and says so, and why, in its record."
+      ],
+      "bound_in": "0984b8e: authority.md, ux-review-workflow.md, ux-review.md, ux-reviewer.md and the ledger."
+    },
+    {
+      "id": "text-size-setting",
+      "version": 15,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "principles.md disagreement 3, now settled. Its holding line, \"a reviewer records text scaling as unavailable evidence, never as a pass\", is superseded only once the in-app text size setting is built; until then that holding stays",
+      "rests_on": "type-and-motion-host-owned, owner-rulings-2026-12-10-round-2; owner, quiz UX review principles round 3, 2026-12-10",
+      "decision": "Asked how Marlotte should handle larger text for people who need it, the owner chose an in-app text size setting, like the Reduce Motion override, and added that keyboard shortcuts for zooming like a browser should work as well. The in-app text size setting scales Marlotte's text roles on top of the registry's fixed point sizes, alongside the Reduce Motion override. Browser-style zoom shortcuts change and reset it: Command+ (and Command=) for larger, Command- for smaller, Command 0 to reset. It is not built yet. Its steps, minimum and maximum, and where the choice persists are for design and are not specified here. This settles principles.md disagreement 3, the last open one. Until the setting is built, the disagreement's holding stands: a reviewer records text scaling as unavailable evidence, never as a pass. Whether Marlotte also reads the macOS text size is still open.",
+      "spec": [
+        "docs/design/principles.md: disagreement 3 is settled, and the Accessibility list's text scaling item records the ruling. All five disagreements are now settled.",
+        "docs/design/authority.md: an Approved row records this ruling; the Missing row on the disagreements is removed, and the Missing row on honouring macOS text scaling notes the in-app setting is ruled while reading the macOS text size stays open.",
+        "docs/contracts/runtime-themes.md: Type and motion records the ruled in-app text size setting and the zoom shortcuts, not built yet.",
+        "Not built: the in-app text size setting and the zoom shortcuts (Command+ and Command=, Command-, Command 0). Open, for design: its steps, minimum and maximum, and persistence scope."
+      ],
+      "bound_in": "f1c513c: principles.md, authority.md, runtime-themes.md and the ledger."
+    },
+    {
+      "id": "voyage-slice-rulings-2026-12-10",
+      "version": 16,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The accepted_05 specimens' drag preview: `shadow-2xl` and `rotate-1` in accepted_05_spatial_drag_handles_previews_insertion_indicators, and `shadow-lg` on the preview in accepted_05_spatial_drop_targets_modifiers_placement_lifecycle. reference-index.md conflict D (shadows), for the drag preview only: the elevation token it said the preview needed is not needed. authority.md, the Missing row \"An elevation token for the drag preview: none exists\"",
+      "rests_on": "drag-gutter-24, focus-ring-offset, ux-review-capability; owner, quiz Voyage slice round 1, 2026-12-10",
+      "decision": "Four owner rulings, answering D1 to D4 of docs/design/reviews/2026-12-10-voyage-slice-proposal.md (findings 2 to 5). 1. D1, the undo toast after a move (finding 2): the second option, not the reviewer's pick. The toast hides after 5 s, and stays while hovered or focused. Otherwise as the reviewer's pick: it sits at the bottom centre of the workspace, one at a time (a new move replaces it), and its Undo restores the block's place and size as the same single edit as Command-Z, announced once through the status region. Command-Z stays the guaranteed path, because a keyboard or VoiceOver user can lose the toast before reaching it. 2. D2, the drag preview (finding 3): flat lift. The preview takes the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, with the Move or Copy badge. The origin shows a dashed placeholder at the block's size. No shadow token. This supersedes the accepted_05 specimens' `shadow-2xl`, `rotate-1` and `shadow-lg` preview, and settles conflict D in reference-index.md for the drag preview. 3. D3, the keyboard move between columns (finding 4): while a block is held, Left and Right move the aim to the same position in the next column, clamped to its end, and the live region says, for example, \"Column Right, position 2 of 3\". This adds to accepted_05_keyboard_reordering_resize_handle_specs, which specifies Space, Up, Down, Enter, Escape and Option-Left and Option-Right for column width, and nothing for moving between columns. 4. D4, Option-drag copy (finding 5), in the owner's words: \"Option-drag creates a second live view of the same underlying source, with a new block identity and independent placement, dimensions and view configuration. It must not restart execution, duplicate Jobs or create duplicate underlying resources. Respect plugin-declared multi-view capability. For unsupported plugins, communicate that copying is unavailable before drop. The inspector should identify the shared source. Removing either view must not implicitly delete the underlying source or cancel its execution. Static snapshots and independent source duplication should be separate explicit operations, outside the first slice.\" Keyboard: Option held with Space picks up a copy, from the reviewer's pick, which the owner chose.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records these rulings; the Missing row on an elevation token for the drag preview is removed, because flat lift needs none.",
+        "docs/design/reference-index.md: conflict D records that this entry settles it for the drag preview, and the accepted_05 keyboard row notes the column move. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the Voyage slice proposal review's Resolution: findings 2, 3, 4 and 5 are resolved by this ruling. D5 (finding 7) and the other findings stay open.",
+        "Not built: the toast, the flat-lift preview and its dashed placeholder, the column move by keyboard with its live-region string, and the Option-drag and Option-Space copy with the per-plugin multi-view capability, the unavailable state shown before drop, and the inspector's shared-source line. Role names for the preview's fill and edge pair and the contrast test that covers them are for engineering to propose."
+      ],
+      "bound_in": "1cfd8fa: authority.md, reference-index.md, findings.md, the Voyage slice proposal review and the ledger."
+    },
+    {
+      "id": "drag-preview-flat-lift-spec",
+      "version": 17,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: it refines D2 of `voyage-slice-rulings-2026-12-10` (flat lift) and does not replace it. The shadow-free direction of R03 and of v16 stands.",
+      "rests_on": "voyage-slice-rulings-2026-12-10, drag-gutter-24, focus-ring-offset; owner, 2026-12-10",
+      "decision": "The owner's ruling of 10 Dec 2026 refining the drag preview, in his words: \"Use flat lift. Preserve R03's no-shadow direction. Use the actual block representation with an elevated surface, a semantic 1pt drag edge meeting the required 3:1 contrast, no rotation, and a compact Move/Copy indicator. Preserve the source placeholder and show a clear insertion target. The preview must follow the pointer immediately without easing or lag. Validate the drag edge and preview separation in both themes. Introduce a shadow only if native usability testing demonstrates that flat lift is insufficient and an explicit design amendment is approved.\"",
+      "spec": [
+        "docs/design/authority.md: the Approved row for the v16 drag-preview ruling points at v17 as its refinement.",
+        "docs/design/reference-index.md: conflict D and the two accepted_05 rows that cite the flat lift note that v17 refines it. The specimens are frozen and are not edited.",
+        "docs/design/reviews/2026-12-10-voyage-slice-proposal.md, Resolution, finding 3: the refinement is added. Finding 3 stays resolved.",
+        "Contrast, WCAG relative luminance, computed 10 Dec 2026 from the packs' bindings, with `primary` as the candidate edge. Midnight (`midnight/pack.json`): `primary` #86CBBB against `elevated` #1B2936 is 7.96:1, and against `canvas`/`surface` #101923 is 9.51:1. Fieldnotes (`fieldnotes/pack.json`, the light pack): `primary` #2E5A44 against `elevated` #FFFFFF is 7.89:1, and against `canvas`/`surface` #F7F3EA is 7.12:1. All four pairs meet 3:1, so no pair is an open item and no new token is named. The fill alone does not separate the preview: `elevated` against `canvas` is 1.20:1 in Midnight and 1.11:1 in Fieldnotes, so the 1pt edge carries the separation. This is a calculation from the pack values, not the validation the ruling asks for.",
+        "Open validation items: the edge and the preview's separation from the surface behind it are to be validated in both themes in the native app, and the contrast test for the preview's edge pair (named in v16) must cover them. Not built: the preview as the block's actual representation, the Move/Copy indicator, the insertion target, and a preview that follows the pointer with no easing or lag. Role names for the preview's fill and edge pair are still for engineering to propose; this entry names only the pack's existing `elevated` and `primary`."
+      ],
+      "bound_in": "57f7e8d: authority.md, reference-index.md, the Voyage slice proposal review and the ledger."
+    },
+    {
+      "id": "quiz-agent-pictures",
+      "version": 18,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Ruling 5 of `owner-rulings-2026-12-10` (ledger v12), as recorded: that the quiz must take rich answers from the person, typed text plus images and screenshots, and that where a rich answer attaches is open. The owner has said it misread him. authority.md, the Approved row's \"quiz answers take text plus images and screenshots\" and the Missing row \"Where a rich quiz answer attaches\"; reference-index.md, the `accepted_04_action_card_collaborative_clarification` row's \"answers take text plus images and screenshots\"",
+      "rests_on": "owner-rulings-2026-12-10; owner, 2026-12-10, and the take \"Rich quiz answers: where they attach\"",
+      "decision": "This corrects how ruling 5 of `owner-rulings-2026-12-10` was recorded and settles the question it left open. The owner, 10 Dec 2026, in his words: \"I think its interesting allowing me to provide images or paste, but honestly I was talking more about the agent that proposed the quiz and asked me the questions could attach assets to the answers to help me when reading and answering quizzes.\" 1. The agent asking a quiz may attach pictures (images, screenshots, mocks) to its options, to help the person read and answer. This is the agent's side, not the person's answer. It applies to the collaborative clarification action card (specimen `accepted_04_action_card_collaborative_clarification`, tier 2). 2. Placement, chosen by the owner from three takes in \"Rich quiz answers: where they attach\": \"A large picture on each option\". Rejected: \"A thumbnail beside each option\" and \"One picture for the whole question\". Each option is a card with a large picture above its label and cost. The cards sit side by side in a grid (three columns in the take, at 600pt wide). The recommended option comes first and is marked. A picture opens full size on click. 3. Person-side images and pasted screenshots in an answer were not asked for. They are not part of this ruling, which neither rules for nor against them. The specimen's optional plain-text field stays as it is.",
+      "spec": [
+        "docs/design/authority.md: the Approved row for v12 says what the owner meant and points at this entry. The Missing row on where a rich quiz answer attaches is removed, because this entry settles it. Three Missing rows record the open items below. The Superseded table gains a row for the v12 wording.",
+        "docs/design/reference-index.md: the accepted_04_action_card_collaborative_clarification row records the agent's pictures on options instead of rich answers from the person. The specimen is frozen and is not edited.",
+        "docs/design/design-ledger.md: a note under v12 ruling 5 points here. The v12 entry text and its JSON stay as recorded.",
+        "Open, for design: how the grid behaves at narrow widths and with two or four options; a picture's accessible name or alt text; what an option without a picture looks like in a question where others have one.",
+        "Not built: the option cards with pictures, the grid, the recommended-first mark and the full-size open on click. The tier-2 specimen has none of them."
+      ],
+      "bound_in": "fa4ed8a: authority.md, reference-index.md and the ledger."
+    },
+    {
+      "id": "voyage-slice-rulings-2026-12-10-round-2",
+      "version": 19,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in an earlier ledger entry. It supersedes the owner's earlier pick of the take \"page\" in \"Where the Update list opens\", as revision 3 of the Update channel sketch draws it: the \"2 new\" count badge on the Updates sidebar entry, and the Previews tab among the channels. The Updates page stays, as Build history. It also supersedes the Update channel proposal's own wording for the regular-build feedback destination, \"Saved on this Mac for the next Job working on Marlotte\", and the option's wording that placed the feedback list in Armada",
+      "rests_on": "voyage-slice-rulings-2026-12-10; owner, quiz Voyage slice round 2, 2026-12-10",
+      "decision": "Four owner rulings, from the quiz Voyage slice round 2. Each option's description is what the owner saw when he picked it. 1. D5, the workspace below 1440 (Voyage slice finding 7, docs/design/reviews/2026-12-10-voyage-slice-proposal.md): \"Adapt in steps\". The sidebar drags between 200 and 320. The inspector becomes a sheet below about 1100. The sidebar becomes an overlay below 1024, and keeps its saved width. The columns stack at 768 and 360. The cost, as shown: it needs breakpoint roles and four renders per theme, and it waits on design's 10A layout below 1024. Rejected: \"Same columns, scroll sideways\" and \"Fixed 240 sidebar\". 2. Update channel finding 8, choosing a channel whose newest build is older than the running one, for example Nightly 61 to Stable (docs/design/reviews/2026-12-10-update-channel-proposal.md): \"Wait until it passes\". There is no downgrade. For that case the popover says \"You'll move to Stable when Stable passes Nightly 61\". Rejected: \"Ask, then downgrade\" and \"Downgrade at once\". 3. Update channel finding 9, the Updates page beside the popover: \"Keep it as Build history\". The popover's \"Build history\" opens the page. There is no \"2 new\" count badge. Previews are listed apart from channels. Rejected: \"Keep it as you picked it\" and \"Drop it, popover only\". 4. Update channel finding 10, where feedback on a regular build goes: \"A Marlotte feedback list\", with the owner's note, which overrides the option's wording that placed the list in Armada: \"Stored as numbered reports in Marlotte's Fleet, readable from the CLI and API; the footer names the report number.\" The footer of the feedback composer for a regular build therefore names a report number. docs/contracts/fleet.md gives the capture side: report capture, and Project Posts that subscribe to incoming reports. Marlotte's Fleet is not built yet. A separate Job (8b03ffe6) is planning its first slice: the daemon, the catalogue, the report store and `marlotte reports list` and `marlotte reports show`.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records these rulings. One Missing row records design's 10A layout below 1024, which ruling 1 waits on. No existing Missing row is settled by them.",
+        "docs/design/reference-index.md: conflict G, the sidebar, records the drag limits and the overlay below 1024. docs/design/token-reconciliation.md: the `sidebar_width` row records the limits. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the two reviews' Resolution: Voyage slice finding 7 and Update channel findings 8, 9 and 10 are resolved by ruling. Their acceptance criteria that ask for drawings and builds stay with the build.",
+        "Not built: the sidebar's 200 to 320 drag limits and its overlay below 1024, the inspector sheet below about 1100, the stacked columns at 768 and 360, the registry roles for the limits and breakpoints (for engineering to propose), and the four renders per theme. Ruling 1 waits on design's 10A layout below 1024.",
+        "Not built: the popover's wait message and the drawn state for a channel whose newest build is older. The state for a channel whose newest build is newer is still to be drawn (finding 8's acceptance). The Build history link, the Updates page without the count badge, and previews listed apart from channels are not built. The feedback list and the footer's report number are not built, and they depend on Marlotte's Fleet, which does not exist yet: Job 8b03ffe6 is planning its first slice."
+      ],
+      "bound_in": "7a9fe54: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
+    },
+    {
+      "id": "fieldnotes-selection-edge",
+      "version": 20,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in R03 or the export. It settles the open question `fieldnotes-state-surfaces` (ledger version 6): the engineering proposal's Fieldnotes `hover` #E8E1D2, `pressed` #E5DDCD, `selection` #D5E4D9 and `selection-edge` (ref `primary`) were bound provisionally and are now approved as proposed. It also supersedes the old Fieldnotes `selection` #DFEAE2, which read 1.01:1 on `sidebar`, in token-reconciliation's `selection` row",
+      "rests_on": "owner, picture takes \"Fieldnotes selected row\", question \"How should a selected row look in Fieldnotes, in the sidebar and in menus?\", 2026-12-10",
+      "decision": "The owner chose \"Light fill with a 1pt green outline\". In every Fieldnotes list and menu, the sidebar and the select menus included, a selected row or item has the `selection` fill #D5E4D9, a 1pt inset outline in the `selection-edge` role (a reference to `primary` #2E5A44, 6.35:1 on the `sidebar` #EDE6D8 and 5.98:1 on the selection fill), a semibold label in `ink` #1F2421 (11.95:1 on the selection fill), and count or meta text that stays `ink`. Hover is #E8E1D2 and pressed is #E5DDCD, the values that were proposed, now approved. Rejected: \"Light fill, bold text only\", because the fill is 1.06:1 on the sidebar, below 3:1, and \"Solid green fill, white text\", because it is louder than Midnight's selection and competes with the primary buttons. Reason: it matches Midnight's quiet selection while the state meets 3:1, through the outline.",
+      "spec": [
+        "docs/design/authority.md: an Approved row records the ruling. The Missing row for Fieldnotes `hover`, `pressed`, `selection` and `selection-edge` is removed, and two Missing rows record what the ruling leaves open: how the outline draws when a selected row also holds keyboard focus, and whether the outline stays 1pt at other row densities.",
+        "The outline is the 3:1 carrier: `selection-edge` reads 6.35:1 on `sidebar` and 5.98:1 on `selection`. The fills carry no 3:1 of their own: `selection` is 1.06:1 on `sidebar`, and `hover` and `pressed` are 1.05:1 and 1.09:1.",
+        "Midnight is unchanged: its `selection-edge` binds to `selection`, so it draws no outline, and its selected fill is carried by ink and weight, as the design review approved. The ruling matches Fieldnotes to that quiet selection and adds the outline for the 3:1.",
+        "docs/design/token-reconciliation.md: the `selection` row names #D5E4D9, and the `bg-hover` row records the approved Fieldnotes hover. The specimens are frozen and are not edited.",
+        "Not built: no component draws the `selection-edge` outline, the semibold selected label or the Fieldnotes select menu. The roles and values are bound in the packs (`124c92d`). Fieldnotes versions of the menu, the select's expanded state and the text area are still to be drawn on these roles (Update channel finding 13's acceptance)."
+      ],
+      "bound_in": "741e170: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Voyage slice and Update channel proposal reviews and the ledger."
+    },
+    {
+      "id": "popover-divider-edge",
+      "version": 21,
+      "date": "2026-12-10",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing in R03 or the export. It answers the popover and floating-menu edge part of the open question `control-roles-provisional` (ledger version 9), and Update channel finding 20: the engineering pick of `control-border` as the edge of floating surfaces, which the components plan (`updater-components-brief.md`) also uses. The owner overrode that pick. The rest of `control-roles-provisional` stands",
+      "rests_on": "owner, picture takes \"Popover edge\", question \"Which edge should floating popovers use, given R03 allows no shadow?\", 2026-12-10",
+      "decision": "The owner chose \"The divider edge, as in the specimens\", and overrode the engineering pick, \"The 3:1 control edge\". Every popover and floating menu, in both themes, is flat (no shadow, per R03), with the `elevated` fill (Midnight #1B2936, Fieldnotes #FFFFFF) and a 1pt edge in the `divider` role (Midnight #293847, Fieldnotes #D6CEC0). `control-border` (Midnight #617382, Fieldnotes #82857D) stays the 3:1 edge for controls such as inputs and selects, and is not used for a popover's edge. A select menu is a floating menu: its panel takes the `divider` edge, and the select control itself keeps `control-border`. The owner accepted the known trade-off: the edge reads about 1.4 to 1.5:1 against the page (Midnight 1.48 on canvas, Fieldnotes 1.41), under 3:1, so a popover is separated by the `elevated` fill and the edge together, not by a 3:1 boundary.",
+      "spec": [
+        "Edge: 1pt, `divider`, on the popover or floating menu panel. Fill: `elevated`. No shadow token. Both themes.",
+        "Contrast, computed 10 Dec 2026: the edge against the page reads 1.48:1 on Midnight canvas and 1.41:1 on Fieldnotes canvas; the `elevated` fill against canvas reads 1.20 and 1.11; the edge against the `elevated` fill reads 1.24 and 1.56. The owner knew these numbers and accepted them.",
+        "`control-border` is unchanged and still the 3:1 edge for a select, text area, checkbox or similar control. The rest of `control-roles-provisional` (the `primary-tint` and `control-border` roles themselves) stays an open question.",
+        "docs/design/authority.md: an Approved row records the ruling, and the `control-roles-provisional` Missing row names what is settled and what is not. docs/design/token-reconciliation.md: the `divider` row and the failures table record the popover edge. docs/design/reference-index.md: conflict D records the popover edge. The specimens are frozen and are not edited.",
+        "docs/design/reviews/findings.md and the Update channel proposal's Resolution: finding 20 is resolved by ruling. Finding 2 stays open: its menu edge now means the panel's `divider` edge, and its select and text-area edges stay `control-border`.",
+        "Not built: no shared popover or menu component draws this edge yet (docs/design/components.md). The Update popover and preview popover sketches already draw `divider`."
+      ],
+      "bound_in": "5a2497a: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Update channel proposal review and the ledger."
+    }
+  ]
+}
