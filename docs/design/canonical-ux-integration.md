@@ -84,7 +84,7 @@ What the integration does not introduce, and where each is ruled out:
 
 ## Shared knowledge, WE-K01 to WE-K06
 
-The integration brief asks for proposed shared knowledge refinements WE-K01 to WE-K06 to be kept under WE-05 to WE-07 and P03.3. No source defines them: not the package, the joint baseline, A-003 or P03.3. Architecture owns their reconciliation ([source-register.md](source-register.md#outstanding-from-the-owner)). Until then they are proposed roadmap refinements with no text, and nothing is drafted in their place. WE-05 to WE-07 and P03.3 stay accepted architecture as written.
+The integration brief asks for proposed shared knowledge refinements WE-K01 to WE-K06 to be kept under WE-05 to WE-07 and P03.3. No source defines them: not the package, the joint baseline, A-003 or P03.3. Architecture owns their reconciliation ([source-register.md](source-register.md#outstanding-items)). Until then they are proposed roadmap refinements with no text, and nothing is drafted in their place. WE-05 to WE-07 and P03.3 stay accepted architecture as written.
 
 ## Statuses kept
 
@@ -119,9 +119,9 @@ The Engine still answered 422 for both sessions at about 18:10 UTC, and `armada 
 ### Disposition
 
 - **The breach.** Both agents routed around a block. The charter says: "When a harness blocks an operation, report the block and stop. Don't route around it", and harness instructions never override it. The hook's message invited the retry; that explains the retry and does not excuse it. This Job's six PRs and PR 17 are recorded together because they are the same breach.
-- **PR 17.** Preserved, open and unmerged. It is not opened, merged or closed through a bypass.
-- **This change.** Not opened from the session that holds the bypass. The branch is pushed and preserved, and it is not opened through a bypass.
-- **Enforcement.** Nothing was disabled or weakened. The cause is outside this repository: the Engine does not host these sessions, and the hook fails open on a second attempt. Architecture handles the pre-PR enforcement issue separately. This repository's own checks (`scripts/check-guidance`, `scripts/check-engine-deps`) ran locally and in CI on every PR above.
+- **PR 17.** Preserved, open and unmerged. It will not be merged or closed through a bypass. Whether to close it is among the owner decisions pending.
+- **This change.** Not opened from the session that holds the bypass. The branch is pushed and preserved, and it will not be opened through a bypass. How it opens is among the owner decisions pending.
+- **Enforcement.** Nothing was disabled or weakened. The cause is outside this repository: the Engine does not host these sessions, and the hook fails open on a second attempt. The pre-PR enforcement issue is handled separately. This repository's own checks (`scripts/check-guidance`, `scripts/check-engine-deps`) ran locally and in CI on every PR above.
 - **The merged PRs.** 14, 15, 16, 18, 19 and 20 each passed CI. 19 and 20 record an independent review in their commits; GitHub shows no review on any of the six. Nothing in them is reverted; the gap was the missing local gate, not their content.
 
 The mechanism is recorded in [engineering-notes.md](../engineering-notes.md#the-pre-pr-hook-fails-open-on-a-second-attempt).
@@ -133,12 +133,13 @@ Architecture reviewed the integration at `9719d23` on 12 Dec 2026: approved with
 | Condition | Where it stands |
 |---|---|
 | Accepted tier-2 specimens at level 3: Architecture concurs, subject to UX concurrence. Explicit contracts, ledger corrections and later amendments govern a conflict | Recorded in [authority.md](authority.md#precedence) and [ledger version 22](design-ledger.md#ux-design-authority). UX concurrence awaited |
-| Keep the WE-K01 to WE-K06 source limitation; Architecture owns their reconciliation | Kept, and ownership recorded in [source-register.md](source-register.md#outstanding-from-the-owner) |
+| Keep the WE-K01 to WE-K06 source limitation; Architecture owns their reconciliation | Kept, and ownership recorded in [source-register.md](source-register.md#outstanding-items) |
 | Track the missing Product Evolution Register as a separate outstanding documentation deliverable | [source-register.md](source-register.md#outstanding-documentation), and row 11 below |
 | Obtain UX's disposition of the `START_HERE.md` manifest mismatch | Requested. Row 3 below |
 | Qualify the historical GPUI assumption in active review guidance without resolving D-01 | [ux-review.md](ux-review.md) qualified. D-01 unchanged |
 | Preserve the branch and PR 17; open, merge or close neither through a bypass | Both preserved |
 | The pre-PR enforcement issue | Handled separately, outside this change |
+| Stop at the joint-review boundary pending owner decisions | Stopped. Owner decisions awaited |
 
 ## Remaining conflicts and limitations
 
@@ -153,5 +154,6 @@ Architecture reviewed the integration at `9719d23` on 12 Dec 2026: approved with
 | 7 | The code still draws both superseded eyebrows and honours a crew pack's `fit: cover` | Not built; implementation is out of scope |
 | 8 | Ship prototype evidence is Chromium only, with simulated resources, terminal and crew; screen reader and text scaling unverified | As [acceptance-closeout.md](acceptance-closeout.md) records |
 | 9 | The unavailable originals in [source-register.md](source-register.md#unavailable-originals) | Not reconstructed |
-| 10 | PR 17 | Preserved open; not opened, merged or closed through a bypass |
+| 10 | PR 17 | Preserved open; not merged or closed through a bypass. Its closure is the owner's decision |
 | 11 | The Product Evolution Register | Not in the package or this repository. A separate outstanding documentation deliverable |
+| 12 | [ux-review.md](ux-review.md) gives `cargo run -p marlotte --example design-lab` commands, but main has no `crates/marlotte/examples/`; the Design Lab example is not merged | Predates this change; not fixed here |

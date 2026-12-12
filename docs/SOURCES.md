@@ -53,7 +53,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
-| [docs/design/ux-design-authority.md](design/ux-design-authority.md) | Accepted, owner approved with Architecture concurrence, 12 Dec 2026 | The approved wording of the six design precedence levels and Architecture's two clarifications |
+| [docs/design/ux-design-authority.md](design/ux-design-authority.md) | Accepted, owner approved with Architecture concurrence, 12 Dec 2026 | The approved wording of the six design precedence levels and Architecture's two clarifications. Reading tier-2 specimens at level 3 awaits UX concurrence |
 | [docs/design/product-model.md](design/product-model.md) | Accepted direction, 12 Dec 2026 | Ship, Voyage, conversation, crew, workspace and resource as product concepts |
 | [docs/design/ship-experience.md](design/ship-experience.md) | Accepted, 12 Dec 2026. Candidate layouts and widths stay candidates | SHX-01 to SHX-05 and the dispositions SHX-D01 to SHX-D07 |
 | [docs/design/working-environment-ux.md](design/working-environment-ux.md) | Accepted, 12 Dec 2026. Architecture stays in A-003 | The Working Environment UX requirements WE-01 to WE-08 |

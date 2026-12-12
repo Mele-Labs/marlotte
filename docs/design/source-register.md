@@ -91,9 +91,9 @@ Found nowhere checked. Each is named as the package names it; none has an establ
 | Architecture 02's original response, and the F06 and F07B studies | Summarized in the frozen dossier, not claimed verbatim |
 | The WE-K01 to WE-K06 shared knowledge refinements | Nothing. See below |
 
-## Outstanding from the owner
+## Outstanding items
 
-The owner can close these. Until then, each stays unavailable, and nothing is drafted in its place.
+The owner can close rows 1 to 3, and UX row 4. Until then, each stays unavailable, and nothing is drafted in its place.
 
 | # | Needed | Expected name and hash | Unblocks |
 |---|---|---|---|
