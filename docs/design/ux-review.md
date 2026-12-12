@@ -10,7 +10,7 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 1. The review input (its contract is in [ux-review-workflow.md](ux-review-workflow.md#the-review-input)). Read it, then check it: inspect the repository's design authority yourself rather than relying on the implementing agent's summary.
 2. [authority.md](authority.md): which source wins, and the status of every spec.
-3. [principles.md](principles.md): the owner's direction, with the [editorial restraint amendment](editorial-restraint-amendment.md) and the words it fixes in [product-terminology.md](product-terminology.md).
+3. [principles.md](principles.md): the owner's direction, with the [editorial restraint amendment](editorial-restraint-amendment.md) and the words it fixes in [product-terminology.md](product-terminology.md), and the [craftsmanship addendum](craftsmanship-addendum.md) with its checks.
 4. [components.md](components.md): what already exists.
 5. [reference-index.md](reference-index.md) for the specimens the change touches, and the [ledger](design-ledger.md) entries it touches.
 6. [reviews/findings.md](reviews/findings.md): open findings, and whether this one has been seen before.
@@ -19,6 +19,7 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 Inspect real evidence. Don't approve from an engineering description when visual or interaction evidence is required: return "Insufficient evidence" and name what is missing.
 Read every visible string in your renders. Code inspection and token checks can't show editorial quality or composition.
+Judge the assembled surface as a person sees it, not each component alone: both themes, long content, selected, hovered and focused states, and narrow layouts ([craftsmanship addendum](craftsmanship-addendum.md), DC09). Component compliance is necessary, not sufficient.
 
 | Evidence | How to get it |
 |---|---|
@@ -101,6 +102,19 @@ Judge each surface on its renders, copy included, against [§23 of the amendment
 Substantial verbosity, clutter, repeated explanation and wrong product terms are actionable defects, not taste. A wrong term or a broken rule of the amendment is Compliance (step 1); the rest is Quality.
 Agent-authored content is exempt from the copy budgets, not from Marlotte's terms for Marlotte's concepts ([§10](editorial-restraint-amendment.md#10-system-voice-and-agent-voice-are-distinct)). Raw diagnostics and quoted records keep their words.
 If the input shows no [editorial pass](ux-review-workflow.md#the-editorial-pass), say so in the record.
+
+### J. Craftsmanship
+
+Run the [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regression-checks) DC-A01 to DC-A11 that bear on the surface, on native renders of the assembled composition at 1440×900 and the narrower widths above, in Midnight and Fieldnotes, with long content and in selected, hovered and focused states. Record each in the record's Craftsmanship checks table as pass, fail or not tested, with the fields the checks list. Where a check names the prototype, run it on the native equivalent and say so. Browser prototype evidence is never native acceptance.
+
+- **Typography (DC01).** Any decorative uppercase, tracking or monospace outside code and technical data? Do aligned numbers use tabular numerals?
+- **Alignment (DC02).** Do icons, labels and trailing metadata share their slots, and does selection, hover or a changed or missing count move anything else? Is crew status aligned to the portrait, not the text?
+- **Legibility (DC03).** Does every question, answer, condition, warning, finding and substantive title wrap in full? Is anything task-critical ellipsized, clipped or overlapped? Does truncated secondary text show in full to keyboard and pointer?
+- **Crew (DC04).** Are portraits uncropped at contain fit, undistorted and not forced into a circle? Is status truthful, with no idle spinner, and named for assistive technology?
+- **Composition and disclosure (DC05, DC06).** Does primary content lead? Any decorative leading edges, card walls, miniature artifacts, a permanent irrelevant inspector, or dimensions shown with nothing selected? Are contextual controls reachable by focus as well as hover?
+- **Coherence (DC08).** Do counts, briefing claims, roster and artifact revisions agree, or say they are stale? Is independence qualified by provenance, not model diversity?
+
+A broken DC contract is Compliance; cite its number. The addendum's rank against R03 and the specimens is not settled ([authority.md](authority.md#missing)), so where it disagrees with one, list the conflict under Design decisions rather than ruling on it. A functional test never waives a visual finding (DC09).
 
 ## What you may and may not do
 
