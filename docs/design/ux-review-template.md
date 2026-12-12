@@ -49,6 +49,24 @@ One block per finding, Blocking first.
 | Acceptance criteria | How the owning Job and a re-review know it is fixed |
 | Design system gap | Yes, with the earlier finding's id, or No |
 
+## Craftsmanship checks
+
+From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row.
+
+| ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
+|---|---|---|---|---|---|---|---|
+| DC-A01 | | | | | | | |
+| DC-A02 | | | | | | | |
+| DC-A03 | | | | | | | |
+| DC-A04 | | | | | | | |
+| DC-A05 | | | | | | | |
+| DC-A06 | | | | | | | |
+| DC-A07 | | | | | | | |
+| DC-A08 | | | | | | | |
+| DC-A09 | | | | | | | |
+| DC-A10 | | | | | | | |
+| DC-A11 | | | | | | | |
+
 ## Shared component assessment
 
 - Reused:
@@ -78,6 +96,7 @@ What the renders show, copy included, under each heading of `ux-review.md`, What
 | Themes | | | |
 | Widths | | | |
 | Interaction states | | | |
+| Assembled composition and long content | | | |
 | Visible copy | | | |
 | Contrast | | | |
 | Keyboard and focus | | | |

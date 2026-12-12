@@ -39,6 +39,7 @@ Where Marlotte's contracts and decisions live, and how far each one binds. Paths
 | [docs/design/design-ledger.md](design/design-ledger.md) | Accepted, the record | Every design amendment, ruling and open question |
 | [docs/design/principles.md](design/principles.md) | Accepted, owner direction | The owner's design principles, with the disagreements still to settle |
 | [docs/design/editorial-restraint-amendment.md](design/editorial-restraint-amendment.md) | Accepted, permanent amendment of 10 Dec 2026 | Product language, interface copy and composition, and engineering autonomy (§27) |
+| [docs/design/craftsmanship-addendum.md](design/craftsmanship-addendum.md) | Accepted, owner-approved direction of 12 Dec 2026. Its specimen dimensions are candidates, and its rank against R03 is unsettled | Typography, alignment, legibility, crew framing, composition, disclosure and coherence (DC01 to DC09), and the visual checks every UX review runs (DC-A01 to DC-A11) |
 | [docs/design/product-terminology.md](design/product-terminology.md) | Accepted | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
