@@ -73,7 +73,7 @@ Each row names text that stays as written until the owner approves an amendment 
 | K6 | fleet/api.md:93 and :158, a socket caller holds every permission | Owner direction: running as the same user is not authority. | As K4. |
 | K7 | fleet/api.md:226, a cursor not in Fleet's form is `bad_input` | Planned: a typed refusal for an incompatible cursor. | As K4. |
 | K8 | Joint baseline, WS1 PROP-3: the Engine's identity | Not decided: `engine_id` with an epoch, or a lineage record. | Don't freeze the Engine's identity on the wire. Work that needs it stops and asks. |
-| K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
+| K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. A recovery search on 12 Dec 2026 covered the local archives, every branch of the related repositories and the local session stores, and found none of them. They are cited only, in the baseline's own documents. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
 | V1 | Fleet as a product word in DIRECTION.md and the contracts | The [editorial amendment](design/editorial-restraint-amendment.md) and [product terminology](design/product-terminology.md): the interface says Engine, and code and contracts keep Fleet. | Interface copy says Engine. Don't rename code or contracts for it. |
 
 ## Amendments
@@ -83,6 +83,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | Path | Status | Changes |
 |---|---|---|
 | [docs/amendments/A-001-classic-isolation.md](amendments/A-001-classic-isolation.md) | Accepted, 12 Dec 2026. Its mechanisms are unvalidated candidates | docs/contracts/agents.md: agents Marlotte starts inherit nothing from Armada Classic |
+| [docs/amendments/A-002-e0a-v1-scope.md](amendments/A-002-e0a-v1-scope.md) | Accepted, 12 Dec 2026. The envelope it narrows stays not granted | docs/architecture/candidate-scope.md: E0-A V1 is the feedback-domain comments only |
 
 ## Settled
 
@@ -91,6 +92,40 @@ Conflicts closed by an accepted amendment. None yet.
 | ID | Closed by |
 |---|---|
 
-## Outside this repository
+## Architecture specification
 
-The joint architecture baseline that applies is *Marlotte Joint Baseline v1.0, UX Supplement 1* (11 Dec 2026, sha256 `ca8b6e5ab9f517b3c9504e3c89b7fe2969cc435227ca4a90b1dd786ea01f60b0`). It is held outside the repository with the raw evidence behind it. Its decision ledger, evolution obligations and findings move into `docs/architecture/` when the owner approves the import. Until then, ask for the part you need, and don't reconstruct it from memory or old branches.
+| Path | Status | Governs |
+|---|---|---|
+| [docs/architecture/README.md](architecture/README.md) | Installed 12 Dec 2026 by the owner's authorization. Each file below keeps its own status | The joint architecture baseline in this repository: what it holds, where each file came from, how it is versioned and amended |
+| [docs/architecture/joint-delivery.md](architecture/joint-delivery.md) | As the baseline | The joint delivery baseline: slices S1–S4, the integrated acceptance scenario and the eight foundational UX requirements |
+| [docs/architecture/decisions.md](architecture/decisions.md) | Each decision keeps the ledger's status; ADR-021-AM01 stays a proposed amendment | The decision ledger: ADR and direction statuses, the 19 gaps and the joint checkpoint overlay |
+| [docs/architecture/evolution.md](architecture/evolution.md) | As the baseline | The nine architectural evolution obligations |
+| [docs/architecture/findings.md](architecture/findings.md) | All open | The 52 findings and 19 gaps in summary, with the obligation and closing evidence for each |
+| [docs/architecture/investigations.md](architecture/investigations.md) | As the baseline: proposed, not dispatched | Engineering investigation briefs |
+| [docs/architecture/readiness.md](architecture/readiness.md) | As the baseline | Readiness and authorization, and the acceptance and experiment gates of 11 Dec 2026 |
+| [docs/architecture/candidate-scope.md](architecture/candidate-scope.md) | Not granted | The candidate E0 authorization envelope |
+| [docs/architecture/owner-directions.md](architecture/owner-directions.md) | Owner direction | The owner-reviewed directions of 11 Dec 2026 |
+| [docs/architecture/packages/01-consolidation.md](architecture/packages/01-consolidation.md) | Proposed reasoning; the ledger decides | Package 01: system and domain foundations |
+| [docs/architecture/packages/02-engine.md](architecture/packages/02-engine.md) | Proposed reasoning; the ledger decides | Package 02: Engine and durable state |
+| [docs/architecture/packages/02.1-persistence.md](architecture/packages/02.1-persistence.md) | Proposed reasoning; the ledger decides | Package 02.1: persistence, transactions and historical integrity |
+| [docs/architecture/packages/02.2-communication.md](architecture/packages/02.2-communication.md) | Proposed reasoning; the ledger decides | Package 02.2: communication, streaming and synchronization |
+| [docs/architecture/packages/02.3-consistency.md](architecture/packages/02.3-consistency.md) | Proposed reasoning; the ledger decides | Package 02.3: collaborative consistency and recovery |
+| [docs/architecture/packages/03.1-runtime.md](architecture/packages/03.1-runtime.md) | Proposed reasoning; the ledger decides | Package 03.1: agent runtime and execution hosting |
+| [docs/architecture/packages/03.2-coordination.md](architecture/packages/03.2-coordination.md) | Proposed reasoning; the ledger decides | Package 03.2: First mate and crew coordination (A06) |
+| [docs/architecture/packages/03.3-context.md](architecture/packages/03.3-context.md) | Proposed reasoning; the ledger decides | Package 03.3: context, memory and working understanding |
+| [docs/architecture/packages/04.1-artifacts.md](architecture/packages/04.1-artifacts.md) | Proposed reasoning; the ledger decides | Package 04.1: artifacts and presentation architecture (A08) |
+| [docs/architecture/packages/04.2-extensibility.md](architecture/packages/04.2-extensibility.md) | Proposed reasoning; the ledger decides | Package 04.2: extensibility and capability architecture (A14) |
+| [docs/architecture/packages/05.1-planning.md](architecture/packages/05.1-planning.md) | Proposed reasoning; the ledger decides | Package 05.1: planning and work architecture (A10) |
+| [docs/architecture/packages/05.2-consultations.md](architecture/packages/05.2-consultations.md) | Proposed reasoning; the ledger decides | Package 05.2: living consultations, decisions and authority (A11) |
+| [docs/architecture/packages/05.3-verification.md](architecture/packages/05.3-verification.md) | Proposed reasoning; the ledger decides | Package 05.3: verification, evidence and corrective work (A12) |
+| [docs/architecture/packages/06-native.md](architecture/packages/06-native.md) | Proposed reasoning; the ledger decides | Package 06: native application architecture (A13) |
+| [docs/architecture/packages/07.1-security.md](architecture/packages/07.1-security.md) | Proposed reasoning; the ledger decides | Package 07.1: security, trust and isolation (A15) |
+| [docs/architecture/packages/07.2-performance-reliability.md](architecture/packages/07.2-performance-reliability.md) | Proposed reasoning; the ledger decides | Package 07.2: performance, reliability and recovery (A16/A17) |
+| [docs/architecture/packages/07.3-observability-testing.md](architecture/packages/07.3-observability-testing.md) | Proposed reasoning; the ledger decides | Package 07.3: observability, Engine Room and testing |
+| [docs/architecture/packages/08-delivery-evolution.md](architecture/packages/08-delivery-evolution.md) | Proposed reasoning; the ledger decides | Package 08: delivery, migration and architectural evolution |
+| [docs/architecture/packages/f06-architecture-reconciliation.md](architecture/packages/f06-architecture-reconciliation.md) | Proposed reasoning; the ledger decides | F06 Crew Direction architecture reconciliation |
+| [docs/architecture/packages/ux-arch01-joint-response.md](architecture/packages/ux-arch01-joint-response.md) | Proposed reasoning; the ledger decides | UX–ARCH 01 joint response addendum |
+| [docs/architecture/packages/ux-arch01-reconciliation.md](architecture/packages/ux-arch01-reconciliation.md) | Proposed reasoning; the ledger decides | UX–ARCH 01 interim reconciliation |
+| [docs/architecture/packages/reconciliation-proposal.md](architecture/packages/reconciliation-proposal.md) | Proposed reasoning; the ledger decides | Architecture reconciliation proposal v1.0 |
+
+The baseline that applies is *Marlotte Joint Baseline v1.0, UX Supplement 1* (11 Dec 2026, sha256 `ca8b6e5ab9f517b3c9504e3c89b7fe2969cc435227ca4a90b1dd786ea01f60b0`). The archive and its raw evidence stay outside the repository. The files above are its import, and [docs/architecture/README.md](architecture/README.md) names the source of each and what was removed. For a part the import left out, ask for it, and don't reconstruct it from memory or old branches.
