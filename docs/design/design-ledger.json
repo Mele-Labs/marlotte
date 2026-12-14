@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 21,
+  "version": 22,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -596,6 +596,36 @@
         "Not built: no shared popover or menu component draws this edge yet (docs/design/components.md). The Update popover and preview popover sketches already draw `divider`."
       ],
       "bound_in": "5a2497a: authority.md, reference-index.md, token-reconciliation.md, findings.md, the Update channel proposal review and the ledger."
+    },
+    {
+      "id": "design-craftsmanship",
+      "version": 22,
+      "date": "2026-12-12",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing",
+      "rests_on": "Owner approval of DC01–DC09 on 2026-12-12",
+      "decision": "Apply the craftsmanship contracts and DC-A01 through DC-A11 under DC09. Dimensions remain candidates. See craftsmanship-overlaps."
+    },
+    {
+      "id": "art-direction-coherence",
+      "version": 22,
+      "date": "2026-12-14",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing",
+      "rests_on": "Owner approval of AD01–AD08 on 2026-12-14",
+      "decision": "Review curated compositions against the named collection. Expedition is the flagship. Preserve independent appearance, crew and illustration choices, role identity, meaning, accessibility and behavior. Examples grant no publication rights."
+    },
+    {
+      "id": "craftsmanship-overlaps",
+      "version": 22,
+      "date": "2026-12-14",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "Architecture reconciliation of 25e31e9 on 2026-12-14",
+      "decision": "DC01 and the Voyage and Inspector eyebrows, and DC04 and crew-art-fit cover, remain unresolved. Preserve earlier authority where disputed. Escalate before changing those uses. Joint baseline precedence remains separately open."
     }
   ]
 }
