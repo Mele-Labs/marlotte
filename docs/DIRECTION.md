@@ -27,3 +27,5 @@ These pinned records preserve the pre-rename wording. They distinguish owner dec
 - [Design reply](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/design/engineering-handoff-v3/design-reply-2026-12-09.md)
 - [Engineering handoff](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/design/engineering-handoff-v3/START-HERE.md)
 - [Terminology and open naming decisions](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/TERMINOLOGY.md)
+
+> Amended by [A-004](amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.

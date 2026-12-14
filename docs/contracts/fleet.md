@@ -25,3 +25,5 @@ Track outcomes, assignments, checkpoints, holds, PRs and environment dependencie
 Expose the Voyage's processes, sessions, logs, brief, revisions, files, evidence and diagnostic records to authorized clients. Project Posts subscribe to signals such as incoming Marlotte reports. Report capture previews Marlotte diagnostics and optional notes, with explicit attachment of other project context. [Investigation and reports](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/PRODUCT-PLAN.md#investigate-a-voyage-and-report-an-armada-fault)
 
 **Acceptance.** With the app closed, set up a project, approve a revision, disconnect a subscriber during a failed check, reconnect, review evidence and land eligible work. Replay the approval and verify one assignment. Restart one daemon and observe continuity on both sides of the boundary.
+
+> Amended by [A-004](../amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.
