@@ -1,6 +1,6 @@
 //! The real [`Engine`] the updater restarts: `fleet.status` over the Engine's socket, `SIGTERM` through `/bin/kill`, and a
 //! start the way any client starts the Engine, from beside this program. Never `launchctl kickstart`, which would miss an
-//! The Engine a client started.
+//! Engine a client started.
 
 use std::future::Future;
 use std::process::{Command, Stdio};

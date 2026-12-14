@@ -100,7 +100,7 @@ Each part builds and tests on its own:
 | Part | Test | Run |
 |---|---|---|
 | Engine | `cargo test -p marlotte-engine-api -p marlotte-engine -p marlotte-engine-client -p marlotte-engined` | `cargo run -p marlotte-engined` (Read) |
-| CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Read) |
+| CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Verified) |
 | App | `cargo test -p marlotte-app -p marlotte -p marlotte-delivery` | `cargo run -p marlotte-app` (Read; see [The app](#the-app)) |
 
 ## Navigating the code
@@ -148,7 +148,7 @@ cargo run -p marlotte-cli -- call catalogue.list --input '{}' # Verified
 cargo run -p marlotte-cli -- events follow                    # CI tests only
 ```
 
-`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, its exit status and its failures.
+`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, exit statuses and failures.
 
 If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, send `SIGTERM` to the `pid` that `marlotte engine status --json` reports.
 

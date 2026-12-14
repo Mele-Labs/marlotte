@@ -1,4 +1,4 @@
-//! Restarting Engine after a switch changed its binary. `version` in `fleet.status` is the crate's, which a Nightly does
+//! Restarting the Engine after a switch changed its binary. `version` in `fleet.status` is the crate's, which a Nightly does
 //! not bump, so "changed" is the bytes of the bundled `marlotte-fleetd`, compared while both bundles exist.
 
 use std::path::Path;
@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::stage::sha256;
 use crate::UpdateError;
 
-/// Where a bundle carries Engine's service, beside the app's own executable, where `find_engined` looks.
+/// Where a bundle carries the Engine's service, beside the app's own executable, where `find_engined` looks.
 pub const BUNDLED_ENGINED: &str = "Contents/MacOS/marlotte-fleetd";
 
 /// The running Engine, as the app reaches it. The real one is the app's, over the Engine's socket; tests pass their own so
@@ -16,7 +16,7 @@ pub trait Engine {
     fn pid(&self) -> Result<u32, String>;
     /// Sends `SIGTERM` to `pid` and returns once that process has exited.
     fn stop(&self, pid: u32) -> Result<(), String>;
-    /// Starts Engine the way any client does, from beside this program.
+    /// Starts the Engine the way any client does, from beside this program.
     fn start(&self) -> Result<(), String>;
 }
 
