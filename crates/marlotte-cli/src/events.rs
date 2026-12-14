@@ -118,7 +118,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
             Some(Err(ClientError::Closed { code: GOING_AWAY, .. })) | None => {
                 return Err(gone(ctx, cursor));
             }
-            // The connection broke, such as when Engine died: start it again if need be and resume.
+            // The connection broke, such as when the Engine died: start it again if need be and resume.
             Some(Err(_)) => {
                 tokio::time::sleep(REOPEN_AFTER).await;
                 let client = ctx.connect().await?;
@@ -137,7 +137,7 @@ async fn head(client: &EngineClient) -> Result<Cursor, Failure> {
     reply.into_result::<EngineStatusOp>().map(|status| status.cursor).map_err(|e| Failure::Client(e.message))
 }
 
-/// Engine refusing the cursor sent says what to do instead.
+/// The Engine refusing the cursor sent says what to do instead.
 fn bad_cursor(error: ClientError, given: Option<Cursor>) -> Failure {
     match (error, given) {
         (ClientError::Rejected { mut error, .. }, Some(_)) if error.details.get("field").and_then(Value::as_str) == Some("cursor") => {
@@ -156,7 +156,7 @@ fn stopped(cursor: Option<Cursor>) -> String {
     }
 }
 
-/// Engine went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
+/// The Engine went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
 /// empty and the last cursor is in the error object on stdout.
 fn gone(ctx: &Ctx, cursor: Option<Cursor>) -> Failure {
     const SENTENCE: &str = "The Engine stopped, so the stream ended.";

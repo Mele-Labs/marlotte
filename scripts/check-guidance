@@ -14,7 +14,7 @@ Fails, with one line per problem, when:
 - a guide names a crate with `-p <name>` that is not a package in crates/
 - a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
 - an amendment (docs/amendments/A-NNN-*.md) lacks a valid Status, or is Accepted while it names no authorization,
-  a file it changes does not link back to it, or a conflict it closes is still under "Open conflicts"
+  a file it changes does not link back to it, or a conflict it closes is still open or missing its link under Settled
 """
 import os
 import pathlib
@@ -91,15 +91,16 @@ crates = {
     if m
 }
 for guide, base in (("README.md", ""), ("CONTRIBUTING.md", ""), ("docs/development.md", "docs"), ("docs/engineering-notes.md", "docs")):
-    if guide in files:
-        text = check_paths(guide, base)
+    if guide not in files:
+        continue
+    text = check_paths(guide, base)
     if guide == "docs/development.md":
         # Keep the recorded pre-A-004 commands literal. Check their current package equivalents.
         current, _, evidence = text.partition("\n## How this page was verified")
         text = current + evidence.replace("-p marlotte-fleet", "-p marlotte-engine")
     for name in re.findall(r"(?<![\w-])-p ([\w-]+)", text):
-            if name not in crates:
-                problems.append(f"{guide}: -p {name} is not a crate in crates/")
+        if name not in crates:
+            problems.append(f"{guide}: -p {name} is not a crate in crates/")
 if "docs/SOURCES.md" in files:
     listed = check_paths("docs/SOURCES.md", "docs")
     # Line citations in the conflict table are written relative to docs/.

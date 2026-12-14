@@ -38,7 +38,7 @@ pub fn find_engined() -> Option<PathBuf> {
 }
 
 /// `marlotte-fleetd` in the directory `exe` is really in. `current_exe` names a symlink as it was run, and the CLI runs
-/// from `~/.local/bin/marlotte`, a link into the app bundle where Engine's service is.
+/// from `~/.local/bin/marlotte`, a link into the app bundle where the Engine's service is.
 fn engined_beside(exe: &Path) -> Option<PathBuf> {
     let exe = exe.canonicalize().unwrap_or_else(|_| exe.to_path_buf());
     exe.parent().map(|dir| dir.join(ENGINED))

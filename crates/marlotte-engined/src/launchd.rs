@@ -1,7 +1,7 @@
 //! The login item: `~/Library/LaunchAgents/com.marlotte.fleet.plist`, run by launchd at login and
 //! again whenever Engine exits on a failure. A clean exit stays down: an Engine that found the lock
 //! held exits 0 and would otherwise be started again every few seconds, and after a clean stop the
-//! next client starts Engine on first use.
+//! next client starts the Engine on first use.
 
 use std::fs::{self, DirBuilder};
 use std::io;

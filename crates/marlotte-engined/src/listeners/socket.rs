@@ -1,5 +1,5 @@
 //! The socket listener: `<home>/fleet.sock`, mode 0600, answering only the macOS user who owns
-//! Engine's home. A caller here is `{ kind, id, via: socket, uid }` and holds every permission.
+//! The Engine's home. A caller here is `{ kind, id, via: socket, uid }` and holds every permission.
 
 use std::fs;
 use std::future::Future;
@@ -23,7 +23,7 @@ use crate::routes::refuse;
 pub(crate) struct SocketListener {
     listener: UnixListener,
     path: PathBuf,
-    /// Engine's own user: the owner of its home folder.
+    /// The Engine's own user: the owner of its home folder.
     engine_uid: u32,
 }
 

@@ -1,4 +1,4 @@
-//! Engine's listeners: each one accepts connections on its own transport and serves the same
+//! The Engine's listeners: each one accepts connections on its own transport and serves the same
 //! routes (`POST /v1/call`, `GET /v1/events`, `GET /v1/health`).
 //!
 //! A listener's one other job is to resolve who is calling. It turns what its transport knows,

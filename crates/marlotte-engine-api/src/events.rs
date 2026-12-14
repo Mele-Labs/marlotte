@@ -46,7 +46,7 @@ pub struct ReportExpiredData {
 }
 
 /// A place in the event log. Clients store it and send it back; they never parse or compare it.
-/// Engine and the daemon compare cursors to order events.
+/// The Engine and the daemon compare cursors to order events.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cursor(u64);
 
@@ -104,7 +104,7 @@ impl JsonSchema for Cursor {
     }
 }
 
-/// One change Engine made. Envelope fields never sit beside `data`.
+/// One change the Engine made. Envelope fields never sit beside `data`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Event {
     /// `ev_…`, the same on every replay.

@@ -1,4 +1,4 @@
-//! Engine's own log: lines on stderr, which launchd and a client's start send to `fleet.log`.
+//! The Engine's own log: lines on stderr, which launchd and a client's start send to `fleet.log`.
 
 use std::fmt::Display;
 

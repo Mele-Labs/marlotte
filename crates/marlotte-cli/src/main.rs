@@ -5,7 +5,7 @@
 //! and every failure as one `{"ok":false,"error":{"code","message"}}` object on stdout. The design
 //! is `docs/fleet/api.md`, "The CLI".
 //!
-//! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when The Engine could not be reached
+//! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when the Engine could not be reached
 //! or started, 64 when the command itself was wrong and nothing was sent.
 
 mod build;
@@ -376,7 +376,7 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// A client of Engine's home, calling as `--caller`, else `MARLOTTE_CALLER`. Touches nothing.
+    /// A client of the Engine's home, calling as `--caller`, else `MARLOTTE_CALLER`. Touches nothing.
     pub fn client(&self) -> Result<EngineClient, Failure> {
         let client = EngineClient::from_env()?;
         Ok(match &self.caller {
@@ -418,15 +418,15 @@ impl Ctx {
 
 /// Why a command did not succeed, and so its exit status.
 pub enum Failure {
-    /// Engine replied with an error. Exit 1.
+    /// The Engine replied with an error. Exit 1.
     Reply(Box<Reply>),
-    /// Engine refused the request before running it, so there is no receipt. Exit 1.
+    /// The Engine refused the request before running it, so there is no receipt. Exit 1.
     Rejected(EngineError),
     /// The Engine answered, but the exchange went wrong. Exit 1.
     Client(String),
     /// The Engine could not be reached or started. Exit 2.
     Unreachable(String),
-    /// There is no home folder to look for Engine in. Exit 2.
+    /// There is no home folder to look for the Engine in. Exit 2.
     NoHome(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
@@ -472,7 +472,7 @@ impl Failure {
             }
             Failure::Rejected(error) => {
                 if ctx.json {
-                    // What Engine sent: a reply's shape with no receipt, since nothing ran.
+                    // What the Engine sent: a reply's shape with no receipt, since nothing ran.
                     out::line(&Failed::json(&error));
                 } else {
                     say_error(&error, ctx.flags);

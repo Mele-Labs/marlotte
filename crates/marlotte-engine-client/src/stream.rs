@@ -21,7 +21,7 @@ pub enum StreamItem {
     Control(ControlMessage),
 }
 
-/// Engine's events as they come. Store each event's cursor; after an error, open a new stream from
+/// The Engine's events as they come. Store each event's cursor; after an error, open a new stream from
 /// the last one.
 pub struct EventStream {
     socket: WebSocketStream<UnixStream>,
@@ -59,7 +59,7 @@ impl EngineClient {
 }
 
 impl EventStream {
-    /// The next event or control message. `None` once The Engine closed the stream normally.
+    /// The next event or control message. `None` once the Engine closed the stream normally.
     pub async fn next(&mut self) -> Option<Result<StreamItem, ClientError>> {
         loop {
             let message = match self.socket.next().await? {

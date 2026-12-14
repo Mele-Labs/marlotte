@@ -2,7 +2,7 @@
 //! hidden, prints the build as one line of JSON and quits.
 //!
 //! Run from an installed bundle, it also keeps itself up to date: it checks at launch whether the last switch started
-//! properly, confirms this one did once its window is open, restarts Engine if the switch changed it, and links
+//! properly, confirms this one did once its window is open, restarts the Engine if the switch changed it, and links
 //! `~/.local/bin/marlotte` to the bundled CLI. A `cargo run` is in no bundle and does none of it, nor does `--smoke`.
 
 use std::path::PathBuf;

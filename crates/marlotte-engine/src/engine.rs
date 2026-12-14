@@ -23,7 +23,7 @@ use crate::retention::{self, Swept};
 use crate::store::{self, Internal};
 use crate::{events, reports, settings};
 
-/// The environment variable that moves Engine's home, as tests do.
+/// The environment variable that moves the Engine's home, as tests do.
 pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
 
 /// `MARLOTTE_FLEET_HOME`, else `~/Library/Application Support/Marlotte/Fleet/`.
@@ -189,7 +189,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// Opens or creates Engine's store in `home`, made mode 0700.
+    /// Opens or creates the Engine's store in `home`, made mode 0700.
     pub fn open(home: impl Into<PathBuf>) -> Result<Self, EngineError> {
         Self::open_with_clock(home, Arc::new(SystemClock))
     }
@@ -357,8 +357,8 @@ impl Engine {
     }
 
     /// Adds a listener that hears every event committed from now on, in order. It runs on the
-    /// thread that made the change, with Engine's store locked, so it must not block or call back
-    /// into Engine: send the event into a channel.
+    /// thread that made the change, with the Engine's store locked, so it must not block or call back
+    /// into the Engine: send the event into a channel.
     ///
     /// For a stream that resumes from a cursor: subscribe, buffer what the listener hears, page
     /// [`Engine::read_events`] from the client's cursor until `next_cursor` reaches `head`, then

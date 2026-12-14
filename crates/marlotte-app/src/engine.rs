@@ -1,6 +1,6 @@
-//! The real [`Engine`] the updater restarts: `fleet.status` over Engine's socket, `SIGTERM` through `/bin/kill`, and a
-//! start the way any client starts Engine, from beside this program. Never `launchctl kickstart`, which would miss a
-//! Engine a client started.
+//! The real [`Engine`] the updater restarts: `fleet.status` over the Engine's socket, `SIGTERM` through `/bin/kill`, and a
+//! start the way any client starts the Engine, from beside this program. Never `launchctl kickstart`, which would miss an
+//! The Engine a client started.
 
 use std::future::Future;
 use std::process::{Command, Stdio};
@@ -16,14 +16,14 @@ use marlotte_engine_client::{find_engined, EngineClient};
 const STOP_WAIT: Duration = Duration::from_secs(10);
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 
-/// Restarts Engine when the switch or revert that launched this build changed the bundled `marlotte-fleetd`, and
+/// Restarts the Engine when the switch or revert that launched this build changed the bundled `marlotte-fleetd`, and
 /// otherwise does nothing. The launch path calls it once `Updater::confirm_healthy` has returned, off the main thread:
 /// it can wait up to 15 seconds, for the old Engine to exit and the new one's socket to appear.
 pub fn restart_engine_after_update(updater: &Updater) -> Result<EngineRestart, UpdateError> {
     updater.restart_engine(&SocketEngine)
 }
 
-/// Engine in its default home, reached over its socket.
+/// The Engine in its default home, reached over its socket.
 struct SocketEngine;
 
 impl Engine for SocketEngine {

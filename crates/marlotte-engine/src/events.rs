@@ -37,7 +37,7 @@ pub(crate) fn emit(
     })
 }
 
-/// The cursor of the newest event Engine has written, kept or removed.
+/// The cursor of the newest event the Engine has written, kept or removed.
 pub(crate) fn head(conn: &Connection) -> Result<Cursor, EngineError> {
     store::last_issued(conn, "events").map(Cursor::from_seq)
 }

@@ -1,4 +1,4 @@
-//! Engine served on its socket, in-process and as the built binary, driven through
+//! The Engine served on its socket, in-process and as the built binary, driven through
 //! `marlotte-engine-client`.
 
 use std::io;
@@ -32,7 +32,7 @@ fn short_home() -> (TempDir, PathBuf) {
     (dir, home)
 }
 
-/// Engine served in this process on a short home, with a clock the test moves.
+/// The Engine served in this process on a short home, with a clock the test moves.
 struct Running {
     _dir: TempDir,
     home: PathBuf,

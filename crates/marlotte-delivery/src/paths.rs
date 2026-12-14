@@ -69,7 +69,7 @@ impl Layout {
         self.updates.join("recovered.json")
     }
 
-    /// Left by `confirm_healthy` when the switch it confirms changed `marlotte-fleetd`, until Engine is restarted.
+    /// Left by `confirm_healthy` when the switch it confirms changed `marlotte-fleetd`, until the Engine is restarted.
     pub fn engined_changed(&self) -> PathBuf {
         self.updates.join("fleetd-changed")
     }

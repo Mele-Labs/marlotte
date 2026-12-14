@@ -191,7 +191,7 @@ pub(crate) fn write_receipt(conn: &Connection, receipt: &Receipt, at: i64) -> Re
 pub(crate) struct Remembered {
     pub op: String,
     pub v: u32,
-    /// The call as [`canonical`] JSON; `None` for a key remembered before Engine kept it.
+    /// The call as [`canonical`] JSON; `None` for a key remembered before the Engine kept it.
     pub call: Option<String>,
     pub reply: Reply,
 }
@@ -259,7 +259,7 @@ pub(crate) fn remember(
     .internal()
 }
 
-/// `{op, v, input}` as JSON with every object's keys in order, the same in every run of Engine
+/// `{op, v, input}` as JSON with every object's keys in order, the same in every run of the Engine
 /// whatever order the caller sent them in.
 pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
     fn write(value: &Value, out: &mut String) {

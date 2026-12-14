@@ -1,5 +1,5 @@
 //! The routes every listener serves. Each reads the [`Caller`] its listener resolved from the
-//! request's extensions and hands it to Engine unchanged.
+//! request's extensions and hands it to the Engine unchanged.
 //!
 //! A request refused before `dispatch` gets the same error shape as a reply, with no receipt
 //! since nothing ran: `{"ok": false, "error": {"code", "message", …}}`, under an HTTP status
@@ -27,7 +27,7 @@ pub(crate) const BODY_LIMIT: usize = 40 * 1024 * 1024;
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub engine: Arc<Engine>,
-    /// Turns true when The Engine is stopping, so open event streams close.
+    /// Turns true when the Engine is stopping, so open event streams close.
     pub stopping: watch::Receiver<bool>,
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// `POST /v1/call`: HTTP 200 with Engine's reply, whatever it says; 400 only for a body that is
+/// `POST /v1/call`: HTTP 200 with the Engine's reply, whatever it says; 400 only for a body that is
 /// not a call.
 async fn call(
     State(state): State<AppState>,

@@ -6,7 +6,7 @@ use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 use time::{Duration, OffsetDateTime};
 
-/// Engine's source of the current time. [`SystemClock`] in the daemon, [`ManualClock`] in tests.
+/// The Engine's source of the current time. [`SystemClock`] in the daemon, [`ManualClock`] in tests.
 pub trait Clock: Send + Sync {
     fn now(&self) -> OffsetDateTime;
 }

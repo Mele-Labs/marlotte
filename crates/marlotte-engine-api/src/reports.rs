@@ -92,7 +92,7 @@ pub struct CreateReport {
     /// Recent wire events, JSON lines as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wire_events: Option<String>,
-    /// Engine log lines as text.
+    /// The Engine log lines as text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[serde(rename = "fleet_log")]
     pub engine_log: Option<String>,

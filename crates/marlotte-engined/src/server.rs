@@ -16,10 +16,10 @@ use crate::log::log;
 use crate::routes::{self, AppState};
 
 /// How often Engine sweeps for retention, beside the sweep after each `reports.create`. It is
-/// Engine's only timer.
+/// The Engine's only timer.
 pub const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
-/// Engine bound to its socket, ready to serve.
+/// The Engine bound to its socket, ready to serve.
 pub struct Server {
     engine: Arc<Engine>,
     socket: SocketListener,

@@ -1,4 +1,4 @@
-//! After a switch, the new build restarts Engine when the bundled `marlotte-fleetd` changed, through a fake Engine.
+//! After a switch, the new build restarts the Engine when the bundled `marlotte-fleetd` changed, through a fake Engine.
 
 mod common;
 

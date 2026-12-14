@@ -119,7 +119,7 @@ impl FromIterator<Permission> for Grants {
 }
 
 /// Who made a call, as the listener resolved it. Receipts and `sent_by` record it; `grants` never
-/// leaves Engine, and a deserialized caller holds none.
+/// leaves the Engine, and a deserialized caller holds none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Caller {
     pub kind: CallerKind,
@@ -162,7 +162,7 @@ impl Caller {
     }
 }
 
-/// A `Marlotte-Caller` header Engine cannot read. The message is the sentence to send back.
+/// A `Marlotte-Caller` header the Engine cannot read. The message is the sentence to send back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BadCallerHeader(pub String);
 

@@ -65,7 +65,7 @@ operation!(
     EventsSinceOp, "events.since", 1, Some(Permission::EventsRead), false, EventsSince, EventsPage
 );
 operation!(
-    /// Engine's settings and their defaults.
+    /// The Engine's settings and their defaults.
     SettingsGet, "settings.get", 1, Some(Permission::SettingsRead), false, NoInput, Settings
 );
 operation!(

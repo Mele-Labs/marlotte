@@ -182,7 +182,7 @@ pub fn stamp(at: &str) -> String {
     text.unwrap_or_else(|_| at.to_owned())
 }
 
-/// A size as Engine's own notes write it: `512 B`, `12 KB`, `1.4 MB`, `2 GB` (1024-based).
+/// A size as the Engine's own notes write it: `512 B`, `12 KB`, `1.4 MB`, `2 GB` (1024-based).
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if n < 1024 {

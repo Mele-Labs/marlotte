@@ -1,4 +1,4 @@
-//! What goes wrong before Engine replies. An error reply (`ok: false`) is not one of these: it is a
+//! What goes wrong before the Engine replies. An error reply (`ok: false`) is not one of these: it is a
 //! [`marlotte_engine_api::Reply`].
 
 use std::fmt;
@@ -11,20 +11,20 @@ pub enum ClientError {
     NoHome,
     /// No Engine answers on the socket, and none could be started. The CLI exits 2.
     Unreachable(String),
-    /// Engine refused the request before running anything, with an HTTP status other than 200 and
+    /// The Engine refused the request before running anything, with an HTTP status other than 200 and
     /// an error in a reply's shape but no receipt: another macOS user (`forbidden`), a body that
     /// is not a call, a caller header it cannot read, a stream it will not open (`bad_input`).
     /// Print `error.message`, as for an error reply.
     Rejected { status: u16, error: EngineError },
     /// The connection broke, or what came back was not a reply.
     Transport(String),
-    /// The Engine closed the event stream, such as when the client fell behind or The Engine stopped. Open
+    /// The Engine closed the event stream, such as when the client fell behind or the Engine stopped. Open
     /// it again from the last cursor seen.
     Closed { code: u16, reason: String },
 }
 
 impl ClientError {
-    /// Whether The Engine could not be reached at all, as opposed to a fault after it answered.
+    /// Whether the Engine could not be reached at all, as opposed to a fault after it answered.
     pub fn is_unreachable(&self) -> bool {
         matches!(self, ClientError::Unreachable(_))
     }
@@ -43,7 +43,7 @@ impl fmt::Display for ClientError {
 
 impl std::error::Error for ClientError {}
 
-/// Engine's answer to a request it refused before running it: the `error` of
+/// The Engine's answer to a request it refused before running it: the `error` of
 /// `{"ok": false, "error": …}`. Anything else under that status is a transport fault.
 pub(crate) fn rejected(status: u16, body: &[u8]) -> ClientError {
     let error = serde_json::from_slice::<serde_json::Value>(body)

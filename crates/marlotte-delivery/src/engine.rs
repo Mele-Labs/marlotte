@@ -9,7 +9,7 @@ use crate::UpdateError;
 /// Where a bundle carries Engine's service, beside the app's own executable, where `find_engined` looks.
 pub const BUNDLED_ENGINED: &str = "Contents/MacOS/marlotte-fleetd";
 
-/// The running Engine, as the app reaches it. The real one is the app's, over Engine's socket; tests pass their own so
+/// The running Engine, as the app reaches it. The real one is the app's, over the Engine's socket; tests pass their own so
 /// they never stop or start an Engine.
 pub trait Engine {
     /// The running Engine's process id, from `fleet.status`. `Err` when no Engine answers or its reply names none.
@@ -23,9 +23,9 @@ pub trait Engine {
 /// What [`Updater::restart_engine`](crate::Updater::restart_engine) did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineRestart {
-    /// No switch changed `marlotte-fleetd` since the last call, so Engine was left alone.
+    /// No switch changed `marlotte-fleetd` since the last call, so the Engine was left alone.
     Unchanged,
-    /// No Engine could be asked for its pid, so nothing was stopped. The next client to start Engine starts the new one.
+    /// No Engine could be asked for its pid, so nothing was stopped. The next client to start the Engine starts the new one.
     Unreachable(String),
     /// The old Engine was stopped and the new one started.
     Restarted,
@@ -41,7 +41,7 @@ pub(crate) fn engined_changed(old: &Path, new: &Path) -> bool {
     }
 }
 
-/// Asks Engine for its pid, stops it, then starts the new one. Stops nothing when Engine cannot be asked, and starts
+/// Asks the Engine for its pid, stops it, then starts the new one. Stops nothing when the Engine cannot be asked, and starts
 /// nothing when the stop failed, as the old Engine still holds the lock.
 pub(crate) fn restart(engine: &dyn Engine) -> Result<EngineRestart, UpdateError> {
     let pid = match engine.pid() {

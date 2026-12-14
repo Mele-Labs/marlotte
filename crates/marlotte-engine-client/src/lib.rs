@@ -1,5 +1,5 @@
 //! A client of Marlotte's Engine: calls on `POST /v1/call` and the `GET /v1/events` stream, over
-//! the socket file in Engine's home, and starting `marlotte-fleetd` when no Engine answers. The app
+//! the socket file in the Engine's home, and starting `marlotte-fleetd` when no Engine answers. The app
 //! and the `marlotte` CLI link this crate and `marlotte-engine-api`, never the store, so neither
 //! compiles SQLite. The design is `docs/fleet/api.md`.
 
@@ -21,7 +21,7 @@ pub use error::ClientError;
 pub use start::{find_engined, Started, ENGINED, ENGINED_NOT_FOUND, START_WAIT};
 pub use stream::{EventStream, StreamItem};
 
-/// The environment variable that moves Engine's home, as tests do.
+/// The environment variable that moves the Engine's home, as tests do.
 pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
 /// The environment variable naming who calls, as `kind:id`, such as `agent:8b03ffe6`.
 pub const CALLER_ENV: &str = "MARLOTTE_CALLER";
@@ -55,7 +55,7 @@ impl EngineClient {
     }
 
     /// A client of the Engine in [`default_home`], calling as `MARLOTTE_CALLER` when it is set.
-    /// Touches nothing: the first call finds out whether Engine runs.
+    /// Touches nothing: the first call finds out whether the Engine runs.
     pub fn from_env() -> Result<Self, ClientError> {
         let caller = std::env::var(CALLER_ENV).ok().filter(|caller| !caller.is_empty());
         Ok(Self {
@@ -141,7 +141,7 @@ impl EngineClient {
 }
 
 fn transport(e: hyper::Error) -> ClientError {
-    ClientError::Transport(format!("The connection to The Engine failed: {e}."))
+    ClientError::Transport(format!("The connection to the Engine failed: {e}."))
 }
 
 #[cfg(test)]

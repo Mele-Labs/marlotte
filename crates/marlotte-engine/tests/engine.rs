@@ -1,4 +1,4 @@
-//! Engine through `dispatch`, as the daemon and CLI will drive it.
+//! The Engine through `dispatch`, as the daemon and CLI will drive it.
 
 use std::path::Path;
 use std::sync::{mpsc, Arc};
@@ -575,6 +575,11 @@ fn catalogue_lists_every_operation_with_schemas() {
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];
+    // Rust names can evolve independently of the v1 schema consumed by older tools.
+    assert_eq!(catalogue["operations"][1]["result_schema"]["title"], "FleetStatus");
+    assert!(catalogue["operations"][5]["result_schema"]["$defs"]["FleetState"].is_object());
+    assert!(create["properties"]["fleet_log"].is_object());
+    assert!(create["properties"].get("engine_log").is_none());
     assert!(create.get("required").is_none(), "a report needs nothing: {create}");
     assert_eq!(create["$defs"]["Build"]["required"], json!(["version", "channel"]));
 }

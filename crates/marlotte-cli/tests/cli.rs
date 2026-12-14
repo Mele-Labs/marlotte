@@ -34,7 +34,7 @@ fn short_dir() -> TempDir {
     tempfile::Builder::new().prefix("mc-").tempdir_in("/tmp").unwrap()
 }
 
-/// Engine served on its own thread for one test, on a clock that stands still so two calls'
+/// The Engine served on its own thread for one test, on a clock that stands still so two calls'
 /// receipts carry the same time. Stopped, and its socket removed, when dropped.
 struct Running {
     dir: TempDir,
@@ -49,7 +49,7 @@ impl Running {
         Self::start_at(OffsetDateTime::now_utc().replace_nanosecond(0).unwrap())
     }
 
-    /// Engine whose clock stands at `now`.
+    /// The Engine whose clock stands at `now`.
     fn start_at(now: OffsetDateTime) -> Self {
         let dir = short_dir();
         let home = dir.path().join("h");
@@ -774,7 +774,7 @@ fn a_call_takes_its_version_as_op_version() {
 #[test]
 fn a_failure_object_puts_ok_first_whoever_wrote_it() {
     let engine = Running::start();
-    // Engine's reply as Engine sent it, then a failure the CLI found, then one Engine refused.
+    // The Engine's reply as the Engine sent it, then a failure the CLI found, then one Engine refused.
     let reply = engine.run(&["--json", "reports", "show", "99"]);
     assert!(text(&reply.stdout).starts_with("{\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":"), "{}", text(&reply.stdout));
     let cursor = engine.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
