@@ -227,7 +227,7 @@ mod tests {
                 previous: "build-60-abcdef0".into(),
                 launches: 1,
                 revert: false,
-                fleetd_changed: false,
+                engined_changed: false,
             };
             write_json(&layout.pending(), &pending).unwrap();
             let state = State { previous: Some("build-60-abcdef0".into()), skipped: vec!["build-59-abcdef0".into()] };

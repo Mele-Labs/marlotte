@@ -5,9 +5,9 @@
 #   scripts/bundle-app <binary> <out-dir>
 #
 # The bundle carries three executables in Contents/MacOS: <binary> as Marlotte, and from the directory <binary> is in,
-# `marlotte-fleetd` (Fleet's service, which clients start from beside themselves) and the CLI `marlotte` as
+# `marlotte-fleetd` (The Engine service, which clients start from beside themselves) and the CLI `marlotte` as
 # `marlotte-cli`: macOS volumes are case-insensitive, so `marlotte` would be `Marlotte`. ~/.local/bin/marlotte links to
-# it. Build all three first: cargo build --release -p marlotte-app -p marlotte-fleetd -p marlotte-cli. Each is signed on
+# it. Build all three first: cargo build --release -p marlotte-app -p marlotte-engined -p marlotte-cli. Each is signed on
 # its own, then the bundle.
 #
 # Environment:
@@ -33,11 +33,11 @@ fail() {
 binary=$1
 out=$2
 [ -f "$binary" ] && [ -x "$binary" ] || fail "$binary is not an executable file"
-# Fleet's service and the CLI sit beside the app binary in the cargo target dir.
+# The Engine service and the CLI sit beside the app binary in the cargo target dir.
 built=$(cd "$(dirname "$binary")" && pwd)
 for extra in marlotte-fleetd marlotte; do
   [ -f "$built/$extra" ] && [ -x "$built/$extra" ] ||
-    fail "$built/$extra is not an executable file; build it with: cargo build --release -p marlotte-fleetd -p marlotte-cli"
+    fail "$built/$extra is not an executable file; build it with: cargo build --release -p marlotte-engined -p marlotte-cli"
 done
 
 build=${MARLOTTE_BUILD:?MARLOTTE_BUILD is required, such as build-42-a681ef3}

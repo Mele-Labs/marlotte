@@ -8,7 +8,7 @@
 mod cli_link;
 mod error;
 mod feed;
-mod fleet;
+mod engine;
 mod install;
 mod log;
 mod paths;
@@ -24,7 +24,7 @@ use std::time::SystemTime;
 pub use cli_link::{install_cli_link, CliLink};
 pub use error::UpdateError;
 pub use feed::{offer_here, run_number, Build, Channel, Check, Http, Manifest, Rejected, Ureq};
-pub use fleet::{Fleet, FleetRestart, BUNDLED_FLEETD};
+pub use engine::{Engine, EngineRestart, BUNDLED_ENGINED};
 pub use install::{Launch, OpenNew, Recovery, Relaunch, Session, WindowState};
 pub use log::{Op, Outcome, Record};
 pub use paths::{data_dir, installed_app, offers_dir, BUNDLE_ID, FEED, SIGNER_SHA1};
@@ -84,7 +84,7 @@ impl Updater {
 
     /// The ready builds on `channel` that pass the running build and are not skipped. A channel change offers
     /// nothing until the new channel passes the running build, so it never downgrades. A dev build is offered nothing.
-    /// Preview has no order to pass: it offers every Job preview other than the running one, those handed to this Mac
+    /// Preview has no order to pass: it offers every preview build other than the running one, those handed to this Mac
     /// and those published.
     pub fn check(&self, channel: Channel) -> Result<Check, UpdateError> {
         let result = match run_number(&self.running) {
@@ -154,14 +154,14 @@ impl Updater {
     }
 
     /// The running build has started and is healthy: clears its launch-pending marker, after a revert removes the
-    /// build reverted from, and leaves [`restart_fleet`](Self::restart_fleet) to act when the switch changed Fleet.
+    /// build reverted from, and leaves [`restart_engine`](Self::restart_engine) to act when the switch changed Engine.
     pub fn confirm_healthy(&self) -> Result<(), UpdateError> {
         let Some(pending) = read_json::<Pending>(&self.layout.pending()).filter(|pending| pending.build == self.running) else {
             return Ok(());
         };
         remove(&self.layout.pending())?;
-        if pending.fleetd_changed {
-            fs::write(self.layout.fleetd_changed(), "")?;
+        if pending.engined_changed {
+            fs::write(self.layout.engined_changed(), "")?;
         }
         if pending.revert {
             let _ = fs::remove_dir_all(self.layout.previous());
@@ -170,21 +170,21 @@ impl Updater {
     }
 
     /// Call after [`confirm_healthy`](Self::confirm_healthy), off the main thread, as it can wait several seconds.
-    /// When the switch or revert that launched this build changed the bundled `marlotte-fleetd`, asks `fleet` for the
-    /// running Fleet's pid, stops it, and starts the one beside this build. When no Fleet answers, it stops nothing.
+    /// When the switch or revert that launched this build changed the bundled `marlotte-fleetd`, asks `engine` for the
+    /// running Engine's pid, stops it, and starts the one beside this build. When no Engine answers, it stops nothing.
     /// It acts once per switch, whatever the outcome.
-    pub fn restart_fleet(&self, fleet: &dyn Fleet) -> Result<FleetRestart, UpdateError> {
-        let marker = self.layout.fleetd_changed();
+    pub fn restart_engine(&self, engine: &dyn Engine) -> Result<EngineRestart, UpdateError> {
+        let marker = self.layout.engined_changed();
         if !marker.exists() {
-            return Ok(FleetRestart::Unchanged);
+            return Ok(EngineRestart::Unchanged);
         }
         remove(&marker)?;
-        let result = fleet::restart(fleet);
+        let result = engine::restart(engine);
         match &result {
-            Ok(FleetRestart::Unreachable(cause)) => {
-                self.append(Record::now(Op::Fleet, Some(&self.running), Outcome::Ok, Some(format!("nothing stopped: {cause}"))));
+            Ok(EngineRestart::Unreachable(cause)) => {
+                self.append(Record::now(Op::Engine, Some(&self.running), Outcome::Ok, Some(format!("nothing stopped: {cause}"))));
             }
-            _ => self.note(Op::Fleet, Some(&self.running), &result),
+            _ => self.note(Op::Engine, Some(&self.running), &result),
         }
         result
     }
@@ -254,7 +254,7 @@ impl Updater {
             previous: self.running.clone(),
             launches: 0,
             revert: false,
-            fleetd_changed: fleet::fleetd_changed(&layout.app, &staged.app),
+            engined_changed: engine::engined_changed(&layout.app, &staged.app),
         };
         write_json(&layout.pending(), &pending)?;
         if let Err(error) = install::swap(&layout.app, &staged.app, &layout.previous()) {
@@ -283,7 +283,7 @@ impl Updater {
             previous: self.running.clone(),
             launches: 0,
             revert: true,
-            fleetd_changed: fleet::fleetd_changed(&layout.app, &layout.previous()),
+            engined_changed: engine::engined_changed(&layout.app, &layout.previous()),
         };
         write_json(&layout.pending(), &pending)?;
         // The previous build steps aside so the one left can take its slot.

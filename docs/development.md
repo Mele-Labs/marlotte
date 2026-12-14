@@ -25,7 +25,7 @@ Optional: `gh` and `jq` are used only by the release workflows and the maintaine
 ```sh
 cargo build --tests          # Verified, CI. About 2 minutes from cold on the verification Mac
 cargo test                   # Verified, CI. 190 passed, 1 ignored
-cargo test -p <crate>        # Verified with marlotte-fleet-api
+cargo test -p <crate>        # Verified with marlotte-engine-api
 ```
 
 While you work, test only the crate you touch. A full build or test run is heavy, so run it through `scripts/heavy`, as [AGENTS.md](../AGENTS.md#development-discipline) asks:
@@ -55,10 +55,10 @@ The workspace is every folder in `crates/`.
 
 | Crate | Part | Holds |
 |---|---|---|
-| `marlotte-fleet-api` | Engine | Wire types: calls, replies, receipts, callers, events and the operation catalogue. No I/O |
-| `marlotte-fleet` | Engine | The store, dispatch, the event log and retention, as a library |
-| `marlotte-fleet-client` | Engine | Calls and the event stream over the socket, and starting the Engine when none answers |
-| `marlotte-fleetd` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
+| `marlotte-engine-api` | Engine | Wire types: calls, replies, receipts, callers, events and the operation catalogue. No I/O |
+| `marlotte-engine` | Engine | The store, dispatch, the event log and retention, as a library |
+| `marlotte-engine-client` | Engine | Calls and the event stream over the socket, and starting the Engine when none answers |
+| `marlotte-engined` | Engine | The service: the socket listener, the event stream, the hourly sweep and the login item |
 | `marlotte-cli` | Tools | The `marlotte` command |
 | `marlotte-delivery` | Tools | The update logic, which the app does not yet call to fetch updates: the release feed, download and verification, snapshot, swap and roll back. No UI |
 | `marlotte-app` | App | The app's executable: a window that names its build. From an installed bundle it also puts back a build that failed to start, restarts the Engine after an update and links the CLI |
@@ -70,10 +70,10 @@ Each entry point was read in the source at the commit that added this table. A s
 
 | Crate | Start at | Governed by |
 |---|---|---|
-| `marlotte-fleet-api` | `catalogue` in `crates/marlotte-fleet-api/src/ops.rs`; `Call`, `Reply` and `Receipt` in `crates/marlotte-fleet-api/src/protocol.rs` | [Engine API](fleet/api.md). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
-| `marlotte-fleet` | `Fleet::open`, `Fleet::dispatch` and `Fleet::subscribe` in `crates/marlotte-fleet/src/fleet.rs` | [Fleet contract](contracts/fleet.md), [Engine API](fleet/api.md). Conflicts are open, K3 among them: see [SOURCES.md](SOURCES.md#open-conflicts) |
-| `marlotte-fleet-client` | `FleetClient::connect_or_start` and `FleetClient::call` in `crates/marlotte-fleet-client/src/lib.rs` | [Engine API](fleet/api.md) |
-| `marlotte-fleetd` | `main` in `crates/marlotte-fleetd/src/main.rs`, then `Server::run` in `crates/marlotte-fleetd/src/server.rs`; the routes in `crates/marlotte-fleetd/src/routes.rs` | [Fleet contract](contracts/fleet.md), [Running Fleet](fleet/api.md#running-fleet). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-engine-api` | `catalogue` in `crates/marlotte-engine-api/src/ops.rs`; `Call`, `Reply` and `Receipt` in `crates/marlotte-engine-api/src/protocol.rs` | [Engine API](fleet/api.md). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-engine` | `Engine::open`, `Engine::dispatch` and `Engine::subscribe` in `crates/marlotte-engine/src/engine.rs` | [Engine contract](contracts/fleet.md), [Engine API](fleet/api.md). Conflicts are open, K3 among them: see [SOURCES.md](SOURCES.md#open-conflicts) |
+| `marlotte-engine-client` | `EngineClient::connect_or_start` and `EngineClient::call` in `crates/marlotte-engine-client/src/lib.rs` | [Engine API](fleet/api.md) |
+| `marlotte-engined` | `main` in `crates/marlotte-engined/src/main.rs`, then `Server::run` in `crates/marlotte-engined/src/server.rs`; the routes in `crates/marlotte-engined/src/routes.rs` | [Engine contract](contracts/fleet.md), [Running the Engine](fleet/api.md#running-fleet). Conflicts are open: see [SOURCES.md](SOURCES.md#open-conflicts) |
 | `marlotte-cli` | `main` in `crates/marlotte-cli/src/main.rs` | [The CLI](fleet/api.md#the-cli) |
 | `marlotte-delivery` | `Updater` and `Parts` in `crates/marlotte-delivery/src/lib.rs` | Direction only, no detailed contract. See below |
 | `marlotte-app` | `main` in `crates/marlotte-app/src/main.rs`; `Launch` in `crates/marlotte-app/src/lib.rs` | [App contract](contracts/app.md). The UI stack is open: K1 in [SOURCES.md](SOURCES.md#open-conflicts) |
@@ -93,14 +93,14 @@ Each entry point was read in the source at the commit that added this table. A s
 
 No contract yet says how channel enrollment, staging, the data snapshot, binary rollback against data restore, or compatibility windows must behave. Until one does, the crate's behaviour is held by its tests and the direction above.
 
-The app and the CLI reach the Engine only through `marlotte-fleet-api` and `marlotte-fleet-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
+The app and the CLI reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. [docs/fleet/api.md](fleet/api.md#crates) has the boundary rules for the Engine crates and the CLI.
 
 Each part builds and tests on its own:
 
 | Part | Test | Run |
 |---|---|---|
-| Engine | `cargo test -p marlotte-fleet-api -p marlotte-fleet -p marlotte-fleet-client -p marlotte-fleetd` | `cargo run -p marlotte-fleetd` (Verified) |
-| CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Verified) |
+| Engine | `cargo test -p marlotte-engine-api -p marlotte-engine -p marlotte-engine-client -p marlotte-engined` | `cargo run -p marlotte-engined` (Read) |
+| CLI | `cargo test -p marlotte-cli` | `cargo run -p marlotte-cli -- <command>` (Read) |
 | App | `cargo test -p marlotte-app -p marlotte -p marlotte-delivery` | `cargo run -p marlotte-app` (Read; see [The app](#the-app)) |
 
 ## Navigating the code
@@ -112,7 +112,7 @@ Each part builds and tests on its own:
 | The workspace graph as JSON | `cargo metadata --no-deps --format-version 1` | No compile | Verified |
 | Whether the crate boundaries hold | `scripts/check-engine-deps` | No compile | Verified, CI |
 | Why a line changed | `git log -L`, then `gh pr view <number>` for the change note | None | Verified |
-| A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-fleet-api` | Compiles the crate's dependencies | Read |
+| A crate's API as HTML | `scripts/heavy cargo doc --no-deps -p marlotte-engine-api` | Compiles the crate's dependencies | Read |
 | Definitions, references and types | rust-analyzer, in an editor or a harness's language-server tool | Background compiling, below | Unverified on this workspace |
 | Call graphs and impact | GitNexus, if you already use it | Builds a local index | Unverified. An optional experiment, not validated for Marlotte |
 
@@ -122,23 +122,35 @@ What follows is inferred from rust-analyzer's documented defaults and was not me
 
 GitNexus, or any other indexer, stays local. Don't commit its index, its configuration or any edit it makes to instruction files such as `AGENTS.md`. What it reports is an interpretation of the code, not a source.
 
+## Compatibility
+
+[A-004](amendments/A-004-engine-terminology.md) applies to the Engine contract and API at their original links. For source builds, replace the old marlotte-fleet package prefix with marlotte-engine, including the daemon package. These private workspace packages have no published Rust compatibility layer. The daemon still builds as `marlotte-fleetd`. Use the same home and login item across versions.
+
+| Current CLI | Also accepted | Stable boundary |
+|---|---|---|
+| `engine status` | `fleet status` | `fleet.status` v1, no startup for a status check |
+| `reports send --engine-log` | `--fleet-log` | `fleet_log` in calls and attachments |
+| `build offer --session` | `--job` | Armada provenance in `job` and `job_title`. The caller kind `job` stays distinct |
+
+Parse codes and fields for automation. Human-readable sentences may vary. A replay can return an older sentence unchanged.
+
 ## Run the Engine and the CLI
 
 Use throwaway data. Set `MARLOTTE_FLEET_HOME` in every terminal you use:
 
 ```sh
 export MARLOTTE_FLEET_HOME="$TMPDIR/marlotte-try"
-cargo run -p marlotte-fleetd                                  # Verified. Foreground; Ctrl-C stops it (Read)
-cargo run -p marlotte-cli -- fleet status                     # Verified
+cargo run -p marlotte-engined                                  # Read. Foreground; Ctrl-C stops it (Read)
+cargo run -p marlotte-cli -- engine status                     # Read
 cargo run -p marlotte-cli -- reports send --note "hello"      # Verified
 cargo run -p marlotte-cli -- reports list                     # Verified
 cargo run -p marlotte-cli -- call catalogue.list --input '{}' # Verified
 cargo run -p marlotte-cli -- events follow                    # CI tests only
 ```
 
-`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) documents every command, its exit status and its failures.
+`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, its exit status and its failures.
 
-If no Engine answers, any `marlotte` command starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, send `SIGTERM` to the `pid` that `marlotte fleet status --json` reports.
+If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, send `SIGTERM` to the `pid` that `marlotte engine status --json` reports.
 
 Don't run `marlotte-fleetd install` while you develop. It writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
 
@@ -196,15 +208,17 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` Exit 2 | The CLI found no Engine and no binary to start | Build it with `cargo build -p marlotte-fleetd`, or start one with `cargo run -p marlotte-fleetd` |
+| `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` Exit 2 | The CLI found no Engine and no binary to start | Build it with `cargo build -p marlotte-engined`, or start one with `cargo run -p marlotte-engined` |
 | `Can't find a home folder: set MARLOTTE_FLEET_HOME.` Exit 2 (CLI), or `Neither MARLOTTE_FLEET_HOME nor HOME is set.` Exit 1 (Engine) | `HOME` is unset and so is `MARLOTTE_FLEET_HOME` | Set `MARLOTTE_FLEET_HOME` |
-| `Another Fleet holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
+| `Another Engine holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
 | `Unknown command …` Exit 64 | A mistyped command | `cargo run -p marlotte-cli -- --help` |
 | `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock | Wait, or set `HEAVY_WAIT` to wait less |
 | The Engine fails to start on a long home path | macOS limits a socket path to about 100 bytes | Use a shorter `MARLOTTE_FLEET_HOME` |
 | The interchange test in `marlotte` fails | `python3` is missing | Install Python 3 |
 
 ## How this page was verified
+
+These historical commands use the package names at the cited revisions. For current names see [Crates](#crates).
 
 From a clean clone of `main` at `23ee2f9`, on 12 Dec 2026. The Mac was on a macOS release newer than CI's, on Apple silicon, with Command Line Tools only (no Xcode), Homebrew Rust 1.98.1 and Python 3.14. A separate `CARGO_HOME` kept the Mac's own Cargo setup untouched. Every Engine run used a throwaway `MARLOTTE_FLEET_HOME`.
 

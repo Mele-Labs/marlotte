@@ -20,8 +20,9 @@ pub enum Op {
     Recovered,
     /// A new build failed to start.
     Failed,
-    /// Fleet was restarted because the switch to the running build changed its binary.
-    Fleet,
+    /// Engine was restarted because the switch to the running build changed its binary.
+    #[serde(rename = "fleet")]
+    Engine,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -3,7 +3,7 @@
 
 use std::io::{IsTerminal, Write};
 
-use marlotte_fleet_api::Caller;
+use marlotte_engine_api::Caller;
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
 use time::{OffsetDateTime, UtcOffset};
@@ -119,7 +119,7 @@ pub fn no_note(has_screenshot: bool) -> &'static str {
     if has_screenshot { "Screenshot, no note." } else { "No note." }
 }
 
-/// A caller as people write it: `job:8b03ffe6`.
+/// A caller as people write it: `agent:8b03ffe6`.
 pub fn caller(caller: &Caller) -> String {
     format!("{}:{}", caller.kind.as_str(), caller.id)
 }
@@ -182,7 +182,7 @@ pub fn stamp(at: &str) -> String {
     text.unwrap_or_else(|_| at.to_owned())
 }
 
-/// A size as Fleet's own notes write it: `512 B`, `12 KB`, `1.4 MB`, `2 GB` (1024-based).
+/// A size as Engine's own notes write it: `512 B`, `12 KB`, `1.4 MB`, `2 GB` (1024-based).
 pub fn bytes(n: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if n < 1024 {
@@ -218,7 +218,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn sizes_read_as_fleet_writes_them() {
+    fn sizes_read_as_engine_writes_them() {
         assert_eq!(bytes(0), "0 B");
         assert_eq!(bytes(1023), "1023 B");
         assert_eq!(bytes(1024), "1 KB");

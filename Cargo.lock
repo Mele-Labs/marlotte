@@ -3785,8 +3785,8 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "marlotte-delivery",
- "marlotte-fleet-api",
- "marlotte-fleet-client",
+ "marlotte-engine-api",
+ "marlotte-engine-client",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3800,10 +3800,10 @@ dependencies = [
  "clap",
  "getrandom 0.2.17",
  "marlotte-delivery",
- "marlotte-fleet",
- "marlotte-fleet-api",
- "marlotte-fleet-client",
- "marlotte-fleetd",
+ "marlotte-engine",
+ "marlotte-engine-api",
+ "marlotte-engine-client",
+ "marlotte-engined",
  "rustix",
  "serde",
  "serde_json",
@@ -3825,12 +3825,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "marlotte-fleet"
+name = "marlotte-engine"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.2.17",
- "marlotte-fleet-api",
+ "marlotte-engine-api",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3840,7 +3840,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "marlotte-fleet-api"
+name = "marlotte-engine-api"
 version = "0.1.0"
 dependencies = [
  "schemars",
@@ -3849,14 +3849,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "marlotte-fleet-client"
+name = "marlotte-engine-client"
 version = "0.1.0"
 dependencies = [
  "futures-util",
  "http-body-util",
  "hyper",
  "hyper-util",
- "marlotte-fleet-api",
+ "marlotte-engine-api",
  "serde_json",
  "tempfile",
  "tokio",
@@ -3864,12 +3864,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "marlotte-fleetd"
+name = "marlotte-engined"
 version = "0.1.0"
 dependencies = [
  "axum",
- "marlotte-fleet",
- "marlotte-fleet-client",
+ "marlotte-engine",
+ "marlotte-engine-client",
  "serde",
  "serde_json",
  "tempfile",

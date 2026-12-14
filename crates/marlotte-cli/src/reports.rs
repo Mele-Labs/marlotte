@@ -3,10 +3,10 @@
 
 use std::path::PathBuf;
 
-use base64::Engine;
+use base64::Engine as _;
 use clap::Args;
-use marlotte_fleet_api::{
-    AttachmentKind, Build, Call, CreateReport, ErrorCode, FleetStatusOp, ImageType, ListReports, NoInput, Part,
+use marlotte_engine_api::{
+    AttachmentKind, Build, Call, CreateReport, ErrorCode, EngineStatusOp, ImageType, ListReports, NoInput, Part,
     Ref, Report, ReportRow, ReportShown, ReportsCreate, ReportsList, ReportsShow, Screenshot, ShowReport,
     VoyageInView,
 };
@@ -51,8 +51,8 @@ pub struct SendArgs {
     #[arg(long, value_name = "FILE")]
     wire_events: Option<PathBuf>,
     /// A text file of the Engine's log lines to attach.
-    #[arg(long, value_name = "FILE")]
-    fleet_log: Option<PathBuf>,
+    #[arg(long, alias = "fleet-log", value_name = "FILE")]
+    engine_log: Option<PathBuf>,
     /// Other context to attach, as KIND:ID or KIND:ID:TITLE, such as issue:ENG-12. Repeat it for more.
     #[arg(long = "attach", value_name = "KIND:ID[:TITLE]")]
     attached: Vec<String>,
@@ -118,7 +118,7 @@ fn check(args: &SendArgs) -> Result<(), Failure> {
     let says_something = args.note.as_deref().is_some_and(|note| !note.trim().is_empty())
         || args.screenshot.is_some()
         || args.wire_events.is_some()
-        || args.fleet_log.is_some()
+        || args.engine_log.is_some()
         || !args.attached.is_empty();
     if !says_something {
         return Err(Failure::Usage("Say what happened: give --note, --screenshot or both.".to_owned()));
@@ -144,7 +144,7 @@ pub async fn send(ctx: &Ctx, args: SendArgs) -> Result<(), Failure> {
         },
         screenshot: args.screenshot.as_ref().map(screenshot).transpose()?,
         wire_events: args.wire_events.as_ref().map(text).transpose()?,
-        fleet_log: args.fleet_log.as_ref().map(text).transpose()?,
+        engine_log: args.engine_log.as_ref().map(text).transpose()?,
         attached: args.attached.iter().map(|a| reference(a)).collect::<Result<_, _>>()?,
     };
     // A key of our own, so sending the same call again saves one report, not two.
@@ -188,7 +188,7 @@ pub async fn list(ctx: &Ctx, args: ListArgs) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What an empty Fleet says to `reports list` and `reports show`.
+/// What an empty Engine says to `reports list` and `reports show`.
 const NO_REPORTS: &str = "No reports yet. Send one: marlotte reports send --note \"…\"";
 
 /// `word` as one word for a shell: quoted unless it is plain.
@@ -214,10 +214,10 @@ pub async fn show(ctx: &Ctx, args: ShowArgs) -> Result<(), Failure> {
         // Say where to look, since the number is usually a slip.
         Err(Failure::Reply(reply)) if !ctx.json && reply.error.as_ref().is_some_and(|e| e.code == ErrorCode::NotFound) => {
             let newest = client
-                .call(Call::of::<FleetStatusOp>(&NoInput {}))
+                .call(Call::of::<EngineStatusOp>(&NoInput {}))
                 .await
                 .ok()
-                .and_then(|reply| reply.into_result::<FleetStatusOp>().ok())
+                .and_then(|reply| reply.into_result::<EngineStatusOp>().ok())
                 .and_then(|status| status.reports.latest);
             let sentence = reply.error.map(|e| e.message).unwrap_or_default();
             return Err(Failure::Client(match newest {
@@ -254,7 +254,7 @@ impl Row {
             (Some(channel), Some(version)) => format!("{channel} {version}"),
             _ => String::new(),
         };
-        // A removed report's row carries the note Fleet left in its place.
+        // A removed report's row carries the note the Engine left in its place.
         let summary = if row.expired { row.note.clone() } else { row.summary.clone() };
         Self {
             number: row.report.to_string(),
@@ -367,7 +367,7 @@ fn kind(kind: AttachmentKind) -> &'static str {
     match kind {
         AttachmentKind::Screenshot => "Screenshot",
         AttachmentKind::WireEvents => "Wire events",
-        AttachmentKind::FleetLog => "Engine log",
+        AttachmentKind::EngineLog => "Engine log",
     }
 }
 
@@ -395,7 +395,7 @@ fn screenshot(path: &PathBuf) -> Result<Screenshot, Failure> {
     })
 }
 
-/// `--wire-events` and `--fleet-log`: text files, sent as text.
+/// `--wire-events` and `--engine-log`: text files, sent as text.
 fn text(path: &PathBuf) -> Result<String, Failure> {
     String::from_utf8(read_file(path)?).map_err(|_| Failure::Usage(format!("{} is not UTF-8 text.", path.display())))
 }
@@ -413,7 +413,7 @@ fn reference(text: &str) -> Result<Ref, Failure> {
     }
 }
 
-/// 128 random bits, so a retry of this command is the same call to Fleet.
+/// 128 random bits, so a retry of this command is the same call to the Engine.
 fn idempotency_key() -> Result<String, Failure> {
     let mut bytes = [0u8; 16];
     getrandom::getrandom(&mut bytes).map_err(|e| Failure::Client(format!("No random key could be made: {e}.")))?;
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn from_is_cut_to_16_characters() {
-        let caller = marlotte_fleet_api::Caller::socket(marlotte_fleet_api::CallerKind::Agent, "job-8b03ffe6-extra", None);
+        let caller = marlotte_engine_api::Caller::socket(marlotte_engine_api::CallerKind::Agent, "crew-8b03ffe6-extra", None);
         let row = ReportRow {
             report: 1,
             created_at: "2026-12-10T21:04:11Z".into(),
@@ -506,7 +506,7 @@ mod tests {
             note: None,
         };
         let row = Row::of(&row);
-        assert_eq!(row.from, "agent:job-8b03f…");
+        assert_eq!(row.from, "agent:crew-8b03…");
         assert_eq!(row.from.chars().count(), 16);
         assert_eq!(row.summary, "Screenshot, no note.");
     }

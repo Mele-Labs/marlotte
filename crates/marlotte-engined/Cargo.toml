@@ -1,0 +1,29 @@
+[package]
+name = "marlotte-engined"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Marlotte's Engine as a service: the socket listener, the event stream, the hourly sweep and the login item"
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+marlotte-engine = { path = "../marlotte-engine" }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+time = { version = "0.3", default-features = false, features = ["std", "formatting"] }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt", "signal", "sync", "time"] }
+
+[dev-dependencies]
+marlotte-engine-client = { path = "../marlotte-engine-client" }
+tempfile = { version = "3", default-features = false }
+time = { version = "0.3", default-features = false, features = ["macros"] }
+tokio = { version = "1", default-features = false, features = ["io-util"] }
+
+# Installed path, launchd and the signature identifier are stable across updates.
+[[bin]]
+name = "marlotte-fleetd"
+path = "src/main.rs"

@@ -24,8 +24,8 @@ pub enum Channel {
     Nightly,
     Beta,
     Stable,
-    /// A Job's build, offered to try before it merges: `marlotte build offer` publishes it or hands it to this Mac.
-    /// The person reads it as a preview build, never a Job's.
+    /// A preview build, offered to try before it merges: `marlotte build offer` publishes it or hands it to this Mac.
+    /// The person reads it as a preview build, with provenance in details.
     Preview,
 }
 
@@ -64,12 +64,14 @@ pub struct Manifest {
     pub size: u64,
     pub bundle_id: String,
     pub signer_sha1: String,
-    /// The Job a preview was built for, on the Preview channel only.
+    /// The source Armada session, on the Preview channel only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub job: Option<String>,
-    /// That Job's full original title, shown only under Build details.
+    #[serde(rename = "job")]
+    pub session: Option<String>,
+    /// The source session’s full original title, shown only under Build details.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub job_title: Option<String>,
+    #[serde(rename = "job_title")]
+    pub session_title: Option<String>,
     /// A preview's short display name, 1 to 4 words, which the person reads in place of a run number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -368,28 +370,28 @@ mod tests {
             size: 12,
             bundle_id: BUNDLE_ID.into(),
             signer_sha1: SIGNER_SHA1.into(),
-            job: None,
-            job_title: None,
+            session: None,
+            session_title: None,
             name: None,
         }
     }
 
     #[test]
-    fn a_manifest_without_a_job_reads_and_writes_as_before() {
+    fn a_manifest_without_a_session_reads_and_writes_as_before() {
         let json = serde_json::to_value(manifest()).unwrap();
         assert!(json.get("job").is_none() && json.get("job_title").is_none() && json.get("name").is_none(), "{json}");
         assert_eq!(serde_json::from_value::<Manifest>(json).unwrap(), manifest());
     }
 
     #[test]
-    fn a_manifest_with_a_job_keeps_it() {
+    fn a_manifest_with_a_session_keeps_it() {
         let mut preview = manifest();
-        preview.job = Some("b800fea2-5e19".into());
-        preview.job_title = Some("Job builds offered as Previews".into());
+        preview.session = Some("b800fea2-5e19".into());
+        preview.session_title = Some("Preview builds from a worktree".into());
         preview.name = Some("Update picker".into());
         let json = serde_json::to_value(&preview).unwrap();
         assert_eq!(json["job"], "b800fea2-5e19");
-        assert_eq!(json["job_title"], "Job builds offered as Previews");
+        assert_eq!(json["job_title"], "Preview builds from a worktree");
         assert_eq!(json["name"], "Update picker");
         assert_eq!(json["schema"], 1);
         assert_eq!(serde_json::from_value::<Manifest>(json).unwrap(), preview);

@@ -1,8 +1,8 @@
 //! Marlotte.app's launcher: which build this binary is, and how it was asked to start. The window is `main.rs`'s.
 
-mod fleet;
+mod engine;
 
-pub use fleet::restart_fleet_after_update;
+pub use engine::restart_engine_after_update;
 
 /// The build this binary is. A Nightly's are stamped at compile time through `MARLOTTE_BUILD`, `MARLOTTE_CHANNEL` and
 /// `MARLOTTE_COMMIT`, the same values `scripts/bundle-app` writes into the bundle; a plain `cargo build` is a dev build.

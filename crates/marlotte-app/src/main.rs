@@ -2,14 +2,14 @@
 //! hidden, prints the build as one line of JSON and quits.
 //!
 //! Run from an installed bundle, it also keeps itself up to date: it checks at launch whether the last switch started
-//! properly, confirms this one did once its window is open, restarts Fleet if the switch changed it, and links
+//! properly, confirms this one did once its window is open, restarts Engine if the switch changed it, and links
 //! `~/.local/bin/marlotte` to the bundled CLI. A `cargo run` is in no bundle and does none of it, nor does `--smoke`.
 
 use std::path::PathBuf;
 use std::thread;
 
 use gpui::{div, prelude::*, px, rgb, size, App, Bounds, Context, SharedString, TitlebarOptions, Window, WindowBounds, WindowOptions};
-use marlotte_app::{restart_fleet_after_update, BuildInfo, Launch};
+use marlotte_app::{restart_engine_after_update, BuildInfo, Launch};
 use marlotte_delivery::{data_dir, install_cli_link, installed_app, CliLink, Config, Parts, Updater};
 
 /// The installed app and this Mac's data, which the updater works on.
@@ -45,7 +45,7 @@ impl Delivery {
         }
     }
 
-    /// Once the main window is open. Confirming is a few small files; the Fleet restart can wait seconds, and the CLI
+    /// Once the main window is open. Confirming is a few small files; the Engine restart can wait seconds, and the CLI
     /// link touches the home folder, so both run off the main thread. Nothing here stops the window.
     fn after_window_opens(&self) {
         if let Err(error) = self.updater().confirm_healthy() {
@@ -53,8 +53,8 @@ impl Delivery {
         }
         let delivery = self.clone();
         thread::spawn(move || {
-            if let Err(error) = restart_fleet_after_update(&delivery.updater()) {
-                eprintln!("marlotte: could not restart Fleet after the update: {error}");
+            if let Err(error) = restart_engine_after_update(&delivery.updater()) {
+                eprintln!("marlotte: could not restart the Engine after the update: {error}");
             }
             match install_cli_link(&delivery.app) {
                 Ok(CliLink::Foreign(path)) => eprintln!("marlotte: {} is not Marlotte's, so it was left alone", path.display()),
