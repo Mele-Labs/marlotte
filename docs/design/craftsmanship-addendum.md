@@ -14,9 +14,9 @@ The owner approved this addendum's direction on 12 Dec 2026. Its normative contr
 
 ## Where it ranks
 
-It is listed with the approved amendments in [authority.md](authority.md#approved). Two things are not settled here:
+It is listed with the approved amendments in [authority.md](authority.md#approved). Use the [art direction companion](art-direction/Marlotte-Art-Direction.md) under DC09. [Ledger version 22](design-ledger.md#visual-direction-version-22) records both approvals. Two questions remain open.
 
-- **Against R03 and the accepted specimens.** Step 1 holds R03 plus explicitly approved, versioned amendments, but an amendment supersedes part of a baseline only through a ledger entry that names it. This addendum names no superseded part, and no ledger entry places it yet. Where a contract here disagrees with R03, a tier-2 specimen or a ledger entry, name the conflict and ask ([authority.md](authority.md#when-a-decision-is-missing)). Known candidates: the uppercase eyebrow of the `voyage-header` in tier-2 specimen `02_foundational…` §1 ([voyage-slice-scope.md](voyage-slice-scope.md)) and the inspector's "Inspector" eyebrow ([components.md](components.md)) against DC01; `crew-art-fit`, which lets a pack choose `cover`, against DC04's contain fit.
+- **Against R03 and the accepted specimens.** Step 1 holds R03 plus explicitly approved, versioned amendments, but an amendment supersedes part of a baseline only through a ledger entry that names it. This addendum names no superseded part, and the ledger leaves the overlaps open. Where a contract here disagrees with R03, a tier-2 specimen or a ledger entry, name the conflict and ask ([authority.md](authority.md#when-a-decision-is-missing)). Known candidates: the uppercase eyebrow of the `voyage-header` in tier-2 specimen `02_foundational…` §1 ([voyage-slice-scope.md](voyage-slice-scope.md)) and the inspector's "Inspector" eyebrow ([components.md](components.md)) against DC01; `crew-art-fit`, which lets a pack choose `cover`, against DC04's contain fit.
 - **Against the joint baseline.** The addendum applies alongside the UX supplement, but where the supplement itself ranks is still open ([authority.md](authority.md#missing)). This import does not place it.
 
 ## Using the checks in a review

@@ -49,6 +49,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/design/design-ledger.md](design/design-ledger.md) | Accepted, the record | Every design amendment, ruling and open question |
 | [docs/design/principles.md](design/principles.md) | Accepted, owner direction | The owner's design principles, with the disagreements still to settle |
 | [docs/design/editorial-restraint-amendment.md](design/editorial-restraint-amendment.md) | Accepted, permanent amendment of 10 Dec 2026 | Product language, interface copy and composition, and engineering autonomy (§27) |
+| [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
 | [docs/design/craftsmanship-addendum.md](design/craftsmanship-addendum.md) | Accepted, owner-approved direction of 12 Dec 2026. Its specimen dimensions are candidates, and its rank against R03 is unsettled | Typography, alignment, legibility, crew framing, composition, disclosure and coherence (DC01 to DC09), and the visual checks every UX review runs (DC-A01 to DC-A11) |
 | [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004 | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |

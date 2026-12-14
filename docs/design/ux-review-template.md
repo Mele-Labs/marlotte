@@ -49,6 +49,21 @@ One block per finding, Blocking first.
 | Acceptance criteria | How the owning Job and a re-review know it is fixed |
 | Design system gap | Yes, with the earlier finding's id, or No |
 
+## Art direction within DC09
+
+Name the collection, reference, curated or personal combination and placement. For significant artwork record each result as pass, fail or not tested with reason. Reference the relevant DC09 renders, appearance and viewport. Record the visible impact and corrected comparison. Explain once if no art is affected.
+
+| Contract | Result and evidence | Consequence | Correction and retest |
+|---|---|---|---|
+| AD01 Illustration language | | | |
+| AD02 Environmental artwork | | | |
+| AD03 Lighting and color | | | |
+| AD04 Character consistency | | | |
+| AD05 Brand composition | | | |
+| AD06 Visual hierarchy | | | |
+| AD07 Collection coherence | | | |
+| AD08 Customization independence | | | |
+
 ## Craftsmanship checks
 
 From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row.

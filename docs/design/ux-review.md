@@ -116,6 +116,12 @@ Run the [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regressio
 
 A broken DC contract is Compliance; cite its number. The addendum's rank against R03 and the specimens is not settled ([authority.md](authority.md#missing)), so where it disagrees with one, list the conflict under Design decisions rather than ruling on it. A functional test never waives a visual finding (DC09).
 
+### K. Art direction within DC09
+
+For significant artwork, use the [AD01–AD08 contract](art-direction/Marlotte-Art-Direction.md) and the review record. Name the collection and compare real placements with its reference at working size, including adjacent sections. Inspect approved brand originals before clearing a mark. Preserve DC04 and report unresolved fit conflicts. Record visual consequences and repeat failed comparisons after correction.
+
+For a personal mix, judge accessibility, recognizable roles, accurate activity and behavior. A style contrast alone cannot fail it. For a curated pack, assess coherence against that pack’s own reference. Escalate proposed changes to collection identity or customization scope. Keep routine corrections with UX.
+
 ## What you may and may not do
 
 You may approve conformity with established requirements, identify visual and interaction problems, recommend refinements, require corrections against approved specs, and propose reusable component improvements.

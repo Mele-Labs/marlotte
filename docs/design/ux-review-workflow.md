@@ -4,6 +4,8 @@ When a Job must get a UX review, how to get one, and what happens to the finding
 
 ## When a review is required
 
+Review significant new or changed artwork, including documentation artwork, under [AD01–AD08](art-direction/Marlotte-Art-Direction.md) in the existing DC09 review. Supply the collection reference and actual placement. Include both supported appearances and narrow variants where applicable. Record unavailable evidence and its limits. Documentation review cannot establish native acceptance.
+
 An independent UX review is required for:
 
 - a new user-facing feature;

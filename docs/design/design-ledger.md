@@ -65,6 +65,9 @@ Every entry has these fields:
 | 19 | `voyage-slice-rulings-2026-12-10-round-2` | amendment | approved | The owner's earlier pick of the "2 new" count badge and the Previews tab on the Updates page, and the regular-build footer wording "Saved on this Mac for the next Job working on Marlotte" | Owner, quiz Voyage slice round 2 |
 | 20 | `fieldnotes-selection-edge` | amendment | approved | Nothing in R03 or the export. It settles `fieldnotes-state-surfaces` and replaces Fieldnotes `selection` `#DFEAE2` with `#D5E4D9` and a 1pt `selection-edge` outline | Owner, picture takes "Fieldnotes selected row", 2026-12-10 |
 | 21 | `popover-divider-edge` | amendment | approved | Nothing in R03 or the export. It answers the popover and floating-menu edge part of `control-roles-provisional` and Update channel finding 20, and overrides the engineering pick of `control-border` | Owner, picture takes "Popover edge", 2026-12-10 |
+| 22 | `design-craftsmanship` | amendment | approved | Nothing | Owner approval of DC01–DC09 on 2026-12-12 |
+| 22 | `art-direction-coherence` | amendment | approved | Nothing | Owner approval of AD01–AD08 on 2026-12-14 |
+| 22 | `craftsmanship-overlaps` | open-question | open | Nothing | Architecture reconciliation of 25e31e9 on 2026-12-14 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -516,6 +519,14 @@ The rest of `control-roles-provisional` stays open: `primary-tint`, and `control
 Not built yet: no shared popover or menu component draws this edge ([components.md](components.md)).
 
 Bound in `5a2497a`: `authority.md`, `reference-index.md`, `token-reconciliation.md`, `findings.md`, the Update channel proposal review and the ledger.
+
+## Visual direction (version 22)
+
+These entries register approved review requirements as amendments with no supersession. The original craftsmanship package remains external. The artwork comparisons are review evidence. No frozen specimen or archive changes.
+
+- `design-craftsmanship` records the [DC01–DC09 contracts and DC-A01 through DC-A11 checks](craftsmanship-addendum.md) from `25e31e9`. Dimensions and the icon family remain unsettled.
+- `art-direction-coherence` records [AD01–AD08](art-direction/Marlotte-Art-Direction.md). Expedition supplies a flagship example. Other curated collections define their own language. Personal mixing remains independent under [runtime themes](../contracts/runtime-themes.md).
+- `craftsmanship-overlaps` leaves DC01 versus the Voyage and Inspector eyebrows and DC04 versus `crew-art-fit` cover open. Escalate affected design changes under [authority](authority.md#missing). This entry does not rank the joint supplement.
 
 ## Focus validation (version 1)
 
