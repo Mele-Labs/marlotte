@@ -1,4 +1,4 @@
-//! `marlotte build offer`: builds and signs Marlotte.app from this worktree as a Job's preview, hands it to this Mac's
+//! `marlotte build offer`: builds and signs Marlotte.app from this worktree as a preview build, hands it to this Mac's
 //! app on the Preview channel, and publishes the same bytes to GitHub Releases. Every command it runs goes through a
 //! [`Shell`], so tests pass their own and nothing is built or published.
 
@@ -15,9 +15,9 @@ use crate::{Ctx, Failure};
 
 #[derive(Args)]
 pub struct OfferArgs {
-    /// The Job the build is for. Defaults to the id in a branch named armada/session-<id>.
-    #[arg(long, value_name = "ID")]
-    job: Option<String>,
+    /// Armada session ID. Defaults to the ID in the branch name armada/session-<id>.
+    #[arg(long, alias = "job", value_name = "ID")]
+    session: Option<String>,
     /// The short name the person reads for it, 1 to 4 words. Required.
     #[arg(long, value_name = "SHORT")]
     name: Option<String>,
@@ -92,7 +92,8 @@ fn not_run(cmd: &Cmd, e: &io::Error) -> String {
 #[derive(Debug, Serialize)]
 pub struct Offered {
     pub build: String,
-    pub job: String,
+    #[serde(rename = "job")]
+    pub session: String,
     pub name: String,
     pub title: String,
     pub commit: String,
@@ -104,7 +105,7 @@ pub struct Offered {
     pub published: bool,
 }
 
-/// `{"ok":true,"result":…}`, as a Fleet reply is shaped.
+/// `{"ok":true,"result":…}`, as an Engine reply is shaped.
 #[derive(Serialize)]
 struct Done<'a> {
     ok: bool,
@@ -124,7 +125,7 @@ pub async fn offer(ctx: &Ctx, args: OfferArgs) -> Result<(), Failure> {
     out::line(&format!("Offered {} to this Mac's app as a preview build.", offered.build));
     out::line("");
     out::line(&style.field("Name", &offered.name));
-    out::line(&style.field("Job", &offered.job));
+    out::line(&style.field("Armada session", &offered.session));
     out::line(&style.field("Title", &offered.title));
     out::line(&style.field("Commit", &offered.commit));
     out::line(&style.field("Zip", &format!("{}, {}", offered.zip, out::bytes(offered.size))));
@@ -140,17 +141,17 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
     let git = |args: &[&str]| shell.output(&Cmd::new("git", args, here));
     let root = PathBuf::from(git(&["rev-parse", "--show-toplevel"]).map_err(|_| Failure::Usage(format!("{} isn't in a git worktree.", here.display())))?);
     let commit = git(&["rev-parse", "HEAD"]).map_err(failed("The commit could not be read"))?;
-    let job = match args.job {
-        Some(job) => job,
+    let session = match args.session {
+        Some(session) => session,
         None => {
             let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"]).map_err(failed("The branch could not be read"))?;
-            job_from_branch(&branch).ok_or_else(|| {
-                Failure::Usage(format!("The branch {branch} doesn't name a Job, as armada/session-<id> does. Name one: marlotte build offer --job <id>"))
+            session_from_branch(&branch).ok_or_else(|| {
+                Failure::Usage(format!("The branch {branch} doesn't name an Armada session, as armada/session-<id> does. Name one: marlotte build offer --session <id>"))
             })?
         }
     };
-    if !is_job_id(&job) {
-        return Err(Failure::Usage("--job must be a Job id, such as b800fea2.".into()));
+    if !is_session_id(&session) {
+        return Err(Failure::Usage("--session must be an Armada session ID, such as b800fea2.".into()));
     }
     let name = short_name(args.name.as_deref())?;
     let title = match args.title {
@@ -161,7 +162,7 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
     if title.is_empty() {
         return Err(Failure::Usage("--title can't be empty.".into()));
     }
-    let build = preview_tag(&job, &commit);
+    let build = preview_tag(&session, &commit);
     let short = &commit[..commit.len().min(7)];
     let publish = !args.no_publish;
     if publish {
@@ -184,8 +185,8 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
         ("MARLOTTE_CHANNEL".to_owned(), Channel::Preview.name().to_owned()),
         ("MARLOTTE_COMMIT".to_owned(), commit.clone()),
     ];
-    say(&format!("Building {build} for Job {job} from {short}."));
-    let cargo = Cmd::new("cargo", &["build", "--release", "-p", "marlotte-app", "-p", "marlotte-fleetd", "-p", "marlotte-cli"], &root).env(&env);
+    say(&format!("Building {build} from {short}."));
+    let cargo = Cmd::new("cargo", &["build", "--release", "-p", "marlotte-app", "-p", "marlotte-engined", "-p", "marlotte-cli"], &root).env(&env);
     shell.stream(&cargo).map_err(failed("The build failed"))?;
     let target = target_dir(shell, &root)?;
     let dist = target.join("offer");
@@ -198,8 +199,8 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
     let written = std::fs::read(&manifest_path).map_err(|e| Failure::Failed(format!("{} can't be read: {}.", manifest_path.display(), crate::reason(&e))))?;
     let mut manifest: Manifest =
         serde_json::from_slice(&written).map_err(|e| Failure::Failed(format!("{} is not a manifest: {e}.", manifest_path.display())))?;
-    manifest.job = Some(job.clone());
-    manifest.job_title = Some(title.clone());
+    manifest.session = Some(session.clone());
+    manifest.session_title = Some(title.clone());
     manifest.name = Some(name.clone());
     let json = serde_json::to_vec_pretty(&manifest).unwrap_or_default();
     std::fs::write(&manifest_path, json).map_err(|e| Failure::Failed(format!("{} can't be written: {}.", manifest_path.display(), crate::reason(&e))))?;
@@ -209,7 +210,7 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
     if publish {
         say("Publishing it to GitHub Releases as a prerelease.");
         let zip = dist.join(&manifest.zip).display().to_string();
-        let notes = format!("{title}\n\nA preview of Job {job}, built from {commit}.");
+        let notes = format!("{title}\n\nPreview build for Armada session {session}, built from {commit}.");
         let release = release_title(&name);
         let gh = Cmd::new(
             "gh",
@@ -220,7 +221,7 @@ pub fn make_offer(shell: &dyn Shell, here: &Path, data: &Path, args: OfferArgs, 
     }
     Ok(Offered {
         build,
-        job,
+        session,
         name,
         title,
         commit,
@@ -248,14 +249,14 @@ fn target_dir(shell: &dyn Shell, root: &Path) -> Result<PathBuf, Failure> {
         .ok_or_else(|| Failure::Failed("cargo metadata named no target directory.".into()))
 }
 
-/// The Job id in a branch named `armada/session-<id>`.
-pub fn job_from_branch(branch: &str) -> Option<String> {
+/// The Armada session ID in a branch named `armada/session-<id>`.
+pub fn session_from_branch(branch: &str) -> Option<String> {
     branch.strip_prefix("armada/session-").filter(|id| !id.is_empty()).map(ToOwned::to_owned)
 }
 
 /// Letters, digits and dashes, with no dash in its first eight characters, which go into the tag.
-fn is_job_id(job: &str) -> bool {
-    !job.is_empty() && job.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && job.chars().take(8).all(|c| c.is_ascii_alphanumeric())
+fn is_session_id(session: &str) -> bool {
+    !session.is_empty() && session.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') && session.chars().take(8).all(|c| c.is_ascii_alphanumeric())
 }
 
 /// A preview's short name, which the person reads: 1 to 4 words, with its spacing tidied.
@@ -268,11 +269,11 @@ fn short_name(name: Option<&str>) -> Result<String, Failure> {
     }
 }
 
-/// A preview's release tag: `preview-<job's first 8>-<sha7>`.
-pub fn preview_tag(job: &str, commit: &str) -> String {
-    let job: String = job.chars().take(8).collect();
+/// A preview's release tag: `preview-<session's first 8>-<sha7>`.
+pub fn preview_tag(session: &str, commit: &str) -> String {
+    let session: String = session.chars().take(8).collect();
     let short: String = commit.chars().take(7).collect();
-    format!("preview-{job}-{short}")
+    format!("preview-{session}-{short}")
 }
 
 /// A preview's release title: `Preview build: <name>`.
@@ -322,7 +323,7 @@ mod tests {
                 ("git", ["rev-parse", "--show-toplevel"]) => self.root.display().to_string(),
                 ("git", ["rev-parse", "HEAD"]) => COMMIT.into(),
                 ("git", ["rev-parse", "--abbrev-ref", "HEAD"]) => self.branch.clone(),
-                ("git", ["log", "-1", "--format=%s"]) => "marlotte-cli: offer Job builds as Previews".into(),
+                ("git", ["log", "-1", "--format=%s"]) => "marlotte-cli: offer preview builds".into(),
                 ("git", ["branch", "-r", "--contains", ..]) => self.on_origin.clone(),
                 ("git", ["status", "--porcelain"]) => self.status.clone(),
                 ("cargo", ["metadata", ..]) => serde_json::json!({ "target_directory": self.root.join("target") }).to_string(),
@@ -348,8 +349,8 @@ mod tests {
         }
     }
 
-    fn args(job: Option<&str>, title: Option<&str>, no_publish: bool) -> OfferArgs {
-        OfferArgs { job: job.map(Into::into), name: Some("Update picker".into()), title: title.map(Into::into), no_publish }
+    fn args(session: Option<&str>, title: Option<&str>, no_publish: bool) -> OfferArgs {
+        OfferArgs { session: session.map(Into::into), name: Some("Update picker".into()), title: title.map(Into::into), no_publish }
     }
 
     fn offered(result: Result<Offered, Failure>) -> Offered {
@@ -369,22 +370,22 @@ mod tests {
     }
 
     #[test]
-    fn the_tag_and_title_are_formed_from_the_job_and_commit() {
+    fn the_tag_and_title_are_formed_from_the_session_and_commit() {
         assert_eq!(preview_tag("b800fea2-5e19-42b4-bffa-cd43982e3c57", COMMIT), "preview-b800fea2-1b20889");
         assert_eq!(preview_tag("b800", COMMIT), "preview-b800-1b20889");
         assert_eq!(release_title("Update picker"), "Preview build: Update picker");
-        assert!(is_job_id("b800fea2-5e19"));
-        assert!(!is_job_id("b800-fea2"), "a dash in the first eight would break the tag");
-        assert!(!is_job_id("../etc"));
-        assert!(!is_job_id(""));
+        assert!(is_session_id("b800fea2-5e19"));
+        assert!(!is_session_id("b800-fea2"), "a dash in the first eight would break the tag");
+        assert!(!is_session_id("../etc"));
+        assert!(!is_session_id(""));
     }
 
     #[test]
-    fn the_job_comes_from_an_armada_session_branch() {
-        assert_eq!(job_from_branch("armada/session-b800fea2").as_deref(), Some("b800fea2"));
-        assert_eq!(job_from_branch("armada/session-"), None);
-        assert_eq!(job_from_branch("main"), None);
-        assert_eq!(job_from_branch("HEAD"), None);
+    fn the_session_comes_from_an_armada_session_branch() {
+        assert_eq!(session_from_branch("armada/session-b800fea2").as_deref(), Some("b800fea2"));
+        assert_eq!(session_from_branch("armada/session-"), None);
+        assert_eq!(session_from_branch("main"), None);
+        assert_eq!(session_from_branch("HEAD"), None);
     }
 
     #[test]
@@ -395,14 +396,14 @@ mod tests {
         let mut said = Vec::new();
         let offered = offered(make_offer(&shell, dir.path(), &data, args(None, None, true), &mut |line| said.push(line.to_owned())));
 
-        assert_eq!((offered.job.as_str(), offered.build.as_str()), ("b800fea2", "preview-b800fea2-1b20889"));
+        assert_eq!((offered.session.as_str(), offered.build.as_str()), ("b800fea2", "preview-b800fea2-1b20889"));
         assert_eq!(offered.name, "Update picker");
-        assert_eq!(offered.title, "marlotte-cli: offer Job builds as Previews");
+        assert_eq!(offered.title, "marlotte-cli: offer preview builds");
         assert!(!offered.published);
         assert!(shell.ran("gh").is_none(), "nothing is published");
         assert!(!shell.programs().iter().any(|p| p == "git branch"), "no push check without publishing");
         let cargo = shell.ran.borrow().iter().find(|cmd| cmd.args.first().is_some_and(|a| a == "build")).cloned().unwrap();
-        assert_eq!(cargo.args, ["build", "--release", "-p", "marlotte-app", "-p", "marlotte-fleetd", "-p", "marlotte-cli"]);
+        assert_eq!(cargo.args, ["build", "--release", "-p", "marlotte-app", "-p", "marlotte-engined", "-p", "marlotte-cli"]);
         assert_eq!(
             cargo.env,
             [
@@ -416,20 +417,20 @@ mod tests {
         let offer = offers_dir(&data).join("preview-b800fea2-1b20889");
         assert_eq!(PathBuf::from(&offered.offer), offer);
         let manifest: Manifest = serde_json::from_slice(&fs::read(offer.join("manifest.json")).unwrap()).unwrap();
-        assert_eq!(manifest.job.as_deref(), Some("b800fea2"));
-        assert_eq!(manifest.job_title.as_deref(), Some("marlotte-cli: offer Job builds as Previews"));
+        assert_eq!(manifest.session.as_deref(), Some("b800fea2"));
+        assert_eq!(manifest.session_title.as_deref(), Some("marlotte-cli: offer preview builds"));
         assert_eq!(manifest.name.as_deref(), Some("Update picker"));
         assert_eq!(fs::read(offer.join("Marlotte-preview-b800fea2-1b20889.zip")).unwrap(), b"zip");
-        assert_eq!(said.first().map(String::as_str), Some("Building preview-b800fea2-1b20889 for Job b800fea2 from 1b20889."));
+        assert_eq!(said.first().map(String::as_str), Some("Building preview-b800fea2-1b20889 from 1b20889."));
     }
 
     #[test]
     fn an_offer_publishes_the_same_bytes_as_a_prerelease_at_the_commit() {
         let dir = tempfile::tempdir().unwrap();
         let shell = Fake::new(dir.path());
-        let offered = offered(make_offer(&shell, dir.path(), &dir.path().join("data"), args(Some("b800fea2-5e19"), Some("Job builds offered as Previews"), false), &mut |_| {}));
+        let offered = offered(make_offer(&shell, dir.path(), &dir.path().join("data"), args(Some("b800fea2-5e19"), Some("Preview builds from a worktree"), false), &mut |_| {}));
         assert!(offered.published);
-        assert_eq!(offered.job, "b800fea2-5e19");
+        assert_eq!(offered.session, "b800fea2-5e19");
         let dist = dir.path().join("target/offer");
         let zip = dist.join("Marlotte-preview-b800fea2-1b20889.zip").display().to_string();
         let gh = shell.ran("gh").unwrap();
@@ -445,14 +446,14 @@ mod tests {
                 "--title",
                 "Preview build: Update picker",
                 "--notes",
-                &format!("Job builds offered as Previews\n\nA preview of Job b800fea2-5e19, built from {COMMIT}."),
+                &format!("Preview builds from a worktree\n\nPreview build for Armada session b800fea2-5e19, built from {COMMIT}."),
                 &zip,
                 &format!("{zip}.sha256"),
                 &dist.join("manifest.json").display().to_string(),
             ]
         );
         let published: Manifest = serde_json::from_slice(&fs::read(dist.join("manifest.json")).unwrap()).unwrap();
-        assert_eq!(published.job_title.as_deref(), Some("Job builds offered as Previews"), "the published manifest carries the Job too");
+        assert_eq!(published.session_title.as_deref(), Some("Preview builds from a worktree"), "the published manifest carries the source session too");
         assert_eq!(published.name.as_deref(), Some("Update picker"));
     }
 
@@ -485,12 +486,12 @@ mod tests {
     }
 
     #[test]
-    fn a_branch_that_names_no_job_is_refused_without_job() {
+    fn a_branch_that_names_no_session_is_refused_without_session() {
         let dir = tempfile::tempdir().unwrap();
         let mut shell = Fake::new(dir.path());
         shell.branch = "main".into();
         let message = usage(make_offer(&shell, dir.path(), &dir.path().join("data"), args(None, None, true), &mut |_| {}));
-        assert_eq!(message, "The branch main doesn't name a Job, as armada/session-<id> does. Name one: marlotte build offer --job <id>");
+        assert_eq!(message, "The branch main doesn't name an Armada session, as armada/session-<id> does. Name one: marlotte build offer --session <id>");
         assert!(!shell.programs().iter().any(|p| p == "cargo build"));
 
         let named = offered(make_offer(&shell, dir.path(), &dir.path().join("data"), args(Some("feedface"), None, true), &mut |_| {}));
@@ -512,7 +513,7 @@ mod tests {
         assert_eq!(usage(offer(None, true)), missing, "handing over needs a name");
         assert_eq!(usage(offer(None, false)), missing, "publishing needs a name");
         assert_eq!(usage(offer(Some("   "), true)), missing);
-        assert_eq!(usage(offer(Some("Job builds offered as Previews"), true)), "--name is 5 words, and a preview's name is 1 to 4; put the rest in --title.");
+        assert_eq!(usage(offer(Some("Preview builds from a worktree"), true)), "--name is 5 words, and a preview's name is 1 to 4; put the rest in --title.");
         assert_eq!(offered(offer(Some("Picker"), true)).name, "Picker");
         assert_eq!(offered(offer(Some("  Update   picker  fixes now "), true)).name, "Update picker fixes now");
     }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::rc::Rc;
 
-use marlotte_delivery::{offer_here, Config, Disk, Fleet, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_FLEETD, BUNDLE_ID, SIGNER_SHA1};
+use marlotte_delivery::{offer_here, Config, Disk, Engine, Http, Manifest, Parts, Relaunch, Updater, Verify, BUNDLED_ENGINED, BUNDLE_ID, SIGNER_SHA1};
 use sha2::{Digest, Sha256};
 
 pub const FEED: &str = "https://feed.test/releases";
@@ -119,18 +119,18 @@ impl Relaunch for FakeRelaunch {
     }
 }
 
-/// A Fleet that answers with `pid`, or not at all, and records each call in order. It stops and starts nothing.
+/// An Engine that answers with `pid`, or not at all, and records each call in order. It stops and starts nothing.
 #[derive(Default)]
-pub struct FakeFleet {
+pub struct FakeEngine {
     pub pid: Option<u32>,
     pub stop_fails: bool,
     pub calls: RefCell<Vec<String>>,
 }
 
-impl Fleet for FakeFleet {
+impl Engine for FakeEngine {
     fn pid(&self) -> Result<u32, String> {
         self.calls.borrow_mut().push("status".into());
-        self.pid.ok_or_else(|| "Fleet isn't running".into())
+        self.pid.ok_or_else(|| "Engine isn't running".into())
     }
 
     fn stop(&self, pid: u32) -> Result<(), String> {
@@ -177,10 +177,10 @@ impl World {
         self.dir.path().join("Application Support/Marlotte")
     }
 
-    /// Puts `fleetd` in the installed app as its `marlotte-fleetd`.
-    pub fn install_fleetd(&self, fleetd: &str) {
+    /// Puts `engined` in the installed app as its `marlotte-fleetd`.
+    pub fn install_engined(&self, engined: &str) {
         fs::create_dir_all(self.app().join("Contents/MacOS")).unwrap();
-        fs::write(self.app().join(BUNDLED_FLEETD), fleetd).unwrap();
+        fs::write(self.app().join(BUNDLED_ENGINED), engined).unwrap();
     }
 
     /// Which build the installed app is.
@@ -207,12 +207,12 @@ impl World {
 
     /// Publishes a build with a real zip of a stand-in Marlotte.app whose `which` file names it.
     pub fn publish(&mut self, tag: &str, channels: &[&str]) -> Manifest {
-        self.publish_with_fleetd(tag, channels, None)
+        self.publish_with_engined(tag, channels, None)
     }
 
-    /// As [`publish`](Self::publish), the app carrying `fleetd` as its `marlotte-fleetd` when given.
-    pub fn publish_with_fleetd(&mut self, tag: &str, channels: &[&str], fleetd: Option<&str>) -> Manifest {
-        let zip = make_zip_with_fleetd(&self.dir.path().join("build").join(tag), tag, fleetd);
+    /// As [`publish`](Self::publish), the app carrying `engined` as its `marlotte-fleetd` when given.
+    pub fn publish_with_engined(&mut self, tag: &str, channels: &[&str], engined: Option<&str>) -> Manifest {
+        let zip = make_zip_with_engined(&self.dir.path().join("build").join(tag), tag, engined);
         let manifest = manifest(tag, channels, &zip);
         self.publish_raw(tag, Some(serde_json::to_vec(&manifest).unwrap()), Some(zip));
         manifest
@@ -248,13 +248,13 @@ impl World {
         net.files.insert(url, serde_json::to_vec(&manifest).unwrap());
     }
 
-    /// Hands a preview of Job `job` named `name` to this Mac, as `marlotte build offer --no-publish` does.
-    pub fn offer(&self, tag: &str, job: &str, name: &str) -> Manifest {
+    /// Hands a preview from Armada session `session` named `name` to this Mac, as `marlotte build offer --no-publish` does.
+    pub fn offer(&self, tag: &str, session: &str, name: &str) -> Manifest {
         let from = self.dir.path().join("build").join(tag);
         let zip = make_zip(&from, tag);
         let mut manifest = manifest(tag, &["preview"], &zip);
-        manifest.job = Some(job.into());
-        manifest.job_title = Some(format!("The full title of {name}"));
+        manifest.session = Some(session.into());
+        manifest.session_title = Some(format!("The full title of {name}"));
         manifest.name = Some(name.into());
         fs::write(from.join(&manifest.zip), zip).unwrap();
         offer_here(&self.data(), &from, &manifest).unwrap();
@@ -278,25 +278,25 @@ pub fn manifest(tag: &str, channels: &[&str], zip: &[u8]) -> Manifest {
         size: zip.len() as u64,
         bundle_id: BUNDLE_ID.into(),
         signer_sha1: SIGNER_SHA1.into(),
-        job: None,
-        job_title: None,
+        session: None,
+        session_title: None,
         name: None,
     }
 }
 
 /// Zips a stand-in Marlotte.app made in `dir`, as `scripts/bundle-app` does.
 pub fn make_zip(dir: &Path, which: &str) -> Vec<u8> {
-    make_zip_with_fleetd(dir, which, None)
+    make_zip_with_engined(dir, which, None)
 }
 
-/// As [`make_zip`], the app carrying `fleetd` as its `marlotte-fleetd` when given.
-pub fn make_zip_with_fleetd(dir: &Path, which: &str, fleetd: Option<&str>) -> Vec<u8> {
+/// As [`make_zip`], the app carrying `engined` as its `marlotte-fleetd` when given.
+pub fn make_zip_with_engined(dir: &Path, which: &str, engined: Option<&str>) -> Vec<u8> {
     let app = dir.join("Marlotte.app");
     fs::create_dir_all(app.join("Contents/Resources")).unwrap();
     fs::write(app.join("Contents/Resources/which"), which).unwrap();
-    if let Some(fleetd) = fleetd {
+    if let Some(engined) = engined {
         fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
-        fs::write(app.join(BUNDLED_FLEETD), fleetd).unwrap();
+        fs::write(app.join(BUNDLED_ENGINED), engined).unwrap();
     }
     // Enough bytes that do not compress that a download takes several reads.
     let mut seed = 0x2545_f491_u32;

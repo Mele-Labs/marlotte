@@ -75,10 +75,10 @@ pub(crate) struct Pending {
     /// `build` confirms it started.
     #[serde(default)]
     pub revert: bool,
-    /// The swap to `build` changes the bundled `marlotte-fleetd`, so Fleet is restarted once `build` is healthy.
+    /// The swap to `build` changes the bundled `marlotte-fleetd`, so the Engine is restarted once `build` is healthy.
     /// Decided while both bundles exist, since the one left may be gone by then.
-    #[serde(default)]
-    pub fleetd_changed: bool,
+    #[serde(default, rename = "fleetd_changed")]
+    pub engined_changed: bool,
 }
 
 impl Pending {
@@ -221,4 +221,19 @@ mod tests {
         assert!(swap(&app, &missing, &dir.path().join("previous/Marlotte.app")).is_err());
         assert_eq!(fs::read_to_string(app.join("which")).unwrap(), "installed");
     }
+}
+
+#[test]
+fn pending_switch_and_restart_record_keep_their_installed_names() {
+    let mut old = serde_json::json!({
+        "build": "next", "previous": "prior", "launches": 1,
+        "channel": null, "revert": false, "fleetd_changed": true
+    });
+    let pending: Pending = serde_json::from_value(old.clone()).unwrap();
+    assert!(pending.engined_changed);
+    assert_eq!(serde_json::to_value(pending).unwrap(), old);
+    old.as_object_mut().unwrap().remove("fleetd_changed");
+    assert!(!serde_json::from_value::<Pending>(old).unwrap().engined_changed);
+    assert_eq!(serde_json::to_value(crate::Op::Engine).unwrap(), "fleet");
+    assert_eq!(serde_json::from_str::<crate::Op>(r#""fleet""#).unwrap(), crate::Op::Engine);
 }

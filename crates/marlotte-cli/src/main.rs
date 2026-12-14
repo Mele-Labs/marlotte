@@ -1,16 +1,16 @@
-//! `marlotte`: Marlotte's Fleet from a terminal. `marlotte call` runs any operation in the
-//! catalogue; `reports`, `events` and `fleet` are typed wrappers over the operations they name.
-//! `build offer` is the one command that does not call Fleet: it builds a Job's preview of the app.
+//! `marlotte`: Marlotte's Engine from a terminal. `marlotte call` runs any operation in the
+//! catalogue; `reports`, `events` and `engine` are typed wrappers over the operations they name.
+//! `build offer` is the one command that does not call Engine: it builds a preview of the app.
 //! Output is written for people; `--json` prints the reply exactly as the API sent it, for agents,
 //! and every failure as one `{"ok":false,"error":{"code","message"}}` object on stdout. The design
 //! is `docs/fleet/api.md`, "The CLI".
 //!
-//! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when Fleet could not be reached
+//! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when the Engine could not be reached
 //! or started, 64 when the command itself was wrong and nothing was sent.
 
 mod build;
 mod events;
-mod fleet;
+mod engine;
 mod out;
 mod reports;
 
@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, CommandFactory, Parser, Subcommand};
-use marlotte_fleet_api::{parse_caller_header, Call, Catalogue, CatalogueList, Cursor, FleetError, Operation, Reply};
-use marlotte_fleet_client::{find_fleetd, ClientError, FleetClient, CALLER_ENV};
+use marlotte_engine_api::{parse_caller_header, Call, Catalogue, CatalogueList, Cursor, EngineError, Operation, Reply};
+use marlotte_engine_client::{find_engined, ClientError, EngineClient, CALLER_ENV};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -40,7 +40,7 @@ struct Cli {
     /// Print the reply as JSON on one line, and any failure as a JSON error, for scripts and agents.
     #[arg(long, global = true, help_heading = "Global options")]
     json: bool,
-    /// Act as this caller, such as job:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
+    /// Act as this caller, such as agent:8b03ffe6. KIND is person, agent, job, app or service. Overrides MARLOTTE_CALLER.
     #[arg(long, global = true, value_name = "KIND:ID", help_heading = "Global options")]
     caller: Option<String>,
     #[command(subcommand)]
@@ -60,9 +60,10 @@ enum Command {
         verb: EventsVerb,
     },
     /// Check that the Engine, the local service that keeps reports, is running.
-    Fleet {
+    #[command(alias = "fleet")]
+    Engine {
         #[command(subcommand)]
-        verb: FleetVerb,
+        verb: EngineVerb,
     },
     /// Build Marlotte.app from this worktree to try before it merges.
     Build {
@@ -97,7 +98,7 @@ enum EventsVerb {
 }
 
 #[derive(Subcommand)]
-enum FleetVerb {
+enum EngineVerb {
     /// Show whether the Engine is running, where it keeps its files, and how full they are.
     Status,
 }
@@ -281,7 +282,7 @@ fn failure_json(code: &str, message: &str, cursor: Option<Option<String>>) -> St
 /// Whoever is calling must be KIND:ID, from `--caller` or else `MARLOTTE_CALLER`, before anything
 /// is sent.
 fn check_caller(ctx: &Ctx) -> Result<(), Failure> {
-    const EXAMPLE: &str = "KIND:ID, such as job:8b03ffe6";
+    const EXAMPLE: &str = "KIND:ID, such as agent:8b03ffe6";
     match &ctx.caller {
         Some(caller) => parse_caller_header(Some(caller)).map(drop).map_err(|_| {
             Failure::Usage(format!("--caller must be {EXAMPLE}. KIND is person, agent, job, app or service."))
@@ -302,7 +303,7 @@ async fn run(ctx: &Ctx, command: Command) -> Result<(), Failure> {
         Command::Reports { verb: ReportsVerb::List(args) } => reports::list(ctx, args).await,
         Command::Reports { verb: ReportsVerb::Show(args) } => reports::show(ctx, args).await,
         Command::Events { verb: EventsVerb::Follow(args) } => events::follow(ctx, args).await,
-        Command::Fleet { verb: FleetVerb::Status } => fleet::status(ctx).await,
+        Command::Engine { verb: EngineVerb::Status } => engine::status(ctx).await,
         Command::Call(args) => call(ctx, args).await,
         Command::Build { verb: BuildVerb::Offer(args) } => build::offer(ctx, args).await,
     }
@@ -375,25 +376,25 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    /// A client of Fleet's home, calling as `--caller`, else `MARLOTTE_CALLER`. Touches nothing.
-    pub fn client(&self) -> Result<FleetClient, Failure> {
-        let client = FleetClient::from_env()?;
+    /// A client of the Engine's home, calling as `--caller`, else `MARLOTTE_CALLER`. Touches nothing.
+    pub fn client(&self) -> Result<EngineClient, Failure> {
+        let client = EngineClient::from_env()?;
         Ok(match &self.caller {
             Some(caller) => client.with_caller(caller),
             None => client,
         })
     }
 
-    /// [`Ctx::client`], starting `marlotte-fleetd` when no Fleet answers.
-    pub async fn connect(&self) -> Result<FleetClient, Failure> {
+    /// [`Ctx::client`], starting `marlotte-fleetd` when no Engine answers.
+    pub async fn connect(&self) -> Result<EngineClient, Failure> {
         let client = self.client()?;
-        client.start_if_missing(find_fleetd().as_deref()).await?;
+        client.start_if_missing(find_engined().as_deref()).await?;
         Ok(client)
     }
 
     /// Sends a call and returns its `ok` reply, printing it first under `--json`. An error reply
     /// is a [`Failure::Reply`].
-    pub async fn send(&self, client: &FleetClient, call: Call) -> Result<Reply, Failure> {
+    pub async fn send(&self, client: &EngineClient, call: Call) -> Result<Reply, Failure> {
         let reply = client.call(call).await?;
         if !reply.ok {
             return Err(Failure::Reply(Box::new(reply)));
@@ -406,7 +407,7 @@ impl Ctx {
 
     /// Runs one known operation. `None` under `--json`, where the reply is already printed;
     /// otherwise the typed result to draw.
-    pub async fn op<O: Operation>(&self, client: &FleetClient, call: Call) -> Result<Option<O::Output>, Failure> {
+    pub async fn op<O: Operation>(&self, client: &EngineClient, call: Call) -> Result<Option<O::Output>, Failure> {
         let reply = self.send(client, call).await?;
         if self.json {
             return Ok(None);
@@ -417,19 +418,19 @@ impl Ctx {
 
 /// Why a command did not succeed, and so its exit status.
 pub enum Failure {
-    /// Fleet replied with an error. Exit 1.
+    /// The Engine replied with an error. Exit 1.
     Reply(Box<Reply>),
-    /// Fleet refused the request before running it, so there is no receipt. Exit 1.
-    Rejected(FleetError),
-    /// Fleet answered, but the exchange went wrong. Exit 1.
+    /// The Engine refused the request before running it, so there is no receipt. Exit 1.
+    Rejected(EngineError),
+    /// The Engine answered, but the exchange went wrong. Exit 1.
     Client(String),
-    /// Fleet could not be reached or started. Exit 2.
+    /// The Engine could not be reached or started. Exit 2.
     Unreachable(String),
-    /// There is no home folder to look for Fleet in. Exit 2.
+    /// There is no home folder to look for the Engine in. Exit 2.
     NoHome(String),
     /// The command was wrong; nothing was sent. Exit 64.
     Usage(String),
-    /// A stream ended because Fleet went away, under `--json`; its last cursor, if it read any
+    /// A stream ended because Engine went away, under `--json`; its last cursor, if it read any
     /// event, is in the error. Exit 2.
     Ended(String, Option<Cursor>),
     /// A step of `build offer` failed: the build, signing, handing it over or publishing. Exit 1.
@@ -471,7 +472,7 @@ impl Failure {
             }
             Failure::Rejected(error) => {
                 if ctx.json {
-                    // What Fleet sent: a reply's shape with no receipt, since nothing ran.
+                    // What the Engine sent: a reply's shape with no receipt, since nothing ran.
                     out::line(&Failed::json(&error));
                 } else {
                     say_error(&error, ctx.flags);
@@ -501,13 +502,13 @@ const FLAGS: [(&str, &str); 9] = [
     ("screenshot", "--screenshot"),
     ("screenshot.data", "--screenshot"),
     ("wire_events", "--wire-events"),
-    ("fleet_log", "--fleet-log"),
+    ("fleet_log", "--engine-log"),
 ];
 
 /// An error's sentence on stderr. For a typed command it names the flag where the sentence begins
 /// with the field, such as `--limit must be from 1 to 1000.`; for `marlotte call` it names the
 /// input field on a line of its own.
-fn say_error(error: &FleetError, flags: bool) {
+fn say_error(error: &EngineError, flags: bool) {
     let field = error.details.get("field").and_then(Value::as_str).filter(|f| !f.is_empty());
     match (field, flags) {
         (Some(field), true) => {
@@ -544,4 +545,25 @@ fn reason(e: &std::io::Error) -> String {
     let text = text.split(" (os error").next().unwrap_or_default();
     let mut chars = text.chars();
     chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
+}
+
+#[test]
+fn old_and_new_spellings_parse_to_the_same_commands() {
+    for (current, legacy) in [
+        (vec!["engine", "status"], vec!["fleet", "status"]),
+        (vec!["reports", "send", "--engine-log", "file"], vec!["reports", "send", "--fleet-log", "file"]),
+        (vec!["build", "offer", "--session", "abc", "--name", "Test"], vec!["build", "offer", "--job", "abc", "--name", "Test"]),
+    ] {
+        let parse = |args: Vec<&str>| {
+            let matches = <Cli as clap::CommandFactory>::command()
+                .try_get_matches_from(std::iter::once("marlotte").chain(args)).unwrap();
+            let (command, sub) = matches.subcommand().unwrap();
+            let (verb, options) = sub.subcommand().unwrap();
+            let values = options.ids().map(|id| {
+                (id.to_string(), options.get_raw(id.as_str()).unwrap().map(|s| s.to_owned()).collect::<Vec<_>>())
+            }).collect::<std::collections::BTreeMap<_, _>>();
+            (command.to_owned(), verb.to_owned(), values)
+        };
+        assert_eq!(parse(current), parse(legacy));
+    }
 }

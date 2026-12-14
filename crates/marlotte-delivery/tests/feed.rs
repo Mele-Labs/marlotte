@@ -137,9 +137,9 @@ fn a_preview_offered_on_this_mac_is_on_preview_and_no_other_channel() {
     assert_eq!(tags(&preview), ["preview-b800fea2-1b20889"]);
     let offer = preview.offer().unwrap();
     assert!(offer.zip_url.starts_with("file://"), "{}", offer.zip_url);
-    assert_eq!(offer.manifest.job.as_deref(), Some("b800fea2"));
+    assert_eq!(offer.manifest.session.as_deref(), Some("b800fea2"));
     assert_eq!(offer.label(), "Update picker");
-    assert_eq!(offer.manifest.job_title.as_deref(), Some("The full title of Update picker"));
+    assert_eq!(offer.manifest.session_title.as_deref(), Some("The full title of Update picker"));
     assert_eq!(Channel::Preview.label(), "Preview builds");
 }
 

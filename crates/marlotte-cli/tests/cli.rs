@@ -1,4 +1,4 @@
-//! The built `marlotte` binary against a real Fleet, served in this process on a short home.
+//! The built `marlotte` binary against a real Engine, served in this process on a short home.
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::MetadataExt;
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use marlotte_fleet::api::{Call, Caller, CallerKind, Reply};
-use marlotte_fleet::{Fleet, ManualClock};
-use marlotte_fleet_client::FleetClient;
-use marlotte_fleetd::{Instance, Server};
+use marlotte_engine::api::{Call, Caller, CallerKind, Reply};
+use marlotte_engine::{Engine, ManualClock};
+use marlotte_engine_client::EngineClient;
+use marlotte_engined::{Instance, Server};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use time::OffsetDateTime;
@@ -34,12 +34,12 @@ fn short_dir() -> TempDir {
     tempfile::Builder::new().prefix("mc-").tempdir_in("/tmp").unwrap()
 }
 
-/// Fleet served on its own thread for one test, on a clock that stands still so two calls'
+/// The Engine served on its own thread for one test, on a clock that stands still so two calls'
 /// receipts carry the same time. Stopped, and its socket removed, when dropped.
 struct Running {
     dir: TempDir,
     home: PathBuf,
-    fleet: Arc<Fleet>,
+    engine: Arc<Engine>,
     stop: Option<oneshot::Sender<()>>,
     served: Option<JoinHandle<()>>,
 }
@@ -49,14 +49,14 @@ impl Running {
         Self::start_at(OffsetDateTime::now_utc().replace_nanosecond(0).unwrap())
     }
 
-    /// Fleet whose clock stands at `now`.
+    /// The Engine whose clock stands at `now`.
     fn start_at(now: OffsetDateTime) -> Self {
         let dir = short_dir();
         let home = dir.path().join("h");
-        let fleet = Arc::new(Fleet::open_with_clock(&home, Arc::new(ManualClock::new(now))).unwrap());
+        let engine = Arc::new(Engine::open_with_clock(&home, Arc::new(ManualClock::new(now))).unwrap());
         let (stop, stopped) = oneshot::channel::<()>();
         let (ready, is_ready) = mpsc::channel();
-        let (serving, at) = (fleet.clone(), home.clone());
+        let (serving, at) = (engine.clone(), home.clone());
         let served = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             runtime.block_on(async move {
@@ -71,17 +71,17 @@ impl Running {
                     .unwrap();
             });
         });
-        is_ready.recv_timeout(WAIT).expect("Fleet listens within 5 s");
+        is_ready.recv_timeout(WAIT).expect("Engine listens within 5 s");
         Self {
             dir,
             home,
-            fleet,
+            engine,
             stop: Some(stop),
             served: Some(served),
         }
     }
 
-    /// `marlotte` with this Fleet's home, as the owner, in UTC, with no colour or width.
+    /// `marlotte` with this Engine's home, as the owner, in UTC, with no colour or width.
     fn command(&self, args: &[&str]) -> Command {
         marlotte(&self.home, args)
     }
@@ -100,7 +100,7 @@ impl Running {
     /// The same call straight through the client, as the API.
     fn api(&self, call: Call) -> Reply {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        runtime.block_on(FleetClient::at(&self.home).call(call)).unwrap()
+        runtime.block_on(EngineClient::at(&self.home).call(call)).unwrap()
     }
 
     fn owner(&self) -> Caller {
@@ -182,11 +182,11 @@ fn exit_code_within(child: &mut Child, wait: Duration) -> Option<i32> {
 
 #[test]
 fn a_report_sent_with_a_png_lists_and_shows() {
-    let fleet = Running::start();
-    let shot = fleet.dir.path().join("shot.png");
+    let engine = Running::start();
+    let shot = engine.dir.path().join("shot.png");
     std::fs::write(&shot, PNG).unwrap();
 
-    let sent = fleet.ok(&[
+    let sent = engine.ok(&[
         "reports",
         "send",
         "--note",
@@ -208,10 +208,10 @@ fn a_report_sent_with_a_png_lists_and_shows() {
     ]);
     assert_eq!(
         sent,
-        "Saved as report 1 in Marlotte's Fleet. Read it: marlotte reports show 1\n"
+        "Saved as report 1 in Marlotte's Engine. Read it: marlotte reports show 1\n"
     );
 
-    let list = fleet.ok(&["reports", "list"]);
+    let list = engine.ok(&["reports", "list"]);
     let rows: Vec<&str> = list.lines().collect();
     assert_eq!(rows.len(), 2, "{list}");
     assert!(rows[0].starts_with("#  When"), "{list}");
@@ -221,7 +221,7 @@ fn a_report_sent_with_a_png_lists_and_shows() {
         "{list}"
     );
 
-    let show = fleet.ok(&["reports", "show", "1"]);
+    let show = engine.ok(&["reports", "show", "1"]);
     let lines: Vec<&str> = show.lines().collect();
     assert!(lines[0].starts_with("Report 1 sent "), "{show}");
     assert!(lines[0].ends_with(" by person:owner"), "{show}");
@@ -236,39 +236,39 @@ fn a_report_sent_with_a_png_lists_and_shows() {
 
 #[test]
 fn json_output_parses_and_equals_the_reply() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "One"]);
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "One"]);
 
     for (args, call) in [
         (vec!["--json", "reports", "show", "1"], Call::new("reports.show", json!({ "report": 1 }))),
         (vec!["--json", "reports", "list"], Call::new("reports.list", json!({}))),
     ] {
-        let stdout = fleet.ok(&args);
+        let stdout = engine.ok(&args);
         assert_eq!(stdout.lines().count(), 1, "one line: {stdout}");
         let printed: Value = serde_json::from_str(&stdout).unwrap();
         let mut call = call;
         call.v = Some(1);
-        let reply = serde_json::to_value(fleet.api(call)).unwrap();
+        let reply = serde_json::to_value(engine.api(call)).unwrap();
         assert_eq!(comparable(printed), comparable(reply), "{args:?}");
     }
 }
 
 #[test]
 fn the_same_operation_through_the_cli_and_the_api_gives_the_same_result_and_receipt() {
-    let fleet = Running::start();
+    let engine = Running::start();
     let input = json!({ "note": "Same path", "build": { "version": "0.1.0", "channel": "dev", "commit": "b0c6c44" } });
 
     let through_cli: Value =
-        serde_json::from_str(&fleet.ok(&["--json", "call", "reports.create", "--input", &input.to_string()])).unwrap();
-    let through_api = serde_json::to_value(fleet.fleet.dispatch(Call::new("reports.create", input), &fleet.owner())).unwrap();
-    assert_eq!(through_cli["result"], json!({ "report": 1, "message": "Saved as report 1 in Marlotte's Fleet." }));
-    assert_eq!(through_api["result"], json!({ "report": 2, "message": "Saved as report 2 in Marlotte's Fleet." }));
+        serde_json::from_str(&engine.ok(&["--json", "call", "reports.create", "--input", &input.to_string()])).unwrap();
+    let through_api = serde_json::to_value(engine.engine.dispatch(Call::new("reports.create", input), &engine.owner())).unwrap();
+    assert_eq!(through_cli["result"], json!({ "report": 1, "message": "Saved as report 1 in Marlotte's Engine." }));
+    assert_eq!(through_api["result"], json!({ "report": 2, "message": "Saved as report 2 in Marlotte's Engine." }));
     let receipt = |reply: &Value| comparable(json!({ "receipt": reply["receipt"] }));
     assert_eq!(receipt(&through_cli), receipt(&through_api));
 
     for report in [1, 2] {
         let call = Call::new("reports.show", json!({ "report": report }));
-        let through_cli: Value = serde_json::from_str(&fleet.ok(&[
+        let through_cli: Value = serde_json::from_str(&engine.ok(&[
             "--json",
             "call",
             "reports.show",
@@ -276,37 +276,37 @@ fn the_same_operation_through_the_cli_and_the_api_gives_the_same_result_and_rece
             &call.input.to_string(),
         ]))
         .unwrap();
-        let through_api = serde_json::to_value(fleet.fleet.dispatch(call, &fleet.owner())).unwrap();
+        let through_api = serde_json::to_value(engine.engine.dispatch(call, &engine.owner())).unwrap();
         assert_eq!(comparable(through_cli), comparable(through_api), "report {report}");
     }
 }
 
 #[test]
 fn an_error_reply_exits_1_with_its_sentence() {
-    let fleet = Running::start();
+    let engine = Running::start();
 
-    // An empty Fleet says how to put something in it, whether asked to list or to show.
+    // An empty Engine says how to put something in it, whether asked to list or to show.
     let empty = "No reports yet. Send one: marlotte reports send --note \"…\"\n";
-    let missing = fleet.run(&["reports", "show", "99"]);
+    let missing = engine.run(&["reports", "show", "99"]);
     assert_eq!(missing.status.code(), Some(1));
     assert_eq!(text(&missing.stderr), empty);
     assert!(missing.stdout.is_empty());
-    assert_eq!(fleet.ok(&["reports", "list"]), empty);
-    assert_eq!(fleet.ok(&["reports", "list", "--channel", "beta"]), "No reports match.\n");
+    assert_eq!(engine.ok(&["reports", "list"]), empty);
+    assert_eq!(engine.ok(&["reports", "list", "--channel", "beta"]), "No reports match.\n");
 
-    fleet.ok(&["reports", "send", "--note", "One"]);
-    let missing = fleet.run(&["reports", "show", "99"]);
+    engine.ok(&["reports", "send", "--note", "One"]);
+    let missing = engine.run(&["reports", "show", "99"]);
     assert_eq!(text(&missing.stderr), "There is no report 99. The newest is 1: marlotte reports list\n");
 
     // A typed command names the flag; `marlotte call` names the input field.
-    let flag = fleet.run(&["reports", "list", "--limit", "0"]);
+    let flag = engine.run(&["reports", "list", "--limit", "0"]);
     assert_eq!(flag.status.code(), Some(1));
     assert_eq!(text(&flag.stderr), "--limit must be from 1 to 1000.\n");
-    let bad = fleet.run(&["call", "reports.list", "--input", r#"{"limit":0}"#]);
+    let bad = engine.run(&["call", "reports.list", "--input", r#"{"limit":0}"#]);
     assert_eq!(bad.status.code(), Some(1));
     assert_eq!(text(&bad.stderr), "limit must be from 1 to 1000.\nField: limit\n");
 
-    let json = fleet.run(&["--json", "reports", "show", "99"]);
+    let json = engine.run(&["--json", "reports", "show", "99"]);
     assert_eq!(json.status.code(), Some(1));
     let reply: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(reply["ok"], json!(false));
@@ -314,17 +314,17 @@ fn an_error_reply_exits_1_with_its_sentence() {
 }
 
 #[test]
-fn a_cursor_fleet_refuses_before_running_it_exits_1_with_its_sentence_and_what_to_do() {
-    let fleet = Running::start();
-    let refused = fleet.run(&["events", "follow", "--cursor", "c_00000000000fffff"]);
+fn a_cursor_engine_refuses_before_running_it_exits_1_with_its_sentence_and_what_to_do() {
+    let engine = Running::start();
+    let refused = engine.run(&["events", "follow", "--cursor", "c_00000000000fffff"]);
     assert_eq!(refused.status.code(), Some(1));
     assert_eq!(
         text(&refused.stderr),
-        "The cursor c_00000000000fffff is not one this Fleet issued. \
+        "The cursor c_00000000000fffff is not one this Engine issued. \
          Leave out --cursor to start live, or use --from-start for the oldest kept event.\n"
     );
 
-    let json = fleet.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
+    let json = engine.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
     assert_eq!(json.status.code(), Some(1));
     let refusal: Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(refusal["ok"], json!(false));
@@ -334,10 +334,10 @@ fn a_cursor_fleet_refuses_before_running_it_exits_1_with_its_sentence_and_what_t
 
 #[test]
 fn a_caller_that_is_not_kind_and_id_exits_64_before_anything_is_sent() {
-    // No Fleet is running here: the check is local.
+    // No Engine is running here: the check is local.
     let dir = short_dir();
     let home = dir.path().join("h");
-    let flag = "--caller must be KIND:ID, such as job:8b03ffe6. KIND is person, agent, job, app or service.";
+    let flag = "--caller must be KIND:ID, such as agent:8b03ffe6. KIND is person, agent, job, app or service.";
 
     let output = marlotte(&home, &["--caller", "robot:x", "reports", "list"]).output().unwrap();
     assert_eq!(output.status.code(), Some(64));
@@ -348,7 +348,7 @@ fn a_caller_that_is_not_kind_and_id_exits_64_before_anything_is_sent() {
     assert_eq!(env.status.code(), Some(64));
     assert_eq!(
         text(&env.stderr),
-        "MARLOTTE_CALLER is \"robot\"; it must be KIND:ID, such as job:8b03ffe6.\n"
+        "MARLOTTE_CALLER is \"robot\"; it must be KIND:ID, such as agent:8b03ffe6.\n"
     );
 
     // Under --json the one failure object is on stdout and stderr is empty.
@@ -360,7 +360,7 @@ fn a_caller_that_is_not_kind_and_id_exits_64_before_anything_is_sent() {
 }
 
 #[test]
-fn with_no_home_folder_fleet_cannot_be_reached_so_it_exits_2() {
+fn with_no_home_folder_engine_cannot_be_reached_so_it_exits_2() {
     let output = marlotte(Path::new("/unused"), &["reports", "list"])
         .env_remove("MARLOTTE_FLEET_HOME")
         .env_remove("HOME")
@@ -381,7 +381,7 @@ fn with_no_home_folder_fleet_cannot_be_reached_so_it_exits_2() {
 }
 
 #[test]
-fn an_unreachable_fleet_exits_2_and_a_failed_start_leaves_out_the_install_hint() {
+fn an_unreachable_engine_exits_2_and_a_failed_start_leaves_out_the_install_hint() {
     // The binary alone in a folder, with an empty PATH, finds no marlotte-fleetd to start.
     let dir = short_dir();
     let alone = dir.path().join("marlotte");
@@ -429,11 +429,11 @@ fn interrupt(child: &Child) {
 
 #[test]
 fn events_follow_starts_live_so_nothing_before_it_is_replayed() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "Before following"]);
-    let head = fleet.api(Call::new("fleet.status", json!({}))).result.unwrap()["cursor"].as_str().unwrap().to_owned();
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "Before following"]);
+    let head = engine.api(Call::new("fleet.status", json!({}))).result.unwrap()["cursor"].as_str().unwrap().to_owned();
 
-    let mut follow = fleet
+    let mut follow = engine
         .command(&["--json", "events", "follow"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -442,7 +442,7 @@ fn events_follow_starts_live_so_nothing_before_it_is_replayed() {
     let lines = lines(&mut follow);
     assert!(lines.recv_timeout(Duration::from_millis(500)).is_err(), "an old event was replayed");
 
-    fleet.ok(&["--caller", "job:8b03ffe6", "reports", "send", "--note", "While following"]);
+    engine.ok(&["--caller", "job:8b03ffe6", "reports", "send", "--note", "While following"]);
     let live: Value = serde_json::from_str(&lines.recv_timeout(WAIT).unwrap()).unwrap();
     assert_eq!(live["data"]["report"], json!(2));
     assert_eq!(live["data"]["sent_by"]["kind"], json!("job"));
@@ -459,10 +459,10 @@ fn events_follow_starts_live_so_nothing_before_it_is_replayed() {
 
 #[test]
 fn events_follow_from_start_replays_then_says_it_is_live() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "Before following"]);
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "Before following"]);
 
-    let mut follow = fleet
+    let mut follow = engine
         .command(&["--json", "events", "follow", "--from-start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -472,8 +472,8 @@ fn events_follow_from_start_replays_then_says_it_is_live() {
     let replayed: Value = serde_json::from_str(&lines.recv_timeout(WAIT).unwrap()).unwrap();
     assert_eq!(replayed["type"], json!("report.created"));
     assert_eq!(replayed["data"]["summary"], json!("Before following"));
-    let since = fleet.api(Call::new("events.since", json!({})));
-    assert_eq!(replayed, since.result.unwrap()["events"][0], "the envelope as Fleet sent it");
+    let since = engine.api(Call::new("events.since", json!({})));
+    assert_eq!(replayed, since.result.unwrap()["events"][0], "the envelope as Engine sent it");
 
     interrupt(&follow);
     assert_eq!(exit_code_within(&mut follow, WAIT), Some(0));
@@ -486,12 +486,12 @@ fn events_follow_from_start_replays_then_says_it_is_live() {
 }
 
 #[test]
-fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
-    let mut fleet = Running::start();
-    fleet.ok(&["--caller", "job:8b03ffe6", "reports", "send", "--note", "Footer overlaps"]);
-    fleet.ok(&["call", "settings.set", "--input", r#"{"key":"retention.report_max_age_days","value":30}"#]);
+fn events_follow_reads_each_event_and_ends_with_exit_2_when_engine_stops() {
+    let mut engine = Running::start();
+    engine.ok(&["--caller", "job:8b03ffe6", "reports", "send", "--note", "Footer overlaps"]);
+    engine.ok(&["call", "settings.set", "--input", r#"{"key":"retention.report_max_age_days","value":30}"#]);
 
-    let mut follow = fleet
+    let mut follow = engine
         .command(&["events", "follow", "--from-start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -504,7 +504,7 @@ fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
     assert!(changed.ends_with("  settings.changed  retention.report_max_age_days set to 30 (was 90)"), "{changed}");
     assert_eq!(lines.recv_timeout(WAIT).unwrap(), "Live from here.");
 
-    fleet.stop();
+    engine.stop();
     assert_eq!(exit_code_within(&mut follow, WAIT), Some(2));
     let stderr = stderr_of(&mut follow);
     assert!(stderr.starts_with("The Engine stopped, so the stream ended.\nStopped after c_"), "{stderr}");
@@ -514,9 +514,9 @@ fn events_follow_reads_each_event_and_ends_with_exit_2_when_fleet_stops() {
 
 #[test]
 fn events_follow_under_json_ends_with_the_last_cursor_in_the_error_and_nothing_on_stderr() {
-    let mut fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "One"]);
-    let mut follow = fleet
+    let mut engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "One"]);
+    let mut follow = engine
         .command(&["--json", "events", "follow", "--from-start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -528,7 +528,7 @@ fn events_follow_under_json_ends_with_the_last_cursor_in_the_error_and_nothing_o
     // Under --json the "Live from here." marker goes to stderr, so wait for it to be written.
     std::thread::sleep(Duration::from_millis(200));
 
-    fleet.stop();
+    engine.stop();
     assert_eq!(exit_code_within(&mut follow, WAIT), Some(2));
     let ended = lines.recv_timeout(WAIT).unwrap();
     assert_eq!(
@@ -543,9 +543,9 @@ fn events_follow_under_json_ends_with_the_last_cursor_in_the_error_and_nothing_o
 #[test]
 fn events_from_an_earlier_day_show_their_date() {
     let then = OffsetDateTime::now_utc().replace_nanosecond(0).unwrap() - time::Duration::days(2);
-    let fleet = Running::start_at(then);
-    fleet.ok(&["reports", "send", "--note", "Two days ago"]);
-    let mut follow = fleet
+    let engine = Running::start_at(then);
+    engine.ok(&["reports", "send", "--note", "Two days ago"]);
+    let mut follow = engine
         .command(&["events", "follow", "--from-start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -564,29 +564,29 @@ fn events_from_an_earlier_day_show_their_date() {
 
 #[test]
 fn events_follow_takes_a_cursor_or_from_start_not_both() {
-    let fleet = Running::start();
-    let both = fleet.run(&["events", "follow", "--from-start", "--cursor", "c_0000000000000001"]);
+    let engine = Running::start();
+    let both = engine.run(&["events", "follow", "--from-start", "--cursor", "c_0000000000000001"]);
     assert_eq!(both.status.code(), Some(64));
 }
 
 #[test]
 fn a_report_without_a_build_shows_none_and_a_build_needs_both_flags() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "No build here"]);
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "No build here"]);
 
-    let show = fleet.ok(&["reports", "show", "1"]);
+    let show = engine.ok(&["reports", "show", "1"]);
     assert!(!show.contains("Build"), "{show}");
     assert!(show.ends_with("\n\nNo build here\n"), "{show}");
-    let list = fleet.ok(&["reports", "list"]);
+    let list = engine.ok(&["reports", "list"]);
     assert!(list.lines().next().unwrap().starts_with("#  When"), "{list}");
     assert!(!list.contains("Build"), "{list}");
 
-    let json: Value = serde_json::from_str(&fleet.ok(&["--json", "reports", "show", "1"])).unwrap();
+    let json: Value = serde_json::from_str(&engine.ok(&["--json", "reports", "show", "1"])).unwrap();
     assert_eq!(json["result"]["build"], Value::Null);
 
     // The commit is optional: the line says it only when there is one.
-    fleet.ok(&["reports", "send", "--build-version", "0.4.2", "--channel", "beta", "--note", "Built"]);
-    let show = fleet.ok(&["reports", "show", "2"]);
+    engine.ok(&["reports", "send", "--build-version", "0.4.2", "--channel", "beta", "--note", "Built"]);
+    let show = engine.ok(&["reports", "show", "2"]);
     assert!(show.contains("\nBuild        0.4.2 on beta\n"), "{show}");
 
     for args in [
@@ -595,54 +595,54 @@ fn a_report_without_a_build_shows_none_and_a_build_needs_both_flags() {
         vec!["reports", "send", "--build-version", "1"],
         vec!["reports", "send", "--channel", "beta"],
     ] {
-        let refused = fleet.run(&args);
+        let refused = engine.run(&args);
         assert_eq!(refused.status.code(), Some(64), "{args:?}: {}", text(&refused.stderr));
     }
 }
 
 #[test]
 fn a_list_with_older_reports_says_how_to_read_them_and_one_without_says_nothing() {
-    let fleet = Running::start();
+    let engine = Running::start();
     for note in ["One", "Two", "Three"] {
-        fleet.ok(&["reports", "send", "--build-version", "0.1.0", "--channel", "beta", "--note", note]);
+        engine.ok(&["reports", "send", "--build-version", "0.1.0", "--channel", "beta", "--note", note]);
     }
-    let page = fleet.ok(&["reports", "list", "--limit", "2", "--channel", "beta"]);
+    let page = engine.ok(&["reports", "list", "--limit", "2", "--channel", "beta"]);
     assert!(
         page.ends_with("\nOlder reports: marlotte reports list --before 2 --limit 2 --channel beta\n"),
         "{page}"
     );
-    let last = fleet.ok(&["reports", "list", "--limit", "3"]);
+    let last = engine.ok(&["reports", "list", "--limit", "3"]);
     assert!(!last.contains("Older reports"), "{last}");
-    let rest = fleet.ok(&["reports", "list", "--before", "2", "--limit", "2"]);
+    let rest = engine.ok(&["reports", "list", "--before", "2", "--limit", "2"]);
     assert!(!rest.contains("Older reports"), "{rest}");
 }
 
 #[test]
 fn call_catalogue_list_prints_a_row_per_operation_and_json_the_full_reply() {
-    let fleet = Running::start();
-    let rows = fleet.ok(&["call", "catalogue.list"]);
+    let engine = Running::start();
+    let rows = engine.ok(&["call", "catalogue.list"]);
     assert!(rows.lines().count() > 5, "{rows}");
     assert!(rows.contains("reports.create  v1  writes  reports.write\n"), "{rows}");
     assert!(rows.contains("reports.list    v1  reads   reports.read\n"), "{rows}");
     assert!(rows.contains("fleet.status    v1  reads   none\n"), "{rows}");
 
-    let json: Value = serde_json::from_str(&fleet.ok(&["--json", "call", "catalogue.list"])).unwrap();
+    let json: Value = serde_json::from_str(&engine.ok(&["--json", "call", "catalogue.list"])).unwrap();
     assert_eq!(json["ok"], json!(true));
     assert!(json["result"]["operations"].as_array().unwrap().len() > 5);
 }
 
 #[test]
 fn a_screenshot_without_a_note_lists_as_that() {
-    let fleet = Running::start();
-    let shot = fleet.dir.path().join("shot.png");
+    let engine = Running::start();
+    let shot = engine.dir.path().join("shot.png");
     std::fs::write(&shot, PNG).unwrap();
-    fleet.ok(&["reports", "send", "--screenshot", shot.to_str().unwrap()]);
-    let list = fleet.ok(&["reports", "list"]);
+    engine.ok(&["reports", "send", "--screenshot", shot.to_str().unwrap()]);
+    let list = engine.ok(&["reports", "list"]);
     assert!(list.trim_end().ends_with("  Screenshot, no note."), "{list}");
 }
 
 #[test]
-fn fleet_status_of_a_stopped_fleet_is_an_unreachable_failure_under_json() {
+fn engine_status_of_a_stopped_engine_is_an_unreachable_failure_under_json() {
     let dir = short_dir();
     let home = dir.path().join("h");
     let json = marlotte(&home, &["--json", "fleet", "status"]).output().unwrap();
@@ -653,11 +653,11 @@ fn fleet_status_of_a_stopped_fleet_is_an_unreachable_failure_under_json() {
 }
 
 #[test]
-fn fleet_status_says_where_and_how_full() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "Status"]);
-    let status = fleet.ok(&["fleet", "status"]);
-    let home = fleet.home.display().to_string();
+fn engine_status_says_where_and_how_full() {
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "Status"]);
+    let status = engine.ok(&["fleet", "status"]);
+    let home = engine.home.display().to_string();
     assert!(status.starts_with("Engine       running for 0s, version "), "{status}");
     assert!(status.contains(&format!("\nHome         {home}\n")), "{status}");
     assert!(status.contains(&format!("\nSocket       {home}/fleet.sock\n")), "{status}");
@@ -667,8 +667,8 @@ fn fleet_status_says_where_and_how_full() {
 }
 
 /// What a command that was wrong says on stderr, and under `--json` as the one failure object.
-fn usage_failure(fleet: &Running, args: &[&str]) -> String {
-    let plain = fleet.run(args);
+fn usage_failure(engine: &Running, args: &[&str]) -> String {
+    let plain = engine.run(args);
     assert_eq!(plain.status.code(), Some(64), "{args:?}: {}", text(&plain.stderr));
     assert!(plain.stdout.is_empty());
     let said = text(&plain.stderr);
@@ -676,7 +676,7 @@ fn usage_failure(fleet: &Running, args: &[&str]) -> String {
 
     let mut json_args = vec!["--json"];
     json_args.extend(args);
-    let json = fleet.run(&json_args);
+    let json = engine.run(&json_args);
     assert_eq!(json.status.code(), Some(64));
     assert!(json.stderr.is_empty());
     let sentence = said.trim_end();
@@ -690,7 +690,7 @@ fn usage_failure(fleet: &Running, args: &[&str]) -> String {
 
 #[test]
 fn a_command_that_is_wrong_says_so_in_one_sentence_with_no_usage_block() {
-    let fleet = Running::start();
+    let engine = Running::start();
     for (args, sentence) in [
         (vec!["reports", "list", "--limit", "abc"], "--limit must be a whole number, such as 20."),
         (vec!["reports", "list", "--limit", "-1"], "--limit must be a whole number, such as 20."),
@@ -713,13 +713,13 @@ fn a_command_that_is_wrong_says_so_in_one_sentence_with_no_usage_block() {
         (vec!["call", "reports.list", "--op-version", "x"], "--op-version must be a whole number, such as 1."),
         (vec!["call", "reports.list", "--v", "1"], "Unknown flag --v. Did you mean --op-version? See: marlotte call --help"),
     ] {
-        assert_eq!(usage_failure(&fleet, &args), sentence, "{args:?}");
+        assert_eq!(usage_failure(&engine, &args), sentence, "{args:?}");
     }
 }
 
 #[test]
 fn flags_that_need_each_other_and_empty_values_are_refused_with_what_to_add() {
-    let fleet = Running::start();
+    let engine = Running::start();
     for (args, sentence) in [
         (vec!["reports", "send", "--note", "x", "--build-version", "1"], "--build-version needs --channel, such as --channel beta."),
         (vec!["reports", "send", "--note", "x", "--channel", "beta"], "--channel needs --build-version, such as --build-version 0.4.2."),
@@ -740,16 +740,16 @@ fn flags_that_need_each_other_and_empty_values_are_refused_with_what_to_add() {
         (vec!["reports", "send"], "Say what happened: give --note, --screenshot or both."),
         (vec!["reports", "send", "--note", "  "], "Say what happened: give --note, --screenshot or both."),
     ] {
-        assert_eq!(usage_failure(&fleet, &args), sentence, "{args:?}");
+        assert_eq!(usage_failure(&engine, &args), sentence, "{args:?}");
     }
-    assert!(fleet.ok(&["reports", "list"]).starts_with("No reports yet."), "nothing was saved");
+    assert!(engine.ok(&["reports", "list"]).starts_with("No reports yet."), "nothing was saved");
 }
 
 #[test]
 fn help_ends_with_the_global_options_and_help_and_version_are_unchanged() {
-    let fleet = Running::start();
+    let engine = Running::start();
     for args in [vec!["--help"], vec!["reports", "list", "--help"], vec!["call", "--help"], vec!["events", "follow", "--help"]] {
-        let help = fleet.ok(&args);
+        let help = engine.ok(&args);
         let options = help.find("\nOptions:\n").unwrap_or_else(|| panic!("{help}"));
         let global = help.find("\nGlobal options:\n").unwrap_or_else(|| panic!("{help}"));
         assert!(options < global, "{help}");
@@ -758,32 +758,32 @@ fn help_ends_with_the_global_options_and_help_and_version_are_unchanged() {
         assert!(!help[..global].contains("--json"), "{help}");
         assert!(!help.contains('`'), "{help}");
     }
-    assert!(fleet.ok(&["--version"]).starts_with("marlotte "));
-    assert!(fleet.ok(&["call", "--help"]).contains("--op-version <N>"));
+    assert!(engine.ok(&["--version"]).starts_with("marlotte "));
+    assert!(engine.ok(&["call", "--help"]).contains("--op-version <N>"));
 }
 
 #[test]
 fn a_call_takes_its_version_as_op_version() {
-    let fleet = Running::start();
-    let reply: Value = serde_json::from_str(&fleet.ok(&["--json", "call", "catalogue.list", "--op-version", "1"])).unwrap();
+    let engine = Running::start();
+    let reply: Value = serde_json::from_str(&engine.ok(&["--json", "call", "catalogue.list", "--op-version", "1"])).unwrap();
     assert_eq!(reply["ok"], json!(true));
-    let refused = fleet.run(&["--json", "call", "catalogue.list", "--op-version", "99"]);
+    let refused = engine.run(&["--json", "call", "catalogue.list", "--op-version", "99"]);
     assert_eq!(refused.status.code(), Some(1));
 }
 
 #[test]
 fn a_failure_object_puts_ok_first_whoever_wrote_it() {
-    let fleet = Running::start();
-    // Fleet's reply as Fleet sent it, then a failure the CLI found, then one Fleet refused.
-    let reply = fleet.run(&["--json", "reports", "show", "99"]);
+    let engine = Running::start();
+    // The Engine's reply as the Engine sent it, then a failure the CLI found, then one Engine refused.
+    let reply = engine.run(&["--json", "reports", "show", "99"]);
     assert!(text(&reply.stdout).starts_with("{\"ok\":false,\"error\":{\"code\":\"not_found\",\"message\":"), "{}", text(&reply.stdout));
-    let cursor = fleet.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
+    let cursor = engine.run(&["--json", "events", "follow", "--cursor", "c_00000000000fffff"]);
     assert!(
         text(&cursor.stdout).starts_with("{\"ok\":false,\"error\":{\"code\":\"bad_input\",\"message\":"),
         "{}",
         text(&cursor.stdout)
     );
-    let usage = fleet.run(&["--json", "events", "follow", "--cursor", "c_zzzz"]);
+    let usage = engine.run(&["--json", "events", "follow", "--cursor", "c_zzzz"]);
     assert_eq!(
         text(&usage.stdout),
         "{\"ok\":false,\"error\":{\"code\":\"usage\",\"message\":\"c_zzzz is not an Engine cursor. One looks like c_000000000000001f. \
@@ -793,14 +793,14 @@ fn a_failure_object_puts_ok_first_whoever_wrote_it() {
 
 #[test]
 fn a_narrow_terminal_lists_two_lines_per_report_and_today_shows_only_the_time() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "The footer overlaps the Save button on a narrow window"]);
-    let wide = fleet.ok(&["reports", "list"]);
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "The footer overlaps the Save button on a narrow window"]);
+    let wide = engine.ok(&["reports", "list"]);
     let row = wide.lines().nth(1).unwrap();
     let time = row.split_whitespace().nth(1).unwrap();
     assert_eq!(time.len(), 5, "today is the time alone at any width: {row}");
 
-    let narrow = fleet.command(&["reports", "list"]).env("COLUMNS", "40").output().unwrap();
+    let narrow = engine.command(&["reports", "list"]).env("COLUMNS", "40").output().unwrap();
     let narrow: Vec<String> = text(&narrow.stdout).lines().map(str::to_owned).collect();
     assert_eq!(narrow[0], "#  When   From");
     assert_eq!(narrow[1], format!("1  {time}  person:owner"));
@@ -811,15 +811,15 @@ fn a_narrow_terminal_lists_two_lines_per_report_and_today_shows_only_the_time() 
 
 #[test]
 fn an_event_line_names_the_channel_and_a_screenshot_with_no_note() {
-    let fleet = Running::start();
-    let shot = fleet.dir.path().join("shot.png");
+    let engine = Running::start();
+    let shot = engine.dir.path().join("shot.png");
     std::fs::write(&shot, PNG).unwrap();
-    fleet.ok(&[
+    engine.ok(&[
         "--caller", "agent:ux", "reports", "send", "--screenshot", shot.to_str().unwrap(), "--build-version", "0.2.0",
         "--channel", "dev",
     ]);
-    fleet.ok(&["reports", "send", "--note", "No build"]);
-    let mut follow = fleet
+    engine.ok(&["reports", "send", "--note", "No build"]);
+    let mut follow = engine
         .command(&["events", "follow", "--from-start"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -836,9 +836,9 @@ fn an_event_line_names_the_channel_and_a_screenshot_with_no_note() {
 
 #[test]
 fn a_note_loses_its_blank_lines_at_both_ends() {
-    let fleet = Running::start();
-    fleet.ok(&["reports", "send", "--note", "\n\n  \nFooter overlaps\nSecond line\n\n\n"]);
-    let show = fleet.ok(&["reports", "show", "1"]);
+    let engine = Running::start();
+    engine.ok(&["reports", "send", "--note", "\n\n  \nFooter overlaps\nSecond line\n\n\n"]);
+    let show = engine.ok(&["reports", "show", "1"]);
     assert!(show.ends_with("\n\nFooter overlaps\nSecond line\n"), "{show}");
-    assert!(fleet.ok(&["reports", "list"]).trim_end().ends_with("  Footer overlaps"));
+    assert!(engine.ok(&["reports", "list"]).trim_end().ends_with("  Footer overlaps"));
 }

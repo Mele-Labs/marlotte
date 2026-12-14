@@ -1,6 +1,6 @@
 # Marlotte
 
-Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. The First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
+Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. When present, the First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
 
 <!-- Reserved for UX: the canonical application showcase. Add it under docs/ so a README image change builds and publishes nothing. -->
 
@@ -11,9 +11,10 @@ Marlotte is early. Most of what this README describes is specified but not yet b
 | Word | Means |
 |---|---|
 | Crew | The agents working with you. Each crew member has a role, such as Navigator, Bosun or Lookout |
-| First mate | The crew member who agrees outcomes and the plan with you and brings decisions to you |
+| First mate | An optional crew member who agrees outcomes and the plan with you and brings decisions to you |
 | Ship | The place where you and the crew work: its resources, knowledge, crew and Voyages. Work in a Ship needs no Voyage |
 | Voyage | A focused objective or ongoing body of work within a Ship. It can include stretches where the next action is yours |
+| Workspace | Arranges resources and interactive experiences within a Ship. It does not own them |
 | Skiff | A standalone agent session that can link back to a Voyage and share its results |
 | Sitting | Where you review evidence and decide |
 | Engine | Marlotte's own service, which keeps the shared state that the app and the crew work from |
@@ -53,11 +54,11 @@ Try the Engine and the command line on throwaway data, using two terminals:
 ```sh
 # Terminal 1: run the Engine in the foreground. Ctrl-C stops it.
 export MARLOTTE_FLEET_HOME="$TMPDIR/marlotte-try"
-cargo run -p marlotte-fleetd
+cargo run -p marlotte-engined
 
 # Terminal 2
 export MARLOTTE_FLEET_HOME="$TMPDIR/marlotte-try"
-cargo run -p marlotte-cli -- fleet status
+cargo run -p marlotte-cli -- engine status
 cargo run -p marlotte-cli -- reports send --note "hello"
 cargo run -p marlotte-cli -- reports list
 ```
@@ -80,13 +81,13 @@ Parts of Marlotte use macOS directly: the Engine's login item is a launchd agent
 
 ```text
  Marlotte app ──┐
-                ├── marlotte-fleet-client ── socket ── marlotte-fleetd (the Engine) ── SQLite
- marlotte CLI ──┘      marlotte-fleet-api (wire types)
+                ├── marlotte-engine-client ── socket ── marlotte-engined (the Engine) ── SQLite
+ marlotte CLI ──┘      marlotte-engine-api (wire types)
 ```
 
-The Engine owns shared state. The app and the CLI only present and act on it, and reach it only through `marlotte-fleet-api` and `marlotte-fleet-client`. No Engine crate links a UI toolkit. CI checks the declared dependencies with `scripts/check-engine-deps`. [docs/development.md](docs/development.md#crates) lists every crate.
+The Engine owns shared state. The app and the CLI only present and act on it, and reach it only through `marlotte-engine-api` and `marlotte-engine-client`. No Engine crate links a UI toolkit. CI checks the declared dependencies with `scripts/check-engine-deps`. [docs/development.md](docs/development.md#crates) lists every crate.
 
-The Engine is called Fleet in code, contracts and some command output, for example `marlotte fleet status`. In the product it is the Engine.
+See [A-004](docs/amendments/A-004-engine-terminology.md) for the terminology decision and [compatibility](docs/development.md#compatibility) for installed names.
 
 ## Documentation
 

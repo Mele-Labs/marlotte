@@ -21,8 +21,8 @@ pub enum UpdateError {
     NoPreviousBuild,
     /// Reading, writing or moving a file failed.
     Io { cause: String },
-    /// The Fleet a switch replaced could not be stopped, or the new one could not be started.
-    FleetRestartFailed { cause: String },
+    /// The Engine a switch replaced could not be stopped, or the new one could not be started.
+    EngineRestartFailed { cause: String },
 }
 
 impl UpdateError {
@@ -47,7 +47,7 @@ impl fmt::Display for UpdateError {
             Self::UnpackFailed { cause } => write!(f, "unpack failed: {cause}"),
             Self::NoPreviousBuild => write!(f, "no previous build is kept"),
             Self::Io { cause } => write!(f, "{cause}"),
-            Self::FleetRestartFailed { cause } => write!(f, "Fleet restart failed: {cause}"),
+            Self::EngineRestartFailed { cause } => write!(f, "Engine restart failed: {cause}"),
         }
     }
 }

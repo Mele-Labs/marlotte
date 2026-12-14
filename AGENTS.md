@@ -24,7 +24,7 @@ Work as the principal engineer accountable for the outcome, not as someone execu
 
 ## Architecture to keep
 
-- The Engine owns shared state. Use Engine throughout ([A-004](docs/amendments/A-004-engine-terminology.md)). During the transition the installed service and old packages are `marlotte-fleetd` and the `marlotte-fleet*` crates. The app presents the Engine's state and is never the authority on it. No Engine crate links a UI toolkit. The app reaches the Engine only through `marlotte-fleet-api` and `marlotte-fleet-client`, and never links `marlotte-fleet` or `marlotte-fleetd`.
+- The Engine owns shared state. Use Engine throughout ([A-004](docs/amendments/A-004-engine-terminology.md)). The `marlotte-engined` package builds the installed `marlotte-fleetd` executable. The app presents the Engine's state and is never the authority on it. No Engine crate links a UI toolkit. The app reaches the Engine only through `marlotte-engine-api` and `marlotte-engine-client`, and never links `marlotte-engine` or `marlotte-engined`.
 - Authority is scoped and authenticated, even for one person on one Mac. Running as the same macOS user does not grant authority.
 - Commit before you acknowledge. Consequential mutations are idempotent and end in an explicit outcome and a receipt. Reconcile an unknown outcome. Never retry it blindly. Nothing is lost, overwritten or rolled back silently, and an interruption is not an undo.
 - Give each distinct thing its own identity wherever the meaning differs: a crew member, a responsibility, an attempt, a provider session, an artifact, a revision and a view. First mate is not mandatory, and a conversation is not the only record of truth.
@@ -110,7 +110,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | Both harnesses read the same charter | `scripts/check-guidance`, in CI on every push and pull request |
 | Every path in the source map exists, and every contract is listed in it | `scripts/check-guidance` |
 | An accepted amendment names its authorization, the files it changes point to it, and the conflicts it closes are no longer open | `scripts/check-guidance` |
-| Engine crates link no UI toolkit; the app never links `marlotte-fleet` or `marlotte-fleetd` | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
+| Engine crates link no UI toolkit; the app never links `marlotte-engine` or `marlotte-engined` | `scripts/check-engine-deps`, in CI. It reads declared dependencies only; its header lists what it cannot see |
 | One heavy command at a time on this Mac | `scripts/heavy`, a lock shared by every worktree. Advisory |
 | Guidance changes build and publish nothing | The path filter in `ci.yml` and `nightly.yml` |
 | No unsafe code | `unsafe_code = "forbid"` in `Cargo.toml` |

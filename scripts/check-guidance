@@ -14,7 +14,7 @@ Fails, with one line per problem, when:
 - a guide names a crate with `-p <name>` that is not a package in crates/
 - a contract, decision record, architecture spec file or amendment exists that docs/SOURCES.md does not list
 - an amendment (docs/amendments/A-NNN-*.md) lacks a valid Status, or is Accepted while it names no authorization,
-  a file it changes does not link back to it, or a conflict it closes is still under "Open conflicts"
+  a file it changes does not link back to it, or a conflict it closes is still open or missing its link under Settled
 """
 import os
 import pathlib
@@ -91,10 +91,16 @@ crates = {
     if m
 }
 for guide, base in (("README.md", ""), ("CONTRIBUTING.md", ""), ("docs/development.md", "docs"), ("docs/engineering-notes.md", "docs")):
-    if guide in files:
-        for name in re.findall(r"(?<![\w-])-p ([\w-]+)", check_paths(guide, base)):
-            if name not in crates:
-                problems.append(f"{guide}: -p {name} is not a crate in crates/")
+    if guide not in files:
+        continue
+    text = check_paths(guide, base)
+    if guide == "docs/development.md":
+        # Keep the recorded pre-A-004 commands literal. Check their current package equivalents.
+        current, _, evidence = text.partition("\n## How this page was verified")
+        text = current + evidence.replace("-p marlotte-fleet", "-p marlotte-engine")
+    for name in re.findall(r"(?<![\w-])-p ([\w-]+)", text):
+        if name not in crates:
+            problems.append(f"{guide}: -p {name} is not a crate in crates/")
 if "docs/SOURCES.md" in files:
     listed = check_paths("docs/SOURCES.md", "docs")
     # Line citations in the conflict table are written relative to docs/.
@@ -105,8 +111,9 @@ if "docs/SOURCES.md" in files:
         elif int(line) > (root / key).read_text().count("\n"):
             problems.append(f"docs/SOURCES.md: {path}:{line} is past the end of {key}")
     record = re.compile(
-        r"^(docs/contracts/.+\.md|docs/fleet/.+\.md|docs/[A-Z]+\.md|docs/architecture/.+\.md|docs/amendments/A-\d{3}-.+\.md)$"
+        r"^(docs/contracts/.+\.md|docs/(?:fleet|engine)/.+\.md|docs/[A-Z]+\.md|docs/architecture/.+\.md|docs/amendments/A-\d{3}-.+\.md)$"
     )
+    settled = listed.partition("## Settled")[2].split("\n## ", 1)[0]
     for f in sorted(files):
         if record.match(f) and f != "docs/SOURCES.md":
             rel = f[len("docs/"):]
@@ -130,6 +137,8 @@ if "docs/SOURCES.md" in files:
             elif f"amendments/{name}" not in (root / changed).read_text():
                 problems.append(f"{changed}: amended by {f} but has no pointer to it")
         for k in re.findall(r"\b[KV]\d+\b", fields.get("Closes", "")):
+            if not re.search(rf"^\| {k} \| .*amendments/{re.escape(name)}\)", settled, re.M):
+                problems.append(f"docs/SOURCES.md: {k} must link to {name} under Settled")
             if re.search(rf"^\| {k} \|", open_part, re.M):
                 problems.append(f"docs/SOURCES.md: {k} is closed by {f} but still listed under Open conflicts")
 

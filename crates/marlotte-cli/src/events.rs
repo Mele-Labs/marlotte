@@ -4,22 +4,22 @@ use std::pin::pin;
 use std::time::Duration;
 
 use clap::Args;
-use marlotte_fleet_api::{
-    Call, ControlMessage, Cursor, Event, FleetStatusOp, NoInput, ReportCreatedData, ReportExpiredData, ReportPrunedData, SettingChanged,
+use marlotte_engine_api::{
+    Call, ControlMessage, Cursor, Event, EngineStatusOp, NoInput, ReportCreatedData, ReportExpiredData, ReportPrunedData, SettingChanged,
     REPORT_CREATED, REPORT_EXPIRED, REPORT_PRUNED, SETTINGS_CHANGED,
 };
-use marlotte_fleet_client::{ClientError, FleetClient, StreamItem};
+use marlotte_engine_client::{ClientError, EngineClient, StreamItem};
 use serde_json::Value;
 
 use crate::out::{self, Style};
 use crate::{Ctx, Failure};
 
-/// WebSocket close codes Fleet sends: it is stopping, or this client fell behind.
+/// WebSocket close codes Engine sends: it is stopping, or this client fell behind.
 const GOING_AWAY: u16 = 1001;
 const TRY_AGAIN_LATER: u16 = 1013;
 /// How long to wait before opening the stream again after it broke.
 const REOPEN_AFTER: Duration = Duration::from_millis(250);
-/// The widest event type Fleet emits now, `settings.changed`.
+/// The widest event type Engine emits now, `settings.changed`.
 const TYPE_WIDTH: usize = 16;
 /// `10 Dec 16:45:39`, the widest time of an event from this year.
 const STAMP_WIDTH: usize = 15;
@@ -36,7 +36,7 @@ pub struct FollowArgs {
     from_start: bool,
 }
 
-/// What to do about a cursor Fleet would not take.
+/// What to do about a cursor Engine would not take.
 const BAD_CURSOR_HINT: &str = "Leave out --cursor to start live, or use --from-start for the oldest kept event.";
 
 pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
@@ -118,7 +118,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
             Some(Err(ClientError::Closed { code: GOING_AWAY, .. })) | None => {
                 return Err(gone(ctx, cursor));
             }
-            // The connection broke, such as when Fleet died: start it again if need be and resume.
+            // The connection broke, such as when the Engine died: start it again if need be and resume.
             Some(Err(_)) => {
                 tokio::time::sleep(REOPEN_AFTER).await;
                 let client = ctx.connect().await?;
@@ -129,15 +129,15 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
 }
 
 /// The newest event's cursor, from `fleet.status`. It is not printed, so `--json` stays events.
-async fn head(client: &FleetClient) -> Result<Cursor, Failure> {
-    let reply = client.call(Call::of::<FleetStatusOp>(&NoInput {})).await?;
+async fn head(client: &EngineClient) -> Result<Cursor, Failure> {
+    let reply = client.call(Call::of::<EngineStatusOp>(&NoInput {})).await?;
     if !reply.ok {
         return Err(Failure::Reply(Box::new(reply)));
     }
-    reply.into_result::<FleetStatusOp>().map(|status| status.cursor).map_err(|e| Failure::Client(e.message))
+    reply.into_result::<EngineStatusOp>().map(|status| status.cursor).map_err(|e| Failure::Client(e.message))
 }
 
-/// Fleet refusing the cursor sent says what to do instead.
+/// The Engine refusing the cursor sent says what to do instead.
 fn bad_cursor(error: ClientError, given: Option<Cursor>) -> Failure {
     match (error, given) {
         (ClientError::Rejected { mut error, .. }, Some(_)) if error.details.get("field").and_then(Value::as_str) == Some("cursor") => {
@@ -156,7 +156,7 @@ fn stopped(cursor: Option<Cursor>) -> String {
     }
 }
 
-/// Fleet went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
+/// The Engine went away: exit 2. People are told so, then where to pick up; under `--json` stderr stays
 /// empty and the last cursor is in the error object on stdout.
 fn gone(ctx: &Ctx, cursor: Option<Cursor>) -> Failure {
     const SENTENCE: &str = "The Engine stopped, so the stream ended.";
@@ -179,7 +179,7 @@ fn say(ctx: &Ctx, text: &str) {
     }
 }
 
-/// `21:04:11  report.created    report 142 from job:8b03ffe6: The footer overlaps`
+/// `21:04:11  report.created    report 142 from agent:8b03ffe6: The footer overlaps`
 fn event_line(event: &Event, style: Style, width: Option<usize>, stamp_width: usize) -> String {
     let clock = out::pad(&out::stamp(&event.at), stamp_width);
     let kind = out::pad(&event.kind, TYPE_WIDTH);
