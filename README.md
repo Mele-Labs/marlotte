@@ -1,44 +1,107 @@
 # Marlotte
 
-Marlotte is a workspace for people working with agents. Work happens in a Ship, the place that holds its resources, knowledge, crew and Voyages. A Ship can bind whole repositories, selected folders of others, or no repository at all. A Voyage is a focused objective within a Ship, and it can run for weeks of discussion, investigation and delivery. When present, the First mate agrees the outcome and the plan with you and brings decisions back to you. Each crew member works on its own assignment. You review the evidence and decide in a Sitting.
+<a href="docs/assets/readme/hero.png"><img src="docs/assets/readme/hero.png" alt="Marlotte. A crew for the work that continues. Collaborate. Leave. Return with clarity. Open the full-size illustration."></a>
 
-<!-- Reserved for UX: the canonical application showcase. Add it under docs/ so a README image change builds and publishes nothing. -->
+Marlotte is a macOS workspace for building software with AI agents. Come back to see what changed, who checked it and what needs your attention.
 
-Marlotte is early. Most of what this README describes is specified but not yet built. The [status table](#status) shows which parts exist today.
+**In development.** The Engine and CLI run today. The workspace demos use simulated activity.
 
-## How you work with the crew
+- [What works today](#status)
+- [Build from source](#quick-start)
+- [Guide for coding agents](AGENTS.md)
 
-| Word | Means |
-|---|---|
-| Crew | The agents working with you. Each crew member has a role, such as Navigator, Bosun or Lookout |
-| First mate | An optional crew member who agrees outcomes and the plan with you and brings decisions to you |
-| Ship | The place where you and the crew work: its resources, knowledge, crew and Voyages. Work in a Ship needs no Voyage |
-| Voyage | A focused objective or ongoing body of work within a Ship. It can include stretches where the next action is yours |
-| Workspace | Arranges resources and interactive experiences within a Ship. It does not own them |
-| Skiff | A standalone agent session that can link back to a Voyage and share its results |
-| Sitting | Where you review evidence and decide |
-| Engine | Marlotte's own service, which keeps the shared state that the app and the crew work from |
+## Walkthrough — Fixing a sync bug in Tidewater
 
-The full vocabulary is in [docs/design/product-terminology.md](docs/design/product-terminology.md). It doesn't define Ship yet, and older docs say project for it; [docs/architecture/working-environment.md](docs/architecture/working-environment.md) defines it. The product direction is in [docs/DIRECTION.md](docs/DIRECTION.md).
+You’re working on Tidewater, a fictional field survey app. A researcher deletes a sample while a teammate edits it offline. When they reconnect, the deleted sample comes back.
 
-<!-- Reserved for UX: crew portraits and an interaction demonstration of the first journey. -->
+You open Tidewater’s **Ship** in Marlotte. The app and sync repositories, field notes and crew are all here. You start a **Voyage** to fix the bug.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/art-direction/references/crew-midnight.png">
+  <img src="docs/design/art-direction/references/crew-fieldnotes.png" width="100%" alt="The Expedition crew. First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor and Quartermaster.">
+</picture>
+
+<details>
+<summary>Expedition crew from left to right</summary>
+
+- First mate
+- Navigator
+- Bosun
+- Carpenter
+- Lookout
+- Surveyor
+- Quartermaster
+
+</details>
+
+### Catch up with First mate
+
+When you return to the Voyage, **First mate** shows you why the fix still needs review. All 214 of Tidewater’s tests passed on Carpenter’s revision 4, but Surveyor reviewed revision 3.
+
+![Simulated Tidewater briefing in Midnight. First mate links the latest test run and a decision about conflicting edits.](docs/assets/readme/briefing.png)
+
+[Compare Tidewater’s test runs in the Engine Room (15 s)](docs/assets/readme/return.mp4)
+
+<details>
+<summary>See the conversation and test results</summary>
+
+![Simulated crew conversation. Carpenter reports 214 passing tests on revision 4. Surveyor says the earlier review covered revision 3.](docs/assets/readme/conversation.png)
+
+![Simulated Engine Room. The original failure and the successful rerun appear in the same session.](docs/assets/readme/engine-room.png)
+
+</details>
+
+### Compare two views of the sync benchmark
+
+The bug raises a related question. Can Tidewater keep edits to different fields without slowing down sync? You isolate field-level merging on the right and keep the full benchmark on the left.
+
+![Midnight prototype. The right chart isolates field-level merge at 5,000 records. The left retains every series.](docs/assets/readme/views.png)
+
+[Explore Tidewater’s sync benchmark (14 s)](docs/assets/readme/views.mp4)
+
+### Decide how Tidewater handles conflicting edits
+
+Now two researchers enter different pH readings for the same sample. Should Tidewater pick a reading or ask someone to resolve the conflict? Discuss it with First mate before you decide.
+
+![Simulated consultation. A draft answer sits beside a discussion with First mate. The release scope is still open.](docs/assets/readme/consultation.png)
+
+[Discuss the conflict with First mate (18 s)](docs/assets/readme/decision.mp4)
+
+### Take the decision into a draft pull request
+
+**Planned workflow.** Suppose you choose to ask the researcher. You let the crew read the field notes and change only the sync service and its tests. An agent adds a prompt for conflicting readings. Lookout coordinates independent review of that revision against the applicable standards.
+
+You can leave mid-review and return to your evidence and unsent draft. Publishing requires separate approval of the exact change and destination.
+
+## Make Marlotte your own
+
+Themes are just the beginning. Our goal is to let you bring in a theme you found online or create your own, mix and match crew portraits and illustrations, and share your setup.
+
+Extensions would let you add your own tools and workflows to a Ship.
+
+**Prototype preview.** Two examples of the same Tidewater workspace. Theme imports and extensions are planned.
+
+<p align="center">
+  <a href="docs/assets/readme/workspace-midnight.png"><img width="49%" src="docs/assets/readme/workspace-midnight.png" alt="Midnight. The Tidewater prototype with two chart views, merge code and a sync diagram."></a>
+  <a href="docs/assets/readme/workspace-fieldnotes.png"><img width="49%" src="docs/assets/readme/workspace-fieldnotes.png" alt="Fieldnotes. The same prototype workspace with its filters and pinned revision intact."></a>
+</p>
 
 ## Status
 
-| Area | Built today | Intended |
-|---|---|---|
-| Engine | A local service, `marlotte-fleetd`. It runs one instance per home folder and listens on a socket that only your macOS user can open. It stores reports, settings and an event log in SQLite. It can install itself as a login item | Crew, assignments, worktrees and recovery: [Engine contract](docs/contracts/fleet.md), [wire API](docs/fleet/api.md) |
-| Command line | `marlotte` sends, lists and shows reports, follows events, reports Engine status and calls any operation in the catalogue. `--json` output is for agents | Grows with the operation catalogue: [wire API](docs/fleet/api.md#the-cli) |
-| App | A window that names its build. An installed build puts back the previous build if a new one fails to start, and links the `marlotte` command. The logic to fetch updates exists in `marlotte-delivery`, but the app doesn't use it yet | The workspace: [app contract](docs/contracts/app.md). The UI stack for the shell is still under review: K1 in [docs/SOURCES.md](docs/SOURCES.md#open-conflicts) and D-01 in the [decision ledger](docs/architecture/decisions.md) |
-| Design system | The Voyage row, with a proof that it can be exchanged with an HTML prototype | [Design authority](docs/design/authority.md) |
-| Crew and Voyages | Not built | [Agent contract](docs/contracts/agents.md) |
-| Ships, working roots, pages and terminals | Not built | [Working environment](docs/architecture/working-environment.md) |
+| Area | What you can use today |
+|---|---|
+| Local Engine | Store reports, settings and an event log in SQLite. Start the Engine from source with `cargo run -p marlotte-engined`. [Engine API](docs/fleet/api.md) |
+| Command line | Check Engine status, send and inspect reports, and follow events. The CLI also supports JSON output. |
+| Mac app | Open a window that identifies its build. The first Ship workspace is being tested separately in a browser with simulated data. |
+| Design system | Inspect the Voyage row and its prototype exchange example. [Design authority](docs/design/authority.md) |
+
+Live agent work, workspace recovery and draft PR delivery are still in development.
 
 No release is Beta or Stable yet. Nightly builds are published as pre-releases on GitHub. They are self-signed with the project's own certificate, not notarised by Apple, so macOS asks you to approve the first launch.
 
 ## Quick start
 
-To build from source, you need a Mac with Rust 1.90 or newer, the Xcode Command Line Tools and `python3`. [docs/development.md](docs/development.md#prerequisites) lists what has been verified.
+Build on a Mac with the Xcode Command Line Tools, Python 3 and Rust. The crates declare Rust 1.90 as the minimum. We verified the build with Rust 1.98.1. The first build downloads dependencies. [docs/development.md](docs/development.md#prerequisites) lists what has been verified.
 
 ```sh
 git clone https://github.com/Mele-Labs/marlotte.git
@@ -79,26 +142,19 @@ Parts of Marlotte use macOS directly: the Engine's login item is a launchd agent
 
 ## Architecture
 
-```text
- Marlotte app ──┐
-                ├── marlotte-engine-client ── socket ── marlotte-engined (the Engine) ── SQLite
- marlotte CLI ──┘      marlotte-engine-api (wire types)
-```
+The Engine owns shared state. The CLI reaches it through the Engine client and wire API.
 
-The Engine owns shared state. The app and the CLI only present and act on it, and reach it only through `marlotte-engine-api` and `marlotte-engine-client`. No Engine crate links a UI toolkit. CI checks the declared dependencies with `scripts/check-engine-deps`. [docs/development.md](docs/development.md#crates) lists every crate.
-
-See [A-004](docs/amendments/A-004-engine-terminology.md) for the terminology decision and [compatibility](docs/development.md#compatibility) for installed names.
+- [Architecture overview](docs/architecture/README.md)
+- [Crates](docs/development.md#crates)
+- [Engine terminology](docs/amendments/A-004-engine-terminology.md)
 
 ## Documentation
 
-| Start here | For |
-|---|---|
-| [docs/development.md](docs/development.md) | Building, testing and running each part, and troubleshooting |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute |
-| [AGENTS.md](AGENTS.md) | The engineering charter, for people and coding agents |
-| [docs/SOURCES.md](docs/SOURCES.md) | Every contract and decision record, and how far each binds |
-| [docs/architecture/](docs/architecture/README.md) | The architecture baseline: decisions, findings and readiness |
-| [docs/design/authority.md](docs/design/authority.md) | Which design source wins |
+- [Engineering charter for coding agents](AGENTS.md)
+- [Development guide](docs/development.md)
+- [Source authority](docs/SOURCES.md)
+- [Design authority](docs/design/authority.md)
+- [Ships and Voyages](docs/architecture/working-environment.md)
 
 ## Contributing
 
