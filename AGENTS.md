@@ -24,7 +24,7 @@ Work as the principal engineer accountable for the outcome, not as someone execu
 
 ## Architecture to keep
 
-- The Engine owns shared state. In code and contracts it is Fleet: `marlotte-fleetd` and the `marlotte-fleet*` crates. The app presents the Engine's state and is never the authority on it. No Engine crate links a UI toolkit. The app reaches the Engine only through `marlotte-fleet-api` and `marlotte-fleet-client`, and never links `marlotte-fleet` or `marlotte-fleetd`.
+- The Engine owns shared state. Use Engine throughout ([A-004](docs/amendments/A-004-engine-terminology.md)). During the transition the installed service and old packages are `marlotte-fleetd` and the `marlotte-fleet*` crates. The app presents the Engine's state and is never the authority on it. No Engine crate links a UI toolkit. The app reaches the Engine only through `marlotte-fleet-api` and `marlotte-fleet-client`, and never links `marlotte-fleet` or `marlotte-fleetd`.
 - Authority is scoped and authenticated, even for one person on one Mac. Running as the same macOS user does not grant authority.
 - Commit before you acknowledge. Consequential mutations are idempotent and end in an explicit outcome and a receipt. Reconcile an unknown outcome. Never retry it blindly. Nothing is lost, overwritten or rolled back silently, and an interruption is not an undo.
 - Give each distinct thing its own identity wherever the meaning differs: a crew member, a responsibility, an attempt, a provider session, an artifact, a revision and a view. First mate is not mandatory, and a conversation is not the only record of truth.

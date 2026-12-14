@@ -122,3 +122,5 @@ Generate into staging, show visual previews and validation findings on represent
 Record provenance, provider usage and redistribution rights.
 A human-authored and a generated package go through identical validation.
 This is a future integration design; the current preview does not establish that a generation provider is configured.
+
+> Amended by [A-004](../amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.

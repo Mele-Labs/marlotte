@@ -96,3 +96,5 @@ Do not reopen the stack question unprompted.
 - A preview link carries the project, Voyage, prototype, take and revision, and replays its fixture and knob values. Switching a preview never touches the real config.
 - Notes pin to named parts and keep their original target when a later revision moves the part.
 - Pick one take, keeping parts from the others. Each take has a history, and any two revisions compare. Build this turns the picked revision and its notes into a new Voyage.
+
+> Amended by [A-004](amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.

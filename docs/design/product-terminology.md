@@ -84,3 +84,5 @@ Raw diagnostics and quoted records keep their original words. Don't rewrite them
 
 Ordinary things get ordinary names (§8): Settings, Search, Documents, Feedback, Build history, Connection, Terminal, Retry, Save, Copy, Inspect, Download update.
 Don't invent a nautical synonym for an application capability, and keep the metaphor out of errors, confirmations, operational statuses and technical explanations. The product terms above carry the identity.
+
+> Amended by [A-004](../amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.

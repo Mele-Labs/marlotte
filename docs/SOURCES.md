@@ -25,19 +25,19 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 
 | Path | Status | Governs |
 |---|---|---|
-| [docs/DIRECTION.md](DIRECTION.md) | Accepted, amended by A-003 | Product direction, the first journey, product vocabulary |
-| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1), amended by A-003 | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
+| [docs/DIRECTION.md](DIRECTION.md) | Accepted, amended by A-003, amended by A-004 | Product direction, the first journey, product vocabulary |
+| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1), amended by A-003, amended by A-004 | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
 
 ## Contracts
 
 | Path | Status | Governs |
 |---|---|---|
-| [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003 | The Engine's ownership, recovery, worktrees and keeper |
-| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7) | The Engine's wire API, quality targets and crate boundaries |
-| [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003 | The app and workspace |
+| [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003, amended by A-004 | The Engine's ownership, recovery, worktrees and keeper |
+| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004 | The Engine's wire API, quality targets and crate boundaries |
+| [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003, amended by A-004 | The app and workspace |
 | [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001 and A-003 | Crew, assignments, work for the person, and agents building the product |
 | [docs/contracts/component-interchange.md](contracts/component-interchange.md) | Accepted | The component interchange format: media, plugin views and shared states |
-| [docs/contracts/runtime-themes.md](contracts/runtime-themes.md) | Accepted | Runtime themes and packs |
+| [docs/contracts/runtime-themes.md](contracts/runtime-themes.md) | Accepted, amended by A-004 | Runtime themes and packs |
 
 ## Design and UX
 
@@ -49,7 +49,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/design/design-ledger.md](design/design-ledger.md) | Accepted, the record | Every design amendment, ruling and open question |
 | [docs/design/principles.md](design/principles.md) | Accepted, owner direction | The owner's design principles, with the disagreements still to settle |
 | [docs/design/editorial-restraint-amendment.md](design/editorial-restraint-amendment.md) | Accepted, permanent amendment of 10 Dec 2026 | Product language, interface copy and composition, and engineering autonomy (§27) |
-| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted | The words the interface uses |
+| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004 | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
@@ -109,7 +109,6 @@ Each row names text that stays as written until the owner approves an amendment 
 | K8 | Joint baseline, WS1 PROP-3: the Engine's identity | Not decided: `engine_id` with an epoch, or a lineage record. | Don't freeze the Engine's identity on the wire. Work that needs it stops and asks. |
 | K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. A recovery search on 12 Dec 2026 covered the local archives, every branch of the related repositories and the local session stores, and found none of them. They are cited only, in the baseline's own documents. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
 | K10 | contracts/fleet.md:9, "Fleet owns worktrees" | [A-003](amendments/A-003-working-environment.md), WE-F09: a Ship may bind selected directories of a repository, and a selected directory implies no access to its parent, its siblings, Git metadata or history. A worktree of the whole repository for each Voyage gives the holder all of them. | Unchanged for a Ship that binds whole repositories. For selected directories, settle it by amendment at slice planning, with the root binding, containment and Git access decisions the addendum leaves open. Until then a whole-repository worktree must not stand in for containment of a selected-directory root. |
-| V1 | Fleet as a product word in DIRECTION.md and the contracts | The [editorial amendment](design/editorial-restraint-amendment.md) and [product terminology](design/product-terminology.md): the interface says Engine, and code and contracts keep Fleet. | Interface copy says Engine. Don't rename code or contracts for it. |
 | V2 | design/product-terminology.md:11, Project; also :10, "a project workspace", and :15, "A subproject" | [A-003](amendments/A-003-working-environment.md): the product-level place is a Ship. The glossary and several design specs still call it a project, and the glossary has no Ship row. | UX owns the glossary and the design specs, and integrates Ship after prototype evaluation. Until then, read a product-level project in them as Ship, and keep the technical uses of project. |
 
 ## Amendments
@@ -121,13 +120,15 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-001-classic-isolation.md](amendments/A-001-classic-isolation.md) | Accepted, 12 Dec 2026. Its mechanisms are unvalidated candidates | docs/contracts/agents.md: agents Marlotte starts inherit nothing from Armada Classic |
 | [docs/amendments/A-002-e0a-v1-scope.md](amendments/A-002-e0a-v1-scope.md) | Accepted, 12 Dec 2026. The envelope it narrows stays not granted | docs/architecture/candidate-scope.md: E0-A V1 is the feedback-domain comments only |
 | [docs/amendments/A-003-working-environment.md](amendments/A-003-working-environment.md) | Accepted, 12 Dec 2026. Its roadmap placements are progressive direction, its scenarios are unexecuted, and it authorizes no implementation | Adds docs/architecture/working-environment.md, the one specification of Ships, scoped working roots and resource continuity. Points DIRECTION, DECISIONS, the app, agent and Fleet contracts, and the joint delivery, evolution, decision ledger and candidate scope files to it |
+| [docs/amendments/A-004-engine-terminology.md](amendments/A-004-engine-terminology.md) | Accepted, 13 Dec 2026 | Engine in engineering and product language. Compatibility identifiers stay literal |
 
 ## Settled
 
-Conflicts closed by an accepted amendment. None yet.
+Conflicts closed by an accepted amendment.
 
 | ID | Closed by |
 |---|---|
+| V1 | [A-004](amendments/A-004-engine-terminology.md) supersedes Fleet as the engineering name |
 
 ## Architecture specification
 
