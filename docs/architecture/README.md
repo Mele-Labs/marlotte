@@ -1,8 +1,14 @@
 # Architecture specification
 
-Specification version: **1.2** (12 Dec 2026, by A-003). Version 1.0 was installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline, except [working-environment.md](working-environment.md), which an amendment added; the [import manifest](#import-manifest) says where each came from and what was removed.
+Specification version: **1.7** (15 Dec 2026, by A-007). Version 1.0 was installed 12 Dec 2026 by the owner's authorization. The files below are imported from the joint baseline, except [working-environment.md](working-environment.md), which an amendment added; the [import manifest](#import-manifest) says where each came from and what was removed.
 
 This folder holds the joint architecture baseline: its decision ledger, evolution obligations, open findings and readiness gates. [docs/SOURCES.md](../SOURCES.md) lists each file with its status. Design and UX keep their own index, [docs/design/authority.md](../design/authority.md), and this folder never repeats it.
+
+## Current architecture
+
+A Ship holds shared resources, Crew, Workspaces and optional Voyages. Working roots can be independently scoped or absent. Binding grants no access. A Workspace arranges views of resources. The [Engine](../contracts/fleet.md) owns shared state. The [app](../contracts/app.md) presents it through the [API](../fleet/api.md). A person can work without a conversation, an agent or a Voyage. See the [working environment](working-environment.md#canonical-model) for the complete model.
+
+The [implementation inventory](../development.md#crates) describes what exists. The shell decision D-01 and [K1–K10](../SOURCES.md#open-conflicts) remain open. Earlier scope tables are snapshots. The E0-A V1 candidate covers feedback-domain comments only. No E0 work is granted. Check the decision ledger for the status of each recommendation.
 
 ## Where it comes from
 
@@ -95,7 +101,7 @@ Not imported.
 
 ## How it changes
 
-- Nothing here is edited in place. A change is an [amendment](../amendments/README.md) the owner authorizes, and the changed file gets a one-line pointer to it.
+- The imported sources remain frozen. Change the effective specification only by an explicitly owner-authorized [amendment](../amendments/README.md). Update the canonical contracts and this index directly, with links to the decision and preserved source.
 - Each accepted amendment raises the minor version (1.1, 1.2) and adds a row to Versions. A new joint baseline raises the major version.
 - A finding closes only through an amendment or a change that names the finding and the evidence that closes it.
 
@@ -106,3 +112,8 @@ Not imported.
 | 1.0 | On import | Imported from the joint baseline |
 | 1.1 | 12 Dec 2026 | [A-002](../amendments/A-002-e0a-v1-scope.md): V1 in the candidate E0 scope is the feedback-domain comments only. This row was added with A-003 |
 | 1.2 | 12 Dec 2026 | [A-003](../amendments/A-003-working-environment.md): adds [working-environment.md](working-environment.md), and joint-delivery, evolution, decisions and candidate-scope point to it |
+| 1.3 | 13 Dec 2026 | [A-004](../amendments/A-004-engine-terminology.md) unified the Engine name. Version recorded retrospectively here |
+| 1.4 | 13 Dec 2026 | Historical Study 04-C documentation record at `2e5d410`. For its distinct A-005 citation and the V2 hold see [A-007](../amendments/A-007-documentation-governance.md). |
+| 1.5 | 14 Dec 2026 | [A-005](../amendments/A-005-qualified-reads.md) governs qualified reads. Recorded retrospectively. |
+| 1.6 | 14 Dec 2026 | [A-006](../amendments/A-006-protected-interaction.md) governs protected interaction. Recorded retrospectively. |
+| 1.7 | 15 Dec 2026 | [A-007](../amendments/A-007-documentation-governance.md) reconciles governance and the Ship model. Imported versions and open findings remain unchanged. |

@@ -3,19 +3,19 @@
 **Owner requirement.** Install, mix, preview, switch and export declarative visual packs without rebuilding Marlotte.
 Midnight and the illustrated animal crew are the flagship built-in composition.
 Other packs can change how a role or state looks.
-Fleet retains authority over what that role can do.
+The Engine retains authority over what that role can do.
 The [9 December design reply](https://github.com/Mele-Labs/armada/blob/f3766b3acc/crates/armada-mac/design/engineering-handoff-v3/design-reply-2026-12-09.md) records the following design decisions. Implementation and proof remain pending.
 
-Personal application-wide selection is the initial scope. Mix appearance, crew and illustration packs independently. Preview in isolation with optional full-window preview. Switching preserves focus, selection, drafts, scroll anchors, block identities and running work. Preserve captured evidence in its original appearance. Typography, geometry and motion remain subject to accessibility and layout bounds. Operations, permissions, roles and project state remain host-owned.
+Personal application-wide selection is the initial scope. Mix appearance, crew and illustration packs independently. Preview in isolation with optional full-window preview. Switching preserves focus, selection, drafts, scroll anchors, block identities and running work. Preserve captured evidence in its original appearance. Typography, geometry and motion remain subject to accessibility and layout bounds. Operations, permissions, roles and Ship state remain outside theme control. The Engine owns shared state and authority.
 
-For Midnight, First mate is a fox, Navigator an owl, Lookout a rabbit, Quartermaster an otter and Carpenter a beaver. Bosun and Surveyor await artwork assignments. Design supplies neutral, thinking and working stills with transparent edges, crop-safe framing and posters. Runtime event mapping and animation encoding await the native playback and resource-budget proof.
+For Midnight, First mate is a fox, Navigator an owl, Lookout a rabbit, Quartermaster an otter and Carpenter a beaver. The [Expedition Crew](../design/reference-index.md#crew-packs) assigns Bosun a bear and Surveyor a badger. Design supplies neutral, thinking and working stills with transparent edges, crop-safe framing and posters. Runtime event mapping and animation encoding await the native playback and resource-budget proof.
 Runtime support and the acceptance checks below are pending.
 
 
 ## One resolver below the shared component library
 
 Publish an immutable resolved theme snapshot with a generation number.
-Build and validate a candidate before publishing it on the GPUI thread.
+Build and validate a candidate before publishing it on the UI thread (gpui in the current proof).
 Read a single generation per frame.
 Have window roots observe the theme global; refresh all open windows and update library widget styles from the same snapshot.
 Preview in an isolated surface before committing selection; global widget styles need explicit isolation or a separate preview process.
@@ -25,7 +25,7 @@ Preserve entity, focus and block identities.
 Retain scroll anchors across text reflow.
 
 Persist the selected pack IDs and versions as appearance preferences.
-No Voyage, document, agent, permission, plugin operation or Fleet schema should depend on them.
+No Voyage, document, agent, permission, plugin operation or Engine schema should depend on them.
 Reopening a workspace resolves its semantic references using the current selection.
 Previously captured screenshots and evidence keep their original bytes.
 
@@ -83,7 +83,9 @@ Avoid decoding a sequence per component instance.
 On Reduce Motion, immediately show the poster or approved static equivalent while retaining state feedback.
 Test repeated swaps with visible and hidden windows, recording peak and steady-state memory, frame time and remaining timers.
 
-The current GPUI text system exposes font registration.
+### Type and motion
+
+The gpui text system used by the proof exposes font registration.
 Do not assume it unloads a font on demand.
 Deduplicate registrations by digest, test family-name collisions and bound session registrations; fall back with a diagnostic when a font cannot safely activate.
 Prove a changed face and line height actually reflow an already-open view.
@@ -123,4 +125,4 @@ Record provenance, provider usage and redistribution rights.
 A human-authored and a generated package go through identical validation.
 This is a future integration design; the current preview does not establish that a generation provider is configured.
 
-> Amended by [A-004](../amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.
+Decision history · [A-004](../amendments/A-004-engine-terminology.md) · [A-007](../amendments/A-007-documentation-governance.md)

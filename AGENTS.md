@@ -19,7 +19,7 @@ Work as the principal engineer accountable for the outcome, not as someone execu
 
 - [Start an assignment](docs/development.md#start-an-assignment) for the delivery loop, configuration and [closeout](docs/development.md#ownership-and-closeout). Check [qualification dependencies](docs/engineering-notes.md#historical-dependencies) before replay or retirement.
 - Proposals and historical records are not current decisions.
-- When two sources disagree, name the conflict in your change note. If the conflict decides your work, stop and ask. Never rewrite historical text to settle it. Settling it takes an [amendment](docs/amendments/README.md) the owner authorizes.
+- When two sources disagree, name the conflict in your change note. If the conflict decides your work, stop and ask. State accepted rules directly in maintained specifications. Preserve historical text and [allocate amendment numbers through Architecture](docs/amendments/README.md#rules) under [A-007](docs/amendments/A-007-documentation-governance.md). Settling it takes an [amendment](docs/amendments/README.md) the owner authorizes.
 - Say how you know each claim: read in the source, seen at runtime, simulated, inferred or unknown. Never claim a test or check you did not run.
 - Retain consequential, reusable engineering knowledge where future contributors can discover it. Prefer code, tests, existing guides and authoritative specifications; use [engineering notes](docs/engineering-notes.md) when no more appropriate home exists. Private harness memory must not be the sole source of knowledge required to work correctly on Marlotte. Retained observations and interpretations do not establish authority.
 

@@ -1,57 +1,70 @@
-# Marlotte's Fleet: API
+# Engine API
 
-How clients talk to Marlotte's Fleet: the operation catalogue, the wire, the event stream, reports and their retention. It implements [the Fleet contract](../contracts/fleet.md). The owner settled the choices below on 10 Dec 2026, in the quiz "Marlotte's Fleet: first slice".
+<a id="marlottes-fleet-api"></a>
+
+This guide describes the local reports service, eight operations and four emitted event types. The [Engine contract](../contracts/fleet.md) sets the wider direction. See the [open conflicts](../SOURCES.md#open-conflicts) for implementation gaps. The original service decisions date to 10 Dec 2026.
 
 | Choice | Ruling |
 |---|---|
 | Storage | One SQLite database; screenshots and logs as files beside it |
 | Operations | Named, versioned operations on one route; CLI, API and agent tools come from one catalogue |
 | Wire | HTTP with JSON; events over a WebSocket that resumes from a cursor; the caller's identity on every call |
-| Listeners | A socket file on this Mac now. A network listener for Pocket and paired Macs is designed here and built next |
+| Listeners | Local socket only. Network access is a proposal |
 | Retention | Screenshots and logs go oldest first past 2 GB; whole reports go after 90 days and leave a one-line note. Both limits are settings |
-| Startup | Always on as a login item; the CLI starts Fleet when it is missing |
-| Report numbers | One count across all of Fleet |
+| Startup | Optional login item. Most CLI commands can start the Engine on demand |
+| Report numbers | One sequence per Engine store |
 
-This slice has no worktree operations. Fleet owns worktrees (see [the Fleet contract](../contracts/fleet.md)), and they arrive as `workspaces.*` operations and `workspace.*` events in the next slice.
+There are no worktree operations. The [worktree requirements](../contracts/fleet.md#worktrees) leave selected-directory containment open.
+
+## Separate capabilities
+
+The catalogue below describes v1. Neither of these separately authorized capabilities changes v1, grants access to an installed store or makes the other capability available.
+
+- **Qualified reads.** For an explicitly enrolled store, authenticate one writer and bind scope, object and history to an independent witness. A matching event position alone cannot establish continuity. Hold ambiguous recovery. Resolve the exact authorized revision with its integrity evidence before disclosing it. The isolated format remains a proposal. See [A-005](../amendments/A-005-qualified-reads.md) for the complete Q2 requirements.
+- **Protected text interaction.** Submit one authenticated intent to its authorized recipient. The Engine binds a single release to the actual write. A missing confirmation leaves the outcome unresolved. Do not resend automatically. Interrupt the exact assignment and observe only authorized evidence. A local exit or Stop request cannot establish remote completion. See [A-006](../amendments/A-006-protected-interaction.md) for authorization, limits, durable receipts and recovery.
 
 ## Quality targets
 
+These are requirements and validation goals. K3 remains open. An acknowledged report can be lost and its number reused. WAL and a restart test alone do not establish durability. K6 also remains open. Same-user access cannot establish authority.
+
 | Attribute | Target | Held by |
 |---|---|---|
-| Durable | A report Fleet acknowledged survives a crash or restart. A number is never reused. | SQLite in WAL mode, one transaction per call; restart test |
+| Durable | A report the Engine acknowledged survives a crash or restart. A number is never reused. | SQLite in WAL mode, one transaction per call; restart test |
 | One path | The CLI, the API and agent tools reach the same `dispatch`, so permissions, revision checks and receipts cannot differ by entry point | Same-result-and-receipt test |
 | Evolvable | A new listener, operation or version adds to the API and changes nothing that exists | Versions on each operation; listeners only resolve the caller |
-| Private | Only your account on this Mac can reach the socket. Every call records who made it | 0700 folder, 0600 socket, peer uid check; receipts |
+| Private | Scope and authenticate the caller | Check socket ownership, caller authority and receipts separately |
 | Ordered and resumable | A subscriber gets missed events in order with the same ids, then live ones. A gap is said, never hidden | Cursor replay; `subscription.gap` |
 | Always there | Runs with the app closed, comes back if it dies, one instance at a time | launchd `KeepAlive` after a failure; start on first use; a lock file |
-| Bounded | Disk stays under the retention limits; Fleet uses no CPU when idle | Retention sweep; no polling |
+| Bounded | Disk stays under the retention limits; the Engine uses no CPU when idle | Retention sweep; no polling |
 | Fast | `reports.list` and `reports.show` answer in under 50 ms; `reports.create` with a 5 MB screenshot in under 250 ms | Local socket; files outside the database |
 | Readable | Every error has a stable code and a plain sentence. `--json` gives agents the reply exactly as the API sends it | Reply envelope |
-| Modular | Small crates, so a code edit rebuilds and tests in seconds. No Fleet crate links gpui. A client links the wire types without compiling SQLite or the server | The crates below; warm rebuild-and-test of one crate under 15 s |
-| Lean | Under 25 MB resident when idle and no CPU at all: Fleet wakes only for a call, an event to send or the hourly sweep. Nothing loads a whole table or log | No polling; paged reads; attachments written straight to file; cached statements; one database connection |
+| Modular | Small crates, so a code edit rebuilds and tests in seconds. No Engine crate links gpui. A client links the wire types without compiling SQLite or the server | The crates below; warm rebuild-and-test of one crate under 15 s |
+| Lean | Under 25 MB resident when idle and no CPU at all: the Engine wakes only for a call, an event to send or the hourly sweep. Nothing loads a whole table or log | No polling; paged reads; attachments written straight to file; cached statements; one database connection |
 
 ## Crates
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `marlotte-fleet-api` | Wire types: call, reply, receipt, errors, caller, event envelope, each operation's name, version, permission and typed input and result with its schema | serde, schemars |
-| `marlotte-fleet` | The store, `dispatch`, retention and the event log | `marlotte-fleet-api`, rusqlite |
-| `marlotte-fleet-client` | Calls and the event stream over the socket, and starting Fleet when it is missing | `marlotte-fleet-api`, tokio, hyper |
-| `marlotte-fleetd` | The service: listeners, the hourly sweep, the login item | `marlotte-fleet`, tokio, axum |
-| `marlotte-cli` | The `marlotte` command | `marlotte-fleet-api`, `marlotte-fleet-client`, clap |
+| `marlotte-engine-api` | Wire types: call, reply, receipt, errors, caller, event envelope, each operation's name, version, permission and typed input and result with its schema | serde, schemars |
+| `marlotte-engine` | The store, `dispatch`, retention and the event log | `marlotte-engine-api`, rusqlite |
+| `marlotte-engine-client` | Calls and the event stream over the socket, and starting the Engine when it is missing | `marlotte-engine-api`, tokio, hyper |
+| `marlotte-engined` | The service: listeners, the hourly sweep, the login item | `marlotte-engine`, tokio, axum |
+| `marlotte-cli` | The `marlotte` command | `marlotte-engine-api`, `marlotte-engine-client`, clap |
 
-The app links `marlotte-fleet-api` and `marlotte-fleet-client` only.
+The app may reach the Engine only through `marlotte-engine-api` and `marlotte-engine-client`. The daemon package produces the installed executable `marlotte-fleetd`.
 
-## Where Fleet lives
+<a id="where-fleet-lives"></a>
+
+## Where the Engine lives
 
 | Path | What |
 |---|---|
-| `~/Library/Application Support/Marlotte/Fleet/` | Fleet's home, mode 0700. `MARLOTTE_FLEET_HOME` overrides it (tests use a temporary folder) |
+| `~/Library/Application Support/Marlotte/Fleet/` | The Engine's home, mode 0700. `MARLOTTE_FLEET_HOME` overrides it (tests use a temporary folder) |
 | `fleet.sqlite` | Reports, events, receipts, settings |
 | `reports/<number>/` | A report's screenshot and logs |
 | `fleet.sock` | The socket file, mode 0600 |
-| `fleet.lock` | Held while a Fleet runs, so a second one exits |
-| `fleet.log` | Fleet's own log |
+| `fleet.lock` | Held by the running Engine to exclude a second instance |
+| `fleet.log` | The Engine's own log |
 | `~/Library/LaunchAgents/com.marlotte.fleet.plist` | The login item, written by `marlotte-fleetd install` |
 
 ## The operation catalogue
@@ -66,7 +79,7 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `reports.list` | 1 | `reports.read` | Reports newest first, one line each |
 | `reports.show` | 1 | `reports.read` | One report in full, or the note left when it was removed |
 | `events.since` | 1 | `events.read` | Events after a cursor, in order |
-| `settings.get` | 1 | `settings.read` | Fleet's settings and their defaults |
+| `settings.get` | 1 | `settings.read` | The Engine's settings and their defaults |
 | `settings.set` | 1 | `settings.write` | Changes one setting |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
@@ -75,20 +88,16 @@ Names are a plural noun and a verb. A change that would break a client adds a ve
 
 | Field | Meaning |
 |---|---|
-| `version` | The Fleet library's version |
-| `home` | Fleet's home folder |
-| `pid` | The running Fleet's process id |
-| `uptime_ms` | Milliseconds since this Fleet opened its store |
+| `version` | The Engine library's version |
+| `home` | The Engine's home folder |
+| `pid` | Process ID of the running Engine |
+| `uptime_ms` | Milliseconds since the Engine opened its store |
 | `reports` | `{ latest, count }`: the newest number issued, removed or not (null before the first), and the reports kept |
 | `attachment_bytes` | Screenshots and logs kept, not counting removed ones |
 | `database_bytes` | `fleet.sqlite` and its write-ahead log |
 | `cursor` | The cursor of the newest event |
 
 ### Calling an operation
-
-> Amended by [A-005](../amendments/A-005-qualified-reads.md) for the isolated Q2 profile only.
-
-> Amended by [A-006](../amendments/A-006-protected-interaction.md) for the separately enabled protected text interaction only. Legacy operations and Q2 stay unchanged.
 
 Every operation is one route:
 
@@ -100,17 +109,19 @@ Content-Type: application/json
 { "op": "reports.show", "v": 1, "input": { "report": 142 }, "idempotency_key": null }
 ```
 
-`v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something. A repeat with the same key and the same caller returns the first reply and its receipt, writes no new receipt and changes nothing.
+`v` may be left out for the newest version. `idempotency_key` is optional on any call that changes something. While a successful reply is retained, a matching repeat by that caller returns the same reply and receipt without another mutation or receipt.
 
 #### What a client skips
 
-Fleet may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. Fleet still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when Fleet does not know it, because the same object appears in results.
+The Engine may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. The Engine still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when the Engine does not know it, because the same object appears in results.
+
+#### Idempotency and receipts
 
 - Only a successful reply is remembered. A call that failed runs again when sent again.
-- Fleet compares the repeat with the first call: `op`, `v` and `input`, as canonical JSON with every object's keys sorted, so key order does not matter. A repeat that differs in any of them is `refused` with `reason` `idempotency_key_reused`. A key Fleet stored before it kept the input (schema version 1) is compared on `op` and `v` only.
-- Fleet forgets a key after 90 days.
+- The Engine compares the repeat with the first call: `op`, `v` and `input`, as canonical JSON with every object's keys sorted, so key order does not matter. A repeat that differs in any of them is `refused` with `reason` `idempotency_key_reused`. A key the Engine stored before it kept the input (schema version 1) is compared on `op` and `v` only.
+- The implementation forgets keys after 90 days. K4 requires durable deduplication for consequential retries and refusal of expired ordinary retries. Never blindly repeat an unknown outcome.
 
-The reply always has this shape, whatever happened:
+Replies from `dispatch` include a receipt. Pre-dispatch errors use the separate envelope below.
 
 ```json
 { "ok": true,  "result": { … }, "receipt": { "id": "rc_01JF…", "op": "reports.show", "v": 1, "caller": { … }, "at": "2026-12-10T21:04:11Z", "outcome": "ok" } }
@@ -120,19 +131,19 @@ The reply always has this shape, whatever happened:
 
 The receipt's `outcome` is `ok`, or the error's `code`.
 
-A `bad_input` message is a plain sentence with no JSON or Rust words in it and no backticks: `limit must be a whole number, such as 20.`, `report must be a whole number, such as 142.`, `The input has no field called colour.`, `build.channel must be text.`, `cursor must be a cursor Fleet gave you.` `field` names the input field it is about.
+A `bad_input` message is a plain sentence with no JSON or Rust words in it and no backticks: `limit must be a whole number, such as 20.`, `report must be a whole number, such as 142.`, `The input has no field called colour.`, `build.channel must be text.`, `cursor must be a cursor the Engine gave you.` `field` names the input field it is about.
 
-HTTP status is 200 for any reply Fleet produced, including errors, so a client reads one shape.
+HTTP status is 200 for any reply from `dispatch`, including errors, so a client reads one shape.
 
-A request Fleet refuses before `dispatch` gets the same error object with no receipt, since nothing ran, under another status: `{ "ok": false, "error": { "code", "message", … } }`.
+A request the Engine refuses before `dispatch` gets the same error object with no receipt, since nothing ran, under another status: `{ "ok": false, "error": { "code", "message", … } }`.
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `bad_input` | The body is not JSON, or not a call. The `Marlotte-Caller` header cannot be read. A stream's cursor is not in Fleet's form or is past the newest event (`field` `cursor`). A stream asks for `?voyage=`, which waits for the Voyage slice (`field` `voyage`). `GET /v1/events` without a WebSocket upgrade |
+| 400 | `bad_input` | The body is not JSON, or not a call. The `Marlotte-Caller` header cannot be read. A stream's cursor is not in the Engine's form or is past the newest event (`field` `cursor`). A stream asks for `?voyage=`, which waits for the Voyage slice (`field` `voyage`). `GET /v1/events` without a WebSocket upgrade |
 | 403 | `forbidden` | Another macOS user on the socket. A stream caller without `events.read` |
-| 404 | `bad_input` | No such route, or the wrong method on one. Fleet serves `POST /v1/call`, `GET /v1/events` and `GET /v1/health` |
+| 404 | `bad_input` | No such route, or the wrong method on one. The Engine serves `POST /v1/call`, `GET /v1/events` and `GET /v1/health` |
 | 413 | `too_large` | A call body over 40 MB: a 25 MB attachment after base64, with room for the rest of the call |
-| 500 | `internal` | Fleet failed while running the call or opening the stream |
+| 500 | `internal` | The Engine failed while running the call or opening the stream |
 
 An error object may carry details beside `code` and `message`: `field` and `reason` below, and `current_revision` and `prior_decision` on `stale_revision`.
 
@@ -143,9 +154,9 @@ An error object may carry details beside `code` and `message`: `field` and `reas
 | `forbidden` | The caller lacks the operation's permission |
 | `not_found` | No such thing has ever existed |
 | `stale_revision` | The input names a revision that is no longer current. Carries `current_revision`, and `prior_decision` when there was one: `{ decision, revision, by, at }`, `decision` being `approved` or `declined` |
-| `refused` | Fleet will not do it; carries `reason`, such as `idempotency_key_reused` |
+| `refused` | The Engine will not do it; carries `reason`, such as `idempotency_key_reused` |
 | `too_large` | An attachment is over 25 MB; carries `field`, the attachment's kind |
-| `internal` | Fleet failed; `message` says what, and `fleet.log` has more |
+| `internal` | The Engine failed; `message` says what, and `fleet.log` has more |
 
 ### Caller and permissions
 
@@ -159,11 +170,11 @@ Each listener resolves who is calling before `dispatch` sees the call.
 | `uid` | The macOS user, from the socket's peer credentials |
 | `device` | A paired device's id; network only |
 
-On the socket, a connection from another macOS user is refused before any call, with 403 `forbidden`. The `Marlotte-Caller` header names the kind and id (`person:owner` when absent). A socket caller holds every permission. Permissions exist from the start so the network listener can grant less.
+The local socket rejects a different macOS user with 403 `forbidden`. Today the server gives a same-user connection every permission and takes `Marlotte-Caller` as asserted identity (default `person:owner`). This is the K6 gap. Identity must be authenticated and authority scoped. The legacy `job` kind grants nothing by itself.
 
 `dispatch` checks in this order: the operation exists, the caller holds its permission, the idempotency key, then the input. A caller without the permission gets `forbidden` whatever its input, so it learns nothing about the input's shape.
 
-Every call, refused or not, writes a receipt naming the operation, version, caller, time and outcome. An idempotent repeat writes none: it returns the first call's receipt. Receipts are kept for 90 days.
+Today successful calls store receipts for 90 days, replay returns the original receipt and refusal recording is best effort. Pre-dispatch errors have no receipt. K5 requires receipts for consequential mutations, access and authenticated refusals, with bounded refusal traffic. Ordinary reads need no durable receipt.
 
 ## Reports
 
@@ -179,18 +190,18 @@ A report is what someone sends about Marlotte: a note, and the diagnostics a Rep
 | `voyage` | no | `{ id, title }` of the Voyage in view. When sent, both are required |
 | `screenshot` | no | `{ media_type, data }`, base64 PNG or JPEG. The first bytes of `data` must be those of `media_type` (PNG `89 50 4E 47 0D 0A 1A 0A`, JPEG `FF D8 FF`), else `bad_input` with `field` `screenshot.data` |
 | `wire_events` | no | Recent wire events, JSON lines as text. Empty text attaches nothing |
-| `fleet_log` | no | Fleet log lines as text. Empty text attaches nothing |
-| `attached` | no | Other project context the person chose to attach, `[{ kind, id, title? }]` |
+| `fleet_log` | no | Engine log lines as text. Empty text attaches nothing |
+| `attached` | no | Other Ship context the person chose to attach, `[{ kind, id, title? }]` |
 
-A report has to say something: with no note (or a note of only blank lines), no `screenshot`, no `wire_events`, no `fleet_log` and no `attached`, `reports.create` is `bad_input` with `field` `note` and the message `Say what happened: give a note, or attach a screenshot, wire events, a fleet log or a ref.` Nothing is saved.
+A report has to say something: with no note (or a note of only blank lines), no `screenshot`, no `wire_events`, no `fleet_log` and no `attached`, `reports.create` is `bad_input` with `field` `note` and the message `Say what happened: give a note, or attach a screenshot, wire events, an Engine log or a ref.` Nothing is saved.
 
-The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Fleet." }`. The app's Feedback footer shows that sentence.
+The result is `{ "report": 142, "message": "Saved as report 142 in Marlotte's Engine." }`. The feedback footer is design direction.
 
-`reports.show` returns the fields above (`build` is null when the report was sent with none, and `build.commit` is null when it had no commit) plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. Fleet returns the path, never the bytes. Network clients will read an attachment's bytes through an operation added with the network listener.
+`reports.show` returns the fields above (`build` is null when the report was sent with none, and `build.commit` is null when it had no commit) plus `report`, `created_at`, `sent_by` (the caller), `expired` (false) and `attachments`: each with `kind`, `media_type`, `bytes`, `path` and `pruned`, set to `{ at, note }` once retention removed it. `path` is absolute and readable on this Mac while `pruned` is null. The Engine returns the path, never the bytes.
 
 `reports.list` takes `limit` (default 50, at most 1000; a value outside 1 to 1000 is `bad_input`), `before` (a report number, for paging) and `channel`. Each row has `report`, `created_at`, `channel`, `version`, `sent_by`, `summary`, `has_screenshot`, `expired` and `note`. `summary` is the note's first line that is not blank, cut to 120 characters on a character boundary and ending in `…` when it was cut; the note itself is kept whole. `channel` and `version` are null for a report sent with no build. A removed report's row has `channel`, `version`, `sent_by` and `summary` null, `has_screenshot` false, `expired` true and `note` set to the one-line note retention left (below), so a list needs no `reports.show` call to say what happened to it. `note` is null for a report still kept.
 
-The result is `{ reports, next_before }`. `next_before` is the number to send as `before` for the next page, or null when no older report matches `channel`. Fleet reads one row more than `limit` to know, so a page that ends exactly at the oldest report has no next page.
+The result is `{ reports, next_before }`. `next_before` is the number to send as `before` for the next page, or null when no older report matches `channel`. The Engine reads one row more than `limit` to know, so a page that ends exactly at the oldest report has no next page.
 
 ### Retention
 
@@ -199,9 +210,9 @@ The result is `{ reports, next_before }`. `next_before` is the number to send as
 | `retention.attachments_max_bytes` | 2147483648 (2 GB) | Past it, the oldest reports' screenshots and logs are removed, oldest first, until the total is under the limit |
 | `retention.report_max_age_days` | 90 | A report older than this is removed whole |
 
-`settings.get` returns `{ settings: [{ key, value, default }] }`. `settings.set { key, value }` changes one setting. `value` is a whole number from 1, and `retention.report_max_age_days` takes at most 36500; anything else is `bad_input` with `field` `value`, and a key Fleet does not have is `bad_input` with `field` `key`. The result is `{ key, value, previous }`, the same data as the `settings.changed` event.
+`settings.get` returns `{ settings: [{ key, value, default }] }`. `settings.set { key, value }` changes one setting. `value` is a whole number from 1, and `retention.report_max_age_days` takes at most 36500; anything else is `bad_input` with `field` `value`, and a key the Engine does not have is `bad_input` with `field` `key`. The result is `{ key, value, previous }`, the same data as the `settings.changed` event.
 
-Fleet sweeps after each `reports.create` and once an hour. The sweep also deletes events older than `retention.report_max_age_days`, oldest first. That is the only way events leave the log, and it is what gives a subscriber a gap. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from Fleet's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
+The Engine sweeps after each `reports.create` and once an hour. The sweep also deletes events older than `retention.report_max_age_days`, oldest first. That is the only way events leave the log, and it is what gives a subscriber a gap. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from the Engine's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
 
 A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
 
@@ -209,7 +220,7 @@ A sweep can get under the size limit partway through a report. A later sweep may
 
 ## Events
 
-Every change Fleet makes is an event in one ordered log.
+Every change the Engine makes is an event in one ordered log.
 
 ```json
 { "id": "ev_01JF3K…", "cursor": "c_000000000000001f", "at": "2026-12-10T21:04:11Z", "type": "report.created", "v": 1, "voyage": null, "data": { … } }
@@ -227,7 +238,7 @@ Every change Fleet makes is an event in one ordered log.
 
 ### Reading events
 
-`events.since { cursor?, limit? }` returns `{ events, next_cursor, gap? }`. With no cursor it starts at the oldest event kept. `limit` is 500 by default and at most 5000; a value outside 1 to 5000 is `bad_input`. A cursor that is not in Fleet's form, or is past the newest event, is `bad_input` with `field` `cursor`.
+`events.since { cursor?, limit? }` returns `{ events, next_cursor, gap? }`. With no cursor it starts at the oldest event kept. `limit` is 500 by default and at most 5000; a value outside 1 to 5000 is `bad_input`. A cursor that is not in the Engine's form, or is past the newest event, is `bad_input` with `field` `cursor`. A typed incompatible-cursor refusal remains proposed (K7). Engine identity remains open (K8).
 
 `next_cursor` is the cursor of the last event on the page. On an empty page it is the cursor that was sent, or `resume_cursor` after a gap (with no cursor sent, the cursor just before the oldest event kept), so a client can always send it back.
 
@@ -238,18 +249,18 @@ GET /v1/events?cursor=c_000000000000001f
 Upgrade: websocket
 ```
 
-Fleet sends every event after the cursor in order, then live events as they happen. Each message is one event envelope, or a control message.
+The Engine sends every event after the cursor in order, then live events as they happen. Each message is one event envelope, or a control message.
 
-Fleet refuses to open a stream with the error shape above: 400 `bad_input` for a bad cursor or `?voyage=`, 403 `forbidden` without `events.read`. Once open, Fleet closes it with:
+The Engine refuses to open a stream with the error shape above: 400 `bad_input` for a bad cursor or `?voyage=`, 403 `forbidden` without `events.read`. Once open, the Engine closes it with:
 
 | Close code | Reason | When |
 |---|---|---|
 | 1013 | "This stream fell behind; resume from your last cursor." | More than 256 live events waited for this subscriber |
-| 1001 | "Fleet is stopping; resume from your last cursor." | Fleet is shutting down |
+| 1001 | "The Engine is stopping; resume from your last cursor." | The Engine is shutting down |
 
 Either way, open a new stream from the last cursor seen. Replay sends what was missed, with the same ids.
 
-When retention has removed events after the cursor, Fleet sends this first, then continues from `resume_cursor`:
+When retention has removed events after the cursor, the Engine sends this first, then continues from `resume_cursor`:
 
 ```json
 { "type": "subscription.gap", "data": { "missed_from": "c_…", "resume_cursor": "c_…", "state": { "reports": { "latest": 142, "count": 97 } } } }
@@ -259,12 +270,12 @@ When retention has removed events after the cursor, Fleet sends this first, then
 
 | Subscription | `state` |
 |---|---|
-| All of Fleet | `{ reports: { latest, count } }` |
-| One Voyage (`?voyage=…`, with the Voyage slice) | `{ runs: [{ run, status, started_at?, output: [{ seq, check, result, text }] }], steps: [{ step, status, assignee?, depends_on }], presence?: { role, state, tracking, on, last_seen } }`. `output` holds only lines Fleet still keeps |
+| Engine-wide | `{ reports: { latest, count } }` |
+| One Voyage (`?voyage=…`, proposal only) | `{ runs: [{ run, status, started_at?, output: [{ seq, check, result, text }] }], steps: [{ step, status, assignee?, depends_on }], presence?: { role, state, tracking, on, last_seen } }`. `output` holds only lines the Engine still keeps |
 
 ### Event types
 
-Fleet emits these now:
+The Engine emits these now:
 
 | Type | `data` |
 |---|---|
@@ -273,7 +284,9 @@ Fleet emits these now:
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
 
-The Voyage slice (`docs/design/voyage-slice-scope.md`) proposes these, and Fleet will emit them when it runs checks, plans and crews. They are fixed here so the slice's fixture and Fleet agree.
+### Proposed Voyage events
+
+These are fixture examples from the [Voyage study](../design/voyage-slice-scope.md). They are outside the implemented protocol.
 
 | Type | `data` |
 |---|---|
@@ -299,36 +312,44 @@ Conventions for every event:
 - Times are RFC 3339 UTC. Durations are whole milliseconds, named `_ms`.
 - Enumerated values are lowercase with hyphens.
 
-## The network listener, next slice
+<a id="the-network-listener-next-slice"></a>
 
-Designed now so adding it changes no operation.
+## Proposed network listener
 
-- **A second listener** on a TCP port, TLS only, with a certificate Fleet makes and keeps in the Keychain.
-- **Pairing**: a device shows a code, the person confirms it on the Mac, and Fleet stores that device's public key with the permissions it grants. Pocket can be given `reports.read` and `events.read` alone.
+**Proposal only.** No network listener, pairing or grant is authorized here.
+
+Design goal for future review is operation compatibility.
+
+- **A second listener** on a TCP port, TLS only, with a certificate the Engine makes and keeps in the Keychain.
+- **Pairing**: a device shows a code, the person confirms it on the Mac, and the Engine stores that device's public key with the permissions it grants. Pocket can be given `reports.read` and `events.read` alone.
 - **Caller**: the listener resolves `{ kind, id, via: "network", device }` from the device's key and hands the same `dispatch` the same call. Permissions are checked there, as for the socket.
 - **Bytes**: an `attachments.read` operation returns an attachment's bytes for clients that cannot read `path`.
 - **Same routes**: `POST /v1/call` and `GET /v1/events`.
 
-## Running Fleet
+<a id="running-fleet"></a>
+
+## Running the Engine
 
 | Command | Does |
 |---|---|
-| `marlotte-fleetd` | Runs Fleet in the foreground |
+| `marlotte-fleetd` | Runs the Engine in the foreground |
 | `marlotte-fleetd install` | Writes the login item and starts it through launchd |
 | `marlotte-fleetd uninstall` | Stops it and removes the login item |
-| `marlotte fleet status` | Says whether Fleet runs, where, and how full it is |
+| `marlotte engine status` | Says whether the Engine runs, where, and how full it is |
 
-A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Fleet finds the lock held and exits.
+A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits.
 
-The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts Fleet only after it fails. A Fleet that finds the lock held exits 0. With a plain `KeepAlive true`, launchd would restart that Fleet about every 10 seconds for as long as a client-started Fleet held the lock, and each restart would write to `fleet.log`. In exchange, a Fleet stopped cleanly stays down until the next login or the next client that starts it.
+The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts the Engine only after it fails. A second instance exits successfully when the lock is held. This avoids repeated launches. A clean stop lasts until login or the next client start.
 
-**After an update, the new app restarts Fleet when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch reads `fleet.status` and sends `SIGTERM` to the returned `pid` and then starts Fleet again the way any client does, from beside its own binary. This works whether launchd or a client started the old Fleet; `launchctl kickstart` would miss one a client started. Event streams close with 1001, and subscribers resume from their cursor. If Fleet can't be reached, nothing is stopped. Agents will run under keepers outside Fleet's process group (see [the Fleet contract](../contracts/fleet.md)), so this restart doesn't stop them.
+**After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch reads `fleet.status` and sends `SIGTERM` to the returned `pid` and then starts the Engine again the way any client does, from beside its own binary. This works whether launchd or a client started the old Engine; `launchctl kickstart` would miss one a client started. Event streams close with 1001, and subscribers resume from their cursor. If the Engine can't be reached, nothing is stopped. Keeper isolation is a [future requirement](../contracts/fleet.md#keeper-and-recovery). Update recovery remains under investigation.
 
-`GET /v1/health` answers `{ "ok": true }` while Fleet runs. It writes no receipt and needs no permission.
+`GET /v1/health` answers `{ "ok": true }` while the Engine runs. It writes no receipt and needs no permission.
 
 ## The CLI
 
-`marlotte` is built from the catalogue: `marlotte <noun> <verb>` calls `<noun>.<verb>`, and each input field is a flag. A few verbs read better under another name.
+Wire names, persisted keys and executable names remain literal.
+
+These CLI commands map to catalogue operations and local actions. Older clients can still use `fleet status`, `--fleet-log` and `--job` for `engine status`, `--engine-log` and `--session` respectively.
 
 | Command | Operation |
 |---|---|
@@ -336,9 +357,9 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 | `marlotte reports list` | `reports.list` |
 | `marlotte reports show 142` | `reports.show` |
 | `marlotte events follow [--cursor c_… \| --from-start]` | The WebSocket stream |
-| `marlotte fleet status` | `fleet.status` |
+| `marlotte engine status` | `fleet.status` |
 | `marlotte call <op> --input '{…}'` | Any operation |
-| `marlotte build offer --name … [--title …] [--job …] [--no-publish]` | None: it builds a preview of the app and calls no Fleet (see [Build offer](#build-offer)) |
+| `marlotte build offer --name … [--title …] [--session …] [--no-publish]` | None: it builds a preview of the app and makes no Engine call (see [Build offer](#build-offer)) |
 
 Output is written for people. `--json` prints the reply exactly as the API sent it, for agents.
 
@@ -347,32 +368,32 @@ Output is written for people. `--json` prints the reply exactly as the API sent 
 | Status | Meaning |
 |---|---|
 | 0 | `ok` is true, or `events follow` was stopped with Ctrl-C |
-| 1 | An error reply, or Fleet refused the request before running it |
-| 2 | Fleet could not be reached or started, or `events follow` lost its stream because Fleet stopped |
+| 1 | An error reply, or the Engine refused the request before running it |
+| 2 | The Engine could not be reached or started, or `events follow` lost its stream because the Engine stopped |
 | 64 | The command was wrong and nothing was sent: an unknown flag, a missing or empty value, a report that says nothing, a `--caller` that is not `KIND:ID` |
 
-Under `--json`, every failure is one object on stdout and stderr stays empty. An error reply or a refusal is printed as Fleet sent it. A failure that never reached Fleet is the same shape with a code only the CLI uses:
+Under `--json`, every failure is one object on stdout and stderr stays empty. An error reply or a refusal is printed as the Engine sent it. A failure that never reached the Engine is the same shape with a code only the CLI uses:
 
 ```json
-{"ok":false,"error":{"code":"usage","message":"--caller must be KIND:ID, such as job:8b03ffe6. KIND is person, agent, job, app or service."}}
+{"ok":false,"error":{"code":"usage","message":"--caller must be KIND:ID, such as agent:8b03ffe6. KIND is person, agent, job, app or service."}}
 ```
 
 | `error.code` | Where it comes from | Status |
 |---|---|---|
-| a Fleet code, such as `not_found` | Fleet | 1 |
+| an Engine code, such as `not_found` | The Engine | 1 |
 | `usage` | The CLI, CLI-only | 64 |
-| `unreachable` | The CLI, CLI-only: no home folder, Fleet not running and not startable, or the stream ended because Fleet stopped | 2 |
+| `unreachable` | The CLI, CLI-only: no home folder, the Engine not running and not startable, or the stream ended because the Engine stopped | 2 |
 | `failed` | The CLI, CLI-only: a step of `build offer` failed, such as cargo, `scripts/bundle-app` or `gh` | 1 |
 
-`usage`, `unreachable` and `failed` are not in the API's error codes: Fleet never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, Fleet's included.
+`usage`, `unreachable` and `failed` are not in the API's error codes: the Engine never sends them. Without `--json`, the message is the only thing on stderr. `ok` is the first key of every failure object, the Engine's included.
 
-When `events follow --json` ends because Fleet stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
+When `events follow --json` ends because the Engine stopped, stderr stays empty and the `unreachable` error also carries `cursor`, the last cursor it read (or the one it started from), or null when a replay read nothing:
 
 ```json
 {"ok":false,"error":{"code":"unreachable","message":"The Engine stopped, so the stream ended.","cursor":"c_000000000000002a"}}
 ```
 
-Every message the CLI prints, Fleet's included, is plain text with no backticks. Where a command follows, it comes after a colon: `List them: marlotte call catalogue.list`.
+Every message the CLI prints, the Engine's included, is plain text with no backticks. Where a command follows, it comes after a colon: `List them: marlotte call catalogue.list`.
 
 A command that was wrong prints one sentence on stderr, with no usage block, and under `--json` the same sentence as the `usage` message. It says what to give or where to look, never clap's own words:
 
@@ -392,39 +413,39 @@ A `--caller` or `MARLOTTE_CALLER` that is not `KIND:ID` fails with status 64 bef
 ### Reports
 
 - `marlotte reports send` has no build unless one is given: `--build-version` and `--channel` go together, `--commit` is optional, and an empty value is refused with status 64. `reports list --channel ""` is refused the same way.
-- A send with no `--note` (or a blank one) and no `--screenshot`, `--wire-events`, `--fleet-log` or `--attach` exits 64 with `Say what happened: give --note, --screenshot or both.`, before any file is read. A report with no build shows no `Build` line and no `Build` column in `list`.
-- After a send it prints `Saved as report N in Marlotte's Fleet. Read it: marlotte reports show N`. The API's `message` is unchanged.
+- A send with no `--note` (or a blank one) and no `--screenshot`, `--wire-events`, `--engine-log` or `--attach` exits 64 with `Say what happened: give --note, --screenshot or both.`, before any file is read. A report with no build shows no `Build` line and no `Build` column in `list`.
+- After a send it prints `Saved as report N in Marlotte's Engine. Read it: marlotte reports show N`. The API's `message` is unchanged.
 - `list` says how to read the next page only when older rows exist: `Older reports: marlotte reports list --before N --limit L --channel C`, carrying the `--limit` and `--channel` of the page just shown. It reads `next_before` from the reply.
 - A row of an expired report shows the note `reports.list` returned for it. The CLI makes no extra `reports.show` call.
 - A row with a screenshot and no note reads `Screenshot, no note.`
 - `list` shows the time alone for today's reports at every width, and cuts `From` to 16 characters with `…`.
 - Under 80 columns `list` drops the `Build` column. Under 50 it takes two lines per report: `#  When  From`, then the summary wrapped to the width and indented under `When`.
-- An empty Fleet answers `reports list` and `reports show N` alike: `No reports yet. Send one: marlotte reports send --note "…"`. `show` exits 1, as for any missing report.
+- An empty Engine answers `reports list` and `reports show N` alike: `No reports yet. Send one: marlotte reports send --note "…"`. `show` exits 1, as for any missing report.
 - `show` for a number that does not exist says `There is no report 999. The newest is 19: marlotte reports list`.
 
 ### Following events
 
 - With no `--cursor`, `events follow` starts live: it reads the head from `fleet.status` (`cursor`) and opens the stream after it, so nothing older is printed.
-- `--from-start` replays every event Fleet still keeps, then prints a dim `Live from here.` (to stderr under `--json`) before the first new event. `--cursor` and `--from-start` are exclusive.
+- `--from-start` replays every event the Engine still keeps, then prints a dim `Live from here.` (to stderr under `--json`) before the first new event. `--cursor` and `--from-start` are exclusive.
 - A time on an earlier day reads `10 Dec 16:45:39`; one from today is the time alone.
 - A `report.created` line reads `report 2 from agent:ux (dev): Screenshot, no note.`: the sender, the channel when the report has a build, then the summary, or `Screenshot, no note.` or `No note.` when there is none.
 - Ctrl-C ends it with status 0. Either way it ends, it prints on stderr where to pick up: `Stopped after c_…. To pick up from here: marlotte events follow --cursor c_…`. If no event arrived, the cursor is the one it started from.
-- Fleet closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `The Engine stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
-- A cursor Fleet refuses gets the sentence Fleet sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
+- The Engine closing the stream with 1001 (stopping) ends it with status 2, as does the stream ending without a close code. It prints `The Engine stopped, so the stream ended.` and then the pick-up line above, both on stderr; under `--json`, see the `cursor` above. 1013 (fell behind) and a broken connection reopen the stream from the last cursor, without a message.
+- A cursor the Engine refuses gets the sentence the Engine sent plus `Leave out --cursor to start live, or use --from-start for the oldest kept event.`
 
 ### Build offer
 
-`marlotte build offer` builds and signs Marlotte.app from the current worktree, as a preview build of a Job's work that the person can try before it merges. It is the one command that calls no Fleet.
+`marlotte build offer` builds and signs a Preview build of Marlotte.app from the current worktree. Its Armada session identifies the source. It makes no Engine call.
 
-1. It stamps the build `preview-<job's first 8>-<sha7>` on the `preview` channel, builds `marlotte-app`, `marlotte-fleetd` and `marlotte-cli` in release, and runs `scripts/bundle-app` into `<target>/offer/`.
-2. It adds `job`, `job_title` and `name` to the manifest, then hands the zip and manifest to this Mac's app in `~/Library/Application Support/Marlotte/Updates/offers/<build>/`. The app lists it under Preview builds beside published ones. Installing it copies the zip from disk, and the sha256 and signature are checked as for a download.
+1. It stamps the build `preview-<first 8 session characters>-<sha7>` on the `preview` channel, builds `marlotte-app`, `marlotte-engined` and `marlotte-cli` in release, and runs `scripts/bundle-app` into `<target>/offer/`.
+2. It adds `job`, `job_title` and `name` to the manifest, then hands the zip and manifest to this Mac's app in `~/Library/Application Support/Marlotte/Updates/offers/<build>/`. The preview list and install experience are design targets.
 3. Unless `--no-publish` is given, it publishes the same zip, its `.sha256` and the manifest with `gh release create <build> --prerelease --target <commit>`, titled `Preview build: <name>`. The notes hold the full title and the commit.
 
 | Flag | Meaning |
 |---|---|
 | `--name` | Required. The short name the person reads, 1 to 4 words |
 | `--title` | The full title, shown only under Build details. Defaults to the last commit's subject |
-| `--job` | The Job id. Defaults to the id in a branch named `armada/session-<id>` |
+| `--session` | The Armada session ID. Defaults to the id in a branch named `armada/session-<id>` |
 | `--no-publish` | Build and hand it to this Mac only |
 
 Every refusal comes before anything is built, with status 64:
@@ -433,7 +454,7 @@ Every refusal comes before anything is built, with status 64:
 |---|---|
 | No `--name` | `A preview needs a short name of 1 to 4 words: marlotte build offer --name <short>` |
 | `--name` of 5 words | `--name is 5 words, and a preview's name is 1 to 4; put the rest in --title.` |
-| On `main` with no `--job` | `The branch main doesn't name a Job, as armada/session-<id> does. Name one: marlotte build offer --job <id>` |
+| On `main` with no `--session` | `The branch main doesn't name an Armada session, as armada/session-<id> does. Name one: marlotte build offer --session <id>` |
 | Publishing a commit not on origin | `Commit 1b20889 isn't on origin yet, so GitHub can't make a release of it. Push it first: git push origin HEAD` |
 | Uncommitted changes in the worktree, untracked files included (`git status --porcelain` prints anything) | `This worktree has uncommitted changes, so the build would not match its commit. Commit or stash them first.` |
 
@@ -442,8 +463,9 @@ cargo's and the script's output, and each step as it starts, go to stderr even u
 ### Other commands
 
 - `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
-- `marlotte fleet status` with no Fleet running prints `The Engine isn't running. Any marlotte command starts it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start the Engine says the same sentence and exits 2.
+- `marlotte engine status` with the Engine stopped prints `The Engine isn't running. Run marlotte reports list to start it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start the Engine says the same sentence and exits 2.
 - `marlotte call <op> --op-version N` runs version N of an operation; the newest when left out.
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
 
-> Amended by [A-004](../amendments/A-004-engine-terminology.md). Read the Marlotte service as Engine in code and contracts. Compatibility identifiers stay literal.
+
+Decision history · [A-004](../amendments/A-004-engine-terminology.md) · [A-007](../amendments/A-007-documentation-governance.md)

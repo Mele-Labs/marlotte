@@ -2,7 +2,7 @@
 
 The [runtime theme architecture](runtime-themes.md) defines how renderers resolve portable appearance and semantic media references while retaining component identity.
 
-The interchange document is UTF-8 JSON. Version 1 exchanges spec-backed components between HTML and gpui. A renderer resolves semantic tokens and binds registered operations locally.
+The interchange document is UTF-8 JSON. Version 1 specifies the exchange between HTML and gpui. The Voyage row is the current proof. This renderer pairing does not settle D-01. A renderer resolves semantic tokens and binds registered operations locally.
 
 | Field | Version 1 meaning |
 | --- | --- |
@@ -54,3 +54,4 @@ Unavailable, offline, repair, loading and error are fixture outcomes a kind can 
 A kind's `fixtures` can name them without declaring them again.
 
 The Voyage row acceptance fixture changes the label, token, action and slot and compares the exported component after native rendering.
+Decision history · [A-007](../amendments/A-007-documentation-governance.md)
