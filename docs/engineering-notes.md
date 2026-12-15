@@ -35,7 +35,43 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 
 ## Notes
 
-None yet. When this page was added, each finding that prompted it already had a better home:
+### Conversation and desktop evidence
+
+| Field | Record |
+|---|---|
+| Applies to | Comparing a checkout with the supervised conversation and development desktop candidates. The identifiers below describe historical milestones. Use the [source map](SOURCES.md) for authority. |
+| Observed | Source inspection. S5 has an in-process fictional control. S5.2 adds a supervised fixed fictional process. S6 adds an installed-runtime path. S6.5 exercises offline decoding. S6.7 reached pre-Send in a separate trial. None of these observations establishes a delivered live answer. |
+| Revision and environment | macOS development candidates. S5 `b2e8638`, S5.2 `da54c16`, S6 `cf178dd`, S6.5 `9474c04`, S6.7 `13f0288`. The S6.7 result comes from the qualification record, not a rerun. Later source inspected at S6.10.2 `434e7bf` and D2.2 `b977a4f`. These commits need not be present in a public clone. |
+| Recheck when | The provider, supervision model, authorization, accounting, desktop packaging or integration revision changes. |
+
+**How to check the record.** In a checkout containing the relevant history, use `git show REV:PATH`. Use the directory shown by `git ls-tree 434e7bf:crates/marlotte-engined/examples/execution_host/channel` as a guide. Compare S5 `offline.rs`, S5.2 `supervised.rs`, S6 `live.rs` and S6.5 `installed.rs` at the revisions above. For S6.7 the private evidence identifiers are `05-S6.7 A README.md` and the primary p9 and independent v1 `attended.log` results. The gate stopped before Send. For later supervision and accounting see `434e7bf:workspace/tools/attended-guard.cjs` and `434e7bf:crates/marlotte-engined/examples/workspace_interaction/attended.rs` at S6.10.2.
+
+**Authority at the boundary.** The Engine decides and records. The host owns the worker, bounded byte stream, deadline, cancellation and cleanup. The adapter interprets provider messages. Preserve original stream identity and ordered coverage until acknowledged. Bind a single-use release to the actual encoded write. A partial, timed-out or unconfirmed write leaves transmission uncertain. Do not resend automatically. Track write completion, provider acknowledgement, final response, local termination and Engine commitment separately. On interruption reconcile durable evidence first. Missing custody or incomplete closure can leave work unresolved even after local exit.
+
+**Scope of the trials.** Under 05-P1, distinguish the exact content Marlotte releases from necessary service metadata and provider-managed processing within the authorized relationship. Discovery does not grant access. The S5.2 launcher runs as the user with private pipes, controlled inheritance and a dedicated directory. It cannot independently prevent file or network access. S6-F allowed ordinary subscription behaviour for a bounded attended trial. Keep usage, financial authorization and resource capacity distinct. Missing usage is unknown. No standing authority to use a provider, delegate work or execute project code follows from that trial. Consult the qualified reads and protected interaction amendments where present before changing the Engine API.
+
+**Desktop scope.** The portable configuration candidate at `d2ad9de` defines the catalog and words in `d2ad9de:workspace/model/preferences.ts` and `d2ad9de:workspace/model/words.ts`. See `d2ad9de:workspace/application/preferences.ts` for host coordination. The D2.1 lineage at `cde58a4` includes it. At D2.2 read `b977a4f:desktop/tests/reconnect.cjs`, `b977a4f:desktop/profile.cjs` and the preference checks in `b977a4f:workspace/tools/guard.mjs`. Validate writer exclusion, profile separation, draft continuity, stale edits and restart recovery on the actual host. Neither the portable checks nor a desktop package resolves the shell decision in K1. A source-pattern check for literals covers only the syntax and surfaces it inspects.
+
+### Historical dependencies
+
+| Field | Record |
+|---|---|
+| Applies to | Reproducing development qualification independently of the former `marlotte-docs` investigation layout. Ordinary repository checks use [the development guide](development.md). |
+| Observed | Static review of runner inputs, integrity lists, packaging code and design generators. Compare the private runner records below with `b977a4f:desktop/package.mjs` and `b977a4f:workspace/tools/cfg-check.cjs` at D2.2. Several runners read previously generated evidence as executable inputs. Moving a single directory can invalidate an otherwise intact replay. |
+| Revision and environment | Dependency inventory at the S6.10.2 and D2.2 revisions above, compared with main `57c6a95` on macOS. Historical runner names below identify dependencies, not commands to execute. |
+| Recheck when | An owner replaces a runner, changes a lockfile or fixture, or proposes releasing a referenced checkout or archive. |
+
+| Consumer and owner | Remaining input | Evidence needed to retire the dependency |
+|---|---|---|
+| Conversation qualification, Engineer A after S6.10.2 | S6.10.1 `package.py` reads S6.7 p9 `startup.py` and S6.10 launcher inputs. S6.8 `build.py` checks S6.7 patches, files and prior results. S6.7 `qualify.py` derives checks from S6.6. Its generated `phases.py` reads the S6.5 render. | Maintain the offline logic and synthetic fixtures under version control. Demonstrate pre-Send controls without the historical tree. Preserve original records and one-use markers privately. Never turn an attended authorization into a replay fixture. |
+| Desktop engineering, Engineer B after D2.2-A | D2.1 B `run.py` and D2.2 `prepare.py` and `verify.py` still locate the foundation Electron ZIP and lockfile, qualification packaging lockfile, tool sources and cached archives. Application lockfiles alone do not supply the packaging tools. | Keep the existing `STOCK_ZIP` and `PACK_TOOLS` boundary. Pin the stock Electron 45.7.0 macOS arm64 input, asar 3.4.1, fuses 1.8.0 and transitive integrity records for this baseline. Verify offline packaging and recovery with the historical roots unavailable. |
+| Rendered checks, workspace engineering | Portable tests resolve particular Playwright and browser cache installations. Earlier S6 checks also consume S6.3, S6.1 and S5 evidence. | Declare compatible tool inputs and compare against versioned golden fixtures. Preserve historical checks separately from maintained tests. |
+| Historical replay, investigation owners | S4 A `inventory.py`, S4 B `inputs.sha256` and kickoff V7 `probe.sh` use prior bundles, checkouts, built dependencies and absolute checksum paths. Guidance v1.0 `FULL_TREE.sha256` records an earlier root. Design generators consume expanded Ship and prototype studies. | Preserve originals. Map old roots to a disposable restoration using relative suffixes and verify digests. Restore the matching commit and necessary overlays. Keep unresolved links or incompatible inputs on hold. |
+| Architecture and UX | The [CLI review](design/reviews/2026-12-13-engine-cli-implementation.md) cites private inputs, as do the S4 workspace reviews. Current [design authority](design/authority.md) and [workspace refinements](design/workspace-refinements.md) govern new work. | Retain citations as provenance. Put reusable regression expectations in maintained reviews or tests. Do not infer approval from a screenshot or a prototype. |
+
+To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
+
+## Findings documented elsewhere
 
 | Finding | Home |
 |---|---|

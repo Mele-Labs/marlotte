@@ -4,6 +4,38 @@ How to build, test and run each part of Marlotte as it exists today. For what is
 
 Each command below has a mark. **Verified** means it was run from a clean checkout ([how](#how-this-page-was-verified)). **CI** means a workflow runs it today. **Read** means it was taken from the source and not run. **Unverified** means nobody has checked it.
 
+## Start an assignment
+
+Identify the revision you will change and the behaviour you can demonstrate there. The commands on this page describe the checkout that supplied their evidence. A design specimen, a passing example and a shipping capability answer different questions.
+
+| Question | Read first |
+|---|---|
+| What is binding? | [Sources](SOURCES.md), especially [open conflicts](SOURCES.md#open-conflicts), then the named contract and its amendments. Use the [architecture specification](architecture/README.md) for package responsibilities, [findings](architecture/findings.md) and [readiness](architecture/readiness.md). An experiment cannot close a finding. |
+| Who owns the work? | [Working environment](architecture/working-environment.md#canonical-model) and [A-004](amendments/A-004-engine-terminology.md). A Ship can span repositories or have none. A Voyage focuses work within it. The Engine coordinates. Keep stored keys, wire names, executable names and historical citations stable. Follow V2 for older product uses of Project. |
+| What should people see? | [Design precedence](design/authority.md#precedence), [components](design/components.md), [workspace refinements](design/workspace-refinements.md) and the [UX review workflow](design/ux-review-workflow.md). Check the [missing decisions](design/authority.md#missing) before choosing a value. |
+| Can I run it? | Check the assignment's authorization, this revision's entry points, [trial limits](engineering-notes.md#conversation-and-desktop-evidence) and [remaining dependencies](engineering-notes.md#historical-dependencies). A previous run conveys no permission. |
+
+### Developing Marlotte with Marlotte
+
+The delivery goal is one implementation assignment at a time, with ordinary external development and repair always possible. Use the following distinctions when reviewing a candidate.
+
+1. **Prepare.** Record the base revision, allowed inputs, intended checks, resource owner and limits. Use a managed worktree with private writable state. A worktree isolates edits but gives a process no filesystem or network confinement.
+2. **Implement and preview.** The Engine owns candidate identity, decisions and receipts. The execution host supervises on-demand workers. Keep drafts and outstanding changes recoverable if the app or Engine stops. Offer an isolated preview tied to the exact candidate as soon as it is available. Label stale previews after an edit.
+3. **Verify and adopt.** Exercise focused checks during iteration. Record failures, corrections and cumulative resource use. Pin the integrated revision for qualification. Independent verification starts from that same revision with separate writable resources and its own observations. Adopting a compatible integrated build is a deliberate step. Previewing it must leave the working installation and its recovery route intact.
+4. **Recover externally.** If the workspace fails, stop further dispatch. From an external editor or terminal use `git worktree list --porcelain`, `git status --short --branch --untracked-files=all`, `git diff` and `git diff --cached` in the relevant checkout. Inspect required ignored material separately. Recover work into a fresh checkout using the preserved revision, index and working files. Compare both diffs and verify drafts before resuming. Never infer permission to repeat an external action from a missing receipt.
+
+**Open obligations.** Verify persistence and resume against the actual store and its history. A matching cursor alone cannot establish continuity across restored or divergent stores. Preserve independent evidence of origin and exact revision. Read K3–K8 before assuming durability, deduplication or identity guarantees. K9 lists unavailable originals. Do not reconstruct their authority from summaries. Under K10, access to a selected directory does not grant its parent or repository history.
+
+This is a review sequence for the delivery goal. The [current app](#the-app) does not demonstrate the whole loop. The trusted workstation choice for ordinary conversations leaves the execution requirements for untrusted candidate code and native builds unchanged.
+
+### Adding a configurable feature
+
+Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each feature lands. Before adding the first use of a preference, identify its stable semantic key, type, default, validation, permitted scopes, update timing and migration behaviour. Keep policy, grants, credentials, protocol constants and integrity constraints outside preference resolution.
+
+- Inspect the effective value and its source. In the portable implementation a permitted device override takes precedence over a personal application value, then the default. Reset removes only the chosen override. Test an explicit value equal to the default separately from inheritance. Engine, Ship, Voyage and crew scopes require their own authority and inheritance rules before use.
+- Resolve editable words by ID. In-place renaming must keep routes, history, selections and receipts intact. Bind styles to [theme tokens](contracts/runtime-themes.md), individual motion settings to their effects and shortcuts to commands. Test reduced motion, key conflicts and renamed labels at enlarged text sizes.
+- Test live changes, reopening, invalid or newer profiles, interrupted saves and competing edits. Preserve drafts and recoverable original bytes on failure. Check the rendered surface against [editorial restraint](design/editorial-restraint-amendment.md) before independent UX review. Review the portable interaction first and the actual desktop host separately. Record remaining gaps in literal checks and native behaviour.
+
 ## Prerequisites
 
 | Need | Value | Mark |
@@ -199,6 +231,21 @@ A change to guidance only (Markdown, `docs/`, the check scripts, `scripts/heavy`
 - Give each agent or task its own git worktree and its own `MARLOTTE_FLEET_HOME`. Two Engines on one home are safe: the second finds the lock held and exits.
 - Each worktree has its own `target/`, so each builds from scratch the first time.
 - Run full builds and test runs through `scripts/heavy`, so worktrees take turns.
+
+### Ownership and closeout
+
+Keep short-lived work in managed assignment storage. Distinguish immutable dependency inputs, private incremental output, deliverables and private evidence. Reuse a warm build within the same assignment while the toolchain, target, profile, features, flags and dependency inputs remain compatible. Recheck invalidation after changes. Compare clean and warm results before relying on reuse. An independent check must establish its own result.
+
+Record who owns each checkout, process group, temporary profile and output. Reserve capacity for cleanup and external recovery. Stop at the authorized limit. Use background checks that leave the desktop undisturbed. The heavy lock coordinates expensive commands across worktrees. It cannot establish ownership or reclaim a crashed worker.
+
+At closeout, record the following in the handback.
+
+- Exact revision, outstanding edits, required ignored files, drafts, evidence location and reproduction inputs. Preserve independent review findings and distinguish what ran from what was inferred.
+- Exit and descendant evidence, drained output, released locks and residual uncertainty. A completed turn, a local exit and verified resource release are separate observations.
+- Which resources are active, retained for recovery, or reproducible. Check references, manifests, nested resources, filesystem boundaries and link sharing before estimating reclaimable space. A clean checkout may still be required by a verifier.
+- Verify recovery before requesting retirement. A Git revision alone omits uncommitted state. A second copy on the same disk cannot prove recovery after disk loss. Preserve the original if verification is incomplete. Cleanup needs its own authority.
+
+For Marlotte, keep maintained instructions and contracts in this repository, implementation history in Git and sensitive evidence in private storage. Other Ships choose their own knowledge destinations and repository practices. Ownership, recoverability and verified release apply across Ships.
 
 ## Alongside Armada Classic
 

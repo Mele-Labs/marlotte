@@ -4,14 +4,12 @@ An amendment is the only way to change an accepted contract's guarantee, settle 
 
 ## Rules
 
-- One file per amendment: `docs/amendments/A-NNN-<slug>.md`, numbered in order. Numbers are never reused.
-- Never edit an accepted amendment. Supersede it with a new one.
-- The text it changes stays as written. Add one line at the changed section instead, such as:
-  `> Amended by [A-004](../amendments/A-004-durable-retries.md): consequential retries are deduplicated durably.`
-- List every amendment in the source map from the day it is proposed, with its status.
-- On acceptance, in the same change: add the pointer to each changed file, and move the conflict rows it closes from "Open conflicts" to "Settled" in the source map.
+1. Ask Architecture for the next number. Architecture is the single allocator. It checks the [amendment register](../SOURCES.md#amendments) and pending assignments, then records the number, subject and assignee in the existing shared assignment brief before dispatch. Serialize allocations. Use an unnumbered draft until assigned. Recheck the number against main and pending work before integration. Stop on collision. Never recycle a number.
+2. Register one file per allocated decision, named `A-NNN-<slug>.md`, in the source map with its status. Record the authorization and date for acceptance. An allocation grants no decision authority.
+3. On acceptance, state the current requirement in every affected maintained document. Include the amendment link for provenance and identify any implementation gap. Preserve bookmarks and literal compatibility identifiers. Keep imported originals unchanged. Update the source map and move only explicitly resolved conflicts to Settled in the same change.
+4. Preserve accepted amendment text. Supersede it through a new authorized record and mark the relationship in the map. Keep prior wording in Git. See [A-007](../amendments/A-007-documentation-governance.md) for the two historical A-005 citations and the UX boundary.
 
-`scripts/check-guidance` fails when an accepted amendment names no authorization, when a file it changes lacks the pointer, or when a row it closes is still open.
+`scripts/check-guidance` checks authorization, links from affected files and conflict disposition. Reviewers also check number allocation, the operative text and its consistency with the cited decision.
 
 ## Template
 
