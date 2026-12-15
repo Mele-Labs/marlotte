@@ -107,6 +107,8 @@ If the input shows no [editorial pass](ux-review-workflow.md#the-editorial-pass)
 
 Run the [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regression-checks) DC-A01 to DC-A11 that bear on the surface, on native renders of the assembled composition at 1440×900 and the narrower widths above, in Midnight and Fieldnotes, with long content and in selected, hovered and focused states. Record each in the record's Craftsmanship checks table as pass, fail or not tested, with the fields the checks list. Where a check names the prototype, run it on the native equivalent and say so. Browser prototype evidence is never native acceptance.
 
+For affected surfaces include the [workspace regression cases](workspace-refinements.md#acceptance-and-regression-register) in the corresponding DC-A rows. Follow shared failures into other consumers.
+
 - **Typography (DC01).** Any decorative uppercase, tracking or monospace outside code and technical data? Do aligned numbers use tabular numerals?
 - **Alignment (DC02).** Do icons, labels and trailing metadata share their slots, and does selection, hover or a changed or missing count move anything else? Is crew status aligned to the portrait, not the text?
 - **Legibility (DC03).** Does every question, answer, condition, warning, finding and substantive title wrap in full? Is anything task-critical ellipsized, clipped or overlapped? Does truncated secondary text show in full to keyboard and pointer?

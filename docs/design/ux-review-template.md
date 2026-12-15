@@ -68,6 +68,8 @@ Name the collection, reference, curated or personal combination and placement. F
 
 From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per check; a check that doesn't bear on the surface is "not tested", with why. A passing functional test never changes a row.
 
+For [workspace cases](workspace-refinements.md#acceptance-and-regression-register), repeat the applicable row per scenario. In Finding, link the original example and name the rule, surface and other affected consumers. In Correction, link the revised evidence and retest. Separate candidate details from required behavior.
+
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
 | DC-A01 | | | | | | | |

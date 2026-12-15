@@ -68,6 +68,8 @@ Every entry has these fields:
 | 22 | `design-craftsmanship` | amendment | approved | Nothing | Owner approval of DC01–DC09 on 2026-12-12 |
 | 22 | `art-direction-coherence` | amendment | approved | Nothing | Owner approval of AD01–AD08 on 2026-12-14 |
 | 22 | `craftsmanship-overlaps` | open-question | open | Nothing | Architecture reconciliation of 25e31e9 on 2026-12-14 |
+| 23 | `workspace-refinements` | amendment | approved | Earlier Ship return row as a layout prescription only | Owner directions consolidated by UX from PR05 and Study 06 |
+| 23 | `ship-design-library` | open-question | open | Nothing | UX proposal for a dedicated Ship library study |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -527,6 +529,13 @@ These entries register approved review requirements as amendments with no supers
 - `design-craftsmanship` records the [DC01–DC09 contracts and DC-A01 through DC-A11 checks](craftsmanship-addendum.md) from `25e31e9`. Dimensions and the icon family remain unsettled.
 - `art-direction-coherence` records [AD01–AD08](art-direction/Marlotte-Art-Direction.md). Expedition supplies a flagship example. Other curated collections define their own language. Personal mixing remains independent under [runtime themes](../contracts/runtime-themes.md).
 - `craftsmanship-overlaps` leaves DC01 versus the Voyage and Inspector eyebrows and DC04 versus `crew-art-fit` cover open. Escalate affected design changes under [authority](authority.md#missing). This entry does not rank the joint supplement.
+
+## Workspace refinements (version 23)
+
+- `workspace-refinements` — Apply the composition and interaction rules and their DC09 regression cases in workspace-refinements.md. Preserve remembered place and existing conflicts. Presentation candidates remain unapproved.
+- `ship-design-library` — Whether to associate a read-only design library with a Ship across Voyages remains open. The integrated Design Lab direction stands.
+
+See the [owner directions](workspace-refinements.md), [acceptance supplement](workspace-refinements.md#acceptance-and-regression-register), [source and visual evidence register](workspace-refinements.md#source-record) and [Ship library proposal](workspace-refinements.md#ship-design-library-proposal).
 
 ## Focus validation (version 1)
 

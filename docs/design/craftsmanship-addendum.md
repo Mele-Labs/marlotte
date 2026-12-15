@@ -23,6 +23,8 @@ It is listed with the approved amendments in [authority.md](authority.md#approve
 
 The checks were written for the browser prototype. In a UX review of Marlotte they are the visual acceptance checks ([ux-review.md](ux-review.md#j-craftsmanship)): the reviewer runs each check that bears on the surface under review on native renders, and records the fields the checks' first line lists. Where a check names the prototype, such as DC-A04's three questions or DC-A11's running prototype, the reviewer runs it on the native equivalent and says so. Browser prototype evidence never stands as native acceptance.
 
+Apply the [workspace refinements and regression cases](workspace-refinements.md) alongside these checks. The original clauses and identifiers below remain unchanged.
+
 ## The package
 
 The package stays outside the repository, like the joint baseline's archive: `START_HERE.md`, `specimens.html` (static reference compositions with a theme toggle), `before/` (the owner's three regression screenshots) and `assets/` (seven unchanged crew portraits extracted from the prototype). Its `START_HERE.md` scoped the package to correcting the throwaway prototype; the owner's approval brings the contracts into this design authority. For a part kept outside, ask for it; don't reconstruct it.
