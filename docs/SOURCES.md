@@ -47,12 +47,12 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 |---|---|---|
 | [docs/design/authority.md](design/authority.md) | Accepted | Design precedence, and the status index of every spec |
 | [docs/design/design-ledger.md](design/design-ledger.md) | Accepted, the record | Every design amendment, ruling and open question |
-| [docs/design/principles.md](design/principles.md) | Accepted, owner direction | The owner's design principles, with the disagreements still to settle |
+| [docs/design/principles.md](design/principles.md) | Accepted owner direction. V2 wording under review | The owner's design principles, with the disagreements still to settle |
 | [docs/design/editorial-restraint-amendment.md](design/editorial-restraint-amendment.md) | Accepted, permanent amendment of 10 Dec 2026 | Product language, interface copy and composition, and engineering autonomy (§27) |
 | [Workspace refinements](design/workspace-refinements.md) | Owner directions and regression cases, design ledger v23 | PR05 and Study 06. Presentation treatments remain candidates. Ship Design Library awaits a dedicated study. |
 | [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
 | [docs/design/craftsmanship-addendum.md](design/craftsmanship-addendum.md) | Accepted, owner-approved direction of 12 Dec 2026. Its specimen dimensions are candidates, and its rank against R03 is unsettled | Typography, alignment, legibility, crew framing, composition, disclosure and coherence (DC01 to DC09), and the visual checks every UX review runs (DC-A01 to DC-A11) |
-| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004 | The words the interface uses |
+| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted baseline as amended by A-004. Proposed V2 changes await UX review | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
