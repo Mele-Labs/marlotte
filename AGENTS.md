@@ -17,6 +17,7 @@ Work as the principal engineer accountable for the outcome, not as someone execu
 
 [docs/SOURCES.md](docs/SOURCES.md) lists every contract and decision record, with its path and status: accepted, accepted with an open conflict, historical, proposed or evidence. Before you start, read the entries your change touches. Look there, and in [docs/design/authority.md](docs/design/authority.md) for design, before you ask the owner. Ask only what none of them settles.
 
+- [Start an assignment](docs/development.md#start-an-assignment) for the delivery loop, configuration and [closeout](docs/development.md#ownership-and-closeout). Check [qualification dependencies](docs/engineering-notes.md#historical-dependencies) before replay or retirement.
 - Proposals and historical records are not current decisions.
 - When two sources disagree, name the conflict in your change note. If the conflict decides your work, stop and ask. Never rewrite historical text to settle it. Settling it takes an [amendment](docs/amendments/README.md) the owner authorizes.
 - Say how you know each claim: read in the source, seen at runtime, simulated, inferred or unknown. Never claim a test or check you did not run.
