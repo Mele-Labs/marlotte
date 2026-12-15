@@ -383,7 +383,7 @@ Bound in `f1c513c`: `principles.md`, `authority.md`, `runtime-themes.md` and the
 
 ### `voyage-slice-rulings-2026-12-10`
 
-Four owner rulings, from the quiz Voyage slice round 1, 10 Dec 2026. They answer D1 to D4 of the [Voyage slice proposal review](reviews/2026-12-10-voyage-slice-proposal.md#design-decisions), which settles findings 2 to 5.
+Four owner rulings, from the quiz Voyage slice round 1, 10 Dec 2026. They answer D1 to D4 of the [Voyage slice proposal review](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-voyage-slice-proposal.md#design-decisions), which settles findings 2 to 5.
 
 1. D1, the undo toast after a move (finding 2). The owner chose the second option, not the reviewer's pick: the toast hides after 5 s, and stays while hovered or focused. Otherwise as the pick: it sits at the bottom centre of the workspace, one at a time (a new move replaces it), and its Undo restores the block's place and size as the same single edit as ⌘Z, announced once through the status region. ⌘Z stays the guaranteed path, because a keyboard or VoiceOver user can lose the toast before reaching it. The words stay as the accepted_05 drop-target specimen draws them.
 2. D2, the drag preview (finding 3). Flat lift: the preview takes the `elevated` fill with a 1pt `primary` edge at 3:1 or more against both surfaces, unrotated, with the Move or Copy badge. The origin shows a dashed placeholder at the block's size. No shadow token. This supersedes the accepted_05 specimens' `shadow-2xl`, `rotate-1` and `shadow-lg` preview, and settles conflict D in [reference-index.md](reference-index.md#specimen-vs-specimen-and-contract-conflicts) for the drag preview.
@@ -446,7 +446,7 @@ Bound in `fa4ed8a`: `authority.md`, `reference-index.md` and the ledger.
 
 ### `voyage-slice-rulings-2026-12-10-round-2`
 
-Four owner rulings, from the quiz Voyage slice round 2, 10 Dec 2026. The first answers D5 of the [Voyage slice proposal review](reviews/2026-12-10-voyage-slice-proposal.md#design-decisions) (finding 7). The other three answer findings 8, 9 and 10 of the [Update channel proposal review](reviews/2026-12-10-update-channel-proposal.md). Each option's description below is what the owner saw when he picked it.
+Four owner rulings, from the quiz Voyage slice round 2, 10 Dec 2026. The first answers D5 of the [Voyage slice proposal review](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-voyage-slice-proposal.md#design-decisions) (finding 7). The other three answer findings 8, 9 and 10 of the [Update channel proposal review](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-update-channel-proposal.md). Each option's description below is what the owner saw when he picked it.
 
 1. D5, the workspace below 1440 (Voyage slice finding 7). The owner chose "Adapt in steps". The sidebar drags between 200 and 320. The inspector becomes a sheet below about 1100. The sidebar becomes an overlay below 1024, and keeps its saved width. The columns stack at 768 and 360. The cost, as he saw it: it needs breakpoint roles and four renders per theme, and it waits on design's 10A layout below 1024. He rejected "Same columns, scroll sideways" and "Fixed 240 sidebar".
 2. Choosing an older channel (Update channel finding 8). The owner chose "Wait until it passes". When a channel's newest build is older than the running one, for example Nightly 61 to Stable, there is no downgrade. The popover says "You'll move to Stable when Stable passes Nightly 61". He rejected "Ask, then downgrade" and "Downgrade at once".
@@ -463,7 +463,7 @@ Bound in `7a9fe54`: `authority.md`, `reference-index.md`, `token-reconciliation.
 
 ### `fieldnotes-selection-edge`
 
-One owner ruling of 10 Dec 2026, from the picture takes "Fieldnotes selected row". The question was "How should a selected row look in Fieldnotes, in the sidebar and in menus?" The owner chose "Light fill with a 1pt green outline". It settles [`fieldnotes-state-surfaces`](#fieldnotes-state-surfaces), the engineering proposal of version 6, and approves its values as proposed. It answers [Update channel finding 13](reviews/2026-12-10-update-channel-proposal.md) and the selected-nav-row half of [Voyage slice finding 8](reviews/2026-12-10-voyage-slice-proposal.md).
+One owner ruling of 10 Dec 2026, from the picture takes "Fieldnotes selected row". The question was "How should a selected row look in Fieldnotes, in the sidebar and in menus?" The owner chose "Light fill with a 1pt green outline". It settles [`fieldnotes-state-surfaces`](#fieldnotes-state-surfaces), the engineering proposal of version 6, and approves its values as proposed. It answers [Update channel finding 13](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-update-channel-proposal.md) and the selected-nav-row half of [Voyage slice finding 8](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-voyage-slice-proposal.md).
 
 What a selected row or item looks like in every Fieldnotes list and menu, the sidebar and the select menus included:
 
@@ -494,7 +494,7 @@ Bound in `741e170`: `authority.md`, `reference-index.md`, `token-reconciliation.
 
 ### `popover-divider-edge`
 
-One owner ruling of 10 Dec 2026, from the picture takes "Popover edge". The question was "Which edge should floating popovers use, given R03 allows no shadow?" The owner chose "The divider edge, as in the specimens". It answers [Update channel finding 20](reviews/2026-12-10-update-channel-proposal.md) and the popover and floating-menu edge part of [`control-roles-provisional`](#control-roles-provisional).
+One owner ruling of 10 Dec 2026, from the picture takes "Popover edge". The question was "Which edge should floating popovers use, given R03 allows no shadow?" The owner chose "The divider edge, as in the specimens". It answers [Update channel finding 20](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-update-channel-proposal.md) and the popover and floating-menu edge part of [`control-roles-provisional`](#control-roles-provisional).
 
 The engineering pick was "The 3:1 control edge", `control-border`. The owner overrode it.
 
