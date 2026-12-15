@@ -113,7 +113,7 @@ Not imported.
 | 1.1 | 12 Dec 2026 | [A-002](../amendments/A-002-e0a-v1-scope.md): V1 in the candidate E0 scope is the feedback-domain comments only. This row was added with A-003 |
 | 1.2 | 12 Dec 2026 | [A-003](../amendments/A-003-working-environment.md): adds [working-environment.md](working-environment.md), and joint-delivery, evolution, decisions and candidate-scope point to it |
 | 1.3 | 13 Dec 2026 | [A-004](../amendments/A-004-engine-terminology.md) unified the Engine name. Version recorded retrospectively here |
-| 1.4 | 13 Dec 2026 | Historical Study 04-C documentation record at `2e5d410`. For its distinct A-005 citation and the V2 hold see [A-007](../amendments/A-007-documentation-governance.md). |
+| 1.4 | 13 Dec 2026 | Historical Study 04-C documentation record at `2e5d410`. See [A-007](../amendments/A-007-documentation-governance.md) for its distinct A-005 citation and [Settled](../SOURCES.md#settled) for the subsequent V2 closure. |
 | 1.5 | 14 Dec 2026 | [A-005](../amendments/A-005-qualified-reads.md) governs qualified reads. Recorded retrospectively. |
 | 1.6 | 14 Dec 2026 | [A-006](../amendments/A-006-protected-interaction.md) governs protected interaction. Recorded retrospectively. |
 | 1.7 | 15 Dec 2026 | [A-007](../amendments/A-007-documentation-governance.md) reconciles governance and the Ship model. Imported versions and open findings remain unchanged. |

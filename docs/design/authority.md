@@ -5,9 +5,9 @@ The specimens themselves, with their paths and tiers, are in [reference-index.md
 
 ## Ship vocabulary review
 
-[The glossary revision](product-terminology.md#product-vocabulary) proposes wording for [V2](../SOURCES.md#open-conflicts). [A-007](../amendments/A-007-documentation-governance.md) records the accepted architectural meanings under A-003 and A-004. Read older product-level references to a project as Ship. Preserve technical uses, quoted evidence and historical review fields.
+The [accepted glossary](product-terminology.md#product-vocabulary) settles [V2](../SOURCES.md#settled). [A-007](../amendments/A-007-documentation-governance.md) records the accepted architectural meanings under A-003 and A-004. Read older product-level references to a project as Ship. Preserve technical uses, quoted evidence and historical review fields.
 
-Independent UX review must reconcile the wording with prototype evaluation, the editorial direction and the remaining design references before V2 can close. Ledger v23 and the precedence below still govern. The [Ship Design Library proposal](workspace-refinements.md#ship-design-library-proposal) remains open.
+Independent UX reconciliation is complete. Architecture and the owner approved closure under 05-WS1-E3.2 on 15 Dec 2026. UX determined that this wording needs no design-ledger amendment. Ledger v23 and the precedence below still govern. The [Ship Design Library proposal](workspace-refinements.md#ship-design-library-proposal) remains open.
 
 ## Precedence
 

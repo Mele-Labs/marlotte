@@ -3,25 +3,25 @@
 The words Marlotte's interface uses, and where other words may appear. It answers §4 to §8 of the owner's [editorial restraint amendment](editorial-restraint-amendment.md) (10 Dec 2026) and carries its authority: step 1 in [authority.md](authority.md#precedence).
 Where an existing doc defined a term more precisely, that definition is kept and cited, as §4 asks. The design system owner ([ux-review-workflow.md](ux-review-workflow.md#who-owns-what)) keeps this file.
 
-> **V2 review candidate.** [Ship vocabulary review](authority.md#ship-vocabulary-review) is pending. The [working model](../architecture/working-environment.md#canonical-model) already applies. Keep technical names such as Xcode project.
+The [Ship vocabulary review](authority.md#ship-vocabulary-review) settled [V2](../SOURCES.md#settled). Use Ship for the persistent environment in the [working model](../architecture/working-environment.md#canonical-model). Keep technical names such as Xcode project.
 
 ## Product vocabulary
 
 | Term | Means | Kept from |
 |---|---|---|
 | Marlotte | The application where people work with agents | [DIRECTION.md](../DIRECTION.md) |
-| Ship | The persistent place for people, Crew, resources, Workspaces and optional Voyages. A Ship can have zero or more independently scoped working roots. Association grants no access | [app contract](../contracts/app.md) |
+| Ship | The persistent collaborative working environment for people, Crew, resources, Workspaces and optional Voyages. A Ship can have zero or more independently scoped working roots. Association grants no access | [app contract](../contracts/app.md) |
 | Workspace | An arrangement of views, resources and working context. It owns no underlying content. Work directly in a Ship without creating a Voyage or starting a conversation | [Working environment](../architecture/working-environment.md#canonical-model) |
 | Crew | The agents collaborating with the person | [Crew packs](reference-index.md#crew-packs) |
 | Crew member | One agent, in one of the seven crew roles (First mate, Navigator, Bosun, Carpenter, Lookout, Surveyor, Quartermaster) | [Crew packs](reference-index.md#crew-packs) |
-| First mate | An optional crew role that helps agree outcomes and plans and brings decisions to the person | [agent contract](../contracts/agents.md) |
-| Voyage | A focused objective or ongoing body of work within a Ship. It can include long periods of human work | [DIRECTION.md](../DIRECTION.md) |
+| First mate | An optional crew role that helps the person and Crew agree on outcomes and plans, and brings decisions to the person | [agent contract](../contracts/agents.md) |
+| Voyage | An optional objective or ongoing body of work within a Ship. It can include long periods of human work | [DIRECTION.md](../DIRECTION.md) |
 | Skiff | A standalone agent session that may link back to a Voyage, its source and evidence, and shares results back on request | [agent contract](../contracts/agents.md#working-an-assignment) |
 | Sitting | Where the person reviews evidence and decides | [DIRECTION.md](../DIRECTION.md), [agent contract](../contracts/agents.md) |
-| Engine | The service that owns shared state and coordinates work and provides execution infrastructure. See the [Engine contract](../contracts/fleet.md) | Amendment §5 |
+| Engine | The service that owns shared state, coordinates work and provides execution infrastructure. See the [Engine contract](../contracts/fleet.md) | Amendment §5 |
 | Above Deck | The everyday, human-centred workspace: work with your crew | [principles.md](principles.md#above-deck-and-below-deck) |
 | Below Deck | The technical perspective of the same work and state: work with the machine | [principles.md](principles.md#above-deck-and-below-deck) |
-| Engine Room | The technical inspection and management place, Below Deck. It is also the Debug place | [principles.md](principles.md#disagreements-to-settle), disagreement 2 |
+| Engine Room | The surface for technical inspection and management Below Deck. It is also the Debug place | [principles.md](principles.md#disagreements-to-settle), disagreement 2 |
 | Waterline | The transition between Above Deck and Below Deck | [engine-room-direction.md](engine-room-direction.md#4-the-waterline-transition) |
 | Design Lab | The design inspection and review place, inside the Engine Room | [integrated-design-lab-direction.md](integrated-design-lab-direction.md) |
 | Motion Lab | The motion and interaction review area of the Design Lab | [integrated-design-lab-direction.md](integrated-design-lab-direction.md#d-motion-lab) |
