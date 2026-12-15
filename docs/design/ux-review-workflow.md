@@ -23,6 +23,8 @@ A backend-only change needs no review unless it alters what a person sees or doe
 A Job does not skip a required review because its own tests pass. Tests show the code does what the Job meant; the review asks whether that was the right thing for the person.
 Functional tests never waive a visual finding, and component compliance alone does not pass a review ([craftsmanship addendum](craftsmanship-addendum.md), DC09).
 
+For PR reviews, alerts, conversations and shared navigation, use the [workspace acceptance supplement](workspace-refinements.md#acceptance-and-regression-register). Carry each original example through correction and reinspection in the same finding. Record prototype observations separately from native results.
+
 These review docs are not themselves reviewed. Don't dispatch a UX review of `docs/design/ux-review*.md`, `docs/design/reviews/` or `.claude/agents/ux-reviewer.md`.
 
 ## Small or substantial

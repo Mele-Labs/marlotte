@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 22,
+  "version": 23,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -626,6 +626,26 @@
       "supersedes": "Nothing",
       "rests_on": "Architecture reconciliation of 25e31e9 on 2026-12-14",
       "decision": "DC01 and the Voyage and Inspector eyebrows, and DC04 and crew-art-fit cover, remain unresolved. Preserve earlier authority where disputed. Escalate before changing those uses. Joint baseline precedence remains separately open."
+    },
+    {
+      "id": "workspace-refinements",
+      "version": 23,
+      "date": "2026-12-15",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Earlier Ship return row as a layout prescription only",
+      "rests_on": "Owner directions consolidated by UX from PR05 and Study 06",
+      "decision": "Apply the composition and interaction rules and their DC09 regression cases in workspace-refinements.md. Preserve remembered place and existing conflicts. Presentation candidates remain unapproved."
+    },
+    {
+      "id": "ship-design-library",
+      "version": 23,
+      "date": "2026-12-15",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "UX proposal for a dedicated Ship library study",
+      "decision": "Whether to associate a read-only design library with a Ship across Voyages remains open. The integrated Design Lab direction stands."
     }
   ]
 }
