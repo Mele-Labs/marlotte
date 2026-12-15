@@ -86,6 +86,10 @@ Names are a plural noun and a verb. A change that would break a client adds a ve
 
 ### Calling an operation
 
+> Amended by [A-005](../amendments/A-005-qualified-reads.md) for the isolated Q2 profile only.
+
+> Amended by [A-006](../amendments/A-006-protected-interaction.md) for the separately enabled protected text interaction only. Legacy operations and Q2 stay unchanged.
+
 Every operation is one route:
 
 ```http

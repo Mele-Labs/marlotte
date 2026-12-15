@@ -33,7 +33,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | Path | Status | Governs |
 |---|---|---|
 | [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003, amended by A-004 | The Engine's ownership, recovery, worktrees and keeper |
-| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004 | The Engine's wire API, quality targets and crate boundaries |
+| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004, A-005 and A-006 | The Engine's wire API, quality targets and crate boundaries |
 | [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003, amended by A-004 | The app and workspace |
 | [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001 and A-003 | Crew, assignments, work for the person, and agents building the product |
 | [docs/contracts/component-interchange.md](contracts/component-interchange.md) | Accepted | The component interchange format: media, plugin views and shared states |
@@ -124,6 +124,14 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-002-e0a-v1-scope.md](amendments/A-002-e0a-v1-scope.md) | Accepted, 12 Dec 2026. The envelope it narrows stays not granted | docs/architecture/candidate-scope.md: E0-A V1 is the feedback-domain comments only |
 | [docs/amendments/A-003-working-environment.md](amendments/A-003-working-environment.md) | Accepted, 12 Dec 2026. Its roadmap placements are progressive direction, its scenarios are unexecuted, and it authorizes no implementation | Adds docs/architecture/working-environment.md, the one specification of Ships, scoped working roots and resource continuity. Points DIRECTION, DECISIONS, the app, agent and Fleet contracts, and the joint delivery, evolution, decision ledger and candidate scope files to it |
 | [docs/amendments/A-004-engine-terminology.md](amendments/A-004-engine-terminology.md) | Accepted, 13 Dec 2026 | Engine in engineering and product language. Compatibility identifiers stay literal |
+| [docs/amendments/A-005-qualified-reads.md](amendments/A-005-qualified-reads.md) | Accepted, 14 Dec 2026 | Isolated qualified resume, exact evidence resolution, disclosure and staged recovery. K3–K8 remain open. |
+| [docs/amendments/A-006-protected-interaction.md](amendments/A-006-protected-interaction.md) | Accepted, 14 Dec 2026 | One authenticated text intent, physical interruption and authorized observation. No v1 or Q2 extension |
+
+### Reading the two A-005 records
+
+Cite the title and scope with the number. The API pointers above identify **A-005, Qualified resume and evidence resolution** (14 Dec 2026, acceptance commit `819e2fc`). **A-006, One protected text interaction** follows in `64eb80d`. Both are separate, opt-in contracts. Recording them here grants no deployment, migration or provider access. A proposed qualification format inside an accepted contract retains its stated status.
+
+A separate documentation candidate at `2e5d410` records owner acceptance of **A-005, Current documentation and Ship vocabulary** (13 Dec 2026). It says V2 closed. The [open register](#open-conflicts) and the API lineage still carry V2. The two decisions cover different subjects. Neither number nor commit order settles the glossary. Preserve both citations pending Architecture's identifier ruling and UX reconciliation of the glossary with the Ship model. The documentation candidate also directs editors to state the current rule in place. The [amendment rules in this tree](amendments/README.md#rules) preserve the original wording and add a pointer. Architecture must reconcile these editing instructions before combining the lineages. This entry changes no identifier, editing rule or conflict status.
 
 ## Settled
 
