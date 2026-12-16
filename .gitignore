@@ -2,6 +2,7 @@
 
 # Local tool output, never committed
 /.armada/
+/.marlotte/crew/
 /.playwright-mcp/
 /.impeccable/
 /.claude/worktrees/
