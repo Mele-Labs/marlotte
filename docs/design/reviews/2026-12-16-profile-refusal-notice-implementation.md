@@ -332,6 +332,49 @@ No artwork is affected. The alert shows only the system's app icon, checked unde
 
 `ux-reviewer` subagent of the implementing Job, given only the dispatch prompts. Partial independence: a separate context, the same model family. I could not see the implementer's reasoning. Every run cited here was my own.
 
+## Addendum, 2026-12-16: D2.3-B-P2.2 holding-folder cleanup
+
+Scope: two behaviours that D2.3-B-P2.2 introduced or exposed, at f152d01d12cc2277876b380ab61ead427fc7dcd0, which Architecture accepted. It has no implementation changes and no visible change to the notice. Evidence: `git show f152d01d12cc2277876b380ab61ead427fc7dcd0 -- desktop/startup.cjs desktop/main.cjs docs/development.md`, the Startup order steps in `docs/development.md`, and `desktop/tests/startup.cjs` run at that revision with Node 24.21.0: 15 PASS groups, exit 0, including "release removes only verified, owned folders". All of this was read or run on Linux. Nothing here was seen on a Mac.
+
+### Verdict for this scope
+
+Approved with nonblocking refinements
+
+Finding 13 is extended to the new `before-lock` stage, and it stays open as the limitation accepted by ruling 6. Finding 16 is new and nonblocking. The record's overall verdict is unchanged: Insufficient evidence, until finding 15 is closed.
+
+### Behaviour 1: silent exit at `before-lock`, which extends finding 13
+
+When `decide` refuses, `launch` reuses the holding folder only while it is still the folder this process created: the same device and inode, private, and outside protected data. Otherwise it makes a new folder. If it can't, it prints `{"refused":"unavailable","certainty":"uncertain","stage":"before-lock"}` and exits 4 with no notice.
+
+This is the same experience as `initial` and `after-lock`. The person sees the app quit with no explanation. So I have extended finding 13 rather than filed a new one. Its issue, severity (Major), status (open, accepted by ruling 6), correction and acceptance criteria now apply to all three stages: `initial`, `before-lock` and `after-lock`. A notice path that needs no Chromium data folder would close all three at once.
+
+One more observation, not a separate finding. At `before-lock`, `decide` has already reached a verdict, which may be a confirmed incompatibility (exit 3). The diagnostic and exit code report only `unavailable`, `uncertain` and 4. That is true of the holding folder, but it drops the profile's verdict. This needs a racing process or a temporary folder that becomes unusable within one startup. It is in scope for whoever closes finding 13. Truthful reporting there would mean the profile's verdict survives into the diagnostic or the exit code.
+
+### Behaviour 2: preserved folders are not reported (N5), which is finding 16
+
+### UXR-20261216-profile-refusal-16: Preserved holding folders accumulate with no indication
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Startup exit paths: `cleanup()` from `launch` in `desktop/startup.cjs`, called by `desktop/main.cjs` |
+| Issue | Cleanup preserves every holding folder it can't verify: a replacement directory, a link, or a folder left under a `.release-<hex>` name. `cleanup()` returns the preserved paths in `{ removed, preserved }`, but every call in `main.cjs` discards the result. Such folders can accumulate in the temporary folder, each possibly holding Chromium data, with nothing to tell the person or a developer. Step 6 of the Startup order says the `.release-<hex>` name is one "which cleanup reports". It is reported only to the caller, which ignores it |
+| Evidence | `release` and `cleanup` in `desktop/startup.cjs` and `plan.cleanup()` in `desktop/main.cjs`, at f152d01d12cc2277876b380ab61ead427fc7dcd0; step 6 of the Startup order in `docs/development.md` |
+| Authority | Amendment §17: show the true state, and an error names its problem; CLAUDE.md: nothing is lost or left behind silently |
+| User impact | Low and rare: it needs a folder swapped or replaced during one startup. When it happens, disk space and Chromium data are left behind silently. The person has no reason to look, and the system's periodic cleanup of the temporary folder is the only remedy |
+| Correction | Don't add a notice or any interface: preserving the folders is correct, and the person can't act on them at startup. When `preserved` isn't empty, write a path-free line on standard error, such as `{"preserved":N}`, matching the existing diagnostic rule that never names a path. Make step 6 say the result reaches standard error, not that cleanup "reports" it. A later Engine Room or diagnostics surface may list the folders |
+| Acceptance criteria | A run that preserves a folder leaves a path-free line on standard error, a test asserts it, and `docs/development.md` describes what actually reports it. Or a ruling accepts silent preservation as a limitation |
+| Design system gap | No |
+
+### Validation for this scope
+
+| Area | Checked | How | Not checked, and why |
+|---|---|---|---|
+| Visible copy | Yes | `notice()` is unchanged at f152d01d12cc2277876b380ab61ead427fc7dcd0 | |
+| Exit paths | Yes, by reading | `launch`, `release`, `cleanup`, `main.cjs`; ran `desktop/tests/startup.cjs` (15 PASS) | Native behaviour needs a Mac (finding 15) |
+| Accumulation in the macOS temporary folder | No | | Needs a Mac, and is rare by construction |
+
 ## Resolution
 
 | Finding | Status | How |
@@ -348,6 +391,7 @@ No artwork is affected. The alert shows only the system's app icon, checked unde
 | 10 | resolved | Answered by ruling 2: no `.DS_Store` exception; such a folder is never deleted or adopted; documented in `docs/development.md`. d00429306fd068ab99bceb5287dc7250b080130e |
 | 11 | resolved | `docs/development.md` now says which layer reports `unsafe` and `location`, and widens `unavailable`. 739d164, kept in d00429306fd068ab99bceb5287dc7250b080130e |
 | 12 | resolved | The ruled `unsafe` text fits every cause. d00429306fd068ab99bceb5287dc7250b080130e |
-| 13 | open | Accepted limitation, ruling 6 |
+| 13 | open | Accepted limitation, ruling 6. Extended by the 2026-12-16 addendum to the `before-lock` stage added at f152d01d12cc2277876b380ab61ead427fc7dcd0 |
 | 14 | resolved | "The file that identifies your data couldn't be verified." d00429306fd068ab99bceb5287dc7250b080130e |
 | 15 | open | Awaits Mac evidence |
+| 16 | open | Filed by the 2026-12-16 addendum at f152d01d12cc2277876b380ab61ead427fc7dcd0 |

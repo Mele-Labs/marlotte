@@ -133,6 +133,7 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-profile-refusal-10 | Minor | Profile check: Finder files make a folder with no identity unrecognized | resolved | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
 | UXR-20261216-profile-refusal-11 | Minor | Development docs: startup verdicts contradicted the code | resolved | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
 | UXR-20261216-profile-refusal-12 | Suggestion | Refusal notice: a rare `unsafe` cause didn't match the copy | resolved | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
-| UXR-20261216-profile-refusal-13 | Major | Startup: silent exit 4 when no safe temporary folder exists | open | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
+| UXR-20261216-profile-refusal-13 | Major | Startup: silent exit 4 when no safe temporary folder exists (initial, before-lock, after-lock) | open | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
 | UXR-20261216-profile-refusal-14 | Minor | Refusal notice: `unreadable` claimed the file couldn't be read | resolved | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
 | UXR-20261216-profile-refusal-15 | Major | Refusal notice: native alert not yet seen or operated | open | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
+| UXR-20261216-profile-refusal-16 | Minor | Startup: preserved holding folders accumulate with no indication | open | D2.3-B-P2 | [Implementation](2026-12-16-profile-refusal-notice-implementation.md) |
