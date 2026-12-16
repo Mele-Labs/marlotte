@@ -1868,3 +1868,12 @@ main-host.development {
   font-size: .91em;
   margin: var(--talk-space-6) 0 0;
 }
+
+.development [data-operator] summary { padding-block: var(--talk-space-8); }
+.development [data-operator] pre { margin: var(--talk-space-8) 0 0; user-select: text; }
+.development [data-operator] details { grid-column: 2 / -1; min-width: 0; }
+.development [data-operator] article .phase { max-width: 12em; }
+@media (max-width: 48em) {
+  .development [data-operator] article { grid-template-columns: auto minmax(0, 1fr); }
+  .development [data-operator] article .phase { grid-column: 2; max-width: none; }
+}

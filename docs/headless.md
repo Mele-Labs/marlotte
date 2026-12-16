@@ -1,6 +1,6 @@
 # Run the Engine without a window
 
-For real repository checks, start with [Run offline work](crew/offline-work.md). The reusable `scripts/marlotte-work` command runs without Electron. First mate proposes the plan over MCP and selects the next check from Engine state. CLI workers perform approved checks on committed source. The supervisor records exits, verifies returned evidence and holds uncertain outcomes. This experimental assignment store is separate from the desktop.
+For real repository checks, start with [Run offline work](crew/offline-work.md). The reusable `scripts/marlotte-work` command runs without Electron. First mate proposes the plan over MCP and selects the next check from Engine state. CLI workers perform approved checks on committed source. The supervisor records exits, verifies returned evidence and holds uncertain outcomes. The [operator view](crew/offline-work.md#observe-in-the-desktop) reads this same Voyage. The older desktop planning diagnostic below still uses its own store.
 
 ## Desktop protocol diagnostic
 

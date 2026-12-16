@@ -119,6 +119,10 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 
 No prompt guarantees judgment. When you find a rule that matters and nothing enforces it, propose the check.
 
+## Repeatable evidence
+
+For checkable claims, prefer reusable scripted checks with a clear failure signal. Follow [crew evidence guidance](docs/crew/repeatable.md). Record the expected and actual result and preserve original evidence in its appropriate format.
+
 ## Starting a crew role
 
 When the owner asks to start or resume First mate, Architecture, UX Principal or Design, follow [the crew entry point](docs/crew/README.md). For “Start First mate” or a First mate resume, automatically run the read-only local Beads briefing described there before using any historical checkpoint. Load only the requested role and the records needed for the briefing. A role supplies context, never authority. Keep the independent UX reviewer separate.

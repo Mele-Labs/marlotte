@@ -1,10 +1,10 @@
 # Team checkpoint · Build Marlotte · 16 December 2026
 
-Local integration 9fced43 includes the supervised fixture, development update rehearsal and UX Lab. Read [startup](README.md) and check the local board for ownership and newer evidence. This record grants no execution permission. Keep the desktop as the owner’s view. Use the Engine directly for supported work.
+Development revision 770f07c connects the operator Voyage to a read-only desktop stage. Use [repeatable checks](repeatable.md) for each handback. Read [startup](README.md) and check the local board for ownership and newer evidence. This record grants no execution permission. Keep the desktop as the owner’s view. Use the Engine directly for supported work.
 
 | Area | Demonstrated offline | Still open |
 |---|---|---|
-| First mate | [Headless start and recovery](../headless.md) with an unapproved plan. A separate assignment host supports CLI and MCP receipts and evidence. | Show one scoped assignment and the same evidence through desktop and headless clients. Do not share stores by copying files. |
+| First mate | [Shared Voyage](offline-work.md) with supervised MCP planning, CLI workers, desktop observation, receipt and evidence comparison after reopen. | Approval and Stop are operator commands. No provider account or live work is enabled. |
 | Engineering A | [Supervision test](../../crates/marlotte-engined/examples/workspace_interaction/assignment.md) starts distinct deterministic First mate and crew processes. The crew edits a disposable greeting. Reconnect preserves one attempt. Stop after the edit preserves the patch. | Test supervisor loss during execution and reconciliation before any retry. No general coding agent or live authentication proved. |
 | Architecture | [Development update rehearsal](../headless.md#preview-a-development-engine-update) uses isolated preview, drained activation and compatible rollback preserving newer data. | Durable build selection, restart recovery and active-work holds. No installed updater or migration. |
 | UX | [Lab](../../workspace/tools/ux-lab/README.md) reports specimen differences. [Findings](../design/reviews/2026-12-16-workspace-implementation.md) remain open. | Review actual supervision, intervention and update states. Lab reports alone cannot grant UX acceptance. |

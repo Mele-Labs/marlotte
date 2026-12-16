@@ -22,7 +22,9 @@ function tenant(provider, value) {
   return createHash('sha256').update(provider + '\0' + JSON.stringify(value)).digest('hex')
 }
 
-function exchange(request, profile, pin) {
+// Dedicated POSIX group for an account-only probe. Supervised assignments
+// must stay in the crew supervisor's group and never use this launcher.
+function exchange(request, profile, pin, drained) {
   return new Promise((resolve, reject) => {
     const { provider, signal, argv, requests } = request
     const codex = provider === 'codex'
@@ -35,17 +37,51 @@ function exchange(request, profile, pin) {
       },
     })
     let bad = false, initialized = false, bytes = Buffer.alloc(0), errors = 0
+    let closed = false, gone = false, settled = false, retry, deadline
+    const timer = setTimeout(abort, 4000)
+    function absent() {
+      if (gone) return true
+      if (!child.pid) return closed
+      try { process.kill(-child.pid, 0) }
+      catch (error) { if (error.code === 'ESRCH') gone = true }
+      return gone
+    }
+    function finish(confirmed) {
+      settled = true
+      clearTimeout(timer)
+      clearTimeout(retry)
+      clearTimeout(deadline)
+      signal.removeEventListener('abort', abort)
+      if (confirmed) drained()
+      else {
+        // Keep this enrollment blocked if group or pipe ownership is unresolved.
+        child.stdout.destroy()
+        child.stderr.destroy()
+        child.unref()
+      }
+      if (bad || !confirmed) reject(Error('Account check unavailable'))
+      else resolve({ code:child.exitCode, stdout:bytes })
+    }
+    function poll() {
+      if (settled) return
+      if (closed && absent()) return finish(true)
+      retry = setTimeout(poll, 20)
+    }
     function abort() {
-      if (bad) return
+      if (bad || settled) return
       bad = true
       child.stdin.destroy()
-      if (child.pid && child.exitCode === null && child.signalCode === null) {
+      // The group may survive the leader, including with all pipes closed.
+      if (child.pid && !absent()) {
         try { process.kill(-child.pid, 'SIGKILL') }
-        catch { child.kill('SIGKILL') }
+        catch (error) { if (error.code === 'ESRCH') gone = true }
       }
-      reject(Error('Account check unavailable'))
+      deadline = setTimeout(() => finish(false), 800)
+      poll()
     }
-    const timer = setTimeout(abort, 4500)
+    child.once('exit', () => {
+      if (!settled && !absent()) abort()
+    })
     signal.addEventListener('abort', abort, { once:true })
     for (const stream of [child,child.stdin,child.stdout,child.stderr]) stream.on('error', abort)
     child.stderr.on('data', data => {
@@ -70,10 +106,10 @@ function exchange(request, profile, pin) {
       }
     })
     child.once('close', (code, termination) => {
-      clearTimeout(timer)
-      signal.removeEventListener('abort', abort)
-      if (bad || termination || signal.aborted || (codex && !initialized)) return abort()
-      resolve({ code,stdout:bytes })
+      closed = true
+      if (bad || settled) return
+      if (termination || signal.aborted || (codex && !initialized) || !absent()) return abort()
+      finish(true)
     })
     if (signal.aborted) return abort()
     if (codex) child.stdin.write(requests[0])
@@ -83,6 +119,7 @@ function exchange(request, profile, pin) {
 
 function attendedAccounts(profiles) {
   const bindings = new Map()
+  let occupied = false
   for (const provider of ['claude','codex']) {
     if (!Object.hasOwn(profiles,provider)) continue
     const profile = Object.freeze({...profiles[provider]})
@@ -122,7 +159,9 @@ function attendedAccounts(profiles) {
           } else requireBound(!frames.length)
           requireBound(imageDigest === pin.digest && matchesImage(pin) && valid() &&
             !fs.readdirSync(profile.work).length)
-          const {code, stdout} = await exchange(request,profile,pin)
+          requireBound(!occupied)
+          occupied = true
+          const {code, stdout} = await exchange(request,profile,pin, () => { occupied = false })
           const actual = parseAccount(provider,stdout,code)
           requireBound(actual === identity && valid() && !request.signal.aborted)
           const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)

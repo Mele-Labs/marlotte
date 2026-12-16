@@ -1,6 +1,6 @@
 # Review a Marlotte checkout offline
 
-This development workflow runs on a trusted Mac with Git, cached Cargo dependencies, Python 3, Node 24 and local Unix sockets. No per-task script is required. The offline Engine runs as a standalone Rust executable. The reusable host and worker adapters use Python. The desktop uses a separate store.
+This development workflow runs on a trusted Mac with Git, cached Cargo dependencies, Python 3, Node 24 and local Unix sockets. No per-task script is required. The offline Engine runs as a standalone Rust executable. The reusable host and worker adapters use Python. The operator desktop view observes the same session.
 
 First mate uses MCP to coordinate work. Crew use the CLI to run repository checks. Both roles are simulated locally. The check results come from actual tools running against the selected checkout. No Claude or Codex account participates.
 
@@ -55,6 +55,28 @@ To stop, run `scripts/marlotte-work stop "$DIR"`. Stop persists for this Voyage.
 - Read the outcome and diagnostics together. Report missing prerequisites separately from failures in the source. Preserve the original result when requesting a recheck.
 - If the checkout changed during the run, identify what changed before attributing the result to a revision. Keep unrelated edits intact.
 - Hand back the revision, check, receipt reference, outcome and any unresolved limits. Follow the [development guide](../development.md#start-an-assignment) for the remaining reviews. A passing check grants no permission to merge, deploy or start a provider.
+
+## Observe in the desktop
+
+With a trusted local Electron 45.7.0 executable in `ELECTRON`, use the same absolute Voyage directory and staged bin directory as in the plan. Open a window only when requested. This command uses a new disposable desktop profile. It leaves the installed app alone.
+
+```sh
+BASE=$(mktemp -d /private/tmp/d21-operator-XXXXXXXX)
+mkdir "$BASE/home" "$BASE/tmp" "$BASE/chromium"
+node desktop/package.mjs "$BASE" integration test operator "$DIR" "$ROOT/bin" &&
+  env -i HOME="$BASE/home" TMPDIR="$BASE/tmp" PATH=/usr/bin:/bin LANG=en_US.UTF-8 \
+  "$ELECTRON" --user-data-dir="$BASE/chromium" "$BASE/integration/src" --build-marlotte
+```
+
+Choose Open Voyage. The view polls the active CLI. After closure it verifies a private copy against the last closing witness. It shows task phases, attempt IDs, manifests and selected log summaries. Approval and Stop remain in the operator. The view cannot start a provider. A custody conflict, incompatible build or edited evidence can make the view unavailable. Preserve the original records.
+
+## Repeatable desktop check
+
+```sh
+scripts/check-operator-desktop --electron "$ELECTRON" --bin "$ROOT/bin"
+```
+
+This creates and approves a fresh offline test Voyage with the three named checks. It uses hidden Electron only. Expect exit zero, JSON with passed and preserved true, and matching session, attempt and manifest IDs on reopen. The report gives a private evidence directory with receipts, logs and screenshots. Intermediate record numbers depend on scheduling. The check requires an intermediate state and compares the final state with the Engine. Never publish the directory, which includes local access tickets. Retain the report and original evidence when the check fails.
 
 ## Operator checks
 

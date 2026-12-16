@@ -1,5 +1,7 @@
 # Marlotte crew · interim continuity
 
+For implementation, review and handoff use the [repeatable crew checks](repeatable.md). Include original artifacts alongside automated results.
+
 In Claude or Codex, open the checkout containing these files. Say “Start First mate”, “Resume Architecture” or “Start UX Principal”. If project instructions are unavailable, say “Read docs/crew/README.md and start Design.” These phrases are prompts to the current assistant. They do not launch other agents or register commands.
 
 ## First mate startup
