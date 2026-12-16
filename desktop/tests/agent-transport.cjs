@@ -32,6 +32,7 @@ function fixture(provider, variation = '') {
   const init = {id:1,result:{userAgent:'fixture',platformFamily:'unix',platformOs:'macos',codexHome:config}}
   const script = [
     '#!/bin/sh','set -eu',
+    'echo probe >> "$HOME/calls"',
     'test "$HOME" = "' + home + '"',
     'test "$PWD" = "' + work + '"',
     'test -z "$' + '{MAR_UNRELATED_SECRET-}"',
@@ -61,8 +62,14 @@ function fixture(provider, variation = '') {
   const tenant = variation === 'tenant' ? ['other'] : codex ? ['sample-user',null] : ['sample-org']
   const profile = {home,config,work,identity:hash(prefix+email),imageDigest:image.digest,
     tenantDigest:hash(prefix+JSON.stringify(tenant))}
-  const enrollment = attendedAccounts({[provider]:profile})
-  return {image, enrollment, profile}
+  const custody = { dir:dir('custody'), token:require('node:crypto').randomUUID() }
+  fs.writeFileSync(path.join(custody.dir,'ready'),custody.token,{flag:'wx',mode:0o600})
+  custody.stamp = [custody.dir,path.join(custody.dir,'ready')].map(file => {
+    const {dev,ino} = fs.lstatSync(file)
+    return [dev,ino].join(':')
+  }).join('/')
+  const enrollment = attendedAccounts({[provider]:profile}, custody)
+  return {image, enrollment, profile, custody}
 }
 
 for (const provider of ['claude','codex']) {
@@ -155,7 +162,7 @@ for (const variation of ['orphan','silent','cancel','timeout','failure']) {
 }
 
 test('unconfirmed group holds the enrollment against another check', async t => {
-  const {image,enrollment} = fixture('claude')
+  const {image,enrollment,profile,custody} = fixture('claude')
   // A single stand-in exits normally. Simulate loss of group observation
   // without sending any signals to a potentially reused group identifier.
   const original = process.kill
@@ -171,4 +178,88 @@ test('unconfirmed group holds the enrollment against another check', async t => 
   const before = probes
   assert.equal((await check()).status,'unknown')
   assert.equal(probes,before)
+  t.mock.restoreAll()
+  assert.equal(await observe({image,profile,custody}), 'unknown')
+  assert.equal(restart({image,profile,custody}), 'unknown')
+  assert.equal(fs.readFileSync(path.join(profile.home,'calls'),'utf8'), 'probe\n')
+  assert.deepEqual(fs.readdirSync(custody.dir), ['held'])
+  assert.equal(fs.readFileSync(path.join(custody.dir,'held'),'utf8'), custody.token)
+})
+
+async function observe({image,profile,custody}) {
+  const host = attendedAccounts({claude:profile},custody)
+  return (await createAgentConnection(host.open('claude',image)).check()).status
+}
+
+// Fresh Node process, no module cache or in-memory enrollment survives.
+function restart({image,profile,custody}) {
+  const script = [
+    "const {attendedAccounts} = require('./agent-transport.cjs')",
+    "const {createAgentConnection} = require('./agent-connection.cjs')",
+    observe.toString(),
+    "observe(JSON.parse(require('node:fs').readFileSync(0))).then(console.log)",
+  ].join('\n')
+  return require('node:child_process').execFileSync(process.execPath,['-e',script], {
+    cwd:path.dirname(__dirname), env:{}, encoding:'utf8', timeout:8000,
+    input:JSON.stringify({image,profile,custody}),
+  }).trim()
+}
+
+test('clean drain permits restart and uses the same token', async () => {
+  const f = fixture('claude')
+  assert.equal(await observe(f),'connected')
+  assert.equal(restart(f),'connected')
+  assert.equal(fs.readFileSync(path.join(f.profile.home,'calls'),'utf8'),'probe\nprobe\n')
+  assert.equal(fs.readFileSync(path.join(f.custody.dir,'ready'),'utf8'),f.custody.token)
+})
+
+test('interrupted claimant holds changed profile and provider without launching', async () => {
+  const {custody} = fixture('claude')
+  require('node:child_process').execFileSync(process.execPath, ['-e',
+    "require('./agent-custody.cjs').claimProbe(JSON.parse(require('node:fs').readFileSync(0)))",
+  ], {cwd:path.dirname(__dirname), env:{}, input:JSON.stringify(custody), timeout:3000})
+  for (const provider of ['claude','codex']) {
+    const {image,profile} = fixture(provider)
+    const host = attendedAccounts({[provider]:profile},custody)
+    const connection = createAgentConnection(host.open(provider,image))
+    assert.equal((await connection.check()).status,'unknown')
+    assert(!fs.existsSync(path.join(profile.home,'calls')))
+  }
+  assert.deepEqual(fs.readdirSync(custody.dir),['held'])
+})
+
+test('missing, mismatched or ambiguous custody refuses before spawn', async () => {
+  const f = fixture('claude')
+  const {dir,token} = f.custody
+  assert.equal(await observe({...f,custody:undefined}),'unknown')
+  assert.equal(await observe({...f,custody:{...f.custody,token:require('node:crypto').randomUUID()}}),'unknown')
+  fs.writeFileSync(path.join(dir,'held'),token,{mode:0o600,flag:'wx'})
+  assert.equal(await observe(f),'unknown')
+  assert(!fs.existsSync(path.join(f.profile.home,'calls')))
+  for (const file of ['ready','held']) assert.equal(fs.readFileSync(path.join(dir,file),'utf8'),token)
+})
+
+test('an old completion cannot clear a newer claim', () => {
+  const {claimProbe} = require('../agent-custody.cjs')
+  const {custody} = fixture('claude')
+  const release = claimProbe(custody)
+  assert.throws(() => claimProbe(custody))
+  release()
+  const next = claimProbe(custody)
+  assert.throws(release)
+  assert.deepEqual(fs.readdirSync(custody.dir),['held'])
+  next()
+})
+
+test('a copied ready token cannot replace a held custody directory', async () => {
+  const f = fixture('claude')
+  const {dir,token} = f.custody
+  require('../agent-custody.cjs').claimProbe(f.custody)
+  fs.renameSync(dir,dir + '-original')
+  fs.mkdirSync(dir,{mode:0o700})
+  fs.writeFileSync(path.join(dir,'ready'),token,{flag:'wx',mode:0o600})
+  assert.equal(restart(f),'unknown')
+  assert(!fs.existsSync(path.join(f.profile.home,'calls')))
+  assert.equal(fs.readFileSync(path.join(dir + '-original','held'),'utf8'),token)
+  assert.equal(fs.readFileSync(path.join(dir,'ready'),'utf8'),token)
 })
