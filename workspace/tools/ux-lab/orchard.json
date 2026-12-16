@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "ship": "orchard",
+  "revision": "demo-1",
+  "authority": "Synthetic Orchard control guide v1 · test data",
+  "themes": [
+    {
+      "id": "sunlight",
+      "scheme": "light"
+    }
+  ],
+  "widths": [
+    1024,
+    360
+  ],
+  "colors": {
+    "selected": [
+      "#304e68"
+    ],
+    "accent": [
+      "#236744"
+    ]
+  },
+  "rules": {
+    "minTextPx": 16,
+    "minTargetPx": 32,
+    "maxSentenceWords": 18,
+    "contrast": 4.5,
+    "largeContrast": 3
+  },
+  "components": [
+    {
+      "id": "custom-notice-toggle",
+      "roles": [
+        "switch"
+      ],
+      "states": [
+        "on",
+        "off"
+      ],
+      "reference": "Orchard controls §2"
+    }
+  ]
+}
