@@ -5,9 +5,10 @@
 //              by identify, and opened only when identify says compatible.
 // preview,     Disposable profiles under the packaging slot's base, kept in
 // test         the folder the slot names (dev, preview or test). Harnesses
-//              seed control files there before launch, so these roots keep
-//              the existing private-directory contract and carry no identity.
-//              Their location is still checked against protected data.
+//              seed control files there before launch, so these roots may
+//              carry no identity. When one is present it must be compatible
+//              with this build's kind and schema. Their location is still
+//              checked against protected data.
 //
 // Nothing here imports, copies or reads a profile under /private/tmp into
 // the persistent profile.
@@ -22,6 +23,7 @@ const disposableBase = /^\/private\/tmp\/d21-[\w-]+$/
 const confirmed = ['wrong-kind', 'refuse-newer-data', 'migration-required', 'unknown-format']
 // Uncertain: the profile could not be established. It may be intact.
 const uncertain = ['unreadable', 'unsafe', 'unrecognized', 'unavailable', 'interrupted', 'location']
+const pendingPrefix = 'profile.pending-'
 const refusal = (verdict, root) => ({
   ok: false,
   certainty: confirmed.includes(verdict) ? 'confirmed' : 'uncertain',
@@ -39,6 +41,50 @@ function profileOf(pkg) {
   }
   if (typeof base !== 'string' || typeof folder !== 'string') throw Error('package profile')
   return { kind, schema, base, folder }
+}
+
+// The root is used by its literal path, so its parent must be a real path:
+// a folder created through a link would then fail its own check.
+function realParent(root) {
+  try {
+    const parent = path.dirname(root)
+    return fs.realpathSync(parent) === parent
+  } catch {
+    return false
+  }
+}
+// A private directory owned by this user, reached by its real path. Read only.
+function privateFolder(dir) {
+  try {
+    const st = fs.lstatSync(dir)
+    return st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o077) && fs.realpathSync(dir) === dir
+  } catch {
+    return false
+  }
+}
+
+// A disposable root, read only: identity-free harness roots are allowed; an
+// identity that is present must be compatible with this build.
+function disposable(root, expected) {
+  if (!realParent(root)) return refusal('location', root)
+  if (!privateFolder(root)) return refusal('unsafe', root)
+  let names
+  try {
+    names = fs.readdirSync(root)
+  } catch {
+    return refusal('unsafe', root)
+  }
+  if (!names.some((n) => n === 'profile' || n.startsWith(pendingPrefix)))
+    return { ok: true, kind: expected.kind, root, persistent: false, identity: null }
+  let a
+  try {
+    a = assess(root, expected)
+  } catch {
+    return refusal('unavailable', root)
+  }
+  // Pending scratch with no identity is an identity that never completed.
+  if (a.verdict !== 'compatible') return refusal(a.verdict === 'fresh' ? 'unreadable' : a.verdict, root)
+  return { ok: true, kind: expected.kind, root, persistent: false, identity: a.identity }
 }
 
 function locator(p, { appData, home, env }) {
@@ -60,25 +106,17 @@ function decide(pkg, { appData, home = os.homedir(), env = process.env, basePatt
     return refusal('location')
   }
   if (p.kind !== 'development') {
-    if (!basePattern.test(p.base)) return refusal('location', place.root)
+    if (!basePattern.test(p.base) || !realParent(place.root)) return refusal('location', place.root)
+    // The existing contract: create the slot folder if needed, never an identity.
     try {
       directory(place.root)
     } catch {
       return refusal('unsafe', place.root)
     }
-    return { ok: true, kind: p.kind, root: place.root, persistent: false }
+    return disposable(place.root, { kind: p.kind, schema: p.schema })
   }
-  // The root is used by its literal path, so its parent must be a real
-  // path: a folder created through a link would then fail its own check.
-  const parentIsReal = () => {
-    const parent = path.dirname(place.root)
-    return fs.realpathSync(parent) === parent
-  }
-  try {
-    if (!parentIsReal()) return refusal('location', place.root)
-  } catch {
-    return refusal('location', place.root)
-  }
+  const parentIsReal = () => realParent(place.root)
+  if (!parentIsReal()) return refusal('location', place.root)
   // Resolve again immediately before creating the root, so a location
   // that changed since the first check is not created.
   const again = locator(p, { appData, home, env })
@@ -104,8 +142,21 @@ function decide(pkg, { appData, home = os.homedir(), env = process.env, basePatt
 
 // After this process holds exclusive ownership, check again, read only,
 // before any profile data is opened.
+// The identity, or its absence for a disposable root, must be the one decide saw.
 function recheck(decision, schema) {
-  if (!decision.ok || !decision.persistent) return decision
+  if (!decision.ok) return decision
+  if (!decision.persistent) {
+    let now
+    try {
+      now = disposable(decision.root, { kind: decision.kind, schema })
+    } catch {
+      return refusal('unavailable', decision.root)
+    }
+    if (!now.ok) return now
+    if ((now.identity && now.identity.id) !== (decision.identity && decision.identity.id)) return refusal('unreadable', decision.root)
+    return decision
+  }
+  if (!realParent(decision.root)) return refusal('location', decision.root)
   let a
   try {
     a = assess(decision.root, { kind: 'development', schema })
@@ -134,37 +185,88 @@ function holding({ appData, home = os.homedir(), env = process.env, candidates =
   }
   throw Error('no holding folder outside protected data')
 }
+// A holding folder can be reused only while it is still private, real and
+// outside protected data.
+function heldSafely(dir, { appData, home = os.homedir(), env = process.env } = {}) {
+  try {
+    return typeof dir === 'string' && privateFolder(dir) && !guarded(dir, { appData, home, env })
+  } catch {
+    return false
+  }
+}
+
+// The startup sequence, without Electron. `paths(dir)` points Chromium's
+// data paths at dir; `lock` and `unlock` take and release single-instance
+// ownership. Returns what the host must do next:
+//   { action: 'open', root, holding }       open root, then remove holding
+//   { action: 'refuse', outcome, holding, stale }  show the notice
+//   { action: 'exit', code, holding, diagnostic }  exit now, no notice
+// A diagnostic names only the verdict, certainty and stage: never a path.
+function launch({ pkg, where, paths, lock, unlock, hold = () => holding(where), held = (dir) => heldSafely(dir, where), decideWith = decide }) {
+  const stop = (stage, h) => ({ action: 'exit', code: 4, holding: h, diagnostic: { refused: 'unavailable', certainty: 'uncertain', stage } })
+  let h
+  try {
+    h = hold()
+  } catch {
+    // Electron's default data folder is the profile itself, so nothing may run.
+    return stop('initial')
+  }
+  paths(h)
+  const d = decideWith(pkg, where)
+  if (!d.ok) return { action: 'refuse', outcome: d, holding: h }
+  paths(d.root)
+  // Exclusive ownership is taken only in a verified profile.
+  if (!lock()) {
+    paths(h)
+    return { action: 'exit', code: 0, holding: h }
+  }
+  const r = recheck(d, pkg.schema)
+  if (r.ok) return { action: 'open', root: r.root, holding: h }
+  // Release ownership, then move Chromium back out of the refused profile,
+  // reusing the verified holding folder when it is still safe.
+  unlock()
+  if (held(h)) {
+    paths(h)
+    return { action: 'refuse', outcome: r, holding: h }
+  }
+  let next
+  try {
+    next = hold()
+  } catch {
+    return stop('after-lock', h)
+  }
+  paths(next)
+  return { action: 'refuse', outcome: r, holding: next, stale: h }
+}
 
 // The refusal notice. Quit is the only action, so it is also the default and
 // the cancel action. Wording separates a confirmed mismatch from a profile
-// that could not be checked, and says that nothing was changed.
+// that could not be checked. It states only what the verdict establishes,
+// and offers no remedy.
 function notice(decision, home = os.homedir()) {
   const where = decision.root
     ? '\n\n' + (decision.root.startsWith(home + path.sep) ? '~' + decision.root.slice(home.length) : decision.root)
     : ''
-  const unchanged = 'Nothing was opened or changed.'
-  // [reason, recovery]. A recovery step appears only where one is true
-  // and supported. There is no migration, so none is offered for it.
+  const stopped = 'Startup stopped before your workspace opened.'
   const reasons = {
-    'refuse-newer-data': ['Your data was saved by a newer version of Marlotte Development.', 'Open it with that version.'],
-    'migration-required': ["Your data was saved by an earlier version that this version can't update."],
-    'unknown-format': ["Your data uses a format this version doesn't recognize."],
-    'wrong-kind': ['This data folder belongs to a different build of Marlotte Development.'],
-    unrecognized: ["The data folder already contains files that Marlotte Development can't identify."],
-    unreadable: ['The file that identifies your data is damaged or unexpected.'],
-    unsafe: ["The data folder isn't a private folder owned by your account.", 'Make it private to your account, then open Marlotte Development again.'],
-    unavailable: ["The data folder couldn't be set up."],
-    interrupted: ['Another copy of Marlotte Development was starting at the same time.', 'Open Marlotte Development again.'],
-    location: ["The data folder's location overlaps other Marlotte data or can't be resolved."],
+    'refuse-newer-data': 'Your data was saved by a newer version of Marlotte Development.',
+    'migration-required': "Your data was saved by an earlier version that this version can't update.",
+    'unknown-format': "Your data uses a format this version doesn't recognize.",
+    'wrong-kind': 'This data folder belongs to a different build of Marlotte Development.',
+    unrecognized: "The data folder contains files that Marlotte Development can't identify.",
+    unreadable: "The file that identifies your data couldn't be verified.",
+    unsafe: "The data folder didn't pass a safety check.",
+    unavailable: "The data folder couldn't be prepared.",
+    interrupted: 'The data folder changed while it was being checked.',
+    location: "The data folder's location couldn't be confirmed.",
   }
   const message = decision.certainty === 'confirmed'
     ? "Marlotte Development can't use your data"
     : "Marlotte Development couldn't check its data folder"
-  const [reason, recovery] = reasons[decision.verdict]
   return {
     type: 'warning',
     message,
-    detail: [reason, unchanged, recovery].filter(Boolean).join(' ') + where,
+    detail: reasons[decision.verdict] + ' ' + stopped + where,
     buttons: ['Quit'],
     defaultId: 0,
     cancelId: 0,
@@ -182,8 +284,15 @@ function selectable(manifest, { appData, home = os.homedir(), env = process.env 
   } catch {
     return { ok: false, verdict: 'location' }
   }
-  const a = assess(place.root, { kind: 'development', schema: manifest.schema })
+  // The same parent and pending-entry rules as startup.
+  if (!realParent(place.root)) return { ok: false, verdict: 'location', root: place.root }
+  let a
+  try {
+    a = assess(place.root, { kind: 'development', schema: manifest.schema })
+  } catch {
+    return { ok: false, verdict: 'unavailable', root: place.root }
+  }
   return { ok: ['absent', 'fresh', 'compatible'].includes(a.verdict), verdict: a.verdict, root: place.root }
 }
 
-module.exports = { decide, recheck, holding, notice, selectable, profileOf, confirmed, uncertain }
+module.exports = { decide, recheck, holding, heldSafely, launch, notice, selectable, profileOf, confirmed, uncertain }

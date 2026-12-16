@@ -334,8 +334,11 @@ function inspect(root, expected, observe) {
     const linked = pending.filter((n) => sameFile(path.join(root, n), ino))
     observe('linked')
     const identity = read(file, 1 + linked.length)
-    const verdict = judge(identity, expected)
-    return { verdict, identity: verdict === 'unreadable' ? undefined : identity, pending, linked, names }
+    let verdict = judge(identity, expected)
+    // A usable identity beside a pending name that is neither one of its
+    // links nor this module's own scratch is not opened.
+    if (verdict === 'compatible' && !pending.every((n) => linked.includes(n) || scratch(path.join(root, n)))) verdict = 'unsafe'
+    return { verdict, identity: verdict === 'unreadable' || verdict === 'unsafe' ? undefined : identity, pending, linked, names }
   } catch {
     return { verdict: 'unreadable', pending, names }
   }
