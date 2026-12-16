@@ -58,6 +58,17 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
+### Linux
+
+Linux can run the guidance and crate-boundary checks and the [portable D3-C2 controls](../scripts/d3-c2/README.md#portable-controls). It cannot build or run the app, package, sign or check installed providers; those stay on the Mac. Verified on x86_64 Linux with Rust 1.97.0 (rustup), Git 2.43 and Python 3.13:
+
+| Need | Value | Mark |
+|---|---|---|
+| `flock` | For `scripts/heavy` | Verified |
+| `ps`, `lsof` | For the D3-C2 supervisor and its release | Verified |
+| Offline Cargo home | `cargo fetch --locked` once into a private `CARGO_HOME` outside every worktree, about 1.6 GiB; see [Offline Cargo home](../scripts/d3-c2/README.md#offline-cargo-home). Then `CARGO_HOME=… CARGO_NET_OFFLINE=true scripts/check-engine-deps` | Verified |
+| Building `marlotte` or `marlotte-app` | gpui on Linux needs system libraries nobody has listed | Unverified |
+
 Optional: `gh` and `jq` are used only by the release workflows and the maintainers' `marlotte build offer`. Nothing else needs installing, and there is no configuration step after cloning.
 
 ## Build and test
@@ -74,7 +85,7 @@ While you work, test only the crate you touch. A full build or test run is heavy
 scripts/heavy cargo test     # Verified
 ```
 
-`scripts/heavy` runs one heavy command at a time across every worktree of this repository on the Mac. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. It needs `/usr/bin/lockf`, so it works on macOS only.
+`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
 
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
@@ -319,7 +330,9 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 | `Can't find a home folder: set MARLOTTE_FLEET_HOME.` Exit 2 (CLI), or `Neither MARLOTTE_FLEET_HOME nor HOME is set.` Exit 1 (Engine) | `HOME` is unset and so is `MARLOTTE_FLEET_HOME` | Set `MARLOTTE_FLEET_HOME` |
 | `Another Engine holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
 | `Unknown command …` Exit 64 | A mistyped command | `cargo run -p marlotte-cli -- --help` |
-| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock | Wait, or set `HEAVY_WAIT` to wait less |
+| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy` |
+| `heavy: needs /usr/bin/lockf or flock` Exit 69 | Neither lock tool is installed | On Linux, install util-linux |
+| `no matching package named … found` from `scripts/check-engine-deps` offline | The Cargo home has no downloaded crates | Provision an offline Cargo home |
 | The Engine fails to start on a long home path | macOS limits a socket path to about 100 bytes | Use a shorter `MARLOTTE_FLEET_HOME` |
 | The interchange test in `marlotte` fails | `python3` is missing | Install Python 3 |
 
@@ -351,7 +364,7 @@ Not run: `cargo run -p marlotte-app` without `--smoke` (it shows a window), Ctrl
 
 ## Development resource checks
 
-**Engineering evidence and proposed regression obligations.** The offline D3-C2 example at `96ab511d3d620030f87308e39f28016685c3f610` exercised the Marlotte desktop baseline `ec1b41f54a38176673ab06744ee2e05e3cd37469`. These references describe local candidate history. No harness execution, installation or publication is enabled here. The [agent contract](contracts/agents.md#harness-capabilities-and-voyage-continuity) describes the proposed application to assignments.
+**Engineering evidence and proposed regression obligations.** The offline D3-C2 example at `96ab511d3d620030f87308e39f28016685c3f610` exercised the Marlotte desktop baseline `ec1b41f54a38176673ab06744ee2e05e3cd37469`. C-A4.0 made the baseline an [enrolled revision](../scripts/d3-c2/README.md#enroll-one-revision), removed its fixed path fence, added explicit repair attempts and whole-source recovery, and separated [portable controls](../scripts/d3-c2/README.md#portable-controls) from macOS packaging. These references describe local candidate history. No harness execution, installation or publication is enabled here. The [agent contract](contracts/agents.md#harness-capabilities-and-voyage-continuity) describes the proposed application to assignments.
 
 - Give each active assignment an exclusive writable root, target, preview profile and recovery record. Track owner, machine, identity, capacity floor, lease, retention purpose and dependents. Keep working state while a review, repair or handoff needs it. Protect checkpoints outside disposable roots. Reuse compatible private intermediates across edits. Share only verified immutable inputs by default. Independent verification starts with fresh writable resources.
 - Resolve packaging archives and tools from maintained manifests, lockfiles and digest checks in configurable local storage. Recheck inputs and signed outputs. Bind the preview to the candidate, profile and slot. Changes to toolchain, flags, target, dependencies, trust or location require compatibility checks. Keep an external last-known-good recovery path. Never treat a disposable preview as adoption.
