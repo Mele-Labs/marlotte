@@ -1,0 +1,17 @@
+# Architecture checkpoint · distributed engineering pilot
+
+Reconstructed at the UX session transition. For current owners see team-state.md. GitHub handoff/05-x1 was independently verified at 5e868896e07b9dee92426ae02ca42d9d265dbe0a. Main was b28c6a9 at handoff. Recheck before integration. Read the [pilot handoff](README.md#evidence-from-the-transfer-pilot). A's post-publication report supersedes its pending integration status. A confirmed identical source projection, mounted offline completion, interruption, recovery, stale-preview refusal, drafting, both appearances, and sampler tests. Original pins and private evidence may be unavailable in cloud. A branch acceptance does not mean merged to main.
+
+## Delivery path
+
+- A3.1 at 74a4a6758e959f5c705736a3db843fa676da4300 passed offline. The fixture supplied the edit. Prior preflight was consumed before inference. Corrected native reviewer compatibility awaits separate authorization. No retry, launcher or live use. After a qualified preflight, seek separate attendance for one disposable greeting assignment. Earlier uncertain live conversations are never retransmission candidates.
+- C2 at 96ab511d3d620030f87308e39f28016685c3f610 qualified representative Marlotte builds and signed previews on ec1b41f. C-A4.0 addresses parameterized enrollment. A4 needs the integrated tree, normal repair cycles, multi-file change evidence and native qualification. A5 is the proposed UUID assignment after those gates.
+- B2 UX acceptance is scoped in ux-state.md. The approved integration includes assignment echo and the one CSS pixel threshold. B P1 covers development root resolution, identity, refusal of incompatible data and tests. No automatic import of temporary profiles. B may push the independently reviewed working branch only. P2 wiring and P3 installation remain separate. Extend local slot selection initially. Keep rollback, migration and restore separate. F-ENG-04 and K1 remain open.
+- H1 trusted development direction accepted. Native capabilities should remain accessible wherever eligible. Preserve A-001, protected text A-006, assigned workspace and consequential external action boundaries. No single-file technical grant by default. H2 implementation pending. Quartermaster discovers local availability, Lookout tracks changes, First mate prioritizes, engineers qualify. Avoid adding a permanent monitoring service.
+- The 05-DE plan remains local to Architecture. Start with a single-selection regression comparing semantic state, painted rows and the detail panel. Planning only. No interruption of active work.
+
+## Next Architecture work
+
+On receipt of B and C results compare actual scope, reproducibility, Linux prerequisites, time, usage when available and manual interventions. Resolve 05-X1-E against the [pilot Voyage lessons](README.md#evidence-from-the-transfer-pilot). Important gaps already observed include unpublished historical refs, missing acceptance evidence for unchanged pins, toolchain and cache readiness, worktree ownership and Mac handoff scheduling. Convert recurrent findings into tests or operating requirements. Record this UX thread limit as a recovery case. Avoid a logbook and automatic context injection.
+
+Owner prefers concise decisions and Markdown handoffs. Preserve the Codex pause, local-first evidence and current cloud assignments. No continuing operational authorization follows from this historical snapshot.

@@ -118,3 +118,7 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 | Behaviour matches the contracts | The tests, and review |
 
 No prompt guarantees judgment. When you find a rule that matters and nothing enforces it, propose the check.
+
+## Starting a crew role
+
+When the owner asks to start or resume First mate, Architecture, UX Principal or Design, follow [the crew entry point](docs/crew/README.md). Load only the requested role and its checkpoint. A role supplies context, never authority. Keep the independent UX reviewer separate.
