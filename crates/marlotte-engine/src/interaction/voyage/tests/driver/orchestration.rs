@@ -567,3 +567,113 @@ pub(super) fn dispatch(
     )?;
     Ok(reply)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Cut, Fixture};
+    use super::*;
+    const SID: &str = "00000000000000000000000000000001";
+
+    #[test]
+    fn original_receipts_survive_committed_cuts_and_failed_reports_cannot_pass() {
+        use Principal::{Owner, PlannerCli as Cli};
+        let mut f = Fixture::new();
+        let dir = f.dir.path().to_owned();
+        let actions = [
+            (Owner, "create", json!({"goal":"Index mineral samples"})),
+            (
+                Owner,
+                "propose",
+                json!({"steps":[{"id":"index","worker":"cli","task":"Sort","needs":[]}]}),
+            ),
+            (Owner, "approve", json!({"plan":1})),
+            (Owner, "grant", json!({"plan":1,"step":"index"})),
+            (Cli, "claim", json!({"plan":1,"step":"index"})),
+            (Cli, "start", json!({"attempt":"attempt-1"})),
+            (
+                Cli,
+                "report",
+                json!({"attempt":"attempt-1","outcome":"failed","evidence":"missing"}),
+            ),
+            (
+                Owner,
+                "verify",
+                json!({"attempt":"attempt-1","outcome":"passed","evidence":"unsubstantiated"}),
+            ),
+            (
+                Owner,
+                "verify",
+                json!({"attempt":"attempt-1","outcome":"failed","evidence":"missing confirmed"}),
+            ),
+        ];
+        for (n, (who, name, mut input)) in actions.into_iter().enumerate() {
+            let id = format!("id-{n}");
+            input["session"] = json!(SID);
+            input["head"] = json!(n.min(7));
+            input["id"] = json!(id);
+            let call = Call {
+                op: format!("assignment.{name}"),
+                v: Some(1),
+                input,
+                idempotency_key: Some(id.clone()),
+            };
+            {
+                let mut e = f.open_at(&dir, SID).unwrap();
+                e.cut = Cut::Committed;
+                assert_eq!(dispatch(&mut e, who, call.clone()), Err(Hold::Unknown));
+            }
+            let mut e = f.open_at(&dir, SID).unwrap();
+            let query = Call {
+                op: "assignment.receipt".into(),
+                v: Some(1),
+                input: json!({"session":SID,"id":id}),
+                idempotency_key: None,
+            };
+            let reply = dispatch(&mut e, who, query).unwrap();
+            assert_eq!(reply["ok"], n != 7);
+            assert_eq!(dispatch(&mut e, who, call).unwrap(), reply);
+            assert_eq!(settled(&e).is_ok(), !(4..=7).contains(&n));
+            assert_eq!(e.state().unwrap().commands.len(), n + 1);
+        }
+    }
+    #[test]
+    fn bounded_attempts_and_escaped_evidence_fit_reply() {
+        use Principal::{Owner, PlannerMcp as Mcp};
+        let mut b = Board::default();
+        let text = "\\".repeat(512);
+        b.apply(Create, Owner, &json!({"goal":text})).unwrap();
+        let id = "a".repeat(64);
+        let tasks:Vec<_>=(0..8).map(|n|json!({"id":if n==0{id.clone()}else{n.to_string()},"worker":"mcp","task":"x".repeat(256),"needs":[]})).collect();
+        b.apply(Propose, Mcp, &json!({"steps":tasks})).unwrap();
+        b.apply(Approve, Owner, &json!({})).unwrap();
+        for n in 1..=16 {
+            let attempt = format!("attempt-{n}");
+            let step = json!({"step":id});
+            b.apply(Grant, Owner, &step).unwrap();
+            b.apply(Claim, Mcp, &step).unwrap();
+            b.apply(Start, Mcp, &json!({"attempt":attempt})).unwrap();
+            b.apply(
+                Report,
+                Mcp,
+                &json!({"attempt":attempt,"outcome":"done","evidence":text}),
+            )
+            .unwrap();
+            b.apply(Lost, Owner, &json!({"attempt":attempt,"reason":text}))
+                .unwrap();
+            b.apply(
+                Reconcile,
+                Owner,
+                &json!({"attempt":attempt,"outcome":"stopped","evidence":text}),
+            )
+            .unwrap();
+        }
+        assert_eq!(b.attempts.len(), 16);
+        assert_eq!(b.active(), 0);
+        assert!(b.apply(Grant, Owner, &json!({"step":id})).is_err());
+        let size = serde_json::to_vec(&response(SID, &b, 99, None))
+            .unwrap()
+            .len();
+        assert!(size + 4096 < 64000, "{size}");
+        println!("bounded escaped board bytes {size}");
+    }
+}
