@@ -52,6 +52,16 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 
 **Desktop scope.** The portable configuration candidate at `d2ad9de` defines the catalog and words in `d2ad9de:workspace/model/preferences.ts` and `d2ad9de:workspace/model/words.ts`. See `d2ad9de:workspace/application/preferences.ts` for host coordination. The D2.1 lineage at `cde58a4` includes it. At D2.2 read `b977a4f:desktop/tests/reconnect.cjs`, `b977a4f:desktop/profile.cjs` and the preference checks in `b977a4f:workspace/tools/guard.mjs`. Validate writer exclusion, profile separation, draft continuity, stale edits and restart recovery on the actual host. Neither the portable checks nor a desktop package resolves the shell decision in K1. A source-pattern check for literals covers only the syntax and surfaces it inspects.
 
+### Linux verification of the development desktop
+
+| Field | Record |
+|---|---|
+| Applies to | Running the portable desktop and workspace checks on Linux, such as a cloud session, and provisioning their toolchain |
+| Observed | Run in a Linux cloud session. Node 24.21.0 came from nodejs.org: the `linux-x64` archive matched `SHASUMS256.txt`, whose signature verified against the `gpg-only-active-keys` keyring in the nodejs/release-keys repository. TypeScript 7.0.2 came from npm as `typescript` with its platform package `@typescript/typescript-linux-x64`, with integrity checked against registry metadata on install and installed in a private prefix with `--ignore-scripts`. `npm audit signatures` could not run, because the session's network does not allow the Sigstore TUF host. The checks in [the development desktop](development.md#the-development-desktop) passed. `scripts/check-guidance` passed. `scripts/check-engine-deps` failed because Cargo had no cached copy of `gpui-pre` offline. |
+| Interpretation | Inferred from the source. The Mac's Homebrew TypeScript is built from Microsoft's source, so its archive checksum cannot verify an npm package. Record the npm integrity of each package instead. Platform dependencies, as opposed to harness limits: `desktop/package.mjs` needs `ditto`, `PlistBuddy`, `codesign` and `/private/tmp`, and packaged tests need macOS window chrome and menus. Harness limits that a portable runner could lift: `workspace/tools/check.cjs` hard-codes a macOS arm64 Playwright browser and cache path, `workspace/tools/build.mjs` requires exact Node and TypeScript versions, `scripts/heavy` needs `lockf`, and rendered geometry differs with fonts, so compare relationships rather than pixels. |
+| Revision and environment | Desktop code from `5e868896e07b9dee92426ae02ca42d9d265dbe0a`. Linux x86_64, Node 24.21.0, TypeScript 7.0.2, cargo 1.97.0 without a crate cache. |
+| Recheck when | The pinned Node or TypeScript versions change, the desktop tests gain a dependency, a portable runner or CI job is agreed, or the session network policy changes |
+
 ### Historical dependencies
 
 | Field | Record |

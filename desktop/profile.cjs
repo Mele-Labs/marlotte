@@ -20,7 +20,7 @@ function directory(dir) {
       fs.realpathSync(dir) === dir,
   )
 }
-function read(file) {
+function read(file, links = 1) {
   const fd = fs.openSync(
     file,
     fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
@@ -29,7 +29,7 @@ function read(file) {
     const s = fs.fstatSync(fd)
     valid(
       s.isFile() &&
-        s.nlink === 1 &&
+        s.nlink === links &&
         s.uid === process.getuid() &&
         !(s.mode & 0o077) &&
         s.size <= bound,
@@ -224,4 +224,208 @@ function desktop(root, model) {
   if (!history || port.draft.snapshot().problem) ship = undefined
   return { ...port, first, history, ship }
 }
-module.exports = { open, directory, desktop }
+// Profile identity. A write-once record named `profile` at the root states
+// the profile's kind and data schema. It is assessed before anything in the
+// root is written, and nothing is written unless the verdict allows it.
+//
+//   compatible          kind and schema match this build. Open the profile.
+//   wrong-kind          a preview, test or development root opened as another kind
+//   refuse-newer-data   written by a newer build. Never downgrade the data.
+//   migration-required  written by an older build. No migration exists yet.
+//   unknown-format      an identity this build cannot interpret
+//   unreadable          a damaged or non-canonical identity, or unexpected links
+//   unrecognized        a nonempty root with no identity. Never adopted.
+//   unsafe              the root is not a private directory owned by this user
+//   unavailable         the root could not be created
+//   interrupted         a concurrent initialization removed this attempt's
+//                       record before it was published. Call again.
+//
+// Profile data is never changed. Before a verdict, identify may only create
+// an absent root and remove abandoned `profile.pending-<hex>` scratch from a
+// root that holds nothing else. With an identity present, every verdict
+// except compatible leaves the root exactly as it was found. File system
+// errors such as a full disk are thrown, and can leave scratch that the next
+// call removes. The identity is always canonical JSON: any other bytes read
+// as unreadable, whatever format they claim.
+// Binary rollback, schema migration and data restoration stay separate
+// operations; this only decides whether a build may use the data.
+// The kinds are defined here, not in location.cjs, so the packaged host
+// needs no new file for this module to load.
+const kinds = ['development', 'preview', 'test']
+const identityName = 'profile'
+const identityFormat = 1
+const pendingName = /^profile\.pending-[0-9a-f]{32}$/
+const uuidKey = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+
+function expectation({ kind, schema } = {}) {
+  if (!kinds.includes(kind) || !Number.isSafeInteger(schema) || schema < 1) throw Error('profile expectation')
+  return { kind, schema }
+}
+function privateDirectory(dir) {
+  const st = fs.lstatSync(dir)
+  return st.isDirectory() && st.uid === process.getuid() && !(st.mode & 0o077) && fs.realpathSync(dir) === dir
+}
+// A pending record is this module's own scratch: a small regular file owned
+// by this user, never a link or a directory. A concurrent call may remove
+// one between listing and inspection: a name that is already gone counts as
+// removed scratch, never as damage.
+function scratch(file) {
+  let st
+  try {
+    st = fs.lstatSync(file)
+  } catch (e) {
+    if (e.code === 'ENOENT') return true
+    throw e
+  }
+  return st.isFile() && st.uid === process.getuid() && !(st.mode & 0o077) && st.size <= bound && st.nlink === 1
+}
+function sameFile(file, ino) {
+  try {
+    return fs.lstatSync(file).ino === ino
+  } catch (e) {
+    if (e.code === 'ENOENT') return false
+    throw e
+  }
+}
+function judge(identity, expected) {
+  if (!identity || typeof identity !== 'object' || Array.isArray(identity)) return 'unreadable'
+  if (identity.format !== identityFormat) return 'unknown-format'
+  const { kind, schema, id } = identity
+  const canonical = { format: identityFormat, kind, schema, id }
+  if (JSON.stringify(canonical) !== JSON.stringify(identity) || !kinds.includes(kind) ||
+      !Number.isSafeInteger(schema) || schema < 1 || typeof id !== 'string' || !uuidKey.test(id))
+    return 'unreadable'
+  if (kind !== expected.kind) return 'wrong-kind'
+  if (schema > expected.schema) return 'refuse-newer-data'
+  if (schema < expected.schema) return 'migration-required'
+  return 'compatible'
+}
+
+// One read of the root. `observe` lets tests act between steps.
+function inspect(root, expected, observe) {
+  try {
+    fs.lstatSync(root)
+  } catch (e) {
+    return { verdict: e.code === 'ENOENT' ? 'absent' : 'unsafe' }
+  }
+  let names
+  try {
+    if (!privateDirectory(root)) return { verdict: 'unsafe' }
+    names = fs.readdirSync(root).sort()
+  } catch {
+    return { verdict: 'unsafe' }
+  }
+  observe('listed')
+  const pending = names.filter((n) => pendingName.test(n))
+  if (!names.includes(identityName)) {
+    if (names.some((n) => !pendingName.test(n))) return { verdict: 'unrecognized', pending, names }
+    try {
+      if (!pending.every((n) => scratch(path.join(root, n)))) return { verdict: 'unsafe', pending, names }
+    } catch {
+      return { verdict: 'unsafe', pending, names }
+    }
+    return { verdict: 'fresh', pending, names }
+  }
+  const file = path.join(root, identityName)
+  try {
+    // A commit cut short after the link leaves its pending name as a
+    // second link to the identity. Only those links are expected.
+    const ino = fs.lstatSync(file).ino
+    const linked = pending.filter((n) => sameFile(path.join(root, n), ino))
+    observe('linked')
+    const identity = read(file, 1 + linked.length)
+    const verdict = judge(identity, expected)
+    return { verdict, identity: verdict === 'unreadable' ? undefined : identity, pending, linked, names }
+  } catch {
+    return { verdict: 'unreadable', pending, names }
+  }
+}
+
+// Read only. Never creates, repairs or removes anything. A damage verdict
+// is returned only when two consecutive reads agree on it and on the
+// root's entries, so a concurrent initialization finishing its commit is
+// not mistaken for damage. The number of reads is bounded.
+function assess(root, expected, observe = () => {}) {
+  expected = expectation(expected)
+  let prior
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const a = inspect(root, expected, observe)
+    if (a.verdict !== 'unsafe' && a.verdict !== 'unreadable') return a
+    const key = a.verdict + '\0' + (a.names || []).join('\0')
+    if (key === prior) return a
+    prior = key
+    if (attempt === 7) return a
+  }
+}
+
+// Assess, then create the identity only for an empty root or one holding
+// nothing but abandoned pending records. The identity is published with
+// link(), which never replaces an existing name, so a concurrent or earlier
+// identity is never overwritten. `inject` simulates interruption in tests.
+// When a concurrent call removes this attempt's record before publication,
+// the attempt is repeated a bounded number of times.
+function identify(root, expected, inject = () => {}) {
+  expected = expectation(expected)
+  let result
+  for (let attempt = 0; attempt < 3; attempt++) {
+    result = attemptIdentity(root, expected, inject)
+    if (result.verdict !== 'interrupted') return result
+  }
+  return result
+}
+function attemptIdentity(root, expected, inject) {
+  let a = assess(root, expected)
+  if (a.verdict === 'absent') {
+    try {
+      fs.mkdirSync(root, { mode: 0o700 })
+    } catch (e) {
+      if (e.code !== 'EEXIST') return { verdict: 'unavailable' }
+    }
+    a = assess(root, expected)
+  }
+  if (a.verdict === 'fresh') {
+    // assess has checked that every pending name is our own scratch, or gone.
+    for (const n of a.pending) fs.rmSync(path.join(root, n), { force: true })
+    const record = { format: identityFormat, kind: expected.kind, schema: expected.schema, id: require('node:crypto').randomUUID() }
+    const own = path.join(root, 'profile.pending-' + require('node:crypto').randomBytes(16).toString('hex'))
+    const fd = fs.openSync(own, 'wx', 0o600)
+    try {
+      fs.writeFileSync(fd, JSON.stringify(record))
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+    inject('identity', 'written')
+    let published = false
+    try {
+      fs.linkSync(own, path.join(root, identityName))
+      published = true
+    } catch {
+      // Another attempt published first, or removed this attempt's record.
+      fs.rmSync(own, { force: true })
+    }
+    if (published) {
+      inject('identity', 'linked')
+      // A concurrent call may already have completed this commit.
+      fs.rmSync(own, { force: true })
+    }
+    flush(root)
+    a = assess(root, expected)
+    if (a.verdict === 'fresh') return { verdict: 'interrupted' }
+  }
+  if (a.verdict === 'compatible' && a.pending.length) {
+    // Complete an interrupted commit. Other pending names are abandoned attempts.
+    try {
+      for (const n of a.pending)
+        if (!a.linked.includes(n) && !scratch(path.join(root, n))) return { verdict: 'unsafe' }
+    } catch {
+      return { verdict: 'unsafe' }
+    }
+    for (const n of a.pending) fs.rmSync(path.join(root, n), { force: true })
+    flush(root)
+    a = assess(root, expected)
+  }
+  return { verdict: a.verdict, identity: a.identity }
+}
+
+module.exports = { open, directory, desktop, assess, identify, kinds }

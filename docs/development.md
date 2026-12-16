@@ -222,6 +222,33 @@ The Design Lab, Motion Lab and Engine Room are approved direction ([Engine Room]
 
 Signing, bundling and publishing a build (`scripts/bundle-app`, the Nightly and promotion workflows, `marlotte build offer`) need the project's private signing identity. They are for maintainers only.
 
+### The development desktop
+
+Marlotte Development is the Electron development application in `desktop/`, presenting the conversation built from `workspace/`. It is a development tool. It does not settle the production UI stack (K1).
+
+Each profile's location is resolved at run time by `desktop/location.cjs`, independently of packaging. Read in the source:
+
+| Kind | Root | Override |
+|---|---|---|
+| `development` | `~/Library/Application Support/Marlotte Development/`, persistent | None |
+| `preview`, `test` | `<base>/preview`, `<base>/test`, disposable | The caller's absolute base |
+
+A disposable root never equals, contains or sits inside the development root, Marlotte's production data in `~/Library/Application Support/Marlotte/`, or an Engine home named by `MARLOTTE_FLEET_HOME`. Those locations are derived from the user's home as well as from the application data folder the caller passes, because the Engine finds its default home from `HOME`. Paths are compared after resolving links and without regard to case or Unicode normalization. A dangling link is refused. The application data folder must be a real path: the development root inside a linked one reads as `unsafe`.
+
+`identify` in `desktop/profile.cjs` assesses a root before writing anything. It creates a write-once `profile` identity, canonical JSON with the profile's kind and data schema, only in an empty root or one holding nothing but its own abandoned `profile.pending-<hex>` scratch, which it removes. A refusal (`wrong-kind`, `refuse-newer-data`, `migration-required`, `unknown-format`, `unreadable`, `unrecognized`, `unsafe`) leaves an existing root exactly as found. `unavailable` means the root could not be created. `interrupted` means concurrent calls repeatedly removed this call's record before it was published: call again. A damage verdict is reported only when two consecutive reads agree, so a concurrent initialization is not mistaken for damage. An interrupted initialization recovers on the next call. Publication uses a hard link, so it never replaces an identity that already exists. The identity must stay a private, single-link file, so a restore has to keep mode 0600. This decides only whether a build may use the data. Binary rollback, schema migration and data restoration stay separate, and F-ENG-04 remains open.
+
+Not yet used by the host. `desktop/main.cjs`, `desktop/package.mjs` and `desktop/recover.mjs` still bind every profile to `/private/tmp/d21-*`, which macOS clears on restart. Existing profiles there are neither imported nor modified. Using the durable root needs host wiring, packaging that also ships `location.cjs`, then installation, update and rollback on a Mac.
+
+These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` to a private directory first.
+
+| Command | Needs | Mark |
+|---|---|---|
+| `node desktop/tests/location.cjs` | Node | Verified on Linux with Node 24.21.0 |
+| `node desktop/tests/profile.cjs` | Node and the compiled workspace | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
+| `node desktop/tests/markdown.cjs` | Node and the compiled workspace | Verified on Linux, same versions |
+
+Compile the workspace with `tsc --outDir out` in `workspace/`. Git does not ignore that `out` folder, so delete it afterwards and never commit it. The other tests in `desktop/tests/` run inside a packaged build, which `desktop/package.mjs` makes on macOS only.
+
 ## Speeds
 
 [AGENTS.md](../AGENTS.md#development-discipline) defines three speeds. Each runs only its own checks.
