@@ -387,9 +387,16 @@ fn pipe(f: &mut Fixture, dir: &Path, engine: &str, assignments: bool) {
         let mut line = String::new();
         if input.by_ref().take(8193).read_line(&mut line).unwrap() == 0 {
             if joined {
-                settled(&f.open_at(dir, engine).unwrap(), &path, assignments).unwrap();
-                writeln!(output, "VOYAGE_RPC closed").unwrap();
-                output.flush().unwrap();
+                // A disconnected host cannot confirm reclamation. Preserve
+                // the original hold and never synthesize a closing witness.
+                let disposition = f
+                    .open_at(dir, engine)
+                    .and_then(|e| settled(&e, &path, assignments));
+                let _ = match disposition {
+                    Ok(()) => writeln!(output, "VOYAGE_RPC closed"),
+                    Err(hold) => writeln!(output, "VOYAGE_RPC held {hold:?}"),
+                }
+                .and_then(|_| output.flush());
             }
             break;
         }

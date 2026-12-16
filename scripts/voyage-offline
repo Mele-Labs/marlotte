@@ -378,8 +378,12 @@ def session(path, joined=False, restart=None, assignments=False):
                 try:
                     serve(listeners, child, identity)
                     child.stdin.close()
-                    if joined and engine_line(child) != b"closed\n":
-                        raise OSError
+                    if joined:
+                        closing = engine_line(child)
+                        if closing != b"closed\n" and closing not in {
+                                b"held " + reason + b"\n" for reason in
+                                b"Denied Unknown Conflict Integrity Invalid Busy Storage".split()}:
+                            raise OSError
                 finally:
                     child.stdin.close()
                     try:
@@ -390,6 +394,10 @@ def session(path, joined=False, restart=None, assignments=False):
                     if child.returncode:
                         raise OSError
         if joined:
+            if closing != b"closed\n":
+                emit({"ok": False, "held": True, **identity,
+                      "error": {"code": "held", "reason": closing.split()[1].decode()}})
+                raise SystemExit(2)
             save("closed", secrets.token_bytes(32), directory)
             emit({"ok": True, "closed": True, **identity, "seal": witness(sid, digest, assignments)})
 

@@ -174,3 +174,32 @@ with tempfile.TemporaryDirectory() as root:
         assert read(host)["closed"] and host.wait(8) == 0
     assert not list(run.glob("*.sock"))
     print("PASS assignment", head)
+
+# EOF is not a cancellation. Reap the child without issuing a clean witness.
+for phase in ("claimed", "started", "reported", "unknown"):
+    with tempfile.TemporaryDirectory() as root:
+        run = Path(root).resolve() / "unsettled"
+        head = seq = 0
+        with sp.Popen([app, "assign", run], stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE) as host:
+            sid = read(host)["session"]
+            change("owner", "create", goal="Test EOF")
+            change("owner", "propose", steps=[step("cut", "cli", [])])
+            change("owner", "approve", plan=1)
+            grant("cut")
+            attempt = claim("cut")
+            if phase != "claimed":
+                change("cli", "start", attempt=attempt)
+            if phase == "reported":
+                change("cli", "report", attempt=attempt, outcome="done", evidence="unverified")
+            if phase == "unknown":
+                change("owner", "lost", attempt=attempt, reason="disconnected")
+            before = (run / "seal").read_bytes()
+            out, err = host.communicate(timeout=8)
+            assert host.returncode == 2 and not err, (host.returncode, err)
+            assert json.loads(out) == {"ok": False, "held": True, "session": sid,
+                                       "error": {"code": "held", "reason": "Unknown"}}
+            assert not (run / "closed").exists() and not list(run.glob("*.sock"))
+            assert (run / "seal").read_bytes() == before
+            assert sp.run([app, "restore", run, sid, "0"*64],
+                          input=b"", capture_output=True, timeout=8).returncode == 2
+            print("PASS held EOF", phase)
