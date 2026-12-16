@@ -37,7 +37,11 @@ class Turn(unittest.TestCase):
                 self.assertIn("<details", doc)
                 self.assertIn("default-src 'none'", doc)
                 self.assertLess(len(doc.encode()), 8192)
-                for token in ("<script", "src=", "href=", "secret", "javascript:", "passed"):
+                expected = {"accounts": "video/webm", "startup": "audio/wav"}.get(step)
+                self.assertEqual(doc.count("src="), int(bool(expected)))
+                if expected:
+                    self.assertIn(f'src="data:{expected};base64,', doc)
+                for token in ("<script", "autoplay", "href=", "secret", "javascript:", "passed"):
                     self.assertNotIn(token, doc.lower())
         self.assertFalse(list(self.scratch.iterdir()))
 

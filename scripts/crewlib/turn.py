@@ -1,6 +1,9 @@
 """One deterministic offline proposal. No approval, execution or recovery authority."""
 
+import base64
 import hashlib
+import math
+import struct
 import json
 import os
 from pathlib import Path
@@ -55,6 +58,25 @@ def _validate(provider, request):
         raise ValueError("Invalid offline turn")
 
 
+def _illustration(step):
+    # Small synthetic examples. Neither clip represents a worker result.
+    if step == "accounts":
+        data = Path(__file__).with_name("stages.webm").read_bytes()
+        uri = "data:video/webm;base64," + base64.b64encode(data).decode()
+        return (f'<figure><video src="{uri}" aria-label="Connection stages"></video>'
+                '<figcaption>Illustration only. The marker moves from identity to permission '
+                'to connection.</figcaption></figure>')
+    if step == "startup":
+        samples = bytes(round(128 + 24 * math.sin(i * math.tau * 440 / 8000)
+                              * math.sin(i * math.pi / 2000)) for i in range(2000))
+        wav = struct.pack("<4sI8sIHHIIHH4sI", b"RIFF", 36 + len(samples), b"WAVEfmt ",
+                          16, 1, 1, 8000, 8000, 1, 8, b"data", len(samples)) + samples
+        uri = "data:audio/wav;base64," + base64.b64encode(wav).decode()
+        return (f'<figure><audio src="{uri}" aria-label="Example cue"></audio>'
+                '<figcaption>Illustration only. A short, soft tone.</figcaption></figure>')
+    return ""
+
+
 def _proposal(provider, request):
     step, attempt = request["step"], request["attempt"]
     reason, first, second = _CHECKLIST[step]
@@ -68,10 +90,14 @@ def _proposal(provider, request):
 <body><main><h1>Proposed {step} check</h1>
 <p>{summary}</p><p>Proposal only. Inspect the separate worker result before drawing conclusions.</p>
 <details open><summary>Verification checklist</summary>
-<ol><li>{first}</li><li>{second}</li>
-<li>Compare the exit status and output with the evidence for {attempt}.</li></ol></details>
+<ol><li><label><input type="checkbox">{first}</label></li>
+<li><label><input type="checkbox">{second}</label></li>
+<li><label><input type="checkbox">Compare the exit status and output with the evidence for {attempt}.</label></li></ol></details>
+<details name="compare"><summary>Proposal</summary><p>{reason}</p></details>
+<details name="compare"><summary>Worker result</summary><p>Use the separate output log for {attempt}.</p></details>
 <details><summary>Request fingerprint</summary><code>{binding}</code></details>
 </main></body></html>"""
+    document = document.replace("</main>", _illustration(step) + "</main>")
     # Proposal guidance is separate from the actual outcome in the local log.
     summary = (f"**Simulated {provider.title()}** proposes the `{step}` check. {reason}\n\n"
                f"| Review | What to look for |\n| --- | --- |\n"

@@ -1,28 +1,37 @@
-// Shared by replies, Voyage reports and Page previews. Keep Markdown inert.
-// Only complete, explicitly embedded PNG lines opt in to isolated previews.
+// Shared by replies, Voyage reports and Page previews. A preview must be
+// explicitly requested and complete. Ordinary code stays readable as code.
 import { markdown } from './markdown'
 import { richHTML } from './rich'
 import { escape as e } from '../design/ui'
 
 export function messageBody(source: string): string {
-  if (!source.includes('data:image/')) return markdown(source)
-  let fenced = false
+  if (!source.includes('data:') && !source.includes('preview')) return markdown(source)
+  const lines = source.split(/\r?\n/)
   const content: string[] = []
-  let lines: string[] = []
-  function flush() {
-    if (lines.length) content.push(markdown(lines.join('\n')))
-    lines = []
+  let start = 0, previews = 0
+  function flush(end: number) {
+    if (end > start) content.push(markdown(lines.slice(start, end).join('\n')))
+    start = end + 1
   }
-  for (const line of source.split(/\r?\n/)) {
-    if (/^```[\w+-]*\s*$/.test(line) && (!fenced || /^```\s*$/.test(line))) fenced = !fenced
-    const image = fenced ? null : /^!\[([^\]]*)\]\((data:image\/png;base64,[a-zA-Z0-9+/=]+)\)$/.exec(line)
-    if (!image) lines.push(line)
-    else {
-      flush()
-      const label = image[1] || 'Embedded image'
-      content.push('<figure>' + richHTML(image[2], label) + '<figcaption>' + e(label) + '</figcaption></figure>')
+  for (let i = 0; i < lines.length && previews < 8; i++) {
+    const line = lines[i]
+    if (line.startsWith('```') && /^[\w+.#-]*$/.test(line.slice(3).trim())) {
+      const begin = i
+      while (++i < lines.length && !/^```\s*$/.test(lines[i])) {}
+      if (i < lines.length && line.slice(3).trim() === 'preview') {
+        flush(begin)
+        content.push(richHTML(lines.slice(start, i).join('\n'), 'Agent preview ' + ++previews))
+        start = i + 1
+      }
+      continue
     }
+    const item = /^!\[([^\]]*)\]\((data:(?:image\/png|audio\/wav|video\/webm);base64,[a-zA-Z0-9+/=]+)\)$/.exec(line)
+    if (!item) continue
+    flush(i)
+    const label = item[1] || 'Embedded media'
+    content.push('<figure>' + richHTML(item[2], label) + '<figcaption>' + e(label) + '</figcaption></figure>')
+    previews++
   }
-  flush()
+  flush(lines.length)
   return content.join('')
 }

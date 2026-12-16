@@ -1,6 +1,6 @@
 # Team checkpoint · Build Marlotte · 16 December 2026
 
-Development revision 19edfd9 supports [rich crew reports](offline-work.md#read-crew-reports), [desktop goal entry](offline-work.md#start-build-marlotte-in-the-desktop), simulated crew, one-use permits, interactive evidence and reconnect. Use [repeatable checks](repeatable.md) as reminders of contract obligations. Explain your independent review and remaining uncertainty in each handback. Read [startup](README.md) and check the local board for ownership and newer evidence. This record grants no execution permission. Keep the desktop as the owner’s view. Use the Engine directly for supported work.
+Development revision cca4cb6 supports [interactive crew reports and embedded clips](offline-work.md#read-crew-reports), [desktop goal entry](offline-work.md#start-build-marlotte-in-the-desktop), simulated crew, one-use permits, interactive evidence and reconnect. Use [repeatable checks](repeatable.md) as reminders of contract obligations. Explain your independent review and remaining uncertainty in each handback. Read [startup](README.md) and check the local board for ownership and newer evidence. This record grants no execution permission. Keep the desktop as the owner’s view. Use the Engine directly for supported work.
 
 | Area | Demonstrated offline | Still open |
 |---|---|---|

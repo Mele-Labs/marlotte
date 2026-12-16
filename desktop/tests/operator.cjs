@@ -192,11 +192,14 @@ app.whenReady().then(async () => {
     assert(bodies.length===3 && bodies.every(html=>html.includes('<table') && html.includes('<strong>')))
     const published = await run('Array.from(document.querySelectorAll("[data-operator] iframe[data-rich-evidence]"), f=>f.srcdoc)')
     assert(published.length===3 && published.every(src=>src.includes('Verification checklist')))
+    assert(published.every(src=>src.includes('type="checkbox"') && src.includes('name="compare"')))
+    assert(published.some(src=>src.includes('<video controls')) && published.some(src=>src.includes('<audio controls')))
     for (const [place,scope] of [['conversations','.rich-thread'],['home','.rich-page']]) {
       const selector = '[data-place='+place+']'
       await run('document.querySelector('+JSON.stringify(selector)+').click()')
       await until(()=>run('!!document.querySelector('+JSON.stringify(selector+'[aria-current=page]')+')'))
       log('Opening '+place+' '+JSON.stringify(await run('({updates:document.querySelectorAll(".rich-thread .rich-update").length,pages:document.querySelectorAll(".rich-page .rich-update").length,hidden:document.querySelector(".page").hidden})')))
+      if (place === 'conversations') assert(await run('!window.retainedFrame.isConnected'))
       if (place === 'home') await run('document.querySelector(".rich-page").open=true')
       await until(()=>run('!!document.querySelector('+JSON.stringify(scope+' .rich-update')+')?.getClientRects().length'))
       assert.deepEqual(await extract(scope),bodies)
@@ -209,6 +212,8 @@ app.whenReady().then(async () => {
       await sleep(350)
       fs.writeFileSync(base+'/'+place+'.png',(await wc.capturePage()).toPNG())
     }
+    await run('window.pageFrame=document.querySelector(".rich-page iframe");document.querySelector(".rich-page").open=false')
+    await until(()=>run('!window.pageFrame.isConnected'))
     log('PASS matching message bodies and sandbox documents on all three surfaces')
   }
   assert(!win.isVisible() && !win.isFocused())

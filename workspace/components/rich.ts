@@ -1,3 +1,5 @@
+import { media } from './media'
+import { reportStyle, reportHash } from './report-style'
 import { escape as e } from '../design/ui'
 
 // Small static PNG subset. Check canonical encoding, chunk framing and CRCs,
@@ -54,27 +56,60 @@ const envelope = `<!doctype html>
 const tags = new Set(('main article section h1 h2 h3 h4 h5 h6 p details summary ul ol li ' +
   'pre code strong em b i blockquote table caption thead tbody tfoot tr th td figure figcaption').split(' '))
 
+// Match whole control shapes before generic tags. Never copy input attributes.
+// The empty sandbox leaves native disclosure and checkbox state in this frame.
+const pieces = /<(?:video|audio) [^<>]*><\/(?:video|audio)>|<details name="compare">\s*<summary>([^<]{1,256})<\/summary>|<label>\s*<input type="checkbox">([^<]{1,512})<\/label>|[^<]+|<[^<>]*>|</g
+const flow = new Set(['main', 'article', 'section', 'blockquote', 'li', 'details', 'figure', 'td', 'th'])
+
+function literal(text: string): string {
+  return e(text).replace(/&amp;(amp|lt|gt|quot|#39);/g, '&$1;')
+}
+
 // Never parse supplied markup in the host DOM. Accept a complete proposal
 // envelope or a balanced fragment. Any unsupported part rejects the whole view.
 function passive(source: string, label: string): string | null {
   const text = source.trim().replaceAll('\r\n', '\n')
   if (text.startsWith(pngPrefix)) return png(text, label)
+  if (text.startsWith('data:')) return media(text, label)
   const body = text.startsWith(envelope)
     ? /^<title>Offline proposal for [a-z-]+<\/title><\/head>\n<body>([\s\S]*)<\/body><\/html>$/.exec(text.slice(envelope.length))?.[1]
     : text
   if (!body?.startsWith('<') || body.includes('\x00')) return null
   const stack: string[] = []
   const output: string[] = []
-  let images = 0, visible = false
-  for (const [part] of body.matchAll(/[^<]+|<[^<>]*>|</g)) {
+  let clips = 0, images = 0, visible = false
+  let panels = 0, checks = 0, comparisonDepth = 0
+  for (const [part, summary, task] of body.matchAll(pieces)) {
     if (output.length >= 4096) return null
-    if (!part.startsWith('<')) {
+    if (summary !== undefined || task !== undefined) {
+      const parent = stack.at(-1)
+      if (stack.some(tag => ['summary', 'pre', 'code'].includes(tag))) return null
+      if (parent && !flow.has(parent) && !(task !== undefined && parent === 'p')) return null
+      if (summary !== undefined) {
+        if (!summary.trim() || comparisonDepth || ++panels > 16 || stack.length >= 32) return null
+        comparisonDepth = stack.push('details')
+        const open = panels === 1 ? ' open' : ''
+        output.push('<details name="compare"' + open + '><summary>' + literal(summary) + '</summary>')
+      } else {
+        if (!task.trim() || ++checks > 64) return null
+        output.push('<label><input type="checkbox"> ' + literal(task.trim()) + '</label>')
+      }
+      visible = true
+    } else if (!part.startsWith('<')) {
       if (!stack.length && part.trim()) return null
       if (part.trim()) visible = true
-      output.push(e(part).replace(/&amp;(amp|lt|gt|quot|#39);/g, '&$1;')
+      output.push(literal(part)
         .replace(/[a-f0-9]{16}(?=[a-f0-9])/g, '$&<wbr>'))
     } else if (part === '<br>' || part === '<hr>') output.push(part)
-    else if (part.startsWith('<img ')) {
+    else if (part.startsWith('<audio ') || part.startsWith('<video ')) {
+      const clip = /^<(audio|video) src="([^"]+)" aria-label="([^"]{1,256})"><\/\1>$/.exec(part)
+      if (!clip || !clip[3].trim() || !clip[2].startsWith('data:' + clip[1] + '/') ||
+          ++clips > 2 || stack.some(tag => ['summary', 'pre', 'code'].includes(tag))) return null
+      const player = media(clip[2], clip[3])
+      if (!player) return null
+      output.push(player)
+      visible = true
+    } else if (part.startsWith('<img ')) {
       const match = /^<img src="([^"]+)" alt="([^"]{1,256})">$/.exec(part)
       if (!match || ++images > 4) return null
       const image = png(match[1], match[2])
@@ -84,12 +119,18 @@ function passive(source: string, label: string): string | null {
       const match = /^<(\/?)([a-z1-6]+)>$/.exec(part === '<details open>' ? '<details>' : part)
       if (!match || !tags.has(match[2])) return null
       if (match[1]) {
+        if (stack.length === comparisonDepth) comparisonDepth = 0
         if (stack.pop() !== match[2]) return null
-      } else if (stack.push(match[2]) > 32) return null
+      } else {
+        if (match[2] === 'summary' && comparisonDepth === stack.length && comparisonDepth) return null
+        if (stack.push(match[2]) > 32) return null
+      }
       output.push(part)
     }
   }
-  return !stack.length && (images || visible) ? output.join('') : null
+  if (stack.length || !(images || visible)) return null
+  const note = checks ? '<p class="preview-note">Checks stay in this preview and reset when it reloads.</p>' : ''
+  return note + output.join('')
 }
 
 export function richHTML(source: string, label: string): string {
@@ -102,7 +143,7 @@ export function richHTML(source: string, label: string): string {
       source.trim() ? 'This format cannot be previewed safely.' : 'This item is empty.'
     return '<section data-rich-evidence><strong>' + e(title) + '</strong><p>' + reason + '</p>' + original + '</section>'
   }
-  const page = `<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="${policy}; img-src data:"><meta name="color-scheme" content="light dark"></head><body>${content}</body></html>`
+  const page = `<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="${policy}; img-src data:; media-src data:; style-src 'sha256-${reportHash}'"><meta name="color-scheme" content="light dark"><style>${reportStyle}</style></head><body>${content}</body></html>`
   return `<iframe data-rich-evidence title="${e(title)}" sandbox="" referrerpolicy="no-referrer" srcdoc="${e(page)}"></iframe>` +
-    (content.includes('<img ') ? original : '')
+    (/<(?:img|video|audio) /.test(content) ? original : '')
 }

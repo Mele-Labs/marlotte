@@ -149,6 +149,18 @@ Before a live trial, qualify isolated runtimes and establish stable Claude princ
 
 After an offline crew return, inspect the assignment in the Voyage, read Crew updates in Conversations in a fresh operator profile, or open the generated report under Pages on Ship Home. These are views of the same verified returns. The report is read-only. Personal notes have a separate local Markdown preview and stay out of the crew report.
 
-Use Markdown tables, task lists, quotations and fenced code for replies. A standalone embedded PNG can carry a screenshot. For richer evidence the offline worker supplies review.html. The sandbox allows passive content including expandable details and validated PNGs. Scripts, navigation and remote assets are unavailable. Check the explanation and readable source when a preview is refused. Keep originals with the evidence. These previews cover a subset of possible formats.
+Use Markdown tables, task lists, quotations and fenced code for replies. To present a working example in a message or Page preview, use a complete preview block. Keep a short explanation outside it. The offline worker can put the same fragment directly in review.html.
 
-Run scripts/check-operator-desktop with the documented Electron and binary paths and --compose to compare the three views and check selection across refresh. Inspect the captures for readability and correct attribution as well. A matching body alone cannot establish either.
+````markdown
+```preview
+<details name="compare"><summary>Before</summary><p>Opening the report reset the selection.</p></details>
+<details name="compare"><summary>After</summary><p>The selection survives a refresh.</p></details>
+<label><input type="checkbox">Try selecting text before the next update.</label>
+```
+````
+
+The first comparison opens initially. Opening another closes its sibling. Checks affect only the local preview. They grant no authority, never update assignments and reset on reload. The desktop replaces media frames on closure or departure to stop playback. Keep original evidence available separately. The preview accepts balanced, supported markup. Scripts, custom styles, navigation, forms and remote resources are unavailable. Inspect the fallback explanation and escaped source if the content cannot be previewed.
+
+For a small attachment use a standalone Markdown image line with a label and a base64 data URI of type image/png, audio/wav or video/webm. Inside a preview use `<img src="…" alt="…">`, `<audio src="…" aria-label="…"></audio>` or `<video src="…" aria-label="…"></video>` with the same URIs. Provide a caption or transcript. Native controls require deliberate playback. The initial decoders accept a limited static PNG, PCM WAV and silent VP8 WebM subset. The renderer limits previews to eight per message, 262144 characters each, at most two clips per fragment and 30 seconds per clip. Transport limits may be smaller. The simulated provider response fits in 12288 bytes total. The example video in scripts/crewlib/stages.webm is a synthetic three-stage marker, unrelated to measured progress.
+
+Run scripts/check-operator-desktop with the documented Electron and binary paths and --compose. Compare the three views, refresh continuity and player teardown. Inspect attribution and readability independently. For muted playback and keyboard checks, run `node tools/build.mjs` from workspace, then `REPORTS="$LAB/run/evidence" node tools/reports.cjs` using the lab directory from that trial. The browser test uses offline Chromium. Verify actual audio quality, keyboard and assistive technology with the owner before broader use. Run `node --test desktop/tests/rich.cjs desktop/tests/media.cjs` from the repository root for structural checks. When reviewing a style change, update reportHash to the base64 SHA-256 of the exact CSS string and confirm both desktop and frame policies match.

@@ -39,7 +39,7 @@ function render(src, rev) {
   )
   const css = src.get('design/theme.css').toString()
   if (/@import|url\s*\(|<\/style/i.test(css)) throw Error('External or embedded stylesheet input')
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><title>Marlotte · ${rev}</title><style>${css}</style><body><div class="dev">Simulation · ${rev}<span class="grow"></span><button id="profile">Switch example</button><button id="reset">Reset</button><button id="theme">Appearance</button></div><main-host></main-host><script>
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'"><title>Marlotte · ${rev}</title><style>${css}</style><body><div class="dev">Simulation · ${rev}<span class="grow"></span><button id="profile">Switch example</button><button id="reset">Reset</button><button id="theme">Appearance</button></div><main-host></main-host><script>
  const art=${JSON.stringify(assets)}
  const modules={${modules.replaceAll('</script', '<\\/script')}}
  const cache={}
