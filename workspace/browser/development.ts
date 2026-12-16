@@ -1,4 +1,4 @@
-import { operatorHTML, type OperatorView } from '../components/operator'
+import { operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
@@ -930,7 +930,7 @@ void start()
 type Port = {
   operator?: boolean
   act?(action: string, head: number): Promise<boolean>
-  observe(): Promise<OperatorView | null>
+  observe(): Promise<OperatorView | (RecoveryView & { recovery: true }) | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
   read(): Promise<Journey | BuildJourney | null>
@@ -1075,6 +1075,21 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
       const focused = pane.querySelector<HTMLButtonElement>('[data-operator-action]:focus')?.dataset.operatorAction
+      if (data && 'recovery' in data) {
+        goal.textContent = 'Voyage supervision lost'
+        context.textContent = 'Current progress unknown · Read only'
+        entry.disabled = false
+        entry.querySelector('span')!.textContent = 'Review records'
+        rail.hidden = menu.hidden = false
+        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        const wasInside = pane.contains(document.activeElement)
+        pane.innerHTML = recoveryHTML(data)
+        if (!pane.hidden) {
+          if (wasInside) pane.focus({ preventScroll: true })
+          main.scrollTop = 0
+        }
+        return
+      }
       const expanded = Array.from(pane.querySelectorAll('details'), el => el.open)
       const active = Array.from(pane.querySelectorAll('summary')).findIndex(el => el === document.activeElement)
       const top = main.scrollTop

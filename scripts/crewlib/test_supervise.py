@@ -1,10 +1,13 @@
 """Run with python3 -IB scripts/crewlib/test_supervise.py. Retains private logs."""
 
+import json
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +30,11 @@ class Supervisor(unittest.TestCase):
             [sys.executable, "-IB", "-c", program, "$(touch unwanted)"],
             self.cwd, {"ONLY": "synthetic"}, timeout, self.stop, self.log,
         )
+
+    def injected(self, program):
+        # Patches belong inside the watchdog, not its client.
+        return supervise._supervise([sys.executable, "-IB", "-c", program], self.cwd,
+                                    {}, 5, self.stop, self.log, lambda: False)
 
     def test_contract(self):
         result = self.invoke("""
@@ -70,6 +78,7 @@ while True:
     os.write(1, b'x'*65536)
 """)
         self.assertEqual(result["status"], "stopped")
+        self.assertFalse(self.log.with_suffix(".interruption.json").exists())
         self.assertEqual(result["exit"], -signal.SIGKILL)
         self.assertFalse(supervise._group(result["pid"]))
         self.assertLessEqual(self.log.stat().st_size, supervise.LOG_LIMIT)
@@ -93,20 +102,115 @@ if os.fork() == 0:
 
     def test_log_sync_failure(self):
         with patch.object(os, "fsync", side_effect=OSError("synthetic")):
-            result = self.invoke("print('done')")
+            result = self.injected("print('done')")
         self.assertEqual(result["status"], "unknown")
         self.assertEqual(result["exit"], 0)
 
     def test_stop_observation_failure(self):
-        with patch.object(supervise, "_latched", side_effect=[False, False, OSError("synthetic")]):
-            result = self.invoke("import time; time.sleep(10)")
+        original = supervise._watch
+
+        def faulty_watch(*args):
+            with patch.object(supervise, "_latched", side_effect=OSError("synthetic")):
+                return original(*args)
+
+        with patch.object(supervise, "_watch", faulty_watch):
+            result = self.injected("import time; time.sleep(10)")
         self.assertEqual(result["status"], "unknown")
         self.assertFalse(supervise._group(result["pid"]))
 
     def test_unconfirmed_group(self):
         with patch.object(supervise, "_group", return_value=True), \
              patch.object(supervise, "_GRACE", 0.02), patch.object(supervise, "_DRAIN", 0.1):
-            self.assertEqual(self.invoke("pass")["status"], "unknown")
+            self.assertEqual(self.injected("pass")["status"], "unknown")
+
+
+    def lose_owner(self, program):
+        self.log = self.cwd / "work.log"
+        record = self.cwd / "work.interruption.json"
+        script = """
+import sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import supervise
+root = Path.cwd()
+supervise.run([sys.executable, '-IB', '-c', sys.argv[2]], root, {},
+              10, root / 'stop', root / 'work.log')
+"""
+        with subprocess.Popen([sys.executable, "-IB", "-c", script,
+                               str(Path(supervise.__file__).parent), program],
+                              cwd=self.cwd, env={}) as owner:
+            ready = self.cwd / "ready"
+            deadline = time.monotonic() + 5
+            while not ready.exists():
+                if owner.poll() is not None or time.monotonic() > deadline:
+                    owner.kill()
+                    self.fail("worker failed to signal readiness")
+                time.sleep(.01)
+            start = time.monotonic()
+            owner.kill()
+            self.assertEqual(owner.wait(timeout=2), -signal.SIGKILL)
+        while not record.exists():
+            self.assertLess(time.monotonic() - start, 4)
+            time.sleep(.01)
+        data = json.loads(record.read_bytes())
+        self.assertEqual(set(data), {"version", "reason", "status", "pid", "exit"})
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(data["version"], 1)
+        self.assertEqual(data["reason"], "owner_lost")
+        self.assertEqual(data["status"], "drained")
+        self.assertEqual(data["pid"], int((self.cwd / "leader").read_text()))
+        self.assertFalse(supervise._group(data["pid"]))
+        self.assertFalse((self.cwd / "work.process.json").exists())
+        return data
+
+    def test_owner_killed(self):
+        result = self.lose_owner("""
+import os, time
+from pathlib import Path
+Path('leader').write_text(str(os.getpid()))
+os.write(1, b'private worker output')
+Path('ready').touch()
+time.sleep(10)
+""")
+        self.assertEqual(result["exit"], -signal.SIGTERM)
+        self.assertEqual(self.log.read_bytes(), b"private worker output")
+
+    def test_owner_killed_stubborn_descendant(self):
+        result = self.lose_owner("""
+import os, signal, time
+from pathlib import Path
+Path('leader').write_text(str(os.getpid()))
+if os.fork() == 0:
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    os.close(1)
+    os.close(2)
+    Path('descendant').write_text(str(os.getpid()))
+    Path('ready').touch()
+    time.sleep(10)
+else:
+    while True:
+        os.write(1, b'x'*65536)
+""")
+        self.assertEqual(result["exit"], -signal.SIGTERM)
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.cwd / "descendant").read_text()), 0)
+        self.assertLessEqual(self.log.stat().st_size, supervise.LOG_LIMIT)
+
+    def test_unconfirmed_interruption(self):
+        with patch.object(supervise, "_group", return_value=True), \
+             patch.object(supervise, "_GRACE", 0.02), patch.object(supervise, "_DRAIN", 0.1):
+            result = self.injected("pass")
+        self.assertEqual((result["exit"], result["status"]), (0, "unknown"))
+        supervise._interruption(self.log, result)
+        path = self.log.with_suffix(".interruption.json")
+        before = path.read_bytes()
+        self.assertEqual(json.loads(before)["status"], "unknown")
+        with self.assertRaises(FileExistsError):
+            supervise._interruption(self.log, dict(result, status="owner_lost"))
+        self.log.rename(self.cwd / "original")
+        self.assertIsNone(self.invoke("pass")["pid"])
+        self.assertFalse(self.log.exists())
+        self.assertEqual(before, path.read_bytes())
 
 
 if __name__ == "__main__":

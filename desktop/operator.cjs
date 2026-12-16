@@ -14,11 +14,19 @@ const need = condition => { if (!condition) throw Error('Unavailable') }
 async function observe(binding) {
   const {reader, readerHash, directory, bin, session, python, planHash} = binding
   need(digest(reader) === readerHash && digest(join(directory,'plan.json')) === planHash)
-  const {stdout} = await call(python, ['-I','-B',reader,directory,'--bin',bin], {
+  const {stdout} = await call(python, ['-I','-B',reader,directory,'--bin',bin,'--inspect-interruption'], {
     cwd:__dirname, env:{PATH:'/opt/homebrew/bin:/usr/bin:/bin',HOME:__dirname,TMPDIR:join(__dirname,'../../tmp')},
     timeout:12000, maxBuffer:256*1024,
   })
   const data = JSON.parse(stdout)
+  if (data.recovery === true) {
+    const {receipt,operation,pending,stopped,drain} = data
+    need(data.session === session && typeof pending === 'boolean' && typeof stopped === 'boolean' &&
+      ['observed','unknown'].includes(drain) && ((receipt === null && operation === null) ||
+      (Number.isSafeInteger(receipt) && receipt > 0 && typeof operation === 'string' &&
+       /^assignment[.][a-z]+$/.test(operation))))
+    return {session,recovery:true,receipt,operation,pending,stopped,drain}
+  }
   need(data.session === session && Number.isSafeInteger(data.head) && data.head >= 0 &&
        typeof data.goal === 'string' && typeof data.approved === 'boolean' &&
        typeof data.mode === 'string' && Array.isArray(data.steps) && data.steps.length <= 8)
@@ -77,11 +85,13 @@ async function open(pkg, handle, broadcast) {
     try {
       current = exists('closure.json') ? stamp(cfg) : undefined
       const data = current && current === previous && view ? view : await observe(cfg)
-      if (data.head >= head) next = decorate(data)
+      if (data.recovery) next = data
+      else if (data.head >= head) next = decorate(data)
     } catch { next = null }
     if (closed || ticket !== generation) return
     previous = current
-    if (next) head = next.head
+    if (next?.recovery) held = true
+    else if (next) head = next.head
     if (JSON.stringify(view) !== JSON.stringify(next)) {
       view = next
       broadcast('voyage-changed')

@@ -89,3 +89,25 @@ Append `--controls` for a fresh desktop-driven run or `--stop` for interruption 
 ## Operator checks
 
 With the staged tools available, run `python3 -IB scripts/crewlib/test_supervise.py` and `python3 -IB scripts/crewlib/test_operator.py "$ROOT/bin"`. The tests use separate private directories. They cover stale approval, receipt identity, replay refusal, evidence tampering and Stop before and during execution. A stopped run exits with code 2 after confirmed reconciliation. A pending mutation or uncertain process exit requires inspection.
+
+## Inspect an interrupted supervisor
+
+An operator can disappear between a worker starting and a receipt arriving. Keep the original private directory, checkout and tools. Never approve again to find out what happened. With the matching trusted tools, run
+
+```sh
+scripts/voyage-view "$DIR" --bin "$ROOT/bin" --inspect-interruption
+```
+
+If the operator lock is free and the closing witness is missing, the command checks the local receipt and intent sequence without opening the Engine. The desktop shows the same observations in a read-only recovery view. A missing or inconsistent record can prevent inspection. The latest saved receipt describes past work. A pending operation may already have taken effect. STOP records a request. None of these establishes a current Engine head.
+
+A separate watchdog monitors the direct operator through result acknowledgment. On owner loss it asks the worker group to exit, escalates if necessary and writes a private interruption record beside the log when possible. Observed drain requires the leader's exit, group absence and closed output. It says nothing about escaped descendants, remote processing or charges. Missing evidence, loss of both processes, a crash after acknowledgment or write failure can leave the outcome unknown.
+
+Match the session, step, attempt, intent, receipts and any evidence with the original operator. Check for local effects even if a report never arrived. Preserve the hold when a clean closing witness or authoritative outcome is missing. There is no automatic replay, takeover or unsealed restore.
+
+For a repeatable trial add `--loss` to the desktop check above. This creates a fresh startup-only Voyage, terminates only that fixture's operator after the worker starts and reopens the record twice. Compare the screenshot with the start receipt and interruption record. Confirm the original files stayed unchanged and no retry is offered.
+
+## Provider qualification boundary
+
+The offline accounts assignment includes synthetic custody, restart and readiness tests. Bootstrap the shared host record only during explicit first enrollment. Retain its digest independently of the record and both profiles. On restart use the retained digest to reopen the same custody for both providers. Missing, held, partly initialized or replaced records require investigation. Never bootstrap to clear a hold.
+
+Before a live trial, qualify isolated runtimes and establish stable Claude principal and organization identity and Codex user and workspace identity. Account checks need separate attended permission. They do not authorize an assignment. Require a one-use Engine work grant bound to the exact attempt, revision, identity, permitted data and tools, network, payer and spend limit. Recheck expiry and revocation before sending. Reconcile uncertain remote results against the original attempt. No live dispatch is enabled by these checks.
