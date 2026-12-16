@@ -56,3 +56,15 @@ If a reply is missing or the Engine reports a hold, preserve the directory and r
 ## Where CLI and MCP fit
 
 This helper accepts one JSON request per line on standard input. See the [request types](../crates/marlotte-engine-api/src/interaction/build.rs). The separate experimental assignment host supports CLI and MCP clients. Those clients can propose work, claim scoped assignments and attach evidence under their respective permissions. They do not yet share this desktop store. A successful local check establishes neither provider authentication nor permission to run agents.
+
+## Preview a development Engine update
+
+Run [engine-preview](../scripts/engine-preview) on macOS with two trusted, distinct offline builds of the helper. Supply the paths and SHA-256 digests from the corresponding reviewed build records. Preserve each build in a separate directory under its original name. A digest calculated from an unknown download does not establish trust.
+
+```sh
+scripts/engine-preview "$OLD/build_marlotte" "$OLD_SHA256" "$NEW/build_marlotte" "$NEW_SHA256"
+```
+
+The command creates a new private lab and prints its location. It starts a plan, previews the candidate with a copy of the store, then selects it after the old process exits. It records a separate test approval on the candidate, verifies the old reader against a copy of that newer state, and selects the earlier build again. Look for the final check that the current SQLite database and seal stayed byte-for-byte identical through rollback. The approval should survive.
+
+On failure keep the directory, including any intent without a completion record. Do not reuse that lab. Each invocation is a separate compatibility test. This covers the planning profile only. It does not install software, migrate an active Voyage or establish that a signed desktop update is safe.
