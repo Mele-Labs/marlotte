@@ -5,6 +5,7 @@ repository, evidence directory and private root, and removes them.
 
     python3 -B scripts/d3-c2/test_enrollment.py
 """
+import errno
 import json
 import os
 from pathlib import Path
@@ -290,7 +291,14 @@ class ReviewFindings(Fixture):
     def test_non_utf8_name(self):
         s = self.prepared()
         name = os.fsdecode(b"caf\xe9.txt")
-        (s.work / name).write_text("bytes\n")
+        try:
+            stream = (s.work / name).open("xb")
+        except OSError as error:
+            if error.errno != errno.EILSEQ:
+                raise
+            self.skipTest("Filesystem rejects non-UTF-8 filenames (EILSEQ)")
+        with stream:
+            stream.write(b"bytes\n")
         self.assertIn(name, s.guard()["untracked"])
         s.checkpoint()
         s.restore()
