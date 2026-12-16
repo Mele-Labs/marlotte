@@ -4,6 +4,8 @@ How to build, test and run each part of Marlotte as it exists today. For what is
 
 Each command below has a mark. **Verified** means it was run from a clean checkout ([how](#how-this-page-was-verified)). **CI** means a workflow runs it today. **Read** means it was taken from the source and not run. **Unverified** means nobody has checked it.
 
+For a local Voyage without Electron, see [Run the Engine without a window](headless.md).
+
 ## Start an assignment
 
 Identify the revision you will change and the behaviour you can demonstrate there. The commands on this page describe the checkout that supplied their evidence. A design specimen, a passing example and a shipping capability answer different questions.
