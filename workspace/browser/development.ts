@@ -1,3 +1,4 @@
+import { journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
@@ -34,6 +35,7 @@ declare global {
     prepareClose(): Promise<boolean>
   }
 }
+let journey: ReturnType<typeof attachJourney>
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
 const editor = root.querySelector('textarea')!
@@ -51,7 +53,7 @@ const p = preferences({
     })
   },
 })
-const panel = settings(root, p, 'Marlotte Development', () => editor.focus())
+const panel = settings(root, p, 'Marlotte Development', () => journey?.visible() ? journey.focus() : editor.focus())
 let data: State, incoming: State | undefined, saving: Promise<void> | undefined
 let dirty = false,
   blocked = false,
@@ -216,7 +218,7 @@ function refreshBar() {
       (work.snapshot.state==='idle' || work.followUp) ? (new TextEncoder().encode(editor.value).length>4096 ? 'Use up to 4,096 bytes.' : work.followUp?'One follow-up available. Only your new instruction is sent.':'') :
       '')
   } else {
-    note.textContent = turn.historyNotice() ? '' : turn.problem() ||
+    note.textContent = journey ? 'Offline example. Conversation drafts stay on this Mac.' : turn.historyNotice() ? '' : turn.problem() ||
       (!turn.single && turn.active() && draft.text ? p.word('wait') : '')
   }
   note.classList.toggle('routine-wait', !work && !retained && !turn.problem())
@@ -248,7 +250,7 @@ function refresh() {
     last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
   link.querySelector('strong')!.textContent =
     last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
-  link.querySelector('small')!.textContent = turn.hidden() ? turn.historyNotice() || turn.problem() :
+  link.querySelector('small')!.textContent = journey ? 'Drafts only in this offline example' : turn.hidden() ? turn.historyNotice() || turn.problem() :
     (last?.route ?? turn.route) + (data.conversations.text ? ' · Draft in progress' : '')
   if (page.hidden) return
   const list = page.querySelector<HTMLElement>('.thread')!
@@ -642,6 +644,7 @@ function show() {
     if ((btn.dataset.place ?? btn.dataset.link) === data.place) btn.setAttribute('aria-current', 'page')
     else btn.removeAttribute('aria-current')
   }
+  journey?.select()
 }
 function paint() {
   document.documentElement.dataset.theme = String(p.get('theme'))
@@ -800,6 +803,7 @@ async function start() {
       // A second click or a new edit can start a different write while waiting.
       if (saving) await saving
       if (saving || dirty || blocked || frozen || composing || staging) return
+      journey?.leave()
       data.place = btn.dataset.place as Place
       show()
       save(false, false)
@@ -825,6 +829,14 @@ async function start() {
     editor.focus()
     editor.select()
   }
+  journey = attachJourney(root, async () => {
+    if (blocked || frozen || composing) return false
+    capture()
+    if (staging) await rotation
+    if (saving) await saving
+    return !(saving || dirty || blocked || frozen || composing || staging)
+  })
+  if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
   const trigger = root.querySelector<HTMLButtonElement>('header .ship')!
@@ -860,7 +872,7 @@ async function start() {
       if (!menu.hidden && !menu.contains(node) && !trigger.contains(node)) dismiss(false)
     })
   const visit = (id: string) => root.querySelector<HTMLButtonElement>('[data-place=' + id + ']')!.click()
-  for (const item of items) item.onclick = () => {
+  for (const item of items) if (item !== journey?.menu) item.onclick = () => {
     dismiss()
     if (item.dataset.link === 'settings') panel.open(undefined, trigger)
     else visit(item.dataset.link!)
@@ -873,7 +885,7 @@ async function start() {
       refreshBar()
       return
     }
-    if (dialog.open || scope.open || composing || frozen) return
+    if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
       panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
@@ -898,3 +910,204 @@ async function start() {
   port.ready()
 }
 void start()
+
+type Port = {
+  read(): Promise<Journey | null>
+  command(op: string, head: number): Promise<boolean>
+  file(op: string, attempt: string, manifest: string, index: number): Promise<string | boolean>
+  close(): Promise<void>
+  changed(fn: () => void): () => void
+  dismissed(fn: (reason: string) => void): () => void
+}
+function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
+  const port = (window as Window & { offlineVoyage?: Port }).offlineVoyage
+  if (!port) return
+  const get = (s: string) => root.querySelector<HTMLElement>(s)!
+  const home = get('.private'),
+    page = get('.page'),
+    main = get('main'),
+    path = get('.current')
+  const pane = document.createElement('section')
+  pane.className = 'journey'
+  pane.hidden = true
+  pane.tabIndex = -1
+  main.append(pane)
+  const heading = document.createElement('h2')
+  heading.textContent = 'Voyages'
+  const entry = document.createElement('button')
+  entry.className = 'nav'
+  entry.innerHTML = route
+  const rail = entry.cloneNode(true) as HTMLButtonElement
+  const menu = entry.cloneNode(true) as HTMLButtonElement
+  menu.setAttribute('role', 'menuitem')
+  menu.dataset.journeyLink = 'true'
+  home.querySelector('h2')!.before(heading, entry)
+  get('nav').append(rail)
+  get('[data-link=settings]').before(menu)
+  const layer = document.createElement('dialog')
+  layer.className = 'inspection'
+  layer.setAttribute('aria-label', 'Evidence preview')
+  layer.innerHTML = '<div><b>Agent presentation · Offline</b><button>Close</button></div>'
+  root.append(layer)
+  const note = document.createElement('p')
+  note.setAttribute('role', 'status')
+  let state: Journey | null = null,
+    revision = 0,
+    pending = false,
+    opener: HTMLButtonElement | undefined
+  function dismiss(reason: string) {
+    if (!layer.open) return
+    layer.close()
+    note.textContent =
+      reason === 'closed'
+        ? ''
+        : reason === 'expired'
+          ? 'Preview expired. Open again to restart.'
+          : 'Preview unavailable. Check the evidence before retrying.'
+    if (opener?.isConnected) opener.focus({ preventScroll: true })
+    else pane.focus({ preventScroll: true })
+    opener = undefined
+  }
+  layer.querySelector('button')!.onclick = () => void port.close()
+  layer.oncancel = (e) => {
+    e.preventDefault()
+    void port.close()
+  }
+  function select() {
+    if (pane.hidden) return
+    if (!blocked && status.textContent === p.word('saved')) status.textContent = ''
+    home.hidden = true
+    page.hidden = true
+    path.removeAttribute('data-word')
+    path.textContent = 'Page labels / Home'
+    for (const el of root.querySelectorAll('[data-place],[data-link]'))
+      el.removeAttribute('aria-current')
+    for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
+  }
+  function leave() {
+    pane.hidden = true
+    for (const el of [rail, menu]) el.removeAttribute('aria-current')
+  }
+  const visit = async () => {
+    get('#destinations').hidden = true
+    get('.ship').setAttribute('aria-expanded', 'false')
+    if (!(await canLeave())) return
+    pane.hidden = false
+    select()
+    main.scrollTop = 0
+    pane.focus()
+  }
+  entry.onclick = rail.onclick = menu.onclick = visit
+  const update = async () => {
+    const ticket = ++revision
+    const s = await port.read().catch(() => null)
+    if (ticket !== revision) return
+    if (state && s && s.head < state.head) return
+    if (
+      s &&
+      state &&
+      s.head === state.head &&
+      s.busy === state.busy &&
+      s.continueStep === state.continueStep
+    )
+      return
+    const prior = state
+    const details = Array.from(
+      pane.querySelectorAll<HTMLDetailsElement>('details[data-proof][open]'),
+    )
+    const focus = document.activeElement
+    const focused = pane.contains(focus)
+    const top = main.scrollTop
+    state = s
+    pane.innerHTML = s
+      ? journeyHTML(s)
+      : '<h1>Voyage unavailable</h1><p>The connection or evidence could not be verified. Nothing will be repeated. Check the last recorded action before continuing.</p>'
+    for (const el of pane.querySelectorAll<HTMLDetailsElement>('details[data-proof]')) {
+      const old = details.find((d) => d.dataset.proof === el.dataset.proof)
+      const matches = (a: Journey['artifacts'][number]) => a.step === el.dataset.proof
+      // Keep the same controls only when their bound references and positions still match.
+      if (
+        old &&
+        prior &&
+        s &&
+        s.artifacts.some(matches) &&
+        JSON.stringify(s.artifacts.filter(matches)) ===
+          JSON.stringify(prior.artifacts.filter(matches)) &&
+        s.artifacts.every((a, i) => !matches(a) || prior.artifacts[i]?.attempt === a.attempt)
+      )
+        el.replaceWith(old)
+    }
+    pane.append(note)
+    if (focused)
+      (focus instanceof HTMLElement && focus.isConnected ? focus : pane).focus({
+        preventScroll: true,
+      })
+    if (!pane.hidden) main.scrollTop = top
+  }
+  pane.onclick = async (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>('button')
+    const s = state
+    if (!btn || !s || pending) return
+    note.textContent = ''
+    const op = btn.dataset.journey
+    if (op) {
+      pending = true
+      btn.disabled = true
+      try {
+        if (!(await port.command(op, s.head)))
+          note.textContent = 'Check the current plan before continuing.'
+      } catch {
+        note.textContent = 'Reply unconfirmed. Check the last recorded action.'
+      } finally {
+        pending = false
+        await update()
+        btn.disabled = false
+      }
+      return
+    }
+    const action = btn.dataset.file
+    const item = s.artifacts[Number(btn.dataset.index)]
+    if (!action || !item) return
+    const section = btn.closest('section')!
+    const status = section.querySelector('output')!
+    try {
+      if (action === 'open') {
+        const agent = item.worker === 'mcp' ? 'Navigator' : 'Surveyor'
+        layer.querySelector('b')!.textContent =
+          item.title + ' · ' + agent + ' · ' + item.revision + ' · Offline'
+        opener = btn
+        layer.showModal()
+      }
+      const value = await port.file(action, item.attempt, item.manifest, item.index)
+      if (!value) throw Error()
+      if (action === 'read') {
+        const pre = section.querySelector('pre')!
+        pre.textContent = String(value)
+        pre.hidden = !pre.hidden
+      }
+      if (action === 'copy') status.textContent = 'Saved in the private test folder · ' + value
+    } catch {
+      if (action === 'open') dismiss('failed')
+      status.textContent = 'Evidence unavailable.'
+    }
+  }
+  const off = port.changed(() => void update()),
+    closed = port.dismissed(dismiss)
+  window.addEventListener(
+    'pagehide',
+    () => {
+      off()
+      closed()
+    },
+    { once: true },
+  )
+  void update()
+  return {
+    select,
+    leave,
+    menu,
+    visible: () => !pane.hidden,
+    focus: () => pane.focus(),
+    inspecting: () => layer.open,
+  }
+}

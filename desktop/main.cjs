@@ -1,14 +1,22 @@
 const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog } = require('electron')
 const { join } = require('node:path')
-protocol.registerSchemesAsPrivileged([
-  { scheme: 'development', privileges: { standard: true, secure: true } },
-])
+
 process.umask(0o077)
 const { desktop } = require('./profile.cjs')
 const startup = require('./startup.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { silent, codex } = pkg
+const journey = pkg.main === 'journey-test.cjs'
+if (journey || Object.hasOwn(pkg, 'voyage')) {
+  if (!journey || pkg.voyage?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
+      silent !== true || pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
+      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base)) process.exit(2)
+}
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'development', privileges: { standard: true, secure: true } },
+  ...(journey ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
+])
 // Electron's default data folder for this app is the development profile
 // itself. startup.launch holds every Chromium path in a private folder until
 // the profile is verified and owned, so nothing is written into an
@@ -97,10 +105,11 @@ async function start(root) {
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
+  const voyage = journey ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
     : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
-  const chat = work ? undefined : require(codex ? './attended.cjs' : './conversation.cjs')(root, port, broadcast)
+  const chat = work || voyage ? undefined : require(codex ? './attended.cjs' : './conversation.cjs')(root, port, broadcast)
   function projection() {
     const current = work && work.view()
     if (!current) return undefined
@@ -126,6 +135,7 @@ async function start(root) {
   // A persisted copy alone cannot authorize a send, even on restart.
   let capture
   handle('turn-send', async (sender, text, revision) => {
+    if (journey) return false
     if (capture?.sender !== sender || capture.revision !== revision) return false
     const {kind:captureKind,enrollment,text:source}=capture
     capture = undefined
@@ -145,6 +155,7 @@ async function start(root) {
     return chat.submit(text, revision)
   })
   handle('turn-stop', async (_, attempt) => {
+    if (journey) throw Error('Unavailable')
     if (!work) return chat.stop(attempt)
     const {snapshot} = work.view()
     if (!attempt || snapshot.attempt !== attempt || !['accepted','investigating','changed','verifying','blocked'].includes(snapshot.state))
@@ -212,6 +223,7 @@ async function start(root) {
         list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
       )
       if (ready.every(Boolean)) {
+        await voyage?.close()
         for (const v of list) BrowserWindow.fromWebContents(v)?.destroy()
         if (quit || !views.size) {
           await work?.close?.()
@@ -227,7 +239,7 @@ async function start(root) {
     }
   }
   function windowForDraft() {
-    if (views.size >= (codex || work ? 1 : 2) || closing) return
+    if (views.size >= (codex || work || journey ? 1 : 2) || closing) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -239,7 +251,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: codex ? ['--single-exchange'] : [],
+        additionalArguments: journey ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -251,6 +263,10 @@ async function start(root) {
     })
     const v = win.webContents
     views.add(v)
+    if (voyage) {
+      for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
+        v.on(event, voyage.dismiss)
+    }
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
@@ -302,7 +318,7 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing) void Promise.resolve(work?.close?.() ?? chat?.close()).then(() => app.exit(0), () => app.exit(1))
+    if (!closing) void Promise.resolve(voyage?.close() ?? work?.close?.() ?? chat?.close()).then(() => app.exit(0), () => app.exit(1))
   })
   if (!silent)
     app.on('activate', () => {

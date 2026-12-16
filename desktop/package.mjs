@@ -19,18 +19,18 @@ if (codex) assert(path.isAbsolute(codex.home) && path.isAbsolute(codex.trial))
 const native = trial==='native' && profile==='dev'
 const assignment = native || (trial === 'assignment' && profile === 'test')
 const development=assignment?{node:process.execPath,home:native?process.env.CFG_HOME:path.join(base,profile),fixture:!native}:undefined
-const silent = (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
-assert(assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
+// Produce a disposable source stage only. It cannot reach signing or install.
+const voyage = trial === 'voyage' && profile === 'test'
+const silent = voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
+assert(voyage || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
-assert.equal(
+if (!voyage) assert.equal(
   sha(read(STOCK_ZIP)),
   '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3',
 )
-const requireTool = createRequire(path.join(PACK_TOOLS, 'package.json'))
-const asar = requireTool('@electron/asar')
-const { flipFuses, FuseVersion, FuseV1Options: O } = requireTool('@electron/fuses')
+
 const run = (c, ...args) => execFileSync(c, args, { encoding: 'utf8' }).trim()
 const desktop = import.meta.dirname
 const pin = run('git', 'rev-parse', 'HEAD')
@@ -51,8 +51,10 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'preload', 'profile', 'location', 'startup', 'conversation'])
+for (const id of ['main', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
+const preload = read(desktop + '/preload.cjs')
+emit('preload.cjs', voyage ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
 if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // Only a plain development build opens the persistent profile, resolved at
@@ -68,7 +70,8 @@ emit(
     productName: name,
     version: '0.1.0',
     codex, assignment, development,
-    main: assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
+    voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
+    main: voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
     profile: kind,
     base: disposable ? base : undefined,
@@ -78,6 +81,13 @@ emit(
     schema: 1,
   }),
 )
+if (voyage) {
+  assert(path.isAbsolute(process.argv[6]) && fs.realpathSync(process.argv[6]) === process.argv[6])
+  for (const file of ['voyage.cjs','voyage-worker.cjs','voyage-evidence.cjs','voyage-engine.cjs'])
+    emit(file, read(path.join(desktop,file)))
+  for (const file of ['inspection.cjs','artifact.cjs']) emit(file, read(path.join(desktop,file)))
+  emit('journey-test.cjs', read(path.join(desktop,'tests/journey.cjs')))
+}
 if (assignment) {
   emit('assignment.cjs', read(desktop + '/assignment.cjs'))
   if (!native) emit('assignment-test.cjs', read(desktop + '/tests/assignment.cjs'))
@@ -87,7 +97,7 @@ if (trial === 'exercise') {
   emit('example.cjs', read(desktop + '/tests/example.cjs'))
 }
 emit('theme.css', snapshot.get('design/theme.css'))
-const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png'].map(name => [
+const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png', ...(voyage ? ['first-mate.neutral.png','navigator.neutral.png'] : [])].map(name => [
   'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
     ';base64,' + snapshot.get('design/art/' + name).toString('base64'),
 ]))
@@ -119,6 +129,10 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
+if (voyage) process.exit(0)
+const requireTool = createRequire(path.join(PACK_TOOLS, 'package.json'))
+const asar = requireTool('@electron/asar')
+const { flipFuses, FuseVersion, FuseV1Options: O } = requireTool('@electron/fuses')
 run('/usr/bin/ditto', '-x', '-k', STOCK_ZIP, out)
 fs.renameSync(out + '/Electron.app', app)
 const plist = c + '/Info.plist'

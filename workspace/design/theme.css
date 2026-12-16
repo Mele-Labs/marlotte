@@ -1759,3 +1759,42 @@ main-host.development {
     flex-wrap: wrap;
   }
 }
+
+/* Voyage Home uses the desktop reading column and the existing theme scale. */
+.development .journey {
+  width: min(100%, var(--desk-width));
+  overflow-wrap: anywhere;
+  padding-bottom: var(--desk-top);
+}
+.development .journey:focus { outline: none; }
+.development .journey h1 { margin: 0 0 var(--talk-space-24); }
+.development .journey h2 { display:flex; align-items:baseline; gap:var(--talk-space-12); margin-top:var(--desk-top); }
+.development .journey :is(small, .journey-note, article p, .phase) { color:var(--muted); font-weight:400; font-size:.91em; }
+.development .journey article, .development .journey-mate {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:start;
+  gap:var(--talk-space-12);
+  padding:var(--talk-space-16) 0;
+}
+.development .journey article { border-top:var(--pref-line) solid var(--divider); }
+.development .journey .face { width:2em; height:2em; }
+.development .journey p { margin:var(--talk-space-6) 0 var(--talk-space-12); }
+.development .journey :is(summary, .phase) { color:var(--primary); }
+.development .journey summary { cursor:pointer; }
+.development .journey details section { margin-block:var(--talk-space-16); }
+.development .journey-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-8); }
+.development .journey :is(pre,code) { font: .86em var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; }
+.development .journey output { display:block; }
+.development .inspection {
+  position:fixed; inset:0; margin:auto; width:calc(100% - var(--talk-space-16) * 2); height:calc(100% - var(--talk-space-16) * 2);
+  max-width:none; max-height:none; background:var(--elevated); color:var(--ink);
+  border:var(--pref-line) solid var(--divider); border-radius:var(--talk-space-12); padding:var(--talk-space-12);
+}
+.development .inspection::backdrop { background: var(--pref-overlay); }
+.development .inspection div { max-height:calc(var(--talk-space-24) * 4); overflow:auto; overflow-wrap:anywhere; display:flex; gap:var(--talk-space-8); justify-content:space-between; align-items:center; }
+.development .inspection button { flex:none; white-space:nowrap; }
+@media (max-width: 540px) {
+  .development .journey article { grid-template-columns:auto minmax(0,1fr); }
+  .development .journey .phase { grid-column:2; }
+}
