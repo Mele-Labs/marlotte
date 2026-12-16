@@ -24,6 +24,9 @@ struct Task {
 struct Item {
     #[serde(flatten)]
     task: Task,
+    // Original worker and outcome remain in the approved task.
+    delegate: Option<Lane>,
+    generation: Option<usize>,
     granted: bool,
     attempt: Option<String>,
 }
@@ -37,6 +40,7 @@ struct Attempt {
     id: String,
     step: String,
     worker: Lane,
+    generation: Option<usize>,
     phase: &'static str,
     report: Option<Observation>,
     verification: Option<Observation>,
@@ -45,11 +49,15 @@ struct Attempt {
 }
 impl Attempt {
     fn outstanding(&self) -> bool {
-        matches!(self.phase, "claimed" | "started" | "reported" | "unknown")
+        matches!(
+            self.phase,
+            "claimed" | "started" | "reported" | "returned" | "unknown"
+        )
     }
 }
 #[derive(Default)]
 struct Board {
+    generation: usize,
     goal: Option<String>,
     steps: Vec<Item>,
     approved: bool,
@@ -82,6 +90,9 @@ enum ActionKind {
     Drain,
     Resume,
     Handoff,
+    Delegate,
+    Revoke,
+    Return,
     ReadBoard,
     Lookup,
 }
@@ -101,6 +112,9 @@ const OPERATIONS: &[(ActionKind, &str)] = &[
     (Drain, "assignment.drain"),
     (Resume, "assignment.resume"),
     (Handoff, "assignment.handoff"),
+    (Delegate, "assignment.delegate"),
+    (Revoke, "assignment.revoke"),
+    (Return, "assignment.return"),
     (ReadBoard, "assignment.read"),
     (Lookup, "assignment.receipt"),
 ];
@@ -117,9 +131,12 @@ impl ActionKind {
         match self {
             ReadBoard | Lookup => true,
             Propose => who == Principal::Owner || lane(who) == Some(Lane::Mcp),
-            Claim | Start | Report => lane(who).is_some(),
+            Claim | Start | Report | Return => lane(who).is_some(),
             _ => who == Principal::Owner,
         }
+    }
+    fn optional_generation(self) -> bool {
+        matches!(self, Claim | Start | Report | Verify | Lost | Reconcile)
     }
     fn schema(self) -> Value {
         let id = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
@@ -131,16 +148,20 @@ impl ActionKind {
                 p["head"] = json!({"type":"integer","minimum":0,"maximum":768});
             }
         }
-        if matches!(self, Approve | Grant | Claim) {
+        if matches!(self, Approve | Grant | Claim | Delegate | Revoke) {
             p["plan"] = json!({"type":"integer","const":1});
         }
-        if matches!(self, Grant | Claim) {
+        if matches!(self, Grant | Claim | Delegate | Revoke) {
             p["step"] = id.clone();
         }
-        if matches!(self, Start | Report | Verify | Lost | Reconcile) {
+        if matches!(self, Start | Report | Return | Verify | Lost | Reconcile) {
             p["attempt"] = id.clone();
         }
+        if self.optional_generation() || matches!(self, Revoke | Return) {
+            p["generation"] = json!({"type":"integer","minimum":1,"maximum":768});
+        }
         match self {
+            Delegate => p["worker"] = json!({"type":"string","enum":["cli","mcp"]}),
             Create => p["goal"] = text,
             Propose => {
                 p["steps"] = json!({"type":"array","minItems":1,"maxItems":8,"items":{
@@ -148,7 +169,7 @@ impl ActionKind {
  "properties":{"id":id,"worker":{"type":"string","enum":["cli","mcp"]},
  "task":{"type":"string","maxLength":256,"minLength":1},"needs":{"type":"array","items":id,"uniqueItems":true,"maxItems":7}}}})
             }
-            Lost => p["reason"] = text,
+            Lost | Revoke => p["reason"] = text,
             Report | Verify | Reconcile => {
                 let choices = match self {
                     Report => ["done", "failed"],
@@ -160,17 +181,27 @@ impl ActionKind {
             }
             _ => {}
         }
-        let required: Vec<_> = p.as_object().unwrap().keys().collect();
+        let required: Vec<_> = p
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| !self.optional_generation() || *k != "generation")
+            .collect();
         json!({"type":"object","required":required,"additionalProperties":false,"properties":p})
     }
     fn valid(self, i: &Value) -> bool {
         let fields = self.schema();
         let fields = fields["properties"].as_object().unwrap();
         i.as_object().is_some_and(|m| {
-            m.len() == fields.len()
+            m.keys().all(|k| fields.contains_key(k))
                 && fields.iter().all(|(k, s)| {
                     let v = &i[k];
                     match k.as_str() {
+                        "generation" => {
+                            (self.optional_generation() && !m.contains_key(k))
+                                || v.as_u64().is_some_and(|n| (1..=768).contains(&n))
+                        }
+                        "worker" => matches!(v.as_str(), Some("cli" | "mcp")),
                         "steps" => tasks(v).is_some(),
                         "plan" => v == 1,
                         "head" => v.as_u64().is_some_and(|n| n <= 768),
@@ -213,6 +244,9 @@ fn tasks(value: &Value) -> Option<Vec<Task>> {
 fn catalogue_for(who: Principal) -> Value {
     let operations:Vec<_>=OPERATIONS.iter().filter(|(k,_)|k.allowed(who)).map(|(k,name)|{
     let description=match k{
+        Delegate=>"Grant one approved step to the selected fixture agent.",
+        Revoke=>"Fence an individual grant. An outstanding claim needs host reconciliation.",
+        Return=>"Return a reported individual attempt for independent verification.",
         Handoff=>"Terminal read-only handoff after drain. No resume or execution permission.",
         Start=>"Authorize a single release. A receipt is not evidence of launch. Never repeat a release.",
         Report=>"Report untrusted results for independent verification.",
@@ -227,6 +261,13 @@ fn catalogue_for(who: Principal) -> Value {
  "inputSchema":k.schema(),"outputSchema":{"type":"object","required":["head","view","session"]}
  })}).collect();
     json!({"head":0,"operations":operations})
+}
+impl Item {
+    fn clear(&mut self) {
+        self.granted = false;
+        self.delegate = None;
+        self.generation = None;
+    }
 }
 impl Board {
     fn latest(&self, step: &str) -> Option<&Attempt> {
@@ -260,13 +301,18 @@ impl Board {
     }
     fn view(&self) -> Value {
         let mut eligible = vec![];
+        let mut delegated = vec![];
         let steps: Vec<_> = self
             .steps
             .iter()
             .map(|item| {
                 let phase = self.phase(item);
                 if phase == "eligible" {
-                    eligible.push(&item.task.id)
+                    if item.delegate.is_some() {
+                        delegated.push(&item.task.id)
+                    } else {
+                        eligible.push(&item.task.id)
+                    }
                 }
                 let mut v = json!(item);
                 v["phase"] = json!(phase);
@@ -274,12 +320,12 @@ impl Board {
             })
             .collect();
         json!({"goal":self.goal,"plan":usize::from(!steps.is_empty()),"approved":self.approved,"mode":self.mode,
- "steps":steps,"eligible":eligible,"attempts":self.attempts,
+ "steps":steps,"eligible":eligible,"delegated":delegated,"attempts":self.attempts,
  "remaining":16-self.attempts.len(),"outstanding":self.active(),"terminal":self.mode==Mode::Direct})
     }
     fn clear_grants(&mut self) {
         for item in &mut self.steps {
-            item.granted = false
+            item.clear()
         }
     }
     fn apply(&mut self, k: ActionKind, who: Principal, i: &Value) -> Result<(), &'static str> {
@@ -298,30 +344,70 @@ impl Board {
                     .into_iter()
                     .map(|task| Item {
                         task,
+                        generation: None,
+                        delegate: None,
                         granted: false,
                         attempt: None,
                     })
                     .collect();
             }
             Approve if running && !self.steps.is_empty() && !self.approved => self.approved = true,
-            Grant | Claim if self.approved && running && self.attempts.len() < 16 => {
+            Revoke if self.approved => {
+                let item = self
+                    .steps
+                    .iter_mut()
+                    .find(|s| s.task.id == i["step"])
+                    .ok_or("bad_step")?;
+                if item.generation.is_none() || i["generation"] != item.generation.unwrap() {
+                    return Err("wrong_generation");
+                }
+                if let Some(a) = self
+                    .attempts
+                    .iter_mut()
+                    .find(|a| a.generation == item.generation)
+                {
+                    if !matches!(a.phase, "claimed" | "started" | "reported" | "returned") {
+                        return Err("wrong_phase");
+                    }
+                    a.phase = "unknown";
+                    a.lost = Some(i["reason"].as_str().unwrap().into());
+                }
+                item.clear();
+            }
+            Grant | Claim | Delegate if self.approved && running && self.attempts.len() < 16 => {
                 let pos = self
                     .steps
                     .iter()
                     .position(|s| s.task.id == i["step"])
                     .ok_or("bad_step")?;
                 let item = &self.steps[pos];
-                if k == Grant {
-                    if item.granted
+                if matches!(k, Grant | Delegate) {
+                    if (item.granted && k == Grant)
+                        || item.delegate.is_some()
                         || self
                             .latest(&item.task.id)
                             .is_some_and(|a| a.outstanding() || a.phase == "passed")
                     {
                         return Err("occupied");
                     }
+                    if k == Delegate {
+                        self.generation += 1;
+                        let item = &mut self.steps[pos];
+                        item.generation = Some(self.generation);
+                        item.delegate = Some(if i["worker"] == "cli" {
+                            Lane::Cli
+                        } else {
+                            Lane::Mcp
+                        });
+                        item.attempt = None;
+                    }
                     self.steps[pos].granted = true;
                 } else {
-                    if lane(who) != Some(item.task.worker) {
+                    let worker = item.delegate.unwrap_or(item.task.worker);
+                    if item.generation.map(|g| g as u64) != i["generation"].as_u64() {
+                        return Err("wrong_generation");
+                    }
+                    if lane(who) != Some(worker) {
                         return Err("forbidden");
                     }
                     if self.phase(item) != "eligible" {
@@ -331,7 +417,8 @@ impl Board {
                     self.attempts.push(Attempt {
                         id: id.clone(),
                         step: item.task.id.clone(),
-                        worker: item.task.worker,
+                        worker,
+                        generation: item.generation,
                         phase: "claimed",
                         report: None,
                         verification: None,
@@ -342,13 +429,16 @@ impl Board {
                     self.steps[pos].attempt = Some(id);
                 }
             }
-            Start | Report | Verify | Lost | Reconcile => {
+            Start | Report | Return | Verify | Lost | Reconcile => {
                 let a = self
                     .attempts
                     .iter_mut()
                     .find(|a| i["attempt"] == a.id)
                     .ok_or("bad_attempt")?;
-                if matches!(k, Start | Report) && lane(who) != Some(a.worker) {
+                if a.generation.map(|g| g as u64) != i["generation"].as_u64() {
+                    return Err("wrong_generation");
+                }
+                if matches!(k, Start | Report | Return) && lane(who) != Some(a.worker) {
                     return Err("forbidden");
                 }
                 let obs = || Observation {
@@ -361,7 +451,10 @@ impl Board {
                         a.report = Some(obs());
                         a.phase = "reported";
                     }
-                    (Verify, "reported") => {
+                    (Return, "reported") if a.generation.is_some() => a.phase = "returned",
+                    (Verify, "reported" | "returned")
+                        if (a.phase == "returned") == a.generation.is_some() =>
+                    {
                         if i["outcome"] == "passed" && a.report.as_ref().unwrap().outcome != "done"
                         {
                             return Err("conflict");
@@ -373,7 +466,7 @@ impl Board {
                             "failed"
                         };
                     }
-                    (Lost, "claimed" | "started" | "reported") => {
+                    (Lost, "claimed" | "started" | "reported" | "returned") => {
                         a.lost = Some(i["reason"].as_str().unwrap().into());
                         a.phase = "unknown";
                     }
@@ -387,6 +480,13 @@ impl Board {
                     }
                     _ => return Err("wrong_phase"),
                 }
+                if a.generation.is_some() && !a.outstanding() {
+                    self.steps
+                        .iter_mut()
+                        .find(|s| s.task.id == a.step)
+                        .unwrap()
+                        .clear();
+                }
             }
             Pause if running => self.mode = Mode::Paused,
             Drain if self.mode != Mode::Draining => self.mode = Mode::Draining,
@@ -394,7 +494,12 @@ impl Board {
                 self.clear_grants();
                 self.mode = Mode::Running;
             }
-            Handoff if self.approved && self.mode == Mode::Draining && self.active() == 0 => {
+            Handoff
+                if self.approved
+                    && self.mode == Mode::Draining
+                    && self.active() == 0
+                    && self.steps.iter().all(|s| s.delegate.is_none()) =>
+            {
                 self.clear_grants();
                 self.mode = Mode::Direct;
             }
@@ -525,7 +630,7 @@ pub(super) fn dispatch(
         .iter()
         .filter(|c| c.principal == principal)
         .count()
-        >= if matches!(k, Lost | Reconcile | Verify | Report) {
+        >= if matches!(k, Lost | Reconcile | Verify | Report | Revoke | Return) {
             224
         } else {
             192
