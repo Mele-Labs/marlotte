@@ -84,6 +84,16 @@ struct Entry {
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Log(Vec<Entry>);
 
+// A pending command fences subsequent mutations. A completed command refers
+// to an immutable prefix of the same sealed log, never to a client snapshot.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct Command {
+    owner: bool,
+    call: marlotte_engine_api::Call,
+    end: Option<usize>,
+    error: Option<String>,
+}
+
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Eq)]
 struct View {
     ship: String,

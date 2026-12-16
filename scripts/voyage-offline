@@ -1,0 +1,320 @@
+#!/usr/bin/env -S python3 -I -B
+"""Private sample. Stage beside engine-test and engine.sha256. No installed profile.
+
+voyage session /absolute/fresh-directory    owner stdin: call OP JSON
+voyage call /absolute/session OP JSON       planner only
+voyage status /absolute/session             human summary
+voyage mcp /absolute/session                MCP stdio 2025-06-18
+Discover with catalogue.list {}. After lost replies query voyage.receipt
+with id, ship and voyage on the original channel. Never auto-retry.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import stat
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+TEST = "interaction::voyage::tests::driver::interfaces::session"
+LIMIT = 4096
+SOCK = "./agent.sock"
+VERSION = "2025-06-18"
+
+
+def encode(value):
+    return json.dumps(value, allow_nan=False, separators=(",", ":")).encode()
+
+
+def unique(items):
+    result = dict(items)
+    if len(result) != len(items):
+        raise ValueError
+    return result
+
+
+def decode(raw):
+    value = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    encode(value)  # reject non-finite numbers before forwarding
+    return value
+
+
+def error(code):
+    return {"ok": False, "error": {"code": code}}
+
+
+def emit(value):
+    sys.stdout.buffer.write(encode(value) + b"\n")
+    sys.stdout.buffer.flush()
+
+
+def attached(path):
+    if not os.path.isabs(path):
+        raise ValueError
+    os.chdir(path)
+    directory = os.stat(".")
+    endpoint = os.lstat(SOCK)
+    if not (stat.S_ISSOCK(endpoint.st_mode) and
+            all(s.st_uid == os.getuid() and not s.st_mode & 0o077
+                for s in (directory, endpoint))):
+        raise OSError
+
+
+def request(op, args):
+    data = encode({"op": op, "input": args}) + b"\n"
+    if len(data) > LIMIT:
+        return error("too_large")
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(5)
+        conn.connect(SOCK)
+        conn.sendall(data)
+        conn.shutdown(socket.SHUT_WR)
+        with conn.makefile("rb") as reader:
+            line = reader.readline(65537)
+            if len(line) > 65536 or not line.endswith(b"\n"):
+                raise OSError
+            return decode(line)
+
+
+def rpc_error(code, message):
+    return {"error": {"code": code, "message": message}}
+
+
+def mcp():
+    initialized = False
+    ready = False
+    tools = {}
+    while True:
+        line = sys.stdin.buffer.readline(LIMIT + 1)
+        if not line:
+            return
+        ident = None
+        try:
+            if len(line) > LIMIT or not line.endswith(b"\n"):
+                emit({"jsonrpc": "2.0", "id": None, **rpc_error(-32700, "Invalid frame")})
+                return
+            msg = decode(line)
+            reply = rpc_error(-32600, "Invalid request")
+            if (isinstance(msg, dict) and msg.get("jsonrpc") == "2.0"
+                    and isinstance(msg.get("method"), str)
+                    and not msg.keys() - {"jsonrpc", "id", "method", "params"}):
+                method = msg["method"]
+                p = msg.get("params", {})
+                if "id" not in msg:
+                    if initialized and method == "notifications/initialized" and isinstance(p, dict):
+                        ready = True
+                    continue
+                if type(msg["id"]) not in (str, int):
+                    raise TypeError
+                ident = msg["id"]
+                if not isinstance(p, dict):
+                    raise TypeError
+                if method == "ping":
+                    reply = {"result": {}}
+                elif method == "initialize" and not initialized:
+                    if (not isinstance(p.get("protocolVersion"), str)
+                            or not isinstance(p.get("capabilities"), dict)
+                            or not isinstance(p.get("clientInfo"), dict)
+                            or any(not isinstance(p["clientInfo"].get(k), str)
+                                   for k in ("name", "version"))):
+                        raise TypeError
+                    catalogue = request("catalogue.list", {})["result"]["operations"]
+                    tools = {t["name"]: {k: t[k] for k in ("name", "description", "inputSchema", "outputSchema")}
+                             for t in catalogue if t["version"] == 1 and t["name"] != "catalogue.list"}
+                    initialized = True
+                    reply = {"result": {"protocolVersion": VERSION, "capabilities": {"tools": {}},
+                                        "serverInfo": {"name": "voyage-offline", "version": "1"}}}
+                elif not ready:
+                    reply = rpc_error(-32002, "Initialize first")
+                elif method == "tools/list":
+                    if p.keys() - {"_meta"}:
+                        raise TypeError
+                    reply = {"result": {"tools": list(tools.values())}}
+                elif method == "tools/call":
+                    name = p.get("name")
+                    args = p.get("arguments", {})
+                    if name not in tools or p.keys() - {"name", "arguments", "_meta"} or not isinstance(args, dict):
+                        raise TypeError
+                    outcome = request(name, args)
+                    if outcome.get("error", {}).get("code") == "bad_input":
+                        raise TypeError
+                    value = outcome.get("result", outcome)
+                    result = {"isError": not outcome["ok"],
+                              "content": [{"type": "text", "text": encode(value).decode()}]}
+                    if outcome["ok"]:
+                        result["structuredContent"] = value
+                    reply = {"result": result}
+                else:
+                    reply = rpc_error(-32601, "Method not found")
+        except (ValueError, RecursionError):
+            reply = rpc_error(-32700, "Parse error")
+        except TypeError:
+            reply = rpc_error(-32602, "Invalid parameters")
+        except (OSError, KeyError):
+            reply = rpc_error(-32000, "Session unavailable. Outcome unknown")
+        emit({"jsonrpc": "2.0", "id": ident, **reply})
+
+
+def engine_line(child):
+    for _ in range(8):
+        if not select.select([child.stdout], [], [], 5)[0]:
+            raise OSError
+        line = child.stdout.readline(65537)
+        if not line.endswith(b"\n") or len(line) > 65536:
+            raise OSError
+        if line.startswith(b"VOYAGE_RPC "):
+            return line.split(b" ", 1)[1]
+    raise OSError
+
+
+def invoke(child, owner, raw):
+    if len(raw) > LIMIT or not raw.endswith(b"\n"):
+        return error("too_large")
+    try:
+        if owner:
+            command, op, data = raw.split(None, 2)
+            if command != b"call":
+                raise ValueError
+            op, args = op.decode(), decode(data)
+        else:
+            obj = decode(raw)
+            if not isinstance(obj, dict) or set(obj) != {"op", "input"}:
+                raise ValueError
+            op, args = obj["op"], obj["input"]
+        if not isinstance(op, str) or not isinstance(args, dict):
+            raise ValueError
+        key = None if op == "voyage.receipt" else args.get("id")
+        if key is not None and not isinstance(key, str):
+            raise ValueError
+        wire = encode({"op": op, "v": 1, "input": args, "idempotency_key": key})
+        if len(wire) > 8100:
+            return error("too_large")
+    except (ValueError, RecursionError):
+        return error("bad_input")
+    frame = memoryview((b"O " if owner else b"A ") + wire + b"\n")
+    while frame:
+        count = child.stdin.write(frame)
+        if not count:
+            raise OSError
+        frame = frame[count:]
+    child.stdin.flush()
+    return decode(engine_line(child))
+
+
+def serve(listener, child):
+    if engine_line(child) != b"ready\n":
+        raise OSError
+    emit({"ok": True, "ready": True})
+    pending = b""
+    while True:
+        readable = select.select([0, listener, child.stdout], [], [])[0]
+        if child.stdout in readable:
+            raise OSError
+        if 0 in readable:
+            part = os.read(0, LIMIT)
+            if not part:
+                return
+            pending += part
+            while b"\n" in pending:
+                line, pending = pending.split(b"\n", 1)
+                emit(invoke(child, True, line + b"\n"))
+            if len(pending) >= LIMIT:
+                raise ValueError
+        if listener in readable:
+            with listener.accept()[0] as peer:
+                peer.settimeout(1)
+                try:
+                    until = time.monotonic() + 1
+                    raw = b""
+                    while b"\n" not in raw and len(raw) <= LIMIT:
+                        wait = until - time.monotonic()
+                        if wait <= 0:
+                            raise TimeoutError
+                        peer.settimeout(wait)
+                        chunk = peer.recv(LIMIT + 1 - len(raw))
+                        if not chunk:
+                            break
+                        raw += chunk
+                except OSError:
+                    continue
+                reply = invoke(child, False, raw)
+                try:
+                    peer.sendall(encode(reply) + b"\n")
+                except OSError:
+                    pass  # lost reply never triggers a retry
+
+
+def session(path):
+    exe = ROOT / "engine-test"
+    if hashlib.sha256(exe.read_bytes()).hexdigest() != (ROOT / "engine.sha256").read_text().strip():
+        raise OSError
+    if not os.path.isabs(path):
+        raise ValueError
+    os.umask(0o077)
+    os.mkdir(path, 0o700)
+    os.chdir(path)
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(SOCK)
+        listener.listen(4)
+        try:
+            with subprocess.Popen([str(exe), "--ignored", "--exact", TEST, "--nocapture", "--test-threads=1"],
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
+                                  env={"TMPDIR": os.getcwd()}) as child:
+                try:
+                    serve(listener, child)
+                finally:
+                    child.stdin.close()
+                    try:
+                        child.wait(5)
+                    except subprocess.TimeoutExpired:
+                        child.kill()
+                        child.wait()
+                    if child.returncode:
+                        raise OSError
+        finally:
+            os.unlink(SOCK)
+    # Keep the empty directory as a spent session identity.
+
+
+def main(args):
+    if args == ["--help"]:
+        print(__doc__)
+        return 0
+    if len(args) == 2 and args[0] == "session":
+        session(args[1])
+        return 0
+    if len(args) == 2 and args[0] == "mcp":
+        attached(args[1])
+        mcp()
+        return 0
+    if len(args) == 2 and args[0] == "status":
+        attached(args[1])
+        reply = request("voyage.read", {})
+        if reply["ok"]:
+            data = reply["result"]
+            print("Voyage", data["voyage"], "head", data["head"], data["phases"])
+            return 0
+        emit(reply)
+        return 1
+    if len(args) == 4 and args[0] == "call":
+        attached(args[1])
+        reply = request(args[2], decode(args[3].encode()))
+        emit(reply)
+        return 0 if reply["ok"] else 1
+    print(__doc__, file=sys.stderr)
+    return 64
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (ValueError, RecursionError):
+        emit(error("bad_input"))
+        sys.exit(64)
+    except OSError:
+        print("Session unavailable. Check the original receipt before further work.", file=sys.stderr)
+        sys.exit(2)

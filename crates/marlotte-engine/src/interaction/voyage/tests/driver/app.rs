@@ -96,7 +96,7 @@ fn apply(e: &mut Disposable, worker: &mut Worker, input: Input, path: &Path) -> 
     Ok(())
 }
 
-fn grants(e: &mut Disposable, view: &View, p: &Plan) -> Result<(), Hold> {
+pub(super) fn grants(e: &mut Disposable, view: &View, p: &Plan) -> Result<(), Hold> {
     for step in &p.steps {
         let scope = p.scope(&step.id).ok_or(Hold::Integrity)?;
         if !view.reserved.contains_key(&step.id) && !view.grants.contains(&scope) {

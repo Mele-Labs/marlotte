@@ -2,6 +2,7 @@
 //! compute only the fixed, in-memory reference example under an exact grant.
 use super::*;
 mod app;
+mod interfaces;
 mod journal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

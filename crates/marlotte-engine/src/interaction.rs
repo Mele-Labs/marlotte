@@ -54,6 +54,9 @@ struct State {
     #[cfg(test)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     voyage: Option<voyage::Log>,
+    #[cfg(test)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<voyage::Command>,
     #[cfg(d3_assignment)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     work: Option<assignment::Work>,
@@ -326,6 +329,8 @@ impl<'a> Disposable<'a> {
             let body = bytes(&State {
                 #[cfg(test)]
                 voyage: None,
+                #[cfg(test)]
+                commands: Vec::new(),
                 #[cfg(d3_assignment)]
                 work: None,
                 origin: origin.clone(),
