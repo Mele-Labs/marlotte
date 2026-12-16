@@ -87,7 +87,14 @@ Ignored files are not covered; inspect required ignored material separately. Res
 refuses, leaving the displaced source as the recovery point, when the patches cannot
 reproduce the source: eol, text or filter attributes that convert bytes, and intent-to-add
 entries. A checkpoint refuses skip-worktree and assume-unchanged entries. A restored
-source is always on branch candidate. In a separate vacant private checkout of the base,
+source is always on branch candidate.
+
+Restore detaches the slot before it moves the source aside. It attaches the rebuilt source
+only after every check passes and the reattached record is durably in place. After any
+failure, of any kind, the slot stays detached: no step can begin and restore cannot run
+again. The displaced source keeps its bytes for external recovery.
+
+In a separate vacant private checkout of the base,
 fetch HEAD from commits.bundle if the checkpoint names one, verify the SHA-256 values in
 checkpoint, then apply index.patch with git apply --index and work.patch with git apply,
 skipping an empty patch. Compare both trees and every entry of files with the checkpoint
@@ -101,6 +108,8 @@ checkout can invalidate local Cargo outputs even at the same path.
 For a successful run only, after owner release and no external use, compare ROOT with the
 recorded private root and choose retain-preview or release exactly once. Evidence written
 before C-A4.0, or by its first candidate e4a7132, is refused here before any deletion.
+While verifying, release writes Git objects and a temporary index into displaced/.git. It
+does not compare the inventory, and it removes ignored files without verifying them.
 Retire pre-C-A4.0 evidence with release.py from 5e86889.
 
     scripts/heavy python3 -B scripts/d3-c2/release.py "$E" "$ROOT" retain-preview

@@ -21,6 +21,7 @@ import enroll  # noqa: E402
 import host  # noqa: E402
 import portable  # noqa: E402
 import release  # noqa: E402
+import slot  # noqa: E402
 from slot import GIB, Slot, git_env, refused, trees  # noqa: E402
 
 MIB = 1 << 20
@@ -61,8 +62,8 @@ class Fixture(unittest.TestCase):
         self.addCleanup(s.lease.close)
         return s
 
-    def prepared(self, **limits):
-        s = self.slot(**limits)
+    def prepared(self, name="e", **limits):
+        s = self.slot(name, **limits)
         s.prepare()
         return s
 
@@ -302,6 +303,92 @@ class ReviewFindings(Fixture):
         path = host.search_path("git", "python3").split(":")
         self.assertEqual(path[-len(host.SYSTEM):], host.SYSTEM)
         self.assertEqual(len(path), len(set(path)))
+
+
+class Reattachment(Fixture):
+    """C-A4.1: restore attaches only after verification and a durable record."""
+
+    def staged_source(self, name="e"):
+        s = self.prepared(name)
+        (s.work / "docs/a.md").write_text("unstaged\n")
+        (s.work / "docs/b.md").write_text("staged\n")
+        s.git("add", "docs/b.md")
+        (s.work / "new.bin").write_bytes(bytes(range(256)))
+        before = slot.digest_files(s.work, s.env)
+        point = s.checkpoint()
+        return s, before, point
+
+    def assert_unusable(self, s, before, point):
+        self.assertIsNone(s.source_id)
+        for action in (lambda: s.begin("next"), lambda: s.attempt("next", ["true"]),
+                       s.guard, s.checkpoint, s.restore):
+            self.assertTrue(refused(action))
+        self.assertFalse(list(s.e.glob("*.pending")))
+        self.assertFalse((s.e / "reattached").exists())
+        displaced = s.root / "displaced"
+        self.assertEqual(slot.digest_files(displaced, s.env), before)
+        self.assertEqual(list(trees(displaced, s.env)), [point["staged"], point["working"]])
+
+    def test_success_attaches_after_record(self):
+        s, before, point = self.staged_source()
+        s.restore()
+        self.assertEqual(s.source_id, slot.identity(s.work))
+        self.assertEqual(json.loads((s.e / "reattached").read_bytes())["identity"], s.source_id)
+        self.assertFalse((s.e / "reattached.partial").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        s.run("next", ["true"])
+
+    def test_filesystem_error(self):
+        s, before, point = self.staged_source()
+        with patch.object(slot, "digest_files", side_effect=PermissionError("denied")), \
+                self.assertRaises(PermissionError):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_git_error_while_rebuilding(self):
+        s, before, point = self.staged_source()
+        with patch.object(slot, "trees", side_effect=sp.CalledProcessError(128, "git")), \
+                self.assertRaises(sp.CalledProcessError):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_errors_during_final_inspection(self):
+        # The reviewer's F1: a non-ValueError after the checks, before attachment.
+        for error in (sp.TimeoutExpired("git", 60), PermissionError("denied"),
+                      sp.CalledProcessError(128, "git")):
+            with self.subTest(error=type(error).__name__):
+                s, before, point = self.staged_source(type(error).__name__.lower())
+                with patch.object(Slot, "changes", side_effect=error), \
+                        self.assertRaises(type(error)):
+                    s.restore()
+                self.assert_unusable(s, before, point)
+
+    def test_inventory_mismatch(self):
+        s = self.prepared()
+        (s.work / "new.txt").write_text("x\n")
+        s.git("add", "-N", "new.txt")
+        before = slot.digest_files(s.work, s.env)
+        point = s.checkpoint()
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_record_failure(self):
+        s, before, point = self.staged_source()
+        with patch.object(slot, "record", side_effect=OSError("no space")), \
+                self.assertRaises(OSError):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_existing_record_is_not_replaced(self):
+        s, before, point = self.staged_source()
+        (s.e / "reattached").write_text("prior")
+        with self.assertRaises(FileExistsError):
+            s.restore()
+        self.assertEqual((s.e / "reattached").read_text(), "prior")
+        self.assertIsNone(s.source_id)
+        self.assertTrue(refused(lambda: s.begin("next")))
+        self.assertEqual(slot.digest_files(s.root / "displaced", s.env), before)
 
 
 class Portable(Fixture):

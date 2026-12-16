@@ -28,6 +28,20 @@ def save(path, data):
         os.fsync(f.fileno())
 
 
+def record(path, data):
+    """save(), but the record appears whole or not at all: written and synced under a
+    .partial name, then linked into place, which fails if the record already exists."""
+    partial = path.with_name(path.name + ".partial")
+    save(partial, data)
+    os.link(partial, path)
+    partial.unlink()
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def allocated(root):
     return 1024 * int(sp.check_output(["du", "-sk", root]).split()[0])
 
@@ -262,7 +276,11 @@ class Slot:
         own Git directory path, still descends from the enrolled revision, and every
         changed path is a readable file, link or directory. A Git directory swapped in
         place for another clone of the same history is not detected."""
-        check(identity(self.work) == self.source_id, "source displaced")
+        return self.inspect(self.source_id)
+
+    def inspect(self, expected):
+        """guard() against a given identity. None, the detached state, matches nothing."""
+        check(expected is not None and identity(self.work) == expected, "source displaced")
         check(Path(self.git("rev-parse", "--absolute-git-dir")) == self.work / ".git",
               "git directory")
         check(sp.run(["git", "merge-base", "--is-ancestor", self.base, "HEAD"], cwd=self.work,
@@ -411,38 +429,41 @@ class Slot:
         and prove the index and working trees, the change inventory and every working
         file's bytes, mode and link target match the record. When they cannot, as with
         eol or filter conversion or an intent-to-add entry, it refuses and the displaced
-        source remains the recovery point. The branch is always candidate."""
-        record = json.loads((self.e / "checkpoint").read_bytes())
-        check(record["base"] == self.base, "checkpoint base")
+        source remains the recovery point. The branch is always candidate.
+
+        The slot detaches before displacement and attaches the rebuilt source only after
+        every check passes and the reattached record is durably in place. Any failure,
+        whatever its type, leaves the slot detached: no step can begin, and restore
+        cannot run again because the displaced source occupies its place."""
+        point = json.loads((self.e / "checkpoint").read_bytes())
+        check(point["base"] == self.base, "checkpoint base")
         old = self.root / "displaced"
         check(not os.path.lexists(old), "displaced exists")
+        self.source_id = None
         self.work.rename(old)
         check(refused(self.guard), "guard after displacement")
         self.checkout(self.work)
         check(refused(self.guard), "guard before reattachment")
-        if record["bundle"]:
+        if point["bundle"]:
             bundle = self.e / "commits.bundle"
-            check(digest(bundle) == record["bundle"], "bundle")
+            check(digest(bundle) == point["bundle"], "bundle")
             self.git("fetch", "-q", "--no-tags", bundle, "HEAD")
             self.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD")
-        check(self.git("rev-parse", "HEAD") == record["head"], "head")
+        check(self.git("rev-parse", "HEAD") == point["head"], "head")
         patches = [self.e / "index.patch", self.e / "work.patch"]
-        check(list(map(digest, patches)) == record["hashes"], "restore")
+        check(list(map(digest, patches)) == point["hashes"], "restore")
         if patches[0].stat().st_size:
             self.git("apply", "--index", "--whitespace=nowarn", patches[0])
         if patches[1].stat().st_size:
             self.git("apply", "--whitespace=nowarn", patches[1])
-        check(trees(self.work, self.env) == (record["staged"], record["working"]) ==
+        check(trees(self.work, self.env) == (point["staged"], point["working"]) ==
               trees(old, self.env), "state")
-        check(digest_files(self.work, self.env) == record["files"] ==
+        check(digest_files(self.work, self.env) == point["files"] ==
               digest_files(old, self.env), "bytes")
-        self.source_id = identity(self.work)
-        try:
-            check(self.guard() == record["inventory"], "inventory")
-        except ValueError:
-            self.source_id = None  # Not an exact recovery: attach to nothing.
-            raise
-        save(self.e / "reattached", dict(identity=self.source_id, hashes=record["hashes"]))
+        rebuilt = identity(self.work)
+        check(self.inspect(rebuilt) == point["inventory"], "inventory")
+        record(self.e / "reattached", dict(identity=rebuilt, hashes=point["hashes"]))
+        self.source_id = rebuilt
         return old
 
 

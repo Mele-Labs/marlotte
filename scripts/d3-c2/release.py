@@ -1,7 +1,15 @@
 """Explicit retirement only for completed, private, synthetic C2 runs, macOS or portable.
 
 Evidence written before C-A4.0 lacks the enrollment and checkpoint fields this reads and
-is refused. Retire it with release.py from 5e868896e07b9dee92426ae02ca42d9d265dbe0a."""
+is refused. Retire it with release.py from 5e868896e07b9dee92426ae02ca42d9d265dbe0a.
+
+Known limits, recorded in C-A4.1:
+- Verifying the displaced source computes its trees, which writes loose objects and a
+  temporary index into displaced/.git and refreshes object times before any decision.
+  No working file changes and nothing is removed until every check has passed.
+- The checkpoint's change inventory is not compared here; trees and per-file digests
+  are. Ignored files in the root are not verified and are removed with it, consistent
+  with the checkpoint, which does not cover them."""
 import fcntl
 import json
 import os
