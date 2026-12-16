@@ -62,6 +62,8 @@ function measure() {
       heading: el.matches('h1,h2,h3,h4,h5,h6') ? +el.tagName[1] : 0,
     }
     const id = el.dataset.componentId || el.dataset.component
+    const origin = el.closest('[data-ux-source]')?.dataset.uxSource
+    if (origin && origin.length <= 240) box.origin = origin
     const role =
       el.getAttribute('role') || (el.matches('input[type=checkbox]') ? 'checkbox' : el.localName)
     const candidate = el.matches('.nav')

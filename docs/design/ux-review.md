@@ -17,7 +17,7 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 ## Evidence
 
-For a trusted local specimen, run `scripts/ux-lab screen.png --json` from the repository root with the actual file path. Inspect the annotated board and coverage before drawing conclusions. Use [UX Lab](../../workspace/tools/ux-lab/README.md) for comparisons, web captures, video and other Ship libraries. Pixel matches are leads. Verify component identity in source.
+For a trusted local specimen, run `scripts/ux-lab screen.png --json` from the repository root with the actual file path. Add `--map screen.json` for matching measurements when available. Triage from `firstPass` and `limits` without loading images. Follow `actions` for all cases, source references and board pins. Verify proposed changes against the implementation and Ship contract. Inspect the board and original renders for visual judgment and final review. See [UX Lab](../../workspace/tools/ux-lab/README.md#first-pass-for-agents).
 
 Inspect real evidence. Don't approve from an engineering description when visual or interaction evidence is required: return "Insufficient evidence" and name what is missing.
 Read every visible string in your renders. Code inspection and token checks can't show editorial quality or composition.
