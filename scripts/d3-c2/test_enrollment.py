@@ -227,11 +227,16 @@ class Recovery(Fixture):
         s = self.prepared()
         self.edit(s)
         s.checkpoint()
+        before = slot.digest_files(s.work, s.env)
         with (s.e / "work.patch").open("ab") as f:
             f.write(b"\n")
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "restore"):
             s.restore()
-        self.assertTrue((s.root / "displaced").is_dir())          # Original preserved.
+        # Refused before the commit point: nothing moved, still attached.
+        self.assertFalse((s.root / "displaced").exists())
+        self.assertFalse((s.e / "restoring").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        s.guard()
 
 
 class ReviewFindings(Fixture):
@@ -305,6 +310,15 @@ class ReviewFindings(Fixture):
         self.assertEqual(len(path), len(set(path)))
 
 
+def after_commit(s, real, error):
+    """A stand-in for real that raises error only once the restore is committed."""
+    def wrapped(*args, **kwargs):
+        if (s.e / "restoring").exists():
+            raise error
+        return real(*args, **kwargs)
+    return wrapped
+
+
 class Reattachment(Fixture):
     """C-A4.1: restore attaches only after verification and a durable record."""
 
@@ -340,14 +354,16 @@ class Reattachment(Fixture):
 
     def test_filesystem_error(self):
         s, before, point = self.staged_source()
-        with patch.object(slot, "digest_files", side_effect=PermissionError("denied")), \
+        fail = after_commit(s, slot.digest_files, PermissionError("denied"))
+        with patch.object(slot, "digest_files", side_effect=fail), \
                 self.assertRaises(PermissionError):
             s.restore()
         self.assert_unusable(s, before, point)
 
     def test_git_error_while_rebuilding(self):
         s, before, point = self.staged_source()
-        with patch.object(slot, "trees", side_effect=sp.CalledProcessError(128, "git")), \
+        fail = after_commit(s, slot.trees, sp.CalledProcessError(128, "git"))
+        with patch.object(slot, "trees", side_effect=fail), \
                 self.assertRaises(sp.CalledProcessError):
             s.restore()
         self.assert_unusable(s, before, point)
@@ -358,8 +374,14 @@ class Reattachment(Fixture):
                       sp.CalledProcessError(128, "git")):
             with self.subTest(error=type(error).__name__):
                 s, before, point = self.staged_source(type(error).__name__.lower())
-                with patch.object(Slot, "changes", side_effect=error), \
-                        self.assertRaises(type(error)):
+                real = Slot.changes
+
+                def fail(self_, error=error, s=s, real=real):
+                    if (s.e / "restoring").exists():
+                        raise error
+                    return real(self_)
+
+                with patch.object(Slot, "changes", fail), self.assertRaises(type(error)):
                     s.restore()
                 self.assert_unusable(s, before, point)
 
@@ -406,12 +428,15 @@ class Reattachment(Fixture):
             s.restore()
         self.assert_unusable(s, before, point)
 
-    def test_leftover_partial_record(self):
+    def test_leftover_partials_block_nothing(self):
         s, before, point = self.staged_source()
-        (s.e / "reattached.partial").write_text("crashed earlier")
-        with self.assertRaises(FileExistsError):
-            s.restore()
-        self.assert_unusable(s, before, point)
+        for name in ("restoring.partial-crashed", "reattached.partial-crashed"):
+            (s.e / name).write_text("crashed earlier")
+        s.restore()
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        for name in ("restoring.partial-crashed", "reattached.partial-crashed"):
+            self.assertEqual((s.e / name).read_text(), "crashed earlier")   # Preserved.
+        s.run("next", ["true"])
 
     def test_prepare_refuses_over_a_source(self):
         s = self.prepared()
@@ -427,6 +452,210 @@ class Reattachment(Fixture):
         self.assertIsNone(s.source_id)
         self.assertTrue(refused(lambda: s.begin("next")))
         self.assertEqual(slot.digest_files(s.root / "displaced", s.env), before)
+
+
+KILL = """import json, os, signal, sys
+from pathlib import Path
+from unittest import mock
+import slot
+from slot import Slot
+s = Slot.attach(json.loads(sys.argv[1]))
+def die(*args, **kwargs):
+    os.kill(os.getpid(), signal.SIGKILL)
+point = sys.argv[2]
+if point == "committed":
+    mock.patch.object(Path, "rename", die).start()
+elif point == "displaced":
+    mock.patch.object(Slot, "checkout", die).start()
+elif point == "rebuilt":
+    real = slot.record
+    def after(path, data):
+        real(path, data)
+        if path.name == "reattached":
+            die()
+    mock.patch.object(slot, "record", after).start()
+s.restore()
+"""
+
+
+class CommitPoint(Fixture):
+    """C-A4.1 final: the restoring record is the commit point."""
+
+    def staged(self, name="e"):
+        s = self.prepared(name)
+        (s.work / "docs/a.md").write_text("unstaged\n")
+        (s.work / "new.bin").write_bytes(bytes(range(256)))
+        before = slot.digest_files(s.work, s.env)
+        point = s.checkpoint()
+        return s, before, point
+
+    def assert_attached_original(self, s, before):
+        self.assertFalse((s.e / "restoring").exists())
+        self.assertFalse((s.root / "displaced").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        self.assertIsNotNone(s.source_id)
+        s.guard()
+
+    def assert_committed_and_refusing(self, s, stale):
+        self.assertTrue((s.e / "restoring").exists())
+        for actor in (s, Slot.attach(stale)):
+            for action in (lambda: actor.begin("next"), actor.guard, actor.checkpoint,
+                           actor.restore, actor.prepare):
+                self.assertTrue(refused(action))
+
+    def test_restoring_write_failure_leaves_original_attached_and_retryable(self):
+        s, before, point = self.staged()
+        real = slot.save
+
+        def failing(path, data):
+            if path.name.startswith("restoring.partial-"):
+                raise OSError(28, "no space")
+            return real(path, data)
+
+        with patch.object(slot, "save", failing), self.assertRaises(OSError):
+            s.restore()
+        self.assert_attached_original(s, before)
+        s.restore()                                                   # Retry succeeds.
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+
+    def test_restoring_link_failure_leaves_original_attached_and_retryable(self):
+        s, before, point = self.staged()
+        real = os.link
+
+        def failing(src, dst, *args, **kwargs):
+            if Path(dst).name == "restoring":
+                raise PermissionError(1, "link")
+            return real(src, dst, *args, **kwargs)
+
+        with patch.object(os, "link", failing), self.assertRaises(PermissionError):
+            s.restore()
+        self.assert_attached_original(s, before)
+        self.assertEqual(len(list(s.e.glob("restoring.partial-*"))), 1)  # Kept as evidence.
+        s.restore()
+        s.run("next", ["true"])
+
+    def test_failure_after_restoring_link_is_committed(self):
+        s, before, point = self.staged()
+        stale = s.state()
+        real = Path.unlink
+
+        def failing(self_, *args, **kwargs):
+            if self_.name.startswith("restoring.partial-"):
+                raise OSError(5, "io")
+            return real(self_, *args, **kwargs)
+
+        with patch.object(Path, "unlink", failing), self.assertRaises(OSError):
+            s.restore()
+        self.assertIsNone(s.source_id)
+        self.assertFalse((s.root / "displaced").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)   # Original intact.
+        self.assert_committed_and_refusing(s, stale)
+        self.assertTrue(refused(s.reattach))
+
+    def test_source_changed_after_checkpoint(self):
+        s, before, point = self.staged()
+        (s.work / "docs/b.md").write_text("later\n")
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            s.restore()
+        self.assertFalse((s.e / "restoring").exists())
+        s.guard()
+
+    def test_second_checkpoint_writes_nothing(self):
+        s = self.prepared()
+        (s.work / "docs/c.md").write_text("committed\n")
+        s.git("add", "docs/c.md")
+        s.git("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "c")
+        (s.work / "docs/a.md").write_text("unstaged\n")
+        before = slot.digest_files(s.work, s.env)
+        s.checkpoint()
+        names = ("checkpoint", "index.patch", "work.patch", "commits.bundle")
+        recorded = {n: ((s.e / n).read_bytes(), (s.e / n).stat().st_mtime_ns) for n in names}
+        (s.work / "docs/b.md").write_text("after the checkpoint\n")
+        with self.assertRaisesRegex(ValueError, "checkpoint exists"):
+            s.checkpoint()
+        self.assertEqual({n: ((s.e / n).read_bytes(), (s.e / n).stat().st_mtime_ns)
+                          for n in names}, recorded)
+        (s.work / "docs/b.md").write_text("# docs/b.md\n")             # Back to the point.
+        s.restore()                                                    # Still recoverable.
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+
+    def kill_at(self, s, point):
+        proc = sp.run([sys.executable, "-B", "-c", KILL, json.dumps(s.state()), point],
+                      cwd=Path(slot.__file__).resolve().parent, env=s.env, timeout=60)
+        self.assertEqual(proc.returncode, -9)
+
+    def test_sigkill_after_commit_before_displacement(self):
+        s, before, point = self.staged()
+        stale = s.state()
+        self.kill_at(s, "committed")
+        self.assertFalse((s.root / "displaced").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        self.assert_committed_and_refusing(s, stale)
+        self.assertTrue(refused(s.reattach))
+
+    def test_sigkill_after_displacement(self):
+        s, before, point = self.staged()
+        stale = s.state()
+        self.kill_at(s, "displaced")
+        self.assertEqual(slot.digest_files(s.root / "displaced", s.env), before)
+        self.assert_committed_and_refusing(s, stale)
+        self.assertTrue(refused(s.reattach))
+
+    def test_sigkill_after_reattached_then_restart(self):
+        s, before, point = self.staged()
+        stale = s.state()
+        self.kill_at(s, "rebuilt")
+        self.assertTrue((s.e / "reattached").exists())
+        self.assert_committed_and_refusing(s, stale)       # Old state never admits.
+        restarted = Slot.attach(stale)
+        restarted.reattach()                                # Reconciled from the record.
+        self.assertEqual(slot.digest_files(restarted.work, s.env), before)
+        restarted.guard()
+        self.assertTrue(refused(s.guard))                   # The stale slot still refuses.
+
+
+class Initialization(Fixture):
+    """A failed Slot() reclaims only the empty root it made, and keeps anything else."""
+
+    def made(self):
+        roots = []
+        real = tempfile.mkdtemp
+
+        def recording(*args, **kwargs):
+            roots.append(Path(real(*args, **kwargs)))
+            self.addCleanup(lambda p=roots[-1]: p.exists() and shutil.rmtree(p))
+            return str(roots[-1])
+        return roots, recording
+
+    def test_reservation_failure_reclaims_empty_root(self):
+        roots, recording = self.made()
+        with patch.object(tempfile, "mkdtemp", recording), \
+                self.assertRaisesRegex(ValueError, "reservation"):
+            Slot(self.tmp / "e", self.record, reserve=1 << 62)
+        self.assertFalse(roots[0].exists())
+        self.assertTrue((self.tmp / "e/lease").exists())            # Evidence kept.
+
+    def test_git_failure_reclaims_empty_root(self):
+        roots, recording = self.made()
+        with patch.object(tempfile, "mkdtemp", recording), \
+                patch.object(slot, "git_in", side_effect=sp.CalledProcessError(128, "git")), \
+                self.assertRaises(sp.CalledProcessError):
+            Slot(self.tmp / "e", self.record, reserve=0)
+        self.assertFalse(roots[0].exists())
+
+    def test_nonempty_root_is_preserved(self):
+        roots, recording = self.made()
+        real = slot.save
+
+        def failing(path, data):
+            (roots[0] / "something").write_text("not ours to judge")
+            raise OSError(28, "no space")
+
+        with patch.object(tempfile, "mkdtemp", recording), patch.object(slot, "save", failing), \
+                self.assertRaises(OSError):
+            Slot(self.tmp / "e", self.record, reserve=0)
+        self.assertEqual((roots[0] / "something").read_text(), "not ours to judge")
+        del real
 
 
 class Portable(Fixture):

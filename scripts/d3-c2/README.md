@@ -89,14 +89,25 @@ reproduce the source: eol, text or filter attributes that convert bytes, and int
 entries. A checkpoint refuses skip-worktree and assume-unchanged entries. A restored
 source is always on branch candidate.
 
-Restore runs once per evidence directory: it writes a durable restoring record first, and
-afterwards restore and prepare refuse in that slot. It detaches the slot before it moves
-the source aside, and attaches the rebuilt source only after every check passes and the
-reattached record is durably in place. After any failure, of any kind and at any stage,
-the slot stays detached and no step can begin. The displaced source, if the move happened,
-keeps its bytes for external recovery. The reattached record says the rebuilt source was
-verified with that identity; attachment itself lives only in the running process. A
-reattached.partial alone means the record was never linked.
+A checkpoint is taken once per evidence directory: a second one refuses before it writes
+anything, so the first stays recoverable. Restore first verifies, reading only, that the
+checkpoint's base, bundle and patch hashes hold and that the source still matches the
+checkpoint. Any failure there, including failing to write the restoring record, leaves the
+original attached and in place, and restore can be retried. The restoring record, once
+linked, is the commit point: the slot detaches, and afterwards restore, prepare and every
+supervisor attached from earlier state refuse. It then moves the source aside, rebuilds,
+proves the integrity evidence again, compares the result with both the record and the
+displaced source, and attaches it only after the reattached record is durably in place.
+After a failure past the commit point the slot stays detached and no step can begin; the
+displaced source, if the move happened, keeps its bytes for external recovery.
+
+Records are written under a unique .partial- name and linked into place, so a partial
+file means that record was never linked; partials are kept as evidence and block nothing.
+After a crash, Slot.reattach() on a fresh attachment adopts the rebuilt source only when
+the reattached record exists and the source, the displaced source and the inventory all
+still prove it; otherwise it refuses and recovery is external. A Slot that fails while
+being created removes its root only when it is the empty directory it made; anything else
+is left in place.
 
 In a separate vacant private checkout of the base,
 fetch HEAD from commits.bundle if the checkpoint names one, verify the SHA-256 values in

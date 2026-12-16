@@ -18,6 +18,7 @@ from inputs import DIGEST, STOCK, check, digest
 
 HARNESS = Path(__file__).resolve().parents[2]
 GIB = 1 << 30
+CHECKPOINT = ("checkpoint", "index.patch", "work.patch", "commits.bundle")
 STEP = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
@@ -30,8 +31,10 @@ def save(path, data):
 
 def record(path, data):
     """save(), but the record appears whole or not at all: written and synced under a
-    .partial name, then linked into place, which fails if the record already exists."""
-    partial = path.with_name(path.name + ".partial")
+    unique name.partial-* name, then linked into place, which fails if the record
+    already exists. The record exists exactly when the link succeeded. A partial left by
+    a failure or a crash was never linked; it is kept as evidence and blocks nothing."""
+    partial = Path(tempfile.mktemp(prefix=path.name + ".partial-", dir=path.parent))
     save(partial, data)
     os.link(partial, path)
     partial.unlink()
@@ -177,6 +180,26 @@ class Slot:
         self.seed = inputs
         self.ceiling, self.floor = ceiling, floor
         self.root = Path(tempfile.mkdtemp(prefix=host.PREFIX, dir=host.scratch()))
+        made = os.lstat(self.root)
+        try:
+            self.setup(enrollment, inputs, reserve)
+        except BaseException:
+            self.reclaim(made)
+            raise
+
+    def reclaim(self, made):
+        """After a failed initialization, remove the root only if it is still the empty
+        directory this process created. rmdir cannot remove anything inside it, and any
+        doubt about identity, ownership or contents preserves it."""
+        try:
+            st = os.lstat(self.root)
+            if (stat.S_ISDIR(st.st_mode) and (st.st_dev, st.st_ino) == (made.st_dev, made.st_ino)
+                    and st.st_uid == os.getuid() and not os.listdir(self.root)):
+                os.rmdir(self.root)
+        except OSError:
+            pass
+
+    def setup(self, enrollment, inputs, reserve):
         self.owner = identity(self.root)
         self.work = self.root / "source"
         self.tools = self.root / "tools"
@@ -282,8 +305,19 @@ class Slot:
         return self.inspect(self.source_id)
 
     def inspect(self, expected):
-        """guard() against a given identity. None, the detached state, matches nothing."""
+        """guard() against a given identity. None, the detached state, matches nothing.
+        Once a restore is committed, only the identity in the reattached record matches,
+        so a supervisor restarted from older state cannot act on any other source."""
         check(expected is not None and identity(self.work) == expected, "source displaced")
+        if os.path.lexists(self.e / "restoring"):
+            reattached = self.e / "reattached"
+            check(reattached.exists() and
+                  json.loads(reattached.read_bytes())["identity"] == list(expected),
+                  "restore committed")
+        return self.changes_checked()
+
+    def changes_checked(self):
+        """The Git directory, lineage and change inventory of the source at self.work."""
         check(Path(self.git("rev-parse", "--absolute-git-dir")) == self.work / ".git",
               "git directory")
         check(sp.run(["git", "merge-base", "--is-ancestor", self.base, "HEAD"], cwd=self.work,
@@ -405,7 +439,9 @@ class Slot:
 
     def checkpoint(self):
         """Recovery point for the whole source: commits beyond the base, the index and the
-        working files, new and untracked ones included. Ignored files are not covered."""
+        working files, new and untracked ones included. Ignored files are not covered.
+        One per evidence directory: a second is refused before anything is written."""
+        check(not any(os.path.lexists(self.e / n) for n in CHECKPOINT), "checkpoint exists")
         inventory = self.guard()
         flags = {line[:2] for line in self.git("ls-files", "-v").splitlines()}
         check(flags <= {"H "}, "skip-worktree or assume-unchanged entries are not recoverable")
@@ -427,6 +463,16 @@ class Slot:
         save(self.e / "checkpoint", record)
         return record
 
+    def verify_point(self, point):
+        """The checkpoint's own integrity evidence: its base, bundle and patch digests."""
+        check(point["base"] == self.base, "checkpoint base")
+        if point["bundle"]:
+            check(digest(self.e / "commits.bundle") == point["bundle"], "bundle")
+        else:
+            check(not os.path.lexists(self.e / "commits.bundle"), "bundle")
+        check([digest(self.e / "index.patch"), digest(self.e / "work.patch")] ==
+              point["hashes"], "restore")
+
     def restore(self):
         """Displace the source, rebuild it from the checkpoint alone in a vacant checkout,
         and prove the index and working trees, the change inventory and every working
@@ -434,51 +480,78 @@ class Slot:
         eol or filter conversion or an intent-to-add entry, it refuses and the displaced
         source remains the recovery point. The branch is always candidate.
 
-        Restore runs once per evidence directory: a durable restoring record comes first.
-        The slot detaches before displacement and attaches the rebuilt source only after
-        every check passes and the reattached record is durably in place. Any failure,
-        whatever its type and stage, leaves the slot detached: no step can begin, and
-        neither restore nor prepare can run again in this slot.
+        The commit point is the restoring record. Before it, restore only reads: it
+        verifies the checkpoint's digests and that the source still matches the
+        checkpoint. A failure there, including failing to write the record, leaves the
+        original in place and attached, and restore may be tried again. Once the record
+        exists the restore is committed: the slot detaches, restore and prepare refuse
+        for good, and only the identity named in the reattached record is admissible,
+        even to a supervisor restarted from older state. The rebuilt source is attached
+        only after every check passes and the reattached record is in place. Any
+        failure after the commit point, of any kind, leaves the slot detached; the
+        source, original or displaced, keeps its bytes for external recovery.
 
         The reattached record says the rebuilt source was verified with that identity.
-        Attachment itself lives only in this process; a reattached record without a
-        later step's evidence does not prove a step ran. A reattached.partial alone means
-        the record was never linked."""
+        Attachment itself lives in a process; reattach() re-establishes it after a
+        restart only from that record and a fresh verification."""
         point = json.loads((self.e / "checkpoint").read_bytes())
-        check(point["base"] == self.base, "checkpoint base")
         old = self.root / "displaced"
         check(not os.path.lexists(old), "displaced exists")
-        check(not any(os.path.lexists(self.e / n) for n in ("restoring", "restoring.partial")),
-              "restore already attempted")
-        # Durable, single use: once this exists, restore and prepare refuse, whether or
-        # not the rename below happens.
-        record(self.e / "restoring", dict(checkpoint=digest(self.e / "checkpoint")))
-        self.source_id = None
+        check(not os.path.lexists(self.e / "restoring"), "restore already committed")
+        self.verify_point(point)
+        check(self.guard() == point["inventory"] and
+              self.git("rev-parse", "HEAD") == point["head"] and
+              trees(self.work, self.env) == (point["staged"], point["working"]) and
+              digest_files(self.work, self.env) == point["files"], "source changed")
+        try:
+            record(self.e / "restoring", dict(checkpoint=digest(self.e / "checkpoint"),
+                                              source=self.source_id))
+        finally:
+            if os.path.lexists(self.e / "restoring"):
+                self.source_id = None  # Committed, even if the record call then failed.
         self.work.rename(old)
-        check(refused(self.guard), "guard after displacement")
         self.checkout(self.work)
-        check(refused(self.guard), "guard before reattachment")
         if point["bundle"]:
-            bundle = self.e / "commits.bundle"
-            check(digest(bundle) == point["bundle"], "bundle")
-            self.git("fetch", "-q", "--no-tags", bundle, "HEAD")
+            self.git("fetch", "-q", "--no-tags", self.e / "commits.bundle", "HEAD")
             self.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD")
         check(self.git("rev-parse", "HEAD") == point["head"], "head")
+        self.verify_point(point)
         patches = [self.e / "index.patch", self.e / "work.patch"]
-        check(list(map(digest, patches)) == point["hashes"], "restore")
         if patches[0].stat().st_size:
             self.git("apply", "--index", "--whitespace=nowarn", patches[0])
         if patches[1].stat().st_size:
             self.git("apply", "--whitespace=nowarn", patches[1])
+        self.verify_rebuilt(point, old)
+        rebuilt = identity(self.work)
+        record(self.e / "reattached", dict(identity=rebuilt, hashes=point["hashes"]))
+        self.source_id = rebuilt
+        return old
+
+    def verify_rebuilt(self, point, old):
         check(trees(self.work, self.env) == (point["staged"], point["working"]) ==
               trees(old, self.env), "state")
         check(digest_files(self.work, self.env) == point["files"] ==
               digest_files(old, self.env), "bytes")
         rebuilt = identity(self.work)
-        check(self.inspect(rebuilt) == point["inventory"], "inventory")
-        record(self.e / "reattached", dict(identity=rebuilt, hashes=point["hashes"]))
-        self.source_id = rebuilt
-        return old
+        check(self.inspect_unrecorded(rebuilt) == point["inventory"], "inventory")
+
+    def inspect_unrecorded(self, expected):
+        """inspect() before the reattached record exists, for restore's own check."""
+        check(identity(self.work) == expected, "source displaced")
+        return self.changes_checked()
+
+    def reattach(self):
+        """After a restart, attach to the rebuilt source only if a committed restore
+        recorded it and it still verifies against the checkpoint and the displaced
+        source. Otherwise refuse and stay detached."""
+        check(os.path.lexists(self.e / "restoring"), "no restore")
+        record_ = json.loads((self.e / "reattached").read_bytes())
+        point = json.loads((self.e / "checkpoint").read_bytes())
+        self.verify_point(point)
+        self.verify_rebuilt(point, self.root / "displaced")
+        check(identity(self.work) == record_["identity"], "reattached identity")
+        check(self.inspect(record_["identity"]) == point["inventory"], "inventory")
+        self.source_id = record_["identity"]
 
 
 def digest_files(work, env):
