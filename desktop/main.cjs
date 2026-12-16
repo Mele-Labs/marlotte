@@ -4,7 +4,6 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'development', privileges: { standard: true, secure: true } },
 ])
 process.umask(0o077)
-const fs = require('node:fs')
 const { desktop } = require('./profile.cjs')
 const startup = require('./startup.cjs')
 const model = require('./model/preferences')
@@ -16,8 +15,6 @@ const { silent, codex } = pkg
 // unverified profile. It returns a refusal for every failure; it does not throw.
 const where = { appData: app.getPath('appData') }
 const place = (dir) => ['userData', 'sessionData', 'logs', 'crashDumps'].forEach((name) => app.setPath(name, dir))
-// app.exit emits no quit event, so each path removes the folder itself.
-const remove = (dir) => dir && fs.rmSync(dir, { recursive: true, force: true })
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
@@ -31,24 +28,23 @@ const plan = startup.launch({
 if (plan.action === 'exit') {
   // No safe folder for Chromium, or another instance owns the profile.
   if (plan.diagnostic) process.stderr.write(JSON.stringify(plan.diagnostic) + '\n')
-  remove(plan.holding)
+  plan.cleanup()
   app.exit(plan.code)
   process.exit(plan.code)
 } else if (plan.action === 'open') {
-  remove(plan.holding)
+  plan.cleanup()
   if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
   app.whenReady().then(() => start(plan.root)).catch(() => app.exit(1))
-} else {
-  remove(plan.stale)
-  refuse(plan.outcome, plan.holding)
-}
+} else refuse(plan.outcome)
 // Open nothing. Say why, with Quit as the only action. Silent builds
 // report the outcome without a window. Chromium's paths are already in
-// the holding folder, never in the refused profile.
-function refuse(outcome, holding) {
+// the holding folder, never in the refused profile. app.exit emits no quit
+// event, so each exit path cleans up itself. Cleanup removes only holding
+// folders this process created and can still verify.
+function refuse(outcome) {
   const code = outcome.certainty === 'confirmed' ? 3 : 4
   const finish = () => {
-    remove(holding)
+    plan.cleanup()
     app.exit(code)
   }
   if (silent) {

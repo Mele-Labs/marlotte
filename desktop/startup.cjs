@@ -195,48 +195,136 @@ function heldSafely(dir, { appData, home = os.homedir(), env = process.env } = {
   }
 }
 
+// A holding folder's identity, taken when this process creates it. Only a
+// folder that still has this identity is this process's to remove.
+function pin(dir) {
+  const st = fs.lstatSync(dir)
+  return { dev: st.dev, ino: st.ino }
+}
+function same(dir, p) {
+  try {
+    const st = fs.lstatSync(dir)
+    return !!p && st.isDirectory() && !st.isSymbolicLink() && st.dev === p.dev && st.ino === p.ino
+  } catch {
+    return false
+  }
+}
+// Remove a holding folder only when it is still the private folder this
+// process created, outside protected data. It is first renamed to a private
+// name and checked again there, so a folder swapped in between the check
+// and the removal is put back, never deleted. Anything that cannot be
+// verified is preserved. Returns { removed, at }: at is where a preserved
+// folder now is, which is the aside name if it could not be put back.
+function release(dir, p, where) {
+  if (!same(dir, p) || !heldSafely(dir, where)) return { removed: false, at: dir }
+  const aside = dir + '.release-' + require('node:crypto').randomBytes(8).toString('hex')
+  try {
+    fs.renameSync(dir, aside)
+  } catch {
+    return { removed: false, at: dir }
+  }
+  if (!same(aside, p)) {
+    try {
+      fs.renameSync(aside, dir)
+      return { removed: false, at: dir }
+    } catch {
+      return { removed: false, at: aside }
+    }
+  }
+  try {
+    fs.rmSync(aside, { recursive: true, force: true })
+    return { removed: true, at: aside }
+  } catch {
+    return { removed: false, at: aside }
+  }
+}
+
 // The startup sequence, without Electron. `paths(dir)` points Chromium's
 // data paths at dir; `lock` and `unlock` take and release single-instance
 // ownership. Returns what the host must do next:
-//   { action: 'open', root, holding }       open root, then remove holding
-//   { action: 'refuse', outcome, holding, stale }  show the notice
+//   { action: 'open', root, holding }       open root
+//   { action: 'refuse', outcome, holding }  show the notice
 //   { action: 'exit', code, holding, diagnostic }  exit now, no notice
+// and `cleanup()`, which the host calls once Chromium no longer uses the
+// holding folder. It removes only holding folders this sequence created
+// and can still verify, and preserves every other folder.
 // A diagnostic names only the verdict, certainty and stage: never a path.
 function launch({ pkg, where, paths, lock, unlock, hold = () => holding(where), held = (dir) => heldSafely(dir, where), decideWith = decide }) {
-  const stop = (stage, h) => ({ action: 'exit', code: 4, holding: h, diagnostic: { refused: 'unavailable', certainty: 'uncertain', stage } })
+  const owned = []
+  const cleanup = () => {
+    const result = { removed: [], preserved: [] }
+    for (const { dir, pin: p } of owned.splice(0)) {
+      const r = release(dir, p, where)
+      if (r.removed) result.removed.push(dir)
+      else result.preserved.push(r.at)
+    }
+    return result
+  }
+  const done = (plan) => ({ ...plan, cleanup })
+  // A new holding folder, with its identity recorded at creation.
+  const make = () => {
+    const dir = hold()
+    let p
+    try {
+      p = pin(dir)
+    } catch {
+      owned.push({ dir, pin: null })
+      throw Error('holding folder vanished')
+    }
+    owned.push({ dir, pin: p })
+    return dir
+  }
+  // Reusable only while it is still the same safe folder.
+  const verified = (dir) => {
+    const entry = owned.find((o) => o.dir === dir)
+    return !!entry && same(dir, entry.pin) && held(dir)
+  }
+  const stop = (stage, h) => done({ action: 'exit', code: 4, holding: h, diagnostic: { refused: 'unavailable', certainty: 'uncertain', stage } })
   let h
   try {
-    h = hold()
+    h = make()
   } catch {
     // Electron's default data folder is the profile itself, so nothing may run.
     return stop('initial')
   }
   paths(h)
   const d = decideWith(pkg, where)
-  if (!d.ok) return { action: 'refuse', outcome: d, holding: h }
+  if (!d.ok) {
+    // Show the notice from the same holding folder only while it is still
+    // the one this process made; otherwise from a new one.
+    if (verified(h)) return done({ action: 'refuse', outcome: d, holding: h })
+    let next
+    try {
+      next = make()
+    } catch {
+      return stop('before-lock', h)
+    }
+    paths(next)
+    return done({ action: 'refuse', outcome: d, holding: next })
+  }
   paths(d.root)
   // Exclusive ownership is taken only in a verified profile.
   if (!lock()) {
     paths(h)
-    return { action: 'exit', code: 0, holding: h }
+    return done({ action: 'exit', code: 0, holding: h })
   }
   const r = recheck(d, pkg.schema)
-  if (r.ok) return { action: 'open', root: r.root, holding: h }
+  if (r.ok) return done({ action: 'open', root: r.root, holding: h })
   // Release ownership, then move Chromium back out of the refused profile,
-  // reusing the verified holding folder when it is still safe.
+  // reusing the holding folder only while it is still the same safe folder.
   unlock()
-  if (held(h)) {
+  if (verified(h)) {
     paths(h)
-    return { action: 'refuse', outcome: r, holding: h }
+    return done({ action: 'refuse', outcome: r, holding: h })
   }
   let next
   try {
-    next = hold()
+    next = make()
   } catch {
     return stop('after-lock', h)
   }
   paths(next)
-  return { action: 'refuse', outcome: r, holding: next, stale: h }
+  return done({ action: 'refuse', outcome: r, holding: next })
 }
 
 // The refusal notice. Quit is the only action, so it is also the default and
@@ -295,4 +383,4 @@ function selectable(manifest, { appData, home = os.homedir(), env = process.env 
   return { ok: ['absent', 'fresh', 'compatible'].includes(a.verdict), verdict: a.verdict, root: place.root }
 }
 
-module.exports = { decide, recheck, holding, heldSafely, launch, notice, selectable, profileOf, confirmed, uncertain }
+module.exports = { decide, recheck, holding, heldSafely, release, launch, notice, selectable, profileOf, confirmed, uncertain }

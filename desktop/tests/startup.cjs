@@ -3,7 +3,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const { decide, recheck, holding, heldSafely, launch, notice, selectable, confirmed, uncertain } = require('../startup.cjs')
+const { decide, recheck, holding, heldSafely, release, launch, notice, selectable, confirmed, uncertain } = require('../startup.cjs')
 const { identify, assess, desktop } = require('../profile.cjs')
 const tmp = fs.realpathSync(process.env.TMPDIR || require('node:os').tmpdir())
 const model = { fresh: () => ({ schema: 1, revision: 0 }), parse: (v) => v, change: () => ({ problem: 'unused' }) }
@@ -339,7 +339,8 @@ assert.throws(() => holding({ appData: crowded.appData, home: crowded.home, env:
 console.log('startup PASS linked parents refused, holding kept out of protected data')
 
 // The startup sequence, without Electron. Each failure stage is checked on
-// its own: before ownership, and after ownership is taken.
+// its own: before ownership, and after ownership is taken. Cleanup removes
+// only holding folders the sequence created and can still verify.
 function host(v, overrides = {}) {
   const calls = []
   const io = {
@@ -352,13 +353,16 @@ function host(v, overrides = {}) {
   }
   return { plan: launch(io), calls }
 }
+let firstHoldPre
 const pathsAt = (calls) => calls.filter((c) => c[0] === 'paths').map((c) => c[1])
 // Initial failure: no holding folder. Nothing is pointed anywhere, and the
 // diagnostic carries no path.
 const noHold = world()
 const initial = host(noHold, { hold: () => { throw Error('no space') } })
-assert.deepEqual(initial.plan, { action: 'exit', code: 4, holding: undefined, diagnostic: { refused: 'unavailable', certainty: 'uncertain', stage: 'initial' } })
+assert.deepEqual([initial.plan.action, initial.plan.code, initial.plan.holding], ['exit', 4, undefined])
+assert.deepEqual(initial.plan.diagnostic, { refused: 'unavailable', certainty: 'uncertain', stage: 'initial' })
 assert.deepEqual(initial.calls, [])
+assert.deepEqual(initial.plan.cleanup(), { removed: [], preserved: [] })
 assert.equal(fs.existsSync(noHold.root), false)
 // Pre-lock refusal reuses the holding folder and never takes ownership.
 const preLock = world()
@@ -368,65 +372,210 @@ assert.equal(pre.plan.action, 'refuse')
 assert.equal(pre.plan.outcome.verdict, 'refuse-newer-data')
 assert.deepEqual(pathsAt(pre.calls), [pre.plan.holding])
 assert(!pre.calls.some((c) => c[0] === 'lock'))
-assert(heldSafely(pre.plan.holding, preLock))
-fs.rmSync(pre.plan.holding, { recursive: true })
+fs.mkdirSync(pre.plan.holding + '/Chromium')
+fs.writeFileSync(pre.plan.holding + '/Chromium/Local State', '{}')
+assert.deepEqual(pre.plan.cleanup(), { removed: [pre.plan.holding], preserved: [] }, 'own folder removed with its contents')
+assert.equal(fs.existsSync(pre.plan.holding), false)
+assert.deepEqual(pre.plan.cleanup(), { removed: [], preserved: [] }, 'cleanup runs once')
+// Pre-lock refusal when the holding folder was replaced during decide: the
+// notice uses a new folder, and the replacement is preserved.
+const preSwapWorld = world()
+seed(preSwapWorld.root, { schema: 2 })
+firstHoldPre = undefined
+const preSwap = host(preSwapWorld, {
+  hold: () => {
+    const dir = holding(preSwapWorld)
+    if (!firstHoldPre) firstHoldPre = dir
+    return dir
+  },
+  decideWith: (pkg, where) => {
+    fs.renameSync(firstHoldPre, firstHoldPre + '-original')
+    fs.mkdirSync(firstHoldPre, { mode: 0o700 })
+    fs.writeFileSync(firstHoldPre + '/keep', 'not ours', { mode: 0o600 })
+    return decide(pkg, where)
+  },
+})
+assert.equal(preSwap.plan.action, 'refuse')
+assert.notEqual(preSwap.plan.holding, firstHoldPre)
+assert.equal(pathsAt(preSwap.calls).at(-1), preSwap.plan.holding)
+assert.deepEqual(preSwap.plan.cleanup(), { removed: [preSwap.plan.holding], preserved: [firstHoldPre] })
+assert.equal(fs.readFileSync(firstHoldPre + '/keep', 'utf8'), 'not ours')
+const preStranded = world()
+seed(preStranded.root, { schema: 2 })
+let preMade = 0
+const preExit = host(preStranded, {
+  hold: () => {
+    if (preMade++) throw Error('no space')
+    return (firstHoldPre = holding(preStranded))
+  },
+  decideWith: (pkg, where) => {
+    fs.chmodSync(firstHoldPre, 0o755)
+    return decide(pkg, where)
+  },
+})
+assert.deepEqual([preExit.plan.action, preExit.plan.code, preExit.plan.diagnostic.stage], ['exit', 4, 'before-lock'])
+assert.deepEqual(preExit.plan.cleanup().preserved, [firstHoldPre])
+fs.chmodSync(firstHoldPre, 0o700)
 // Open: ownership, then recheck, then the holding folder is released.
 const opening = world()
 const opened2 = host(opening)
 assert.deepEqual([opened2.plan.action, opened2.plan.root], ['open', opening.root])
 assert.deepEqual(opened2.calls.map((c) => c[0]), ['paths', 'paths', 'lock'])
 assert.deepEqual(pathsAt(opened2.calls), [opened2.plan.holding, opening.root])
-fs.rmSync(opened2.plan.holding, { recursive: true })
+assert.deepEqual(opened2.plan.cleanup().removed, [opened2.plan.holding])
+assert.deepEqual(fs.readdirSync(opening.root), ['profile'], 'cleanup never touches the profile')
 // Another instance owns the profile: exit 0, Chromium moved back out.
 const busy = host(world(), { lock: () => false })
 assert.deepEqual([busy.plan.action, busy.plan.code], ['exit', 0])
 assert.equal(pathsAt(busy.calls).at(-1), busy.plan.holding)
-fs.rmSync(busy.plan.holding, { recursive: true })
+assert.deepEqual(busy.plan.cleanup().removed, [busy.plan.holding])
 // Post-lock refusal: ownership is released before Chromium moves back to the
 // verified holding folder, which is reused.
 const postLock = world()
+let swapAlso = () => {}
 const swap = (v) => (pkg, where) => {
   const d = decide(pkg, where)
   fs.rmSync(v.root + '/profile')
   fs.writeFileSync(v.root + '/profile', JSON.stringify({ format: 1, kind: 'development', schema: 1, id: require('node:crypto').randomUUID() }), { mode: 0o600 })
+  swapAlso()
   return d
 }
 const post = host(postLock, { decideWith: swap(postLock) })
-assert.deepEqual([post.plan.action, post.plan.outcome.verdict, post.plan.stale], ['refuse', 'unreadable', undefined])
+assert.deepEqual([post.plan.action, post.plan.outcome.verdict], ['refuse', 'unreadable'])
 assert.deepEqual(post.calls.map((c) => c[0]), ['paths', 'paths', 'lock', 'unlock', 'paths'])
 assert.equal(pathsAt(post.calls).at(-1), post.plan.holding)
 assert.equal(pathsAt(post.calls)[0], post.plan.holding, 'the same folder reused')
-fs.rmSync(post.plan.holding, { recursive: true })
-// Post-lock refusal when the holding folder is no longer safe: a new one.
-const unsafeHold = world()
-const replaced = host(unsafeHold, { decideWith: swap(unsafeHold), held: () => false })
+assert.deepEqual(post.plan.cleanup().removed, [post.plan.holding])
+// Replace the holding folder, after it was created and before the recheck,
+// with another private folder at the same path. It passes every attribute
+// check but is not the folder this process made.
+let firstHold
+const replacing = (v) => () => {
+  const dir = holding(v)
+  if (!firstHold) firstHold = dir
+  return dir
+}
+const replace = () => {
+  fs.renameSync(firstHold, firstHold + '-original')
+  fs.mkdirSync(firstHold, { mode: 0o700 })
+  fs.writeFileSync(firstHold + '/keep', 'not ours', { mode: 0o600 })
+}
+const survived = (dir) => fs.existsSync(dir + '/keep') && fs.readFileSync(dir + '/keep', 'utf8') === 'not ours'
+// Post-lock path one: a new holding folder is made; the replacement is
+// preserved, never reused and never removed.
+const replacedWorld = world()
+firstHold = undefined
+swapAlso = replace
+const replaced = host(replacedWorld, { decideWith: swap(replacedWorld), hold: replacing(replacedWorld) })
 assert.equal(replaced.plan.action, 'refuse')
-assert.notEqual(replaced.plan.holding, replaced.plan.stale)
+assert.notEqual(replaced.plan.holding, firstHold, 'replacement not reused')
 assert.equal(pathsAt(replaced.calls).at(-1), replaced.plan.holding)
-for (const dir of [replaced.plan.holding, replaced.plan.stale]) fs.rmSync(dir, { recursive: true })
-// Post-lock failure: no safe folder to return to. Ownership is released
-// first, then exit 4 with a path-free diagnostic.
-const stranded = world()
+const cleaned = replaced.plan.cleanup()
+assert.deepEqual(cleaned, { removed: [replaced.plan.holding], preserved: [firstHold] })
+assert(survived(firstHold), 'replacement directory survives a post-lock refusal')
+assert.equal(fs.existsSync(firstHold + '-original'), true)
+// Post-lock path two: no new holding folder can be made; exit 4. The
+// replacement is preserved.
+const strandedWorld = world()
+firstHold = undefined
+swapAlso = replace
 let made = 0
-const after = host(stranded, {
-  decideWith: swap(stranded),
-  held: () => false,
+const after = host(strandedWorld, {
+  decideWith: swap(strandedWorld),
   hold: () => {
     if (made++) throw Error('no space')
-    return holding(stranded)
+    return replacing(strandedWorld)()
   },
 })
 assert.deepEqual([after.plan.action, after.plan.code, after.plan.diagnostic], ['exit', 4, { refused: 'unavailable', certainty: 'uncertain', stage: 'after-lock' }])
 assert.equal(after.calls.at(-1)[0], 'unlock', 'ownership released before exit')
 assert(!JSON.stringify(after.plan.diagnostic).includes(tmp))
-fs.rmSync(after.plan.holding, { recursive: true })
-// A holding folder is reused only while safe.
-const safe = world()
-const h2 = holding(safe)
-assert.equal(heldSafely(h2, safe), true)
-fs.chmodSync(h2, 0o755)
-assert.equal(heldSafely(h2, safe), false)
-fs.rmSync(h2, { recursive: true })
-assert.equal(heldSafely(h2, safe), false)
-assert.equal(heldSafely(safe.root, safe), false)
+assert.deepEqual(after.plan.cleanup(), { removed: [], preserved: [firstHold] })
+assert(survived(firstHold), 'replacement directory survives the post-lock exit')
+// A link in place of the holding folder is preserved, and so is its target.
+const linkedWorld = world()
+firstHold = undefined
+swapAlso = () => {
+  const target = fs.mkdtempSync(tmp + '/target-')
+  fs.writeFileSync(target + '/keep', 'not ours', { mode: 0o600 })
+  fs.renameSync(firstHold, firstHold + '-original')
+  fs.symlinkSync(target, firstHold)
+  firstHold = target
+}
+const linkedHold = holding(linkedWorld)
+firstHold = linkedHold
+const viaLink = host(linkedWorld, { decideWith: swap(linkedWorld), hold: (() => { let n = 0; return () => (n++ ? holding(linkedWorld) : linkedHold) })() })
+assert.deepEqual(viaLink.plan.cleanup().preserved, [linkedHold])
+assert(fs.lstatSync(linkedHold).isSymbolicLink() && survived(firstHold), 'link and its target preserved')
+swapAlso = () => {}
 console.log('startup PASS launch sequence: initial and post-lock failures, ownership released')
+
+// release removes only a verified folder, and puts back one swapped in
+// between its check and its removal.
+const releasing = world()
+const own = holding(releasing)
+const ownPin = { dev: fs.lstatSync(own).dev, ino: fs.lstatSync(own).ino }
+const renameBefore = fs.renameSync
+let renames = 0
+fs.renameSync = (...args) => (renames++, renameBefore(...args))
+try {
+  assert.deepEqual(release(own, { ...ownPin, ino: ownPin.ino + 1 }, releasing), { removed: false, at: own }, 'wrong identity preserved')
+} finally {
+  fs.renameSync = renameBefore
+}
+assert.equal(renames, 0, 'an unverified folder is not even moved')
+assert.equal(fs.existsSync(own), true)
+fs.chmodSync(own, 0o755)
+assert.equal(release(own, ownPin, releasing).removed, false, 'no longer private: preserved')
+fs.chmodSync(own, 0o700)
+const realRename = fs.renameSync
+let raced = false
+fs.renameSync = (from, to) => {
+  if (!raced && from === own) {
+    raced = true
+    realRename(own, own + '-moved')
+    fs.mkdirSync(own, { mode: 0o700 })
+    fs.writeFileSync(own + '/keep', 'not ours', { mode: 0o600 })
+  }
+  return realRename(from, to)
+}
+let raceResult
+try {
+  raceResult = release(own, ownPin, releasing)
+} finally {
+  fs.renameSync = realRename
+}
+assert.deepEqual(raceResult, { removed: false, at: own })
+assert(survived(own), 'folder swapped in during release is put back')
+assert.equal(release(own, ownPin, releasing).removed, false)
+assert.equal(release(own + '-moved', ownPin, releasing).removed, true, 'the verified folder is removed')
+assert.equal(fs.existsSync(own + '-moved'), false)
+// When the original path is reoccupied before a swapped folder can be put
+// back, it stays under its aside name and is reported there.
+const reoccupied = world()
+const mine = holding(reoccupied)
+const minePin = { dev: fs.lstatSync(mine).dev, ino: fs.lstatSync(mine).ino }
+let step = 0
+fs.renameSync = (from, to) => {
+  if (step++ === 0 && from === mine) {
+    realRename(from, to)
+    // Swap the aside folder, then reoccupy the original path.
+    realRename(to, mine + '-gone')
+    fs.mkdirSync(to, { mode: 0o700 })
+    fs.writeFileSync(to + '/keep', 'not ours', { mode: 0o600 })
+    fs.mkdirSync(mine, { mode: 0o700 })
+    fs.writeFileSync(mine + '/other', 'x', { mode: 0o600 })
+    return
+  }
+  return realRename(from, to)
+}
+let stranded2
+try {
+  stranded2 = release(mine, minePin, reoccupied)
+} finally {
+  fs.renameSync = realRename
+}
+assert.equal(stranded2.removed, false)
+assert(stranded2.at.startsWith(mine + '.release-') && survived(stranded2.at), 'reported where it is')
+assert(fs.existsSync(mine + '/other'))
+console.log('startup PASS release removes only verified, owned folders')
