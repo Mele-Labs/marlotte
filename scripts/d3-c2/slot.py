@@ -97,7 +97,7 @@ def trees(work, env):
     private = gitdir / "d3-snapshot.index"
     private.unlink(missing_ok=True)
     try:
-        shutil.copyfile(gitdir / "index", private)
+        shutil.copy2(gitdir / "index", private)  # Keep the mtime: Git's racy-edit check uses it.
         env = dict(env, GIT_INDEX_FILE=str(private))
         staged = git_in(work, env, "write-tree")
         git_in(work, env, "add", "--all")
@@ -386,6 +386,8 @@ class Slot:
         """Recovery point for the whole source: commits beyond the base, the index and the
         working files, new and untracked ones included. Ignored files are not covered."""
         inventory = self.guard()
+        flags = {line[:2] for line in self.git("ls-files", "-v").splitlines()}
+        check(flags <= {"H "}, "skip-worktree or assume-unchanged entries are not recoverable")
         head = self.git("rev-parse", "HEAD")
         staged, working = trees(self.work, self.env)
         files = dict(index=self.e / "index.patch", work=self.e / "work.patch")
@@ -435,7 +437,11 @@ class Slot:
         check(digest_files(self.work, self.env) == record["files"] ==
               digest_files(old, self.env), "bytes")
         self.source_id = identity(self.work)
-        check(self.guard() == record["inventory"], "inventory")
+        try:
+            check(self.guard() == record["inventory"], "inventory")
+        except ValueError:
+            self.source_id = None  # Not an exact recovery: attach to nothing.
+            raise
         save(self.e / "reattached", dict(identity=self.source_id, hashes=record["hashes"]))
         return old
 

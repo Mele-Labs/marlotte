@@ -256,6 +256,20 @@ class ReviewFindings(Fixture):
         with self.assertRaisesRegex(ValueError, "inventory"):
             s.restore()
 
+    def test_inventory_refusal_detaches(self):
+        s = self.prepared()
+        (s.work / "new.txt").write_text("x\n")
+        s.git("add", "-N", "new.txt")
+        s.checkpoint()
+        self.assertTrue(refused(s.restore))
+        self.assertTrue(refused(lambda: s.begin("next")))
+
+    def test_index_flags_are_refused(self):
+        s = self.prepared()
+        s.git("update-index", "--skip-worktree", "README.md")
+        with self.assertRaisesRegex(ValueError, "skip-worktree"):
+            s.checkpoint()
+
     def test_file_replaced_by_directory(self):
         s = self.prepared()
         (s.work / "README.md").unlink()
