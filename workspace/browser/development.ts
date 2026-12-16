@@ -1,4 +1,4 @@
-import { operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
+import { composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
@@ -929,8 +929,8 @@ void start()
 
 type Port = {
   operator?: boolean
-  act?(action: string, head: number): Promise<boolean>
-  observe(): Promise<OperatorView | (RecoveryView & { recovery: true }) | null>
+  act?(action: string, head: number, goal?: string): Promise<boolean>
+  observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
   read(): Promise<Journey | BuildJourney | null>
@@ -1065,6 +1065,22 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.operator) {
     pane.onclick = event => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
+      if (button?.dataset.operatorAction === 'plan' && port.act) {
+        const input = pane.querySelector<HTMLTextAreaElement>('#operator-goal')!
+        const value = input.value.trim()
+        if (!value || /[\p{C}\p{Zl}\p{Zp}]/u.test(value) || new TextEncoder().encode(value).length > 512) {
+          input.setCustomValidity('Enter a one-line goal of up to 512 bytes.')
+          input.oninput = () => input.setCustomValidity('')
+          input.reportValidity()
+          return
+        }
+        button.disabled = input.disabled = true
+        button.textContent = 'Preparing plan…'
+        void port.act('plan', 0, value).then(ok => {
+          if (!ok && button.isConnected) void observe()
+        }).catch(() => void observe())
+        return
+      }
       const head = button?.closest<HTMLElement>('[data-operator]')?.dataset.head
       if (!button || !head || !port.act) return
       void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
@@ -1075,6 +1091,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
       const focused = pane.querySelector<HTMLButtonElement>('[data-operator-action]:focus')?.dataset.operatorAction
+      if (data && 'compose' in data) {
+        goal.textContent = 'Build Marlotte'
+        context.textContent = 'Offline · Simulated crew'
+        entry.disabled = false
+        entry.querySelector('span')!.textContent = 'Start Voyage'
+        rail.hidden = menu.hidden = false
+        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        pane.innerHTML = composeHTML()
+        return
+      }
       if (data && 'recovery' in data) {
         goal.textContent = 'Voyage supervision lost'
         context.textContent = 'Current progress unknown · Read only'

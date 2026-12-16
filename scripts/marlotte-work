@@ -20,9 +20,10 @@ def git(*args):
     return subprocess.check_output(["git", *args], cwd=REPO)
 
 
-def host_pins():
+def host_pins(simulation):
     return {name: sha((LIB / name).read_bytes())
-            for name in ("roles.py", "supervise.py", "protocol.py")}
+            for name in ("roles.py", "supervise.py", "protocol.py") +
+            (("permit.py", "turn.py") if simulation else ())}
 
 
 def configure(root, args):
@@ -44,7 +45,7 @@ def configure(root, args):
     return dict(goal=args.goal, checks=args.checks, bin=str(folder), pins=pins(folder),
                 revision=revision, source=check_source(root), node=str(node),
                 node_digest=sha(node.read_bytes()), steps=plan(vars(args)),
-                host=host_pins(), launcher=sha(Path(__file__).read_bytes()))
+                simulation=args.simulate, host=host_pins(args.simulate), launcher=sha(Path(__file__).read_bytes()))
 
 
 def supervise(root, name):
@@ -62,7 +63,11 @@ def check_artifact(root, config, attempt):
     require(step in config["checks"], "Unexpected step")
     out = root / "evidence" / step
     data = (out / "output.log").read_bytes()
-    record = manifest(config, attempt["id"], step, data)
+    response = (out / "turn.json").read_bytes() if config.get("simulation") else None
+    record = manifest(config, attempt["id"], step, data, response)
+    if response:
+        require((out / "review.html").read_bytes() == load(out / "turn.json")["html"].encode(),
+                "Review changed")
     digest = sha(encode(record).encode())
     require(record == load(out / "manifest.json") and digest == attempt["bundle"]["manifest"],
             "Evidence changed")
@@ -71,6 +76,8 @@ def check_artifact(root, config, attempt):
 
 def summary(root, state, config, show=False):
     print(config["goal"], "· committed source", config["revision"])
+    if config.get("simulation"):
+        print("Offline Claude and Codex stand-ins only. No accounts, network or spend.")
     print("Session", state["session"], "· head", state["head"])
     for s in state["view"]["steps"]:
         print(s["id"], s["phase"], s["task"])
@@ -146,6 +153,7 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("directory", type=Path)
         if name == "plan":
+            sub.add_argument("--simulate", action="store_true", help="run offline Claude and Codex stand-ins")
             sub.add_argument("--goal", required=True)
             sub.add_argument("--bin", required=True, type=Path)
             sub.add_argument("--checks", nargs="+", required=True, choices=CHECKS)
@@ -191,7 +199,7 @@ def main():
                     print(path.name, load(path)["status"])
         require((root / "closure.json").is_file() and not (root / "pending.json").exists(),
                 "No clean closure. Inspect original receipts. Do not retry")
-        require(config["host"] == host_pins() and config["launcher"] == sha(Path(__file__).read_bytes()),
+        require(config["host"] == host_pins(config.get("simulation")) and config["launcher"] == sha(Path(__file__).read_bytes()),
                 "Use the original launcher")
         if args.action == "run":
             require(args.approve == sha(encode(config).encode()), "Approval mismatch")

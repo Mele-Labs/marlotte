@@ -64,6 +64,22 @@ app.whenReady().then(async () => {
   await until(() => run('!!document.querySelector("#build-goal + button:enabled")'))
   await run('document.querySelector("#build-goal + button:enabled").click()')
   await sleep(250)
+  const click = async (selector) => {
+    const pos = await run('(()=>{const b=document.querySelector('+JSON.stringify(selector)+');b.scrollIntoView({block:"center",behavior:"instant"});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    await sleep(100)
+    for (const type of ['mouseDown','mouseUp'])
+      wc.sendInputEvent({type,...pos,button:'left',clickCount:1})
+  }
+  const compose = pkg.buildPlan.operator.compose
+  if (compose && process.argv.includes('--watch-operator')) {
+    await until(()=>run('!!document.querySelector("#operator-goal")'))
+    assert.equal(await run('offlineVoyage.act("plan",0,"forged")'),false)
+    await run('document.querySelector("#operator-goal").value="Check account consent, startup and profile locations together"')
+    fs.writeFileSync(base+'/goal.png',(await wc.capturePage()).toPNG())
+    await click('[data-operator-action=plan]')
+    await until(()=>fs.existsSync(base+'/operator-binding.json'))
+  }
+  const expectedSession = compose ? JSON.parse(fs.readFileSync(base+'/operator-binding.json')).session : pkg.buildPlan.operator.session
   if (process.argv.includes('--loss-trial')) {
     await until(()=>run('!!document.querySelector(".journey:not([hidden]) [data-recovery]")'))
     const record = await run('offlineVoyage.observe()')
@@ -87,7 +103,7 @@ app.whenReady().then(async () => {
     if (!head || (!stopTrial && seen.has(head))) return false
     const s = await run('offlineVoyage.observe()')
     if (!s || String(s.head) !== head) return false
-    assert.equal(s.session,pkg.buildPlan.operator.session)
+    assert.equal(s.session,expectedSession)
     assert.equal(s.providers.length,2)
     assert(s.providers.every(p => p.ready === false))
     assert(!JSON.stringify(s).includes(pkg.buildPlan.operator.directory))
@@ -104,6 +120,11 @@ app.whenReady().then(async () => {
     fs.writeFileSync(base+'/'+head+'.json',JSON.stringify(s))
     await sleep(120)
     fs.writeFileSync(base+'/'+head+'.png',(await wc.capturePage()).toPNG())
+    if (process.argv.includes('--disconnect') && s.steps.some(t=>t.phase==='started')) {
+      assert.equal(dialogs,2)
+      log('PASS disconnected during work')
+      app.exit(0)
+    }
     if (stopTrial) return s.control === 'finished' && s.mode === 'paused'
     return s.steps.every(s=>s.phase==='passed')
   }
@@ -115,12 +136,6 @@ app.whenReady().then(async () => {
       await run('document.querySelector("[data-operator-action=run]").click()')
       await sleep(150)
       assert.equal(dialogs,0)
-      const click = async (selector) => {
-        const pos = await run('(()=>{const b=document.querySelector('+JSON.stringify(selector)+');b.scrollIntoView({block:"center",behavior:"instant"});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
-        await sleep(100)
-        for (const type of ['mouseDown','mouseUp'])
-          wc.sendInputEvent({type,...pos,button:'left',clickCount:1})
-      }
       await click(selector)
       await until(()=>dialogs === 1)
       await sleep(350)
@@ -142,6 +157,12 @@ app.whenReady().then(async () => {
     }
     assert(complete && seen.size>=3 && seen.has('2'))
   }
+  if (process.argv.includes('--reattach')) {
+    assert(!complete && !dialogs)
+    assert(await run('offlineVoyage.observe().then(s=>s?.approved && s.control==="stop")'))
+    await until(async()=>complete = await observe())
+    log('PASS reattached while running')
+  }
   if (stopTrial) {
     assert(complete)
     assert(await run('Array.from(document.querySelectorAll("[data-phase=ungranted] .phase"), el=>el.textContent).join(",")==="Not started,Not started"'))
@@ -151,6 +172,14 @@ app.whenReady().then(async () => {
     assert(await run('Array.from(document.querySelectorAll("[data-evidence] pre")).every(el=>el.textContent.length>0) && !!document.querySelector("[data-evidence] pre")'))
     await run('document.querySelector("[data-evidence] summary").click()')
     await sleep(120)
+    if (compose) {
+      assert(await run('Array.from(document.querySelectorAll("iframe[data-rich-evidence]")).filter(f=>f.hasAttribute("sandbox") && !f.sandbox.length).length===3'))
+      await until(()=>wc.mainFrame.frames.some(f=>f.url==='about:srcdoc'))
+      // Never run test JavaScript inside an evidence frame.
+      assert(await run('Array.from(document.querySelectorAll("iframe[data-rich-evidence]")).every(f=>f.contentDocument===null && f.srcdoc.includes("<details") && !f.srcdoc.includes("<script"))'))
+      await run('document.querySelector("iframe[data-rich-evidence]").scrollIntoView({block:"center",behavior:"instant"})')
+      await sleep(150)
+    }
     fs.writeFileSync(base+'/evidence.png',(await wc.capturePage()).toPNG())
   }
   assert(!win.isVisible() && !win.isFocused())

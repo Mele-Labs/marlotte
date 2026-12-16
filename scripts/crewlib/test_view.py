@@ -91,6 +91,23 @@ class View(unittest.TestCase):
         intent.symlink_to(self.root / "receipts/1.intent")
         self.view(held=True, inspect=True)
 
+    def test_simulated_evidence(self):
+        self.root = self.root.parent / "simulation"
+        text = self.operator("plan", "--bin", BIN, "--goal", "Review location",
+                             "--checks", "location", "--simulate")
+        self.operator("run", "--approve", text.split("Approval digest ")[1].strip())
+        original = self.view()
+        self.assertTrue(original["simulation"])
+        self.assertIn("<details", original["steps"][0]["html"])
+        for asset in ("review.html", "turn.json"):
+            path = self.root / "evidence/location" / asset
+            raw = path.read_bytes()
+            path.write_bytes(raw.replace(b"Simulated", b"Altered"))
+            self.assertNotEqual(raw, path.read_bytes())
+            self.view(held=True)
+            path.write_bytes(raw)
+        self.assertEqual(original, self.view())
+
     def test_completed(self):
         self.operator("run", "--approve", self.digest)
         before = self.snapshot()
