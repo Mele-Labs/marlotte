@@ -530,6 +530,16 @@ impl Disposable<'_> {
         })
     }
     pub fn receive_work(&mut self, r: ResultRecord) -> Result<(), Hold> {
+        self.receive_with_checkpoint(r, |_, _| Ok(&["src/main.rs"]))
+    }
+
+    // Resolve inventory only for a successful checkpoint under the pending permit.
+    // The greeting host remains the only non-test caller.
+    fn receive_with_checkpoint<'p>(
+        &mut self,
+        r: ResultRecord,
+        inventory: impl FnOnce(&Work, &ResultRecord) -> Result<&'p [&'p str], Hold>,
+    ) -> Result<(), Hold> {
         if !(self.evidence.submit
             && self.evidence.host_owned
             && self.evidence.reservation_intact
@@ -582,7 +592,8 @@ impl Disposable<'_> {
                         {
                             return Err(Hold::Integrity);
                         }
-                        w.project_checkpoint(&["src/main.rs"], &r);
+                        let paths = inventory(w, &r)?;
+                        w.project_checkpoint(paths, &r);
                     }
                     Inspect => w.event(
                         "inspected",
@@ -649,6 +660,8 @@ fn stoppable(turn: &Turn) -> bool {
 
 #[cfg(test)]
 mod checkpoint_tests {
+    #[cfg(d3_native)]
+    mod binding;
     use super::*;
 
     fn investigating() -> Work {
