@@ -1,15 +1,25 @@
-"""Run under scripts/heavy in the owning engineering worktree, never in the specimen."""
+"""macOS D3-C2 qualification of one enrolled revision. Run under scripts/heavy in the owning
+engineering worktree, never in the specimen. The portable controls are in portable.py."""
 import json
 import os
 from pathlib import Path
 import shutil
-import signal
 import subprocess as sp
 import sys
 import time
 
-from inputs import check, digest, verify
-from slot import BASE, REPO, HELPERS, PROBE, RUST, WORDS, Slot, identity, save
+import host
+from enroll import load
+from inputs import check, digest, materialize, verify
+from slot import Slot, refused, save
+
+# The synthetic scenario. These name what it edits, not what development may touch.
+RUST = "crates/marlotte-engined/examples/workspace_interaction/desktop.rs"
+WORDS = "workspace/model/words.ts"
+PROBE = "desktop/main.cjs"
+HELPERS = ["workspace_interaction", "execution_host"]
+ANCHORS = {RUST: "const TURNS: usize = 12;", WORDS: "home: 'Home'",
+           PROBE: "else win.rendered = true"}
 
 APP = "Marlotte Development"
 CARGO = ["--frozen", "-j2", "-p", "marlotte-engined", "--example", HELPERS[0]]
@@ -64,45 +74,26 @@ def compile_pair(s, name):
 
 
 def held(action):
-    try:
-        action()
-    except (ValueError, FileNotFoundError):
-        return
-    raise RuntimeError("negative control admitted")
+    if not refused(action):
+        raise RuntimeError("negative control admitted")
+
+
+def preflight(s):
+    """Before any effect, the enrolled tree must hold every anchor the scenario edits."""
+    for path, anchor in ANCHORS.items():
+        check((s.work / path).read_text().count(anchor) == 1, "anchor " + path)
+    for name in HELPERS:
+        check((s.work / "crates/marlotte-engined/examples" / (name + ".rs")).is_file(), name)
 
 
 def recovery(s):
-    # Existing Git is sufficient. Both diffs apply to the same exact enrolled commit in order.
-    s.guard()
-    files = [s.e / "index.patch", s.e / "work.patch"]
-
-    def snapshot():
-        return [s.git("diff", "--binary", "--full-index", *args) + "\n"
-                for args in (["--cached"], [])]
-
-    original = snapshot()
-    for p, text in zip(files, original):
-        p.write_text(text)
-    hashes = list(map(digest, files))
-    save(s.e / "checkpoint", dict(base=BASE, hashes=hashes))
-    old = s.root / "displaced"
-    s.work.rename(old)
-    held(s.guard)
-    s.git("init", "-q", "-b", "candidate", s.work, cwd=s.root)
-    s.git("fetch", "-q", "--depth=1", "--no-tags", REPO, BASE)
-    s.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD")
-    check(s.git("rev-parse", "HEAD") == BASE and hashes == list(map(digest, files)), "restore")
-    s.git("apply", "--index", files[0])
-    s.git("apply", files[1])
-    held(s.guard)
-    check(snapshot() == original and all(digest(s.work / f) == digest(old / f)
-                                        for f in (RUST, WORDS)), "state")
-    s.source_id = identity(s.work)
-    s.guard()
+    # Both diffs and any commits apply to the same exact enrolled commit in order.
+    record = s.checkpoint()
+    check(record["head"] == s.base, "scenario commits before recovery")
+    s.restore()
     # External repair before compilation. Leave presentation unchanged until Rust is measured.
     replace(s, WORDS, "home: 'Preview,", "home: 'Home',")
     check(s.git("diff") == "" and s.git("diff", "--cached", "--name-only") == RUST, "index")
-    save(s.e / "reattached", dict(identity=s.source_id, hashes=hashes))
 
 
 def commit(s, subject):
@@ -146,39 +137,22 @@ def package(s, slot, cancel=False):
 
 def loss(s):
     # Kill a command owner after durable intent and a partial write, before a receipt.
-    path = s.e / "lost.pending"
-    # An on-demand supervisor inherits this assignment's lease and dies after
-    # editing. The outer qualification observer survives to reconcile the journal.
-    script = """import json, os, sys, signal
-from pathlib import Path
-from slot import Slot, WORDS
-s = Slot.__new__(Slot)
-s.e, s.root, s.seed = map(Path, sys.argv[1:4])
-s.work = s.root / "source"
-s.owner, s.source_id = json.loads(sys.argv[4])
-s.env = dict(os.environ)
-s.begin("lost")
-words = s.work / WORDS
-old = words.read_text()
-assert old.count("home: 'Home'") == 1
-words.write_text(old.replace("home: 'Home'", "home: 'Preview"))
-os.kill(os.getpid(), signal.SIGKILL)"""
-    proc = sp.run([sys.executable, "-B", "-c", script, s.e, s.root, s.seed,
-                   json.dumps([s.owner, s.source_id])], cwd=Path(__file__).resolve().parent,
-                  pass_fds=(s.lease.fileno(),), env=s.env, timeout=10)
-    check(proc.returncode == -signal.SIGKILL, "loss")
-    held(lambda: s.begin("lost"))
-    held(lambda: s.begin("another"))
+    code = s.interrupt("lost", WORDS, "home: 'Home'", "home: 'Preview")
     check("home: 'Preview," in (s.work / WORDS).read_text(), "partial")
     # No retry. Fixture owner explicitly retires only after reaping and reconciling effects.
-    path.rename(s.e / "lost.unknown")
-    held(lambda: s.begin("lost"))
-    save(s.e / "loss", dict(exit=proc.returncode, blocked=True, replay=False))
+    s.reconcile("lost")
+    save(s.e / "loss", dict(exit=code, blocked=True, replay=False))
 
 
 def qualify(s):
+    host.mac_only("D3-C2 qualification")
     start = time.monotonic()
     s.prepare()
+    preflight(s)
+    save(s.e / "inputs", dict(materialize(s.seed, s.tools),
+         instructions=digest(s.work / "AGENTS.md"),
+         tools=[sp.check_output([cmd, "--version"], env=s.env, text=True).strip()
+                for cmd in ("node", "tsc", "rustc", "cargo", "git")]))
     save(s.e / "preparation", dict(elapsed_ms=round((time.monotonic()-start)*1000),
                                   allocated=s.space()))
     s.run("sampler", [sys.executable, "-B", Path(__file__).with_name("test_sampler.py").resolve()])
@@ -247,13 +221,13 @@ def qualify(s):
     check(ready["label"] == "Preview home" and ready["pin"] == preview["pin"]
           and ready["engine"] and ready["hidden"] and ready["size"]["width"] > 500, "render")
     shutil.copyfile(capture / "capture.png", s.e / "capture.png")
-    s.git("bundle", "create", s.e / "candidate.bundle", BASE + "..candidate")
+    s.git("bundle", "create", s.e / "candidate.bundle", s.base + "..candidate")
     s.git("bundle", "verify", s.e / "candidate.bundle")
     s.git("fetch", "-q", s.e / "candidate.bundle", "candidate", cwd=s.root / "displaced")
     check(s.git("rev-parse", "FETCH_HEAD", cwd=s.root / "displaced") == preview["pin"], "bundle")
-    paths = s.git("diff", "--name-only", BASE).splitlines()
+    paths = s.git("diff", "--name-only", s.base).splitlines()
     check(set(paths) == {PROBE, RUST, WORDS}, "delta")
-    save(s.e / "result", dict(baseline=BASE, candidate=preview["pin"],
+    save(s.e / "result", dict(baseline=s.base, candidate=preview["pin"],
          tree=s.git("rev-parse", "HEAD^{tree}"), changed=paths, checks=s.events,
          checkpoint=digest(s.e / "checkpoint"), bundle=digest(s.e / "candidate.bundle"),
          usage=s.space(), ready=ready,
@@ -264,4 +238,5 @@ def qualify(s):
 
 if __name__ == "__main__":
     os.umask(0o077)
-    qualify(Slot(Path(sys.argv[1]), Path(os.environ["D3_INPUTS"])))
+    qualify(Slot(Path(sys.argv[1]), load(os.environ["D3_ENROLLMENT"]),
+                 Path(os.environ["D3_INPUTS"])))

@@ -1,25 +1,24 @@
-"""Private trusted harness for one reviewed Marlotte source fixture on macOS."""
+"""Private trusted harness for one enrolled Marlotte revision. Portable except where host.py says."""
 import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import resource
 import shutil
 import signal
 import stat
 import subprocess as sp
+import sys
 import tempfile
 import time
 
-from inputs import DIGEST, STOCK, check, digest, materialize
+import host
+from inputs import DIGEST, STOCK, check, digest
 
-BASE = "ec1b41f54a38176673ab06744ee2e05e3cd37469"
-REPO = Path(__file__).resolve().parents[2]
-RUST = "crates/marlotte-engined/examples/workspace_interaction/desktop.rs"
-WORDS = "workspace/model/words.ts"
-PROBE = "desktop/main.cjs"
-HELPERS = ["workspace_interaction", "execution_host"]
+HARNESS = Path(__file__).resolve().parents[2]
 GIB = 1 << 30
+STEP = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
 def save(path, data):
@@ -66,15 +65,49 @@ def identity(root):
     return [st.st_dev, st.st_ino]
 
 
-def processes(group):
-    table = sp.check_output(["/bin/ps", "-axo", "pgid=,rss=,comm="], text=True)
-    return [(int(row[1]), Path(row[2]).name) for line in table.splitlines()
-            if len(row := line.split(None, 2)) == 3 and row[0] == str(group)]
+def refused(action):
+    """True when a guarded action is refused rather than admitted."""
+    try:
+        action()
+    except (ValueError, FileNotFoundError):
+        return True
+    return False
+
+
+def git_env(path):
+    return dict(PATH=path, LANG="en_US.UTF-8", GIT_CONFIG_GLOBAL="/dev/null",
+                GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file",
+                GIT_OPTIONAL_LOCKS="0", GIT_AUTHOR_DATE="1797360007 +0000",
+                GIT_COMMITTER_DATE="1797360007 +0000")
+
+
+def git_in(work, env, *args, raw=False):
+    data = sp.check_output(["git", "-c", "core.hooksPath=/dev/null", *args],
+                           cwd=work, env=env, timeout=60)
+    return data if raw else data.decode().removesuffix("\n")
+
+
+def trees(work, env):
+    """The index and the working files (untracked included, ignored excluded) as Git trees.
+
+    A private index copy is used, so the real index and its stat cache are untouched.
+    Equal trees mean equal bytes and modes, trailing whitespace included."""
+    gitdir = Path(git_in(work, env, "rev-parse", "--absolute-git-dir"))
+    private = gitdir / "d3-snapshot.index"
+    private.unlink(missing_ok=True)
+    try:
+        shutil.copyfile(gitdir / "index", private)
+        env = dict(env, GIT_INDEX_FILE=str(private))
+        staged = git_in(work, env, "write-tree")
+        git_in(work, env, "add", "--all")
+        return staged, git_in(work, env, "write-tree")
+    finally:
+        private.unlink(missing_ok=True)
 
 
 def stop(child):
     for sig in [signal.SIGTERM, signal.SIGKILL]:
-        if not processes(child.pid):
+        if not host.processes(child.pid):
             break
         try:
             os.killpg(child.pid, sig)
@@ -83,46 +116,81 @@ def stop(child):
         until = time.monotonic() + 2
         while time.monotonic() < until:
             child.poll()
-            if not processes(child.pid):
+            if not host.processes(child.pid):
                 break
             time.sleep(.05)
     child.wait(timeout=3)
-    check(not processes(child.pid), "group retained")
+    check(not host.processes(child.pid), "group retained")
 
 
 class Slot:
-    def __init__(self, evidence, inputs):
+    """One writer for one fresh evidence directory and one private root.
+
+    enrollment comes from enroll.load. inputs is the immutable packaging seed, or None
+    for portable work. Capacity limits are sampled checks, not filesystem quotas. The
+    defaults are the macOS qualification's: 13 GiB free to start, 8 GiB used, 5 GiB floor."""
+    ceiling, floor = 8 * GIB, 5 * GIB
+
+    def __init__(self, evidence, enrollment, inputs=None, reserve=13 * GIB,
+                 ceiling=ceiling, floor=floor):
         self.e = evidence
         self.e.mkdir(mode=0o700)
         self.lease = (self.e / "lease").open("x")
         fcntl.flock(self.lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.enrollment = enrollment
+        self.base = enrollment["revision"]
         self.seed = inputs
-        self.root = Path(tempfile.mkdtemp(prefix="d21-c2-", dir="/private/tmp"))
+        self.ceiling, self.floor = ceiling, floor
+        self.root = Path(tempfile.mkdtemp(prefix=host.PREFIX, dir=host.scratch()))
         self.owner = identity(self.root)
         self.work = self.root / "source"
         self.tools = self.root / "tools"
         self.target = self.root / "target"
         self.events = []
         self.free = shutil.disk_usage(self.root).free
-        check(self.free > 13 * GIB, "reservation")
+        check(self.free > reserve, "reservation")
         self.env = dict(
+            git_env(host.search_path("git", "python3", "node", "tsc", "cargo", "rustc",
+                                     "rustfmt")),
             HOME=str(self.root), TMPDIR=str(self.root) + "/",
-            PATH=str(Path(shutil.which("node")).parent) + ":/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
-            LANG="en_US.UTF-8", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
-            GIT_AUTHOR_DATE="1797360007 +0000", GIT_COMMITTER_DATE="1797360007 +0000",
-            GIT_TERMINAL_PROMPT="0", GIT_ALLOW_PROTOCOL="file", GIT_OPTIONAL_LOCKS="0",
-            CARGO_HOME=str(Path.home() / ".cargo"), CARGO_TARGET_DIR=str(self.target),
+            CARGO_HOME=os.environ.get("D3_CARGO_HOME", str(Path.home() / ".cargo")),
+            CARGO_TARGET_DIR=str(self.target),
             CARGO_NET_OFFLINE="true", CARGO_PROFILE_DEV_DEBUG="0", CARGO_INCREMENTAL="1",
             CARGO_BUILD_JOBS="2", RUST_TEST_THREADS="1", RUSTC_WRAPPER="",
-            RUSTFLAGS="--cfg s5_offline --cfg s51_supervised --cfg d22_desktop",
-            D3_INPUTS=str(inputs), STOCK_ZIP=str(inputs / DIGEST / STOCK), PACK_TOOLS=str(self.tools))
-        save(self.e / "owner", dict(ship="Marlotte", repository="marlotte", assignment=self.e.name,
-             root=str(self.root), identity=self.owner, baseline=BASE, free=self.free,
-             implementation=self.git("rev-parse", "HEAD", cwd=REPO)))
+            RUSTFLAGS="--cfg s5_offline --cfg s51_supervised --cfg d22_desktop")
+        rustup = os.environ.get("RUSTUP_HOME", str(Path.home() / ".rustup"))
+        if Path(rustup).is_dir():  # A rustup proxy needs its toolchains despite the private HOME.
+            self.env["RUSTUP_HOME"] = rustup
+        if inputs is not None:
+            self.env.update(D3_INPUTS=str(inputs), STOCK_ZIP=str(inputs / DIGEST / STOCK),
+                            PACK_TOOLS=str(self.tools))
+        save(self.e / "owner", dict(
+            ship="Marlotte", run=self.e.name, assignment=enrollment["assignment"],
+            enrollment=enrollment, root=str(self.root), identity=self.owner,
+            baseline=self.base, free=self.free, host=sys.platform,
+            implementation=git_in(HARNESS, git_env(self.env["PATH"]), "rev-parse", "HEAD")))
 
-    def git(self, *args, cwd=None):
-        return sp.check_output(["git", "-c", "core.hooksPath=/dev/null", *args],
-                               cwd=cwd or self.work, env=self.env, timeout=60).decode().removesuffix("\n")
+    def state(self):
+        """What an on-demand supervisor inherits to act under this slot's lease."""
+        return dict(e=str(self.e), root=str(self.root), owner=self.owner,
+                    source_id=self.source_id, env=self.env, enrollment=self.enrollment,
+                    seed=self.seed and str(self.seed), limits=[self.ceiling, self.floor])
+
+    @classmethod
+    def attach(cls, state):
+        s = cls.__new__(cls)
+        s.e, s.root = Path(state["e"]), Path(state["root"])
+        s.work = s.root / "source"
+        s.owner, s.source_id, s.env = state["owner"], state["source_id"], state["env"]
+        s.enrollment = state["enrollment"]
+        s.base = s.enrollment["revision"]
+        s.seed = state["seed"] and Path(state["seed"])
+        s.ceiling, s.floor = state["limits"]
+        s.events = []
+        return s
+
+    def git(self, *args, cwd=None, raw=False):
+        return git_in(cwd or self.work, self.env, *args, raw=raw)
 
     def space(self, samples=None):
         check(identity(self.root) == self.owner, "replaced")
@@ -131,22 +199,24 @@ class Slot:
         else:
             used, missing = active_bytes(self.root)
             samples.append(dict(root_bytes_estimate=used, vanished=missing))
-        used += allocated(self.e) + allocated(self.seed)
+        used += allocated(self.e) + (allocated(self.seed) if self.seed else 0)
         check(identity(self.root) == self.owner, "replaced during sample")
-        check(used < 8 * GIB and shutil.disk_usage(self.root).free > 5 * GIB, "capacity")
+        check(used < self.ceiling and shutil.disk_usage(self.root).free > self.floor, "capacity")
         return used
 
+    def checkout(self, work):
+        """A private clone of exactly the enrolled revision on branch candidate."""
+        repo = self.enrollment["repository"]
+        self.git("init", "-q", "-b", "candidate", work, cwd=self.root)
+        self.git("fetch", "-q", "--no-tags", "--depth=1", repo, self.base, cwd=work)
+        self.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD", cwd=work)
+        check(self.git("rev-parse", "HEAD", cwd=work) == self.base and
+              self.git("rev-parse", "HEAD^{tree}", cwd=work) == self.enrollment["tree"], "base")
+
     def prepare(self):
-        self.git("init", "-q", "-b", "candidate", self.work, cwd=self.root)
-        self.git("fetch", "-q", "--no-tags", "--depth=1", REPO, BASE)
-        self.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD")
-        check(self.git("rev-parse", "HEAD") == BASE, "base")
+        self.checkout(self.work)
         self.source_id = identity(self.work)
         self.test_exclusion()
-        save(self.e / "inputs", dict(materialize(self.seed, self.tools),
-             instructions=digest(self.work / "AGENTS.md"),
-             tools=[sp.check_output([cmd, "--version"], env=self.env, text=True).strip()
-                    for cmd in ("node", "tsc", "rustc", "cargo", "git")]))
 
     def test_exclusion(self):
         with (self.e / "lease").open() as contender:
@@ -156,37 +226,75 @@ class Slot:
                 return
             raise RuntimeError("lease conflict")
 
+    def changes(self):
+        """Every path that differs from the enrolled revision, by state. No path fence:
+        a trusted whole-repository assignment may touch any number of files."""
+        def names(*args):
+            return sorted(p for p in self.git(args[0], "-z", *args[1:]).split("\0") if p)
+        return dict(committed=names("diff", "--name-only", "--no-renames", self.base, "HEAD"),
+                    staged=names("diff", "--name-only", "--no-renames", "--cached"),
+                    unstaged=names("diff", "--name-only", "--no-renames"),
+                    untracked=names("ls-files", "--others", "--exclude-standard"))
+
     def guard(self):
+        """Identity and custody, not scope: the source is the slot's own, still descends
+        from the enrolled revision, and every changed path is a readable file or link."""
         check(identity(self.work) == self.source_id, "source displaced")
-        check(not self.git("ls-files", "--others"), "unexpected files")
-        for args in [[], ["--cached"], [BASE]]:
-            paths = self.git("diff", "--name-only", "--no-renames", *args).splitlines()
-            check(set(paths) <= {RUST, WORDS, PROBE}, "unapproved path")
-            for p in paths:
-                digest(self.work / p)
+        check(Path(self.git("rev-parse", "--absolute-git-dir")) == self.work / ".git",
+              "git directory")
+        check(sp.run(["git", "merge-base", "--is-ancestor", self.base, "HEAD"], cwd=self.work,
+                     env=self.env, timeout=60).returncode == 0, "lineage")
+        found = self.changes()
+        for p in set().union(*found.values()):
+            path = self.work / p
+            if os.path.lexists(path):
+                mode = path.lstat().st_mode
+                check(stat.S_ISREG(mode) or stat.S_ISLNK(mode), "unexpected file type")
+                if stat.S_ISREG(mode):
+                    digest(path)
+        return found
 
-    def begin(self, name):
+    def key(self, name, attempt):
+        return name if attempt == 1 else f"{name}.retry{attempt}"
+
+    def attempts(self, name):
+        n = 0
+        while any((self.e / (self.key(name, n + 1) + s)).exists()
+                  for s in (".json", ".unknown", ".pending")):
+            n += 1
+        return n
+
+    def begin(self, name, retry=False):
+        """Durable intent before any effect. A repeated request is refused. A new attempt
+        must say so and follows only a recorded outcome, never an unknown one."""
+        check(STEP.fullmatch(name), "step name")
         check(not any(self.e.glob("*.pending")), "unknown outcome")
-        check(not any((self.e / (name + suffix)).exists()
-                      for suffix in (".json", ".unknown")), "duplicate")
-        self.guard()
+        n = self.attempts(name)
+        if n:
+            check(not (self.e / (self.key(name, n) + ".unknown")).exists(), "unreconciled")
+        check(n > 0 if retry else n == 0, "retry" if retry else "duplicate")
+        key = self.key(name, n + 1)
+        changes = self.guard()
         self.space()
-        save(self.e / (name + ".pending"), {"head": self.git("rev-parse", "HEAD")})
+        save(self.e / (key + ".pending"), dict(head=self.git("rev-parse", "HEAD"),
+                                               attempt=n + 1, changes=changes))
+        return key
 
-    def run(self, name, argv, limit=60, cancel=None):
-        self.begin(name)
-        log = self.e / (name + ".out")
+    def attempt(self, name, argv, limit=60, cancel=None, retry=False):
+        """Run one supervised step. Returns (stdout log, event) and raises only on custody."""
+        key = self.begin(name, retry)
+        log = self.e / (key + ".out")
         peak, reason, observed = 0, "exit", set()
         before = resource.getrusage(resource.RUSAGE_CHILDREN)
         start = time.monotonic()
         sample = start
         samples = []
-        with log.open("xb") as out, (self.e / (name + ".err")).open("xb") as err:
+        with log.open("xb") as out, (self.e / (key + ".err")).open("xb") as err:
             child = sp.Popen(argv, env=self.env, cwd=self.work, stdin=sp.DEVNULL,
                              stdout=out, stderr=err, start_new_session=True)
             try:
                 while child.poll() is None:
-                    rows = processes(child.pid)
+                    rows = host.processes(child.pid)
                     peak = max(peak, sum(n for n, _ in rows))
                     observed.update(p for _, p in rows)
                     now = time.monotonic()
@@ -204,15 +312,97 @@ class Slot:
                 stop(child)
         after = resource.getrusage(resource.RUSAGE_CHILDREN)
         cpu = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
-        event = dict(kind=name, outcome=reason, exit=child.returncode,
+        ok = ((reason == "cancel" and child.returncode != 0) if cancel else
+              (reason == "exit" and child.returncode == 0))
+        event = dict(kind=name, key=key, outcome=reason, exit=child.returncode, ok=ok,
                      elapsed_ms=round((time.monotonic()-start)*1000), sampled_kib=peak,
                      child_cpu_ms=round(cpu*1000), observed=sorted(observed), group_empty=True,
                      active_samples=samples, allocated=self.space())
-        self.guard()
+        event["changes"] = self.guard()
         self.events.append(event)
-        save(self.e / (name + ".json"), event)
-        (self.e / (name + ".pending")).unlink()
-        print(name, reason, child.returncode, event["elapsed_ms"], flush=True)
-        check((reason == "cancel" and child.returncode != 0) if cancel else
-              (reason == "exit" and child.returncode == 0), name)
+        save(self.e / (key + ".json"), event)
+        (self.e / (key + ".pending")).unlink()
+        print(key, reason, child.returncode, event["elapsed_ms"], flush=True)
+        return log, event
+
+    def run(self, name, argv, limit=60, cancel=None, retry=False):
+        log, event = self.attempt(name, argv, limit, cancel, retry)
+        check(event["ok"], event["key"])
         return log
+
+    def interrupt(self, name, path, old, new):
+        """Kill an on-demand supervisor after durable intent and a partial edit, before
+        any receipt. It inherits this lease. The observer survives to reconcile."""
+        script = ("import json, os, signal, sys\nfrom pathlib import Path\nfrom slot import Slot\n"
+                  "s = Slot.attach(json.loads(sys.argv[1]))\ns.begin(sys.argv[2])\n"
+                  "p = s.work / sys.argv[3]\nold = p.read_text()\n"
+                  "assert old.count(sys.argv[4]) == 1\n"
+                  "p.write_text(old.replace(sys.argv[4], sys.argv[5]))\n"
+                  "os.kill(os.getpid(), signal.SIGKILL)\n")
+        proc = sp.run([sys.executable, "-B", "-c", script, json.dumps(self.state()), name,
+                       path, old, new], cwd=Path(__file__).resolve().parent,
+                      pass_fds=(self.lease.fileno(),), env=self.env, timeout=10)
+        check(proc.returncode == -signal.SIGKILL, "loss")
+        check(refused(lambda: self.begin(name)) and refused(lambda: self.begin("another")),
+              "unknown outcome admitted")
+        return proc.returncode
+
+    def reconcile(self, name):
+        """The owner, after reaping and inspecting effects, retires a pending intent as
+        unknown. Nothing is replayed, and the step stays closed."""
+        pending = self.e / (name + ".pending")
+        check(pending.exists(), "nothing pending")
+        pending.rename(self.e / (name + ".unknown"))
+        check(refused(lambda: self.begin(name)) and refused(lambda: self.begin(name, True)),
+              "unknown replayed")
+
+    def checkpoint(self):
+        """Recovery point for the whole source: commits beyond the base, the index and the
+        working files, new and untracked ones included. Ignored files are not covered."""
+        self.guard()
+        head = self.git("rev-parse", "HEAD")
+        staged, working = trees(self.work, self.env)
+        files = dict(index=self.e / "index.patch", work=self.e / "work.patch")
+        files["index"].write_bytes(self.git("diff", "--binary", "--full-index", head, staged,
+                                            raw=True))
+        files["work"].write_bytes(self.git("diff", "--binary", "--full-index", staged,
+                                           working, raw=True))
+        bundle = None
+        if head != self.base:
+            bundle = self.e / "commits.bundle"
+            self.git("bundle", "create", "-q", bundle, self.base + "..HEAD")
+        record = dict(base=self.base, head=head, staged=staged, working=working,
+                      hashes=[digest(files["index"]), digest(files["work"])],
+                      bundle=bundle and digest(bundle))
+        save(self.e / "checkpoint", record)
+        return record
+
+    def restore(self):
+        """Displace the source, rebuild it from the checkpoint alone in a vacant checkout,
+        and prove the index and working trees are byte for byte the recorded ones."""
+        record = json.loads((self.e / "checkpoint").read_bytes())
+        check(record["base"] == self.base, "checkpoint base")
+        old = self.root / "displaced"
+        check(not os.path.lexists(old), "displaced exists")
+        self.work.rename(old)
+        check(refused(self.guard), "guard after displacement")
+        self.checkout(self.work)
+        check(refused(self.guard), "guard before reattachment")
+        if record["bundle"]:
+            bundle = self.e / "commits.bundle"
+            check(digest(bundle) == record["bundle"], "bundle")
+            self.git("fetch", "-q", "--no-tags", bundle, "HEAD")
+            self.git("checkout", "-q", "-B", "candidate", "FETCH_HEAD")
+        check(self.git("rev-parse", "HEAD") == record["head"], "head")
+        patches = [self.e / "index.patch", self.e / "work.patch"]
+        check(list(map(digest, patches)) == record["hashes"], "restore")
+        if patches[0].stat().st_size:
+            self.git("apply", "--index", "--whitespace=nowarn", patches[0])
+        if patches[1].stat().st_size:
+            self.git("apply", "--whitespace=nowarn", patches[1])
+        check(trees(self.work, self.env) == (record["staged"], record["working"]) ==
+              trees(old, self.env), "state")
+        self.source_id = identity(self.work)
+        self.guard()
+        save(self.e / "reattached", dict(identity=self.source_id, hashes=record["hashes"]))
+        return old
