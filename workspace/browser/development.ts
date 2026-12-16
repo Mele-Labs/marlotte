@@ -1,3 +1,4 @@
+import { operatorHTML, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
@@ -927,6 +928,8 @@ async function start() {
 void start()
 
 type Port = {
+  operator?: boolean
+  observe(): Promise<OperatorView | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
   read(): Promise<Journey | BuildJourney | null>
@@ -1037,7 +1040,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     home.hidden = true
     page.hidden = true
     path.removeAttribute('data-word')
-    path.textContent = port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
+    path.textContent = port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
     for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
@@ -1058,6 +1061,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
+  if (port.operator) {
+    let generation = 0
+    const observe = async () => {
+      const current = ++generation
+      const data = await port.observe().catch(() => null)
+      if (generation !== current) return
+      const expanded = Array.from(pane.querySelectorAll('details'), el => el.open)
+      const active = Array.from(pane.querySelectorAll('summary')).findIndex(el => el === document.activeElement)
+      const top = main.scrollTop
+      goal.textContent = data?.goal || 'Waiting for the Voyage record'
+      entry.querySelector('span')!.textContent = 'Open Voyage'
+      entry.disabled = false
+      context.textContent = data ? 'Read only · Engine record ' + data.head : 'The Engine record could not be verified.'
+      rail.hidden = menu.hidden = false
+      for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+      pane.innerHTML = data ? operatorHTML(data) :
+        '<h1>Voyage unavailable</h1><p>Check the original receipts before continuing. No work was started or repeated.</p>'
+      pane.querySelectorAll('details').forEach((el, i) => { el.open = expanded[i] ?? false })
+      if (active >= 0) pane.querySelectorAll('summary')[active]?.focus({ preventScroll: true })
+      if (!pane.hidden) main.scrollTop = top
+    }
+    const unsubscribe = port.changed(() => void observe())
+    window.addEventListener('pagehide', unsubscribe, { once: true })
+    void observe()
+    return { select, leave, menu, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
+  }
   const accountAction = async (event: Event) => {
     const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
     if (!btn || !state || pending || btn.disabled) return

@@ -47,6 +47,12 @@ function fixture(provider, variation = '') {
       'test "$*" = "auth status --json"',
       'test "$CLAUDE_CONFIG_DIR" = "' + config + '"',
     ]),
+    ...(['orphan','silent','cancel','timeout','failure'].includes(variation) ? [
+      variation === 'silent' ? '/bin/sleep 15 </dev/null >/dev/null 2>&1 &' : '/bin/sleep 15 &',
+      'echo "$$ $!" > "$HOME/tree"',
+      ...(['cancel','timeout'].includes(variation) ? ['wait'] : []),
+      ...(variation === 'failure' ? ['exit 7'] : []),
+    ] : []),
     variation === 'oversize' ? '/usr/bin/head -c 17000 /dev/zero' : 'echo \'' + JSON.stringify(account) + "'",
   ].join('\n') + '\n'
   const image = {path:path.join(base,'stand-in'),digest:hash(script)}
@@ -121,3 +127,48 @@ for (const provider of ['claude','codex']) {
     })
   }
 }
+
+for (const variation of ['orphan','silent','cancel','timeout','failure']) {
+  test('probe drains synthetic process tree on ' + variation, { timeout:8000 }, async () => {
+    const provider = variation === 'silent' || variation === 'failure' ? 'codex' : 'claude'
+    const {image,enrollment,profile} = fixture(provider,variation)
+    const options = enrollment.open(provider,image)
+    let exchange
+    const connection = createAgentConnection({...options, transport(request) {
+      exchange = options.transport(request)
+      return exchange
+    }})
+    const observation = connection.check()
+    const marker = path.join(profile.home,'tree')
+    if (variation === 'cancel') {
+      for (let n=0; n<100 && !fs.existsSync(marker); n++)
+        await new Promise(resolve => setTimeout(resolve,10))
+      connection.disconnect()
+    }
+    await assert.rejects(exchange, /Account check unavailable/)
+    assert.equal((await observation).status, variation === 'cancel' ? 'disconnected' : 'unknown')
+    const [leader, descendant] = fs.readFileSync(marker,'utf8').trim().split(' ').map(Number)
+    assert(leader > 1 && descendant > 1)
+    for (const id of [-leader, descendant])
+      assert.throws(() => process.kill(id, 0), {code:'ESRCH'})
+  })
+}
+
+test('unconfirmed group holds the enrollment against another check', async t => {
+  const {image,enrollment} = fixture('claude')
+  // A single stand-in exits normally. Simulate loss of group observation
+  // without sending any signals to a potentially reused group identifier.
+  const original = process.kill
+  let probes = 0
+  t.mock.method(process,'kill',function(pid, signal) {
+    if (pid >= 0) return original.call(process,pid,signal)
+    probes++
+    throw Object.assign(Error('synthetic'), {code:'EPERM'})
+  })
+  const check = () => createAgentConnection(enrollment.open('claude',image)).check()
+  assert.equal((await check()).status,'unknown')
+  assert(probes > 1)
+  const before = probes
+  assert.equal((await check()).status,'unknown')
+  assert.equal(probes,before)
+})

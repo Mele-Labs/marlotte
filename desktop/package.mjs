@@ -22,8 +22,9 @@ const development=assignment?{node:process.execPath,home:native?process.env.CFG_
 // Produce a disposable source stage only. It cannot reach signing or install.
 const voyage = trial === 'voyage' && profile === 'test'
 const building = ['build-test', 'build'].includes(trial) && profile === 'test'
-const sourceOnly = voyage || building
-const silent = trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
+const observing = ['operator', 'operator-test'].includes(trial) && profile === 'test'
+const sourceOnly = voyage || building || observing
+const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 const sha = (b) => createHash('sha256').update(b).digest('hex')
@@ -64,6 +65,29 @@ if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // in the folder this slot names under base.
 const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
 let buildPlan
+if (observing) {
+  const [directory, bin] = process.argv.slice(6)
+  for (const dir of [base, directory, bin]) {
+    const stat = fs.lstatSync(dir)
+    assert(fs.realpathSync(dir) === dir && stat.isDirectory() &&
+      stat.uid === process.getuid() && !(stat.mode & 0o077))
+  }
+  const plan = read(path.join(directory, 'plan.json'))
+  const {session,pins} = JSON.parse(plan)
+  assert(/^[0-9a-f]{32}$/.test(session))
+  for (const file of ['voyage','engine','engine.sha256']) {
+    const name = path.join(bin,file)
+    assert(fs.lstatSync(name).isFile() && sha(read(name)) === pins[file])
+  }
+  const reader = path.join(stage, 'voyage-view')
+  fs.mkdirSync(path.join(stage,'crewlib'))
+  for (const file of ['voyage-view','voyage-offline','crewlib/protocol.py','crewlib/roles.py'])
+    emit(file,read(path.resolve(desktop,'../scripts',file)))
+  const python = run('python3','-I','-B','-c','import sys;print(sys.executable)')
+  buildPlan = {version:1, operator:{directory,bin,session,python,reader,readerHash:sha(read(reader)),planHash:sha(plan)}}
+  for (const name of ['operator','agent-readiness']) emit(name+'.cjs',read(desktop+'/'+name+'.cjs'))
+  if (silent) emit('build-test.cjs',read(desktop+'/tests/operator.cjs'))
+}
 if (building) {
   const engine = process.argv[6]
   const stat = fs.lstatSync(base)
@@ -118,7 +142,7 @@ emit(
     codex, assignment, development,
     voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
     buildPlan,
-    main: building && silent ? 'build-test.cjs' : voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
+    main: (building || observing) && silent ? 'build-test.cjs' : voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
     profile: kind,
     base: disposable ? base : undefined,

@@ -1,0 +1,162 @@
+#!/usr/bin/env -S python3 -I -B
+"""Read one operator snapshot. The caller supplies a trusted staged build."""
+import argparse
+from contextlib import ExitStack
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "crewlib"))
+from protocol import encode, env, pins, require, sha
+from roles import manifest, plan
+
+
+def private(path):
+    info = path.lstat()
+    require(info.st_uid == os.getuid() and not info.st_mode & 0o077, "Private only")
+    return info
+
+
+def directory(path):
+    require(stat.S_ISDIR(private(path).st_mode), "Directory required")
+    return path
+
+
+def read(path, limit=65536):
+    info = private(path)
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1, "Unsafe file")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    require(len(data) <= limit, "Oversized file")
+    return data
+
+
+def lock(stack, path):
+    fd = os.open(directory(path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    stack.callback(os.close, fd)
+    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def invoke(folder, root, args, data=b""):
+    child = subprocess.run([folder / "voyage", *args], cwd=root, env=env(root),
+                           input=data, capture_output=True, check=True, timeout=9)
+    lines = [json.loads(line) for line in child.stdout.splitlines()]
+    require(all(line["ok"] is True for line in lines), "Engine held")
+    return lines
+
+
+def sealed(root, folder, session):
+    # Restore consumes a closure. Only ever give the launcher a disposable copy.
+    store = root / "store"
+    require(not os.path.lexists(root / "pending.json"), "Uncertain operation")
+    closing = json.loads(read(root / "closure.json"))
+    require(closing["ok"] and closing["closed"] and closing["session"] == session
+            and re.fullmatch("[a-f0-9]{64}", closing["seal"]), "Wrong closure")
+    names = {"engine", "seal", "closed", "cli.ticket", "mcp.ticket"}
+    require(set(os.listdir(store)) == names, "Incomplete closure")
+    with tempfile.TemporaryDirectory(prefix="view-", dir="/tmp") as temp:
+        scratch = Path(temp).resolve()
+        copy = scratch / "store"
+        copy.mkdir()
+        for name in names:
+            (copy / name).write_bytes(read(store / name, 4 << 20))
+        ready, reply, end = invoke(folder, scratch, ["restore", copy, session, closing["seal"]],
+                                   b"call assignment.read {}\n")
+        require(ready["ready"] and end["closed"] and ready["session"] == session
+                == end["session"], "Unverified restore")
+        return reply["result"]
+
+
+def excerpt(step, data):
+    # Never pass arbitrary process output, including stderr, into the desktop.
+    if step == "accounts":
+        summaries = re.findall(rb"^# (?:tests|suites|pass|fail|skipped|cancelled|todo) [0-9]{1,6}$",
+                               data, re.M)
+        return b"\n".join(summaries[:7]).decode() or None
+    prefix = step + " PASS"
+    return prefix if any(s.startswith(prefix.encode() + b" ") for s in data.splitlines()) else None
+
+
+def project(root, config, state):
+    view = state["view"]
+    expected = plan(config)
+    require(state["session"] == config["session"] and view["goal"] == config["goal"]
+            and view["plan"] == 1 and expected == config["steps"]
+            and len(expected) == len(view["steps"]), "Plan mismatch")
+    steps = []
+    for item, known in zip(view["steps"], expected):
+        require(all(item[k] == v for k, v in known.items()), "Step mismatch")
+        step = item["id"]
+        attempt = item["attempt"]
+        digest = log = None
+        if attempt is not None:
+            current, = [a for a in view["attempts"] if a["id"] == attempt]
+            require(current["step"] == step and current["worker"] == "cli", "Wrong attempt")
+            bundle = current["bundle"]
+            if bundle is not None:
+                out = directory(directory(root / "evidence") / step)
+                data = read(out / "output.log", 1 << 20)
+                record = encode(manifest(config, attempt, step, data)).encode()
+                digest = sha(record)
+                require(read(out / "manifest.json") == record + b"\n"
+                        and bundle["manifest"] == digest and bundle["status"] == "intact"
+                        and bundle["revision"] == config["revision"] and bundle["artifacts"] == 1
+                        and bundle["candidate"] == config["source"], "Changed evidence")
+                log = excerpt(step, data)
+        steps.append(dict(id=step, task=item["task"], phase=item["phase"], attempt=attempt,
+                          manifest=digest, log=log))
+    return dict(session=state["session"], head=state["head"], goal=view["goal"],
+                approved=view["approved"], mode=view["mode"], steps=steps)
+
+
+def main():
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--bin", required=True, type=Path)
+    args = parser.parse_args()
+    root = directory(args.root).resolve(strict=True)
+    require(args.bin.is_absolute(), "Trusted build required")
+    folder = args.bin.resolve(strict=True)
+    with ExitStack() as stack:
+        try:
+            lock(stack, root)
+        except BlockingIOError:
+            active = True
+        else:
+            active = False
+            lock(stack, root / "store")
+        config = json.loads(read(root / "plan.json"))
+        session = config["session"]
+        require(re.fullmatch("[a-f0-9]{32}", session) and config["bin"] == str(folder),
+                "Wrong session or build")
+        for name in ("roles.py", "protocol.py"):
+            require(config["host"][name] == sha((HERE / "crewlib" / name).read_bytes()),
+                    "Reader dependency changed")
+        actual = pins(folder)
+        require(actual == config["pins"] and actual["voyage"] == sha((HERE / "voyage-offline").read_bytes())
+                and "engine.sha256" in actual and actual["engine"] ==
+                (folder / "engine.sha256").read_text().strip(), "Build mismatch")
+        if active:
+            store = directory(root / "store")
+            reply, = invoke(folder, root, ["call", store, "assignment.read", "{}",
+                                           "--ticket", store / "cli.ticket"])
+            state = reply["result"]
+        else:
+            state = sealed(root, folder, session)
+        return project(root, config, state)
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        print(encode(main()))
+    except Exception:
+        print('{"error":"held"}')
+        sys.exit(2)

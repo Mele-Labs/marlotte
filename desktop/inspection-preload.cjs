@@ -1,5 +1,12 @@
 // Only the disposable Voyage stage provides this capability. The main process
 // independently checks enrollment, sender, action, current head and evidence.
+if (process.argv.includes('--operator-view')) {
+  contextBridge.exposeInMainWorld('offlineVoyage', {
+    buildPlan: true, operator: true,
+    observe: () => ipc.invoke('operator-read'),
+    changed: (fn) => subscribe('voyage-changed', fn),
+  })
+}
 const buildPlan = process.argv.includes('--build-plan')
 if (buildPlan || process.argv.includes('--offline-voyage')) {
   let click
