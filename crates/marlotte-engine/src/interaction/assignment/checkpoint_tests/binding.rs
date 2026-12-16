@@ -1,5 +1,6 @@
 //! Offline only. The trusted fixture owns the repository and pins both commits
 //! independently of the proposed receipt. No working-tree or provider input.
+mod verify;
 use super::*;
 use std::{fs, path::Path, process::Command};
 
@@ -33,7 +34,7 @@ struct Pair<'a> {
 }
 
 impl<'a> Pair<'a> {
-    fn new(root: &'a Path) -> Self {
+    fn new(root: &'a Path, limit: u8) -> Self {
         git(
             root,
             &[
@@ -47,7 +48,7 @@ impl<'a> Pair<'a> {
         fs::write(root.join("label.py"), "limit = 1\n").unwrap();
         let base = commit(root, "base");
         fs::write(root.join("label.py"), "limit = 2\n").unwrap();
-        fs::write(root.join("limit.txt"), "2\n").unwrap();
+        fs::write(root.join("limit.txt"), format!("{limit}\n")).unwrap();
         let candidate = commit(root, "candidate");
         Self {
             root,
@@ -158,11 +159,12 @@ impl Effects for NoEffects {
     }
 }
 
-fn scenario(cut: Cut) {
+fn scenario(cut: Cut, check: Option<u8>) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("fixture");
     fs::create_dir(&root).unwrap();
-    let pair = Pair::new(&root);
+    let limit = check.unwrap_or(2);
+    let pair = Pair::new(&root, limit);
     let mut w = investigating();
     w.allocation.root_id = root.to_str().unwrap().into();
     w.allocation.baseline = pair.base.clone();
@@ -264,7 +266,7 @@ fn scenario(cut: Cut) {
     assert!(
         patch.contains("-limit = 1\n+limit = 2")
             && patch.contains("new file mode 100644")
-            && patch.contains("\n+2\n")
+            && patch.contains(&format!("\n+{limit}\n"))
     );
     let receipt = ResultRecord {
         permit,
@@ -352,8 +354,15 @@ fn scenario(cut: Cut) {
         result.unwrap();
     }
     drop(e);
-    let mut e =
-        Disposable::open(&path, origin, &mut custody, evidence(), &clock, &mut sink).unwrap();
+    let mut e = Disposable::open(
+        &path,
+        origin.clone(),
+        &mut custody,
+        evidence(),
+        &clock,
+        &mut sink,
+    )
+    .unwrap();
     let after = e.state().unwrap();
     assert_eq!(after.head, before.head + 1);
     assert_eq!(after.audit.len(), before.audit.len() + 1);
@@ -373,6 +382,25 @@ fn scenario(cut: Cut) {
     let sealed = read(&e.db).unwrap();
     assert_eq!(pair.receive(&mut e, &paths, receipt), Err(Hold::Integrity));
     assert_eq!(read(&e.db).unwrap(), sealed);
+    if let Some(value) = check {
+        let preview = dir.path().join("preview.html");
+        // Both variants have the same dirty checkout during verification.
+        fs::write(root.join("label.py"), "raise Exception()\n").unwrap();
+        fs::write(root.join("limit.txt"), "2\n").unwrap();
+        let observations = verify::run(&pair, &mut e, &preview);
+        drop(e);
+        let mut reopened =
+            Disposable::open(&path, origin, &mut custody, evidence(), &clock, &mut sink).unwrap();
+        verify::inspect(
+            &mut reopened,
+            &allocation,
+            &preview,
+            &view,
+            &observations,
+            value == 2,
+        );
+        return;
+    }
     if cut == Cut::None {
         println!("checkpoint {}", serde_json::to_string(&view).unwrap());
     }
@@ -382,9 +410,9 @@ fn scenario(cut: Cut) {
 
 #[test]
 fn immutable_pair_commits_once() {
-    scenario(Cut::None);
+    scenario(Cut::None, None);
 }
 #[test]
 fn lost_acknowledgement_reopens_without_replay() {
-    scenario(Cut::Committed);
+    scenario(Cut::Committed, None);
 }
