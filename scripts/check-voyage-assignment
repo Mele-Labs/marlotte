@@ -480,3 +480,32 @@ for ordinary, selected in [("cli", "mcp"), ("mcp", "cli")]:
                 command = ["restore", run, sid, read(host)["seal"]]
                 assert host.wait(8) == 0
         print("PASS bundles", ordinary, selected, head)
+
+# The final recovery receipt exceeded the old Engine limit when every attempt
+# retained three escaped observations and a full collection reference.
+with tempfile.TemporaryDirectory() as base:
+    run = Path(base).resolve() / "large"
+    head = seq = 0
+    with start("assign", run) as host:
+        sid = read(host)["session"]
+        text = "\\" * 512
+        tasks = [dict(id=str(n).zfill(64), worker="cli", task="\\" * 90 + "x" * 166, needs=[]) for n in range(8)]
+        change("owner", "create", goal=text)
+        change("owner", "propose", steps=tasks)
+        change("owner", "approve", plan=1)
+        name = tasks[0]["id"]
+        for n in range(16):
+            grant(name)
+            attempt = claim(name)
+            change("cli", "start", attempt=attempt)
+            change("cli", "attach", attempt=attempt, revision="r"*64, artifacts=256,
+                   manifest=digest(str(n).encode()), candidate=digest(b"fixture"))
+            change("cli", "report", attempt=attempt, outcome="done", evidence=text)
+            change("owner", "lost", attempt=attempt, reason=text)
+            view = change("owner", "reconcile", attempt=attempt, outcome="stopped", evidence=text)
+        assert view["outstanding"] == view["remaining"] == 0 and head == 115
+        assert call("cli", "read", {})["result"]["view"] == view
+        assert call("cli", "receipt", {"session":sid,"id":"k113"})["result"]["head"] == 113
+        host.stdin.close()
+        assert read(host)["closed"] and host.wait(8) == 0
+        print("PASS rich bounded reconciliation", head)

@@ -774,9 +774,10 @@ pub(super) fn dispatch(
         error: verdict.err().map(str::to_owned),
     };
     let reply = response(&session, &b, end, Some(&c));
-    // Leave framing room for the prefix and line terminator. The fixed
-    // attempt and evidence limits also keep later terminal records in range.
-    if serde_json::to_vec(&reply).map_err(|_| Hold::Invalid)?.len() > 64000 {
+    // The original escaped observation history plus up to sixteen rich
+    // references and a scoped receipt need more than 64 KiB. Match the
+    // assignment transport and leave room for the prefix and terminator.
+    if serde_json::to_vec(&reply).map_err(|_| Hold::Invalid)?.len() > 80 * 1024 - 128 {
         return Ok(error("too_large"));
     }
     s.commands.push(c);

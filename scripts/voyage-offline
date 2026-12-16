@@ -38,6 +38,12 @@ SOCK = "./agent.sock"
 VERSION = "2025-06-18"
 
 
+def response_limit(op):
+    # Assignment responses include up to sixteen immutable collection
+    # references in addition to the original escaped observation history.
+    return 80 * 1024 if op.startswith("assignment.") else 65536
+
+
 def encode(value):
     return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode()
 
@@ -114,8 +120,9 @@ def request(op, args, endpoint):
         conn.sendall(data)
         conn.shutdown(socket.SHUT_WR)
         with conn.makefile("rb") as reader:
-            line = reader.readline(65537)
-            if len(line) > 65536 or not line.endswith(b"\n"):
+            limit = response_limit(op)
+            line = reader.readline(limit + 1)
+            if len(line) > limit or not line.endswith(b"\n"):
                 raise OSError
             return decode(line)
 
@@ -199,12 +206,12 @@ def mcp(endpoint):
         emit({"jsonrpc": "2.0", "id": ident, **reply})
 
 
-def engine_line(child):
+def engine_line(child, limit=65536):
     for _ in range(8):
         if not select.select([child.stdout], [], [], 5)[0]:
             raise OSError
-        line = child.stdout.readline(65537)
-        if not line.endswith(b"\n") or len(line) > 65536:
+        line = child.stdout.readline(limit + 1)
+        if not line.endswith(b"\n") or len(line) > limit:
             raise OSError
         if line.startswith(b"VOYAGE_RPC "):
             return line.split(b" ", 1)[1]
@@ -242,7 +249,7 @@ def invoke(child, role, raw):
             raise OSError
         frame = frame[count:]
     child.stdin.flush()
-    return decode(engine_line(child))
+    return decode(engine_line(child, response_limit(op)))
 
 
 def serve(listeners, child, identity):
