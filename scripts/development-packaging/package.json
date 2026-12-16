@@ -1,0 +1,8 @@
+{
+  "name": "marlotte-electron-packaging",
+  "private": true,
+  "devDependencies": {
+    "@electron/asar": "3.4.1",
+    "@electron/fuses": "1.8.0"
+  }
+}
