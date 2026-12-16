@@ -1,3 +1,4 @@
+mod driver;
 use super::*;
 use serde_json::json;
 
@@ -235,6 +236,20 @@ fn begin(f: &mut Fixture, r: &Run) {
     f.apply("reserved", reserve(&selected));
     f.apply("observed start", start(r));
 }
+fn source_choice(source: Finding) -> Result<Decision, Hold> {
+    let plan = source.run.scope.revision;
+    Ok(Decision {
+        id:"source".into(),
+        plan,
+        proposal:plan.checked_add(1).ok_or(Hold::Invalid)?,
+        step:"labels".into(),
+        outcome:"Always show the page source".into(),
+        question:"Always show the source, or only for matching titles?".into(),
+        consequence:"Showing it always costs space but preserves context after removal. Access stays unchanged.".into(),
+        recommendation:"Show the source even after removing the other reference.".into(),
+        source,
+    })
+}
 fn held(f: &mut Fixture) -> Decision {
     let p = approved(f);
     let review = run(&p, "finding", "review-1");
@@ -248,11 +263,7 @@ fn held(f: &mut Fixture) -> Decision {
         "Distinct references have identical titles at b421e70.",
     );
     f.apply("finding", finish(source.clone()));
-    let d=Decision{id:"source".into(),plan:7,proposal:8,step:"labels".into(),
-        outcome:"Always show the page source".into(),
-        question:"Always show the source, or only for matching titles?".into(),
-        consequence:"Showing it always costs space but preserves context after removal. Access stays unchanged.".into(),
-        recommendation:"Show the source even after removing the other reference.".into(),source};
+    let d = source_choice(source).unwrap();
     let v = f.apply("scoped hold", entry("hold", Action::Hold(d.clone())));
     assert_eq!(v.phase("labels"), "held");
     assert_eq!(v.eligible(), ["navigation"]);
