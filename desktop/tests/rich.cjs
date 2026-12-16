@@ -130,3 +130,24 @@ test('reject active attributes, misleading controls and nested comparisons as a 
   for (const item of bad) fallback('<main><p>Keep this too</p>'+item+'</main>')
   assert(frame(check('&lt;script&gt;')).includes('&lt;script&gt;'))
 })
+
+test('charts stay separate, show source, and refuse unsupported context without losing text', () => {
+  const spec = {title:'Two checks',labels:['One','Two'],series:[{name:'Duration',unit:'s',values:[0,2]}]}
+  const mark = '<chart>'+JSON.stringify(spec)+'</chart>'
+  const page = frame(mark+mark)
+  for (const id of [1,2]) assert(page.includes('name="chart-'+id+'" open'))
+  assert.equal(page.split('<meter ').length-1,4)
+  assert(richHTML(mark,'Review').includes('<code>'+escape(mark)+'</code>'))
+  for (const body of [mark.repeat(3),'<pre>'+mark+'</pre>','<p>'+mark+'</p>',
+    '<summary>'+mark+'</summary>',mark.replace('<chart>','<chart onclick="bad()">'),
+    mark.slice(0,-1),mark.replace('Two checks','<object>'),mark.replace('[0,2]','[1]')])
+    fallback('<main><p>Before</p>'+body+'<p>After</p></main>')
+})
+
+test('repeated labels cannot expand two small charts beyond the preview budget', () => {
+  const labels = Array.from({length:32},(_,i)=>'"'.repeat(78)+i)
+  const series = Array.from({length:8},(_,i)=>({name:'Batch '+i,unit:'ms',values:labels.map(()=>2)}))
+  const mark = '<chart>'+JSON.stringify({title:'Limits',labels,series})+'</chart>'
+  assert(frame(mark).includes('<meter'))
+  fallback(mark+mark)
+})

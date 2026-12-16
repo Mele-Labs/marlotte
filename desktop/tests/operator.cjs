@@ -193,6 +193,8 @@ app.whenReady().then(async () => {
     const published = await run('Array.from(document.querySelectorAll("[data-operator] iframe[data-rich-evidence]"), f=>f.srcdoc)')
     assert(published.length===3 && published.every(src=>src.includes('Verification checklist')))
     assert(published.every(src=>src.includes('type="checkbox"') && src.includes('name="compare"')))
+    assert(published.every(src=>src.includes('<figure class="chart"') && src.includes('<meter') &&
+      src.includes('Proposal size before adding this chart')))
     assert(published.some(src=>src.includes('<video controls')) && published.some(src=>src.includes('<audio controls')))
     for (const [place,scope] of [['conversations','.rich-thread'],['home','.rich-page']]) {
       const selector = '[data-place='+place+']'

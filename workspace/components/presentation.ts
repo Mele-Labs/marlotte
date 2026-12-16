@@ -6,6 +6,8 @@ import { escape as e } from '../design/ui'
 
 export function messageBody(source: string): string {
   if (!source.includes('data:') && !source.includes('preview')) return markdown(source)
+  if (source.length > 262144)
+    return '<p>Preview limit exceeded. Showing the original message.</p>' + markdown(source)
   const lines = source.split(/\r?\n/)
   const content: string[] = []
   let start = 0, previews = 0

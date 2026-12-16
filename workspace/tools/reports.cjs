@@ -3,7 +3,8 @@
 const fs = require('node:fs')
 const path = require('node:path')
 require('./check.cjs')(async (page, assert) => {
-  const reports = ['accounts','startup'].map(step =>
+  const steps = ['accounts','startup','location']
+  const reports = steps.map(step =>
     fs.readFileSync(path.join(process.env.REPORTS,step,'review.html'),'utf8'))
   const refusals = [
     '<audio src="data:audio/wav;base64,AAAA" aria-label="Bad"></audio>',
@@ -22,7 +23,7 @@ require('./check.cjs')(async (page, assert) => {
     box.innerHTML = reports.map(preview).join('')
     document.body.replaceChildren(box)
     const list = Array.from(box.querySelectorAll('iframe'))
-    if (list.length !== 2 || list.some(f=>f.getAttribute('sandbox') !== '' || f.contentDocument))
+    if (list.length !== reports.length || list.some(f=>f.getAttribute('sandbox') !== '' || f.contentDocument))
       throw Error('Inspect frame isolation')
     return box.innerHTML
   }, {reports, refusals})
@@ -59,6 +60,32 @@ require('./check.cjs')(async (page, assert) => {
   await panels.last().locator('summary').focus()
   await page.keyboard.press('Enter')
   assert.deepEqual(await panels.evaluateAll(els=>els.map(el=>el.open)),[false,true])
+  for (const [i,step] of steps.entries()) {
+    const frame = frames.nth(i).contentFrame()
+    const groups = frame.locator('figure.chart details')
+    const turn = JSON.parse(fs.readFileSync(path.join(process.env.REPORTS,step,'turn.json'),'utf8'))
+    assert.equal(turn.html,reports[i])
+    const media = turn.html.match(/<figure>.*?<\/figure>/)?.[0] ?? ''
+    const markup = turn.html.replace(media,'').replace(/<chart>.*?<\/chart>/,'')
+    const parts = [turn.summary,markup,media]
+    const maximum = Math.max(...parts.map(text=>Buffer.byteLength(JSON.stringify(text).slice(1,-1))))
+    for (const n of [0,1]) {
+      const group = groups.nth(n)
+      if (n) {
+        await group.locator('summary').focus()
+        await page.keyboard.press('Enter')
+      }
+      assert.deepEqual(await groups.evaluateAll(els=>els.map(el=>el.open)),[!n,!!n])
+      const sizes = parts.map(text=>Buffer.byteLength(n ? JSON.stringify(text).slice(1,-1) : text))
+      assert.deepEqual(await group.locator('meter').evaluateAll(ms=>ms.map(m=>m.value)),sizes)
+      assert.deepEqual(await group.locator('strong').allTextContents(),sizes.map(v=>v+' bytes'))
+      assert.deepEqual(await group.locator('meter').evaluateAll(ms=>ms.map(m=>m.max)),sizes.map(()=>maximum))
+      assert.equal(await group.locator('p').textContent(),'Scale 0 to '+maximum+' bytes')
+      console.log(step,n ? 'escaped' : 'raw',sizes)
+    }
+  }
+  assert(await check.isChecked())
+  assert.deepEqual(await panels.evaluateAll(els=>els.map(el=>el.open)),[false,true])
   assert.equal(await page.locator('#fixture').innerHTML(),original)
   for (const [width,theme] of [[320,'dark'],[740,'light']]) {
     await page.emulateMedia({colorScheme:theme})
@@ -66,8 +93,10 @@ require('./check.cjs')(async (page, assert) => {
     await first.locator('body').evaluate(el=>el.scrollIntoView({block:'start'}))
     assert(await first.locator('html').evaluate(el=>el.scrollWidth<=el.clientWidth &&
       !!getComputedStyle(el).getPropertyValue('--paper')))
-    if (process.env.OUT)
+    if (process.env.OUT) {
       await frames.first().screenshot({path:path.join(process.env.OUT,theme+'.png')})
+      await first.locator('.chart').screenshot({path:path.join(process.env.OUT,'chart-'+theme+'.png')})
+    }
   }
   console.log('PASS muted decode, keyboard controls, isolation, fallback, narrow and wide layout')
 }).catch(error=>{console.error(error);process.exitCode=1})

@@ -68,6 +68,24 @@ label:has(input[type=checkbox]) {
 }
 li:has(> label > input[type=checkbox]) { list-style: none; }
 input[type=checkbox] { flex: none; margin: .18em 0 0; width: 1.2em; height: 1.2em; cursor: pointer; }
+.chart { margin-block: 1.25em; }
+.chart figcaption { margin-bottom: .5em; font: 600 1.15em/1.35 var(--display); color: var(--ink); }
+.chart p { color: var(--secondary); font-size: .93em; }
+.chart ul { padding: 0; margin-bottom: .25em; list-style: none; }
+.chart li {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) fit-content(48%);
+  align-items: baseline;
+  gap: .3em .6em;
+}
+.chart li + li { margin-top: .8em; }
+.chart strong { grid-area: 1/2; font-variant-numeric: tabular-nums; text-align: end; }
+.chart meter { grid-column: 1/-1; width: 100%; height: .85em; }
+@media (forced-colors: none) {
+  .chart meter { appearance: none; background: var(--line); border-radius: .2em; }
+  .chart meter::-webkit-meter-bar { background: transparent; border: none; }
+  .chart meter::-webkit-meter-optimum-value { background: var(--accent); border-radius: .2em; }
+}
 img,audio,video { display: block; max-width: 100%; margin-block: .75em; }
 audio,video { width: 100%; }
 img,video { height: auto; }
@@ -78,4 +96,4 @@ video { max-height: min(22rem, 65vh); object-fit: contain; }
 :is(body,main,article,section,figure,blockquote,details) > :last-child { margin-bottom: 0; }
 `
 
-export const reportHash = '5Akpbg79huu0Yw7oHTmk4OV2hYCcymMM+SBNJHhMQNM='
+export const reportHash = 'wUGW3VtpZ6xSqR7r1Aco9luqWwjsKgC+LaaI7XH7+OQ='
