@@ -70,6 +70,8 @@ From `craftsmanship-addendum.md`, Craftsmanship regression checks. One row per c
 
 For [workspace cases](workspace-refinements.md#acceptance-and-regression-register), repeat the applicable row per scenario. In Finding, link the original example and name the rule, surface and other affected consumers. In Correction, link the revised evidence and retest. Separate candidate details from required behavior.
 
+For [conversation comparisons](conversation-composition.md#geometry-and-visual-evidence), record CC01–CC06 with the relevant DC-A rows. Attach matched baseline and revised captures, reference where available, transition, scales, motion, input, anchor offsets, bottom gap, spacing, reading state, expected and actual deltas, tolerance rationale and independent visual verdict. Mark omissions with reasons. Record the excluded activity treatment separately.
+
 | ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
 |---|---|---|---|---|---|---|---|
 | DC-A01 | | | | | | | |

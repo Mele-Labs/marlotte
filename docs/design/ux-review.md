@@ -109,6 +109,8 @@ Run the [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regressio
 
 For affected surfaces include the [workspace regression cases](workspace-refinements.md#acceptance-and-regression-register) in the corresponding DC-A rows. Follow shared failures into other consumers.
 
+For desktop conversations, inspect the actual packaged application under [CC01–CC06](conversation-composition.md#comparative-acceptance). Use the supported desktop controls for text scaling and motion. The Design Lab command and unavailable scaling note above concern that harness. Compare transition geometry with visible reading and writing continuity. A pending replacement for the rejected activity grouping neither approves that grouping nor prevents a verdict on the surrounding composition.
+
 - **Typography (DC01).** Any decorative uppercase, tracking or monospace outside code and technical data? Do aligned numbers use tabular numerals?
 - **Alignment (DC02).** Do icons, labels and trailing metadata share their slots, and does selection, hover or a changed or missing count move anything else? Is crew status aligned to the portrait, not the text?
 - **Legibility (DC03).** Does every question, answer, condition, warning, finding and substantive title wrap in full? Is anything task-critical ellipsized, clipped or overlapped? Does truncated secondary text show in full to keyboard and pointer?

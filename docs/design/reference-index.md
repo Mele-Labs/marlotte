@@ -6,7 +6,7 @@
 | sha256 | `27d2b04e9f8465e7836b817447d510364410b0e1b2076858a13981c1a2fc190a` |
 | Received | 10 Dec 2026 |
 | Status | Frozen v1 reference. Not a production schema. |
-| Durable copy | [`crates/marlotte/design/reference/marlotte-design-system-v1.zip`](../../crates/marlotte/design/reference/marlotte-design-system-v1.zip) (hash in the `.sha256` beside it) |
+| Durable copy | [`crates/marlotte/design/reference/marlotte-design-system-v1.zip`](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/crates/marlotte/design/reference/marlotte-design-system-v1.zip) (hash in the `.sha256` beside it) |
 | Contents | 120 ZIP entries: 64 files and 56 folders, all under `stitch_armada_midnight_design_system/` |
 
 Every export path below is a path inside that ZIP, relative to `stitch_armada_midnight_design_system/`.
@@ -33,7 +33,7 @@ Design inputs received after the v1 freeze. Each is kept byte for byte in `crate
 | Archive | `marlotte-design-addendum.zip` |
 | sha256 | `d95d3ee144b5efbb6fee76b1acffcc7997fff7cfb34bf5649bf9203ba76b45cd` |
 | Received | 10 Dec 2026 |
-| Durable copy | [`crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip`](../../crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip) |
+| Durable copy | [`crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip`](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/crates/marlotte/design/reference/addenda/marlotte-design-addendum-01.zip) |
 | Contents | 3 files at the ZIP's root, no folders |
 | Ledger | [`addendum-01`](design-ledger.md#addendum-01) |
 
@@ -53,8 +53,8 @@ To re-render, run `design/fixtures/visual-check/setup.sh` once, then `node desig
 
 | Composition | PNG | Source | Status |
 |---|---|---|---|
-| `workspace-10b.midnight` | [`reference/rendered/workspace-10b.midnight.png`](../../crates/marlotte/design/reference/rendered/workspace-10b.midnight.png) | v1 ZIP | Tier 4 composition |
-| `workspace-10b.fieldnotes` | [`reference/rendered/workspace-10b.fieldnotes.png`](../../crates/marlotte/design/reference/rendered/workspace-10b.fieldnotes.png) | Addendum 01 ZIP, `10b-fieldnotes.html` | `review-candidate` |
+| `workspace-10b.midnight` | [`reference/rendered/workspace-10b.midnight.png`](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/crates/marlotte/design/reference/rendered/workspace-10b.midnight.png) | v1 ZIP | Tier 4 composition |
+| `workspace-10b.fieldnotes` | [`reference/rendered/workspace-10b.fieldnotes.png`](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/crates/marlotte/design/reference/rendered/workspace-10b.fieldnotes.png) | Addendum 01 ZIP, `10b-fieldnotes.html` | `review-candidate` |
 
 The markup is drawn as received. No ledger correction names either file, so none is applied.
 Offline, as for every reference, the Tailwind CDN script is swapped for CSS compiled with Tailwind 3.4.17, and every request that is not a `data:` URL is blocked. The Google Fonts stylesheet asks for Inter and JetBrains Mono, and 10B-FN adds Newsreader 600. None of them loads, so each family stack falls through to a system face. Both renders drew Helvetica (Inter's `sans-serif` fallback) and Courier (JetBrains Mono's `monospace` fallback). Midnight's remote crew sprites are blocked and draw nothing; 10B-FN's monogram is CSS text and draws.

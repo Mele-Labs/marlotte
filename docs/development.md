@@ -11,9 +11,17 @@ Identify the revision you will change and the behaviour you can demonstrate ther
 | Question | Read first |
 |---|---|
 | What is binding? | [Sources](SOURCES.md), especially [open conflicts](SOURCES.md#open-conflicts), then the named contract and its amendments. Use the [architecture specification](architecture/README.md) for package responsibilities, [findings](architecture/findings.md) and [readiness](architecture/readiness.md). An experiment cannot close a finding. |
-| Who owns the work? | [Working environment](architecture/working-environment.md#canonical-model) and [A-004](amendments/A-004-engine-terminology.md). A Ship can span repositories or have none. A Voyage focuses work within it. The Engine coordinates. Keep stored keys, wire names, executable names and historical citations stable. Follow V2 for older product uses of Project. |
+| Who owns the work? | [Working environment](architecture/working-environment.md#canonical-model) and [A-004](amendments/A-004-engine-terminology.md). A Ship can span repositories or have none. A Voyage focuses work within it. The Engine coordinates. Keep stored keys, wire names, executable names and historical citations stable. Read older product-level uses of Project as Ship. Keep technical uses of project ([V2](SOURCES.md#settled)). |
 | What should people see? | [Design precedence](design/authority.md#precedence), [components](design/components.md), [workspace refinements](design/workspace-refinements.md) and the [UX review workflow](design/ux-review-workflow.md). Check the [missing decisions](design/authority.md#missing) before choosing a value. |
 | Can I run it? | Check the assignment's authorization, this revision's entry points, [trial limits](engineering-notes.md#conversation-and-desktop-evidence) and [remaining dependencies](engineering-notes.md#historical-dependencies). A previous run conveys no permission. |
+
+### Apply Voyage lessons
+
+Start with current contracts, settings and applicable tests. Record the revision, outcome, inputs, integrator, destination, receiver, limits and reviews in the brief or PR. Refer to the [improvement backlog](voyage-lessons.md) only to investigate a specific gap. Never load it as routine assignment context. Link evidence in its permitted location.
+
+Plan routine fixes and rechecks through acceptance within the authorized budget. Protect independent review time. A failed build does not require a new decision while correction authority and capacity remain. A closed assignment or spent grant stays closed. If a review blocks one step, preserve its revision and continue unrelated authorized work. Coordinate ownership of shared files before integration. Request the next UX criteria early enough to test the assembled experience before extending it.
+
+Keep automation in the background through startup, helpers and relaunch. Reserve foreground checks for an attended window with purpose, operator, expected disruption and duration. A hidden render cannot prove physical input, visible focus or assistive interaction.
 
 ### Developing Marlotte with Marlotte
 
@@ -238,6 +246,8 @@ Keep short-lived work in managed assignment storage. Distinguish immutable depen
 
 Record who owns each checkout, process group, temporary profile and output. Reserve capacity for cleanup and external recovery. Stop at the authorized limit. Use background checks that leave the desktop undisturbed. The heavy lock coordinates expensive commands across worktrees. It cannot establish ownership or reclaim a crashed worker.
 
+At handoff distinguish implementation, verification, acceptance and closure. If testing an improvement, report its ID, observed result, uncertainty and next owner. For recurring friction, [check the existing mechanism first](voyage-lessons.md#using-a-lesson). Preserve open obligations across handoffs. Count only observed interruptions, waits and repeated work. Leave missing measurements unknown.
+
 At closeout, record the following in the handback.
 
 - Exact revision, outstanding edits, required ignored files, drafts, evidence location and reproduction inputs. Preserve independent review findings and distinguish what ran from what was inferred.
@@ -288,3 +298,20 @@ From a clean clone of `main` at `23ee2f9`, on 12 Dec 2026. The Mac was on a macO
 The commands marked Verified in [Navigating the code](#navigating-the-code) were run later, at `1706a07`, in a worktree with no `target/`. None of them compiled anything.
 
 Not run: `cargo run -p marlotte-app` without `--smoke` (it shows a window), Ctrl-C on a foreground Engine, `marlotte-fleetd install`, `events follow`, a build with Rust 1.90, a build on macOS 14 or on an Intel Mac, and the first launch of a Nightly. When you change a command on this page, update its mark in the same change.
+
+## Development resource checks
+
+**Engineering evidence and proposed regression obligations.** The offline D3-C2 example at `96ab511d3d620030f87308e39f28016685c3f610` exercised the Marlotte desktop baseline `ec1b41f54a38176673ab06744ee2e05e3cd37469`. These references describe local candidate history. No harness execution, installation or publication is enabled here. The [agent contract](contracts/agents.md#harness-capabilities-and-voyage-continuity) describes the proposed application to assignments.
+
+- Give each active assignment an exclusive writable root, target, preview profile and recovery record. Track owner, machine, identity, capacity floor, lease, retention purpose and dependents. Keep working state while a review, repair or handoff needs it. Protect checkpoints outside disposable roots. Reuse compatible private intermediates across edits. Share only verified immutable inputs by default. Independent verification starts with fresh writable resources.
+- Resolve packaging archives and tools from maintained manifests, lockfiles and digest checks in configurable local storage. Recheck inputs and signed outputs. Bind the preview to the candidate, profile and slot. Changes to toolchain, flags, target, dependencies, trust or location require compatibility checks. Keep an external last-known-good recovery path. Never treat a disposable preview as adoption.
+- Label live disk and memory observations as estimates. Count hard links once, avoid following links and count disappearing descendants during active samples. Stop on loss of root identity, hard errors or capacity violations. Require strict settled measurements of the owned root, evidence and input seed separately after exit and drainage. Count shared inputs only once across assignments. Report allocated and available bytes separately.
+- Before retirement, prove exclusive ownership, filesystem identity, inactivity, descendant reclamation and recovery availability. Preserve staged, unstaged and other unique material separately. A committed candidate bundle and its prerequisite base do not recover separate working edits. Compare exact bytes including trailing whitespace. Stop and reconcile partial cleanup before any further removal. Hold unknown outcomes without repeating effects. Record explicit release, measured result and retained assets.
+
+**Regression scenarios.** Compare cold, unchanged, Rust-only and presentation-only builds including fresh product counts. Expect compatible UI edits to reuse verified Rust helpers. Recheck repeat packaging and a tampered input. Force concurrent creation and deletion between enumeration and stat, deny a read and replace a root. Cancel during compilation, test and unpack. Kill an editor after a partial change. Recover without the application, verify both diffs and refuse a stale preview. Exercise an active clean checkout, linked resources and an independent fresh run. For harness updates, replay old and new events, check partial discovery and safe fallback, then require separate evidence for new executable effects.
+
+### Trusted repository qualification
+
+For an enrolled whole repository, verify ordinary multi-file navigation, edits, native formatting, checks, local Git inspection and continuation on the managed branch. Inspect all changes, including new, staged, unstaged and relevant ignored files. Preserve prior user work and retain unexplained changes for review. Check native restrictions on Git metadata, dependency caches, network and approvals on the chosen version. Keep independent verification with a fresh writable target and a pinned candidate. A harness's build result is evidence of its run only.
+
+Exercise the same operation through a shell, a hook, a delegated worker and an integration where applicable. Confirm an authorized local operation works, a consequential effect without authority is held, native refusal is honored and an unknown outcome is reconciled without replay. Use controlled substitutes for consequential effects. Test unaffected personal capabilities alongside Classic exclusions and show the actual reason if they cannot coexist. Keep protected text, selected-root, offline and untrusted cases distinct. No greeting-specific path, command string, profile serialization or preview format defines ordinary development eligibility.

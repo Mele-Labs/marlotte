@@ -2,7 +2,7 @@
 
 Marlotte is a workspace for people working with agents. A Ship is the persistent place for people, Crew, shared resources, Workspaces and Voyages. It can bind whole repositories, selected directories, files, other resources or none. A Workspace arranges views and working context without owning the resources it presents. A Voyage is a focused objective or ongoing body of work within a Ship. It may last weeks and include long periods of human work. A Skiff is a standalone agent session that can link to a Voyage.
 
-The Engine owns shared state and coordinates execution. The Engine Room is the technical inspection and management area Below Deck. Use Ship for the product-level place. Technical uses of project remain valid. UX reconciliation of the [glossary](design/product-terminology.md) remains open under [V2](SOURCES.md#open-conflicts). This page describes accepted direction. See [implementation status](../README.md#status) for available capabilities.
+The Engine owns shared state and coordinates execution. The Engine Room is the technical inspection and management area Below Deck. Use Ship for the product-level place. Technical uses of project remain valid. The [glossary](design/product-terminology.md) reflects the [V2 decision](SOURCES.md#settled). This page describes accepted direction. See [implementation status](../README.md#status) for available capabilities.
 
 ## First complete journey
 
