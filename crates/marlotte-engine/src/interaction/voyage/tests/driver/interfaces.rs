@@ -205,7 +205,7 @@ fn error(code: &str) -> Value {
 fn ok(result: Value) -> Value {
     json!({"ok":true,"result":result})
 }
-fn original(mut log: Log, c: &Command) -> Result<Value, Hold> {
+fn original(mut log: Log, c: &Command, engine: &str) -> Result<Value, Hold> {
     let Some(end) = c.end else {
         return Ok(error("unknown"));
     };
@@ -213,8 +213,11 @@ fn original(mut log: Log, c: &Command) -> Result<Value, Hold> {
         return Err(Hold::Integrity);
     }
     log.0.truncate(end);
-    let receipt = json!({"id":c.call.idempotency_key,"op":c.call.op,"v":1,"head":end,"input":c.call.input,
- "principal":if c.owner{"owner"}else{"first-mate"}});
+    let mut receipt = json!({"id":c.call.idempotency_key,"op":c.call.op,"v":1,"head":end,"input":c.call.input,
+ "principal":c.principal});
+    if engine != "fixture" {
+        receipt["session"] = json!(engine);
+    }
     if let Some(code) = &c.error {
         return Ok(json!({"ok":false,"error":{"code":code,"receipt":receipt}}));
     }
@@ -226,13 +229,14 @@ fn original(mut log: Log, c: &Command) -> Result<Value, Hold> {
 fn dispatch(
     e: &mut Disposable,
     path: &Path,
-    owner: bool,
+    principal: Principal,
     call: Call,
     worker: &mut Worker,
 ) -> Result<Value, Hold> {
     let Some(&(op, ..)) = OPS.iter().find(|(_, name, _)| *name == call.op) else {
         return Ok(error("unknown_op"));
     };
+    let owner = principal == Principal::Owner;
     if !owner && op.owner() {
         return Ok(error("forbidden"));
     }
@@ -259,12 +263,12 @@ fn dispatch(
     if let Some(c) = state
         .commands
         .iter()
-        .find(|c| c.owner == owner && c.call.input["id"] == i["id"])
+        .find(|c| c.principal == principal && c.call.input["id"] == i["id"])
     {
         if op != Receipt && c.call != call {
             return Ok(error("conflict"));
         }
-        return original(log, c);
+        return original(log, c, &e.origin.engine);
     }
     if op == Receipt {
         return Ok(error("unknown"));
@@ -272,14 +276,20 @@ fn dispatch(
     if state.commands.iter().any(|c| c.end.is_none()) {
         return Ok(error("unknown"));
     }
-    if state.commands.iter().filter(|c| c.owner == owner).count() >= 64 {
+    if state
+        .commands
+        .iter()
+        .filter(|c| c.principal == principal)
+        .count()
+        >= 64
+    {
         return Ok(error("limit"));
     }
     let view = log.view()?;
     let id = i["id"].as_str().unwrap();
     let stale = i["head"] != log.0.len();
     let mut cmd = Command {
-        owner,
+        principal,
         call: call.clone(),
         end: None,
         error: None,
@@ -308,15 +318,57 @@ fn dispatch(
         cmd.error.as_deref().unwrap_or("accepted"),
         false,
     )?;
-    original(log, &cmd)
+    original(log, &cmd, &e.origin.engine)
 }
 #[test]
 #[ignore = "private pipe host only"]
 fn session() {
     let mut f = Fixture::new();
-    let path = f.dir.path().join("pending");
+    let dir = f.dir.path().to_owned();
+    pipe(&mut f, &dir, "fixture");
+}
+
+// The independent host verifies its last closing witness before launch.
+// The Engine must separately match the retained seal and journal.
+#[cfg(d22_desktop)]
+#[test]
+#[ignore = "private companion pipe only"]
+fn companion() {
+    let session = std::env::var("VOYAGE_SESSION").unwrap();
+    assert!(session.len() == 32 && session.bytes().all(|b| b.is_ascii_hexdigit()));
+    let fresh = match std::env::var("VOYAGE_MODE").unwrap().as_str() {
+        "create" => true,
+        "resume" => false,
+        _ => panic!("unsupported mode"),
+    };
+    let dir = std::env::current_dir().unwrap();
+    let mut f = Fixture::new();
+    f.custody = SyntheticCustody::desktop(&dir, fresh).unwrap();
+    pipe(&mut f, &dir, &session);
+}
+fn settled(e: &Disposable, path: &Path) -> Result<(), Hold> {
+    let s = e.state()?;
+    let log = e.voyage_log()?;
+    let v = log.view()?;
+    if s.commands
+        .iter()
+        .any(|c| c.end.is_none_or(|n| n > log.0.len()))
+        || s.head != log.0.len() as u64
+        || v.reserved.len() != v.finished.len()
+        || path.try_exists().map_err(|_| Hold::Storage)? != v.answer.is_some()
+    {
+        return Err(Hold::Unknown);
+    }
+    if v.answer.is_some() {
+        journal::check(e, path)?;
+    }
+    Ok(())
+}
+fn pipe(f: &mut Fixture, dir: &Path, engine: &str) {
+    let joined = engine != "fixture";
+    let path = dir.join("pending");
     let mut worker = Worker::default();
-    drop(f.open().unwrap());
+    settled(&f.open_at(dir, engine).unwrap(), &path).unwrap();
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     writeln!(output, "\nVOYAGE_RPC ready").unwrap();
@@ -324,6 +376,11 @@ fn session() {
     loop {
         let mut line = String::new();
         if input.by_ref().take(8193).read_line(&mut line).unwrap() == 0 {
+            if joined {
+                settled(&f.open_at(dir, engine).unwrap(), &path).unwrap();
+                writeln!(output, "VOYAGE_RPC closed").unwrap();
+                output.flush().unwrap();
+            }
             break;
         }
         if line.len() > 8192 || !line.ends_with('\n') {
@@ -332,15 +389,17 @@ fn session() {
         let Some((role, data)) = line.split_once(' ') else {
             break;
         };
-        let owner = match role {
-            "O" => true,
-            "A" => false,
+        let principal = match role {
+            "O" => Principal::Owner,
+            "A" if !joined => Principal::FirstMate,
+            "M" if joined => Principal::PlannerMcp,
+            "C" if joined => Principal::PlannerCli,
             _ => break,
         };
         let reply = match serde_json::from_str::<Call>(data) {
             Ok(call) => f
-                .open()
-                .and_then(|mut e| dispatch(&mut e, &path, owner, call, &mut worker)),
+                .open_at(dir, engine)
+                .and_then(|mut e| dispatch(&mut e, &path, principal, call, &mut worker)),
             Err(_) => Ok(error("bad_input")),
         };
         let held = reply.is_err();
@@ -394,7 +453,7 @@ fn partial_evaluation_fences_fresh_and_replayed_requests() {
         dispatch(
             &mut f.open().unwrap(),
             &path,
-            false,
+            Principal::FirstMate,
             first.clone(),
             &mut worker
         ),
@@ -405,7 +464,7 @@ fn partial_evaluation_fences_fresh_and_replayed_requests() {
     let mut e = f.open().unwrap();
     for call in [first, wake(9, "two")] {
         assert_eq!(
-            dispatch(&mut e, &path, false, call, &mut fresh).unwrap(),
+            dispatch(&mut e, &path, Principal::FirstMate, call, &mut fresh).unwrap(),
             error("unknown")
         );
     }
@@ -432,15 +491,29 @@ fn revoked_grant_and_missing_custody_are_not_authority() {
         let mut unsupported = first.clone();
         unsupported.v = Some(2);
         assert_eq!(
-            dispatch(&mut e, &path, false, unsupported, &mut worker).unwrap(),
+            dispatch(
+                &mut e,
+                &path,
+                Principal::FirstMate,
+                unsupported,
+                &mut worker
+            )
+            .unwrap(),
             error("bad_input")
         );
-        let reply = dispatch(&mut e, &path, false, first.clone(), &mut worker).unwrap();
+        let reply = dispatch(
+            &mut e,
+            &path,
+            Principal::FirstMate,
+            first.clone(),
+            &mut worker,
+        )
+        .unwrap();
         assert_eq!(reply["result"]["head"], 8);
         assert!(worker.calls.is_empty());
         e.evidence.submit = false;
         assert_eq!(
-            dispatch(&mut e, &path, false, first, &mut worker).unwrap(),
+            dispatch(&mut e, &path, Principal::FirstMate, first, &mut worker).unwrap(),
             error("forbidden")
         );
     }

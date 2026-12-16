@@ -88,10 +88,19 @@ pub(super) struct Log(Vec<Entry>);
 // to an immutable prefix of the same sealed log, never to a client snapshot.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Command {
-    owner: bool,
+    principal: Principal,
     call: marlotte_engine_api::Call,
     end: Option<usize>,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+enum Principal {
+    Owner,
+    FirstMate,
+    PlannerMcp,
+    PlannerCli,
 }
 
 #[derive(Default, Clone, Debug, Serialize, PartialEq, Eq)]

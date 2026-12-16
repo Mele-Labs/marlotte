@@ -30,8 +30,11 @@ impl Fixture {
         }
     }
     fn open(&mut self) -> Result<Disposable<'_>, Hold> {
+        self.open_at(&self.dir.path().to_owned(), "fixture")
+    }
+    fn open_at(&mut self, dir: &std::path::Path, engine: &str) -> Result<Disposable<'_>, Hold> {
         let origin = Origin {
-            engine: "fixture".into(),
+            engine: engine.into(),
             history: "design".into(),
             scope: "sample".into(),
             actor: "owner".into(),
@@ -74,7 +77,7 @@ impl Fixture {
             reported_tokens: None,
         };
         Disposable::open(
-            &self.dir.path().join("engine"),
+            &dir.join("engine"),
             origin,
             &mut self.custody,
             evidence,

@@ -5,10 +5,19 @@ voyage session /absolute/fresh-directory    owner stdin: call OP JSON
 voyage call /absolute/session OP JSON       planner only
 voyage status /absolute/session             human summary
 voyage mcp /absolute/session                MCP stdio 2025-06-18
+voyage companion /absolute/fresh-directory
+voyage resume /absolute/session SESSION SEAL
+For companion clients append --ticket /absolute/session/{mcp,cli}.ticket
+to the corresponding mcp or call/status command. Keep the closing session
+and seal independently. No closing record means no restart.
 Discover with catalogue.list {}. After lost replies query voyage.receipt
 with id, ship and voyage on the original channel. Never auto-retry.
 """
+from contextlib import ExitStack
+import fcntl
 import hashlib
+import hmac
+import secrets
 import json
 import os
 from pathlib import Path
@@ -52,25 +61,53 @@ def emit(value):
     sys.stdout.buffer.flush()
 
 
-def attached(path):
+def private_file(path):
+    info = os.lstat(path)
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or info.st_size > 4194304):
+        raise OSError
+    return Path(path).read_bytes()
+
+
+def attached(path, channel=None, ticket=None):
     if not os.path.isabs(path):
         raise ValueError
+    if ticket is not None:
+        if not os.path.isabs(ticket):
+            raise ValueError
+        token = private_file(ticket)
+        if not token.startswith(channel.encode() + b":"):
+            raise OSError
     os.chdir(path)
     directory = os.stat(".")
-    endpoint = os.lstat(SOCK)
+    name = channel + ".sock" if ticket is not None else SOCK
+    endpoint = os.lstat(name)
     if not (stat.S_ISSOCK(endpoint.st_mode) and
             all(s.st_uid == os.getuid() and not s.st_mode & 0o077
                 for s in (directory, endpoint))):
         raise OSError
 
 
-def request(op, args):
+    return name, token if ticket is not None else None
+
+
+def proof(ticket, nonce, data):
+    return hmac.digest(ticket, nonce + data, "sha256").hex().encode()
+
+
+def request(op, args, endpoint):
     data = encode({"op": op, "input": args}) + b"\n"
     if len(data) > LIMIT:
         return error("too_large")
     with socket.socket(socket.AF_UNIX) as conn:
         conn.settimeout(5)
-        conn.connect(SOCK)
+        name, ticket = endpoint
+        conn.connect(name)
+        if ticket is not None:
+            nonce = conn.recv(32, socket.MSG_WAITALL)
+            if len(nonce) != 32:
+                raise OSError
+            data = proof(ticket, nonce, data) + data
         conn.sendall(data)
         conn.shutdown(socket.SHUT_WR)
         with conn.makefile("rb") as reader:
@@ -84,7 +121,7 @@ def rpc_error(code, message):
     return {"error": {"code": code, "message": message}}
 
 
-def mcp():
+def mcp(endpoint):
     initialized = False
     ready = False
     tools = {}
@@ -122,7 +159,7 @@ def mcp():
                             or any(not isinstance(p["clientInfo"].get(k), str)
                                    for k in ("name", "version"))):
                         raise TypeError
-                    catalogue = request("catalogue.list", {})["result"]["operations"]
+                    catalogue = request("catalogue.list", {}, endpoint)["result"]["operations"]
                     tools = {t["name"]: {k: t[k] for k in ("name", "description", "inputSchema", "outputSchema")}
                              for t in catalogue if t["version"] == 1 and t["name"] != "catalogue.list"}
                     initialized = True
@@ -139,7 +176,7 @@ def mcp():
                     args = p.get("arguments", {})
                     if name not in tools or p.keys() - {"name", "arguments", "_meta"} or not isinstance(args, dict):
                         raise TypeError
-                    outcome = request(name, args)
+                    outcome = request(name, args, endpoint)
                     if outcome.get("error", {}).get("code") == "bad_input":
                         raise TypeError
                     value = outcome.get("result", outcome)
@@ -171,11 +208,11 @@ def engine_line(child):
     raise OSError
 
 
-def invoke(child, owner, raw):
+def invoke(child, role, raw):
     if len(raw) > LIMIT or not raw.endswith(b"\n"):
         return error("too_large")
     try:
-        if owner:
+        if role == b"O":
             command, op, data = raw.split(None, 2)
             if command != b"call":
                 raise ValueError
@@ -195,7 +232,7 @@ def invoke(child, owner, raw):
             return error("too_large")
     except (ValueError, RecursionError):
         return error("bad_input")
-    frame = memoryview((b"O " if owner else b"A ") + wire + b"\n")
+    frame = memoryview(role + b" " + wire + b"\n")
     while frame:
         count = child.stdin.write(frame)
         if not count:
@@ -205,67 +242,136 @@ def invoke(child, owner, raw):
     return decode(engine_line(child))
 
 
-def serve(listener, child):
+def serve(listeners, child, identity):
     if engine_line(child) != b"ready\n":
         raise OSError
-    emit({"ok": True, "ready": True})
+    emit({"ok": True, "ready": True, **identity})
     pending = b""
     while True:
-        readable = select.select([0, listener, child.stdout], [], [])[0]
+        readable = select.select([0, *listeners, child.stdout], [], [])[0]
         if child.stdout in readable:
             raise OSError
         if 0 in readable:
             part = os.read(0, LIMIT)
             if not part:
+                if pending:
+                    raise ValueError
                 return
             pending += part
             while b"\n" in pending:
                 line, pending = pending.split(b"\n", 1)
-                emit(invoke(child, True, line + b"\n"))
+                emit(invoke(child, b"O", line + b"\n"))
             if len(pending) >= LIMIT:
                 raise ValueError
-        if listener in readable:
+        for listener, (role, ticket) in listeners.items():
+            if listener not in readable:
+                continue
             with listener.accept()[0] as peer:
                 peer.settimeout(1)
                 try:
                     until = time.monotonic() + 1
+                    limit = LIMIT
+                    if ticket:
+                        nonce = secrets.token_bytes(32)
+                        peer.sendall(nonce)
+                        limit += 64
                     raw = b""
-                    while b"\n" not in raw and len(raw) <= LIMIT:
+                    while b"\n" not in raw and len(raw) <= limit:
                         wait = until - time.monotonic()
                         if wait <= 0:
                             raise TimeoutError
                         peer.settimeout(wait)
-                        chunk = peer.recv(LIMIT + 1 - len(raw))
+                        chunk = peer.recv(limit + 1 - len(raw))
                         if not chunk:
                             break
                         raw += chunk
                 except OSError:
                     continue
-                reply = invoke(child, False, raw)
+                if ticket:
+                    mac, raw = raw[:64], raw[64:]
+                    if not hmac.compare_digest(proof(ticket, nonce, raw), mac):
+                        continue
+                reply = invoke(child, role, raw)
                 try:
                     peer.sendall(encode(reply) + b"\n")
                 except OSError:
                     pass  # lost reply never triggers a retry
 
 
-def session(path):
+def save(path, data, directory):
+    with open(path, "xb") as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+    os.fsync(directory)
+
+
+def witness(session_id, digest):
+    # An independent host must have retained this exact closing digest.
+    entries = set(os.listdir())
+    required = {"engine", "seal", "closed", "cli.ticket", "mcp.ticket"}
+    if not required <= entries or entries - required - {"pending"}:
+        raise OSError
+    files = {name: hashlib.sha256(private_file(name)).hexdigest() for name in sorted(entries)}
+    return hashlib.sha256(encode([session_id, digest, files])).hexdigest()
+
+
+def session(path, joined=False, restart=None):
     exe = ROOT / "engine-test"
-    if hashlib.sha256(exe.read_bytes()).hexdigest() != (ROOT / "engine.sha256").read_text().strip():
+    digest = hashlib.sha256(exe.read_bytes()).hexdigest()
+    if digest != (ROOT / "engine.sha256").read_text().strip():
         raise OSError
     if not os.path.isabs(path):
         raise ValueError
     os.umask(0o077)
-    os.mkdir(path, 0o700)
-    os.chdir(path)
-    with socket.socket(socket.AF_UNIX) as listener:
-        listener.bind(SOCK)
-        listener.listen(4)
-        try:
-            with subprocess.Popen([str(exe), "--ignored", "--exact", TEST, "--nocapture", "--test-threads=1"],
+    if restart is None:
+        os.mkdir(path, 0o700)
+    with ExitStack() as stack:
+        directory = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        stack.callback(os.close, directory)
+        info = os.fstat(directory)
+        if info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise OSError
+        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.fchdir(directory)
+        env = {"TMPDIR": os.getcwd()}
+        identity = {}
+        test = TEST
+        channels = {"agent": b"A"}
+        if joined:
+            channels = {"cli": b"C", "mcp": b"M"}
+            test = TEST.removesuffix("session") + "companion"
+            if restart is None:
+                sid = secrets.token_hex(16)
+                for name in channels:
+                    save(name + ".ticket", name.encode() + b":" + secrets.token_bytes(32), directory)
+            else:
+                sid, seal = restart
+                if len(sid) != 32 or not hmac.compare_digest(witness(sid, digest).encode(), seal.encode()):
+                    raise OSError
+                # Consume only the witnessed clean closure. A crash cannot
+                # use yesterday's receipt even if no work changed.
+                os.unlink("closed")
+                os.fsync(directory)
+            identity = {"session": sid}
+            env.update(VOYAGE_SESSION=sid, VOYAGE_MODE="resume" if restart else "create")
+        with ExitStack() as sockets:
+            listeners = {}
+            for name, role in channels.items():
+                endpoint = name + ".sock"
+                listener = sockets.enter_context(socket.socket(socket.AF_UNIX))
+                listener.bind(endpoint)
+                sockets.callback(os.unlink, endpoint)
+                listener.listen(4)
+                listeners[listener] = role, private_file(name + ".ticket") if joined else None
+            with subprocess.Popen([str(exe), "--ignored", "--exact", test, "--nocapture", "--test-threads=1"],
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
-                                  env={"TMPDIR": os.getcwd()}) as child:
+                                  env=env, pass_fds=(directory,)) as child:
                 try:
-                    serve(listener, child)
+                    serve(listeners, child, identity)
+                    child.stdin.close()
+                    if joined and engine_line(child) != b"closed\n":
+                        raise OSError
                 finally:
                     child.stdin.close()
                     try:
@@ -275,9 +381,9 @@ def session(path):
                         child.wait()
                     if child.returncode:
                         raise OSError
-        finally:
-            os.unlink(SOCK)
-    # Keep the empty directory as a spent session identity.
+        if joined:
+            save("closed", secrets.token_bytes(32), directory)
+            emit({"ok": True, "closed": True, **identity, "seal": witness(sid, digest)})
 
 
 def main(args):
@@ -287,13 +393,21 @@ def main(args):
     if len(args) == 2 and args[0] == "session":
         session(args[1])
         return 0
+    if len(args) == 2 and args[0] == "companion":
+        session(args[1], True)
+        return 0
+    if len(args) == 4 and args[0] == "resume":
+        session(args[1], True, args[2:])
+        return 0
+    ticket = None
+    if len(args) >= 4 and args[-2] == "--ticket":
+        ticket = args[-1]
+        args = args[:-2]
     if len(args) == 2 and args[0] == "mcp":
-        attached(args[1])
-        mcp()
+        mcp(attached(args[1], "mcp", ticket))
         return 0
     if len(args) == 2 and args[0] == "status":
-        attached(args[1])
-        reply = request("voyage.read", {})
+        reply = request("voyage.read", {}, attached(args[1], "cli", ticket))
         if reply["ok"]:
             data = reply["result"]
             print("Voyage", data["voyage"], "head", data["head"], data["phases"])
@@ -301,8 +415,7 @@ def main(args):
         emit(reply)
         return 1
     if len(args) == 4 and args[0] == "call":
-        attached(args[1])
-        reply = request(args[2], decode(args[3].encode()))
+        reply = request(args[2], decode(args[3].encode()), attached(args[1], "cli", ticket))
         emit(reply)
         return 0 if reply["ok"] else 1
     print(__doc__, file=sys.stderr)
