@@ -35,6 +35,7 @@ def configure(root, args):
     # Materialize only the reviewed paths, never a worktree, hooks or credentials.
     for filename in ["location", "profile", "startup", "agent-connection", "agent-accounts",
                      "agent-transport", "agent-custody", "tests/agent-connection", "tests/agent-transport",
+                     "tests/agent-custody",
                      "tests/location", "tests/startup"]:
         name = "desktop/" + filename + ".cjs"
         target = root / "source" / name
