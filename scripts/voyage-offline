@@ -7,9 +7,12 @@ voyage status /absolute/session             human summary
 voyage mcp /absolute/session                MCP stdio 2025-06-18
 voyage companion /absolute/fresh-directory
 voyage resume /absolute/session SESSION SEAL
-For companion clients append --ticket /absolute/session/{mcp,cli}.ticket
+voyage assign /absolute/fresh-directory
+voyage restore /absolute/session SESSION SEAL
+For companion and assignment clients append --ticket /absolute/session/{mcp,cli}.ticket
 to the corresponding mcp or call/status command. Keep the closing session
 and seal independently. No closing record means no restart.
+Assignment lookup uses assignment.receipt with session and id. Direct handoff is terminal.
 Discover with catalogue.list {}. After lost replies query voyage.receipt
 with id, ship and voyage on the original channel. Never auto-retry.
 """
@@ -36,7 +39,7 @@ VERSION = "2025-06-18"
 
 
 def encode(value):
-    return json.dumps(value, allow_nan=False, separators=(",", ":")).encode()
+    return json.dumps(value, allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def unique(items):
@@ -224,7 +227,7 @@ def invoke(child, role, raw):
             op, args = obj["op"], obj["input"]
         if not isinstance(op, str) or not isinstance(args, dict):
             raise ValueError
-        key = None if op == "voyage.receipt" else args.get("id")
+        key = None if op in ("voyage.receipt", "assignment.receipt") else args.get("id")
         if key is not None and not isinstance(key, str):
             raise ValueError
         wire = encode({"op": op, "v": 1, "input": args, "idempotency_key": key})
@@ -306,17 +309,20 @@ def save(path, data, directory):
     os.fsync(directory)
 
 
-def witness(session_id, digest):
+def witness(session_id, digest, assignments):
     # An independent host must have retained this exact closing digest.
     entries = set(os.listdir())
     required = {"engine", "seal", "closed", "cli.ticket", "mcp.ticket"}
     if not required <= entries or entries - required - {"pending"}:
         raise OSError
     files = {name: hashlib.sha256(private_file(name)).hexdigest() for name in sorted(entries)}
-    return hashlib.sha256(encode([session_id, digest, files])).hexdigest()
+    binding = [session_id, digest, files]
+    if assignments:
+        binding.append("assignment")
+    return hashlib.sha256(encode(binding)).hexdigest()
 
 
-def session(path, joined=False, restart=None):
+def session(path, joined=False, restart=None, assignments=False):
     exe = ROOT / "engine-test"
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
     if digest != (ROOT / "engine.sha256").read_text().strip():
@@ -347,13 +353,15 @@ def session(path, joined=False, restart=None):
                     save(name + ".ticket", name.encode() + b":" + secrets.token_bytes(32), directory)
             else:
                 sid, seal = restart
-                if len(sid) != 32 or not hmac.compare_digest(witness(sid, digest).encode(), seal.encode()):
+                if len(sid) != 32 or not hmac.compare_digest(witness(sid, digest, assignments).encode(), seal.encode()):
                     raise OSError
                 # Consume only the witnessed clean closure. A crash cannot
                 # use yesterday's receipt even if no work changed.
                 os.unlink("closed")
                 os.fsync(directory)
             identity = {"session": sid}
+            if assignments:
+                env["VOYAGE_ASSIGN"] = "1"
             env.update(VOYAGE_SESSION=sid, VOYAGE_MODE="resume" if restart else "create")
         with ExitStack() as sockets:
             listeners = {}
@@ -383,7 +391,7 @@ def session(path, joined=False, restart=None):
                         raise OSError
         if joined:
             save("closed", secrets.token_bytes(32), directory)
-            emit({"ok": True, "closed": True, **identity, "seal": witness(sid, digest)})
+            emit({"ok": True, "closed": True, **identity, "seal": witness(sid, digest, assignments)})
 
 
 def main(args):
@@ -392,6 +400,12 @@ def main(args):
         return 0
     if len(args) == 2 and args[0] == "session":
         session(args[1])
+        return 0
+    if len(args) == 2 and args[0] == "assign":
+        session(args[1], True, assignments=True)
+        return 0
+    if len(args) == 4 and args[0] == "restore":
+        session(args[1], True, args[2:], assignments=True)
         return 0
     if len(args) == 2 and args[0] == "companion":
         session(args[1], True)

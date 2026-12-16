@@ -1,0 +1,569 @@
+//! One offline assignment per witnessed writer. Each command and its receipt
+//! share a single commit. Replay folds inert facts and never starts work.
+use super::{
+    error, json, key, ok, BTreeSet, Call, Command, Deserialize, Disposable, Hold, Principal,
+    Serialize, State, Value,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Lane {
+    Cli,
+    Mcp,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Task {
+    id: String,
+    worker: Lane,
+    task: String,
+    needs: Vec<String>,
+}
+#[derive(Serialize)]
+struct Item {
+    #[serde(flatten)]
+    task: Task,
+    granted: bool,
+    attempt: Option<String>,
+}
+#[derive(Serialize)]
+struct Observation {
+    outcome: String,
+    evidence: String,
+}
+#[derive(Serialize)]
+struct Attempt {
+    id: String,
+    step: String,
+    worker: Lane,
+    phase: &'static str,
+    report: Option<Observation>,
+    verification: Option<Observation>,
+    lost: Option<String>,
+    reconciliation: Option<Observation>,
+}
+impl Attempt {
+    fn outstanding(&self) -> bool {
+        matches!(self.phase, "claimed" | "started" | "reported" | "unknown")
+    }
+}
+#[derive(Default)]
+struct Board {
+    goal: Option<String>,
+    steps: Vec<Item>,
+    approved: bool,
+    attempts: Vec<Attempt>,
+    mode: Mode,
+}
+#[derive(Default, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum Mode {
+    #[default]
+    Running,
+    Paused,
+    Draining,
+    Direct,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ActionKind {
+    Create,
+    Propose,
+    Approve,
+    Grant,
+    Claim,
+    Start,
+    Report,
+    Verify,
+    Lost,
+    Reconcile,
+    Pause,
+    Drain,
+    Resume,
+    Handoff,
+    ReadBoard,
+    Lookup,
+}
+use ActionKind::*;
+const OPERATIONS: &[(ActionKind, &str)] = &[
+    (Create, "assignment.create"),
+    (Propose, "assignment.propose"),
+    (Approve, "assignment.approve"),
+    (Grant, "assignment.grant"),
+    (Claim, "assignment.claim"),
+    (Start, "assignment.start"),
+    (Report, "assignment.report"),
+    (Verify, "assignment.verify"),
+    (Lost, "assignment.lost"),
+    (Reconcile, "assignment.reconcile"),
+    (Pause, "assignment.pause"),
+    (Drain, "assignment.drain"),
+    (Resume, "assignment.resume"),
+    (Handoff, "assignment.handoff"),
+    (ReadBoard, "assignment.read"),
+    (Lookup, "assignment.receipt"),
+];
+
+fn lane(who: Principal) -> Option<Lane> {
+    match who {
+        Principal::PlannerCli => Some(Lane::Cli),
+        Principal::PlannerMcp => Some(Lane::Mcp),
+        _ => None,
+    }
+}
+impl ActionKind {
+    fn allowed(self, who: Principal) -> bool {
+        match self {
+            ReadBoard | Lookup => true,
+            Propose => who == Principal::Owner || lane(who) == Some(Lane::Mcp),
+            Claim | Start | Report => lane(who).is_some(),
+            _ => who == Principal::Owner,
+        }
+    }
+    fn schema(self) -> Value {
+        let id = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
+        let text = json!({"type":"string","minLength":1,"maxLength":512});
+        let mut p = json!({});
+        if self != ReadBoard {
+            p = json!({"id":id,"session":{"type":"string","pattern":"^[a-f0-9]{32}$"}});
+            if self != Lookup {
+                p["head"] = json!({"type":"integer","minimum":0,"maximum":768});
+            }
+        }
+        if matches!(self, Approve | Grant | Claim) {
+            p["plan"] = json!({"type":"integer","const":1});
+        }
+        if matches!(self, Grant | Claim) {
+            p["step"] = id.clone();
+        }
+        if matches!(self, Start | Report | Verify | Lost | Reconcile) {
+            p["attempt"] = id.clone();
+        }
+        match self {
+            Create => p["goal"] = text,
+            Propose => {
+                p["steps"] = json!({"type":"array","minItems":1,"maxItems":8,"items":{
+ "type":"object","required":["id","worker","task","needs"],"additionalProperties":false,
+ "properties":{"id":id,"worker":{"type":"string","enum":["cli","mcp"]},
+ "task":{"type":"string","maxLength":256,"minLength":1},"needs":{"type":"array","items":id,"uniqueItems":true,"maxItems":7}}}})
+            }
+            Lost => p["reason"] = text,
+            Report | Verify | Reconcile => {
+                let choices = match self {
+                    Report => ["done", "failed"],
+                    Verify => ["passed", "failed"],
+                    _ => ["failed", "stopped"],
+                };
+                p["outcome"] = json!({"type":"string","enum":choices});
+                p["evidence"] = text;
+            }
+            _ => {}
+        }
+        let required: Vec<_> = p.as_object().unwrap().keys().collect();
+        json!({"type":"object","required":required,"additionalProperties":false,"properties":p})
+    }
+    fn valid(self, i: &Value) -> bool {
+        let fields = self.schema();
+        let fields = fields["properties"].as_object().unwrap();
+        i.as_object().is_some_and(|m| {
+            m.len() == fields.len()
+                && fields.iter().all(|(k, s)| {
+                    let v = &i[k];
+                    match k.as_str() {
+                        "steps" => tasks(v).is_some(),
+                        "plan" => v == 1,
+                        "head" => v.as_u64().is_some_and(|n| n <= 768),
+                        "outcome" => s["enum"].as_array().unwrap().contains(v),
+                        "reason" | "goal" | "evidence" => v.as_str().is_some_and(bounded),
+                        _ => v.as_str().is_some_and(key),
+                    }
+                })
+        })
+    }
+}
+fn bounded(v: &str) -> bool {
+    !v.trim().is_empty()
+        && v.len() <= 512
+        && v.chars()
+            .all(|c| !c.is_control() || matches!(c, '\n' | '\t'))
+}
+fn tasks(value: &Value) -> Option<Vec<Task>> {
+    if !value.as_array()?.iter().all(Value::is_object) {
+        return None;
+    }
+    let list: Vec<Task> = serde_json::from_value(value.clone()).ok()?;
+    let mut seen = BTreeSet::new();
+    if !(1..=8).contains(&list.len()) {
+        return None;
+    }
+    for t in &list {
+        if !key(&t.id)
+            || !bounded(&t.task)
+            || t.task.len() > 256
+            || t.needs.len() != t.needs.iter().collect::<BTreeSet<_>>().len()
+            || !t.needs.iter().all(|dep| seen.contains(dep))
+            || !seen.insert(t.id.clone())
+        {
+            return None;
+        }
+    }
+    Some(list)
+}
+fn catalogue_for(who: Principal) -> Value {
+    let operations:Vec<_>=OPERATIONS.iter().filter(|(k,_)|k.allowed(who)).map(|(k,name)|{
+    let description=match k{
+        Handoff=>"Terminal read-only handoff after drain. No resume or execution permission.",
+        Start=>"Authorize a single release. A receipt is not evidence of launch. Never repeat a release.",
+        Report=>"Report untrusted results for independent verification.",
+        Lost=>"Hold a claim pending explicit host reconciliation.",
+        Drain=>"Freeze claims. Already claimed starts remain possible.",
+        Verify=>"Record independent host checks and reclamation.",
+        _=>"Offline assignment. Direct mode is terminal."
+    };
+    json!({
+ "name":name,"version":1,"mutating":!matches!(k,ReadBoard|Lookup),
+ "description":description,
+ "inputSchema":k.schema(),"outputSchema":{"type":"object","required":["head","view","session"]}
+ })}).collect();
+    json!({"head":0,"operations":operations})
+}
+impl Board {
+    fn latest(&self, step: &str) -> Option<&Attempt> {
+        self.attempts.iter().rev().find(|a| a.step == step)
+    }
+    fn active(&self) -> usize {
+        self.attempts.iter().filter(|a| a.outstanding()).count()
+    }
+    fn phase(&self, item: &Item) -> &'static str {
+        let last = self.latest(&item.task.id);
+        if let Some(a) = last.filter(|a| a.outstanding() || a.phase == "passed") {
+            return a.phase;
+        }
+        if !self.approved
+            || !item
+                .task
+                .needs
+                .iter()
+                .all(|n| self.latest(n).is_some_and(|a| a.phase == "passed"))
+        {
+            return "waiting";
+        }
+        if !item.granted {
+            return last.map_or("ungranted", |a| a.phase);
+        }
+        if self.mode == Mode::Running && self.active() < 2 && self.attempts.len() < 16 {
+            "eligible"
+        } else {
+            "held"
+        }
+    }
+    fn view(&self) -> Value {
+        let mut eligible = vec![];
+        let steps: Vec<_> = self
+            .steps
+            .iter()
+            .map(|item| {
+                let phase = self.phase(item);
+                if phase == "eligible" {
+                    eligible.push(&item.task.id)
+                }
+                let mut v = json!(item);
+                v["phase"] = json!(phase);
+                v
+            })
+            .collect();
+        json!({"goal":self.goal,"plan":usize::from(!steps.is_empty()),"approved":self.approved,"mode":self.mode,
+ "steps":steps,"eligible":eligible,"attempts":self.attempts,
+ "remaining":16-self.attempts.len(),"outstanding":self.active(),"terminal":self.mode==Mode::Direct})
+    }
+    fn clear_grants(&mut self) {
+        for item in &mut self.steps {
+            item.granted = false
+        }
+    }
+    fn apply(&mut self, k: ActionKind, who: Principal, i: &Value) -> Result<(), &'static str> {
+        if self.mode == Mode::Direct {
+            return Err("direct");
+        }
+        if k != Create && self.goal.is_none() {
+            return Err("missing_goal");
+        }
+        let running = self.mode == Mode::Running;
+        match k {
+            Create if self.goal.is_none() => self.goal = Some(i["goal"].as_str().unwrap().into()),
+            Propose if running && self.steps.is_empty() => {
+                self.steps = tasks(&i["steps"])
+                    .ok_or("bad_input")?
+                    .into_iter()
+                    .map(|task| Item {
+                        task,
+                        granted: false,
+                        attempt: None,
+                    })
+                    .collect();
+            }
+            Approve if running && !self.steps.is_empty() && !self.approved => self.approved = true,
+            Grant | Claim if self.approved && running && self.attempts.len() < 16 => {
+                let pos = self
+                    .steps
+                    .iter()
+                    .position(|s| s.task.id == i["step"])
+                    .ok_or("bad_step")?;
+                let item = &self.steps[pos];
+                if k == Grant {
+                    if item.granted
+                        || self
+                            .latest(&item.task.id)
+                            .is_some_and(|a| a.outstanding() || a.phase == "passed")
+                    {
+                        return Err("occupied");
+                    }
+                    self.steps[pos].granted = true;
+                } else {
+                    if lane(who) != Some(item.task.worker) {
+                        return Err("forbidden");
+                    }
+                    if self.phase(item) != "eligible" {
+                        return Err("ineligible");
+                    }
+                    let id = format!("attempt-{}", self.attempts.len() + 1);
+                    self.attempts.push(Attempt {
+                        id: id.clone(),
+                        step: item.task.id.clone(),
+                        worker: item.task.worker,
+                        phase: "claimed",
+                        report: None,
+                        verification: None,
+                        lost: None,
+                        reconciliation: None,
+                    });
+                    self.steps[pos].granted = false;
+                    self.steps[pos].attempt = Some(id);
+                }
+            }
+            Start | Report | Verify | Lost | Reconcile => {
+                let a = self
+                    .attempts
+                    .iter_mut()
+                    .find(|a| i["attempt"] == a.id)
+                    .ok_or("bad_attempt")?;
+                if matches!(k, Start | Report) && lane(who) != Some(a.worker) {
+                    return Err("forbidden");
+                }
+                let obs = || Observation {
+                    outcome: i["outcome"].as_str().unwrap().into(),
+                    evidence: i["evidence"].as_str().unwrap().into(),
+                };
+                match (k, a.phase) {
+                    (Start, "claimed") if self.mode != Mode::Paused => a.phase = "started",
+                    (Report, "started") => {
+                        a.report = Some(obs());
+                        a.phase = "reported";
+                    }
+                    (Verify, "reported") => {
+                        if i["outcome"] == "passed" && a.report.as_ref().unwrap().outcome != "done"
+                        {
+                            return Err("conflict");
+                        }
+                        a.verification = Some(obs());
+                        a.phase = if i["outcome"] == "passed" {
+                            "passed"
+                        } else {
+                            "failed"
+                        };
+                    }
+                    (Lost, "claimed" | "started" | "reported") => {
+                        a.lost = Some(i["reason"].as_str().unwrap().into());
+                        a.phase = "unknown";
+                    }
+                    (Reconcile, "unknown") => {
+                        a.reconciliation = Some(obs());
+                        a.phase = if i["outcome"] == "failed" {
+                            "failed"
+                        } else {
+                            "stopped"
+                        };
+                    }
+                    _ => return Err("wrong_phase"),
+                }
+            }
+            Pause if running => self.mode = Mode::Paused,
+            Drain if self.mode != Mode::Draining => self.mode = Mode::Draining,
+            Resume if !running && self.active() == 0 => {
+                self.clear_grants();
+                self.mode = Mode::Running;
+            }
+            Handoff if self.approved && self.mode == Mode::Draining && self.active() == 0 => {
+                self.clear_grants();
+                self.mode = Mode::Direct;
+            }
+            _ => return Err("refused"),
+        }
+        Ok(())
+    }
+}
+
+fn kind(call: &Call) -> Option<ActionKind> {
+    OPERATIONS
+        .iter()
+        .find(|(_, name)| call.op == *name)
+        .map(|(k, _)| *k)
+}
+fn fold(commands: &[Command]) -> Result<(Board, usize), Hold> {
+    let mut board = Board::default();
+    let mut head = 0;
+    for c in commands {
+        if c.error.is_none() {
+            let op = kind(&c.call).ok_or(Hold::Integrity)?;
+            if !op.allowed(c.principal) || c.call.input["head"] != head {
+                return Err(Hold::Integrity);
+            }
+            board
+                .apply(op, c.principal, &c.call.input)
+                .map_err(|_| Hold::Integrity)?;
+            head += 1;
+        }
+        if c.end != Some(head) {
+            return Err(Hold::Integrity);
+        }
+    }
+    Ok((board, head))
+}
+fn current(e: &Disposable) -> Result<(State, Board, usize), Hold> {
+    if !e.allowed() {
+        return Err(Hold::Denied);
+    }
+    let s = e.state()?;
+    if s.voyage.is_some() || !s.records.is_empty() {
+        return Err(Hold::Conflict);
+    }
+    #[cfg(d3_assignment)]
+    if s.work.is_some() {
+        return Err(Hold::Conflict);
+    }
+    let (board, head) = fold(&s.commands)?;
+    if s.head != head as u64 {
+        return Err(Hold::Integrity);
+    }
+    Ok((s, board, head))
+}
+pub(super) fn settled(e: &Disposable) -> Result<(), Hold> {
+    if current(e)?.1.active() != 0 {
+        return Err(Hold::Unknown);
+    }
+    Ok(())
+}
+fn response(session: &str, b: &Board, head: usize, cmd: Option<&Command>) -> Value {
+    let mut result = json!({"session":session,"head":head,"view":b.view()});
+    if let Some(c) = cmd {
+        let principal = match lane(c.principal) {
+            Some(Lane::Cli) => "cli",
+            Some(Lane::Mcp) => "mcp",
+            None => "owner",
+        };
+        let receipt = json!({"principal":principal,"session":session,"head":head,"id":c.call.idempotency_key,"op":c.call.op,"v":1,"input":c.call.input});
+        if let Some(code) = &c.error {
+            return json!({"ok":false,"error":{"code":code,"receipt":receipt}});
+        }
+        result["receipt"] = receipt;
+    }
+    ok(result)
+}
+pub(super) fn dispatch(
+    e: &mut Disposable,
+    principal: Principal,
+    call: Call,
+) -> Result<Value, Hold> {
+    let (mut s, mut b, head) = current(e)?;
+    let session = e.origin.engine.clone();
+    let i = &call.input;
+    if call.v != Some(1) {
+        return Ok(error("bad_input"));
+    }
+    if call.op == "catalogue.list" && i == &json!({}) && call.idempotency_key.is_none() {
+        let mut data = catalogue_for(principal);
+        data["head"] = json!(head);
+        return Ok(ok(data));
+    }
+    let Some(k) = kind(&call) else {
+        return Ok(error("unknown_op"));
+    };
+    if !k.allowed(principal) {
+        return Ok(error("forbidden"));
+    }
+    if !k.valid(i) {
+        return Ok(error("bad_input"));
+    }
+    if k == ReadBoard && call.idempotency_key.is_none() {
+        return Ok(response(&session, &b, head, None));
+    }
+    if i["session"] != session
+        || call.idempotency_key.as_deref() != if k == Lookup { None } else { i["id"].as_str() }
+    {
+        return Ok(error("bad_input"));
+    }
+    if !e.evidence.submit || !e.evidence.host_owned || !e.evidence.reservation_intact {
+        return Ok(error("forbidden"));
+    }
+    if let Some((n, c)) = s
+        .commands
+        .iter()
+        .enumerate()
+        .find(|(_, c)| c.principal == principal && c.call.input["id"] == i["id"])
+    {
+        if k != Lookup && c.call != call {
+            return Ok(error("conflict"));
+        }
+        let (prefix, h) = fold(&s.commands[..=n])?;
+        return Ok(response(&session, &prefix, h, Some(c)));
+    }
+    if k == Lookup {
+        return Ok(error("unknown"));
+    }
+    if s.commands
+        .iter()
+        .filter(|c| c.principal == principal)
+        .count()
+        >= if matches!(k, Lost | Reconcile | Verify | Report) {
+            224
+        } else {
+            192
+        }
+    {
+        return Ok(error("limit"));
+    }
+    let verdict = if i["head"] != head {
+        Err("stale_revision")
+    } else if matches!(k, Start | Claim)
+        && (!e.evidence.eligible
+            || !e.evidence.cost_enforced
+            || e.evidence.capacity_including_own == 0)
+    {
+        Err("unavailable")
+    } else {
+        b.apply(k, principal, i)
+    };
+    let end = head + usize::from(verdict.is_ok());
+    let c = Command {
+        principal,
+        call: call.clone(),
+        end: Some(end),
+        error: verdict.err().map(str::to_owned),
+    };
+    let reply = response(&session, &b, end, Some(&c));
+    // Leave framing room for the prefix and line terminator. The fixed
+    // attempt and evidence limits also keep later terminal records in range.
+    if serde_json::to_vec(&reply).map_err(|_| Hold::Invalid)?.len() > 64000 {
+        return Ok(error("too_large"));
+    }
+    s.commands.push(c);
+    e.commit(
+        s,
+        &call.op,
+        i["id"].as_str().unwrap(),
+        verdict.err().unwrap_or("accepted"),
+        verdict.is_ok(),
+    )?;
+    Ok(reply)
+}

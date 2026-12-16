@@ -1,0 +1,176 @@
+#!/usr/bin/env -S python3 -I -B
+"""Disposable process integration. Host observations here are synthetic."""
+import json
+from pathlib import Path
+import select
+import subprocess as sp
+import sys
+import tempfile
+
+app = Path(sys.argv[1]).resolve() / "voyage"
+
+
+def start(*args):
+    return sp.Popen([app, *args], stdin=sp.PIPE, stdout=sp.PIPE)
+
+
+def read(p):
+    assert select.select([p.stdout], [], [], 8)[0]
+    return json.loads(p.stdout.readline())
+
+
+def send(p, line):
+    p.stdin.write((line + "\n").encode())
+    p.stdin.flush()
+
+
+def rpc(method, params, ident=1):
+    msg = dict(jsonrpc="2.0", method=method, params=params)
+    if ident is not None:
+        msg["id"] = ident
+    send(agent, json.dumps(msg))
+    if ident is not None:
+        return read(agent)["result"]
+
+
+def call(who, op, args):
+    operation = "assignment." + op
+    if who == "owner":
+        send(host, "call " + operation + " " + json.dumps(args))
+        data = read(host)
+    elif who == "cli":
+        cli = sp.run([app, "call", run, operation, json.dumps(args), "--ticket", run/"cli.ticket"],
+                     timeout=8, capture_output=True)
+        data = json.loads(cli.stdout)
+        assert cli.returncode == int(not data["ok"])
+    else:
+        tool = rpc("tools/call", {"name": operation, "arguments": args})
+        data = json.loads(tool["content"][0]["text"]) if tool["isError"] else dict(ok=True, result=tool["structuredContent"])
+    print(json.dumps([who, operation, args, data]), flush=True)
+    return data
+
+
+def change(who, op, fail=None, **fields):
+    global seq, head
+    seq += 1
+    args = dict(id=f"k{seq}", session=sid, head=head, **fields)
+    data = call(who, op, args)
+    if fail:
+        assert data["error"]["code"] == fail, data
+        return
+    head += 1
+    result = data["result"]
+    assert result["head"] == head and result["receipt"]["principal"] == who
+    # Recreate the client command solely from the recorded lookup key.
+    assert call(who, "receipt", dict(session=sid, id=args["id"])) == data
+    return result["view"]
+
+
+def step(name, worker, needs):
+    return dict(id=name, worker=worker, task="Fixture " + name, needs=needs)
+
+
+def grant(name):
+    return change("owner", "grant", step=name, plan=1)
+
+
+def claim(name, who="cli", fail=None):
+    v = change(who, "claim", fail, step=name, plan=1)
+    if v:
+        return v["attempts"][-1]["id"]
+
+
+def check():
+    change("owner", "create", goal="Compare multilingual captions — offline")
+    assert call("owner", "create", dict(id="k1", head=0, session=sid, goal="replacement"))["error"]["code"] == "conflict"
+    assert not call("owner", "receipt", dict(session="f"*32, id="k1"))["ok"]
+    invalid = [step("x", "mcp", ["x"])]
+    change("owner", "propose", "bad_input", steps=invalid)
+    change("owner", "propose", "bad_input", steps=[step("x", "cli", []), step("x", "cli", [])])
+    change("owner", "propose", "bad_input", steps=[["x","cli","not object",[]]])
+    change("cli", "approve", "forbidden", plan=1)
+    change("owner", "approve", "bad_input", actor="owner", plan=1)
+    steps = [step("fr", "cli", []), step("de", "mcp", []), step("debrief", "cli", ["fr", "de"]),
+             step("archive", "cli", [])]
+    change("mcp", "propose", steps=steps)
+    change("owner", "approve", plan=1)
+    claim("fr", fail="ineligible")
+    for item in steps:
+        grant(item["id"])
+    claim("fr", "mcp", "forbidden")
+    a = claim("fr")
+    assert call("cli", "claim", dict(id="race", session=sid, head=head-1, plan=1, step="fr"))["error"]["code"] == "stale_revision"
+    b = claim("de", "mcp")
+    claim("archive", fail="ineligible")
+    change("owner", "pause")
+    change("cli", "start", "wrong_phase", attempt=a)
+    change("owner", "lost", attempt=a, reason="Reserved before pause")
+    change("owner", "resume", "refused")
+    change("owner", "drain")
+    change("owner", "handoff", "refused")
+    change("mcp", "start", attempt=b)
+    change("mcp", "report", attempt=b, outcome="done", evidence="claimed OK")
+    change("owner", "handoff", "refused")
+    change("owner", "verify", attempt=b, outcome="failed", evidence="incorrect caption")
+    change("cli", "report", "wrong_phase", attempt=a, outcome="done", evidence="late")
+    change("owner", "reconcile", attempt=a, outcome="stopped", evidence="no release")
+    v = change("owner", "resume")
+    assert not any(s["granted"] for s in v["steps"])
+    grant("debrief")
+    grant("fr")
+    a = claim("fr")
+    change("cli", "start", attempt=a)
+    change("owner", "lost", attempt=a, reason="no final observation")
+    change("owner", "grant", "occupied", step="fr", plan=1)
+    grant("de")
+    c = claim("de", "mcp")
+    change("owner", "verify", "wrong_phase", attempt=b, outcome="passed", evidence="old")
+    change("mcp", "start", attempt=c)
+    change("mcp", "report", attempt=c, outcome="done", evidence="Hallo")
+    change("owner", "verify", attempt=c, outcome="passed", evidence="good")
+    claim("debrief", fail="ineligible")
+    change("owner", "reconcile", attempt=a, outcome="failed", evidence="verified exit")
+    grant("fr")
+    d = claim("fr")
+    change("cli", "start", attempt=d)
+    change("cli", "report", attempt=d, outcome="done", evidence="Bonjour")
+    change("cli", "verify", "forbidden", attempt=d, outcome="passed", evidence="spoof")
+    claim("debrief", fail="ineligible")
+    v = change("owner", "verify", attempt=d, outcome="passed", evidence="good")
+    assert v["eligible"] == ["debrief"]
+    grant("archive")
+    change("owner", "drain")
+    v = change("owner", "handoff")
+    assert v["terminal"] and v["mode"] == "direct" and not v["eligible"]
+    assert not any(s["granted"] for s in v["steps"])
+    change("owner", "resume", "direct")
+    claim("debrief", fail="direct")
+    assert call("mcp", "read", {}) == call("cli", "read", {}) == call("owner", "read", {})
+
+
+with tempfile.TemporaryDirectory() as root:
+    run = Path(root).resolve() / "example"
+    head = seq = 0
+    with start("assign", run) as host:
+        sid = read(host)["session"]
+        with start("mcp", run, "--ticket", run/"mcp.ticket") as agent:
+            rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="fixture",version="1")))
+            rpc("notifications/initialized", {}, None)
+            assert sorted(t["name"] for t in rpc("tools/list", {})["tools"]) == [
+                "assignment." + name for name in ["claim", "propose", "read", "receipt", "report", "start"]]
+            check()
+            agent.stdin.close()
+            assert agent.wait(8) == 0
+        host.stdin.close()
+        seal = read(host)["seal"]
+        assert host.wait(8) == 0
+    assert sp.run([app,"resume",run,sid,seal],input=b"",capture_output=True,timeout=8).returncode == 2
+    with start("restore", run, sid, seal) as host:
+        assert read(host)["session"] == sid
+        assert call("owner", "read", {})["result"]["view"]["terminal"]
+        assert call("owner", "receipt", dict(session=sid,id="k1"))["result"]["head"] == 1
+        change("owner", "resume", "direct")
+        host.stdin.close()
+        assert read(host)["closed"] and host.wait(8) == 0
+    assert not list(run.glob("*.sock"))
+    print("PASS assignment", head)

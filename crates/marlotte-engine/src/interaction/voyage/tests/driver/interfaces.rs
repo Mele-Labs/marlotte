@@ -1,6 +1,8 @@
 //! One disposable Engine. Only the trusted pipe host selects the principal.
 //! The planner can propose and wake. Nothing on this path calls Advance.
 use super::*;
+#[path = "orchestration.rs"]
+mod orchestration;
 use marlotte_engine_api::Call;
 use serde_json::Value;
 use std::{
@@ -325,7 +327,7 @@ fn dispatch(
 fn session() {
     let mut f = Fixture::new();
     let dir = f.dir.path().to_owned();
-    pipe(&mut f, &dir, "fixture");
+    pipe(&mut f, &dir, "fixture", false);
 }
 
 // The independent host verifies its last closing witness before launch.
@@ -344,9 +346,17 @@ fn companion() {
     let dir = std::env::current_dir().unwrap();
     let mut f = Fixture::new();
     f.custody = SyntheticCustody::desktop(&dir, fresh).unwrap();
-    pipe(&mut f, &dir, &session);
+    pipe(
+        &mut f,
+        &dir,
+        &session,
+        std::env::var("VOYAGE_ASSIGN").as_deref() == Ok("1"),
+    );
 }
-fn settled(e: &Disposable, path: &Path) -> Result<(), Hold> {
+fn settled(e: &Disposable, path: &Path, assignments: bool) -> Result<(), Hold> {
+    if assignments {
+        return orchestration::settled(e);
+    }
     let s = e.state()?;
     let log = e.voyage_log()?;
     let v = log.view()?;
@@ -364,11 +374,11 @@ fn settled(e: &Disposable, path: &Path) -> Result<(), Hold> {
     }
     Ok(())
 }
-fn pipe(f: &mut Fixture, dir: &Path, engine: &str) {
+fn pipe(f: &mut Fixture, dir: &Path, engine: &str, assignments: bool) {
     let joined = engine != "fixture";
     let path = dir.join("pending");
     let mut worker = Worker::default();
-    settled(&f.open_at(dir, engine).unwrap(), &path).unwrap();
+    settled(&f.open_at(dir, engine).unwrap(), &path, assignments).unwrap();
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     writeln!(output, "\nVOYAGE_RPC ready").unwrap();
@@ -377,7 +387,7 @@ fn pipe(f: &mut Fixture, dir: &Path, engine: &str) {
         let mut line = String::new();
         if input.by_ref().take(8193).read_line(&mut line).unwrap() == 0 {
             if joined {
-                settled(&f.open_at(dir, engine).unwrap(), &path).unwrap();
+                settled(&f.open_at(dir, engine).unwrap(), &path, assignments).unwrap();
                 writeln!(output, "VOYAGE_RPC closed").unwrap();
                 output.flush().unwrap();
             }
@@ -397,9 +407,13 @@ fn pipe(f: &mut Fixture, dir: &Path, engine: &str) {
             _ => break,
         };
         let reply = match serde_json::from_str::<Call>(data) {
-            Ok(call) => f
-                .open_at(dir, engine)
-                .and_then(|mut e| dispatch(&mut e, &path, principal, call, &mut worker)),
+            Ok(call) => f.open_at(dir, engine).and_then(|mut e| {
+                if assignments {
+                    orchestration::dispatch(&mut e, principal, call)
+                } else {
+                    dispatch(&mut e, &path, principal, call, &mut worker)
+                }
+            }),
             Err(_) => Ok(error("bad_input")),
         };
         let held = reply.is_err();
