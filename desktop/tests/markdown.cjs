@@ -90,3 +90,6 @@ const many = messageBody((preview+'\n').repeat(12)+'Tail')
 assert.equal(many.split('<iframe').length,9)
 assert(many.includes('Tail'))
 console.log('PASS explicit complete previews, inert incomplete blocks and bounded frame count')
+
+const oversized = messageBody(preview+'\n'+'x'.repeat(262144)+'End')
+assert(!oversized.includes('<iframe') && oversized.includes('Preview limit exceeded') && oversized.includes('End'))

@@ -1,3 +1,4 @@
+import { chart } from './chart'
 import { media } from './media'
 import { reportStyle, reportHash } from './report-style'
 import { escape as e } from '../design/ui'
@@ -58,7 +59,7 @@ const tags = new Set(('main article section h1 h2 h3 h4 h5 h6 p details summary 
 
 // Match whole control shapes before generic tags. Never copy input attributes.
 // The empty sandbox leaves native disclosure and checkbox state in this frame.
-const pieces = /<(?:video|audio) [^<>]*><\/(?:video|audio)>|<details name="compare">\s*<summary>([^<]{1,256})<\/summary>|<label>\s*<input type="checkbox">([^<]{1,512})<\/label>|[^<]+|<[^<>]*>|</g
+const pieces = /<chart>[^<]*<\/chart>|<(?:video|audio) [^<>]*><\/(?:video|audio)>|<details name="compare">\s*<summary>([^<]{1,256})<\/summary>|<label>\s*<input type="checkbox">([^<]{1,512})<\/label>|[^<]+|<[^<>]*>|</g
 const flow = new Set(['main', 'article', 'section', 'blockquote', 'li', 'details', 'figure', 'td', 'th'])
 
 function literal(text: string): string {
@@ -78,10 +79,18 @@ function passive(source: string, label: string): string | null {
   const stack: string[] = []
   const output: string[] = []
   let clips = 0, images = 0, visible = false
-  let panels = 0, checks = 0, comparisonDepth = 0
+  let charts = 0, panels = 0, checks = 0, comparisonDepth = 0
   for (const [part, summary, task] of body.matchAll(pieces)) {
     if (output.length >= 4096) return null
-    if (summary !== undefined || task !== undefined) {
+    if (part.startsWith('<chart>')) {
+      const parent = stack.at(-1)
+      if ((parent && !flow.has(parent)) || stack.some(tag => ['summary', 'pre', 'code'].includes(tag)) ||
+          ++charts > 2 || !part.endsWith('</chart>')) return null
+      const figure = chart(part.slice(7, -8), charts)
+      if (!figure) return null
+      output.push(figure)
+      visible = true
+    } else if (summary !== undefined || task !== undefined) {
       const parent = stack.at(-1)
       if (stack.some(tag => ['summary', 'pre', 'code'].includes(tag))) return null
       if (parent && !flow.has(parent) && !(task !== undefined && parent === 'p')) return null
@@ -130,7 +139,9 @@ function passive(source: string, label: string): string | null {
   }
   if (stack.length || !(images || visible)) return null
   const note = checks ? '<p class="preview-note">Checks stay in this preview and reset when it reloads.</p>' : ''
-  return note + output.join('')
+  const generated = note + output.join('')
+  // Repeated category labels can expand a small chart considerably.
+  return generated.length <= 524288 ? generated : null
 }
 
 export function richHTML(source: string, label: string): string {
@@ -145,5 +156,5 @@ export function richHTML(source: string, label: string): string {
   }
   const page = `<!doctype html><html lang="en"><head><meta http-equiv="Content-Security-Policy" content="${policy}; img-src data:; media-src data:; style-src 'sha256-${reportHash}'"><meta name="color-scheme" content="light dark"><style>${reportStyle}</style></head><body>${content}</body></html>`
   return `<iframe data-rich-evidence title="${e(title)}" sandbox="" referrerpolicy="no-referrer" srcdoc="${e(page)}"></iframe>` +
-    (/<(?:img|video|audio) /.test(content) ? original : '')
+    (/<(?:img |video |audio |figure class="chart")/.test(content) ? original : '')
 }

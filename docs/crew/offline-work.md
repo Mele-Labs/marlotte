@@ -164,3 +164,27 @@ The first comparison opens initially. Opening another closes its sibling. Checks
 For a small attachment use a standalone Markdown image line with a label and a base64 data URI of type image/png, audio/wav or video/webm. Inside a preview use `<img src="…" alt="…">`, `<audio src="…" aria-label="…"></audio>` or `<video src="…" aria-label="…"></video>` with the same URIs. Provide a caption or transcript. Native controls require deliberate playback. The initial decoders accept a limited static PNG, PCM WAV and silent VP8 WebM subset. The renderer limits previews to eight per message, 262144 characters each, at most two clips per fragment and 30 seconds per clip. Transport limits may be smaller. The simulated provider response fits in 12288 bytes total. The example video in scripts/crewlib/stages.webm is a synthetic three-stage marker, unrelated to measured progress.
 
 Run scripts/check-operator-desktop with the documented Electron and binary paths and --compose. Compare the three views, refresh continuity and player teardown. Inspect attribution and readability independently. For muted playback and keyboard checks, run `node tools/build.mjs` from workspace, then `REPORTS="$LAB/run/evidence" node tools/reports.cjs` using the lab directory from that trial. The browser test uses offline Chromium. Verify actual audio quality, keyboard and assistive technology with the owner before broader use. Run `node --test desktop/tests/rich.cjs desktop/tests/media.cjs` from the repository root for structural checks. When reviewing a style change, update reportHash to the base64 SHA-256 of the exact CSS string and confirm both desktop and frame policies match.
+
+## Compare measurements
+
+When a reader needs to compare magnitudes, include a chart in a preview block or review.html. State the measurement source, scope and exclusions beside it. Include the original evidence separately. A chart illustrates the supplied values and cannot verify their origin.
+
+````markdown
+```preview
+<p>Illustrative timings from two runs on the same fixture.</p>
+<chart>{
+  "title":"Elapsed time by stage",
+  "labels":["Prepare","Run","Verify"],
+  "series":[
+    {"name":"Before","unit":"ms","values":[30,60,20]},
+    {"name":"After","unit":"ms","values":[3,6,2]}
+  ]
+}</chart>
+```
+````
+
+Open a series by selecting its heading or focusing it and pressing Enter. Same-unit series share a zero-based scale within one chart. Different units have separate scales. All-zero data uses a display range of 0 to 1 with an explicit data maximum of zero. Each row retains the exact numeric reading, though decimal notation can change. View source shows the original.
+
+Use up to two charts per preview. Each accepts up to 32768 JSON characters, 32 distinct labels and eight uniquely named series. Include a unit string (empty for counts), and one finite nonnegative number per label. Ambiguous names, duplicate keys, silent numeric rounding, excessive expansion or unsupported markup cause source fallback. The inline message limit is 262144 characters. Retain larger artifacts outside the inline reply. Never substitute a network URL or an arbitrary local path.
+
+Run `node --test desktop/tests/chart.cjs desktop/tests/rich.cjs` and the desktop and browser checks above. The current simulated proposals compare UTF-8 bytes before and after JSON escaping, excluding quotes around each string and the chart itself. The browser check recomputes values from the saved report and message, including a zero when there is no media. Inspect both themes for readable labels and meaningful scales.

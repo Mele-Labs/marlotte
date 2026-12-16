@@ -97,11 +97,22 @@ def _proposal(provider, request):
 <details name="compare"><summary>Worker result</summary><p>Use the separate output log for {attempt}.</p></details>
 <details><summary>Request fingerprint</summary><code>{binding}</code></details>
 </main></body></html>"""
-    document = document.replace("</main>", _illustration(step) + "</main>")
     # Proposal guidance is separate from the actual outcome in the local log.
     summary = (f"**Simulated {provider.title()}** proposes the `{step}` check. {reason}\n\n"
                f"| Review | What to look for |\n| --- | --- |\n"
                f"| Scope | {first} |\n| Evidence | {second} |")
+    illustration = _illustration(step)
+    # Exclude the chart itself. Measure the three independent strings before
+    # concatenation and after JSON escaping, without string delimiters.
+    parts = [summary, document, illustration]
+    chart = dict(title="Proposal size before adding this chart",
+                 labels=["Message", "Review markup", "Media figure"],
+                 series=[dict(name="Original text", unit="bytes",
+                              values=[len(part.encode()) for part in parts]),
+                         dict(name="JSON-escaped text", unit="bytes",
+                              values=[len(_wire(part)) - 3 for part in parts])])
+    body = "<chart>" + _wire(chart).decode().strip() + "</chart>"
+    document = document.replace("</main>", illustration + body + "</main>")
     return dict(step=step, attempt=attempt, summary=summary, html=document)
 
 
