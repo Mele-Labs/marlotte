@@ -1,6 +1,7 @@
 //! No queue or timer. Every wake begins with the sealed log. The worker can
 //! compute only the fixed, in-memory reference example under an exact grant.
 use super::*;
+mod journal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Lose {
