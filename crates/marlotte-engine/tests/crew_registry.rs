@@ -71,6 +71,11 @@ fn member(scope: &str, role: &str, alias: &str, expected: u64) -> Value {
            "status":"available","epoch":expected})
 }
 
+fn direct(mut row: Value) -> Value {
+    row["contact"] = json!("direct");
+    row
+}
+
 fn register(db: &Engine, scope: &str, role: &str, alias: &str) {
     let result = ok(call(
         db,
@@ -120,7 +125,7 @@ fn only_local_owner_changes_members_and_cache_does_not_bypass_authority() {
     denied(call(&db, &agent("unknown"), "list", json!({}), ""));
     assert_eq!(
         members(&db, &owner()),
-        vec![member("ship", "first-mate", "mate-one", 1)]
+        vec![direct(member("ship", "first-mate", "mate-one", 1))]
     );
 }
 
@@ -214,7 +219,12 @@ fn ship_homes_and_scope_boundaries_are_independent() {
     assert_eq!(members(&a, &owner()).len(), 4);
     assert_eq!(
         members(&a, &mission),
-        vec![member("mission:build", "reviewer", "mission-one", 1)]
+        vec![direct(member(
+            "mission:build",
+            "reviewer",
+            "mission-one",
+            1
+        ))]
     );
 }
 
@@ -303,7 +313,10 @@ fn two_connections_cannot_both_replace_the_same_epoch() {
     let rows = members(&db, &owner());
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["epoch"], 2);
-    assert_eq!(rows[0], winners[0].result.as_ref().unwrap()["member"]);
+    assert_eq!(
+        rows[0],
+        direct(winners[0].result.as_ref().unwrap()["member"].clone())
+    );
 }
 
 #[test]
@@ -576,9 +589,9 @@ fn leave_queues_for_timed_out_claude_without_reactivating_or_reassigning() {
         let sender = agent("mate-one");
         let to = agent("review-one");
         let before = members(&db, &owner());
-        assert!(before
-            .iter()
-            .any(|m| m["session"] == "review-one" && m["status"] == "unknown"));
+        assert!(before.iter().any(|m| m["session"] == "review-one"
+            && m["status"] == "unknown"
+            && m["contact"] == "deferred"));
         denied(call(&db, &sender, "send", note(1), "not-live"));
         let original = call(&db, &sender, "leave", note(1), "leave-1");
         let receipt = original.receipt.id.clone();
@@ -702,6 +715,9 @@ fn leave_does_not_override_an_owner_hold_or_an_inactive_sender() {
         }
         ok(call(&db, &owner(), "set", update, status));
         let before = members(&db, &owner());
+        assert!(before
+            .iter()
+            .any(|m| m["role"] == "reviewer" && m["status"] == status && m["contact"] == "held"));
         denied(call(&db, &sender, "leave", note(epoch + 1), status));
         assert_eq!(before, members(&db, &owner()));
         if status != "vacant" {
@@ -719,6 +735,9 @@ fn a_future_refresh_is_not_a_timed_out_recipient() {
     clock.advance(Duration::seconds(-1));
     register(&db, "ship", "first-mate", "mate-one");
     let sender = agent("mate-one");
+    assert!(members(&db, &sender)
+        .iter()
+        .any(|m| m["role"] == "reviewer" && m["status"] == "unknown" && m["contact"] == "held"));
     denied(call(&db, &sender, "send", note(1), "future-live"));
     denied(call(&db, &sender, "leave", note(1), "future-note"));
     assert!(inbox(&db, &agent("review-one")).is_empty());
@@ -752,10 +771,21 @@ fn racing_note_and_handoff_cannot_deliver_to_a_successor() {
     drop(db);
     let db = open();
     if change.ok {
+        assert!(members(&db, &owner()).contains(&direct(member(
+            "ship",
+            "reviewer",
+            "review-two",
+            2
+        ))));
         denied(result);
         assert!(inbox(&db, &agent("review-two")).is_empty());
     } else {
         denied(change);
+        assert!(members(&db, &owner())
+            .iter()
+            .any(|m| m["session"] == "review-one"
+                && m["epoch"] == 1
+                && m["contact"] == "deferred"));
         let message = ok(result);
         let mail = inbox(&db, &agent("review-one"));
         assert_eq!(mail.len(), 1);
@@ -765,4 +795,69 @@ fn racing_note_and_handoff_cannot_deliver_to_a_successor() {
             "pending"
         );
     }
+}
+
+// Contact is a projection of the recipient, not a grant to the viewing ticket.
+#[test]
+fn contact_distinguishes_expiry_from_an_explicit_hold_across_reopen() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let open = || Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    let db = open();
+    pair(&db);
+    let observer = Caller::socket(CallerKind::Service, "observer", Some(501));
+    let recipient = agent("review-one");
+    let sender = agent("mate-one");
+    let mut forged = member("ship", "reviewer", "review-one", 1);
+    forged["contact"] = json!("direct");
+    denied(call(&db, &owner(), "set", forged, "forged-contact"));
+    clock.advance(Duration::seconds(299));
+    assert_eq!(members(&db, &observer), members(&db, &sender));
+    assert!(members(&db, &owner()).contains(&direct(member("ship", "reviewer", "review-one", 1))));
+    clock.advance(Duration::seconds(1));
+    let mut expired = member("ship", "reviewer", "review-one", 1);
+    expired["status"] = json!("unknown");
+    expired["contact"] = json!("deferred");
+    assert!(members(&db, &observer).contains(&expired));
+    drop(db);
+
+    let db = open();
+    assert!(members(&db, &sender).contains(&expired));
+    let refresh = ok(call(
+        &db,
+        &recipient,
+        "presence",
+        json!({"epoch":1,"status":"busy"}),
+        "refresh",
+    ));
+    assert!(refresh["member"].get("contact").is_none());
+    let mut busy = member("ship", "reviewer", "review-one", 2);
+    busy["status"] = json!("busy");
+    assert!(members(&db, &sender).contains(&direct(busy)));
+    for op in ["send", "leave"] {
+        denied(call(&db, &sender, op, note(2), op));
+    }
+    assert!(inbox(&db, &recipient).is_empty());
+    ok(call(
+        &db,
+        &sender,
+        "presence",
+        json!({"epoch":1,"status":"available"}),
+        "sender-back",
+    ));
+    let sent = ok(call(&db, &sender, "send", note(2), "direct-now"));
+    let mut hold = member("ship", "reviewer", "review-one", 2);
+    hold["status"] = json!("unknown");
+    ok(call(&db, &owner(), "set", hold.clone(), "hold"));
+    hold["epoch"] = json!(3);
+    hold["contact"] = json!("held");
+    assert!(members(&db, &observer).contains(&hold));
+    denied(call(&db, &sender, "leave", note(3), "held"));
+    assert_eq!(ok(delivery(&db, &sender, &sent))["status"], "pending");
+    ok(call(&db, &recipient, "ack", sent.clone(), "clear"));
+    assert_eq!(ok(delivery(&db, &sender, &sent))["status"], "acknowledged");
+    assert!(
+        members(&db, &owner()).contains(&hold),
+        "ack changed an owner hold"
+    );
 }

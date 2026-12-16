@@ -72,10 +72,11 @@ async function roster(binding) {
   const {ok,receipt,result} = JSON.parse(stdout)
   need(ok===true && receipt.op==='crew.list' && receipt.caller.id==='observer' &&
     Array.isArray(result.members) && result.members.length<=256)
-  return result.members.map(({scope,role,provider,session,status,epoch})=>{
+  return result.members.map(({scope,role,provider,session,status,epoch,contact})=>{
     need([scope,role,provider,session,status].every(s=>typeof s==='string' && s.length<=80) &&
       Number.isSafeInteger(epoch) && epoch>0)
-    return {scope,role,provider,session,status,epoch}
+    need(contact === undefined || ['direct','deferred','held'].includes(contact))
+    return {scope,role,provider,session,status,epoch,contact}
   })
 }
 

@@ -16,8 +16,24 @@ pub struct Member {
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Contact {
+    Direct,
+    Deferred,
+    Held,
+}
+
+/// Current recipient availability only. Never an input or a grant.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ListedMember {
+    #[serde(flatten)]
+    pub member: Member,
+    pub contact: Contact,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Members {
-    pub members: Vec<Member>,
+    pub members: Vec<ListedMember>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

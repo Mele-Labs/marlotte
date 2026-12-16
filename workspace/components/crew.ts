@@ -6,6 +6,7 @@ export type CrewMember = {
   provider: 'codex' | 'claude' | 'none'
   session: string
   status: 'available' | 'busy' | 'paused' | 'unknown' | 'vacant'
+  contact?: 'direct' | 'deferred' | 'held'
   epoch: number
 }
 
@@ -14,6 +15,18 @@ const statusText = new Map([
   ['unknown', 'Unknown'], ['vacant', 'Vacant'],
 ])
 
+// Only the Engine can distinguish an expired check-in from an explicit hold.
+function contactText(m: CrewMember): string {
+  switch (m.contact) {
+    case 'direct': return 'Direct notes available'
+    case 'deferred': return 'Check-in expired. You can leave a note for later.'
+    case 'held': return m.status === 'vacant'
+      ? 'Contact held until the role is filled.'
+      : 'Contact held. No notes can be sent or queued.'
+    default: return 'Contact unconfirmed'
+  }
+}
+
 function memberRow(m: CrewMember): string {
   const role = m.role === 'ux-principal' ? 'UX Principal' :
     m.role === 'architecture-principal' ? 'Architecture Principal' :
@@ -21,9 +34,10 @@ function memberRow(m: CrewMember): string {
   const provider = m.provider === 'codex' ? 'Codex' : 'Claude'
   const identity = m.status === 'vacant' ? '' :
     '<small>' + provider + ' · ' + e(m.session) + '</small>'
-  return `<li data-crew-role="${e(m.role)}" data-scope="${e(m.scope)}" data-status="${m.status}" data-epoch="${m.epoch}">
+  return `<li data-crew-role="${e(m.role)}" data-scope="${e(m.scope)}" data-status="${m.status}" data-epoch="${m.epoch}" data-contact="${m.contact ?? 'unconfirmed'}">
     <div><strong>${e(role)}</strong>${identity}</div>
     <span>${statusText.get(m.status)}</span>
+    <small>${contactText(m)}</small>
   </li>`
 }
 
@@ -45,6 +59,11 @@ function roster(members: CrewMember[]): string {
         !Number.isSafeInteger(m.epoch) || m.epoch < 1) return ''
     const assigned = (m.provider === 'codex' || m.provider === 'claude') && slug(m.session)
     if (m.status === 'vacant' ? m.provider !== 'none' || m.session !== '' : !assigned) return ''
+    if (m.contact !== undefined) {
+      const direct = m.status === 'available' || m.status === 'busy'
+      if (direct ? m.contact !== 'direct' :
+        m.contact !== 'held' && !(m.status === 'unknown' && m.contact === 'deferred')) return ''
+    }
     const group = groups.get(m.scope) ?? new Map<string, CrewMember>()
     if (group.has(m.role)) return ''
     group.set(m.role, m)
@@ -62,7 +81,7 @@ function roster(members: CrewMember[]): string {
 export function crewHTML(members?: CrewMember[]): string {
   const rows = Array.isArray(members) ? roster(members) : ''
   const content = rows
-    ? '<p class="journey-note">Reported presence only. Availability grants no permission to act.</p>' + rows
+    ? '<p class="journey-note">Reported presence only. Availability grants no permission to act. Queued notes do not wake sessions.</p>' + rows
     : '<p class="journey-note">' + (Array.isArray(members) && !members.length
       ? 'No crew roles registered for this Ship.' : 'Crew registry unavailable.') + '</p>'
   return '<section data-crew aria-label="Crew registry"><h2>Crew registry</h2>' + content + '</section>'

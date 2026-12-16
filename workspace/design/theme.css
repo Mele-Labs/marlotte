@@ -2068,6 +2068,11 @@ main-host.development {
 }
 .development [data-crew-role] strong { margin-inline-end: var(--talk-space-8); }
 .development [data-crew-role] > span { color: var(--ink-2); }
+.development [data-crew-role] > small {
+  grid-column: 1 / -1;
+  margin-top: var(--talk-space-4);
+  color: var(--ink-2);
+}
 @media (max-width: 36em) {
   .development [data-crew-role] small { display: block; }
 }

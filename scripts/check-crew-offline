@@ -5,6 +5,7 @@ Use a private disposable directory. Never supply an existing Ship.
 """
 from pathlib import Path
 import json
+import runpy
 import subprocess
 import sys
 
@@ -60,6 +61,20 @@ def enroll(role, alias, provider, scope="ship", epoch=0, status="available"):
                 scope=scope, epoch=epoch, idempotency_key="set-" + role + "-" + str(epoch) + "-" + (alias or "none"))
 
 
+same_voyage = runpy.run_path(str(Path(__file__).with_name("check-operator-desktop")))["same_voyage"]
+member = dict(scope="ship", role="engineer", provider="codex", session="one", status="busy", epoch=1)
+before = dict(goal="sealed", crew=[member])
+updated = [dict(member, epoch=2)]
+after = dict(before, crew=updated)
+assert same_voyage(before, after, lambda: updated)
+assert not same_voyage(after, before, lambda: [member])
+assert not same_voyage(before, dict(after, goal="changed"), lambda: updated)
+assert not same_voyage(before, after, lambda: [member])
+assert not same_voyage(before, after, None)
+for change, allowed in [({"session": "two"}, False), ({"status": "unknown"}, True)]:
+    observed = [dict(member, **change)]
+    assert same_voyage(before, dict(before, crew=observed), lambda: observed) == allowed
+
 run("init", ship)
 run("init", ship, success=False)
 assert mcp("observer", "list")["result"]["members"] == []
@@ -70,7 +85,10 @@ for role, alias, provider in [("first-mate", "prior", "codex"), ("ux-principal",
     assert enroll(role, alias, provider)["ok"]
 assert enroll("ux-principal", "other", "codex", "mission:desktop", status="unknown")["ok"]
 assert enroll("reviewer", "", "none", "voyage:startup", status="vacant")["ok"]
-assert len(mcp("observer", "list")["result"]["members"]) == 5
+members = mcp("observer", "list")["result"]["members"]
+assert len(members) == 5
+for member in members:
+    assert member["contact"] == ("direct" if member["scope"] == "ship" else "held")
 assert len(call("design", "list")["result"]["members"]) == 3
 assert not call("design", "send", scope="mission:desktop", role="ux-principal",
                 epoch=1, body="Out of scope", idempotency_key="outside")["ok"]
@@ -114,7 +132,7 @@ assert not mcp("design", "presence", epoch=3, status="available", idempotency_ke
 assert not mcp("successor", "send", **dict(note, epoch=3, idempotency_key="blocked"))["ok"]
 assert call("successor", "delivery", **sent["result"])["result"]["status"] == "acknowledged"
 assert mcp("design", "inbox")["result"]["messages"] == []
-assert not any(v["status"] == "available" for v in call("observer", "list")["result"]["members"]
+assert not any(v["contact"] != "held" or v["status"] == "available" for v in call("observer", "list")["result"]["members"]
                if v["role"] == "ux-principal")
 print("PASS self check-in, stable receipt, explicit pause and no replay")
 assert not call("successor", "leave", **dict(note, epoch=3, idempotency_key="pause-leave"))["ok"]

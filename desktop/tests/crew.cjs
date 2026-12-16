@@ -52,3 +52,35 @@ test('ambiguous records fail closed and supplied text cannot insert actions', ()
   assert.doesNotMatch(html, /<button|<script/)
   assert.match(html, /registry unavailable/)
 })
+
+test('only Engine contact distinguishes expiry from an explicit hold or clock rollback', () => {
+  const copy = {
+    direct: /Direct notes available/,
+    deferred: /Check-in expired.*leave a note for later/,
+    held: /Contact held/,
+    unconfirmed: /Contact unconfirmed/,
+  }
+  for (const status of ['available', 'busy', 'unknown', 'paused', 'vacant']) {
+    const row = status === 'vacant' ? { ...member, status, session: '', provider: 'none' } : { ...member, status }
+    const allowed = {
+      available: ['direct'], busy: ['direct'], unknown: ['deferred', 'held'],
+      paused: ['held'], vacant: ['held'],
+    }[status]
+    for (const contact of [undefined, 'direct', 'deferred', 'held', null, 'other']) {
+      const html = crewHTML([{ ...row, contact }])
+      if (contact !== undefined && !allowed.includes(contact)) {
+        assert.match(html, /registry unavailable/, status + ' contradicts ' + contact)
+        assert.doesNotMatch(html, /data-contact|Direct notes|leave a note/)
+        continue
+      }
+      const expected = contact ?? 'unconfirmed'
+      assert(html.includes('data-contact="' + expected + '"'))
+      assert.match(html, copy[expected])
+      if (contact === 'held' && status !== 'vacant') assert.match(html, /No notes can be sent or queued/)
+      assert.match(html, /Queued notes do not wake sessions/)
+      assert.doesNotMatch(html, /<button|<a |<input|<form|data-operator-action/)
+      if (contact !== 'deferred') assert.doesNotMatch(html, /leave a note/)
+      if (contact !== 'direct') assert.doesNotMatch(html, /Direct notes/)
+    }
+  }
+})
