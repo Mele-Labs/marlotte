@@ -8,8 +8,9 @@ Known limits, recorded in C-A4.1:
   temporary index into displaced/.git and refreshes object times before any decision.
   No working file changes and nothing is removed until every check has passed.
 - The checkpoint's change inventory is not compared here; trees and per-file digests
-  are. Ignored files in the root are not verified and are removed with it, consistent
-  with the checkpoint, which does not cover them."""
+  are. Ignored files in source/ make release refuse. Ignored files elsewhere in the
+  root, such as displaced/ and target/, are not verified and are removed with it,
+  consistent with the checkpoint, which does not cover them."""
 import fcntl
 import json
 import os

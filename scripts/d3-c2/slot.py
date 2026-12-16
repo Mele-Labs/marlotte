@@ -249,6 +249,9 @@ class Slot:
               self.git("rev-parse", "HEAD^{tree}", cwd=work) == self.enrollment["tree"], "base")
 
     def prepare(self):
+        """Once per slot, into a vacant root. Never over a source, displaced or rebuilt."""
+        check(not any(os.path.lexists(p) for p in (self.work, self.root / "displaced",
+                                                    self.e / "restoring")), "already prepared")
         self.checkout(self.work)
         self.source_id = identity(self.work)
         self.test_exclusion()
@@ -431,14 +434,25 @@ class Slot:
         eol or filter conversion or an intent-to-add entry, it refuses and the displaced
         source remains the recovery point. The branch is always candidate.
 
+        Restore runs once per evidence directory: a durable restoring record comes first.
         The slot detaches before displacement and attaches the rebuilt source only after
         every check passes and the reattached record is durably in place. Any failure,
-        whatever its type, leaves the slot detached: no step can begin, and restore
-        cannot run again because the displaced source occupies its place."""
+        whatever its type and stage, leaves the slot detached: no step can begin, and
+        neither restore nor prepare can run again in this slot.
+
+        The reattached record says the rebuilt source was verified with that identity.
+        Attachment itself lives only in this process; a reattached record without a
+        later step's evidence does not prove a step ran. A reattached.partial alone means
+        the record was never linked."""
         point = json.loads((self.e / "checkpoint").read_bytes())
         check(point["base"] == self.base, "checkpoint base")
         old = self.root / "displaced"
         check(not os.path.lexists(old), "displaced exists")
+        check(not any(os.path.lexists(self.e / n) for n in ("restoring", "restoring.partial")),
+              "restore already attempted")
+        # Durable, single use: once this exists, restore and prepare refuse, whether or
+        # not the rename below happens.
+        record(self.e / "restoring", dict(checkpoint=digest(self.e / "checkpoint")))
         self.source_id = None
         self.work.rename(old)
         check(refused(self.guard), "guard after displacement")

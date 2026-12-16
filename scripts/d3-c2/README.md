@@ -89,10 +89,14 @@ reproduce the source: eol, text or filter attributes that convert bytes, and int
 entries. A checkpoint refuses skip-worktree and assume-unchanged entries. A restored
 source is always on branch candidate.
 
-Restore detaches the slot before it moves the source aside. It attaches the rebuilt source
-only after every check passes and the reattached record is durably in place. After any
-failure, of any kind, the slot stays detached: no step can begin and restore cannot run
-again. The displaced source keeps its bytes for external recovery.
+Restore runs once per evidence directory: it writes a durable restoring record first, and
+afterwards restore and prepare refuse in that slot. It detaches the slot before it moves
+the source aside, and attaches the rebuilt source only after every check passes and the
+reattached record is durably in place. After any failure, of any kind and at any stage,
+the slot stays detached and no step can begin. The displaced source, if the move happened,
+keeps its bytes for external recovery. The reattached record says the rebuilt source was
+verified with that identity; attachment itself lives only in the running process. A
+reattached.partial alone means the record was never linked.
 
 In a separate vacant private checkout of the base,
 fetch HEAD from commits.bundle if the checkpoint names one, verify the SHA-256 values in
@@ -109,7 +113,8 @@ For a successful run only, after owner release and no external use, compare ROOT
 recorded private root and choose retain-preview or release exactly once. Evidence written
 before C-A4.0, or by its first candidate e4a7132, is refused here before any deletion.
 While verifying, release writes Git objects and a temporary index into displaced/.git. It
-does not compare the inventory, and it removes ignored files without verifying them.
+does not compare the inventory. Ignored files in source make it refuse; ignored files
+elsewhere in the root, such as displaced and target, are removed without verification.
 Retire pre-C-A4.0 evidence with release.py from 5e86889.
 
     scripts/heavy python3 -B scripts/d3-c2/release.py "$E" "$ROOT" retain-preview

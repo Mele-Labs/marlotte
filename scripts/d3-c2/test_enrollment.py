@@ -321,7 +321,7 @@ class Reattachment(Fixture):
     def assert_unusable(self, s, before, point):
         self.assertIsNone(s.source_id)
         for action in (lambda: s.begin("next"), lambda: s.attempt("next", ["true"]),
-                       s.guard, s.checkpoint, s.restore):
+                       s.guard, s.checkpoint, s.restore, s.prepare):
             self.assertTrue(refused(action))
         self.assertFalse(list(s.e.glob("*.pending")))
         self.assertFalse((s.e / "reattached").exists())
@@ -375,10 +375,48 @@ class Reattachment(Fixture):
 
     def test_record_failure(self):
         s, before, point = self.staged_source()
-        with patch.object(slot, "record", side_effect=OSError("no space")), \
-                self.assertRaises(OSError):
+        real = slot.record
+
+        def failing(path, data):
+            if path.name == "reattached":
+                raise OSError("no space")
+            return real(path, data)
+
+        with patch.object(slot, "record", side_effect=failing), self.assertRaises(OSError):
             s.restore()
         self.assert_unusable(s, before, point)
+
+    def test_rename_failure(self):
+        # Nothing is displaced, yet the slot stays detached and restore is single use.
+        s, before, point = self.staged_source()
+        with patch.object(Path, "rename", side_effect=OSError(18, "cross-device")), \
+                self.assertRaises(OSError):
+            s.restore()
+        self.assertIsNone(s.source_id)
+        for action in (lambda: s.begin("next"), s.guard, s.checkpoint, s.restore, s.prepare):
+            self.assertTrue(refused(action))
+        self.assertFalse((s.root / "displaced").exists())
+        self.assertEqual(slot.digest_files(s.work, s.env), before)
+        self.assertTrue((s.e / "restoring").exists())
+
+    def test_checkout_failure(self):
+        s, before, point = self.staged_source()
+        with patch.object(Slot, "checkout", side_effect=sp.CalledProcessError(128, "git")), \
+                self.assertRaises(sp.CalledProcessError):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_leftover_partial_record(self):
+        s, before, point = self.staged_source()
+        (s.e / "reattached.partial").write_text("crashed earlier")
+        with self.assertRaises(FileExistsError):
+            s.restore()
+        self.assert_unusable(s, before, point)
+
+    def test_prepare_refuses_over_a_source(self):
+        s = self.prepared()
+        self.assertTrue(refused(s.prepare))
+        s.run("next", ["true"])                                   # Still attached.
 
     def test_existing_record_is_not_replaced(self):
         s, before, point = self.staged_source()
