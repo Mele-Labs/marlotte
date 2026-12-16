@@ -1,3 +1,5 @@
+import { messageBody } from './presentation'
+import { richHTML } from './rich'
 import { escape as e } from '../design/ui'
 
 export type OperatorView = {
@@ -16,6 +18,7 @@ export type OperatorView = {
     attempt: string | null
     manifest: string | null
     log: string | null
+    hostNotice?: boolean
     summary?: string
     html?: string
   }[]
@@ -87,37 +90,54 @@ export function composeHTML(): string {
   </section>`
 }
 
-// Rebuild only passive formatting. A sandbox alone allows navigation within the frame.
-function preview(source: string, id: string): string {
-  const body = /<body>([\s\S]*?)<\/body>/i.exec(source)?.[1] ?? source
-  const parts = body.split(/(<[^>]*>)/)
-  const allowed = /^<\/?(main|h1|p|summary|details|ol|li|code|strong|em)>$/
-  if (parts.some((part, i) => i % 2 && !allowed.test(part) && part !== '<details open>'))
-    return '<p data-rich-evidence>Preview unavailable. This proposal uses unsupported formatting.</p>'
-  const content = parts.map((part, i) => i % 2 ? part :
-    e(part).replace(/[a-f0-9]{16}(?=[a-f0-9])/g, '$&<wbr>')).join('')
-  const page = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
-    <meta name="color-scheme" content="light dark">${content}`
-  return `<iframe data-rich-evidence title="Simulated review for ${id}" sandbox="" referrerpolicy="no-referrer" srcdoc="${e(page)}"></iframe>`
+type Step = OperatorView['steps'][number]
+
+function proposal(step: Step): string {
+  return step.summary ? '<div class="rich-body" data-step-summary>' + messageBody(step.summary) + '</div>' : ''
+}
+
+function artifact(step: Step): string {
+  return step.html ? '<div class="rich-body">' + richHTML(step.html, 'Review for ' + step.id) + '</div>' : ''
+}
+
+// Derive read-only presentations from the same checked material. Never
+// publish a personal note or synthesize an agent turn in conversation history.
+export function crewUpdates(s: OperatorView): string {
+  if (!s.simulation) return ''
+  return s.steps.filter(step => step.attempt && step.manifest && step.summary).map(step => {
+    const author = step.hostNotice ? 'Local host' :
+      step.id === 'accounts' ? 'Simulated Claude' : 'Simulated Codex'
+    return `<div class="rich-update" data-returned="${e(step.manifest!)}">
+      <strong>${author}</strong>
+      <p>${e(step.task)} · ${phases.get(step.phase) ?? 'Unconfirmed'}</p>
+      ${proposal(step)}
+      <details><summary>Evidence for ${e(step.id)}</summary>
+        ${artifact(step)}
+        ${step.log ? '<strong>Local check output</strong><pre tabindex="0">' + e(step.log) + '</pre>' : '<p>No output available.</p>'}
+        <p>Attempt <code>${e(step.attempt!)}</code></p>
+        <p>Manifest <code>${e(step.manifest!)}</code></p>
+      </details>
+    </div>`
+  }).join('')
 }
 
 function row(step: OperatorView['steps'][number], index: number, ended: boolean, simulation = false): string {
   const id = e(step.id)
   const evidence = step.attempt !== null || step.manifest !== null || step.log !== null || step.html
     ? `<details data-evidence="${id}"><summary>${step.manifest ? 'Evidence' : 'Attempt'} for ${id}</summary>
-        ${step.html ? preview(step.html, id) : ''}
+        ${artifact(step)}
         ${step.attempt ? '<p>Attempt <code>' + e(step.attempt) + '</code></p>' : ''}
         ${step.manifest ? '<p>Manifest <code>' + e(step.manifest) + '</code></p>' : ''}
         ${step.log ? (step.html ? '<strong>Local check output</strong>' : '') + '<pre>' + e(step.log) + '</pre>' : '<p>No output available.</p>'}
       </details>`
     : ''
-  return `<article data-step="${id}" data-phase="${e(step.phase)}">
+  return `<article data-step="${id}" data-record="${e(step.manifest ?? '')}" data-phase="${e(step.phase)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><strong>${e(step.task)}</strong>
       ${simulation ? '<p data-assignment>Simulated ' + (step.id === 'accounts' ? 'Claude' : 'Codex') + '</p>' : ''}
     </div>
     <span class="phase">${ended && step.phase === 'ungranted' ? 'Not started' : phases.get(step.phase) ?? 'Unconfirmed'}</span>
-    ${step.summary ? '<p data-step-summary>' + e(step.summary) + '</p>' : ''}
+    ${proposal(step)}
     ${evidence}
   </article>`
 }

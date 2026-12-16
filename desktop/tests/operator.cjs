@@ -173,14 +173,43 @@ app.whenReady().then(async () => {
     await run('document.querySelector("[data-evidence] summary").click()')
     await sleep(120)
     if (compose) {
-      assert(await run('Array.from(document.querySelectorAll("iframe[data-rich-evidence]")).filter(f=>f.hasAttribute("sandbox") && !f.sandbox.length).length===3'))
+      assert(await run('Array.from(document.querySelectorAll("[data-operator] iframe[data-rich-evidence]")).filter(f=>f.hasAttribute("sandbox") && !f.sandbox.length).length===3'))
       await until(()=>wc.mainFrame.frames.some(f=>f.url==='about:srcdoc'))
       // Never run test JavaScript inside an evidence frame.
-      assert(await run('Array.from(document.querySelectorAll("iframe[data-rich-evidence]")).every(f=>f.contentDocument===null && f.srcdoc.includes("<details") && !f.srcdoc.includes("<script"))'))
-      await run('document.querySelector("iframe[data-rich-evidence]").scrollIntoView({block:"center",behavior:"instant"})')
-      await sleep(150)
+      assert(await run('Array.from(document.querySelectorAll("[data-operator] iframe[data-rich-evidence]")).every(f=>f.contentDocument===null && f.srcdoc.includes("<details") && !f.srcdoc.includes("<script"))'))
+      await run('document.querySelector("[data-operator] iframe[data-rich-evidence]").scrollIntoView({block:"center",behavior:"instant"})')
+      await run('window.retainedFrame = document.querySelector("[data-operator] iframe[data-rich-evidence]");getSelection().selectAllChildren(document.querySelector("[data-operator] table th"))')
+      wc.send('voyage-changed')
+      await sleep(350)
+      assert(await run('window.retainedFrame===document.querySelector("[data-operator] iframe[data-rich-evidence]") && getSelection().toString().includes("Review")'))
+      await run('getSelection().removeAllRanges()')
     }
     fs.writeFileSync(base+'/evidence.png',(await wc.capturePage()).toPNG())
+  }
+  if (compose && complete && !stopTrial) {
+    const extract = scope => run('Array.from(document.querySelectorAll('+JSON.stringify(scope+' [data-step-summary]')+'),e=>e.innerHTML)')
+    const bodies = await extract('[data-operator]')
+    assert(bodies.length===3 && bodies.every(html=>html.includes('<table') && html.includes('<strong>')))
+    const published = await run('Array.from(document.querySelectorAll("[data-operator] iframe[data-rich-evidence]"), f=>f.srcdoc)')
+    assert(published.length===3 && published.every(src=>src.includes('Verification checklist')))
+    for (const [place,scope] of [['conversations','.rich-thread'],['home','.rich-page']]) {
+      const selector = '[data-place='+place+']'
+      await run('document.querySelector('+JSON.stringify(selector)+').click()')
+      await until(()=>run('!!document.querySelector('+JSON.stringify(selector+'[aria-current=page]')+')'))
+      log('Opening '+place+' '+JSON.stringify(await run('({updates:document.querySelectorAll(".rich-thread .rich-update").length,pages:document.querySelectorAll(".rich-page .rich-update").length,hidden:document.querySelector(".page").hidden})')))
+      if (place === 'home') await run('document.querySelector(".rich-page").open=true')
+      await until(()=>run('!!document.querySelector('+JSON.stringify(scope+' .rich-update')+')?.getClientRects().length'))
+      assert.deepEqual(await extract(scope),bodies)
+      assert.deepEqual(await run('Array.from(document.querySelectorAll('+JSON.stringify(scope+' iframe[data-rich-evidence]')+'), f=>f.srcdoc)'),published)
+      await run('document.querySelector('+JSON.stringify(scope+' .rich-update')+').scrollIntoView({block:"start",behavior:"instant"})')
+      await sleep(150)
+      fs.writeFileSync(base+'/'+place+'-body.png',(await wc.capturePage()).toPNG())
+      await run('document.querySelector('+JSON.stringify(scope+' .rich-update details')+').open=true')
+      await run('document.querySelector('+JSON.stringify(scope+' iframe[data-rich-evidence]')+').scrollIntoView({block:"center",behavior:"instant"})')
+      await sleep(350)
+      fs.writeFileSync(base+'/'+place+'.png',(await wc.capturePage()).toPNG())
+    }
+    log('PASS matching message bodies and sandbox documents on all three surfaces')
   }
   assert(!win.isVisible() && !win.isFocused())
   if (control) {

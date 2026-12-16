@@ -109,7 +109,8 @@ def project(root, config, state):
                 if response:
                     reply = json.loads(response)
                     require(read(out / "review.html") == reply["html"].encode(), "Changed review")
-                    review = dict(summary=reply["summary"], html=reply["html"])
+                    review = dict(summary=reply["summary"], html=reply["html"],
+                                  hostNotice=reply.get("origin") == "host")
                 digest = sha(record)
                 require(read(out / "manifest.json") == record + b"\n"
                         and bundle["manifest"] == digest and bundle["status"] == "intact"

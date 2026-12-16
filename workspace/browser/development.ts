@@ -1,4 +1,5 @@
-import { composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
+import { messageBody } from '../components/presentation'
+import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
@@ -77,6 +78,23 @@ let staging: Draft | undefined
 let unsavedSource: string | undefined
 let reported = false
 let markup = ''
+let returned: { title: string; html: string } | undefined
+
+// Append new updates without replacing earlier disclosures or scroll positions.
+function syncUpdates(target: HTMLElement, html: string) {
+  const next = document.createElement('div')
+  next.innerHTML = html
+  const keep = new Set<string>()
+  for (const item of next.querySelectorAll<HTMLElement>('[data-returned]')) {
+    const key = item.dataset.returned!
+    keep.add(key)
+    const old = target.querySelector<HTMLElement>('[data-returned="' + key + '"]')
+    if (old) old.querySelector('p')!.textContent = item.querySelector('p')!.textContent
+    else target.append(item)
+  }
+  for (const item of target.querySelectorAll<HTMLElement>('[data-returned]'))
+    if (!keep.has(item.dataset.returned!)) item.remove()
+}
 let following = true
 // Visible for this send only. A local capture carries no execution evidence.
 let localSend: {text: string; count: number} | undefined
@@ -259,8 +277,29 @@ function refresh() {
     last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
   link.querySelector('small')!.textContent = journey ? 'Drafts only while offline' : turn.hidden() ? turn.historyNotice() || turn.problem() :
     (last?.route ?? turn.route) + (data.conversations.text ? ' · Draft in progress' : '')
+  if (returned && !last && journey && turn.state.hold !== 'access' && turn.state.hold !== 'history') {
+    link.querySelector('strong')!.textContent = 'Crew updates'
+    link.querySelector('small')!.textContent = returned.title
+  }
   if (page.hidden) return
   const list = page.querySelector<HTMLElement>('.thread')!
+  if (returned && !last && journey && turn.state.hold !== 'access' && turn.state.hold !== 'history') {
+    let updates = list.querySelector<HTMLElement>('.rich-thread')
+    if (!updates) {
+      updates = document.createElement('section')
+      updates.className = 'rich-thread'
+      updates.append(document.createElement('h2'))
+      list.replaceChildren(updates)
+      list.scrollTop = 0
+      markup = ''
+    }
+    const title = page.querySelector<HTMLElement>('.talk > h1')!
+    title.textContent = 'Crew updates'
+    updates.querySelector('h2')!.textContent = returned.title
+    syncUpdates(updates, returned.html)
+    refreshBar()
+    return
+  }
   const top = list.scrollTop
   const selected = getSelection()
   const reading = (!following && list.scrollHeight - list.scrollTop - list.clientHeight > 1) ||
@@ -364,7 +403,7 @@ async function connect() {
     throw Error('Unbound workspace')
   frame(root, ship?.name ?? 'Marlotte Development')
   turn = conversation({revision: 0, sequence: 0, grant: 0}, {
-    route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : 'Fictional Codex · workspace',
+    route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : (window as Window & {offlineVoyage?: Port}).offlineVoyage?.operator ? 'Crew · Draft only' : 'Fictional Codex · workspace',
     capacity: connection ? 1 : 12,
     read: port.readTurn,
     capture(text) {
@@ -637,6 +676,8 @@ function show() {
   panel.forgetSelection()
   const d = data[data.place]
   editor.value = d.text
+  const preview = home.querySelector<HTMLDetailsElement>('.rich-notes')
+  if (preview?.open) preview.open = false
   editor.setSelectionRange(d.start, d.end, d.direction)
   if (work) {
     refreshBar()
@@ -965,6 +1006,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   home.querySelector('h2')!.before(heading, entry)
   const context = document.createElement('p')
   const goal = document.createElement('p')
+  const crewPage = document.createElement('details')
+  crewPage.className = 'rich-page'
+  crewPage.hidden = true
+  crewPage.innerHTML = '<summary>Voyage report · Read only</summary><h3></h3>'
   if (port.buildPlan) {
     home.classList.add('build-home')
     const title = get('[data-home-heading]')
@@ -990,6 +1035,20 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     notes.append(privacy)
     pageHeading.textContent = 'Pages'
     pages.append(pageHeading, notes)
+    if (port.operator) {
+      const preview = document.createElement('details')
+      preview.className = 'rich-notes'
+      preview.innerHTML = '<summary>Preview personal notes</summary><div class="rich-body"></div>'
+      const paintNote = () => {
+        const area = preview.querySelector<HTMLElement>('.rich-body')!
+        area.innerHTML = preview.open && notes.contains(editor) && home.hidden === false
+          ? messageBody(editor.value) || '<p>No notes yet.</p>' : ''
+      }
+      preview.ontoggle = paintNote
+      editor.addEventListener('input', paintNote)
+      notes.append(preview)
+      pages.append(crewPage)
+    }
     goal.id = 'build-goal'
     voyages.append(heading, goal, entry)
     const columns = document.createElement('div')
@@ -1090,6 +1149,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
+      const html = data && 'steps' in data ? crewUpdates(data) : ''
+      returned = html && data && 'goal' in data ? { title: data.goal, html } : undefined
+      crewPage.hidden = !returned
+      crewPage.querySelector('h3')!.textContent = returned?.title ?? ''
+      syncUpdates(crewPage, html)
+      if (!returned) page.querySelector('.rich-thread')?.remove()
+      refresh()
       const focused = pane.querySelector<HTMLButtonElement>('[data-operator-action]:focus')?.dataset.operatorAction
       if (data && 'compose' in data) {
         goal.textContent = 'Build Marlotte'
@@ -1125,7 +1191,42 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       context.textContent = data ? (data.control ? 'Offline · Engine record ' : 'Read only · Engine record ') + data.head : 'The Engine record could not be verified.'
       rail.hidden = menu.hidden = false
       for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
-      pane.innerHTML = data ? operatorHTML(data) :
+      const currentView = pane.querySelector<HTMLElement>('[data-operator]')
+      if (data && currentView) {
+        // Keep verified rows mounted when other assignments advance. Replacing
+        // them would erase selection, scroll offsets and iframe disclosures.
+        const staging = document.createElement('div')
+        staging.innerHTML = operatorHTML(data)
+        const next = staging.firstElementChild as HTMLElement
+        currentView.dataset.head = next.dataset.head
+        let cursor = currentView.firstElementChild
+        for (const item of Array.from(next.children)) {
+          const step = item.getAttribute('data-step')
+          if (step) {
+            while (cursor && !cursor.hasAttribute('data-step')) {
+              const obsolete = cursor
+              cursor = cursor.nextElementSibling
+              obsolete.remove()
+            }
+          }
+          if (cursor?.hasAttribute('data-step') && !step) {
+            currentView.insertBefore(item, cursor)
+            continue
+          }
+          const old = cursor
+          cursor = cursor?.nextElementSibling ?? null
+          if (!old) currentView.append(item)
+          else if (step && old.getAttribute('data-step') === step &&
+                   old.getAttribute('data-phase') === item.getAttribute('data-phase') &&
+                   old.getAttribute('data-record') && old.getAttribute('data-record') === item.getAttribute('data-record')) continue
+          else if (!old.isEqualNode(item)) old.replaceWith(item)
+        }
+        while (cursor) {
+          const obsolete = cursor
+          cursor = cursor.nextElementSibling
+          obsolete.remove()
+        }
+      } else pane.innerHTML = data ? operatorHTML(data) :
         '<h1>Voyage unavailable</h1><p>Work may still be running. Check the original receipts before continuing.</p>'
       pane.querySelectorAll('details').forEach((el, i) => { el.open = expanded[i] ?? false })
       if (active >= 0) pane.querySelectorAll('summary')[active]?.focus({ preventScroll: true })
