@@ -80,3 +80,13 @@ assert(!messageBody('```md\n'+sample+'\n```').includes('<iframe'))
 assert(!messageBody('![Ship](https://example.invalid/p.png)').includes('<img'))
 assert(messageBody('![Ship](data:image/png;base64,AAAA)').includes('View source'))
 console.log('PASS isolated PNG, inert code and remote references, retained unsupported bytes')
+
+const preview = '```preview\n<label><input type="checkbox">Review</label>\n```'
+assert(messageBody('Lead\n'+preview+'\nEnd').includes('</iframe><p>End</p>'))
+assert(!messageBody(preview.slice(0,-1)).includes('<iframe'))
+assert(!messageBody('```c#\n'+sample+'\n```').includes('<iframe'))
+assert(!messageBody('```preview\n<script>bad()</script>\n```').includes('<iframe'))
+const many = messageBody((preview+'\n').repeat(12)+'Tail')
+assert.equal(many.split('<iframe').length,9)
+assert(many.includes('Tail'))
+console.log('PASS explicit complete previews, inert incomplete blocks and bounded frame count')

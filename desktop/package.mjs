@@ -195,10 +195,16 @@ emit(
 function load(id){if(!cache[id]){cache[id]={};modules[id](cache[id],load)}return cache[id]}
 load("browser/development")`,
 )
+// srcdoc inherits the shell policy. Allow exactly the shipped report style.
+const styleText = snapshot.get('components/report-style.ts').toString().match(/export const reportStyle = `([^`]+)`/)[1]
+assert(!styleText.includes('${') && !styleText.includes('\\'))
+const reportHash = createHash('sha256').update(styleText).digest('base64')
+assert(snapshot.get('components/report-style.ts').toString().includes(`export const reportHash = '${reportHash}'`),
+  'Recompute reportHash for reviewed preview CSS: ' + reportHash)
 emit(
   'index.html',
   `<!doctype html><html lang="en"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'sha256-${reportHash}'; img-src data:; media-src data:; base-uri 'none'; form-action 'none'">
 <title>Marlotte Development</title><link rel="stylesheet" href="theme.css">
 <main-host class="development">
 <header></header>

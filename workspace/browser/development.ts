@@ -40,6 +40,21 @@ declare global {
 let journey: ReturnType<typeof attachJourney>
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
+// A hidden frame can keep playing. Destroy its browsing context on close
+// or departure without granting the host access to the isolated player.
+new MutationObserver(changes => {
+  for (const change of changes) {
+    const el = change.target as HTMLElement
+    const closed = change.attributeName === 'open'
+      ? change.oldValue !== null && el.matches('details:not([open])')
+      : change.oldValue === null && el.hidden
+    if (!closed) continue
+    for (const frame of el.querySelectorAll<HTMLIFrameElement>('iframe[data-rich-evidence]')) {
+      if (/<(?:audio|video) controls/.test(frame.srcdoc)) frame.replaceWith(frame.cloneNode(false))
+    }
+  }
+}).observe(root, {subtree:true, attributeOldValue:true, attributeFilter:['open','hidden']})
+
 const editor = root.querySelector('textarea')!
 const status = root.querySelector('output')!
 const dialog = root.querySelector<HTMLDialogElement>('dialog')!

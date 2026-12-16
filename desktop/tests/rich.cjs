@@ -13,6 +13,7 @@ const out = fs.mkdtempSync(path.join(tmpdir(),'rich-test-'))
 execFileSync('tsc',['--strict','--target','es2022','--module','commonjs','--skipLibCheck',
   '--outDir',out,'workspace/components/rich.ts'],{cwd:root,stdio:'inherit'})
 const { richHTML } = require(path.join(out,'components/rich.js'))
+const { reportStyle } = require(path.join(out,'components/report-style.js'))
 const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
   .replaceAll('"','&quot;').replaceAll("'",'&#39;')
 function frame(source,label='Review') {
@@ -25,7 +26,11 @@ function frame(source,label='Review') {
   const page = encoded.replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&quot;','"')
     .replaceAll('&#39;',"'").replaceAll('&amp;','&')
   assert(page.includes("default-src 'none'; base-uri 'none'; form-action 'none'; img-src data:"))
-  assert(!/<(?:script|iframe|a\b|base|form|svg|object|link|style)|\son\w+=/i.test(page))
+  const hash = require('node:crypto').createHash('sha256').update(reportStyle).digest('base64')
+  assert(page.includes("style-src 'sha256-"+hash+"'"))
+  assert(page.includes('<style>'+reportStyle+'</style>'))
+  const unstyled = page.replace('<style>'+reportStyle+'</style>', '')
+  assert(!/<(?:script|iframe|a\b|base|form|svg|object|link|style)|\son\w+=/i.test(unstyled))
   return page
 }
 function fallback(source) {
@@ -86,4 +91,42 @@ test('PNG size, static chunk allowlist, integrity and canonical encoding', () =>
     uri(Buffer.concat([image(),Buffer.from('hidden')])),uri(Buffer.from('<svg/>')),
     good.replace('png','svg+xml'), good+'=', img.repeat(5), img.replace(' alt=', ' onerror=')])
     fallback(input)
+})
+
+const panel = (title, body) => '<details name="compare"><summary>'+title+'</summary>'+body+'</details>'
+const check = task => '<label><input type="checkbox"> '+task+'</label>'
+
+test('comparison group and named local checkboxes stay inside the empty sandbox', () => {
+  const first = panel('Before &amp; after','<ul><li>'+check('Read the report')+'</li></ul>')
+  const second = panel('Option B','<p>'+check('Inspect &lt;code&gt;')+'</p>')
+  const source = '<main>'+first+second+'<details open><summary>Notes</summary>Text</details></main>'
+  const page = frame(source)
+  assert(page.includes(first.replace('"compare">','"compare" open>')+second))
+  assert.equal(page.match(/<details name="compare" open>/g).length,1)
+  assert.equal(page.match(/<label><input type="checkbox"> /g).length,2)
+  assert(page.includes('reset when it reloads'))
+  assert(page.includes('<details open><summary>Notes</summary>'))
+  assert(!/<input[^>]+(?:checked|name=|id=|form=)|<button|<textarea/.test(page))
+  assert.equal(richHTML(source,'Review'),richHTML(source,'Review'))
+  assert(!richHTML(source,'Review').includes('<input'), 'Control escaped into host markup')
+})
+
+test('reject active attributes, misleading controls and nested comparisons as a whole', () => {
+  const bad = [
+    '<input type="checkbox">', check('  '), check('x'.repeat(513)),
+    check('Run').replace('checkbox','submit'), check('Run').replace('checkbox','file'),
+    check('Run').replace('checkbox">','checkbox" checked>'),
+    check('Run').replace('checkbox">','checkbox" formaction="https://invalid">'),
+    check('Run').replace('<label>', '<label for="host">'),
+    check('Run').replace('checkbox">','checkbox" onchange="alert(1)">'),
+    check(check('Run')), '<summary>'+check('Run')+'</summary>',
+    '<code>'+check('Run')+'</code>', panel('A',panel('B','hidden')),
+    panel('','text'), panel('A','<summary>Second</summary>'),
+    panel('A','text').replace('compare','elsewhere'),
+    panel('A','text').replace('compare"','compare" ontoggle="alert(1)"'),
+    panel('A','text').repeat(17), check('Read').repeat(65),
+    '<details name="compare">No title</details>', '<style>input{display:none}</style>',
+  ]
+  for (const item of bad) fallback('<main><p>Keep this too</p>'+item+'</main>')
+  assert(frame(check('&lt;script&gt;')).includes('&lt;script&gt;'))
 })
