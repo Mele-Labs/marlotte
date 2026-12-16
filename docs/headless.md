@@ -1,8 +1,12 @@
 # Run the Engine without a window
 
+For real repository checks, start with [Run offline work](crew/offline-work.md). The reusable `scripts/marlotte-work` command runs without Electron. First mate proposes the plan over MCP and selects the next check from Engine state. CLI workers perform approved checks on committed source. The supervisor records exits, verifies returned evidence and holds uncertain outcomes. This experimental assignment store is separate from the desktop.
+
+## Desktop protocol diagnostic
+
 Use this development example to check whether Build Marlotte preserves a proposed plan after a restart. The desktop and this example use the same [Rust entry point](../crates/marlotte-engined/examples/build_marlotte.rs). The example uses its own private directory. You won't see this Voyage in your desktop profile.
 
-## Start and recover a plan
+### Start and recover a plan
 
 From the checkout root on macOS, with locked dependencies cached, build the offline helper. Both configuration flags are required. Without them the example exits with code 64.
 
@@ -49,7 +53,7 @@ PYTHON
 
 Expect one unapproved plan and its step titles. The private directory contains the intent and both response logs. Compare the receipt ID in `open.jsonl` with `intent.json`. The plan should still be at revision 1. No provider or crew process starts. Each invocation creates a separate temporary directory.
 
-## When something goes wrong
+### When something goes wrong
 
 If a reply is missing or the Engine reports a hold, preserve the directory and request ID. Check the original receipt and writer ownership before considering another action. A new run cannot tell you what happened in an earlier one. Never open an active desktop store with this example.
 

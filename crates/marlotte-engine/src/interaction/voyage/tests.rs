@@ -1,4 +1,4 @@
-mod driver;
+pub(in crate::interaction) mod driver;
 use super::*;
 use serde_json::json;
 
@@ -15,6 +15,7 @@ impl Effects for NoEffects {
     }
 }
 struct Fixture {
+    #[cfg(test)]
     dir: tempfile::TempDir,
     clock: crate::ManualClock,
     sink: NoEffects,
@@ -23,12 +24,14 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         Self {
+            #[cfg(test)]
             dir: tempfile::tempdir().unwrap(),
             clock: crate::ManualClock::new(OffsetDateTime::UNIX_EPOCH),
             sink: NoEffects,
             custody: SyntheticCustody::default(),
         }
     }
+    #[cfg(test)]
     fn open(&mut self) -> Result<Disposable<'_>, Hold> {
         self.open_at(&self.dir.path().to_owned(), "fixture")
     }
@@ -85,9 +88,11 @@ impl Fixture {
             &mut self.sink,
         )
     }
+    #[cfg(test)]
     fn read(&mut self) -> View {
         self.open().unwrap().voyage_log().unwrap().view().unwrap()
     }
+    #[cfg(test)]
     fn apply(&mut self, stage: &str, entry: Entry) -> View {
         let mut e = self.open().unwrap();
         let seq = e.record(&principal(&entry.action), &entry).unwrap();
@@ -97,6 +102,7 @@ impl Fixture {
         snapshot(stage, &view, Some(&entry), seq);
         view
     }
+    #[cfg(test)]
     fn deny(&mut self, entry: Entry) {
         let mut e = self.open().unwrap();
         let before = read(&e.db).unwrap();
@@ -107,6 +113,7 @@ impl Fixture {
         assert_eq!(read(&e.db).unwrap(), before);
     }
 }
+#[cfg(test)]
 fn snapshot(stage: &str, v: &View, action: Option<&Entry>, seq: usize) {
     let phases: BTreeMap<_, _> = v
         .approved
@@ -184,6 +191,7 @@ fn create() -> Entry {
         },
     )
 }
+#[cfg(test)]
 fn run(p: &Plan, id: &str, attempt: &str) -> Run {
     Run {
         scope: p.scope(id).unwrap(),
@@ -198,6 +206,7 @@ fn finding(run: &Run, evidence: &str) -> Finding {
         passed: true,
     }
 }
+#[cfg(test)]
 fn approved(f: &mut Fixture) -> Plan {
     let p = plan();
     f.apply("created", create());
@@ -206,6 +215,7 @@ fn approved(f: &mut Fixture) -> Plan {
     assert!(v.grants.is_empty() && v.eligible().is_empty());
     p
 }
+#[cfg(test)]
 fn grant(f: &mut Fixture, r: &Run) {
     f.apply(
         "grant",
@@ -230,6 +240,7 @@ fn finish(outcome: Finding) -> Entry {
         Action::Finished(outcome),
     )
 }
+#[cfg(test)]
 fn begin(f: &mut Fixture, r: &Run) {
     let selected = Run {
         scope: f.read().next_scope().unwrap(),
@@ -253,6 +264,7 @@ fn source_choice(source: Finding) -> Result<Decision, Hold> {
         source,
     })
 }
+#[cfg(test)]
 fn held(f: &mut Fixture) -> Decision {
     let p = approved(f);
     let review = run(&p, "finding", "review-1");
@@ -355,6 +367,7 @@ fn lost_reservation_and_start_cannot_dispatch_twice() {
     }
 }
 
+#[cfg(test)]
 fn answer(d: &Decision, c: Choice) -> Entry {
     entry("answer", Action::Answer(d.clone(), c))
 }

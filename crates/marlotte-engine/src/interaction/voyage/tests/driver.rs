@@ -2,7 +2,7 @@
 //! compute only the fixed, in-memory reference example under an exact grant.
 use super::*;
 mod app;
-mod interfaces;
+pub(in crate::interaction) mod interfaces;
 mod journal;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -153,6 +153,7 @@ fn drive(e: &mut Disposable, worker: &mut Worker) -> Result<View, Hold> {
     Err(Hold::Busy)
 }
 
+#[cfg(test)]
 fn authorize(f: &mut Fixture, p: &Plan) {
     let v = f.read();
     for step in &p.steps {
@@ -165,9 +166,11 @@ fn authorize(f: &mut Fixture, p: &Plan) {
         }
     }
 }
+#[cfg(test)]
 fn wake(f: &mut Fixture, w: &mut Worker) -> Result<View, Hold> {
     drive(&mut f.open()?, w)
 }
+#[cfg(test)]
 fn idle(f: &mut Fixture, w: &mut Worker) {
     let mut e = f.open().unwrap();
     let before = read(&e.db).unwrap();
@@ -177,6 +180,7 @@ fn idle(f: &mut Fixture, w: &mut Worker) {
     assert_eq!(read(&e.db).unwrap(), before);
     assert_eq!(w.calls, calls);
 }
+#[cfg(test)]
 fn trace(stage: &str, f: &mut Fixture, w: &Worker) {
     let log = f.open().unwrap().voyage_log().unwrap();
     let v = log.view().unwrap();

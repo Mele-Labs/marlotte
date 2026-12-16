@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I -B
-"""Private sample. Stage beside engine-test and engine.sha256. No installed profile.
+"""Private sample. Stage beside engine and engine.sha256. No installed profile.
 
 voyage session /absolute/fresh-directory    owner stdin: call OP JSON
 voyage call /absolute/session OP JSON       planner only
@@ -28,11 +28,11 @@ import select
 import socket
 import stat
 import subprocess
+import tempfile
 import sys
 import time
 
 ROOT = Path(__file__).resolve().parent
-TEST = "interaction::voyage::tests::driver::interfaces::session"
 LIMIT = 4096
 SOCK = "./agent.sock"
 VERSION = "2025-06-18"
@@ -330,7 +330,7 @@ def witness(session_id, digest, assignments):
 
 
 def session(path, joined=False, restart=None, assignments=False):
-    exe = ROOT / "engine-test"
+    exe = ROOT / "engine"
     digest = hashlib.sha256(exe.read_bytes()).hexdigest()
     if digest != (ROOT / "engine.sha256").read_text().strip():
         raise OSError
@@ -347,13 +347,11 @@ def session(path, joined=False, restart=None, assignments=False):
             raise OSError
         fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         os.fchdir(directory)
-        env = {"TMPDIR": os.getcwd()}
+        env = {"TMPDIR": os.getcwd(), "VOYAGE_MODE": "session"}
         identity = {}
-        test = TEST
         channels = {"agent": b"A"}
         if joined:
             channels = {"cli": b"C", "mcp": b"M"}
-            test = TEST.removesuffix("session") + "companion"
             if restart is None:
                 sid = secrets.token_hex(16)
                 for name in channels:
@@ -379,7 +377,9 @@ def session(path, joined=False, restart=None, assignments=False):
                 sockets.callback(os.unlink, endpoint)
                 listener.listen(4)
                 listeners[listener] = role, private_file(name + ".ticket") if joined else None
-            with subprocess.Popen([str(exe), "--ignored", "--exact", test, "--nocapture", "--test-threads=1"],
+            # Only the original single-session profile is transient.
+            cwd = None if joined else sockets.enter_context(tempfile.TemporaryDirectory(dir=os.getcwd()))
+            with subprocess.Popen([str(exe)], cwd=cwd,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0,
                                   env=env, pass_fds=(directory,)) as child:
                 try:

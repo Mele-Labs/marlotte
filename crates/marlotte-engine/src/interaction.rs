@@ -4,8 +4,18 @@
 #![allow(unexpected_cfgs)]
 #[cfg(d3_assignment)]
 pub mod assignment;
-#[cfg(test)]
+#[cfg(any(test, voyage_offline))]
 mod voyage;
+
+#[cfg(all(voyage_offline, not(test)))]
+pub fn offline_voyage() -> Result<(), Hold> {
+    voyage::tests::driver::interfaces::serve_offline()
+}
+#[cfg(all(
+    voyage_offline,
+    any(not(d22_desktop), s6_live, d3_assignment, d22_attended, build_voyage)
+))]
+compile_error!("voyage_offline requires an isolated offline desktop profile");
 use crate::{agent_turn as b, ids, store, Clock};
 use marlotte_engine_api::interaction::*;
 use rusqlite::Connection;
@@ -51,10 +61,10 @@ struct Record {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct State {
-    #[cfg(test)]
+    #[cfg(any(test, voyage_offline))]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     voyage: Option<voyage::Log>,
-    #[cfg(test)]
+    #[cfg(any(test, voyage_offline))]
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     commands: Vec<voyage::Command>,
     #[cfg(d3_assignment)]
@@ -327,9 +337,9 @@ impl<'a> Disposable<'a> {
         let db = store::interaction_db(path, fresh).map_err(|_| Hold::Storage)?;
         if fresh {
             let body = bytes(&State {
-                #[cfg(test)]
+                #[cfg(any(test, voyage_offline))]
                 voyage: None,
-                #[cfg(test)]
+                #[cfg(any(test, voyage_offline))]
                 commands: Vec::new(),
                 #[cfg(d3_assignment)]
                 work: None,
@@ -560,7 +570,7 @@ impl<'a> Disposable<'a> {
         result: &str,
         changed: bool,
     ) -> Result<(), Hold> {
-        #[cfg(test)]
+        #[cfg(any(test, voyage_offline))]
         if s.voyage.is_some() {
             #[cfg(d3_assignment)]
             if s.work.is_some() {
