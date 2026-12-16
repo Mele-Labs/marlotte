@@ -1877,3 +1877,8 @@ main-host.development {
   .development [data-operator] article { grid-template-columns: auto minmax(0, 1fr); }
   .development [data-operator] article .phase { grid-column: 2; max-width: none; }
 }
+
+.development [data-operator] .journey-actions { align-items: center; }
+.development [data-operator-action] { max-width: 100%; white-space: normal; }
+.development [data-operator] #operator-scope { flex: 1 1 20em; color: var(--ink-2); }
+.development [data-operator-action="stop"] { border: var(--talk-rule) solid var(--muted); }

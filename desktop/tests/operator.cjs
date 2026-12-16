@@ -40,13 +40,27 @@ async function until(fn) {
   throw Error('Timeout ' + fn)
 }
 assert(pkg.buildPlan.operator)
+const stopTrial = process.argv.includes('--stop-trial')
+const control = pkg.buildPlan.operator.control
+let dialogs = 0
+if (control) require('electron').dialog.showMessageBox = async (parent, options) => {
+  assert(parent && !parent.isVisible())
+  assert.equal(options.defaultId,0)
+  assert.equal(options.cancelId,0)
+  assert.deepEqual(options.buttons,['Cancel','Approve and run'])
+  const plan = JSON.parse(fs.readFileSync(pkg.buildPlan.operator.directory+'/plan.json'))
+  for (const value of [plan.session,plan.revision,plan.goal,...plan.steps.map(t=>t.task)])
+    assert(options.detail.includes(value))
+  dialogs++
+  return {response:dialogs === 2 ? 1 : 0}
+}
 require('./main.cjs')
 app.whenReady().then(async () => {
   await until(() => BrowserWindow.getAllWindows().some(w => w.rendered))
   const win = BrowserWindow.getAllWindows()[0]
   const wc = win.webContents
   const run = src => wc.executeJavaScript(src)
-  assert.equal(await run('Object.keys(offlineVoyage).sort().join(",")'), 'buildPlan,changed,observe,operator')
+  assert.equal(await run('Object.keys(offlineVoyage).sort().join(",")'), (control?'act,':'')+'buildPlan,changed,observe,operator')
   await until(() => run('!!document.querySelector("#build-goal + button:enabled")'))
   await run('document.querySelector("#build-goal + button:enabled").click()')
   await sleep(250)
@@ -55,7 +69,7 @@ app.whenReady().then(async () => {
   const seen = new Set()
   const observe = async () => {
     const head = await run('document.querySelector("[data-operator]")?.dataset.head')
-    if (!head || seen.has(head)) return false
+    if (!head || (!stopTrial && seen.has(head))) return false
     const s = await run('offlineVoyage.observe()')
     if (!s || String(s.head) !== head) return false
     assert.equal(s.session,pkg.buildPlan.operator.session)
@@ -75,23 +89,63 @@ app.whenReady().then(async () => {
     fs.writeFileSync(base+'/'+head+'.json',JSON.stringify(s))
     await sleep(120)
     fs.writeFileSync(base+'/'+head+'.png',(await wc.capturePage()).toPNG())
+    if (stopTrial) return s.control === 'finished' && s.mode === 'paused'
     return s.steps.every(s=>s.phase==='passed')
   }
   let complete = await observe()
   if (process.argv.includes('--watch-operator')) {
+    if (control) {
+      const selector = '[data-operator-action=run]'
+      assert.equal(await run('offlineVoyage.act("run",2)'),false)
+      await run('document.querySelector("[data-operator-action=run]").click()')
+      await sleep(150)
+      assert.equal(dialogs,0)
+      const click = async (selector) => {
+        const pos = await run('(()=>{const b=document.querySelector('+JSON.stringify(selector)+');b.scrollIntoView({block:"center",behavior:"instant"});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+        await sleep(100)
+        for (const type of ['mouseDown','mouseUp'])
+          wc.sendInputEvent({type,...pos,button:'left',clickCount:1})
+      }
+      await click(selector)
+      await until(()=>dialogs === 1)
+      await sleep(350)
+      const cancelled = await run('offlineVoyage.observe()')
+      assert.equal(cancelled.head,2)
+      assert.equal(cancelled.approved,false)
+      await click(selector)
+      await until(()=>dialogs === 2)
+      if (stopTrial) {
+        await until(()=>run('!!document.querySelector("[data-step][data-phase=started]") && !!document.querySelector("[data-operator-action=stop]")'))
+        await observe()
+        await click('[data-operator-action=stop]')
+      }
+      log('PASS rejected synthetic click, checked scope, cancelled then confirmed')
+    }
     for(let i=0; i<350 && !complete; i++){
       await sleep(200)
       complete = await observe()
     }
     assert(complete && seen.size>=3 && seen.has('2'))
   }
-  if (complete) {
+  if (stopTrial) {
+    assert(complete)
+    assert(await run('Array.from(document.querySelectorAll("[data-phase=ungranted] .phase"), el=>el.textContent).join(",")==="Not started,Not started"'))
+    assert(await run('document.querySelector("[data-operator-status]").textContent.includes("Run stopped")'))
+    assert(await run('!!document.querySelector("[data-phase=stopped]")'))
+  } else if (complete) {
     assert(await run('Array.from(document.querySelectorAll("[data-evidence] pre")).every(el=>el.textContent.length>0) && !!document.querySelector("[data-evidence] pre")'))
     await run('document.querySelector("[data-evidence] summary").click()')
     await sleep(120)
     fs.writeFileSync(base+'/evidence.png',(await wc.capturePage()).toPNG())
   }
   assert(!win.isVisible() && !win.isFocused())
-  log('PASS read-only offline desktop')
+  if (control) {
+    assert.equal(dialogs,process.argv.includes('--watch-operator') ? 2 : 0)
+    await until(()=>run('offlineVoyage.observe().then(s=>s?.control==="finished")'))
+    assert(await run('!document.querySelector("[data-operator-action]")'))
+    const final = await run('offlineVoyage.observe()')
+    fs.writeFileSync(base+'/'+final.head+'.json',JSON.stringify(final))
+  }
+  log('PASS offline desktop')
   app.quit()
 }).catch(fail)
