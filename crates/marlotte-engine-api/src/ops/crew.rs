@@ -68,8 +68,20 @@ pub struct Message {
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PendingDelivery {
+    pub id: String,
+    pub scope: String,
+    pub role: String,
+    pub epoch: u64,
+}
+
+/// Counts include pending records beyond the oldest 32 in each direction.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Inbox {
     pub messages: Vec<Message>,
+    pub incoming_count: u64,
+    pub outgoing_count: u64,
+    pub outgoing: Vec<PendingDelivery>,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

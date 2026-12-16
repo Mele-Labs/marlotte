@@ -169,7 +169,24 @@ mod offline {
                 json!({"scope":"voyage:local","role":"review","epoch":1,"body":n.to_string()});
             assert!(apply(&db, "mate", "send", message, &n.to_string()).ok);
         }
+        let snapshot = |who: &str| apply(&db, who, "inbox", json!({}), "").result.unwrap();
+        let sent = snapshot("mate");
+        let received = snapshot("worker");
+        assert_eq!(sent["incoming_count"], 0);
+        assert_eq!(sent["outgoing_count"], 33);
+        assert_eq!(sent["outgoing"].as_array().unwrap().len(), 32);
+        assert_eq!(received["incoming_count"], 33);
+        assert_eq!(received["outgoing_count"], 0);
+        assert_eq!(received["outgoing"], json!([]));
         let first = unread(&db, "worker");
+        for (i, message) in first.iter().enumerate() {
+            assert_eq!(
+                sent["outgoing"][i],
+                json!({
+                    "id": message["id"], "scope":"voyage:local","role":"review","epoch":1
+                })
+            );
+        }
         assert_eq!(first.len(), 32);
         assert_eq!(first, unread(&db, "worker"));
         assert_eq!(first[0]["body"], "0");
@@ -177,6 +194,19 @@ mod offline {
         let next = unread(&db, "worker");
         assert_eq!(next[..31], first[1..]);
         assert_eq!(next[31]["body"], "32");
+        assert_eq!(snapshot("worker")["incoming_count"], 32);
+        let remaining = snapshot("mate");
+        assert_eq!(remaining["outgoing_count"], 32);
+        assert_eq!(remaining["outgoing"][31]["id"], next[31]["id"]);
+        assert_eq!(remaining["outgoing"][0]["id"], first[1]["id"]);
+        assert!(set(&db, "first-mate", "successor", 1, "replace").ok);
+        assert!(!apply(&db, "mate", "inbox", json!({}), "").ok);
+        assert_eq!(
+            snapshot("successor"),
+            json!({"messages":[],"outgoing":[],
+            "incoming_count":0,"outgoing_count":0})
+        );
+        assert_eq!(unread(&db, "worker"), next);
     }
 
     #[test]
@@ -362,5 +392,43 @@ mod offline {
             .unwrap();
         assert_eq!(current["members"][1]["contact"], "direct");
         assert_eq!(current["members"][1]["epoch"], 2);
+    }
+
+    #[test]
+    fn both_pages_and_counts_observe_one_snapshot_during_ack() {
+        // One self-addressed fixture appears on both sides of the same mailbox.
+        // A concurrent ack must remove it from both, or neither, in one read.
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Engine::open(tmp.path()).unwrap();
+        let other = Engine::open(tmp.path()).unwrap();
+        assert!(set(&db, "first-mate", "mate", 0, "create").ok);
+        let message =
+            json!({"scope":"voyage:local","role":"first-mate","epoch":1,"body":"private"});
+        let sent = apply(&db, "mate", "leave", message, "send").result.unwrap();
+        let read = || apply(&db, "mate", "inbox", json!({}), "").result.unwrap();
+        let before = read();
+        assert_eq!(before["incoming_count"], 1);
+        assert_eq!(before["outgoing_count"], 1);
+        assert_eq!(before["messages"][0]["id"], sent["id"]);
+        assert_eq!(
+            before["outgoing"][0],
+            json!({"id":sent["id"],"scope":"voyage:local",
+            "role":"first-mate","epoch":1})
+        );
+        let gate = Arc::new(std::sync::Barrier::new(2));
+        let ready = gate.clone();
+        let ack = std::thread::spawn(move || {
+            ready.wait();
+            apply(&other, "mate", "ack", sent, "ack")
+        });
+        gate.wait();
+        let during = read();
+        assert!(ack.join().unwrap().ok);
+        let after = read();
+        assert_eq!(
+            after,
+            json!({"messages":[],"outgoing":[],"incoming_count":0,"outgoing_count":0})
+        );
+        assert!(during == before || during == after);
     }
 }

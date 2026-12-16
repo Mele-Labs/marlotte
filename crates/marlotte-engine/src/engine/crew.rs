@@ -5,7 +5,7 @@ use crate::{ids::ulid, store::Internal};
 use marlotte_engine_api::{
     crew::{
         CheckIn, Contact, Delivery, Enrollment, Inbox, ListedMember, Member, Members, Message,
-        MessageId, SendMessage,
+        MessageId, PendingDelivery, SendMessage,
     },
     Caller, CallerKind, EngineError, ErrorCode, Grants, NoInput, Via,
 };
@@ -363,7 +363,41 @@ pub(super) fn inbox(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Inbox> {
         .internal()?
         .collect::<rusqlite::Result<_>>()
         .internal()?;
-    Ok(Inbox { messages })
+    // Dispatch keeps both pages and the unpaged counts in one transaction.
+    // Bind to the original session, never to the current occupant of its role.
+    let (incoming_count, outgoing_count) = ctx
+        .db
+        .query_row(
+            "SELECT (SELECT count(*) FROM crew_mail WHERE recipient=?1),
+                (SELECT count(*) FROM crew_mail WHERE sender=?1)",
+            [&ctx.caller.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .internal()?;
+    let mut sent = ctx
+        .db
+        .prepare(
+            "SELECT id,scope,role,epoch FROM crew_mail WHERE sender=?1 ORDER BY rowid LIMIT 32",
+        )
+        .internal()?;
+    let outgoing = sent
+        .query_map([&ctx.caller.id], |row| {
+            Ok(PendingDelivery {
+                id: row.get(0)?,
+                scope: row.get(1)?,
+                role: row.get(2)?,
+                epoch: row.get(3)?,
+            })
+        })
+        .internal()?
+        .collect::<rusqlite::Result<_>>()
+        .internal()?;
+    Ok(Inbox {
+        messages,
+        incoming_count,
+        outgoing_count,
+        outgoing,
+    })
 }
 
 pub(super) fn ack(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<MessageId> {

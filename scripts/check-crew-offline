@@ -93,10 +93,19 @@ assert len(call("design", "list")["result"]["members"]) == 3
 assert not call("design", "send", scope="mission:desktop", role="ux-principal",
                 epoch=1, body="Out of scope", idempotency_key="outside")["ok"]
 print("PASS observer, scope and duplicate role names")
+# Observe the same peers across a coordinator swap. Never use the actual Ship.
+prior = mcp("prior", "list")["result"]["members"]
+peers = [row for row in prior if row["role"] != "first-mate"]
+assert mcp("prior", "inbox")["result"] == dict(
+    messages=[], outgoing=[], incoming_count=0, outgoing_count=0)
 assert enroll("first-mate", "successor", "claude", epoch=1)["ok"]
 assert not call("prior", "list")["ok"]
 assert mcp("successor", "set") is None
 rows = mcp("successor", "list")["result"]["members"]
+assert peers == [row for row in rows if row["role"] != "first-mate"]
+for actor in ("build", "design"):
+    assert call(actor, "list")["result"]["members"] == rows
+assert not mcp("prior", "presence", status="busy", epoch=1, idempotency_key="late")["ok"]
 ux, = [r for r in rows if r["role"] == "ux-principal"]
 assert ux["provider"] == "codex" and ux["session"] == "design"
 note = dict(scope=ux["scope"], role=ux["role"], epoch=ux["epoch"],
@@ -155,6 +164,30 @@ one, = call("build", "inbox")["result"]["messages"]
 assert one["id"] == replies[0]["result"]["id"]
 assert call("build", "ack", id=one["id"], idempotency_key="final")["ok"]
 print("PASS eight local submissions, one message, one receipt")
+
+# Simulate a caller losing stdout after commit. Discover pending delivery
+# without resending or assuming that a matching role identifies the request.
+missing = dict(note, role="architecture", idempotency_key="lost-response")
+subprocess.run([exe, "call", ship, ticket("successor"), "crew.leave"],
+               input=json.dumps(missing), text=True, env={}, check=True,
+               stdout=subprocess.DEVNULL, timeout=10)
+snapshot = mcp("successor", "inbox")["result"]
+assert snapshot == call("successor", "inbox")["result"]
+assert snapshot["incoming_count"] == 0 and snapshot["outgoing_count"] == 1
+pending, = snapshot["outgoing"]
+received = call("build", "inbox")["result"]
+assert received["incoming_count"] == 1 and received["outgoing_count"] == 0
+original, = received["messages"]
+assert pending == dict(id=original["id"], role="architecture", scope="ship", epoch=1)
+assert original["body"] == missing["body"]
+assert mcp("observer", "inbox") is None and mcp("owner", "inbox") is None
+assert not call("prior", "inbox")["ok"]
+assert not mcp("design", "inbox")["result"]["outgoing"]
+assert call("build", "ack", id=pending["id"], idempotency_key="reconciled")["ok"]
+empty = dict(messages=[], outgoing=[], incoming_count=0, outgoing_count=0)
+assert mcp("successor", "inbox")["result"] == call("build", "inbox")["result"] == empty
+assert mcp("successor", "delivery", id=pending["id"])["result"]["status"] == "acknowledged"
+print("PASS missing send response reconciled across CLI and MCP without a second send")
 
 # A different Ship, a symlink or a changed ticket cannot select this actor.
 foreign = ship.with_name(ship.name + "-other")
