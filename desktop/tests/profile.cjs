@@ -355,11 +355,53 @@ assert.equal(assess(tidied, dev, (phase) => {
 assert.equal(listings, 1, 'no re-read needed')
 console.log('identity PASS entries removed mid-read are not reported as damage')
 
+// On macOS, cleanup can observe a zero-link stat after assessment saw
+// one link. Supply the real unlinked inode at the last scratch check.
+function pendingRace(replace, verdict) {
+  const bytes = record({})
+  const dir = seeded(bytes)
+  const pending = dir + '/profile.pending-' + 'b'.repeat(32)
+  const outside = path.dirname(dir) + '/outside'
+  fs.writeFileSync(pending, '{}', { mode: 0o600 })
+  const fd = fs.openSync(pending, 'r')
+  const original = fs.lstatSync
+  let checks = 0
+  try {
+    fs.lstatSync = function (file, ...args) {
+      // First the identity comparison, then assessment, then cleanup.
+      if (file !== pending || ++checks !== 3) return original(file, ...args)
+      assert.equal(fs.fstatSync(fd).nlink, 1)
+      fs.unlinkSync(pending)
+      const removed = fs.fstatSync(fd)
+      assert.equal(removed.nlink, 0)
+      if (replace) {
+        fs.writeFileSync(outside, 'keep', { mode: 0o600 })
+        fs.linkSync(outside, pending)
+      }
+      return removed
+    }
+    assert.equal(identify(dir, dev).verdict, verdict)
+  } finally {
+    fs.lstatSync = original
+    fs.closeSync(fd)
+  }
+  assert(checks >= 3)
+  assert.equal(fs.readFileSync(dir + '/profile', 'utf8'), bytes)
+  assert.equal(fs.statSync(dir + '/profile').nlink, 1)
+  if (replace) {
+    assert.equal(fs.statSync(outside).nlink, 2)
+    assert.equal(fs.readFileSync(pending, 'utf8'), 'keep')
+  } else assert.deepEqual(fs.readdirSync(dir), ['profile'])
+}
+pendingRace(false, 'compatible')
+pendingRace(true, 'unsafe')
+console.log('identity PASS pending unlink reassessed, foreign replacement preserved')
+
 // Separate processes initializing one root agree on one identity. Each call
 // ends compatible, or interrupted, which means call again. Never damage.
 const { spawnSync } = require('node:child_process')
 const worker = `const { identify } = require(${JSON.stringify(path.resolve(__dirname, '../profile.cjs'))})
-try { process.stdout.write(identify(process.argv[1], { kind: 'development', schema: 1 }).verdict) }
+try { process.stdout.write(JSON.stringify(identify(process.argv[1], { kind: 'development', schema: 1 }))) }
 catch (e) { process.stdout.write('threw ' + e.code) }`
 const launcher = `const { spawn } = require('node:child_process')
 const runs = Array.from({ length: 6 }, () => new Promise((done) => {
@@ -372,7 +414,14 @@ for (let round = 0; round < 15; round++) {
   const contested = fresh()
   const r = spawnSync(process.execPath, ['-e', launcher, contested], { encoding: 'utf8', timeout: 20000 })
   assert.equal(r.status, 0, r.stderr)
-  for (const v of JSON.parse(r.stdout)) outcomes[v] = (outcomes[v] || 0) + 1
+  const results = JSON.parse(r.stdout)
+  assert.equal(results.length, 6)
+  const published = JSON.parse(fs.readFileSync(contested + '/profile'))
+  for (const result of results) {
+    const { verdict, identity } = JSON.parse(result)
+    outcomes[verdict] = (outcomes[verdict] || 0) + 1
+    if (verdict === 'compatible') assert.deepEqual(identity, published)
+  }
   assert.deepEqual(fs.readdirSync(contested), ['profile'])
   assert.equal(fs.statSync(contested + '/profile').nlink, 1)
 }
