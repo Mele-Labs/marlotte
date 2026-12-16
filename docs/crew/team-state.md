@@ -1,4 +1,19 @@
-# Team checkpoint · 05-X1 transfer
+# Team checkpoint · Build Marlotte · 16 December 2026
+
+Local integration 9fced43 includes the supervised fixture, development update rehearsal and UX Lab. Read [startup](README.md) and check the local board for ownership and newer evidence. This record grants no execution permission. Keep the desktop as the owner’s view. Use the Engine directly for supported work.
+
+| Area | Demonstrated offline | Still open |
+|---|---|---|
+| First mate | [Headless start and recovery](../headless.md) with an unapproved plan. A separate assignment host supports CLI and MCP receipts and evidence. | Show one scoped assignment and the same evidence through desktop and headless clients. Do not share stores by copying files. |
+| Engineering A | [Supervision test](../../crates/marlotte-engined/examples/workspace_interaction/assignment.md) starts distinct deterministic First mate and crew processes. The crew edits a disposable greeting. Reconnect preserves one attempt. Stop after the edit preserves the patch. | Test supervisor loss during execution and reconciliation before any retry. No general coding agent or live authentication proved. |
+| Architecture | [Development update rehearsal](../headless.md#preview-a-development-engine-update) uses isolated preview, drained activation and compatible rollback preserving newer data. | Durable build selection, restart recovery and active-work holds. No installed updater or migration. |
+| UX | [Lab](../../workspace/tools/ux-lab/README.md) reports specimen differences. [Findings](../design/reviews/2026-12-16-workspace-implementation.md) remain open. | Review actual supervision, intervention and update states. Lab reports alone cannot grant UX acceptance. |
+
+On handoff record the revision, role, live attempts, authority, receipt and evidence locations, remaining work and holds. Distinguish an external client reporting work from a worker launched by the execution host. Keep real provider access, installation and publication on hold. Never restart an uncertain attempt to discover its outcome.
+
+---
+
+## Historical 05-X1 transfer
 
 Coordination transferred from Architecture to First mate after the UX thread changeover. Baseline handoff/05-x1 at 5e868896e07b9dee92426ae02ca42d9d265dbe0a. Refresh from incoming handbacks. This is a snapshot, not live status.
 
