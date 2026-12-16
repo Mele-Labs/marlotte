@@ -7,6 +7,9 @@
 // preview      Disposable: <base>/preview. The caller supplies the base.
 // test         Disposable: <base>/test. The caller supplies the base.
 //
+// A disposable profile may keep the folder name its packaging slot used
+// (dev, preview or test), so existing harnesses find their roots.
+//
 // A disposable root may never equal, contain or sit inside a protected
 // location: the persistent development root, Marlotte's production data
 // (<appData>/Marlotte, which holds the default Engine home) or an Engine
@@ -78,25 +81,36 @@ function developmentRoots(appData, home) {
   return [path.join(appData, persistentName), path.join(home, 'Library', 'Application Support', persistentName)]
 }
 
-// resolve({ kind, appData, base, env, home }) -> { kind, root, persistent }
+const folders = ['dev', 'preview', 'test']
+
+// resolve({ kind, appData, base, folder, env, home }) -> { kind, root, persistent }
 // home defaults to the user's home directory and exists only for tests.
-function resolve({ kind, appData, base, env = process.env, home = require('node:os').homedir() } = {}) {
+function resolve({ kind, appData, base, folder, env = process.env, home = require('node:os').homedir() } = {}) {
   if (!kinds.includes(kind)) throw refuse('unknown profile kind')
   appData = absolute(appData, 'appData')
   home = absolute(home, 'home')
   if (kind === 'development') {
-    if (base !== undefined) throw refuse('the development profile has no override')
+    if (base !== undefined || folder !== undefined) throw refuse('the development profile has no override')
     const root = path.join(appData, persistentName)
     const resolved = real(root)
     for (const p of productionRoots(appData, env, home))
       if (overlaps(resolved, real(p))) throw refuse('development overlaps production data or an Engine home')
     return { kind, root, persistent: true }
   }
-  const root = path.join(absolute(base, 'base'), kind)
+  if (folder !== undefined && !folders.includes(folder)) throw refuse('unknown folder')
+  const root = path.join(absolute(base, 'base'), folder ?? kind)
   const resolved = real(root)
   for (const p of [...developmentRoots(appData, home), ...productionRoots(appData, env, home)])
     if (overlaps(resolved, real(p))) throw refuse(kind + ' overlaps protected data')
   return { kind, root, persistent: false }
 }
 
-module.exports = { resolve, kinds, persistentName, productionName }
+// True when a path equals, contains or sits inside any protected location.
+function guarded(p, { appData, env = process.env, home = require('node:os').homedir() } = {}) {
+  appData = absolute(appData, 'appData')
+  home = absolute(home, 'home')
+  const resolved = real(absolute(p, 'path'))
+  return [...developmentRoots(appData, home), ...productionRoots(appData, env, home)].some((q) => overlaps(resolved, real(q)))
+}
+
+module.exports = { resolve, guarded, kinds, persistentName, productionName }

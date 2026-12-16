@@ -51,11 +51,16 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'preload', 'profile', 'conversation'])
+for (const id of ['main', 'preload', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
 if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
-const root = base + '/' + profile
+// Only a plain development build opens the persistent profile, resolved at
+// run time. Every trial and every preview or test build stays disposable,
+// in the folder this slot names under base.
+const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
+const disposable = kind !== 'development'
+const root = disposable ? base + '/' + profile : undefined
 emit(
   'package.json',
   JSON.stringify({
@@ -65,7 +70,9 @@ emit(
     codex, assignment, development,
     main: assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
-    root,
+    profile: kind,
+    base: disposable ? base : undefined,
+    folder: disposable ? profile : undefined,
     pin,
     slot,
     schema: 1,
@@ -216,6 +223,7 @@ sign(app, true)
 run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
 const meta = JSON.stringify({
   pin,
+  profile: kind,
   root,
   slot,
   schema: 1,

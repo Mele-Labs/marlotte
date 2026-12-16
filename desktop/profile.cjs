@@ -363,19 +363,26 @@ function assess(root, expected, observe = () => {}) {
 // link(), which never replaces an existing name, so a concurrent or earlier
 // identity is never overwritten. `inject` simulates interruption in tests.
 // When a concurrent call removes this attempt's record before publication,
-// the attempt is repeated a bounded number of times.
-function identify(root, expected, inject = () => {}) {
+// the attempt is repeated a bounded number of times. `revalidate` is called
+// immediately before an absent root is created. If it does not return true,
+// nothing is created and the verdict is unsafe.
+function identify(root, expected, inject = () => {}, revalidate = () => true) {
   expected = expectation(expected)
   let result
   for (let attempt = 0; attempt < 3; attempt++) {
-    result = attemptIdentity(root, expected, inject)
+    result = attemptIdentity(root, expected, inject, revalidate)
     if (result.verdict !== 'interrupted') return result
   }
   return result
 }
-function attemptIdentity(root, expected, inject) {
+function attemptIdentity(root, expected, inject, revalidate) {
   let a = assess(root, expected)
   if (a.verdict === 'absent') {
+    let valid = false
+    try {
+      valid = revalidate() === true
+    } catch {}
+    if (!valid) return { verdict: 'unsafe' }
     try {
       fs.mkdirSync(root, { mode: 0o700 })
     } catch (e) {

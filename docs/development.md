@@ -233,17 +233,35 @@ Each profile's location is resolved at run time by `desktop/location.cjs`, indep
 | `development` | `~/Library/Application Support/Marlotte Development/`, persistent | None |
 | `preview`, `test` | `<base>/preview`, `<base>/test`, disposable | The caller's absolute base |
 
-A disposable root never equals, contains or sits inside the development root, Marlotte's production data in `~/Library/Application Support/Marlotte/`, or an Engine home named by `MARLOTTE_FLEET_HOME`. Those locations are derived from the user's home as well as from the application data folder the caller passes, because the Engine finds its default home from `HOME`. Paths are compared after resolving links and without regard to case or Unicode normalization. A dangling link is refused. The application data folder must be a real path: the development root inside a linked one reads as `unsafe`.
+A disposable root never equals, contains or sits inside the development root, Marlotte's production data in `~/Library/Application Support/Marlotte/`, or an Engine home named by `MARLOTTE_FLEET_HOME`. Those locations are derived from the user's home as well as from the application data folder the caller passes, because the Engine finds its default home from `HOME`. Paths are compared after resolving links and without regard to case or Unicode normalization. A dangling link is refused. The application data folder must be a real path: called directly, `identify` reports the development root inside a linked one as `unsafe`; at startup the host refuses it earlier as `location`.
 
-`identify` in `desktop/profile.cjs` assesses a root before writing anything. It creates a write-once `profile` identity, canonical JSON with the profile's kind and data schema, only in an empty root or one holding nothing but its own abandoned `profile.pending-<hex>` scratch, which it removes. A refusal (`wrong-kind`, `refuse-newer-data`, `migration-required`, `unknown-format`, `unreadable`, `unrecognized`, `unsafe`) leaves an existing root exactly as found. `unavailable` means the root could not be created. `interrupted` means concurrent calls repeatedly removed this call's record before it was published: call again. A damage verdict is reported only when two consecutive reads agree, so a concurrent initialization is not mistaken for damage. An interrupted initialization recovers on the next call. Publication uses a hard link, so it never replaces an identity that already exists. The identity must stay a private, single-link file, so a restore has to keep mode 0600. This decides only whether a build may use the data. Binary rollback, schema migration and data restoration stay separate, and F-ENG-04 remains open.
+`identify` in `desktop/profile.cjs` assesses a root before writing anything. It creates a write-once `profile` identity, canonical JSON with the profile's kind and data schema, only in an empty root or one holding nothing but its own abandoned `profile.pending-<hex>` scratch, which it removes. A refusal (`wrong-kind`, `refuse-newer-data`, `migration-required`, `unknown-format`, `unreadable`, `unrecognized`, `unsafe`) leaves an existing root exactly as found. `unavailable` means the root could not be created; at startup it also covers any file system error, such as a full disk. `interrupted` means concurrent calls repeatedly removed this call's record before it was published: call again. A damage verdict is reported only when two consecutive reads agree, so a concurrent initialization is not mistaken for damage. An interrupted initialization recovers on the next call. Publication uses a hard link, so it never replaces an identity that already exists. The identity must stay a private, single-link file, so a restore has to keep mode 0600. This decides only whether a build may use the data. Binary rollback, schema migration and data restoration stay separate, and F-ENG-04 remains open.
 
-Not yet used by the host. `desktop/main.cjs`, `desktop/package.mjs` and `desktop/recover.mjs` still bind every profile to `/private/tmp/d21-*`, which macOS clears on restart. Existing profiles there are neither imported nor modified. Using the durable root needs host wiring, packaging that also ships `location.cjs`, then installation, update and rollback on a Mac.
+The host uses this at startup through `desktop/startup.cjs`. Read in the source; not yet run on a Mac:
+
+| Build | Profile it opens |
+|---|---|
+| A plain `dev` build | The persistent development profile, only when `identify` returns `compatible` |
+| A `dev` build with a trial, and every `preview` or `test` build | A disposable root in the slot's folder under its `/private/tmp/d21-*` base. Harnesses seed control files there before launch, so these roots keep the private-folder check and carry no identity. Their location is still checked against protected data |
+
+Startup order in `desktop/main.cjs`:
+
+1. Point Chromium's paths at a private holding folder outside protected data, even when `TMPDIR` points there. Electron's default data folder for this app is the development profile itself, so it is never left in place. If no holding folder can be made, exit 4 at once, with no notice, before anything opens.
+2. Decide. For development, refuse a root whose parent folder is a link, resolve the location again immediately before creating the root, then `identify`. A changed location creates nothing. A file system error such as a full disk is a refusal, never a crash.
+3. Only on `compatible`, move Chromium's paths to the profile and take the single-instance lock. A second instance exits.
+4. Check the identity again, read only, before any profile data opens. If this check refuses, Chromium's single-instance lock files are already in the root; the person's data is not opened.
+5. On any refusal, open nothing. Move Chromium's paths to a fresh holding folder, show a warning with Quit as the only action, and exit with 3 for a confirmed mismatch or 4 when the profile could not be checked. Silent builds print the outcome as JSON on standard error instead.
+
+A plain `dev` build opens the persistent development profile on this Mac, from any worktree. While you iterate, run `test` or `preview` builds, which use disposable roots. Launching a plain `dev` build is a deliberate use of that profile.
+
+`desktop/recover.mjs` keeps its manifest, digest and signature checks, and selects a development build only when the profile is absent, empty or compatible. It reads the profile and never creates, repairs, migrates or restores it. Profiles under `/private/tmp` are never imported. Installation, update, rollback and restoration remain separate steps on a Mac.
 
 These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` to a private directory first.
 
 | Command | Needs | Mark |
 |---|---|---|
 | `node desktop/tests/location.cjs` | Node | Verified on Linux with Node 24.21.0 |
+| `node desktop/tests/startup.cjs` | Node | Verified on Linux with Node 24.21.0 |
 | `node desktop/tests/profile.cjs` | Node and the compiled workspace | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
 | `node desktop/tests/markdown.cjs` | Node and the compiled workspace | Verified on Linux, same versions |
 

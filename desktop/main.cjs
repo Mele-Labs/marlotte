@@ -1,27 +1,83 @@
-const { app, BrowserWindow, ipcMain, Menu, session, protocol } = require('electron')
+const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog } = require('electron')
 const { join } = require('node:path')
 protocol.registerSchemesAsPrivileged([
   { scheme: 'development', privileges: { standard: true, secure: true } },
 ])
-const { directory, desktop } = require('./profile.cjs')
-const model = require('./model/preferences')
-const { root, silent, codex } = require('./package.json')
-if (!/^\/private\/tmp\/d21-[\w-]+\/(dev|preview|test)$/.test(root)) throw Error('Unbound profile')
 process.umask(0o077)
-directory(root)
-app.setPath('userData', root)
-app.setPath('sessionData', root)
-app.setPath('logs', root)
-app.setPath('crashDumps', root)
+const fs = require('node:fs')
+const { desktop } = require('./profile.cjs')
+const startup = require('./startup.cjs')
+const model = require('./model/preferences')
+const pkg = require('./package.json')
+const { silent, codex } = pkg
+// Electron's default data folder for this app is the development profile
+// itself. Hold every Chromium path in a private folder until the profile
+// is verified, so nothing is written into an unverified profile.
+const where = { appData: app.getPath('appData') }
+// Without a holding folder nothing can start safely: exit 4 before ready,
+// with no notice, since a notice would itself need one.
+const hold = () => {
+  try {
+    return startup.holding(where)
+  } catch {
+    process.stderr.write(JSON.stringify({ refused: 'unavailable', certainty: 'uncertain' }) + '\n')
+    app.exit(4)
+    process.exit(4)
+  }
+}
+let holding = hold()
+const place = (dir) => ['userData', 'sessionData', 'logs', 'crashDumps'].forEach((name) => app.setPath(name, dir))
+place(holding)
+// app.exit emits no quit event, so each path releases the folder itself.
+const release = () => fs.rmSync(holding, { recursive: true, force: true })
 app.commandLine.appendSwitch('disable-background-networking')
 app.commandLine.appendSwitch('disable-component-update')
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
-if (!app.requestSingleInstanceLock()) app.exit(0)
-else {
-  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
-  app.whenReady().then(start).catch(() => app.exit(1))
+// decide and recheck return a refusal for every failure; they do not throw.
+let decision = startup.decide(pkg, where)
+if (decision.ok) {
+  place(decision.root)
+  release()
+  // Exclusive ownership is taken only in a verified profile.
+  if (!app.requestSingleInstanceLock()) app.exit(0)
+  else {
+    decision = startup.recheck(decision, pkg.schema)
+    if (decision.ok) {
+      if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+      app.whenReady().then(() => start(decision.root)).catch(() => app.exit(1))
+    } else refuse(decision)
+  }
+} else refuse(decision)
+// Open nothing. Say why, with Quit as the only action. Silent builds
+// report the outcome without a window.
+function refuse(outcome) {
+  // A refusal after the paths moved to the profile moves them back out, so
+  // the notice itself writes nothing into the refused profile.
+  const previous = holding
+  holding = hold()
+  place(holding)
+  fs.rmSync(previous, { recursive: true, force: true })
+  const code = outcome.certainty === 'confirmed' ? 3 : 4
+  if (silent) {
+    process.stderr.write(JSON.stringify({ refused: outcome.verdict, certainty: outcome.certainty }) + '\n')
+    release()
+    app.exit(code)
+    return
+  }
+  // Quitting from the menu while the notice is up ends the same way.
+  app.on('will-quit', (e) => {
+    e.preventDefault()
+    release()
+    app.exit(code)
+  })
+  app.whenReady()
+    .then(() => dialog.showMessageBox(startup.notice(outcome)))
+    .finally(() => {
+      release()
+      app.exit(code)
+    })
 }
-async function start() {
+async function start(root) {
   const port = desktop(root, model)
   const views = new Set()
   const url = 'development://local/index.html'

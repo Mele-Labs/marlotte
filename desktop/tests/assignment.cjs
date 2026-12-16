@@ -8,7 +8,10 @@ app.on('browser-window-created', (_, w) => {
   w.on('show', () => fail(Error('visible window')))
   w.on('focus', () => fail(Error('unexpected foreground focus')))
 })
-const root = require('./package.json').root
+// Test builds are disposable: their root is the slot's folder under base.
+const { base, folder } = require('./package.json')
+assert(typeof base === 'string' && typeof folder === 'string')
+const root = base + '/' + folder
 const log = (s) => fs.appendFileSync(root + '/report', s + '\n')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (fn) => {

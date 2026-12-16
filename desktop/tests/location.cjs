@@ -85,3 +85,12 @@ for (const [base, why] of [
 refused({ kind: 'development', appData: path.join(support, 'Marlotte') }, 'development inside production')
 assert.throws(() => resolve({ kind: 'test', appData, base: scratch, env, home: 'relative' }), /absolute/)
 console.log('location PASS protection independent of the appData passed')
+
+// A disposable profile can keep its slot's folder name, never another.
+assert.equal(resolve({ kind: 'test', appData, home, base: scratch, folder: 'dev', env }).root, path.join(scratch, 'dev'))
+assert.equal(resolve({ kind: 'preview', appData, home, base: scratch, folder: 'preview', env }).root, path.join(scratch, 'preview'))
+refused({ kind: 'test', base: scratch, folder: '../escape' }, 'folder outside the base')
+refused({ kind: 'test', base: scratch, folder: 'Marlotte Development' }, 'unknown folder')
+refused({ kind: 'development', folder: 'dev' }, 'development folder override')
+refused({ kind: 'test', base: path.join(appData, 'Marlotte Development', '..'), folder: 'dev', appData: path.join(appData, 'Marlotte Development', '..', 'dev') }, 'folder overlapping protected data')
+console.log('location PASS disposable folders limited to slot names')
