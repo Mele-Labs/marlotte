@@ -6,9 +6,9 @@ const { parseArgs } = require('node:util')
 
 const help = `Usage: scripts/ux-lab INPUT [options]
 Review a local PNG, static HTML, measured JSON, MP4, MOV, WebM or the journey fixture.
-  --json             Return one compact JSON object for an agent
+  --json             Show the first three review items and the full actions.json path
   --baseline PNG     Compare with an earlier screenshot of the same size
-  --map JSON         Use a screenshot's verified region map instead of guesses
+  --map JSON         Use a PNG's matching DOM measurements or region map
   --library JSON     Use another Ship's design contract
   --out DIR          Save in a new directory instead of private temporary storage
   --help             Show this guide
@@ -36,7 +36,7 @@ async function main() {
   const { run } = require('../workspace/tools/ux-lab/run.cjs')
   const dir = values.out ? path.resolve(values.out) :
     path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ux-lab-')), 'review')
-  process.exitCode = await run(dir, positionals[0], values.baseline, values.map, (summary, report) => {
+  process.exitCode = await run(dir, positionals[0], values.baseline, values.map, (summary, report, packet) => {
     const boards = report.cases.filter(c => c.board).map(c => path.join(dir, c.board))
     const failures = report.groups.filter(g => g.level === 'failure').length
     const result = {
@@ -45,12 +45,18 @@ async function main() {
       failures, review: report.groups.length - failures,
       annotations: report.cases.reduce((sum, c) => sum + (c.annotations?.length || 0), 0),
       rules: [...new Set(report.groups.map(g => g.rule))],
+      actions: path.join(dir, 'actions.json'),
+      input: positionals[0],
+      authority: packet.authority,
+      totalItems: packet.items.length,
+      firstPass: require('../workspace/tools/ux-lab/actions.cjs').firstPass(packet),
       board: boards[0] || null, boards: boards.length,
       report: path.join(dir, 'report.md'), data: path.join(dir, 'report.json'),
       limits: report.limits,
     }
     if (values.json) return console.log(JSON.stringify(result))
     console.log(report.ship + ' · ' + summary + ' · ' + result.annotations + ' annotations')
+    console.log('Actions  ' + result.actions)
     if (result.board) console.log((boards.length > 1 ? 'First board' : 'Board') + '  ' + result.board)
     console.log('Report  ' + result.report)
     console.log('Review required. See report for coverage and limits.')

@@ -3,6 +3,8 @@ const fs = require('node:fs')
 const path = require('node:path')
 const { createHash } = require('node:crypto')
 const { inspect, unpack } = require('./web.cjs')
+const { trace } = require('./trace.cjs')
+const { evidence, actions } = require('./actions.cjs')
 const { library, sidecar, detect } = require('./components.cjs')
 const { board } = require('./board.cjs')
 const { launch, specimen, snapshot } = require('./browser.cjs')
@@ -50,6 +52,9 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
     tools: sha(
       [
         'run.cjs',
+        'actions.cjs',
+        'trace.cjs',
+        'web.cjs',
         'metrics.cjs',
         'browser.cjs',
         'pixels.cjs',
@@ -74,8 +79,17 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
     const base = baseline && fs.readFileSync(baseline)
     if (base) report.baseline = sha(base)
     const im = decode(source)
-    const map = mapFile && JSON.parse(fs.readFileSync(mapFile, 'utf8'))
-    const pins = map ? sidecar(map, source, lib) : detect(im, lib)
+    const mapBytes = mapFile && fs.readFileSync(mapFile)
+    const map = mapBytes && JSON.parse(mapBytes)
+    if (mapBytes) report.map = sha(mapBytes)
+    let measured
+    if (map?.boxes) {
+      if (map.image !== report.source || map.viewport?.[0] !== im.width || map.viewport?.[1] !== im.height)
+        throw Error('Measurements do not match this PNG and viewport')
+      measured = inspect(map, lib)
+      evidence(measured, map, lib)
+    }
+    const pins = measured?.annotations ?? (map ? sidecar(map, source, lib) : detect(im, lib))
     const result = pixels(im, base && decode(base))
     if (result.bounds) {
       const [l, t, r, b] = result.bounds
@@ -97,8 +111,11 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
       'board.html',
       board(source, im.width, im.height, pins, map?.title || 'Screenshot review', lib.hash, lib.ship),
     )
-    report.cases.push({ id: 'image', ...result, board: 'board.html', annotations: pins })
-    report.limits.push('Pixels only. Fonts, semantics, text, contrast and behavior are unmeasured.')
+    report.cases.push({ id: 'image', ...result, ...measured, board: 'board.html', annotations: pins,
+      findings: result.findings.concat(measured?.findings || []) })
+    report.limits.push(measured
+      ? 'Replayed supplied DOM measurements bound to the PNG. Verify source claims and actual paint.'
+      : 'Pixels only. Fonts, semantics, text, contrast and behavior are unmeasured.')
   } else {
     report.limits.push(
       'Board highlights cover fully visible regions. Review the report for clipped or offscreen controls. Solid CSS color estimates only. Images, overlays, pseudo-elements and compositing need visual inspection. Reading and sizing prompts are heuristics.',
@@ -106,6 +123,7 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
     if (kind === 'json') {
       const data = JSON.parse(source)
       const result = inspect(data, lib)
+      evidence(result, data, lib)
       if (data.png) {
         const png = unpack(data)
         save(
@@ -175,6 +193,17 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
                 const m = await snapshot(page)
                 const shot = await page.screenshot({ animations: 'disabled' })
                 const result = inspect(m, lib)
+                evidence(result, m, lib, await trace(page, html, kind === 'journey', result.findings))
+                m.image = sha(shot)
+                const boxes = new Map(m.boxes.map(b => [b.at, b]))
+                for (const { at, evidence: proof } of result.findings) {
+                  const box = boxes.get(at)
+                  const ref = proof.matched?.find(d => d.file) || proof.markup
+                  if (box && !box.origin && ref) {
+                    const file = ref.file === 'INPUT' ? path.basename(input) : ref.file
+                    box.origin = file + ':' + ref.line + ':' + ref.column
+                  }
+                }
                 const pins = result.annotations
                 save(out, id + '.html', board(shot, width, 900, pins, id, lib.hash, lib.ship))
                 save(out, id + '.png', shot)
@@ -203,7 +232,7 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
     for (const pin of c.annotations || []) {
       if (
         (!c.components && pin.kind === 'gap') ||
-        (kind === 'png' && ['issue', 'review'].includes(pin.kind) && pin.label !== 'Changed pixels')
+        (kind === 'png' && !c.components && ['issue', 'review'].includes(pin.kind) && pin.label !== 'Changed pixels')
       )
         c.findings.push({
           rule: pin.kind === 'gap' ? 'unmapped' : 'annotation',
@@ -214,7 +243,7 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
     }
   for (const c of report.cases)
     for (const f of c.findings) {
-      const key = JSON.stringify(f)
+      const key = JSON.stringify({ rule: f.rule, level: f.level, at: f.at, detail: f.detail })
       if (!issues.has(key)) issues.set(key, [])
       issues.get(key).push(c.id)
     }
@@ -261,6 +290,16 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
         (ids.length > 1 ? ' and ' + (ids.length - 1) + ' others' : '') +
         ')',
     )
+  }
+  const packet = actions(report)
+  md.push('', '## First pass', '', '[All items and board locations](actions.json)', '')
+  for (const item of packet.items.slice(0, 10)) {
+    const ref = item.matched?.[0]?.file ? item.matched[0] : item.markup
+    const where = ref ? ref.file + ':' + ref.line + ':' + ref.column : item.declared || item.at
+    const change = item.suggestion
+      ? [item.reference, item.suggestion.from + ' → ' + item.suggestion.to, item.retest].join(' · ')
+      : item.next || item.observed
+    md.push('- **' + safe(item.label || item.rule) + '** · ' + safe(where) + ' · ' + safe(change))
   }
   md.push('', '## Coverage', '')
   if (kind === 'png') md.push('[Open annotated board](board.html)', '')
@@ -311,9 +350,10 @@ async function run(out, input, baseline, mapFile, complete = summary => console.
           c.accessibility,
       )
   }
+  save(out, 'actions.json', json(packet))
   save(out, 'report.json', json(report))
   save(out, 'report.md', md.join('\n') + '\n')
-  complete(summary, report)
+  complete(summary, report, packet)
   return failures ? 1 : 0
 }
 if (require.main === module)

@@ -24,6 +24,13 @@ function library(filename = path.resolve(__dirname, '../../../docs/design/compon
     hash: sha(source),
     ship: 'Marlotte',
     authority: 'docs/design/components.md',
+    remedies: [{
+      rule: 'ui-mono', selector: '.development .journey .step-number',
+      property: 'font-family', value: 'var(--mono)',
+      reference: 'docs/design/craftsmanship-addendum.md DC01 · UXR-20261216-workspace-16',
+      replacement: 'font-variant-numeric: tabular-nums;',
+      retest: 'Verify proportional type and aligned two-digit indices in Midnight and Fieldnotes.',
+    }],
     themes: [
       { id: 'midnight', scheme: 'dark' },
       { id: 'fieldnotes', scheme: 'light' },
@@ -121,6 +128,7 @@ function sidecar(map, bytes, lib) {
       rect: r.rect,
       kind: r.kind || match.kind,
       source: r.source || 'Reviewer map',
+      declared: typeof r.code === 'string' ? r.code.slice(0, 240) : undefined,
       label: r.label || match.label,
       description: (r.note || '') + (r.id ? ' ' + match.description : r.note ? '' : match.description),
     }

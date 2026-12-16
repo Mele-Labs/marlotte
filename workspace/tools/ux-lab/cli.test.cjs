@@ -21,6 +21,8 @@ test('single command locates the lab, returns one agent summary and protects pri
   const result = JSON.parse(first.stdout)
   assert.equal(result.status, 'review')
   assert.equal(result.boards, 1)
+  assert.equal(result.firstPass[0].rule, 'uniform')
+  assert.equal(JSON.parse(fs.readFileSync(result.actions)).items.length, 1)
   assert.equal(JSON.parse(fs.readFileSync(result.data)).cases[0].changed, 0)
   for (const name of [result.report, result.board]) assert(fs.statSync(name).size > 0)
   const repeat = invoke(...args)

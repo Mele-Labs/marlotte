@@ -38,6 +38,18 @@ function validate(p) {
   requireField(p.rules && Object.keys(p.rules).every((k) => limits.includes(k)), 'unknown rule')
   for (const k of limits) requireField(Number.isFinite(p.rules[k]) && p.rules[k] > 0, k)
   requireField(typeof p.authority === 'string' && p.authority.trim(), 'authority')
+  if (p.remedies !== undefined) {
+    requireField(Array.isArray(p.remedies), 'remedies')
+    for (const remedy of p.remedies) {
+      requireField(key(remedy?.rule) && key(remedy.property), 'remedy rule or property')
+      for (const field of ['selector', 'value', 'reference', 'replacement', 'retest']) {
+        const text = remedy[field]
+        requireField(typeof text === 'string' && text.trim() && text.length <= 240, 'remedy ' + field)
+      }
+    }
+    requireField(unique(p.remedies.map(r => JSON.stringify([r.rule,r.selector,r.property,r.value]))),
+      'duplicate remedy')
+  }
   for (const [role, values] of Object.entries(p.colors || {}))
     requireField(
       ['selected', 'accent'].includes(role) &&
@@ -67,6 +79,7 @@ if (require.main === module) {
     authority: 'docs/design/components.md · catalogue export with UX Lab screening defaults',
     themes: lib.themes,
     widths: lib.widths,
+    remedies: lib.remedies,
     colors: { selected: ['#263a46', '#d5e4d9'], accent: ['#86cbbb', '#2e5a44'] },
     rules: { minTargetPx: 24, minTextPx: 12, maxSentenceWords: 30, contrast: 4.5, largeContrast: 3 },
     components: [...lib.ids].map((id) => ({
