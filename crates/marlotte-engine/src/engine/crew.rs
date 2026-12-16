@@ -4,7 +4,8 @@ use super::Ctx;
 use crate::{ids::ulid, store::Internal};
 use marlotte_engine_api::{
     crew::{
-        CheckIn, Delivery, Enrollment, Inbox, Member, Members, Message, MessageId, SendMessage,
+        CheckIn, Contact, Delivery, Enrollment, Inbox, ListedMember, Member, Members, Message,
+        MessageId, SendMessage,
     },
     Caller, CallerKind, EngineError, ErrorCode, Grants, NoInput, Via,
 };
@@ -138,8 +139,21 @@ pub(super) fn list(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Members> {
         ORDER BY scope,role",
         )
         .internal()?;
+    let now = ctx.now_unix();
     let members = stmt
-        .query_map([filter], |row| member(row, ctx.now_unix()))
+        .query_map([filter], |row| {
+            // Use the same recipient projections as send and leave. An unknown
+            // status alone does not distinguish expiry from an explicit hold.
+            let member = member(row, now)?;
+            let contact = if fresh(&member) {
+                Contact::Direct
+            } else if member.status == "unknown" && fresh(&project(row, now, true)?) {
+                Contact::Deferred
+            } else {
+                Contact::Held
+            };
+            Ok(ListedMember { member, contact })
+        })
         .internal()?
         .collect::<rusqlite::Result<_>>()
         .internal()?;

@@ -34,6 +34,32 @@ def state_files(run):
     return {str(p.relative_to(run)): digest(p) for p in paths}
 
 
+def same_voyage(before, after, observer):
+    # The crew lives longer than the Voyage. A check-in can advance a role
+    # between two reads of the same sealed Voyage.
+    if not observer:
+        return before == after
+    old, new = dict(before), dict(after)
+    first = old.pop("crew", None)
+    latest = new.pop("crew", None)
+    if old != new or not first or not latest or latest != observer():
+        return False
+    indexed = {(r["scope"], r["role"]): r for r in latest}
+    if len(indexed) != len(latest):
+        return False
+    for member in first:
+        current = indexed.get((member["scope"], member["role"]))
+        if not current or current["epoch"] < member["epoch"]:
+            return False
+        if current["epoch"] == member["epoch"]:
+            if any(current[k] != member[k] for k in ("provider", "session")):
+                return False
+            if current["status"] != member["status"] and not (
+                    current["status"] == "unknown" and member["status"] in ("available", "busy")):
+                return False
+    return True
+
+
 def exercise(root, args, report):
     directory = root / "run"
     for name in ("home", "tmp", "chromium"):
@@ -46,6 +72,13 @@ def exercise(root, args, report):
             result = sp.run(argv, cwd=REPO, check=True, timeout=120, stdout=-1, stderr=log)
             log.write(result.stdout)
         return result.stdout.decode()
+
+    def observer():
+        exe, ship = args.crew
+        seen = json.loads(call(exe, "list", ship, ship / "tickets/observer"))
+        require(seen["ok"] and seen["receipt"]["op"] == "crew.list"
+                and seen["receipt"]["caller"]["id"] == "observer", "Unexpected roster witness")
+        return seen["result"]["members"]
 
     revision = call("git", "rev-parse", "HEAD").strip()
     tracked = call("git", "status", "--porcelain", "--", "desktop", "workspace", "scripts", "crates")
@@ -195,7 +228,8 @@ def exercise(root, args, report):
         before = state_files(directory)
         (root / f"{final}.json").rename(root / "before-reopen.json")
         desktop(False)
-        require(read(root / f"{final}.json") == view and state_files(directory) == before,
+        require(same_voyage(view, read(root / f"{final}.json"), observer if args.crew else None)
+            and state_files(directory) == before,
                 "Reopen changed stopped state")
         report.update(heads=frames, final=final, preserved=True, stopped=True, passed=True)
         return
@@ -219,7 +253,8 @@ def exercise(root, args, report):
     before = state_files(directory)
     (root / f"{final}.json").rename(root / "before-reopen.json")
     desktop(False)
-    require(read(root / f"{final}.json") == view and state_files(directory) == before,
+    require(same_voyage(view, read(root / f"{final}.json"), observer if args.crew else None)
+            and state_files(directory) == before,
             "Reopen changed the view or operator state")
     require((root / "build.log").read_text().count("PASS offline desktop") == 2,
             "Incomplete desktop run")

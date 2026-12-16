@@ -241,7 +241,9 @@ mod offline {
         }
         assert!(set(&db, "first-mate", "mate", 5, "restore").ok);
         assert!(check("mate", 6, "available", "fresh").ok);
-        assert_eq!(read()[0], slot("first-mate", "mate", 7));
+        let mut listed = slot("first-mate", "mate", 7);
+        listed["contact"] = json!("direct");
+        assert_eq!(read()[0], listed);
     }
 
     #[test]
@@ -291,5 +293,74 @@ mod offline {
         assert!(set(&db, "first-mate", "later-mate", 1, "handoff").ok);
         assert!(!delivery(&db, "mate").ok);
         assert!(!delivery(&db, "later-mate").ok);
+    }
+
+    #[test]
+    fn contact_is_recipient_only_and_distinguishes_expiry_from_a_hold() {
+        let tmp = tempfile::tempdir().unwrap();
+        let start = OffsetDateTime::UNIX_EPOCH;
+        let clock = Arc::new(ManualClock::new(start));
+        let db = Engine::open_with_clock(tmp.path(), clock.clone()).unwrap();
+        let states = ["available", "busy", "paused", "unknown", "vacant"];
+        for state in states {
+            let mut entry = slot(state, state, 0);
+            entry["status"] = json!(state);
+            if state == "vacant" {
+                entry["session"] = json!("");
+                entry["provider"] = json!("none");
+            }
+            let installed = apply(&db, "owner", "set", entry.clone(), state)
+                .result
+                .unwrap();
+            entry["epoch"] = json!(1);
+            assert_eq!(installed["member"], entry);
+            entry["contact"] = json!("direct");
+            assert!(!apply(&db, "owner", "set", entry, "inject").ok);
+        }
+        for (age, route) in [
+            (-1, "held"),
+            (0, "direct"),
+            (299, "direct"),
+            (300, "deferred"),
+            (301, "deferred"),
+        ] {
+            clock.set(start + Duration::seconds(age));
+            for who in ["owner", "observer", "busy"] {
+                let reply = apply(&db, who, "list", json!({}), "");
+                let members = reply
+                    .into_result::<marlotte_engine::api::crew::List>()
+                    .unwrap();
+                let rows = serde_json::to_value(members.members).unwrap();
+                assert_eq!(rows.as_array().unwrap().len(), states.len());
+                for (i, state) in states.iter().enumerate() {
+                    let row = &rows[i];
+                    assert_eq!(row["role"], *state);
+                    assert_eq!(row["epoch"], 1);
+                    assert_eq!(row["contact"], if i < 2 { route } else { "held" });
+                    assert_eq!(
+                        row["status"],
+                        if i < 2 && route != "direct" {
+                            "unknown"
+                        } else {
+                            *state
+                        }
+                    );
+                }
+            }
+        }
+        let refreshed = apply(
+            &db,
+            "busy",
+            "presence",
+            json!({"epoch":1,"status":"available"}),
+            "refresh",
+        );
+        assert!(refreshed.ok);
+        assert!(refreshed.result.unwrap()["member"].get("contact").is_none());
+        let current = apply(&db, "observer", "list", json!({}), "")
+            .result
+            .unwrap();
+        assert_eq!(current["members"][1]["contact"], "direct");
+        assert_eq!(current["members"][1]["epoch"], 2);
     }
 }
