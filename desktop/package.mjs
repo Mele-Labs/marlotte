@@ -88,6 +88,20 @@ if (observing) {
     emit(file,read(path.resolve(desktop,'../scripts',file)))
   const python = run('python3','-I','-B','-c','import sys;print(sys.executable)')
   buildPlan = {version:1, operator:{directory,bin,session,python,reader,readerHash:sha(read(reader)),planHash:plan && sha(plan)}}
+  // Optional observer for one explicitly selected private Ship. Never package a ticket.
+  const crewIndex = process.argv.indexOf('--crew', 8)
+  if (crewIndex !== -1) {
+    const [exe, root] = process.argv.slice(crewIndex+1)
+    const identity = path.join(root,'identity')
+    const observer = path.join(root,'tickets','observer')
+    for (const file of [exe,root,identity,observer]) {
+      const info = fs.lstatSync(file)
+      assert(fs.realpathSync(file) === file && info.uid === process.getuid() &&
+        (file === root ? info.isDirectory() : info.isFile()) &&
+        !(info.mode & (file === exe ? 0o022 : 0o077)))
+    }
+    buildPlan.operator.crew = {exe,root,hash:sha(read(exe)),identity:sha(read(identity))}
+  }
   if (compose || process.argv[8] === '--control') {
     const tools = ['voyage-control','marlotte-work','voyage-view','voyage-offline',
       'crewlib/roles.py','crewlib/protocol.py','crewlib/supervise.py']

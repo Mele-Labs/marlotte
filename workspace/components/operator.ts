@@ -1,8 +1,10 @@
+import { crewHTML, type CrewMember } from './crew'
 import { messageBody } from './presentation'
 import { richHTML } from './rich'
 import { escape as e } from '../design/ui'
 
 export type OperatorView = {
+  crew?: CrewMember[]
   simulation?: boolean
   control?: 'review' | 'stop' | 'stopping' | 'held' | 'busy' | 'finished'
   notice?: string
@@ -159,6 +161,7 @@ export function operatorHTML(s: OperatorView): string {
     <h2>Repository checks</h2>
     ${s.simulation ? '<p>Phases track local checks. Review the evidence to judge whether the goal was met.</p>' : ''}
     ${s.steps.map((step,i) => row(step,i,s.control === 'finished' || s.mode === 'paused', s.simulation)).join('')}
+    ${crewHTML(s.crew)}
     <section data-accounts><h2>Provider readiness</h2>
       <p class="journey-note">This Voyage uses no provider accounts.</p>
       ${providers || '<p>Readiness unavailable.</p>'}

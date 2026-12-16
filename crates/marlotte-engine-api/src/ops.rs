@@ -73,6 +73,9 @@ operation!(
     SettingsSet, "settings.set", 1, Some(Permission::SettingsWrite), true, SetSetting, SettingChanged
 );
 
+#[cfg(voyage_offline)]
+pub mod crew;
+
 /// The input of an operation that takes none: `{}`, or left out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +127,22 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<EventsSinceOp>(),
             OpInfo::of::<SettingsGet>(),
             OpInfo::of::<SettingsSet>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::List>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Set>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Send>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Read>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Ack>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Presence>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Leave>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::DeliveryStatus>(),
         ],
     }
 }

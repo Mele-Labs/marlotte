@@ -61,12 +61,31 @@ function stamp({directory, bin, reader}) {
   }).join(':')
 }
 
+// The registry has its own revision and availability. A failed read must
+// remove stale presence without hiding an unrelated Voyage or disabling Stop.
+async function roster(binding) {
+  const {exe,root,hash,identity} = binding
+  need(digest(exe)===hash && digest(join(root,'identity'))===identity)
+  const {stdout} = await call(exe,['list',root,join(root,'tickets','observer')],{
+    env:{},timeout:2000,maxBuffer:128*1024,
+  })
+  const {ok,receipt,result} = JSON.parse(stdout)
+  need(ok===true && receipt.op==='crew.list' && receipt.caller.id==='observer' &&
+    Array.isArray(result.members) && result.members.length<=256)
+  return result.members.map(({scope,role,provider,session,status,epoch})=>{
+    need([scope,role,provider,session,status].every(s=>typeof s==='string' && s.length<=80) &&
+      Number.isSafeInteger(epoch) && epoch>0)
+    return {scope,role,provider,session,status,epoch}
+  })
+}
+
 async function open(pkg, handle, broadcast) {
   const cfg = {...pkg.buildPlan.operator}
   const exists = name => fs.existsSync(join(cfg.directory,name))
   let closed = false, timer, view, previous, head = -1, generation = 0
   let held = false, running, stopping, confirming = false, notice = ''
 
+  let rosterDue = 0, members
   function decorate(s) {
     if (!cfg.control) return s
     let control = 'held'
@@ -92,7 +111,18 @@ async function open(pkg, handle, broadcast) {
       current = exists('closure.json') ? stamp(cfg) : undefined
       const data = current && current === previous && view ? view : await observe(cfg)
       if (data.recovery) next = data
-      else if (data.head >= head) next = decorate(data)
+      else if (data.head >= head) {
+        next = decorate(data)
+        if (cfg.crew) {
+          if (Date.now() >= rosterDue || Date.now() < rosterDue - 15000) {
+            const snapshot = await roster(cfg.crew).catch(()=>undefined)
+            if (closed || ticket !== generation) return
+            members = snapshot
+            rosterDue = Date.now() + (members ? 15000 : 2500)
+          }
+          next = {...next,crew:members}
+        }
+      }
     } catch { next = null }
     if (closed || ticket !== generation) return
     previous = current

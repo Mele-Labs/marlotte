@@ -549,6 +549,7 @@ fn unknown_op_and_versions() {
 }
 
 #[test]
+#[allow(unexpected_cfgs)]
 fn catalogue_lists_every_operation_with_schemas() {
     let h = Harness::new();
     let catalogue = h.ok("catalogue.list", Value::Null);
@@ -572,6 +573,22 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("events.since".into(), 1, json!("events.read")),
             ("settings.get".into(), 1, json!("settings.read")),
             ("settings.set".into(), 1, json!("settings.write")),
+            #[cfg(voyage_offline)]
+            ("crew.list".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.set".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.send".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.inbox".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.ack".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.presence".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.leave".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.delivery".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];

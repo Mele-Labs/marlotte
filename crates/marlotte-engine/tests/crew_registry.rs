@@ -1,0 +1,768 @@
+//! Offline crew v1 through the real dispatcher. See docs/crew/repeatable.md.
+//! These callers represent resolved local tickets. No message is a work grant.
+#![allow(unexpected_cfgs)]
+#![cfg(voyage_offline)]
+
+use marlotte_engine::api::{Call, Caller, CallerKind, ErrorCode, Grants, Reply, Via};
+use marlotte_engine::{Engine, ManualClock};
+use serde_json::{json, Value};
+use std::sync::{Arc, Barrier};
+use tempfile::TempDir;
+use time::{macros::datetime, Duration};
+
+fn owner() -> Caller {
+    Caller::socket(CallerKind::Service, "owner", Some(501))
+}
+
+fn agent(alias: &str) -> Caller {
+    Caller::socket(CallerKind::Agent, alias, Some(501))
+}
+
+fn call(db: &Engine, who: &Caller, op: &str, input: Value, key: &str) -> Reply {
+    db.dispatch(
+        Call {
+            op: format!("crew.{op}"),
+            v: Some(1),
+            input,
+            idempotency_key: (!key.is_empty()).then(|| key.to_owned()),
+        },
+        who,
+    )
+}
+
+fn ok(reply: Reply) -> Value {
+    assert!(reply.ok, "unexpected refusal: {:?}", reply.error);
+    assert_eq!(reply.receipt.v, Some(1));
+    reply.result.unwrap()
+}
+
+fn denied(reply: Reply) {
+    assert!(
+        !matches!(
+            reply.error.as_ref().map(|e| e.code),
+            Some(ErrorCode::Internal | ErrorCode::UnknownOp)
+        ),
+        "expected a policy refusal, got {:?}",
+        reply.error
+    );
+    assert!(
+        !reply.ok && reply.result.is_none(),
+        "unexpected access: {:?}",
+        reply.result
+    );
+}
+
+fn members(db: &Engine, who: &Caller) -> Vec<Value> {
+    ok(call(db, who, "list", json!({}), ""))["members"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn inbox(db: &Engine, who: &Caller) -> Vec<Value> {
+    ok(call(db, who, "inbox", json!({}), ""))["messages"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn member(scope: &str, role: &str, alias: &str, expected: u64) -> Value {
+    json!({"scope":scope,"role":role,"provider":"codex","session":alias,
+           "status":"available","epoch":expected})
+}
+
+fn register(db: &Engine, scope: &str, role: &str, alias: &str) {
+    let result = ok(call(
+        db,
+        &owner(),
+        "set",
+        member(scope, role, alias, 0),
+        alias,
+    ));
+    assert_eq!(result["member"], member(scope, role, alias, 1));
+}
+
+fn pair(db: &Engine) {
+    register(db, "ship", "first-mate", "mate-one");
+    register(db, "ship", "reviewer", "review-one");
+}
+
+fn note(epoch: u64) -> Value {
+    json!({"scope":"ship","role":"reviewer","epoch":epoch,"body":"Review the plan"})
+}
+
+#[test]
+fn only_local_owner_changes_members_and_cache_does_not_bypass_authority() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    let input = member("ship", "first-mate", "mate-one", 0);
+    let mut network = owner();
+    network.via = Via::Network;
+    let mut stripped = owner();
+    stripped.grants = Grants::none();
+    let set = |who: &Caller, key: &str| call(&db, who, "set", input.clone(), key);
+    denied(set(&owner(), ""));
+    for who in [
+        &network,
+        &stripped,
+        &agent("owner"),
+        &Caller::socket(CallerKind::Service, "other", None),
+    ] {
+        denied(set(who, "new"));
+    }
+    assert!(members(&db, &owner()).is_empty());
+    let first = set(&owner(), "new");
+    assert_eq!(first.receipt.id, set(&owner(), "new").receipt.id);
+    ok(first);
+    denied(set(&network, "new"));
+    denied(set(&stripped, "new"));
+    denied(set(&agent("mate-one"), "other"));
+    denied(call(&db, &agent("unknown"), "list", json!({}), ""));
+    assert_eq!(
+        members(&db, &owner()),
+        vec![member("ship", "first-mate", "mate-one", 1)]
+    );
+}
+
+#[test]
+fn exact_recipient_only_across_reopen_and_provider_handoff() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let sender = agent("mate-one");
+    let recipient = agent("review-one");
+    let mut spoof = note(1);
+    spoof["session"] = json!("review-one");
+    denied(call(&db, &sender, "send", spoof, "spoof"));
+    denied(call(&db, &sender, "send", note(0), "stale"));
+    denied(call(&db, &sender, "send", note(1), ""));
+    denied(call(&db, &owner(), "send", note(1), "owner"));
+    assert!(inbox(&db, &recipient).is_empty());
+    let sent = ok(call(&db, &sender, "send", note(1), "send-one"));
+    let id = sent["id"].clone();
+    assert!(!id.is_null());
+    drop(db);
+    let db = Engine::open(dir.path()).unwrap();
+    assert_eq!(ok(call(&db, &sender, "send", note(1), "send-one")), sent);
+    let mut changed = note(1);
+    changed["body"] = json!("Changed");
+    denied(call(&db, &sender, "send", changed, "send-one"));
+    let expected = json!({"id":id,"scope":"ship","role":"reviewer","epoch":1,
+                          "from":"first-mate","session":"mate-one","body":"Review the plan"});
+    let ack = json!({"id":id});
+    denied(call(&db, &owner(), "inbox", json!({}), ""));
+    denied(call(
+        &db,
+        &sender,
+        "inbox",
+        json!({"session":"review-one"}),
+        "",
+    ));
+    assert!(inbox(&db, &sender).is_empty());
+    denied(call(&db, &sender, "ack", ack.clone(), "wrong"));
+    denied(call(&db, &recipient, "ack", ack.clone(), ""));
+    let mut next = member("ship", "reviewer", "review-two", 1);
+    next["provider"] = json!("claude");
+    denied(call(&db, &owner(), "set", next.clone(), "unread"));
+    assert_eq!(inbox(&db, &recipient), vec![expected]);
+    let acknowledged = ok(call(&db, &recipient, "ack", ack.clone(), "ack-one"));
+    assert_eq!(acknowledged, ack);
+    assert_eq!(
+        ok(call(&db, &recipient, "ack", ack, "ack-one")),
+        acknowledged
+    );
+    assert!(inbox(&db, &recipient).is_empty());
+    let installed = ok(call(&db, &owner(), "set", next.clone(), "replace"));
+    next["epoch"] = json!(2);
+    assert_eq!(installed["member"], next);
+    denied(call(&db, &recipient, "list", json!({}), ""));
+    denied(call(&db, &recipient, "inbox", json!({}), ""));
+    denied(call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "reviewer", "review-one", 2),
+        "recycle",
+    ));
+    denied(call(&db, &sender, "send", note(1), "old-epoch"));
+    let new_recipient = agent("review-two");
+    assert!(inbox(&db, &new_recipient).is_empty());
+    ok(call(&db, &sender, "send", note(2), "fresh"));
+    assert_eq!(inbox(&db, &new_recipient).len(), 1);
+}
+
+#[test]
+fn ship_homes_and_scope_boundaries_are_independent() {
+    let dir = TempDir::new().unwrap();
+    let a = Engine::open(dir.path().join("a")).unwrap();
+    let b = Engine::open(dir.path().join("b")).unwrap();
+    pair(&a);
+    assert!(members(&b, &owner()).is_empty());
+    register(&a, "mission:build", "reviewer", "mission-one");
+    register(&a, "voyage:build", "reviewer", "voyage-one");
+    let mission = agent("mission-one");
+    denied(call(&a, &mission, "send", note(1), "cross-scope"));
+    assert!(inbox(&a, &agent("review-one")).is_empty());
+    denied(call(&b, &mission, "list", json!({}), ""));
+    denied(call(
+        &a,
+        &owner(),
+        "set",
+        member("ship", "other", "mission-one", 0),
+        "alias",
+    ));
+    assert_eq!(members(&a, &owner()).len(), 4);
+    assert_eq!(
+        members(&a, &mission),
+        vec![member("mission:build", "reviewer", "mission-one", 1)]
+    );
+}
+
+#[test]
+fn presence_expires_without_silently_refreshing_a_ticket() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    pair(&db);
+    clock.advance(Duration::seconds(299));
+    assert!(members(&db, &owner())
+        .iter()
+        .all(|m| m["status"] == "available"));
+    clock.advance(Duration::seconds(1));
+    let before = members(&db, &owner());
+    assert_eq!(before.len(), 2);
+    assert!(before
+        .iter()
+        .all(|m| m["status"] == "unknown" && m["epoch"] == 1));
+    denied(call(&db, &agent("mate-one"), "send", note(1), "expired"));
+    // Replaying a retained success cannot renew presence.
+    register(&db, "ship", "reviewer", "review-one");
+    assert_eq!(before, members(&db, &owner()));
+    ok(call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "first-mate", "mate-one", 1),
+        "renew-sender",
+    ));
+    denied(call(
+        &db,
+        &agent("mate-one"),
+        "send",
+        note(1),
+        "expired-target",
+    ));
+    ok(call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "reviewer", "review-one", 1),
+        "renew-target",
+    ));
+    denied(call(
+        &db,
+        &agent("mate-one"),
+        "send",
+        note(1),
+        "stale-target",
+    ));
+    ok(call(&db, &agent("mate-one"), "send", note(2), "renewed"));
+}
+
+#[test]
+fn two_connections_cannot_both_replace_the_same_epoch() {
+    let dir = TempDir::new().unwrap();
+    let a = Engine::open(dir.path()).unwrap();
+    let b = Engine::open(dir.path()).unwrap();
+    register(&a, "ship", "reviewer", "review-one");
+    let gate = Arc::new(Barrier::new(2));
+    let threads = [(a, "review-two"), (b, "review-three")].map(|(db, alias)| {
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            gate.wait();
+            call(
+                &db,
+                &owner(),
+                "set",
+                member("ship", "reviewer", alias, 1),
+                alias,
+            )
+        })
+    });
+    let replies = threads.map(|t| t.join().unwrap());
+    let winners: Vec<_> = replies.iter().filter(|r| r.ok).collect();
+    assert!(
+        replies.iter().any(|r| r
+            .error
+            .as_ref()
+            .is_some_and(|err| err.code == ErrorCode::StaleRevision)),
+        "loser must report stale epoch"
+    );
+    assert_eq!(winners.len(), 1, "inspect stale-epoch serialization");
+    let db = Engine::open(dir.path()).unwrap();
+    let rows = members(&db, &owner());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["epoch"], 2);
+    assert_eq!(rows[0], winners[0].result.as_ref().unwrap()["member"]);
+}
+
+#[test]
+fn observer_is_read_only_and_vacancy_cannot_receive() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    let observer = Caller::socket(CallerKind::Service, "observer", Some(501));
+    register(&db, "ship", "first-mate", "mate-one");
+    let mut vacant = member("ship", "reviewer", "", 0);
+    vacant["provider"] = json!("none");
+    vacant["status"] = json!("vacant");
+    denied(call(&db, &observer, "set", vacant.clone(), "observer"));
+    ok(call(&db, &owner(), "set", vacant, "vacant"));
+    denied(call(&db, &observer, "inbox", json!({}), ""));
+    denied(call(&db, &observer, "send", note(1), "observe"));
+    denied(call(&db, &agent("mate-one"), "send", note(1), "vacant"));
+    let before = members(&db, &owner());
+    assert_eq!(members(&db, &observer), before);
+    for scope in ["mission:", "voyage:../ship", "ship:other", "mission:Upper"] {
+        denied(call(
+            &db,
+            &owner(),
+            "set",
+            member(scope, "another", "second", 0),
+            "bad-scope",
+        ));
+    }
+    assert_eq!(members(&db, &owner()), before);
+}
+
+#[test]
+fn paused_member_can_clear_existing_mail_without_accepting_new_work() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let sender = agent("mate-one");
+    let recipient = agent("review-one");
+    let mut body = note(1);
+    body["body"] = json!("é".repeat(2049));
+    denied(call(&db, &sender, "send", body.clone(), "large"));
+    body["body"] = json!("é".repeat(2048));
+    let sent = ok(call(&db, &sender, "send", body.clone(), "limit"));
+    let mut pause = member("ship", "reviewer", "review-one", 1);
+    pause["status"] = json!("paused");
+    ok(call(&db, &owner(), "set", pause, "pause"));
+    denied(call(&db, &sender, "send", note(2), "to-paused"));
+    let mut reverse = note(1);
+    reverse["role"] = json!("first-mate");
+    denied(call(&db, &recipient, "send", reverse, "from-paused"));
+    let messages = inbox(&db, &recipient);
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["body"], body["body"]);
+    assert_eq!(messages[0]["epoch"], 1);
+    ok(call(&db, &recipient, "ack", sent, "clear"));
+    assert!(inbox(&db, &recipient).is_empty());
+}
+
+#[test]
+fn concurrent_send_or_replacement_never_redirects_the_message() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let other = Engine::open(dir.path()).unwrap();
+    let gate = Arc::new(Barrier::new(2));
+    let ready = gate.clone();
+    let send = std::thread::spawn(move || {
+        ready.wait();
+        call(&other, &agent("mate-one"), "send", note(1), "race-mail")
+    });
+    gate.wait();
+    let replace = call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "reviewer", "review-two", 1),
+        "new-ticket",
+    );
+    let sent = send.join().unwrap();
+    assert_ne!(
+        replace.ok, sent.ok,
+        "check unread and stale epoch in the same transaction"
+    );
+    drop(db);
+    let db = Engine::open(dir.path()).unwrap();
+    if replace.ok {
+        assert!(inbox(&db, &agent("review-two")).is_empty());
+        denied(call(&db, &agent("review-one"), "inbox", json!({}), ""));
+    } else {
+        let messages = inbox(&db, &agent("review-one"));
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["id"], ok(sent)["id"]);
+        denied(call(&db, &agent("review-two"), "inbox", json!({}), ""));
+    }
+}
+
+#[test]
+fn service_aliases_never_become_unreachable_recipients() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    for reserved in ["owner", "observer"] {
+        denied(call(
+            &db,
+            &owner(),
+            "set",
+            member("ship", "reviewer", reserved, 0),
+            reserved,
+        ));
+    }
+    assert!(members(&db, &owner()).is_empty());
+}
+
+#[test]
+fn retired_sender_cannot_replay_and_current_sender_cannot_change_provider_in_place() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let old = agent("mate-one");
+    let send = || call(&db, &old, "send", note(1), "old-mail");
+    let sent = ok(send());
+    let mut replacement = member("ship", "first-mate", "mate-one", 1);
+    replacement["provider"] = json!("claude");
+    denied(call(&db, &owner(), "set", replacement.clone(), "reuse"));
+    replacement["session"] = json!("mate-two");
+    ok(call(&db, &owner(), "set", replacement, "handoff"));
+    denied(send());
+    let messages = inbox(&db, &agent("review-one"));
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["id"], sent["id"]);
+    assert_eq!(messages[0]["session"], "mate-one");
+}
+
+#[test]
+fn duplicate_sends_across_connections_commit_one_delivery_and_replay_one_receipt() {
+    contend("Review the plan", "Review the plan");
+}
+
+#[test]
+fn conflicting_sends_across_connections_reject_the_loser_without_redirecting_mail() {
+    contend("Review this plan", "Review another plan");
+}
+
+fn contend(left: &'static str, right: &'static str) {
+    let dir = TempDir::new().unwrap();
+    let first = Engine::open(dir.path()).unwrap();
+    pair(&first);
+    let second = Engine::open(dir.path()).unwrap();
+    let gate = Arc::new(Barrier::new(2));
+    let threads = [(first, left), (second, right)].map(|(db, body)| {
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            let mut input = note(1);
+            input["body"] = json!(body);
+            gate.wait();
+            let reply = call(
+                &db,
+                &agent("mate-one"),
+                "send",
+                input.clone(),
+                "one-delivery",
+            );
+            (input, reply)
+        })
+    });
+    let replies = threads.map(|t| t.join().unwrap());
+    let db = Engine::open(dir.path()).unwrap();
+    let mail = inbox(&db, &agent("review-one"));
+    assert_eq!(mail.len(), 1);
+    let mut accepted = 0;
+    for (input, reply) in replies {
+        let replay = call(
+            &db,
+            &agent("mate-one"),
+            "send",
+            input.clone(),
+            "one-delivery",
+        );
+        if input["body"] == mail[0]["body"] {
+            accepted += 1;
+            assert!(
+                reply.ok,
+                "winning input must replay after serialization: {:?}",
+                reply.error
+            );
+            assert_eq!(reply.receipt.id, replay.receipt.id);
+            assert_eq!(reply.result, replay.result);
+            assert_eq!(mail[0]["id"], ok(replay)["id"]);
+        } else {
+            for rejection in [reply, replay] {
+                let error = rejection
+                    .error
+                    .expect("different input reused the winning key");
+                assert_eq!(error.code, ErrorCode::Refused);
+                assert_eq!(error.details["reason"], "idempotency_key_reused");
+            }
+        }
+    }
+    assert_eq!(accepted, if left == right { 2 } else { 1 });
+    assert_eq!(inbox(&db, &agent("review-one")), mail);
+}
+
+#[test]
+fn heartbeat_is_self_only_and_never_lifts_an_explicit_hold() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    pair(&db);
+    let reviewer = agent("review-one");
+    let beat = |epoch: u64, status: &str, key: &str| {
+        call(
+            &db,
+            &reviewer,
+            "presence",
+            json!({"epoch":epoch,"status":status}),
+            key,
+        )
+    };
+    let busy = json!({"epoch":1,"status":"busy"});
+    denied(call(&db, &owner(), "presence", busy, "service"));
+    denied(call(
+        &db,
+        &reviewer,
+        "presence",
+        json!({"epoch":1,"status":"busy","session":"mate-one"}),
+        "other",
+    ));
+    denied(beat(1, "busy", ""));
+    clock.advance(Duration::seconds(301));
+    let refreshed = ok(beat(1, "busy", "refresh"));
+    let mut expected = member("ship", "reviewer", "review-one", 2);
+    expected["status"] = json!("busy");
+    assert_eq!(refreshed["member"], expected);
+    assert!(members(&db, &owner())
+        .iter()
+        .any(|m| m["session"] == "mate-one" && m["status"] == "unknown" && m["epoch"] == 1));
+    denied(beat(1, "available", "stale"));
+    ok(beat(2, "paused", "hold"));
+    denied(beat(3, "available", "unpause"));
+    // A historic reply is not a current presence signal.
+    assert_eq!(ok(beat(1, "busy", "refresh")), refreshed);
+    let rows = members(&db, &owner());
+    assert!(rows
+        .iter()
+        .any(|m| m["session"] == "review-one" && m["status"] == "paused" && m["epoch"] == 3));
+    expected["status"] = json!("unknown");
+    expected["epoch"] = json!(3);
+    ok(call(&db, &owner(), "set", expected, "uncertain"));
+    denied(beat(4, "available", "clear-unknown"));
+    assert!(members(&db, &owner())
+        .iter()
+        .any(|m| m["session"] == "review-one" && m["status"] == "unknown" && m["epoch"] == 4));
+}
+
+fn delivery(db: &Engine, who: &Caller, message: &Value) -> Reply {
+    call(db, who, "delivery", message.clone(), "")
+}
+
+#[test]
+fn leave_queues_for_timed_out_claude_without_reactivating_or_reassigning() {
+    for status in ["available", "busy"] {
+        let dir = TempDir::new().unwrap();
+        let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+        let reopen = || Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+        let db = reopen();
+        let mut target = member("ship", "reviewer", "review-one", 0);
+        target["provider"] = json!("claude");
+        target["status"] = json!(status);
+        ok(call(&db, &owner(), "set", target, "target"));
+        clock.advance(Duration::seconds(300));
+        register(&db, "ship", "first-mate", "mate-one");
+        let sender = agent("mate-one");
+        let to = agent("review-one");
+        let before = members(&db, &owner());
+        assert!(before
+            .iter()
+            .any(|m| m["session"] == "review-one" && m["status"] == "unknown"));
+        denied(call(&db, &sender, "send", note(1), "not-live"));
+        let original = call(&db, &sender, "leave", note(1), "leave-1");
+        let receipt = original.receipt.id.clone();
+        let message = ok(original);
+        let id = message["id"].as_str().unwrap();
+        assert_eq!(message, json!({"id":id}));
+        assert_eq!(
+            members(&db, &owner()),
+            before,
+            "a note changed registry state"
+        );
+        denied(call(&db, &sender, "send", note(1), "still-not-live"));
+        drop(db);
+
+        let db = reopen();
+        let repeat = call(&db, &sender, "leave", note(1), "leave-1");
+        assert_eq!(repeat.receipt.id, receipt);
+        assert_eq!(ok(repeat), message);
+        denied(call(&db, &sender, "send", note(1), "leave-1"));
+        let pending = json!({"id":id,"status":"pending"});
+        assert_eq!(ok(delivery(&db, &sender, &message)), pending);
+        let mail = inbox(&db, &to);
+        assert_eq!(mail.len(), 1);
+        assert_eq!(mail[0]["id"], id);
+        assert_eq!(mail[0]["body"], note(1)["body"]);
+        assert_eq!(mail[0]["session"], "mate-one");
+        assert_eq!(
+            ok(delivery(&db, &sender, &message)),
+            pending,
+            "reading is not acknowledgement"
+        );
+        let next = member("ship", "reviewer", "review-two", 1);
+        denied(call(&db, &owner(), "set", next.clone(), "blocked"));
+        denied(call(&db, &sender, "ack", message.clone(), "wrong"));
+        assert_eq!(inbox(&db, &to), mail);
+        ok(call(&db, &to, "ack", message.clone(), "ack-1"));
+        ok(call(&db, &owner(), "set", next, "replace"));
+        drop(db);
+
+        let db = reopen();
+        assert_eq!(
+            ok(delivery(&db, &sender, &message)),
+            json!({"id":id,"status":"acknowledged"})
+        );
+        assert_eq!(ok(call(&db, &sender, "leave", note(1), "leave-1")), message);
+        assert!(inbox(&db, &agent("review-two")).is_empty());
+        denied(call(&db, &sender, "leave", note(1), "old-epoch"));
+    }
+}
+
+#[test]
+fn delivery_status_is_for_the_original_sender_only_even_after_role_handoff() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    register(&db, "ship", "other", "other-one");
+    let sender = agent("mate-one");
+    let recipient = agent("review-one");
+    let message = ok(call(&db, &sender, "send", note(1), "live-note"));
+    assert_eq!(
+        ok(delivery(&db, &sender, &message)),
+        json!({"id":message["id"],"status":"pending"})
+    );
+    for who in [
+        owner(),
+        Caller::socket(CallerKind::Service, "observer", Some(501)),
+        recipient.clone(),
+        agent("other-one"),
+    ] {
+        denied(delivery(&db, &who, &message));
+    }
+    denied(delivery(&db, &sender, &json!({"id":"msg_missing"})));
+    denied(delivery(
+        &db,
+        &recipient,
+        &json!({"id":message["id"],"session":"mate-one"}),
+    ));
+    ok(call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "first-mate", "mate-two", 1),
+        "handoff",
+    ));
+    denied(delivery(&db, &sender, &message));
+    denied(delivery(&db, &agent("mate-two"), &message));
+    ok(call(&db, &recipient, "ack", message.clone(), "ack"));
+    denied(delivery(&db, &agent("mate-two"), &message));
+}
+
+#[test]
+fn leave_does_not_override_an_owner_hold_or_an_inactive_sender() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    pair(&db);
+    register(&db, "mission:build", "first-mate", "foreign");
+    let sender = agent("mate-one");
+    let recipient = agent("review-one");
+    denied(call(&db, &sender, "leave", note(1), ""));
+    denied(call(&db, &agent("foreign"), "leave", note(1), "foreign"));
+    denied(call(&db, &sender, "leave", note(2), "future"));
+    let mut spoof = note(1);
+    spoof["from"] = json!("owner");
+    denied(call(&db, &sender, "leave", spoof, "spoof"));
+    clock.advance(Duration::seconds(301));
+    denied(call(&db, &sender, "leave", note(1), "expired-sender"));
+    ok(call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "first-mate", "mate-one", 1),
+        "renew",
+    ));
+    for (epoch, status) in [(1, "paused"), (2, "unknown"), (3, "vacant")] {
+        let mut update = member("ship", "reviewer", "review-one", epoch);
+        update["status"] = json!(status);
+        if status == "vacant" {
+            update["session"] = json!("");
+            update["provider"] = json!("none");
+        }
+        ok(call(&db, &owner(), "set", update, status));
+        let before = members(&db, &owner());
+        denied(call(&db, &sender, "leave", note(epoch + 1), status));
+        assert_eq!(before, members(&db, &owner()));
+        if status != "vacant" {
+            assert!(inbox(&db, &recipient).is_empty());
+        }
+    }
+}
+
+#[test]
+fn a_future_refresh_is_not_a_timed_out_recipient() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    register(&db, "ship", "reviewer", "review-one");
+    clock.advance(Duration::seconds(-1));
+    register(&db, "ship", "first-mate", "mate-one");
+    let sender = agent("mate-one");
+    denied(call(&db, &sender, "send", note(1), "future-live"));
+    denied(call(&db, &sender, "leave", note(1), "future-note"));
+    assert!(inbox(&db, &agent("review-one")).is_empty());
+}
+
+#[test]
+fn racing_note_and_handoff_cannot_deliver_to_a_successor() {
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+    let open = || Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    let db = open();
+    register(&db, "ship", "reviewer", "review-one");
+    clock.advance(Duration::seconds(301));
+    register(&db, "ship", "first-mate", "mate-one");
+    let other = open();
+    let gate = Arc::new(Barrier::new(2));
+    let ready = gate.clone();
+    let send = std::thread::spawn(move || {
+        ready.wait();
+        call(&other, &agent("mate-one"), "leave", note(1), "queue")
+    });
+    gate.wait();
+    let change = call(
+        &db,
+        &owner(),
+        "set",
+        member("ship", "reviewer", "review-two", 1),
+        "move",
+    );
+    let result = send.join().unwrap();
+    drop(db);
+    let db = open();
+    if change.ok {
+        denied(result);
+        assert!(inbox(&db, &agent("review-two")).is_empty());
+    } else {
+        denied(change);
+        let message = ok(result);
+        let mail = inbox(&db, &agent("review-one"));
+        assert_eq!(mail.len(), 1);
+        assert_eq!(mail[0]["id"], message["id"]);
+        assert_eq!(
+            ok(delivery(&db, &agent("mate-one"), &message))["status"],
+            "pending"
+        );
+    }
+}

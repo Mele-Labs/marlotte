@@ -6,6 +6,8 @@ Each command below has a mark. **Verified** means it was run from a clean checko
 
 For a local Voyage without Electron, see [Run the Engine without a window](headless.md).
 
+For local discovery across sessions, see [the offline crew registry](crew-registry.md). Check reported presence, ownership and the original receipts separately.
+
 ## Start an assignment
 
 Identify the revision you will change and the behaviour you can demonstrate there. The commands on this page describe the checkout that supplied their evidence. A design specimen, a passing example and a shipping capability answer different questions.
