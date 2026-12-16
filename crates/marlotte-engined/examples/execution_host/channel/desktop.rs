@@ -88,6 +88,8 @@ pub(super) fn serve(mut input: impl BufRead, mut out: impl Write) -> io::Result<
         (&mut input).take(26001).read_until(b'\n', &mut wire)?;
         let body = check(i + 1, &wire, &thread, false).ok_or_else(invalid)?;
         if i == 7 {
+            #[cfg(d3_crew)]
+            crew::perform(&body)?;
             #[cfg(d3_assignment)]
             {
                 expanded = match body.as_str() {

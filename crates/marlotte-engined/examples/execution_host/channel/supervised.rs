@@ -26,6 +26,9 @@ const CASES: [Mode; 11] = [
     Mode::Deadline,
 ];
 
+#[cfg(d3_crew)]
+#[path = "crew.rs"]
+mod crew;
 #[cfg(d22_desktop)]
 #[path = "desktop.rs"]
 mod desktop;
@@ -61,6 +64,10 @@ fn check_descriptors() -> io::Result<()> {
 // other than the single required interrupt on the two Stop paths.
 pub(crate) fn fixture_main() -> io::Result<u8> {
     let case = std::env::var("C3_CASE").map_err(|_| invalid())?;
+    #[cfg(d3_crew)]
+    if case == "OfflineCrew" {
+        return crew::worker();
+    }
     let mode = CASES
         .into_iter()
         .find(|m| format!("{m:?}") == case)
@@ -215,6 +222,8 @@ impl Supervised {
         command.env_clear();
         #[cfg(d22_desktop)]
         command.env("D22_THREAD", desktop::identity(incarnation));
+        #[cfg(d3_crew)]
+        crew::bind(&mut command, parent)?;
         let child = command
             .env("C3_CASE", format!("{mode:?}"))
             .current_dir(area.path())
@@ -308,6 +317,27 @@ impl Supervised {
             if state.last == expected
                 && (self.delivered || (!state.eof && self.worker.live().unwrap_or(false)))
             {
+                #[cfg(d3_crew)]
+                if expected == 18 {
+                    let receipt = self
+                        .area
+                        .as_ref()
+                        .and_then(|a| fs::read(a.path().join("crew.reaped")).ok());
+                    let Some(pid) = receipt
+                        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+                        .map(u32::from_be_bytes)
+                    else {
+                        break;
+                    };
+                    if pid <= 1 || pid == self.pid() {
+                        break;
+                    }
+                    eprintln!(
+                        "D3 offline first_mate={} crew={} reaped=true edit_checked=true",
+                        self.pid(),
+                        pid
+                    );
+                }
                 return true;
             }
             if state.eof {
@@ -380,7 +410,14 @@ impl Supervised {
             return false;
         };
         let path = area.path().to_owned();
-        let clean = fs::read_dir(&path).is_ok_and(|mut it| it.next().is_none());
+        let clean = fs::read_dir(&path).is_ok_and(|it| {
+            it.into_iter().all(|entry| {
+                cfg!(d3_crew)
+                    && entry.is_ok_and(|e| {
+                        e.file_name() == "crew.reaped" && e.file_type().is_ok_and(|t| t.is_file())
+                    })
+            })
+        });
         let disposed = area.close().is_ok() && matches!(path.try_exists(), Ok(false));
         if !clean || !disposed {
             self.worker.failed = true;

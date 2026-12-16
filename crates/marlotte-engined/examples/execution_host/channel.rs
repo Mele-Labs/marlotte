@@ -1,5 +1,17 @@
 //! Private single-stream transport. Only the host holds a Worker.
 #![allow(unexpected_cfgs)]
+#[cfg(all(
+    d3_crew,
+    not(all(
+        s5_offline,
+        s51_supervised,
+        d22_desktop,
+        d3_assignment,
+        d3_native,
+        not(any(s6_live, d3_mounted, d3_probe, d3_attended, c2_fixture, d22_attended))
+    ))
+))]
+compile_error!("d3_crew is exclusive to the offline native assignment fixture");
 use std::io::{self, Read, Write};
 use std::process::{Child, ChildStdin};
 use std::sync::{Arc, Condvar, Mutex};

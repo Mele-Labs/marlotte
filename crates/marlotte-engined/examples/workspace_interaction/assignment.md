@@ -27,3 +27,16 @@ The test simulates custody loss from a copied active checkpoint. Qualifying a re
 Add `--cfg d3_native` to the assignment flags and run native_test.py in place of assignment_test.py. This profile exercises recorded-shape synthetic Codex operations with a separate external test writer. Installed execution is disabled. The Engine supplies the objective alone and never scripts the change. Only the independent host can establish actual changes, checkpoint, test and preview evidence. Automatic trusted checks are restricted to the reviewed fixture source shape. Preserve any other edits for inspection.
 
 The authorized instructions projection identifies the exact intent, revision, Ship, assignment, text and disposition. Keep proposals and unsent drafts separate. In the native fixture Stop can also interrupt a running verification command. Confirm the command group has drained before recovery. Neither kind of interruption undoes edits. The provider permission profile is synthetic and requires separate effective-scope qualification before use.
+
+## Offline First mate and crew
+
+Use the private scratch directories and shared lock above. Add both `--cfg d3_native` and `--cfg d3_crew` to the assignment flags, rebuild both examples, then run these checks instead of assignment_test.py.
+
+```sh
+scripts/heavy cargo test --offline --frozen -p marlotte-engined --example execution_host -- crew::tests
+scripts/heavy /opt/homebrew/bin/python3 -I -B -S crates/marlotte-engined/examples/workspace_interaction/crew_test.py
+```
+
+The host starts a deterministic First mate process. It starts one crew child for an exact greeting edit, waits for exit and checks the resulting file before reporting. Look for three distinct First mate and crew pairs with reaped=true and edit_checked=true. Verification and preview use the existing host. Stop here occurs after the edit. It preserves the patch. The detached case closes the client before awaiting verification. Reopening and submitting the same intent must leave one attempt and the original modification time.
+
+Each case prints a retained private fixture path. Keep the enrollment and outcome files for inspection. This exercises a trusted fixture, not a general sandbox. No provider runs, and abrupt supervisor death during the child edit is outside this test.
