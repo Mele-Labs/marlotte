@@ -1882,3 +1882,17 @@ main-host.development {
 .development [data-operator-action] { max-width: 100%; white-space: normal; }
 .development [data-operator] #operator-scope { flex: 1 1 20em; color: var(--ink-2); }
 .development [data-operator-action="stop"] { border: var(--talk-rule) solid var(--muted); }
+
+.development [data-recovery] dl {
+  display: grid;
+  grid-template-columns: minmax(0, 12em) minmax(0, 1fr);
+  gap: var(--talk-space-16);
+  padding-block: var(--talk-space-16);
+  border-block: var(--pref-line) solid var(--divider);
+}
+.development [data-recovery] dt { font-weight: 600; }
+.development [data-recovery] dd { margin: 0; user-select: text; }
+@media (max-width: 48em) {
+  .development [data-recovery] dl { grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-6); }
+  .development [data-recovery] dd + dt { margin-top: var(--talk-space-12); }
+}

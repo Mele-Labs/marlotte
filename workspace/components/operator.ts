@@ -104,3 +104,31 @@ export function operatorHTML(s: OperatorView): string {
     <p class="journey-note">Session <code>${e(s.session)}</code> · Revision ${e(String(s.head))}</p>
   </section>`
 }
+
+export type RecoveryView = {
+  session: string
+  receipt: number | null
+  operation: string | null
+  pending: boolean
+  stopped: boolean
+  drain: 'unknown' | 'observed'
+}
+
+export function recoveryHTML(s: RecoveryView): string {
+  const receipt = s.receipt === null ? 'Unavailable' :
+    `<code>${e(String(s.receipt))}</code>${s.operation ? ' · <code>' + e(s.operation) + '</code>' : ''}`
+  return `<section class="journey" data-recovery tabindex="-1" aria-labelledby="recovery-title">
+    <h1 id="recovery-title">Voyage supervision lost</h1>
+    <p role="status"><strong>Current progress is unknown.</strong> Check the original records before repeating any work.</p>
+    <p class="journey-note">Read-only · These observations may be out of date.</p>
+    <dl>
+      <dt>Last saved receipt</dt><dd>${receipt}</dd>
+      ${s.pending ? '<dt>Pending record</dt><dd>A request is still marked pending. It may already have taken effect.</dd>' : ''}
+      <dt>Stop request</dt><dd>${s.stopped ? 'Requested. Its effect is unconfirmed.' : 'No request recorded.'}</dd>
+      <dt>Local worker group</dt><dd>${s.drain === 'observed'
+        ? 'No processes remained in this group when checked. The outcome of the work is unknown.'
+        : 'It is unclear whether these processes exited.'}</dd>
+    </dl>
+    <p class="journey-note">Session <code>${e(s.session)}</code></p>
+  </section>`
+}

@@ -64,6 +64,21 @@ app.whenReady().then(async () => {
   await until(() => run('!!document.querySelector("#build-goal + button:enabled")'))
   await run('document.querySelector("#build-goal + button:enabled").click()')
   await sleep(250)
+  if (process.argv.includes('--loss-trial')) {
+    await until(()=>run('!!document.querySelector(".journey:not([hidden]) [data-recovery]")'))
+    const record = await run('offlineVoyage.observe()')
+    assert(record.recovery && record.session === pkg.buildPlan.operator.session)
+    assert(await run('!document.querySelector("[data-operator-action],[data-recovery] button,[data-operator]")'))
+    const text = await run('document.querySelector("[data-recovery]").textContent')
+    assert(text.includes(record.session) && text.includes(record.operation))
+    assert.equal(await run('offlineVoyage.act("run",2)'),false)
+    assert.equal(dialogs,0)
+    fs.writeFileSync(base+'/recovery.json',JSON.stringify(record))
+    fs.writeFileSync(base+'/recovery.png',(await wc.capturePage()).toPNG())
+    log('PASS read-only recovery')
+    app.quit()
+    return
+  }
   log('Initial view '+JSON.stringify(await run('({head:document.querySelector("[data-operator]")?.dataset.head,hidden:document.querySelector(".journey")?.hidden,notice:document.querySelector("#build-status")?.textContent})')))
   await until(() => run('!!document.querySelector(".journey:not([hidden]) [data-operator]")'))
   const seen = new Set()

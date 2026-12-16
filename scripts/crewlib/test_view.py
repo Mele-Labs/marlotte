@@ -37,8 +37,9 @@ class View(unittest.TestCase):
     def operator(self, verb, *args):
         return subprocess.check_output([OP, verb, self.root, *args], text=True, timeout=90)
 
-    def view(self, held=False, folder=BIN):
-        child = subprocess.run([sys.executable, "-I", "-B", self.reader, self.root, "--bin", folder], capture_output=True,
+    def view(self, held=False, folder=BIN, inspect=False):
+        child = subprocess.run([sys.executable, "-I", "-B", self.reader, self.root, "--bin", folder,
+                                *(["--inspect-interruption"] if inspect else [])], capture_output=True,
                                text=True, timeout=20, cwd=self.root,
                                env=dict(os.environ, TMPDIR=str(self.root)))
         self.assertEqual(child.stderr, "")
@@ -71,6 +72,24 @@ class View(unittest.TestCase):
         finally:
             os.close(fd)
         self.assertEqual(proposal, self.view())
+
+    def test_missing_witness_is_read_only(self):
+        (self.root / "closure.json").rename(self.root / "lost")
+        self.view(held=True)
+        before = self.snapshot()
+        self.assertEqual(self.view(inspect=True), dict(session=self.config["session"], recovery=True,
+                         receipt=2, operation="assignment.propose", pending=False,
+                         stopped=False, drain="unknown"))
+        self.assertEqual(before, self.snapshot())
+        intent = self.root / "receipts/2.intent"
+        intent.rename(self.root / "pending.json")
+        self.assertTrue(self.view(inspect=True)["pending"])
+        (self.root / "pending.json").write_text('{"secret":"private"}')
+        self.view(held=True, inspect=True)
+        (self.root / "pending.json").rename(intent)
+        intent.unlink()
+        intent.symlink_to(self.root / "receipts/1.intent")
+        self.view(held=True, inspect=True)
 
     def test_completed(self):
         self.operator("run", "--approve", self.digest)

@@ -116,10 +116,69 @@ def project(root, config, state):
                 approved=view["approved"], mode=view["mode"], steps=steps)
 
 
+def interrupted(root, config):
+    # No closing witness. Read local observations only, never open the Engine
+    # or infer the current head from the most recent complete receipt.
+    session = config["session"]
+    saved = directory(root / "receipts")
+    names = set(os.listdir(saved))
+    pending = os.path.lexists(root / "pending.json")
+    allowed = {"owner": {"create", "approve", "grant", "inspect", "verify", "lost",
+                         "reconcile", "pause"}, "cli": {"claim", "start", "attach", "report"},
+               "mcp": {"propose"}}
+    head = op = None
+    seen = set()
+    step = None
+    for i in range(1, 65):
+        name = str(i)
+        if name not in names:
+            break
+        names.remove(name)
+        receipt = json.loads(read(saved / name))
+        request = receipt["input"]
+        actor = receipt["principal"]
+        action = receipt["op"].removeprefix("assignment.")
+        key = receipt["id"]
+        require(action in allowed[actor] and receipt["op"] == "assignment." + action
+                and receipt["session"] == request["session"] == session
+                and type(receipt["head"]) is int and receipt["head"] == i
+                and type(request["head"]) is int and request["head"] == i - 1
+                and key == request["id"] and re.fullmatch("[0-9a-f]{32}", key)
+                and key not in seen, "Inconsistent receipt")
+        seen.add(key)
+        intent = name + ".intent"
+        if intent in names:
+            names.remove(intent)
+            original = saved / intent
+        else:
+            require(pending and not names, "Missing intent")
+            original = root / "pending.json"
+        require(json.loads(read(original)) == dict(role=actor, op=action, request=request),
+                "Mismatched intent")
+        if action == "claim":
+            step = request["step"]
+        head, op = i, receipt["op"]
+    require(not names, "Discontinuous record")
+    drain = "unknown"
+    # Only associate a drain observation with a known, single-use worker.
+    if step in config["checks"] and step in ("accounts", "location", "startup"):
+        marker = root / (step + ".interruption.json")
+        if os.path.lexists(marker):
+            record = json.loads(read(marker, 1024))
+            if (record.get("version") == 1 and record.get("reason") == "owner_lost"
+                    and record.get("status") == "drained" and type(record.get("pid")) is int
+                    and record["pid"] > 0 and type(record.get("exit")) is int):
+                drain = "observed"
+    return dict(session=session, recovery=True, receipt=head, operation=op, pending=pending,
+                stopped=os.path.lexists(root / "STOP"), drain=drain)
+
+
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("root", type=Path)
     parser.add_argument("--bin", required=True, type=Path)
+    parser.add_argument("--inspect-interruption", action="store_true",
+                        help="allow a separate local receipt summary when the closure is missing")
     args = parser.parse_args()
     root = directory(args.root).resolve(strict=True)
     require(args.bin.is_absolute(), "Trusted build required")
@@ -143,6 +202,8 @@ def main():
         require(actual == config["pins"] and actual["voyage"] == sha((HERE / "voyage-offline").read_bytes())
                 and "engine.sha256" in actual and actual["engine"] ==
                 (folder / "engine.sha256").read_text().strip(), "Build mismatch")
+        if not active and args.inspect_interruption and not os.path.lexists(root / "closure.json"):
+            return interrupted(root, config)
         if active:
             store = directory(root / "store")
             reply, = invoke(folder, root, ["call", store, "assignment.read", "{}",
