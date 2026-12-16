@@ -44,7 +44,7 @@ assert stage == "Preview" and type(value) is int and value == limit
 print(f"<!doctype html><title>Limit</title><p>Limit {value}</p>")
 "#;
 
-fn sha256(bytes: &[u8]) -> String {
+pub(super) fn sha256(bytes: &[u8]) -> String {
     let mut child = Command::new("python3")
         .env_clear()
         .env("PATH", std::env::var_os("PATH").unwrap())
@@ -128,7 +128,7 @@ fn observe(pair: &Pair, p: Permit, preview: &Path) -> (ResultRecord, Vec<u8>) {
 
 // The fixture host holds the observation independently from the proposed
 // receipt. In particular, Format cannot substitute another checkpoint here.
-fn accept(
+pub(super) fn accept(
     e: &mut Disposable,
     observed: &ResultRecord,
     proposed: ResultRecord,

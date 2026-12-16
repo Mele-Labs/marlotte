@@ -1,5 +1,6 @@
 //! Offline only. The trusted fixture owns the repository and pins both commits
 //! independently of the proposed receipt. No working-tree or provider input.
+mod repair;
 mod verify;
 use super::*;
 use std::{fs, path::Path, process::Command};
@@ -115,6 +116,16 @@ impl<'a> Pair<'a> {
     }
 
     fn receive(&self, e: &mut Disposable, paths: &[&str], r: ResultRecord) -> Result<(), Hold> {
+        self.receive_from(e, paths, r, &self.base)
+    }
+
+    fn receive_from(
+        &self,
+        e: &mut Disposable,
+        paths: &[&str],
+        r: ResultRecord,
+        previous: &str,
+    ) -> Result<(), Hold> {
         if r.permit.kind != Kind::Checkpoint || !r.passed {
             return Err(Hold::Invalid);
         }
@@ -123,8 +134,10 @@ impl<'a> Pair<'a> {
                 || w.allocation.root_id != self.root.to_str().unwrap()
                 || w.allocation.baseline != self.base
                 || w.view.base != self.base
-                || r.permit.checkpoint != self.base
-                || r.permit.tree != self.tree(&self.base)
+                || r.permit.checkpoint != previous
+                || w.view.checkpoint != previous
+                || r.permit.tree != self.tree(previous)
+                || w.view.tree != r.permit.tree
                 || r.checkpoint != self.candidate
                 || r.tree != self.tree(&self.candidate)
                 || paths != self.inventory()?
@@ -159,12 +172,16 @@ impl Effects for NoEffects {
     }
 }
 
-fn scenario(cut: Cut, check: Option<u8>) {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("fixture");
-    fs::create_dir(&root).unwrap();
-    let limit = check.unwrap_or(2);
-    let pair = Pair::new(&root, limit);
+fn open_fixture<'a>(
+    pair: &Pair,
+    path: &Path,
+    custody: &'a mut SyntheticCustody,
+    clock: &'a dyn Clock,
+    sink: &'a mut NoEffects,
+    objective: &str,
+) -> (Disposable<'a>, Allocation) {
+    let fresh = custody.seal.is_none();
+    let root = pair.root;
     let mut w = investigating();
     w.allocation.root_id = root.to_str().unwrap().into();
     w.allocation.baseline = pair.base.clone();
@@ -174,10 +191,9 @@ fn scenario(cut: Cut, check: Option<u8>) {
     w.view.base = pair.base.clone();
     w.view.checkpoint = pair.base.clone();
     w.view.tree = allocation.tree.clone();
-    let path = dir.path().join("db");
-    let clock = crate::ManualClock::new(OffsetDateTime::UNIX_EPOCH);
-    let mut custody = SyntheticCustody::default();
-    let mut sink = NoEffects;
+    w.view.objective = objective.into();
+    w.view.instructions[0].body = objective.into();
+    w.inputs[0].body = objective.into();
     let origin = Origin {
         engine: "engine".into(),
         history: allocation.assignment.clone(),
@@ -221,15 +237,10 @@ fn scenario(cut: Cut, check: Option<u8>) {
         valid_until: 200,
         reported_tokens: None,
     };
-    let mut e = Disposable::open(
-        &path,
-        origin.clone(),
-        &mut custody,
-        evidence(),
-        &clock,
-        &mut sink,
-    )
-    .unwrap();
+    let mut e = Disposable::open(path, origin, custody, evidence(), clock, sink).unwrap();
+    if !fresh {
+        return (e, allocation);
+    }
     assert_eq!(e.enroll(&allocation, true), Err(Hold::Denied));
     // Seed only the upstream proposal. Use the real pending permit and receipt path.
     let mut state = e.state().unwrap();
@@ -257,6 +268,27 @@ fn scenario(cut: Cut, check: Option<u8>) {
         intake: None,
     });
     e.commit(state, "fixture", "offline", "seed", true).unwrap();
+    (e, allocation)
+}
+
+fn scenario(cut: Cut, check: Option<u8>) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("fixture");
+    fs::create_dir(&root).unwrap();
+    let limit = check.unwrap_or(2);
+    let pair = Pair::new(&root, limit);
+    let path = dir.path().join("db");
+    let clock = crate::ManualClock::new(OffsetDateTime::UNIX_EPOCH);
+    let mut custody = SyntheticCustody::default();
+    let mut sink = NoEffects;
+    let (mut e, allocation) = open_fixture(
+        &pair,
+        &path,
+        &mut custody,
+        &clock,
+        &mut sink,
+        "Synthetic edit",
+    );
     let permit = e.next_work().unwrap();
     assert_eq!(permit.kind, Kind::Checkpoint);
     let inventory = pair.inventory().unwrap();
@@ -354,15 +386,14 @@ fn scenario(cut: Cut, check: Option<u8>) {
         result.unwrap();
     }
     drop(e);
-    let mut e = Disposable::open(
+    let (mut e, _) = open_fixture(
+        &pair,
         &path,
-        origin.clone(),
         &mut custody,
-        evidence(),
         &clock,
         &mut sink,
-    )
-    .unwrap();
+        "Synthetic edit",
+    );
     let after = e.state().unwrap();
     assert_eq!(after.head, before.head + 1);
     assert_eq!(after.audit.len(), before.audit.len() + 1);
@@ -389,8 +420,14 @@ fn scenario(cut: Cut, check: Option<u8>) {
         fs::write(root.join("limit.txt"), "2\n").unwrap();
         let observations = verify::run(&pair, &mut e, &preview);
         drop(e);
-        let mut reopened =
-            Disposable::open(&path, origin, &mut custody, evidence(), &clock, &mut sink).unwrap();
+        let (mut reopened, _) = open_fixture(
+            &pair,
+            &path,
+            &mut custody,
+            &clock,
+            &mut sink,
+            "Synthetic edit",
+        );
         verify::inspect(
             &mut reopened,
             &allocation,
