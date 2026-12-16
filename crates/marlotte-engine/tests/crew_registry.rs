@@ -59,11 +59,12 @@ fn members(db: &Engine, who: &Caller) -> Vec<Value> {
         .clone()
 }
 
+fn snapshot(db: &Engine, who: &Caller) -> Value {
+    ok(call(db, who, "inbox", json!({}), ""))
+}
+
 fn inbox(db: &Engine, who: &Caller) -> Vec<Value> {
-    ok(call(db, who, "inbox", json!({}), ""))["messages"]
-        .as_array()
-        .unwrap()
-        .clone()
+    snapshot(db, who)["messages"].as_array().unwrap().clone()
 }
 
 fn member(scope: &str, role: &str, alias: &str, expected: u64) -> Value {
@@ -676,6 +677,17 @@ fn delivery_status_is_for_the_original_sender_only_even_after_role_handoff() {
         member("ship", "first-mate", "mate-two", 1),
         "handoff",
     ));
+    denied(call(&db, &sender, "inbox", json!({}), ""));
+    assert_eq!(
+        snapshot(&db, &agent("mate-two")),
+        json!({
+            "messages":[],"outgoing":[],"incoming_count":0,"outgoing_count":0
+        })
+    );
+    assert_eq!(
+        snapshot(&db, &recipient)["messages"][0]["id"],
+        message["id"]
+    );
     denied(delivery(&db, &sender, &message));
     denied(delivery(&db, &agent("mate-two"), &message));
     ok(call(&db, &recipient, "ack", message.clone(), "ack"));
@@ -860,4 +872,98 @@ fn contact_distinguishes_expiry_from_an_explicit_hold_across_reopen() {
         members(&db, &owner()).contains(&hold),
         "ack changed an owner hold"
     );
+}
+
+#[test]
+fn pending_totals_are_session_local_and_ack_advances_both_windows() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    register(&db, "ship", "other", "other-one");
+    let sender = agent("mate-one");
+    let recipient = agent("review-one");
+    let other = agent("other-one");
+    let mut sent = Vec::new();
+    for i in 0..33 {
+        let op = if i % 2 == 0 { "send" } else { "leave" };
+        let message = ok(call(&db, &sender, op, note(1), &format!("note-{i}")));
+        sent.push(json!({"id":message["id"],"scope":"ship","role":"reviewer","epoch":1}));
+    }
+    let extra = ok(call(&db, &other, "send", note(1), "extra"));
+    // The address on pending mail stays pinned even after a fresh check-in.
+    ok(call(
+        &db,
+        &recipient,
+        "presence",
+        json!({"epoch":1,"status":"busy"}),
+        "check-in",
+    ));
+    let back = ok(call(
+        &db,
+        &recipient,
+        "send",
+        json!({"scope":"ship","role":"first-mate","epoch":1,"body":"Return note"}),
+        "return",
+    ));
+    let incoming = json!([{"id":back["id"],"scope":"ship","role":"first-mate","epoch":1,
+        "from":"reviewer","session":"review-one","body":"Return note"}]);
+    let first = json!({"id":sent[0]["id"]});
+    for service in [
+        owner(),
+        Caller::socket(CallerKind::Service, "observer", Some(501)),
+    ] {
+        denied(call(&db, &service, "inbox", json!({}), ""));
+    }
+    denied(call(
+        &db,
+        &other,
+        "inbox",
+        json!({"session":"mate-one"}),
+        "",
+    ));
+    denied(call(&db, &sender, "ack", first.clone(), "self-ack"));
+    denied(call(&db, &other, "ack", first.clone(), "other-ack"));
+    drop(db);
+
+    let db = Engine::open(dir.path()).unwrap();
+    let before = snapshot(&db, &sender);
+    assert_eq!(
+        before,
+        json!({"messages":incoming,"incoming_count":1,"outgoing_count":33,
+                              "outgoing":&sent[..32]})
+    );
+    let separate = snapshot(&db, &other);
+    assert_eq!(
+        separate,
+        json!({"messages":[],"incoming_count":0,"outgoing_count":1,
+        "outgoing":[{"id":extra["id"],"scope":"ship","role":"reviewer","epoch":1}]})
+    );
+    let check_incoming = |count: usize, expected: &[Value]| {
+        let view = snapshot(&db, &recipient);
+        assert_eq!(view["incoming_count"], count);
+        assert_eq!(view["outgoing_count"], 1);
+        assert_eq!(
+            view["outgoing"],
+            json!([{"id":back["id"],"scope":"ship","role":"first-mate","epoch":1}])
+        );
+        let rows = view["messages"].as_array().unwrap();
+        assert_eq!(rows.len(), 32);
+        for (row, pending) in rows.iter().zip(expected) {
+            assert_eq!(row["id"], pending["id"]);
+        }
+    };
+    check_incoming(34, &sent[..32]);
+    assert_eq!(snapshot(&db, &sender), before);
+    assert_eq!(ok(delivery(&db, &sender, &first))["status"], "pending");
+    for _ in 0..2 {
+        ok(call(&db, &recipient, "ack", first.clone(), "received"));
+    }
+    check_incoming(33, &sent[1..]);
+    assert_eq!(
+        snapshot(&db, &sender),
+        json!({"messages":incoming,"incoming_count":1,
+        "outgoing_count":32,"outgoing":&sent[1..]})
+    );
+    assert_eq!(snapshot(&db, &other), separate);
+    assert_eq!(ok(delivery(&db, &sender, &first))["status"], "acknowledged");
 }
