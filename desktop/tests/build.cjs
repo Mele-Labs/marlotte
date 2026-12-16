@@ -40,6 +40,21 @@ async function until(fn) {
   throw Error('Timeout ' + fn)
 }
 const again = fs.existsSync(base + '/build-enrollment')
+const dispatch = pkg.buildPlan.followup === 'followup-v1'
+const revoke = process.argv.includes('--test-revoke')
+let dialogs = 0
+if (dispatch) {
+  // Only this hidden test entry point may answer the native question by script.
+  require('electron').dialog.showMessageBox = async (parent, options) => {
+    assert(!parent.isVisible())
+    assert.deepEqual(options.buttons, ['Cancel', 'Allow once'])
+    assert.equal(options.defaultId, 0)
+    assert.equal(options.cancelId, 0)
+    assert(options.detail.includes(revoke ? 'UX will count' : 'Engineering A will calculate'))
+    fs.writeFileSync(base + '/question.txt', options.message + '\n' + options.detail)
+    return { response: ++dialogs === 2 ? 1 : 0 }
+  }
+}
 require('./main.cjs')
 app
   .whenReady()
@@ -169,9 +184,10 @@ app
       }
       await until(() => exists('.review-return'))
       const received = await state()
-      assert.equal(received.head, 3)
+      assert.equal(received.head, Math.max(3, phase))
       assert.deepEqual(received.build.receipt.report, expected.report)
-      assert(!(await exists('[data-journey]')))
+      assert(!(await exists('[data-journey=import],[data-journey=approve]')))
+      if (!dispatch) assert(!(await exists('[data-journey]')))
       assert(!JSON.stringify(received).includes('base64'))
       assert(await run("document.querySelector('.journey').innerText.includes('Returned · Unverified')"))
       const id = received.build.receipt.id
@@ -246,6 +262,68 @@ app
       assert.deepEqual(await state(), received)
       log('PASS unverified return, original bytes, unchanged state and receipt ' + id)
     }
+    if (dispatch && phase >= 2) {
+      const initialReview = (await state()).build.receipt
+      const readFollowup = async () => (await state()).build.followup
+      const inspect = async (expected) => {
+        await until(async () => (await readFollowup())?.phase === expected &&
+          await exists('[data-followup]'))
+        if (expected === 'choose' || phase === 5 && expected === 'granted' || phase > 5)
+          await run("document.querySelector('[data-followup]').scrollIntoView()")
+        else await until(() => run("document.activeElement.matches('[data-followup]')"))
+
+        await shot(expected)
+        assert.deepEqual((await state()).build.receipt, initialReview)
+      }
+      if (phase === 2) {
+        await inspect('choose')
+        await click(revoke ? '[data-journey=assign-ux]' : '[data-journey=assign-engineering]')
+        await inspect('assigned')
+        assert(!(await exists('[data-journey=dispatch]')))
+        const assigned = await state()
+        assert(await run("Promise.resolve().then(()=>offlineVoyage.command('grant',4)).then(()=>false,()=>true)"))
+        await click('[data-journey=grant]')
+        await until(() => dialogs === 1 && exists('[data-journey=grant]:enabled'))
+        assert.deepEqual(await state(), assigned)
+        assert(await run("document.activeElement.matches('[data-journey=grant]') && document.querySelector('[data-followup]').innerText.includes('Permission cancelled')"))
+        await shot('cancelled')
+        await click('[data-journey=grant]')
+        await inspect('granted')
+        assert.equal(dialogs, 2)
+        const granted = await readFollowup()
+        const prompt = fs.readFileSync(base + '/question.txt','utf8')
+        assert(prompt.includes(granted.assignmentId) && prompt.includes(granted.digest))
+        assert(granted.expiresAt > Date.now() && granted.expiresAt <= Date.now() + 300000)
+        assert(!granted.dispatchId)
+        log('PASS scripted cancel unchanged and explicit grant separate from dispatch')
+      }
+      if (phase === 5) {
+        await inspect('granted')
+        assert.equal(dialogs, 0)
+        await run("document.querySelector('[data-journey=" + (revoke ? "revoke" : "dispatch") + "]').focus()")
+        wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+        wc.sendInputEvent({ type: 'char', keyCode: '\r' })
+        wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+      }
+      if (phase >= 5) {
+        await inspect(revoke ? 'revoked' : 'returned')
+        const outcome = await readFollowup()
+        assert(!(await exists('[data-followup] button[data-journey]')))
+        if (revoke) assert(!outcome.dispatchId && !outcome.evidence)
+        else {
+          const originals = JSON.parse(fs.readFileSync(__dirname + '/review.json')).evidence
+          assert.equal(outcome.files.length, originals.length)
+          for (const [i, item] of originals.entries()) {
+            const digest = require('node:crypto').createHash('sha256').update(Buffer.from(item.base64,'base64')).digest('hex')
+            assert.equal(outcome.files[i].sha256, digest)
+          }
+          await click('[data-followup] details:first-of-type summary')
+          await shot('worker-evidence')
+          assert(await run("document.querySelector('[data-followup] pre').innerText.length > 0"))
+        }
+        log('PASS ' + outcome.phase + ' assignment ' + outcome.assignmentId + ' dispatch ' + (outcome.dispatchId || 'none'))
+      }
+    }
     const final = await state()
     await click('nav [data-place=home]')
     await until(() => exists('.private:not([hidden])'))
@@ -298,7 +376,7 @@ app
       assert.deepEqual(await state(), final)
       log('PASS rejected edit stays collapsed, explicit selection and recovery')
     }
-    log('PASS ' + phase + ' -> ' + final.head + ' plan, draft, no dispatch, compact return')
+    log('PASS ' + phase + ' -> ' + final.head + ' plan, draft, compact return')
     app.quit()
   })
   .catch(fail)

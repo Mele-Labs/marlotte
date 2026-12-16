@@ -223,6 +223,19 @@ export function journeyHTML(s: Journey) {
   )
 }
 
+type Followup = {
+  phase: 'choose' | 'assigned' | 'granted' | 'expired' | 'revoked' | 'unknown' | 'returned'
+  worker?: 'engineering' | 'ux'
+  assignmentId?: string
+  grantId?: string
+  expiresAt?: number
+  dispatchId?: string
+  digest: string
+  summary?: string
+  files?: { name: string; bytes: number; sha256?: string; utf8?: boolean; lines?: number | null }[]
+  evidence?: { name: string; sha256: string; text: string }[]
+}
+
 export type BuildJourney = {
   name: string
   head: number
@@ -231,6 +244,7 @@ export type BuildJourney = {
   busy: boolean
   continueStep?: never
   build: {
+    followup?: Followup
     available?: boolean
     receipt?: {
       id: string
@@ -246,13 +260,102 @@ export type BuildJourney = {
   }
 }
 export const buildRoute = icon('voyage') + '<span>Build Marlotte</span>'
+
+function buildAction(s: BuildJourney, op: string, label: string, primary = true) {
+  return (
+    '<button type="button"' + (primary ? ' class="primary"' : '') +
+    ' data-journey="' + e(op) + '" data-head="' + s.head + '"' +
+    (s.busy ? ' disabled' : '') + '>' + e(label) + '</button>'
+  )
+}
+
+function followupResults(f: Followup) {
+  const files = (f.files ?? []).map(file => {
+    const facts = [file.bytes.toLocaleString() + (file.bytes === 1 ? ' byte' : ' bytes')]
+    if (file.utf8 !== undefined) facts.push(file.utf8 ? 'UTF-8' : 'Not UTF-8')
+    if (file.lines != null) facts.push(file.lines.toLocaleString() + (file.lines === 1 ? ' line' : ' lines'))
+    return '<li><b>' + e(file.name) + '</b> · ' + e(facts.join(' · ')) +
+      (file.sha256 ? '<div>SHA-256 · <code>' + e(file.sha256) + '</code></div>' : '') + '</li>'
+  })
+  const evidence = (f.evidence ?? []).map(item =>
+    '<details><summary>Evidence · ' + e(item.name) + '</summary><pre>' + e(item.text) +
+    '</pre>SHA-256 · <code>' + e(item.sha256) + '</code></details>',
+  )
+  return (f.summary ? '<p>' + e(f.summary) + '</p>' : '') +
+    (files.length ? '<ul>' + files.join('') + '</ul>' : '') + evidence.join('')
+}
+
+function followupHTML(s: BuildJourney, f: Followup) {
+  const worker = f.worker === 'engineering' ? 'Engineering A' : f.worker === 'ux' ? 'UX' : ''
+  const task = f.worker === 'engineering' ? 'Calculate the SHA-256 hash of each original.'
+    : 'List each original’s size, UTF-8 status and line count where available.'
+  const expiry = f.expiresAt == null ? null : new Date(f.expiresAt)
+  const until = expiry && Number.isFinite(expiry.getTime())
+    ? expiry.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' }) : ''
+  const phase = f.phase === 'choose' || worker !== '' ? f.phase : 'unknown'
+  let message = ''
+  let actions = ''
+  switch (phase) {
+    case 'choose':
+      message = 'Choose one check for First mate to assign. You’ll review permission separately.'
+      actions = buildAction(s, 'assign-engineering', 'Engineering A · Hash originals', false) +
+        buildAction(s, 'assign-ux', 'UX · Inventory files', false)
+      break
+    case 'assigned':
+      message = 'Assigned · Awaiting permission. You’ll start the check separately.'
+      actions = buildAction(s, 'grant', 'Review permission…')
+      break
+    case 'granted':
+      if (until) {
+        message = 'Allowed once until ' + until + '. The check hasn’t started.'
+        actions = buildAction(s, 'dispatch', 'Run check') + buildAction(s, 'revoke', 'Revoke permission', false)
+      } else {
+        message = 'Couldn’t confirm when permission expires. The check cannot start.'
+        actions = buildAction(s, 'revoke', 'Revoke permission', false)
+      }
+      break
+    case 'expired':
+      message = 'Permission expired. This check can no longer start.'
+      break
+    case 'revoked':
+      message = 'Permission revoked. This check can no longer start.'
+      break
+    case 'returned':
+      message = 'Returned · Unverified. The recovery finding remains open.'
+      break
+    default:
+      message = 'Outcome unconfirmed. Check the recorded activity before continuing. Nothing will be repeated automatically.'
+  }
+  const records = [
+    ['Sealed input · SHA-256', f.digest],
+    ['Assignment ID', f.assignmentId],
+    ['Permission ID', f.grantId],
+    ['Permission expiry', until],
+    ['Run ID', f.dispatchId],
+  ].map(([label, value]) => value ? '<dt>' + label + '</dt><dd><code>' + e(value) + '</code></dd>' : '').join('')
+  return (
+    '<section class="follow-up" data-followup tabindex="-1" aria-labelledby="followup-title">' +
+    '<h3 id="followup-title">First mate · Evidence follow-up</h3>' +
+    (worker && phase !== 'returned' ? '<p><b>' + worker + '</b> · ' + task + '</p>' : '') +
+    '<p role="status">' + e(message) + '</p>' +
+    (phase === 'returned' ? followupResults(f) : '') +
+    '<p class="journey-note">An offline worker reads only the sealed review files. No provider is contacted and no plan step is unlocked.</p>' +
+    '<details><summary>' + (phase === 'returned' ? 'Follow-up receipt' : 'Input and activity') +
+    '</summary><dl>' + records + '</dl></details>' +
+    (actions ? '<div class="journey-actions">' + actions + '</div>' : '') + '</section>'
+  )
+}
+
 export function buildHTML(s: BuildJourney) {
   const { approved, revision, steps, available, receipt } = s.build
   if (!revision) return ''
   const status = receipt ? 'Plan approved · Review received'
     : available ? 'Plan approved · Review available'
     : approved ? 'Approved · Waiting for crew' : 'Needs review'
-  const message = receipt
+  const followup = approved && receipt && s.head >= 3 ? s.build.followup : undefined
+  const message = followup
+    ? 'Architecture’s review was added manually. The finding remains unverified.'
+    : receipt
     ? 'Architecture’s review was added manually. It hasn’t been independently verified. No further work has been authorized.'
     : available
       ? 'Architecture reviewed recovery outside the app. Add the report and original files to this plan. This won’t start work or mark the step complete.'
@@ -291,8 +394,9 @@ export function buildHTML(s: BuildJourney) {
         '</p></div><span class="phase">' +
         (review ? 'Returned · Unverified' : approved ? 'Not started' : 'Proposed') +
         '</span></article>' + review +
-        (linked && available
-          ? '<button class="primary" data-journey="import" data-head="2">Add Architecture review</button>'
+        (review && followup ? followupHTML(s, followup) : '') +
+        (linked && available && !receipt
+          ? buildAction(s, 'import', 'Add Architecture review')
           : '')
       )
     })
@@ -311,10 +415,6 @@ export function buildHTML(s: BuildJourney) {
     message +
     '</p>' +
     rows +
-    (approved
-      ? ''
-      : '<button class="primary" data-journey="approve" data-head="' +
-        s.head +
-        '">Approve plan</button>')
+    (approved ? '' : buildAction(s, 'approve', 'Approve plan'))
   )
 }

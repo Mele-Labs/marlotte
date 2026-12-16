@@ -1,6 +1,8 @@
-//! Private owner-only planning store. No conversation, worker or release authority.
+//! Private owner-only planning store. No provider or project execution authority.
 //! The host keeps the random origin independently. Joint rollback of the private
 //! profile and its custody files is outside this trusted development boundary.
+mod digest;
+mod followup;
 use super::{read, store, SyntheticCustody};
 use crate::api::interaction::build::*;
 use rusqlite::{Connection, TransactionBehavior};
@@ -16,6 +18,15 @@ pub struct Build {
     scope: String,
     writer: File,
     imports: bool,
+    followup: bool,
+    #[cfg(test)]
+    test_time: Option<i64>,
+    #[cfg(test)]
+    calls: u32,
+    #[cfg(test)]
+    stop_before_worker: bool,
+    #[cfg(test)]
+    stop_before_result: bool,
 }
 
 // Each scope names exactly one Ship/Voyage pair. There is one immutable
@@ -30,18 +41,11 @@ struct Record {
     execution_granted: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     external: Option<Box<AssignmentReturn>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    actions: Vec<followup::Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    result: Option<Inventory>,
     state: State,
-}
-
-impl Record {
-    fn into_reply(self, replayed: bool) -> Reply {
-        Reply {
-            objective: self.objective,
-            assignment_return: self.external,
-            state: self.state,
-            replayed,
-        }
-    }
 }
 
 const SNAPSHOT: &str = "01d20f6addb7b507a9002f59a49ece4d6589487b";
@@ -169,6 +173,8 @@ fn canonical(scope: &str, receipts: Vec<Receipt>) -> Result<Record, Refusal> {
         reviewer: (head == 2).then(|| "owner".into()),
         execution_granted: false,
         external: None,
+        actions: vec![],
+        result: None,
         state: State {
             scope: scope.into(),
             ship: "Marlotte".into(),
@@ -213,18 +219,21 @@ impl Record {
         Ok(())
     }
 }
-fn decode(data: &[u8], scope: &str, imports: bool) -> Result<Record, Refusal> {
+fn decode(data: &[u8], scope: &str, imports: bool, followup: bool) -> Result<Record, Refusal> {
     let record: Record = serde_json::from_slice(data).map_err(|_| Held)?;
     let mut prefix = record.state.receipts.clone();
     if record.external.is_some() {
-        if !imports || prefix.len() != 3 {
+        if !imports || !(3..=7).contains(&prefix.len()) {
             return Err(Held);
         }
-        prefix.pop();
+        prefix.truncate(2);
     }
     let mut expected = canonical(scope, prefix)?;
     if let Some(item) = &record.external {
         expected.attach(item.clone()).map_err(|_| Held)?;
+    }
+    if followup {
+        expected.restore_followup(&record)?;
     }
     if record != expected {
         return Err(Held);
@@ -240,7 +249,7 @@ fn private(dir: &Path) -> Result<(), Refusal> {
 }
 impl Build {
     pub fn open(dir: &Path, scope: &str, fresh: bool) -> Result<Self, Refusal> {
-        Self::open_profile(dir, scope, fresh, false)
+        Self::open_profile(dir, scope, fresh, false, false)
     }
     pub fn open_for_review(
         dir: &Path,
@@ -251,9 +260,26 @@ impl Build {
         if input != INPUT {
             return Err(Refusal::Scope);
         }
-        Self::open_profile(dir, scope, fresh, true)
+        Self::open_profile(dir, scope, fresh, true, false)
     }
-    fn open_profile(dir: &Path, scope: &str, fresh: bool, imports: bool) -> Result<Self, Refusal> {
+    pub fn open_for_followup(
+        dir: &Path,
+        scope: &str,
+        fresh: bool,
+        input: &str,
+    ) -> Result<Self, Refusal> {
+        if input != INPUT {
+            return Err(Refusal::Scope);
+        }
+        Self::open_profile(dir, scope, fresh, true, true)
+    }
+    fn open_profile(
+        dir: &Path,
+        scope: &str,
+        fresh: bool,
+        imports: bool,
+        followup: bool,
+    ) -> Result<Self, Refusal> {
         if !valid_id(scope) || !dir.is_absolute() {
             return Err(Refusal::Invalid);
         }
@@ -283,7 +309,12 @@ impl Build {
         }
         let custody = SyntheticCustody::desktop(dir, fresh).map_err(|_| Held)?;
         if !fresh {
-            decode(custody.seal.as_deref().ok_or(Held)?, scope, imports)?;
+            decode(
+                custody.seal.as_deref().ok_or(Held)?,
+                scope,
+                imports,
+                followup,
+            )?;
         }
         let db = store::interaction_db(&dir.join("build.sqlite"), fresh).map_err(|_| Held)?;
         let mut this = Self {
@@ -292,6 +323,15 @@ impl Build {
             scope: scope.into(),
             writer,
             imports,
+            followup,
+            #[cfg(test)]
+            test_time: None,
+            #[cfg(test)]
+            calls: 0,
+            #[cfg(test)]
+            stop_before_worker: false,
+            #[cfg(test)]
+            stop_before_result: false,
         };
         if fresh {
             this.save(&canonical(scope, vec![])?)?;
@@ -299,12 +339,14 @@ impl Build {
                 .and_then(|f| f.sync_all())
                 .map_err(|_| Held)?;
         } else if let Some(next) = this.custody.prepared.as_ref() {
-            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope, imports)?.state;
-            let successor = decode(next, scope, imports)?.state;
-            if successor.head != prior.head + 1
-                || !successor.receipts.starts_with(&prior.receipts)
-                || &read(&this.db).map_err(|_| Held)? != next
-            {
+            let prior = decode(
+                this.custody.seal.as_deref().ok_or(Held)?,
+                scope,
+                imports,
+                followup,
+            )?;
+            let successor = decode(next, scope, imports, followup)?;
+            if !successor.extends(&prior) || &read(&this.db).map_err(|_| Held)? != next {
                 return Err(Held);
             }
             this.seal()?;
@@ -335,7 +377,7 @@ impl Build {
         {
             return Err(Held);
         }
-        decode(&data, &self.scope, self.imports)
+        decode(&data, &self.scope, self.imports, self.followup)
     }
     fn seal(&mut self) -> Result<(), Refusal> {
         self.custody.persist(None).map_err(|_| Held)?;
@@ -371,7 +413,11 @@ impl Build {
         let mut current = self.load()?;
         let state = &current.state;
         let (scope, id, head, op, plan) = match request {
-            Request::Read {} => return Ok(current.into_reply(false)),
+            Request::Assign { .. }
+            | Request::Grant { .. }
+            | Request::Dispatch { .. }
+            | Request::Revoke { .. } => return self.follow(current, request),
+            Request::Read {} => return self.reply(current, false),
             Request::Import(item) => {
                 if !self.imports || item.scope != self.scope {
                     return Err(Refusal::Scope);
@@ -380,11 +426,11 @@ impl Build {
                     if current.external.as_ref() != Some(&item) {
                         return Err(Refusal::Conflict);
                     }
-                    return Ok(current.into_reply(true));
+                    return self.reply(current, true);
                 }
                 current.attach(item)?;
                 self.save(&current)?;
-                return Ok(current.into_reply(false));
+                return self.reply(current, false);
             }
             Request::Start { scope, id, head } => (scope, id, head, Operation::Start, None),
             Request::Approve {
@@ -404,7 +450,7 @@ impl Build {
             if r.op != op || head != r.head - 1 || plan.is_some_and(|p| p != 1) {
                 return Err(Refusal::Conflict);
             }
-            return Ok(current.into_reply(true));
+            return self.reply(current, true);
         }
         if head != state.head
             || !matches!(
@@ -422,7 +468,7 @@ impl Build {
         });
         let next = canonical(&self.scope, receipts)?;
         self.save(&next)?;
-        Ok(next.into_reply(false))
+        self.reply(next, false)
     }
 }
 impl OwnerPort for Build {
@@ -437,6 +483,7 @@ impl OwnerPort for Build {
 
 #[cfg(test)]
 mod tests {
+    mod dispatch;
     use super::*;
     use std::os::unix::fs::PermissionsExt;
     const S: &str = "12345678123456781234567812345678";
@@ -542,7 +589,7 @@ mod tests {
         let mut changed = writer.load().unwrap();
         changed.external.as_mut().unwrap().id = "e".repeat(32);
         assert!(matches!(
-            decode(&serde_json::to_vec(&changed).unwrap(), S, true),
+            decode(&serde_json::to_vec(&changed).unwrap(), S, true, false),
             Err(Held)
         ));
     }
@@ -661,7 +708,7 @@ mod tests {
         let mut changed = writer.load().unwrap();
         changed.objective.push('!');
         assert!(matches!(
-            decode(&serde_json::to_vec(&changed).unwrap(), S, false),
+            decode(&serde_json::to_vec(&changed).unwrap(), S, false, false),
             Err(Held)
         ));
     }

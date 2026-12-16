@@ -84,6 +84,11 @@ if (building) {
     const review = read(process.argv[7])
     assert(review.length <= 480 * 1024)
     buildPlan.review = { digest: sha(review), inputDigest }
+    if (process.argv[9] !== undefined) {
+      assert.equal(process.argv[9], 'dispatch')
+      buildPlan.followup = 'followup-v1'
+      emit('followup.cjs', read(desktop + '/followup.cjs'))
+    }
     emit('review.json', review)
     emit('artifact.cjs', read(desktop + '/artifact.cjs'))
   }

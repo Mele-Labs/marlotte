@@ -86,12 +86,12 @@ function returnedFiles(result, manifest) {
   return groups
 }
 
-function project(dir, scope, s, objective, review, result) {
+function project(dir, scope, s, objective, review, result, controls, view) {
   assert(typeof objective === 'string' && objective.trim() && objective.length <= 1024)
   assert(s.scope === scope && s.ship === 'Marlotte' && s.voyage === 'Build Marlotte')
   const head = s.head
   assert(
-    [0, 1, 2, 3].includes(head) && s.approved === (head >= 2) && s.plan === (head === 0 ? null : 1),
+    Number.isInteger(head) && head >= 0 && head <= (controls ? 7 : 3) && s.approved === (head >= 2) && s.plan === (head === 0 ? null : 1),
   )
   assert(
     Array.isArray(s.steps) &&
@@ -121,7 +121,9 @@ function project(dir, scope, s, objective, review, result) {
       assert.deepEqual(result, { ...intent, ...review.body, origin: 'external', verified: false })
     } else assert.deepEqual(load(dir, op), intent)
   }
-  assert((head === 3) === (result !== undefined))
+  assert((head >= 3) === (result !== undefined))
+  assert(controls || view === undefined)
+  const followup = controls?.project(dir, scope, s, result, view, load)
   if (review) assert(steps.length === 0 || steps[0].id === review.body.step)
   const files = result ? returnedFiles(result, review.digest) : []
   const artifacts = files.map(item => ({
@@ -131,7 +133,7 @@ function project(dir, scope, s, objective, review, result) {
     id: result.id, report: result.report, inputDigest: result.inputDigest,
     assignment: result.assignment, step: result.step, snapshot: result.snapshot,
   }
-  return { files, state: {
+  return { files, result, state: {
     head,
     name: s.voyage,
     goal: objective,
@@ -140,6 +142,7 @@ function project(dir, scope, s, objective, review, result) {
     build: { approved: s.approved, revision: s.plan, steps,
       ...(review && head === 2 ? { available: true } : {}),
       ...(receipt ? { receipt } : {}),
+      ...(followup ? { followup } : {}),
     },
   } }
 }
@@ -154,21 +157,25 @@ async function connect(pkg, changed) {
   )
   assert(!(fs.statSync(engine).mode & 0o022) && digest(engine) === pin)
   const review = stagedReview(pkg)
+  const mode = pkg.buildPlan.followup
+  assert(mode === undefined || (mode === 'followup-v1' && review))
+  const controls = mode ? require('./followup.cjs') : undefined
   const dir = path.join(base, 'build-session')
   const fresh = !fs.existsSync(path.join(base, 'build-enrollment'))
   if (fresh) {
     assert(!fs.existsSync(dir))
-    save(base, 'build-enrollment', { scope: nonce(), pin, ...(review ? { review: review.digest } : {}) })
+    save(base, 'build-enrollment', { scope: nonce(), pin, ...(mode ? {mode} : {}), ...(review ? { review: review.digest } : {}) })
     fs.mkdirSync(dir, { mode: 0o700 })
   }
   safe(dir, true)
   const enrollment = load(base, 'build-enrollment')
   const { scope } = enrollment
+  assert.equal(enrollment.mode, mode)
   assert(enrollment.review === review?.digest)
   assert(enrollment.pin === pin && /^[a-f0-9]{32}$/.test(scope))
   const db = path.join(dir, 'store')
   if (!fresh) safe(db, true)
-  const proc = spawn(engine, [fresh ? 'create' : 'open', db, scope, ...(review ? [review.body.inputDigest] : [])], {
+  const proc = spawn(engine, [fresh ? 'create' : 'open', db, scope, ...(review ? [review.body.inputDigest] : []), ...(mode ? [mode] : [])], {
     cwd: dir,
     env: { HOME: dir, TMPDIR: dir, PATH: '/usr/bin:/bin' },
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -205,7 +212,7 @@ async function connect(pkg, changed) {
       const reply = JSON.parse(buffer)
       buffer = ''
       assert(reply.ok === true && reply.replayed === false)
-      const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn)
+      const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn, controls, reply.followup)
       if (pending.expected !== undefined) assert.equal(value.state.head, pending.expected)
       pending.finish(value)
     } catch {
@@ -228,15 +235,43 @@ async function connect(pkg, changed) {
     })
   }
   let state = await ask({ op: 'read' })
+  let deciding = false
+  function read() {
+    if (held || closing || !state) return null
+    const f = state.state.build.followup
+    if (f && controls.expired(f)) f.phase = 'expired'
+    return state.state
+  }
   return {
-    read: () => (held || closing ? null : state?.state ?? null),
+    read,
     file(attempt, manifest, index) {
       assert(!held && !closing && Number.isSafeInteger(index))
       const item = state.files[index]
       assert(item && item.attempt === attempt && item.manifest === manifest)
       return item
     },
-    async act(op, head) {
+    async act(op, head, sender) {
+      if (deciding || pending || !read() || state.state.head !== head) return false
+      if (controls && head >= 3) {
+        deciding = true
+        try {
+          const intent = await controls.prepare(sender, op, state, scope, nonce())
+          if (!intent) return op === 'grant' && head === 4 ? 'cancelled' : false
+          if (!read() || state.state.head !== head || sender.isDestroyed()) return false
+          if (head === 5 && state.state.build.followup.phase !== 'granted') return false
+          // Dispatch and revocation compete for the same exclusive slot.
+          save(dir, head === 5 ? 'release' : intent.op, intent)
+          const next = await ask(intent, op === 'dispatch' ? 7 : head + 1)
+          if (!next || held) return false
+          state = next
+          return true
+        } catch {
+          lose()
+          return false
+        } finally {
+          deciding = false
+        }
+      }
       if (
         held ||
         closing ||
@@ -285,7 +320,8 @@ exports.open = async function open(pkg, handle, broadcast) {
     broadcast('voyage-changed')
   }).catch(() => null)
   handle('voyage-read', () => port?.read() ?? null)
-  handle('voyage-action', (_, ...args) => (args.length === 2 && port ? port.act(...args) : false))
+  handle('voyage-action', (sender, ...args) =>
+    args.length === 2 && port && !opening && !view ? port.act(args[0], args[1], sender) : false)
   if (pkg.buildPlan.review) {
     handle('voyage-close', dismiss)
     handle('voyage-file', async (sender, ...args) => {

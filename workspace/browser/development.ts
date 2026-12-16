@@ -929,7 +929,7 @@ void start()
 type Port = {
   buildPlan: boolean
   read(): Promise<Journey | BuildJourney | null>
-  command(op: string, head: number): Promise<boolean>
+  command(op: string, head: number): Promise<boolean | 'cancelled'>
   file(op: string, attempt: string, manifest: string, index: number): Promise<string | boolean>
   close(): Promise<void>
   changed(fn: () => void): () => void
@@ -1057,6 +1057,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
+  let expiryTimer: number | undefined
+  function phase(s: Journey | BuildJourney | null) {
+    return s && 'build' in s ? s.build.followup?.phase : undefined
+  }
   const update = async () => {
     const ticket = ++revision
     const s = await port.read().catch(() => null)
@@ -1065,7 +1069,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (
       s &&
       state &&
-      s.head === state.head &&
+      s.head === state.head && phase(s) === phase(state) &&
       s.busy === state.busy &&
       s.continueStep === state.continueStep
     )
@@ -1080,6 +1084,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     state = s
     if (port.buildPlan) {
       const data = s && 'build' in s ? s : null
+      const f = data?.build.followup
+      clearTimeout(expiryTimer)
+      if (f?.phase === 'granted' && f.expiresAt) {
+        expiryTimer = window.setTimeout(() => void update(), Math.max(1, f.expiresAt - Date.now() + 20))
+      }
       const started = !!data?.build.revision
       rail.hidden = menu.hidden = !started
       entry.disabled = !data
@@ -1098,6 +1107,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         ? 'Couldn’t confirm the Voyage. Reopen once to check the record. If this persists, keep the profile for recovery. Don’t repeat the action.'
         : !started
           ? 'Create a local Voyage and review its prepared plan. No crew will start.'
+          : f ? {
+              choose: 'Architecture review received · Assign a follow-up',
+              assigned: 'Follow-up assigned · Needs permission',
+              granted: 'Allowed once · Ready to run or revoke',
+              expired: 'Permission expired · Check not run',
+              revoked: 'Permission revoked · Check not run',
+              unknown: 'Outcome unknown · Do not repeat',
+              returned: 'Follow-up returned · Unverified',
+            }[f.phase]
           : data.build.receipt
             ? 'Architecture review received · Unverified'
             : data.build.available
@@ -1108,9 +1126,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pane.innerHTML = data
         ? buildHTML(data)
         : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Reopen once to check the record. If this persists, keep the profile for recovery. Nothing will be repeated.</p>'
-      pane.append(note)
-      if (focused) pane.focus({ preventScroll: true })
-      if (!pane.hidden) main.scrollTop = 0
+      const actions = pane.querySelector('[data-followup] .journey-actions')
+      if (actions) actions.before(note)
+      else pane.append(note)
+      if (f && prior && prior.head >= 3 && !pane.hidden) {
+        const target = pane.querySelector<HTMLElement>('[data-followup]')
+        if (focused) target?.focus({ preventScroll: true })
+        if (prior.head !== data?.head) target?.scrollIntoView({ block: 'start' })
+        else main.scrollTop = top
+      } else {
+        if (focused) pane.focus({ preventScroll: true })
+        if (!pane.hidden) main.scrollTop = 0
+      }
       return
     }
     pane.innerHTML =
@@ -1173,9 +1200,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const op = btn.dataset.journey
     if (op) {
       pending = true
+      const actions = Array.from(pane.querySelectorAll<HTMLButtonElement>('[data-followup] button[data-journey]:enabled'))
+      const origin = btn.closest<HTMLElement>('[data-followup]')
+      // Keep a stable focus target while disabling and replacing the clicked control.
+      origin?.focus({ preventScroll: true })
+      for (const other of actions) other.disabled = true
       btn.disabled = true
       try {
-        if (!(await port.command(op, s.head)))
+        const answer = await port.command(op, s.head)
+        if (answer === 'cancelled') note.textContent = 'Permission cancelled. No check was started.'
+        else if (!answer && phase(s))
+          note.textContent = 'Check the recorded state before continuing. Nothing will be repeated automatically.'
+        else if (!answer)
           note.textContent = port.buildPlan
             ? op === 'import' ? 'Couldn’t confirm the return. Check the saved receipt before continuing.'
               : 'Couldn’t confirm approval. Quit and reopen this app to check the saved decision.'
@@ -1185,7 +1221,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       } finally {
         pending = false
         await update()
+        for (const other of actions) other.disabled = false
         btn.disabled = false
+        if (origin && document.activeElement === origin && btn.isConnected) {
+          btn.focus({ preventScroll: true })
+          if (note.textContent) note.scrollIntoView({ block: 'nearest' })
+        }
       }
       return
     }
@@ -1220,6 +1261,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   window.addEventListener(
     'pagehide',
     () => {
+      clearTimeout(expiryTimer)
       off()
       closed()
     },

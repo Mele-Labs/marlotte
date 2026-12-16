@@ -28,7 +28,11 @@ mod offline {
         out.flush()
     }
     pub fn run() -> io::Result<()> {
-        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let mut args: Vec<_> = std::env::args_os().skip(1).collect();
+        let followup = args.len() == 5 && args[4] == "followup-v1";
+        if followup {
+            args.pop();
+        }
         let (mode, dir, scope, digest) = match args.as_slice() {
             [m, d, s] => (m, d, s, None),
             [m, d, s, input] => (
@@ -48,6 +52,7 @@ mod offline {
         let mut out = io::stdout().lock();
         let mut input = io::stdin().lock();
         let profile = match digest {
+            Some(pin) if followup => Build::open_for_followup(dir.as_ref(), scope, fresh, pin),
             Some(pin) => Build::open_for_review(dir.as_ref(), scope, fresh, pin),
             None => Build::open(dir.as_ref(), scope, fresh),
         };
@@ -77,6 +82,9 @@ mod offline {
             match result {
                 Ok(reply) => {
                     let mut response = json!({"ok":true,"objective":reply.objective,"state":reply.state,"replayed":reply.replayed});
+                    if let Some(view) = reply.followup {
+                        response["followup"] = json!(view);
+                    }
                     if let Some(item) = reply.assignment_return {
                         let mut result = json!(item);
                         result["op"] = json!("import");

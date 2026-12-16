@@ -1840,3 +1840,15 @@ main-host.development {
 .development .review-return h3 { font-size: 1.05em; margin-bottom: var(--talk-space-6); }
 .development .review-return summary { padding-block: var(--talk-space-6); }
 .development .review-return output { display: block; }
+
+.development .journey .follow-up {
+  border-top: var(--pref-line) solid var(--divider);
+  padding-block: var(--talk-space-16);
+  overflow-wrap: anywhere;
+}
+.development .journey .follow-up h3 { margin: 0 0 var(--talk-space-6); font-size: 1.05em; }
+.development .journey .follow-up summary { padding-block: var(--talk-space-6); }
+.development .journey .follow-up .journey-actions { margin-top: var(--talk-space-12); }
+.development .journey .follow-up button { max-width: 100%; white-space: normal; }
+.development .journey .follow-up :is(ul, dd) { margin-inline-start: 0; padding-inline-start: var(--talk-space-16); }
+.development .journey .follow-up :is(li, dd) { margin-bottom: var(--talk-space-8); }
