@@ -67,16 +67,19 @@ const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? '
 let buildPlan
 if (observing) {
   const [directory, bin] = process.argv.slice(6)
-  for (const dir of [base, directory, bin]) {
+  const compose = process.argv[8] === '--compose'
+  if (compose) assert(directory === path.join(base,'run') && !fs.existsSync(directory))
+  for (const dir of compose ? [base, bin] : [base, directory, bin]) {
     const stat = fs.lstatSync(dir)
     assert(fs.realpathSync(dir) === dir && stat.isDirectory() &&
       stat.uid === process.getuid() && !(stat.mode & 0o077))
   }
-  const plan = read(path.join(directory, 'plan.json'))
-  const {session,pins} = JSON.parse(plan)
-  assert(/^[0-9a-f]{32}$/.test(session))
+  const plan = compose ? null : read(path.join(directory, 'plan.json'))
+  const {session,pins} = compose ? {session:null,pins:{}} : JSON.parse(plan)
+  if (!compose) assert(/^[0-9a-f]{32}$/.test(session))
   for (const file of ['voyage','engine','engine.sha256']) {
     const name = path.join(bin,file)
+    if (compose) pins[file] = sha(read(name))
     assert(fs.lstatSync(name).isFile() && sha(read(name)) === pins[file])
   }
   const reader = path.join(stage, 'voyage-view')
@@ -84,12 +87,18 @@ if (observing) {
   for (const file of ['voyage-view','voyage-offline','crewlib/protocol.py','crewlib/roles.py'])
     emit(file,read(path.resolve(desktop,'../scripts',file)))
   const python = run('python3','-I','-B','-c','import sys;print(sys.executable)')
-  buildPlan = {version:1, operator:{directory,bin,session,python,reader,readerHash:sha(read(reader)),planHash:sha(plan)}}
-  if (process.argv[8] === '--control') {
+  buildPlan = {version:1, operator:{directory,bin,session,python,reader,readerHash:sha(read(reader)),planHash:plan && sha(plan)}}
+  if (compose || process.argv[8] === '--control') {
     const tools = ['voyage-control','marlotte-work','voyage-view','voyage-offline',
       'crewlib/roles.py','crewlib/protocol.py','crewlib/supervise.py']
+    if (compose || JSON.parse(plan).simulation) tools.push('crewlib/permit.py','crewlib/turn.py')
+    if (compose) {
+      assert(pins.voyage === sha(read(path.resolve(desktop,'../scripts/voyage-offline'))))
+      assert(pins.engine === read(path.join(bin,'engine.sha256'),'utf8').trim())
+      buildPlan.operator.compose = {pins,node:process.execPath,nodeHash:sha(read(process.execPath))}
+    }
     const paths = tools.map(file => path.resolve(desktop,'../scripts',file))
-    const {revision} = JSON.parse(plan)
+    const revision = compose ? pin : JSON.parse(plan).revision
     assert(revision === pin)
     buildPlan.operator.control = {revision,tool:paths[0],pins:paths.map(file => [file,sha(read(file))])}
   }

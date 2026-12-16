@@ -1896,3 +1896,22 @@ main-host.development {
   .development [data-recovery] dl { grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-6); }
   .development [data-recovery] dd + dt { margin-top: var(--talk-space-12); }
 }
+
+.development [data-compose] .private { margin-top: var(--talk-space-8); }
+.development [data-compose] ul { padding-inline-start: var(--talk-space-24); }
+.development [data-compose] li { margin-block: var(--talk-space-8); }
+.development [data-compose] li span { display: block; color: var(--muted); font-size: .91em; }
+.development [data-compose] .journey-actions { align-items: center; margin-top: var(--talk-space-24); }
+.development [data-compose] #plan-effect { flex: 1 1 18em; color: var(--ink-2); }
+.development [data-operator] article [data-assignment] { margin-bottom: 0; }
+.development [data-operator] article [data-step-summary] {
+  grid-column: 2 / -1;
+  color: var(--ink-2);
+  margin: 0;
+}
+.development [data-operator] iframe[data-rich-evidence] {
+  display: block;
+  width: 100%;
+  height: 26em;
+  border: var(--pref-line) solid var(--divider);
+}

@@ -2,7 +2,7 @@
 // Only the operator-stage host can choose a store. No renderer-supplied paths,
 // tool arguments, authority or writable Engine endpoints.
 const fs = require('node:fs')
-const { join } = require('node:path')
+const { join, dirname } = require('node:path')
 const { createHash } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { promisify } = require('node:util')
@@ -30,14 +30,20 @@ async function observe(binding) {
   need(data.session === session && Number.isSafeInteger(data.head) && data.head >= 0 &&
        typeof data.goal === 'string' && typeof data.approved === 'boolean' &&
        typeof data.mode === 'string' && Array.isArray(data.steps) && data.steps.length <= 8)
-  const steps = data.steps.map(({id,task,phase,attempt,manifest,log}) => {
+  const steps = data.steps.map(({id,task,phase,attempt,manifest,log,summary,html}) => {
     need([id,task,phase].every(s => typeof s === 'string') &&
          (attempt === null || typeof attempt === 'string') &&
          (manifest === null || /^[a-f0-9]{64}$/.test(manifest)) &&
          (log === null || (manifest && typeof log === 'string')))
-    return {id,task,phase,attempt,manifest,log}
+    const review = {}
+    if (summary !== undefined || html !== undefined) {
+      need(data.simulation === true && manifest && typeof summary === 'string' && summary.length <= 4096 &&
+           typeof html === 'string' && html.length <= 32768)
+      Object.assign(review,{summary,html})
+    }
+    return {id,task,phase,attempt,manifest,log,...review}
   })
-  return {session,head:data.head,goal:data.goal,approved:data.approved,mode:data.mode,steps,providers:readiness()}
+  return {session,head:data.head,goal:data.goal,approved:data.approved,mode:data.mode,steps,simulation:data.simulation === true,providers:readiness()}
 }
 
 // Avoid re-opening an unchanged sealed record or competing with the next
@@ -48,7 +54,7 @@ function stamp({directory, bin, reader}) {
       'store/closed','store/seal','store/cli.ticket','store/mcp.ticket','evidence'])
     files.push(join(directory,name))
   for (const step of ['startup','accounts','location'])
-    for (const name of ['','manifest.json','output.log']) files.push(join(directory,'evidence',step,name))
+    for (const name of ['','manifest.json','output.log','turn.json','review.html']) files.push(join(directory,'evidence',step,name))
   return files.map(path => {
     const meta = fs.lstatSync(path,{bigint:true,throwIfNoEntry:false})
     return meta ? [meta.dev,meta.ino,meta.size,meta.ctimeNs].join('-') : '-'
@@ -56,7 +62,7 @@ function stamp({directory, bin, reader}) {
 }
 
 async function open(pkg, handle, broadcast) {
-  const cfg = pkg.buildPlan.operator
+  const cfg = {...pkg.buildPlan.operator}
   const exists = name => fs.existsSync(join(cfg.directory,name))
   let closed = false, timer, view, previous, head = -1, generation = 0
   let held = false, running, stopping, confirming = false, notice = ''
@@ -118,9 +124,55 @@ async function open(pkg, handle, broadcast) {
     }
   }
 
+  const binding = join(pkg.base,'operator-binding.json')
+  function bind(saved) {
+    need(/^[0-9a-f]{32}$/.test(saved.session) && /^[0-9a-f]{64}$/.test(saved.planHash))
+    cfg.session = saved.session
+    cfg.planHash = saved.planHash
+  }
+
+  async function propose(goal) {
+    const {compose,control,bin,directory,python} = cfg
+    try {
+      need(!fs.existsSync(directory) && !fs.existsSync(binding) && digest(compose.node) === compose.nodeHash)
+      need(control.pins.every(([file,hash]) => digest(file) === hash))
+      need(Object.entries(compose.pins).every(([file,hash]) => digest(join(bin,file)) === hash))
+      const op = join(dirname(control.tool),'marlotte-work')
+      await call(python,['-I','-B',op,'plan',directory,'--bin',bin,'--simulate','--goal='+goal,
+        '--checks','accounts','startup','location'],{cwd:pkg.base,env:{
+          PATH:dirname(compose.node)+':/opt/homebrew/bin:/usr/bin:/bin',
+          HOME:join(pkg.base,'home'),TMPDIR:join(pkg.base,'tmp'),LANG:'en_US.UTF-8'}})
+      const file = join(directory,'plan.json')
+      const plan = JSON.parse(fs.readFileSync(file))
+      need(plan.goal === goal && plan.simulation === true && plan.revision === control.revision &&
+           plan.node_digest === compose.nodeHash && plan.checks.join(',') === 'accounts,startup,location')
+      const saved = {session:plan.session,planHash:digest(file)}
+      bind(saved)
+      const snapshot = await observe(cfg)
+      need(snapshot.head === 2 && !snapshot.approved && snapshot.simulation)
+      fs.writeFileSync(binding,JSON.stringify(saved),{mode:0o600,flag:'wx',flush:true})
+      return true
+    } catch {
+      held = true
+      view = null
+      broadcast('voyage-changed')
+      return false
+    } finally { confirming = false }
+  }
+
   handle('operator-read', () => view ?? null)
-  if (cfg.control) handle('operator-action', async (sender, action, expectedHead) => {
+  if (cfg.control) handle('operator-action', async (sender, action, expectedHead, goal) => {
     if (closed || held || confirming || stopping || !view) return false
+    if (action === 'plan' && cfg.compose && view.compose && !cfg.session && expectedHead === 0) {
+      if (typeof goal !== 'string' || !goal.trim() || Buffer.byteLength(goal) > 512 ||
+          /[\p{C}\p{Zl}\p{Zp}]/u.test(goal)) return false
+      confirming = true
+      running = propose(goal.trim())
+      const ok = await running
+      running = undefined
+      if (ok && !closed) await refresh()
+      return ok
+    }
     if (action === 'stop' && view.control === 'stop') {
       // A later receipt in the same bound session must not defeat Stop.
       stopping = dispatch(action)
@@ -136,7 +188,7 @@ async function open(pkg, handle, broadcast) {
       const reply = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
         type:'question', buttons:['Cancel','Approve and run'], defaultId:0, cancelId:0,
         message:'Run these offline checks once?',
-        detail:[proposal.goal, ...proposal.steps.map(t => '• '+t.task),
+        detail:[proposal.goal, ...(proposal.simulation ? ['Simulated Claude and Codex only. No spend.'] : []), ...proposal.steps.map(t => '• '+t.task),
           'Repository revision '+cfg.control.revision, 'Session '+cfg.session,
           'No provider accounts. Approval starts this run immediately.'].join('\n'),
       })
@@ -153,7 +205,11 @@ async function open(pkg, handle, broadcast) {
       if (!closed) void refresh()
     }
   })
-  await refresh()
+  if (cfg.compose && fs.existsSync(binding)) bind(JSON.parse(fs.readFileSync(binding)))
+  if (cfg.compose && !cfg.session) {
+    if (!fs.existsSync(cfg.directory)) view = {compose:true}
+    else held = true
+  } else await refresh()
   return { dismiss() {}, async close() {
     closed = true
     clearTimeout(timer)

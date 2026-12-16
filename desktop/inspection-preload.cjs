@@ -8,10 +8,10 @@ if (process.argv.includes('--operator-view')) {
       gesture = event.isTrusted && event.target.closest?.('button[data-operator-action]:enabled')?.dataset.operatorAction
       setTimeout(() => { gesture = undefined }, 0)
     }, true)
-    actions.act = (action, head) => {
+    actions.act = (action, head, goal) => {
       if (!gesture || gesture !== action || !Number.isSafeInteger(head)) return Promise.resolve(false)
       gesture = undefined
-      return ipc.invoke('operator-action', action, head)
+      return ipc.invoke('operator-action', action, head, action === 'plan' ? goal : undefined)
     }
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {

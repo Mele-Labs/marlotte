@@ -1,6 +1,7 @@
 import { escape as e } from '../design/ui'
 
 export type OperatorView = {
+  simulation?: boolean
   control?: 'review' | 'stop' | 'stopping' | 'held' | 'busy' | 'finished'
   notice?: string
   session: string
@@ -15,6 +16,8 @@ export type OperatorView = {
     attempt: string | null
     manifest: string | null
     log: string | null
+    summary?: string
+    html?: string
   }[]
   providers: { provider: string; ready: boolean; reason: string }[]
 }
@@ -64,19 +67,57 @@ function controls(s: OperatorView): string {
   return ''
 }
 
-function row(step: OperatorView['steps'][number], index: number, ended: boolean): string {
+export function composeHTML(): string {
+  return `<section class="journey" data-compose tabindex="-1" aria-labelledby="compose-title">
+    <h1 id="compose-title">Plan a Voyage</h1>
+    <label for="operator-goal"><strong>Voyage goal</strong></label>
+    <div class="private"><textarea id="operator-goal" rows="3" required aria-describedby="goal-help"></textarea></div>
+    <p id="goal-help" class="journey-note">Describe what you want to learn in one line. The three checks are fixed.</p>
+    <h2>Repository checks</h2>
+    <p>First mate coordinates simulated crew. The checks run locally on a repository snapshot. No provider accounts are used.</p>
+    <ul>
+      <li>Account identity and consent <span>Simulated Claude</span></li>
+      <li>Desktop startup and safe cleanup <span>Simulated Codex</span></li>
+      <li>Development and disposable profile locations <span>Simulated Codex</span></li>
+    </ul>
+    <div class="journey-actions">
+      <button type="button" class="primary" data-operator-action="plan" aria-describedby="plan-effect">Prepare plan</button>
+      <span id="plan-effect">You’ll review the plan before any checks start.</span>
+    </div>
+  </section>`
+}
+
+// Rebuild only passive formatting. A sandbox alone allows navigation within the frame.
+function preview(source: string, id: string): string {
+  const body = /<body>([\s\S]*?)<\/body>/i.exec(source)?.[1] ?? source
+  const parts = body.split(/(<[^>]*>)/)
+  const allowed = /^<\/?(main|h1|p|summary|details|ol|li|code|strong|em)>$/
+  if (parts.some((part, i) => i % 2 && !allowed.test(part) && part !== '<details open>'))
+    return '<p data-rich-evidence>Preview unavailable. This proposal uses unsupported formatting.</p>'
+  const content = parts.map((part, i) => i % 2 ? part :
+    e(part).replace(/[a-f0-9]{16}(?=[a-f0-9])/g, '$&<wbr>')).join('')
+  const page = `<!doctype html><html lang="en"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">
+    <meta name="color-scheme" content="light dark">${content}`
+  return `<iframe data-rich-evidence title="Simulated review for ${id}" sandbox="" referrerpolicy="no-referrer" srcdoc="${e(page)}"></iframe>`
+}
+
+function row(step: OperatorView['steps'][number], index: number, ended: boolean, simulation = false): string {
   const id = e(step.id)
-  const evidence = step.attempt !== null || step.manifest !== null || step.log !== null
+  const evidence = step.attempt !== null || step.manifest !== null || step.log !== null || step.html
     ? `<details data-evidence="${id}"><summary>${step.manifest ? 'Evidence' : 'Attempt'} for ${id}</summary>
+        ${step.html ? preview(step.html, id) : ''}
         ${step.attempt ? '<p>Attempt <code>' + e(step.attempt) + '</code></p>' : ''}
         ${step.manifest ? '<p>Manifest <code>' + e(step.manifest) + '</code></p>' : ''}
-        ${step.log ? '<pre>' + e(step.log) + '</pre>' : '<p>No output available.</p>'}
+        ${step.log ? (step.html ? '<strong>Local check output</strong>' : '') + '<pre>' + e(step.log) + '</pre>' : '<p>No output available.</p>'}
       </details>`
     : ''
   return `<article data-step="${id}" data-phase="${e(step.phase)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
-    <strong>${e(step.task)}</strong>
+    <div><strong>${e(step.task)}</strong>
+      ${simulation ? '<p data-assignment>Simulated ' + (step.id === 'accounts' ? 'Claude' : 'Codex') + '</p>' : ''}
+    </div>
     <span class="phase">${ended && step.phase === 'ungranted' ? 'Not started' : phases.get(step.phase) ?? 'Unconfirmed'}</span>
+    ${step.summary ? '<p data-step-summary>' + e(step.summary) + '</p>' : ''}
     ${evidence}
   </article>`
 }
@@ -96,7 +137,8 @@ export function operatorHTML(s: OperatorView): string {
     <p class="journey-note">${s.control ? '' : 'Read-only · '}Offline simulation of First mate via MCP and crew via CLI. Checks run on a repository snapshot.</p>
     ${controls(s)}
     <h2>Repository checks</h2>
-    ${s.steps.map((step,i) => row(step,i,s.control === 'finished' || s.mode === 'paused')).join('')}
+    ${s.simulation ? '<p>Phases track local checks. Review the evidence to judge whether the goal was met.</p>' : ''}
+    ${s.steps.map((step,i) => row(step,i,s.control === 'finished' || s.mode === 'paused', s.simulation)).join('')}
     <section data-accounts><h2>Provider readiness</h2>
       <p class="journey-note">This Voyage uses no provider accounts.</p>
       ${providers || '<p>Readiness unavailable.</p>'}

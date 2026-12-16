@@ -37,7 +37,8 @@ def binding(args):
             and "engine.sha256" in actual and actual["engine"] ==
             (folder / "engine.sha256").read_text().strip(), "Wrong Engine")
     host = {name: sha((HERE / "crewlib" / name).read_bytes())
-            for name in ("protocol.py", "roles.py", "supervise.py")}
+            for name in ("protocol.py", "roles.py", "supervise.py") +
+            (("permit.py", "turn.py") if config.get("simulation") else ())}
     require(config["host"] == host and config["launcher"] == sha(WORK.read_bytes()),
             "Operator changed")
     require(not os.path.lexists(root / "result.json"), "Already finished")

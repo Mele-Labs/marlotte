@@ -76,6 +76,28 @@ To control a fresh proposal from the desktop, pause after planning. Append `--co
 
 Choose Review permission and check the goal, named checks, revision and session. Cancel leaves the proposal untouched. Approve and run starts one offline run immediately. Use one approval route. Stop run asks the operator to stop permanently for this run. Wait for a sealed stopped record and inspect process exit and receipts. If the view is unavailable, work may still be running. Use the operator Stop command above when necessary. Preserve uncertain outcomes. Never retry to learn what happened.
 
+## Start Build Marlotte in the desktop
+
+Use a trusted local test build and a new disposable base. After staging the Engine as above, set ELECTRON to your trusted test executable. Only launch a visible window when requested.
+
+```sh
+BASE=$(mktemp -d /private/tmp/d21-operator-XXXXXXXX)
+mkdir "$BASE/home" "$BASE/tmp" "$BASE/chromium"
+node desktop/package.mjs "$BASE" integration test operator "$BASE/run" "$ROOT/bin" --compose &&
+  env -i HOME="$BASE/home" TMPDIR="$BASE/tmp" PATH=/usr/bin:/bin LANG=en_US.UTF-8 \
+  "$ELECTRON" --user-data-dir="$BASE/chromium" "$BASE/integration/src" --build-marlotte
+```
+
+Choose Start Voyage, enter a one-line goal and choose Prepare plan. This rehearsal always offers the same independent checks. The goal supplies context. It cannot add commands. Review the proposed checks, source revision and session before approving. Cancel leaves the proposal intact. Stop is permanent for this run. To reopen use the same Electron command with the same BASE. Keep the original stage, checkout and bin directory. Never rebuild over an existing session.
+
+Headless clients can add `--simulate` to the plan command above. The same MCP coordinator proposes work and selects the next eligible check. Each CLI worker claims and starts its own attempt. A trusted host adapter checks the Engine snapshot and receipts, then records one consumed permit before the synthetic turn. Accounts goes to simulated Claude. Startup and location go to simulated Codex. Each separate process receives only the goal, named task, step, attempt, session and source revision. It can propose the approved check. The worker executes the known command, attaches evidence and returns the result for inspection.
+
+Expand evidence and compare the proposed checklist with the actual output. The manifest covers the original HTML, structured turn and local log. The inline preview reconstructs passive markup for these fixtures in a sandbox without scripts or network access. Preserve the originals in any investigation. This preview does not define a general evidence format policy.
+
+If the simulator hangs or loses a reply, the worker reports that the check never ran and keeps its permit consumed. Independent checks may proceed. This is safe only because the stand-in cannot perform the check itself. Keep uncertain real effects held. The desktop scheduler is sequential. The separate replacement test demonstrates a new coordinator under an intact owner, with the same role ticket. It does not fence two overlapping coordinators.
+
+The host permits only simulation with no spend and no provider access. Its 60-second expiry uses the private grant receipt timestamp. The Engine binds plan and step. The trusted adapter supplies revision, source, provider and expiry. This is insufficient for live authorization. A stop can race a send, and local files and clocks require trusted custody.
+
 ## Repeatable desktop check
 
 ```sh
@@ -85,6 +107,17 @@ scripts/check-operator-desktop --electron "$ELECTRON" --bin "$ROOT/bin"
 This creates and approves a fresh offline test Voyage with the three named checks. It uses hidden Electron only. Expect exit zero, JSON with passed and preserved true, and matching session, attempt and manifest IDs on reopen. The report gives a private evidence directory with receipts, logs and screenshots. Intermediate record numbers depend on scheduling. The check requires an intermediate state and compares the final state with the Engine. Never publish the directory, which includes local access tickets. Retain the report and original evidence when the check fails.
 
 Append `--controls` for a fresh desktop-driven run or `--stop` for interruption during the first check. The hidden harness substitutes the native dialog response and checks its scope, cancellation and rejection of a scripted DOM click. Inspect the captures and compare them with the original receipts. Does the stopped view distinguish interrupted work from work that never began? Can the person tell whether the checks establish the goal? Review [the contract and remaining gaps](repeatable.md) before deciding. The real system dialog, accessibility and real agents still require separate review.
+
+Add `--compose` to test goal entry, proposal, consent and evidence. Add `--stop` with it for interruption. Use `--reconnect` to lose the desktop while work is active, refuse an alternate build folder, reconnect and verify the completed state on reopen. This exercises build pinning, without installing an update.
+
+Run these additional tests against disposable stores. Inspect the original results and explain any gaps.
+
+```sh
+scripts/heavy python3 -IB scripts/crewlib/test_turn.py -v
+for name in permit missing_turn replacement view; do
+  scripts/heavy python3 -IB "scripts/crewlib/test_$name.py" "$ROOT/bin" -v
+done
+```
 
 ## Operator checks
 

@@ -51,16 +51,18 @@ def exercise(root, args, report):
     tracked = call("git", "status", "--porcelain", "--", "desktop", "workspace", "scripts", "crates")
     report.update(sourceChanges=tracked.splitlines(), revision=revision, engine=digest(args.bin / "engine"),
                   runtime=digest(args.electron), expected=CHECKS)
-    text = call(OP, "plan", directory, "--bin", args.bin, "--goal", GOAL, "--checks", *CHECKS)
-    plan = read(directory / "plan.json")
-    # Approval covers the operator's canonical JSON without its trailing newline.
-    approval = hashlib.sha256((directory / "plan.json").read_bytes().removesuffix(b"\n")).hexdigest()
-    require("Approval digest " + approval in text and plan["goal"] == GOAL and
-            plan["checks"] == CHECKS and plan["revision"] == revision, "Unexpected scope")
-    session = plan["session"]
-    report["session"] = session
+    session = None
+    if not args.compose:
+        text = call(OP, "plan", directory, "--bin", args.bin, "--goal", GOAL, "--checks", *CHECKS)
+        plan = read(directory / "plan.json")
+        # Approval covers the operator's canonical JSON without its trailing newline.
+        approval = hashlib.sha256((directory / "plan.json").read_bytes().removesuffix(b"\n")).hexdigest()
+        require("Approval digest " + approval in text and plan["goal"] == GOAL and
+                plan["checks"] == CHECKS and plan["revision"] == revision, "Unexpected scope")
+        session = plan["session"]
+        report["session"] = session
     call("node", "desktop/package.mjs", root, "integration", "test", "operator-test", directory, args.bin,
-         *(["--control"] if args.controls else []))
+         *(["--compose"] if args.compose else ["--control"] if args.controls else []))
     stage = root / "integration/src"
     pkg = read(stage / "package.json")
     require(pkg["silent"] and pkg["main"] == "build-test.cjs" and pkg["profile"] == "test"
@@ -68,8 +70,13 @@ def exercise(root, args, report):
     require(not any((stage / f).exists() for f in ("agent-transport.cjs", "attended.cjs")),
             "Live transport in offline package")
 
-    def desktop(watch):
+    def desktop(watch, reattach=False):
+        nonlocal session
         argv = [args.electron, "--user-data-dir=" + str(root / "chromium"), stage]
+        if args.reconnect and watch:
+            argv.append("--disconnect")
+        if reattach:
+            argv.append("--reattach")
         if args.loss:
             argv.append("--loss-trial")
         if args.stop:
@@ -86,6 +93,12 @@ def exercise(root, args, report):
                     while not (root / "2.png").exists():
                         require(proc.poll() is None and time.monotonic() < deadline, "Plan unavailable")
                         time.sleep(.05)
+                    if args.compose:
+                        plan = read(directory / "plan.json")
+                        require(plan["goal"] == GOAL and plan["simulation"] is True and
+                                plan["checks"] == CHECKS and plan["revision"] == revision, "Wrong scope")
+                        session = plan["session"]
+                        report["session"] = session
                     require(read(root / "2.json")["session"] == session, "Wrong plan")
                     if not args.controls:
                         call(OP, "run", directory, "--approve", approval)
@@ -141,6 +154,21 @@ def exercise(root, args, report):
         return
 
     desktop(True)
+    if args.reconnect:
+        require("PASS disconnected during work" in (root / "build.log").read_text(), "Not interrupted")
+        # An alternate folder with matching executable bytes still lacks
+        # the original build binding. Never run an unapproved candidate.
+        alternate = root / "alternative"
+        alternate.mkdir()
+        for name in ("voyage", "engine", "engine.sha256"):
+            (alternate / name).write_bytes((args.bin / name).read_bytes())
+        probe = sp.run([REPO / "scripts/voyage-view", directory, "--bin", alternate],
+                       capture_output=True, timeout=8)
+        require(probe.returncode == 2 and json.loads(probe.stdout) == {"error":"held"},
+                "Alternate build accepted")
+        desktop(False, True)
+        require("PASS reattached while running" in (root / "build.log").read_text(), "No reconnect")
+        report.update(reconnected=True, alternateHeld=True)
     state = read(directory / "result.json")
     final = state["head"]
     frames = sorted(int(p.stem) for p in root.glob("*.json") if p.stem.isdecimal())
@@ -174,7 +202,15 @@ def exercise(root, args, report):
     for s, attempt in zip(view["steps"], state["view"]["attempts"]):
         out = directory / "evidence" / s["id"]
         record = (out / "manifest.json").read_bytes().removesuffix(b"\n")
-        asset = json.loads(record)["artifacts"][0]["files"][0]
+        files = json.loads(record)["artifacts"][0]["files"]
+        asset = files[0]
+        if args.compose:
+            require(view["simulation"] and {f["name"] for f in files} ==
+                    {"output.log", "review.html", "turn.json"} and
+                    all(digest(out / f["name"]) == f["sha256"] for f in files) and
+                    s["summary"] == read(out / "turn.json")["summary"] and
+                    s["html"] == (out / "review.html").read_text() and
+                    (directory / "receipts" / (s["attempt"] + ".permit")).is_file(), "Turn mismatch")
         require(s["attempt"] == attempt["id"] and s["id"] == attempt["step"] and
                 s["phase"] == attempt["phase"] == "passed" and s["manifest"] ==
                 attempt["bundle"]["manifest"] == hashlib.sha256(record).hexdigest()
@@ -199,7 +235,15 @@ if __name__ == "__main__":
     parser.add_argument("--controls", action="store_true", help="simulate native approval in a hidden fixture")
     parser.add_argument("--stop", action="store_true", help="exercise Stop during an offline worker")
     parser.add_argument("--loss", action="store_true", help="interrupt this fixture's operator after worker start")
+    parser.add_argument("--compose", action="store_true", help="enter an offline goal and simulate both providers")
+    parser.add_argument("--reconnect", action="store_true", help="lose and restart the desktop while a simulated worker runs")
     args = parser.parse_args()
+    if args.reconnect:
+        require(not args.stop, "Choose one intervention")
+        args.compose = True
+    if args.compose:
+        require(not args.loss, "Choose one fixture")
+        args.controls = True
     if args.loss:
         require(not args.stop, "Choose one interruption")
         GOAL = "Recover the record after losing the offline startup supervisor"

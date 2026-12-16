@@ -96,6 +96,7 @@ def project(root, config, state):
         step = item["id"]
         attempt = item["attempt"]
         digest = log = None
+        review = {}
         if attempt is not None:
             current, = [a for a in view["attempts"] if a["id"] == attempt]
             require(current["step"] == step and current["worker"] == "cli", "Wrong attempt")
@@ -103,7 +104,12 @@ def project(root, config, state):
             if bundle is not None:
                 out = directory(directory(root / "evidence") / step)
                 data = read(out / "output.log", 1 << 20)
-                record = encode(manifest(config, attempt, step, data)).encode()
+                response = read(out / "turn.json") if config.get("simulation") else None
+                record = encode(manifest(config, attempt, step, data, response)).encode()
+                if response:
+                    reply = json.loads(response)
+                    require(read(out / "review.html") == reply["html"].encode(), "Changed review")
+                    review = dict(summary=reply["summary"], html=reply["html"])
                 digest = sha(record)
                 require(read(out / "manifest.json") == record + b"\n"
                         and bundle["manifest"] == digest and bundle["status"] == "intact"
@@ -111,9 +117,10 @@ def project(root, config, state):
                         and bundle["candidate"] == config["source"], "Changed evidence")
                 log = excerpt(step, data)
         steps.append(dict(id=step, task=item["task"], phase=item["phase"], attempt=attempt,
-                          manifest=digest, log=log))
+                          manifest=digest, log=log, **review))
     return dict(session=state["session"], head=state["head"], goal=view["goal"],
-                approved=view["approved"], mode=view["mode"], steps=steps)
+                approved=view["approved"], mode=view["mode"], steps=steps,
+                simulation=config.get("simulation") is True)
 
 
 def interrupted(root, config):
@@ -122,6 +129,8 @@ def interrupted(root, config):
     session = config["session"]
     saved = directory(root / "receipts")
     names = set(os.listdir(saved))
+    if config.get("simulation"):
+        names = {n for n in names if not re.fullmatch(r"attempt-[1-9][0-9]*[.]permit", n)}
     pending = os.path.lexists(root / "pending.json")
     allowed = {"owner": {"create", "approve", "grant", "inspect", "verify", "lost",
                          "reconcile", "pause"}, "cli": {"claim", "start", "attach", "report"},
