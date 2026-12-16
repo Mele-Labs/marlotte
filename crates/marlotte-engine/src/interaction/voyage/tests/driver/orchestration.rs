@@ -32,11 +32,24 @@ struct Item {
 }
 #[derive(Serialize)]
 struct Observation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    manifest: Option<String>,
     outcome: String,
     evidence: String,
 }
+// A host-owned collection can include any combination of opaque originals,
+// interactive presentations and support files. Never dereference it here.
+#[derive(Serialize)]
+struct Bundle {
+    manifest: String,
+    candidate: String,
+    revision: String,
+    artifacts: u64,
+    status: String,
+}
 #[derive(Serialize)]
 struct Attempt {
+    bundle: Option<Bundle>,
     id: String,
     step: String,
     worker: Lane,
@@ -93,6 +106,9 @@ enum ActionKind {
     Delegate,
     Revoke,
     Return,
+    Attach,
+    Inspect,
+    Evidence,
     ReadBoard,
     Lookup,
 }
@@ -115,6 +131,9 @@ const OPERATIONS: &[(ActionKind, &str)] = &[
     (Delegate, "assignment.delegate"),
     (Revoke, "assignment.revoke"),
     (Return, "assignment.return"),
+    (Attach, "assignment.attach"),
+    (Inspect, "assignment.inspect"),
+    (Evidence, "assignment.evidence"),
     (ReadBoard, "assignment.read"),
     (Lookup, "assignment.receipt"),
 ];
@@ -129,20 +148,25 @@ fn lane(who: Principal) -> Option<Lane> {
 impl ActionKind {
     fn allowed(self, who: Principal) -> bool {
         match self {
-            ReadBoard | Lookup => true,
+            ReadBoard | Lookup | Evidence => true,
             Propose => who == Principal::Owner || lane(who) == Some(Lane::Mcp),
-            Claim | Start | Report | Return => lane(who).is_some(),
+            Claim | Start | Report | Return | Attach => lane(who).is_some(),
             _ => who == Principal::Owner,
         }
     }
     fn optional_generation(self) -> bool {
-        matches!(self, Claim | Start | Report | Verify | Lost | Reconcile)
+        matches!(
+            self,
+            Claim | Start | Report | Verify | Lost | Reconcile | Attach | Inspect
+        )
     }
     fn schema(self) -> Value {
         let id = json!({"type":"string","pattern":"^[a-zA-Z0-9_-]{1,64}$"});
         let text = json!({"type":"string","minLength":1,"maxLength":512});
         let mut p = json!({});
-        if self != ReadBoard {
+        if self == Evidence {
+            p = json!({"session":{"type":"string","pattern":"^[a-f0-9]{32}$"}});
+        } else if self != ReadBoard {
             p = json!({"id":id,"session":{"type":"string","pattern":"^[a-f0-9]{32}$"}});
             if self != Lookup {
                 p["head"] = json!({"type":"integer","minimum":0,"maximum":768});
@@ -154,13 +178,29 @@ impl ActionKind {
         if matches!(self, Grant | Claim | Delegate | Revoke) {
             p["step"] = id.clone();
         }
-        if matches!(self, Start | Report | Return | Verify | Lost | Reconcile) {
+        if matches!(
+            self,
+            Start | Report | Return | Verify | Lost | Reconcile | Attach | Inspect | Evidence
+        ) {
             p["attempt"] = id.clone();
         }
         if self.optional_generation() || matches!(self, Revoke | Return) {
             p["generation"] = json!({"type":"integer","minimum":1,"maximum":768});
         }
+        let digest = json!({"type":"string","pattern":"^[a-f0-9]{64}$"});
+        if matches!(self, Attach | Verify | Inspect) {
+            p["manifest"] = digest.clone();
+        }
         match self {
+            Attach => {
+                p["candidate"] = digest;
+                p["revision"] = id.clone();
+                p["artifacts"] = json!({"type":"integer","minimum":1,"maximum":256});
+            }
+            Inspect => {
+                p["status"] =
+                    json!({"type":"string","enum":["intact","missing","changed","revoked"]})
+            }
             Delegate => p["worker"] = json!({"type":"string","enum":["cli","mcp"]}),
             Create => p["goal"] = text,
             Propose => {
@@ -185,6 +225,7 @@ impl ActionKind {
             .as_object()
             .unwrap()
             .keys()
+            .filter(|k| self != Verify || *k != "manifest")
             .filter(|k| !self.optional_generation() || *k != "generation")
             .collect();
         json!({"type":"object","required":required,"additionalProperties":false,"properties":p})
@@ -197,6 +238,13 @@ impl ActionKind {
                 && fields.iter().all(|(k, s)| {
                     let v = &i[k];
                     match k.as_str() {
+                        "artifacts" => v.as_u64().is_some_and(|n| (1..=256).contains(&n)),
+                        "manifest" if self == Verify && !m.contains_key(k) => true,
+                        "manifest" | "candidate" => v.as_str().is_some_and(|d| {
+                            d.len() == 64
+                                && d.bytes()
+                                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                        }),
                         "generation" => {
                             (self.optional_generation() && !m.contains_key(k))
                                 || v.as_u64().is_some_and(|n| (1..=768).contains(&n))
@@ -205,7 +253,7 @@ impl ActionKind {
                         "steps" => tasks(v).is_some(),
                         "plan" => v == 1,
                         "head" => v.as_u64().is_some_and(|n| n <= 768),
-                        "outcome" => s["enum"].as_array().unwrap().contains(v),
+                        "outcome" | "status" => s["enum"].as_array().unwrap().contains(v),
                         "reason" | "goal" | "evidence" => v.as_str().is_some_and(bounded),
                         _ => v.as_str().is_some_and(key),
                     }
@@ -244,6 +292,9 @@ fn tasks(value: &Value) -> Option<Vec<Task>> {
 fn catalogue_for(who: Principal) -> Value {
     let operations:Vec<_>=OPERATIONS.iter().filter(|(k,_)|k.allowed(who)).map(|(k,name)|{
     let description=match k{
+        Attach=>"Register one immutable multi-artifact manifest for a started attempt.",
+        Evidence=>"Read current evidence metadata. No retrieval authority or original bytes.",
+        Inspect=>"Record host integrity or access status independently of review.",
         Delegate=>"Grant one approved step to the selected fixture agent.",
         Revoke=>"Fence an individual grant. An outstanding claim needs host reconciliation.",
         Return=>"Return a reported individual attempt for independent verification.",
@@ -256,9 +307,9 @@ fn catalogue_for(who: Principal) -> Value {
         _=>"Offline assignment. Direct mode is terminal."
     };
     json!({
- "name":name,"version":1,"mutating":!matches!(k,ReadBoard|Lookup),
+ "name":name,"version":1,"mutating":!matches!(k,ReadBoard|Lookup|Evidence),
  "description":description,
- "inputSchema":k.schema(),"outputSchema":{"type":"object","required":["head","view","session"]}
+ "inputSchema":k.schema(),"outputSchema":{"type":"object","required":if *k==Evidence{["head","attempt","session"]}else{["head","view","session"]}}
  })}).collect();
     json!({"head":0,"operations":operations})
 }
@@ -415,6 +466,7 @@ impl Board {
                     }
                     let id = format!("attempt-{}", self.attempts.len() + 1);
                     self.attempts.push(Attempt {
+                        bundle: None,
                         id: id.clone(),
                         step: item.task.id.clone(),
                         worker,
@@ -427,6 +479,50 @@ impl Board {
                     });
                     self.steps[pos].granted = false;
                     self.steps[pos].attempt = Some(id);
+                }
+            }
+            Attach | Inspect => {
+                let manifest = i["manifest"].as_str().ok_or("bad_input")?;
+                if k == Attach
+                    && self
+                        .attempts
+                        .iter()
+                        .any(|a| a.bundle.as_ref().is_some_and(|b| b.manifest == manifest))
+                {
+                    return Err("manifest_used");
+                }
+                let a = self
+                    .attempts
+                    .iter_mut()
+                    .find(|a| a.id == i["attempt"])
+                    .ok_or("bad_attempt")?;
+                if a.generation.map(|g| g as u64) != i["generation"].as_u64() {
+                    return Err("wrong_generation");
+                }
+                if k == Attach {
+                    if lane(who) != Some(a.worker) {
+                        return Err("forbidden");
+                    }
+                    if a.phase != "started" || a.bundle.is_some() {
+                        return Err("wrong_phase");
+                    }
+                    a.bundle = Some(Bundle {
+                        manifest: manifest.into(),
+                        revision: i["revision"].as_str().unwrap().into(),
+                        candidate: i["candidate"].as_str().unwrap().into(),
+                        artifacts: i["artifacts"].as_u64().unwrap(),
+                        status: "unchecked".into(),
+                    });
+                } else {
+                    let b = a.bundle.as_mut().ok_or("no_manifest")?;
+                    if b.manifest != manifest {
+                        return Err("wrong_manifest");
+                    }
+                    let next = i["status"].as_str().unwrap();
+                    if b.status == "revoked" || b.status == "changed" && next != "revoked" {
+                        return Err("sealed");
+                    }
+                    b.status = next.into();
                 }
             }
             Start | Report | Return | Verify | Lost | Reconcile => {
@@ -442,6 +538,7 @@ impl Board {
                     return Err("forbidden");
                 }
                 let obs = || Observation {
+                    manifest: i["manifest"].as_str().map(str::to_owned),
                     outcome: i["outcome"].as_str().unwrap().into(),
                     evidence: i["evidence"].as_str().unwrap().into(),
                 };
@@ -455,6 +552,15 @@ impl Board {
                     (Verify, "reported" | "returned")
                         if (a.phase == "returned") == a.generation.is_some() =>
                     {
+                        if a.bundle.as_ref().map(|b| b.manifest.as_str()) != i["manifest"].as_str()
+                        {
+                            return Err("wrong_manifest");
+                        }
+                        if i["outcome"] == "passed"
+                            && a.bundle.as_ref().is_some_and(|b| b.status != "intact")
+                        {
+                            return Err("unavailable");
+                        }
                         if i["outcome"] == "passed" && a.report.as_ref().unwrap().outcome != "done"
                         {
                             return Err("conflict");
@@ -599,6 +705,17 @@ pub(super) fn dispatch(
     }
     if !k.valid(i) {
         return Ok(error("bad_input"));
+    }
+    if k == Evidence {
+        if i["session"] != session || call.idempotency_key.is_some() {
+            return Ok(error("bad_input"));
+        }
+        let Some(a) = b.attempts.iter().find(|a| i["attempt"] == a.id) else {
+            return Ok(error("bad_attempt"));
+        };
+        return Ok(ok(
+            json!({"session":session,"head":head,"plan":1,"attempt":a}),
+        ));
     }
     if k == ReadBoard && call.idempotency_key.is_none() {
         return Ok(response(&session, &b, head, None));

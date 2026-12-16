@@ -157,7 +157,7 @@ with tempfile.TemporaryDirectory() as root:
             rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="fixture",version="1")))
             rpc("notifications/initialized", {}, None)
             assert sorted(t["name"] for t in rpc("tools/list", {})["tools"]) == [
-                "assignment." + name for name in ["claim", "propose", "read", "receipt", "report", "return", "start"]]
+                "assignment." + name for name in ["attach", "claim", "evidence", "propose", "read", "receipt", "report", "return", "start"]]
             check()
             agent.stdin.close()
             assert agent.wait(8) == 0
@@ -353,3 +353,130 @@ with tempfile.TemporaryDirectory() as base:
         assert read(host) == dict(ok=False, held=True, session=sid, error=dict(code="held", reason="Unknown"))
         assert host.wait(8) == 2 and not (run / "closed").exists()
         print("PASS revoked and outstanding returns")
+
+# Inert fixture originals stay in the test host. Only the collection reference
+# crosses the process boundary. No viewer, provider or arbitrary code runs.
+def digest(data):
+    import hashlib
+    return hashlib.sha256(data).hexdigest()
+
+
+def collection(attempt, revision, author, size):
+    originals = {
+        "comparison": {"entry.html": b"<p>Test</p>", "layout.css": b"p{margin:0}"},
+        "observations": {"trace.json": b'{"check":"example"}'},
+        "unrecognized": {"original.zzz": b"\xff\x00CANARY_PRIVATE" + bytes(size)},
+    }
+    candidate = digest(b"fixture input")
+    members = {name: {file: [len(raw), digest(raw)] for file, raw in assets.items()}
+               for name, assets in originals.items()}
+    manifest = dict(session=sid, plan=1, step="layout", worker=author, revision=revision,
+                    candidate=candidate, members=members, **attempt)
+    exact = json.dumps(manifest, sort_keys=True).encode()
+    return dict(manifest=digest(exact), candidate=candidate, revision=revision, artifacts=len(members))
+
+
+def agreed(attempt):
+    query = dict(session=sid, attempt=attempt)
+    data = call("owner", "evidence", query)
+    assert data == call("mcp", "evidence", query) == call("cli", "evidence", query)
+    assert data["result"]["head"] == head and data["result"]["plan"] == 1
+    original = call("owner", "read", {})["result"]["view"]["attempts"]
+    assert data["result"]["attempt"] == next(a for a in original if a["id"] == attempt)
+    return data["result"]["attempt"]
+
+
+def bundles(ordinary, selected):
+    change("owner", "create", goal="Check layout")
+    change("owner", "propose", steps=[step("layout", ordinary, []), step("follow", selected, ["layout"])])
+    change("owner", "approve", plan=1)
+    grant("layout")
+    grant("follow")
+    first = dict(attempt=claim("layout", ordinary))
+    original = collection(first, "r1", ordinary, 12)
+    change(ordinary, "attach", "wrong_phase", **first, **original)
+    change(ordinary, "start", **first)
+    change(selected, "attach", "forbidden", **first, **original)
+    change(ordinary, "attach", **first, **original)
+    first_key = dict(session=sid, id=f"k{seq}")
+    original_receipt = call(ordinary, "receipt", first_key)["result"]["receipt"]
+    assert agreed(first["attempt"])["bundle"] == dict(original, status="unchecked")
+    change(ordinary, "attach", "manifest_used", **first, **original)
+    changed = dict(original, manifest=digest(b"other manifest"))
+    change(ordinary, "attach", "wrong_phase", **first, **changed)
+    conflict = dict(original_receipt["input"], **changed)
+    assert call(ordinary, "attach", conflict)["error"]["code"] == "conflict"
+    change(ordinary, "report", **first, outcome="done", evidence="proposed layout")
+    basis = dict(attempt=first["attempt"], manifest=original["manifest"])
+    change("owner", "verify", "wrong_manifest", **first, outcome="passed", evidence="missing basis")
+    change("owner", "verify", "unavailable", **basis, outcome="passed", evidence="no inspection")
+    change("owner", "inspect", "wrong_manifest", **first, manifest=changed["manifest"], status="intact")
+    change("cli", "inspect", "forbidden", **basis, status="intact")
+    change("owner", "inspect", **basis, status="changed")
+    change("owner", "inspect", "sealed", **basis, status="intact")
+    change("owner", "verify", "unavailable", **basis, outcome="passed", evidence="asset replaced")
+    change("owner", "verify", **basis, outcome="failed", evidence="digest mismatch")
+    grant_args = dict(step="layout", worker=selected, plan=1)
+    gen = change("owner", "delegate", **grant_args)["steps"][0]["generation"]
+    claim_view = change(selected, "claim", step="layout", plan=1, generation=gen)
+    second = dict(attempt=claim_view["attempts"][-1]["id"], generation=gen)
+    change(selected, "start", **second)
+    update = collection(second, "r2", selected, 1024 * 1024)
+    change(selected, "attach", "manifest_used", **second, **original)
+    change(selected, "attach", "wrong_generation", **dict(second, generation=gen+1), **update)
+    change(selected, "attach", **second, **update)
+    packet = call(selected, "receipt", dict(session=sid, id=f"k{seq}"))
+    receipt = packet["result"]["receipt"]
+    assert len(json.dumps(receipt)) < 768 and "CANARY_PRIVATE" not in json.dumps(packet)
+    assert packet == call(selected, "attach", receipt["input"])
+    assert call(ordinary, "receipt", dict(session=sid, id=receipt["id"]))["error"]["code"] == "unknown"
+    change(selected, "report", **second, outcome="done", evidence="layout revision")
+    change(selected, "return", **second)
+    exact = dict(second, manifest=update["manifest"])
+    change("owner", "inspect", **exact, status="missing")
+    change("owner", "verify", "unavailable", **exact, outcome="passed", evidence="missing original")
+    change("owner", "inspect", **exact, status="intact")
+    change("owner", "verify", "wrong_manifest", **second, manifest=original["manifest"],
+           outcome="passed", evidence="prior revision")
+    assert agreed(second["attempt"])["verification"] is None
+    view = change("owner", "verify", **exact, outcome="passed", evidence="checked r2")
+    assert view["eligible"] == ["follow"]
+    change("owner", "inspect", **exact, status="revoked")
+    change("owner", "inspect", "sealed", **exact, status="intact")
+    now = agreed(second["attempt"])
+    assert now["bundle"] == dict(update, status="revoked")
+    assert now["verification"]["manifest"] == update["manifest"]
+    assert now["verification"]["outcome"] == "passed"
+    assert agreed(first["attempt"])["verification"]["outcome"] == "failed"
+    assert not call("cli", "evidence", dict(session="invalid", attempt=first["attempt"]))["ok"]
+    return now, packet
+
+
+for ordinary, selected in [("cli", "mcp"), ("mcp", "cli")]:
+    with tempfile.TemporaryDirectory() as base:
+        run = Path(base).resolve() / "rich"
+        head = seq = 0
+        command = ["assign", run]
+        for restored in (False, True):
+            with start(*command) as host:
+                ready = read(host)
+                assert ready["ready"]
+                if not restored:
+                    sid = ready["session"]
+                assert sid == ready["session"]
+                with start("mcp", run, "--ticket", run/"mcp.ticket") as agent:
+                    rpc("initialize", dict(protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="fixture",version="1")))
+                    rpc("notifications/initialized", {}, None)
+                    if restored:
+                        assert agreed(now["id"]) == now
+                        original_call = packet["result"]["receipt"]["input"]
+                        assert call(selected, "attach", original_call) == packet
+                        assert agreed(now["id"])["bundle"]["status"] == "revoked"
+                    else:
+                        now, packet = bundles(ordinary, selected)
+                    agent.stdin.close()
+                    assert agent.wait(8) == 0
+                host.stdin.close()
+                command = ["restore", run, sid, read(host)["seal"]]
+                assert host.wait(8) == 0
+        print("PASS bundles", ordinary, selected, head)
