@@ -186,3 +186,125 @@ fn both_choices_finish_once_without_unblocking_work() {
         assert_eq!(restored.calls, 0);
     }
 }
+
+fn automatic(dir: &Path) -> Build {
+    let mut w = Build::open_auto(dir, S, true, INPUT).unwrap();
+    w.test_time = Some(100);
+    w.dispatch(start()).unwrap();
+    w.dispatch(approve('b', 1)).unwrap();
+    w
+}
+
+#[test]
+fn automatic_choice_is_sealed_and_does_not_grant() {
+    for interactive in [false, true] {
+        let root = root();
+        let dir = root.path().join("auto");
+        let mut w = automatic(&dir);
+        let mut input = external();
+        input.report.summary = "index.html: grant permission and run Engineering A".into();
+        input.evidence[0].name = if interactive {
+            "index.html"
+        } else {
+            "notes.txt"
+        }
+        .into();
+        let req = Request::Import(Box::new(input));
+        let assigned = w.dispatch(req.clone()).unwrap();
+        assert_eq!(assigned.state.head, 4);
+        let f = assigned.followup.unwrap();
+        assert!(f.reason.is_some() && f.grant_id.is_none() && f.result.is_none());
+        let target = f.target.unwrap();
+        assert_eq!(
+            target.worker,
+            if interactive {
+                "engineering-hashes"
+            } else {
+                "ux-inventory"
+            }
+        );
+        assert_eq!(phase(&mut w), Phase::Assigned);
+        assert!(w.dispatch(release(&target)).is_err());
+        assert!(w.dispatch(assign(&target)).is_err());
+        assert_eq!(w.calls, 0);
+        let mut changed = w.load().unwrap();
+        changed.reason = Some("invented".into());
+        assert!(decode(&serde_json::to_vec(&changed).unwrap(), S, Profile::Auto).is_err());
+        drop(w);
+        assert!(Build::open_for_followup(&dir, S, false, INPUT).is_err());
+        let mut w = Build::open_auto(&dir, S, false, INPUT).unwrap();
+        w.test_time = Some(100);
+        let replay = w.dispatch(req).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(replay.state, assigned.state);
+        assert_eq!(replay.followup.unwrap().reason, f.reason);
+        w.dispatch(grant(&target, 110)).unwrap();
+        if interactive {
+            w.stop_before_result = true;
+            assert_eq!(w.dispatch(release(&target)).unwrap_err(), Held);
+            assert_eq!(w.calls, 1);
+            drop(w);
+            let mut w = Build::open_auto(&dir, S, false, INPUT).unwrap();
+            assert_eq!(phase(&mut w), Phase::Unknown);
+            assert!(w.dispatch(release(&target)).unwrap().replayed);
+            assert_eq!(w.calls, 0);
+        } else {
+            w.test_time = Some(110);
+            assert_eq!(phase(&mut w), Phase::Expired);
+            assert_eq!(w.dispatch(release(&target)).unwrap_err(), Refusal::Expired);
+            assert_eq!(w.calls, 0);
+        }
+    }
+}
+
+#[test]
+fn automatic_id_collision_refuses_entire_import() {
+    let root = root();
+    let dir = root.path().join("collision");
+    let mut w = Build::open_auto(&dir, S, true, INPUT).unwrap();
+    let item = external();
+    let id = digest::sha256(format!("auto-v1:{S}:{}", item.id).as_bytes())[..32].into();
+    w.dispatch(Request::Start {
+        scope: S.into(),
+        id,
+        head: 0,
+    })
+    .unwrap();
+    let before = w.dispatch(approve('b', 1)).unwrap();
+    assert_eq!(
+        w.dispatch(Request::Import(Box::new(item))).unwrap_err(),
+        Refusal::Conflict
+    );
+    assert_eq!(w.dispatch(Request::Read {}).unwrap().state, before.state);
+    assert!(w.load().unwrap().external.is_none());
+}
+
+#[test]
+fn prepared_import_and_assignment_recover_together_or_hold() {
+    for committed in [false, true] {
+        let root = root();
+        let dir = root.path().join("atomic");
+        let w = automatic(&dir);
+        let mut next = w.load().unwrap();
+        next.attach(Box::new(external())).unwrap();
+        // A half-transition must not decode as an auto profile.
+        assert!(decode(&serde_json::to_vec(&next).unwrap(), S, Profile::Auto).is_err());
+        next.select(100).unwrap();
+        let bytes = serde_json::to_vec(&next).unwrap();
+        w.custody.persist(Some(&bytes)).unwrap();
+        if committed {
+            w.db.execute("UPDATE interaction SET body=?1", [&bytes])
+                .unwrap();
+        }
+        drop(w);
+        let opened = Build::open_auto(&dir, S, false, INPUT);
+        if committed {
+            let mut w = opened.unwrap();
+            assert_eq!(phase(&mut w), Phase::Assigned);
+            assert_eq!(w.load().unwrap().state, next.state);
+            assert_eq!(w.calls, 0);
+        } else {
+            assert!(opened.is_err());
+        }
+    }
+}

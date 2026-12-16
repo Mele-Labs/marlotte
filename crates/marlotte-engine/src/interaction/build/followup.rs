@@ -75,6 +75,7 @@ impl Record {
             _ => return Err(Held),
         };
         Ok(Some(Followup {
+            reason: self.reason.clone(),
             choices: choices(input)?,
             target: self.selection().cloned(),
             phase,
@@ -86,6 +87,30 @@ impl Record {
         }))
     }
 
+    // Select from the validated manifest only. No text or markup is evaluated.
+    // The import and the derived assignment share one transaction and intent.
+    pub(super) fn select(&mut self, at: i64) -> Result<(), Refusal> {
+        let input = self.external.as_ref().ok_or(Held)?;
+        let (worker, reason) = if input.evidence.iter().any(|file| file.name == "index.html") {
+            ("engineering-hashes","The evidence includes index.html. The assignment covers SHA-256 checks for each file.")
+        } else {
+            ("ux-inventory","The evidence has no index.html. The assignment covers file sizes, text encoding and line counts.")
+        };
+        let target = choices(input)?
+            .into_iter()
+            .find(|t| t.worker == worker)
+            .ok_or(Held)?;
+        let request = Request::Assign {
+            scope: self.state.scope.clone(),
+            id: sha256(format!("auto-v1:{}:{}", self.state.scope, input.id).as_bytes())[..32]
+                .into(),
+            head: 3,
+            target,
+        };
+        self.advance(Action { at, request })?;
+        self.reason = Some(reason.into());
+        Ok(())
+    }
     // Only state transitions here. Rebuilding a receipt prefix cannot run work.
     fn advance(&mut self, action: Action) -> Result<(), Refusal> {
         let (scope, id, head, target, op) = action.request.binding().ok_or(Invalid)?;
@@ -128,7 +153,9 @@ impl Record {
             }
             _ => return Err(Stale),
         }
-        self.version = 3;
+        if self.version != 4 {
+            self.version = 3;
+        }
         self.state.head += 1;
         self.state.receipts.push(Receipt {
             op,
@@ -192,7 +219,13 @@ impl Record {
         if stored.actions.len() > 3 {
             return Err(Held);
         }
-        for action in &stored.actions {
+        let mut actions = stored.actions.iter();
+        if self.version == 4 && self.external.is_some() {
+            // Re-derive the exact action and reason, never trust a saved choice.
+            self.select(actions.next().ok_or(Held)?.at)
+                .map_err(|_| Held)?;
+        }
+        for action in actions {
             self.advance(action.clone()).map_err(|_| Held)?;
         }
         if let Some(result) = &stored.result {
@@ -201,7 +234,12 @@ impl Record {
         Ok(())
     }
     pub(super) fn extends(&self, prior: &Self) -> bool {
-        self.state.head == prior.state.head + 1
+        let delta = if self.version == 4 && prior.state.head == 2 {
+            2
+        } else {
+            1
+        };
+        self.state.head == prior.state.head + delta
             && self.state.receipts.starts_with(&prior.state.receipts)
             && (prior.external.is_none() || self.external == prior.external)
             && self.actions.starts_with(&prior.actions)
@@ -255,7 +293,7 @@ fn compute(input: &AssignmentReturn, target: &Target) -> Result<Inventory, Refus
 }
 
 impl Build {
-    fn now(&self) -> i64 {
+    pub(super) fn now(&self) -> i64 {
         #[cfg(test)]
         if let Some(at) = self.test_time {
             return at;
@@ -263,7 +301,7 @@ impl Build {
         time::OffsetDateTime::now_utc().unix_timestamp()
     }
     pub(super) fn reply(&self, record: Record, replayed: bool) -> Result<Reply, Refusal> {
-        let followup = if self.followup {
+        let followup = if matches!(self.profile, Profile::Manual | Profile::Auto) {
             record.project(self.now())?
         } else {
             None
@@ -282,7 +320,10 @@ impl Build {
         request: Request,
     ) -> Result<Reply, Refusal> {
         let (scope, id, _, _, op) = request.binding().ok_or(Invalid)?;
-        if !self.followup || scope != self.scope {
+        if !matches!(self.profile, Profile::Manual | Profile::Auto)
+            || scope != self.scope
+            || (self.profile == Profile::Auto && op == Operation::Assign)
+        {
             return Err(Scope);
         }
         if current.state.receipts.iter().any(|r| r.id == id) {

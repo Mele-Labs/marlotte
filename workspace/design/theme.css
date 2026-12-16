@@ -1852,3 +1852,19 @@ main-host.development {
 .development .journey .follow-up button { max-width: 100%; white-space: normal; }
 .development .journey .follow-up :is(ul, dd) { margin-inline-start: 0; padding-inline-start: var(--talk-space-16); }
 .development .journey .follow-up :is(li, dd) { margin-bottom: var(--talk-space-8); }
+
+.development [data-accounts] { margin-top: var(--desk-top); overflow-wrap: anywhere; }
+.development [data-accounts] > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--talk-space-8);
+  padding-block: var(--talk-space-12);
+  border-top: var(--pref-line) solid var(--divider);
+}
+.development [data-accounts] > div > div { flex: 1 1 16em; min-width: 0; }
+.development :is(.private, .journey) [data-accounts] p {
+  color: var(--muted);
+  font-size: .91em;
+  margin: var(--talk-space-6) 0 0;
+}

@@ -85,8 +85,21 @@ if (building) {
     assert(review.length <= 480 * 1024)
     buildPlan.review = { digest: sha(review), inputDigest }
     if (process.argv[9] !== undefined) {
-      assert.equal(process.argv[9], 'dispatch')
-      buildPlan.followup = 'followup-v1'
+      assert(['dispatch','auto'].includes(process.argv[9]))
+      const automatic = process.argv[9] === 'auto'
+      buildPlan.followup = automatic ? 'auto-v1' : 'followup-v1'
+      if (automatic) {
+        const pins = JSON.parse(read(process.argv[10], 'utf8'))
+        assert(Object.keys(pins).every(key => ['claude','codex'].includes(key)))
+        for (const pin of Object.values(pins)) {
+          assert.deepEqual(Object.keys(pin).sort(), ['digest', 'path'])
+          assert(path.isAbsolute(pin.path) && /^[a-f0-9]{64}$/.test(pin.digest))
+        }
+        // Offline package only. No enrollment, transport, account or credential.
+        buildPlan.images = pins
+        for (const name of ['agent-connection.cjs','agent-accounts.cjs'])
+          emit(name, read(desktop + '/' + name))
+      }
       emit('followup.cjs', read(desktop + '/followup.cjs'))
     }
     emit('review.json', review)

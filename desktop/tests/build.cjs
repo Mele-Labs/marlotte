@@ -40,7 +40,8 @@ async function until(fn) {
   throw Error('Timeout ' + fn)
 }
 const again = fs.existsSync(base + '/build-enrollment')
-const dispatch = pkg.buildPlan.followup === 'followup-v1'
+const automatic = pkg.buildPlan.followup === 'auto-v1'
+const dispatch = automatic || pkg.buildPlan.followup === 'followup-v1'
 const revoke = process.argv.includes('--test-revoke')
 let dialogs = 0
 if (dispatch) {
@@ -50,7 +51,7 @@ if (dispatch) {
     assert.deepEqual(options.buttons, ['Cancel', 'Allow once'])
     assert.equal(options.defaultId, 0)
     assert.equal(options.cancelId, 0)
-    assert(options.detail.includes(revoke ? 'UX will count' : 'Engineering A will calculate'))
+    assert(options.detail.includes(revoke && !automatic ? 'UX will count' : 'Engineering A will calculate'))
     fs.writeFileSync(base + '/question.txt', options.message + '\n' + options.detail)
     return { response: ++dialogs === 2 ? 1 : 0 }
   }
@@ -114,6 +115,14 @@ app
       return
     }
     assert.equal(again, phase !== 0)
+    if (automatic) {
+      assert.deepEqual(initial.build.accounts, ['claude', 'codex'].map(provider => ({
+        provider, status: pkg.buildPlan.images[provider] ? 'offline' : 'unavailable',
+      })))
+      assert(await exists('.private [data-accounts]'))
+      assert(!(await exists('[data-account]')))
+      assert(await run("Promise.resolve().then(()=>offlineVoyage.account('check-codex',0)).then(()=>false,()=>true)"))
+    }
     assert(!JSON.stringify(initial).includes('"scope":'))
     assert(await run("typeof process==='undefined'&&typeof require==='undefined'"))
     assert(
@@ -184,7 +193,7 @@ app
       }
       await until(() => exists('.review-return'))
       const received = await state()
-      assert.equal(received.head, Math.max(3, phase))
+      assert.equal(received.head, Math.max(automatic ? 4 : 3, phase))
       assert.deepEqual(received.build.receipt.report, expected.report)
       assert(!(await exists('[data-journey=import],[data-journey=approve]')))
       if (!dispatch) assert(!(await exists('[data-journey]')))
@@ -268,7 +277,7 @@ app
       const inspect = async (expected) => {
         await until(async () => (await readFollowup())?.phase === expected &&
           await exists('[data-followup]'))
-        if (expected === 'choose' || phase === 5 && expected === 'granted' || phase > 5)
+        if (automatic && expected === 'assigned' || expected === 'choose' || phase === 5 && expected === 'granted' || phase > 5)
           await run("document.querySelector('[data-followup]').scrollIntoView()")
         else await until(() => run("document.activeElement.matches('[data-followup]')"))
 
@@ -276,8 +285,20 @@ app
         assert.deepEqual((await state()).build.receipt, initialReview)
       }
       if (phase === 2) {
-        await inspect('choose')
-        await click(revoke ? '[data-journey=assign-ux]' : '[data-journey=assign-engineering]')
+        if (automatic) {
+          const auto = await readFollowup()
+          assert.equal(auto.worker,'engineering')
+          assert(auto.reason.includes('index.html'))
+          assert.notEqual(auto.assignmentId, initialReview.id)
+          assert(!auto.grantId && !auto.dispatchId)
+          assert(!fs.existsSync(base + '/build-session/assign'))
+          assert(await run("document.querySelector('[data-followup]').innerText.includes('automatically')"))
+          assert(!(await exists('[data-journey^=assign-]')))
+          log('PASS automatic assignment, independent ID, no grant or release')
+        } else {
+          await inspect('choose')
+          await click(revoke ? '[data-journey=assign-ux]' : '[data-journey=assign-engineering]')
+        }
         await inspect('assigned')
         assert(!(await exists('[data-journey=dispatch]')))
         const assigned = await state()

@@ -82,6 +82,17 @@ impl<P: OwnerPort> Client<P> {
                     | (6, Phase::Revoked | Phase::Unknown)
                     | (7, Phase::Returned)
             );
+            if let Some(reason) = &view.reason {
+                let assigned = state.receipts.get(3).ok_or(Refusal::Held)?;
+                if reason.trim().is_empty()
+                    || assigned.op != Operation::Assign
+                    || assigned.head != 4
+                    || !valid_id(&assigned.id)
+                    || state.receipts[..3].iter().any(|r| r.id == assigned.id)
+                {
+                    return Err(Refusal::Held);
+                }
+            }
             if !valid
                 || view.verified
                 || view.result.is_some() != (state.head == 7)

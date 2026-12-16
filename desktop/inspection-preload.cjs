@@ -12,7 +12,7 @@ if (buildPlan || process.argv.includes('--offline-voyage')) {
       if (button)
         click = {
           head: button.dataset.head,
-          action: button.dataset.journey || button.dataset.file,
+          action: button.dataset.journey || button.dataset.file || button.dataset.account,
           index: button.dataset.part,
           attempt: button.dataset.attempt,
           manifest: button.dataset.manifest,
@@ -42,6 +42,11 @@ if (buildPlan || process.argv.includes('--offline-voyage')) {
     command: (action, head) => {
       consumeClick(action, undefined, undefined, undefined, head)
       return ipc.invoke('voyage-action', action, head)
+    },
+    account: (action, head) => {
+      if (!buildPlan || !/^(check|disconnect)-(claude|codex)$/.test(action)) throw Error('Unavailable')
+      consumeClick(action, undefined, undefined, undefined, head)
+      return ipc.invoke('account-action', action, head)
     },
     file: (op, attempt, manifest, index) => {
       consumeClick(op, String(index), attempt, manifest)

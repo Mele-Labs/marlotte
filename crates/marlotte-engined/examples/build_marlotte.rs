@@ -30,7 +30,8 @@ mod offline {
     pub fn run() -> io::Result<()> {
         let mut args: Vec<_> = std::env::args_os().skip(1).collect();
         let followup = args.len() == 5 && args[4] == "followup-v1";
-        if followup {
+        let auto = args.len() == 5 && args[4] == "auto-v1";
+        if followup || auto {
             args.pop();
         }
         let (mode, dir, scope, digest) = match args.as_slice() {
@@ -52,6 +53,7 @@ mod offline {
         let mut out = io::stdout().lock();
         let mut input = io::stdin().lock();
         let profile = match digest {
+            Some(pin) if auto => Build::open_auto(dir.as_ref(), scope, fresh, pin),
             Some(pin) if followup => Build::open_for_followup(dir.as_ref(), scope, fresh, pin),
             Some(pin) => Build::open_for_review(dir.as_ref(), scope, fresh, pin),
             None => Build::open(dir.as_ref(), scope, fresh),

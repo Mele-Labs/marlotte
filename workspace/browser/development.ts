@@ -1,4 +1,4 @@
-import { buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
+import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
@@ -928,6 +928,7 @@ void start()
 
 type Port = {
   buildPlan: boolean
+  account(action: string, head: number): Promise<boolean>
   read(): Promise<Journey | BuildJourney | null>
   command(op: string, head: number): Promise<boolean | 'cancelled'>
   file(op: string, attempt: string, manifest: string, index: number): Promise<string | boolean>
@@ -1057,6 +1058,21 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
+  const accountAction = async (event: Event) => {
+    const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
+    if (!btn || !state || pending || btn.disabled) return
+    const action = btn.dataset.account!
+    btn.disabled = true
+    try { await port.account(action, state.head) }
+    finally { if (btn.isConnected) btn.disabled = false }
+  }
+  if (port.buildPlan) {
+    home.addEventListener('click', accountAction)
+    pane.addEventListener('click', accountAction)
+  }
+  function accounts(s: Journey | BuildJourney | null) {
+    return s && 'build' in s ? s.build.accounts : undefined
+  }
   let expiryTimer: number | undefined
   function phase(s: Journey | BuildJourney | null) {
     return s && 'build' in s ? s.build.followup?.phase : undefined
@@ -1070,6 +1086,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       s &&
       state &&
       s.head === state.head && phase(s) === phase(state) &&
+      JSON.stringify(accounts(s)) === JSON.stringify(accounts(state)) &&
       s.busy === state.busy &&
       s.continueStep === state.continueStep
     )
@@ -1084,6 +1101,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     state = s
     if (port.buildPlan) {
       const data = s && 'build' in s ? s : null
+      const html = data?.build.accounts ? accountHTML(data.build.accounts, data.head) : ''
+      const old = home.querySelector('[data-accounts]')
+      if (old) old.outerHTML = html
+      else if (html) home.insertAdjacentHTML('beforeend', html)
+      if (prior && data && prior.head === data.head && phase(prior) === phase(data) &&
+          JSON.stringify(accounts(prior)) !== JSON.stringify(accounts(data))) {
+        const section = pane.querySelector('[data-accounts]')
+        if (section) section.outerHTML = html
+        return
+      }
       const f = data?.build.followup
       clearTimeout(expiryTimer)
       if (f?.phase === 'granted' && f.expiresAt) {

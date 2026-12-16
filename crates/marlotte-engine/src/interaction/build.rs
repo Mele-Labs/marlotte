@@ -12,13 +12,20 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::Path;
 use Refusal::Held;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Profile {
+    Plan,
+    Review,
+    Manual,
+    Auto,
+}
+
 pub struct Build {
     db: Connection,
     custody: SyntheticCustody,
     scope: String,
     writer: File,
-    imports: bool,
-    followup: bool,
+    profile: Profile,
     #[cfg(test)]
     test_time: Option<i64>,
     #[cfg(test)]
@@ -43,6 +50,8 @@ struct Record {
     external: Option<Box<AssignmentReturn>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     actions: Vec<followup::Action>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     result: Option<Inventory>,
     state: State,
@@ -174,6 +183,7 @@ fn canonical(scope: &str, receipts: Vec<Receipt>) -> Result<Record, Refusal> {
         execution_granted: false,
         external: None,
         actions: vec![],
+        reason: None,
         result: None,
         state: State {
             scope: scope.into(),
@@ -214,25 +224,35 @@ impl Record {
             id: item.id.clone(),
             head: state.head,
         });
-        self.version = 2;
+        if self.version != 4 {
+            self.version = 2;
+        }
         self.external = Some(item);
         Ok(())
     }
 }
-fn decode(data: &[u8], scope: &str, imports: bool, followup: bool) -> Result<Record, Refusal> {
+fn initial(scope: &str, receipts: Vec<Receipt>, profile: Profile) -> Result<Record, Refusal> {
+    let mut record = canonical(scope, receipts)?;
+    // Pin the policy before any owner action, even in an empty store.
+    if profile == Profile::Auto {
+        record.version = 4;
+    }
+    Ok(record)
+}
+fn decode(data: &[u8], scope: &str, profile: Profile) -> Result<Record, Refusal> {
     let record: Record = serde_json::from_slice(data).map_err(|_| Held)?;
     let mut prefix = record.state.receipts.clone();
     if record.external.is_some() {
-        if !imports || !(3..=7).contains(&prefix.len()) {
+        if profile == Profile::Plan || !(3..=7).contains(&prefix.len()) {
             return Err(Held);
         }
         prefix.truncate(2);
     }
-    let mut expected = canonical(scope, prefix)?;
+    let mut expected = initial(scope, prefix, profile)?;
     if let Some(item) = &record.external {
         expected.attach(item.clone()).map_err(|_| Held)?;
     }
-    if followup {
+    if matches!(profile, Profile::Manual | Profile::Auto) {
         expected.restore_followup(&record)?;
     }
     if record != expected {
@@ -249,7 +269,7 @@ fn private(dir: &Path) -> Result<(), Refusal> {
 }
 impl Build {
     pub fn open(dir: &Path, scope: &str, fresh: bool) -> Result<Self, Refusal> {
-        Self::open_profile(dir, scope, fresh, false, false)
+        Self::open_profile(dir, scope, fresh, Profile::Plan)
     }
     pub fn open_for_review(
         dir: &Path,
@@ -260,7 +280,7 @@ impl Build {
         if input != INPUT {
             return Err(Refusal::Scope);
         }
-        Self::open_profile(dir, scope, fresh, true, false)
+        Self::open_profile(dir, scope, fresh, Profile::Review)
     }
     pub fn open_for_followup(
         dir: &Path,
@@ -271,14 +291,19 @@ impl Build {
         if input != INPUT {
             return Err(Refusal::Scope);
         }
-        Self::open_profile(dir, scope, fresh, true, true)
+        Self::open_profile(dir, scope, fresh, Profile::Manual)
+    }
+    pub fn open_auto(dir: &Path, scope: &str, fresh: bool, input: &str) -> Result<Self, Refusal> {
+        if input != INPUT {
+            return Err(Refusal::Scope);
+        }
+        Self::open_profile(dir, scope, fresh, Profile::Auto)
     }
     fn open_profile(
         dir: &Path,
         scope: &str,
         fresh: bool,
-        imports: bool,
-        followup: bool,
+        profile: Profile,
     ) -> Result<Self, Refusal> {
         if !valid_id(scope) || !dir.is_absolute() {
             return Err(Refusal::Invalid);
@@ -309,12 +334,7 @@ impl Build {
         }
         let custody = SyntheticCustody::desktop(dir, fresh).map_err(|_| Held)?;
         if !fresh {
-            decode(
-                custody.seal.as_deref().ok_or(Held)?,
-                scope,
-                imports,
-                followup,
-            )?;
+            decode(custody.seal.as_deref().ok_or(Held)?, scope, profile)?;
         }
         let db = store::interaction_db(&dir.join("build.sqlite"), fresh).map_err(|_| Held)?;
         let mut this = Self {
@@ -322,8 +342,7 @@ impl Build {
             custody,
             scope: scope.into(),
             writer,
-            imports,
-            followup,
+            profile,
             #[cfg(test)]
             test_time: None,
             #[cfg(test)]
@@ -334,18 +353,13 @@ impl Build {
             stop_before_result: false,
         };
         if fresh {
-            this.save(&canonical(scope, vec![])?)?;
+            this.save(&initial(scope, vec![], profile)?)?;
             File::open(dir.parent().ok_or(Held)?)
                 .and_then(|f| f.sync_all())
                 .map_err(|_| Held)?;
         } else if let Some(next) = this.custody.prepared.as_ref() {
-            let prior = decode(
-                this.custody.seal.as_deref().ok_or(Held)?,
-                scope,
-                imports,
-                followup,
-            )?;
-            let successor = decode(next, scope, imports, followup)?;
+            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope, profile)?;
+            let successor = decode(next, scope, profile)?;
             if !successor.extends(&prior) || &read(&this.db).map_err(|_| Held)? != next {
                 return Err(Held);
             }
@@ -364,7 +378,12 @@ impl Build {
         if (locked.dev(), locked.ino()) != (current.dev(), current.ino())
             || !witness.is_file()
             || witness.nlink() != 1
-            || witness.len() > if self.imports { 1024 * 1024 } else { 16384 }
+            || witness.len()
+                > if self.profile != Profile::Plan {
+                    1024 * 1024
+                } else {
+                    16384
+                }
             || dir.join("prepared").try_exists().map_err(|_| Held)?
             || self.custody.seal.as_ref() != Some(&fs::read(seal).map_err(|_| Held)?)
         {
@@ -377,7 +396,7 @@ impl Build {
         {
             return Err(Held);
         }
-        decode(&data, &self.scope, self.imports, self.followup)
+        decode(&data, &self.scope, self.profile)
     }
     fn seal(&mut self) -> Result<(), Refusal> {
         self.custody.persist(None).map_err(|_| Held)?;
@@ -419,7 +438,7 @@ impl Build {
             | Request::Revoke { .. } => return self.follow(current, request),
             Request::Read {} => return self.reply(current, false),
             Request::Import(item) => {
-                if !self.imports || item.scope != self.scope {
+                if self.profile == Profile::Plan || item.scope != self.scope {
                     return Err(Refusal::Scope);
                 }
                 if state.receipts.iter().any(|r| r.id == item.id) {
@@ -429,6 +448,9 @@ impl Build {
                     return self.reply(current, true);
                 }
                 current.attach(item)?;
+                if self.profile == Profile::Auto {
+                    current.select(self.now())?;
+                }
                 self.save(&current)?;
                 return self.reply(current, false);
             }
@@ -466,7 +488,7 @@ impl Build {
             id,
             head: head + 1,
         });
-        let next = canonical(&self.scope, receipts)?;
+        let next = initial(&self.scope, receipts, self.profile)?;
         self.save(&next)?;
         self.reply(next, false)
     }
@@ -589,7 +611,7 @@ mod tests {
         let mut changed = writer.load().unwrap();
         changed.external.as_mut().unwrap().id = "e".repeat(32);
         assert!(matches!(
-            decode(&serde_json::to_vec(&changed).unwrap(), S, true, false),
+            decode(&serde_json::to_vec(&changed).unwrap(), S, Profile::Review),
             Err(Held)
         ));
     }
@@ -708,7 +730,7 @@ mod tests {
         let mut changed = writer.load().unwrap();
         changed.objective.push('!');
         assert!(matches!(
-            decode(&serde_json::to_vec(&changed).unwrap(), S, false, false),
+            decode(&serde_json::to_vec(&changed).unwrap(), S, Profile::Plan),
             Err(Held)
         ));
     }

@@ -164,6 +164,8 @@ pub struct Target {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Followup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     pub choices: Vec<Target>,
     pub selected_by: Option<String>,
     pub target: Option<Target>,

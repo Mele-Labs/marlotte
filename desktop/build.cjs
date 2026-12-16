@@ -86,7 +86,7 @@ function returnedFiles(result, manifest) {
   return groups
 }
 
-function project(dir, scope, s, objective, review, result, controls, view) {
+function project(dir, scope, s, objective, review, result, controls, view, automatic) {
   assert(typeof objective === 'string' && objective.trim() && objective.length <= 1024)
   assert(s.scope === scope && s.ship === 'Marlotte' && s.voyage === 'Build Marlotte')
   const head = s.head
@@ -123,7 +123,7 @@ function project(dir, scope, s, objective, review, result, controls, view) {
   }
   assert((head >= 3) === (result !== undefined))
   assert(controls || view === undefined)
-  const followup = controls?.project(dir, scope, s, result, view, load)
+  const followup = controls?.project(dir, scope, s, result, view, load, automatic)
   if (review) assert(steps.length === 0 || steps[0].id === review.body.step)
   const files = result ? returnedFiles(result, review.digest) : []
   const artifacts = files.map(item => ({
@@ -143,6 +143,7 @@ function project(dir, scope, s, objective, review, result, controls, view) {
       ...(review && head === 2 ? { available: true } : {}),
       ...(receipt ? { receipt } : {}),
       ...(followup ? { followup } : {}),
+      ...(automatic ? { automatic } : {}),
     },
   } }
 }
@@ -158,7 +159,8 @@ async function connect(pkg, changed) {
   assert(!(fs.statSync(engine).mode & 0o022) && digest(engine) === pin)
   const review = stagedReview(pkg)
   const mode = pkg.buildPlan.followup
-  assert(mode === undefined || (mode === 'followup-v1' && review))
+  const automatic = mode === 'auto-v1'
+  assert(mode === undefined || ((mode === 'followup-v1' || automatic) && review))
   const controls = mode ? require('./followup.cjs') : undefined
   const dir = path.join(base, 'build-session')
   const fresh = !fs.existsSync(path.join(base, 'build-enrollment'))
@@ -212,7 +214,7 @@ async function connect(pkg, changed) {
       const reply = JSON.parse(buffer)
       buffer = ''
       assert(reply.ok === true && reply.replayed === false)
-      const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn, controls, reply.followup)
+      const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn, controls, reply.followup, automatic)
       if (pending.expected !== undefined) assert.equal(value.state.head, pending.expected)
       pending.finish(value)
     } catch {
@@ -284,7 +286,7 @@ async function connect(pkg, changed) {
         const intent = { op, scope, id: nonce(), head, ...(op !== 'start' ? { plan: 1 } : {}) }
         const importing = op === 'import'
         save(dir, op, importing ? { ...intent, digest: review.digest } : intent)
-        const next = await ask(importing ? { ...intent, ...review.body } : intent, head + 1)
+        const next = await ask(importing ? { ...intent, ...review.body } : intent, importing && automatic ? 4 : head + 1)
         if (!next || held) return false
         state = next
         // The sole window reads the committed projection when its command resolves.
@@ -309,7 +311,9 @@ async function connect(pkg, changed) {
     },
   }
 }
-exports.open = async function open(pkg, handle, broadcast) {
+exports.open = async function open(pkg, handle, broadcast, attended) {
+  let panel, accountBusy = false, actionBusy = false
+  const changed = () => broadcast('voyage-changed')
   let view, opening
   function dismiss() {
     if (opening) opening.cancelled = true
@@ -319,14 +323,34 @@ exports.open = async function open(pkg, handle, broadcast) {
     dismiss()
     broadcast('voyage-changed')
   }).catch(() => null)
-  handle('voyage-read', () => port?.read() ?? null)
-  handle('voyage-action', (sender, ...args) =>
-    args.length === 2 && port && !opening && !view ? port.act(args[0], args[1], sender) : false)
+  if (port && pkg.buildPlan.followup === 'auto-v1') {
+    panel = require('./agent-accounts.cjs').accounts(pkg.buildPlan.images, changed, attended)
+  }
+  handle('voyage-read', () => {
+    const state = port?.read()
+    if (!state) return null
+    return panel ? {...state, build:{...state.build, accounts:panel.read()}} : state
+  })
+  handle('voyage-action', async (sender, ...args) => {
+    if (args.length !== 2 || !port || opening || view || accountBusy || actionBusy) return false
+    actionBusy = true
+    try { return await port.act(args[0], args[1], sender) }
+    finally { actionBusy = false }
+  })
+  handle('account-action', async (sender, ...args) => {
+    if (args.length !== 2 || !panel || accountBusy || actionBusy || opening || view) return false
+    const [op, head] = args
+    if (!Number.isSafeInteger(head)) return false
+    accountBusy = true
+    try {
+      return await panel.act(sender, op, () => port.read()?.head === head && !view && !opening)
+    } finally { accountBusy = false }
+  })
   if (pkg.buildPlan.review) {
     handle('voyage-close', dismiss)
     handle('voyage-file', async (sender, ...args) => {
       const [op, attempt, manifest, index] = args
-      assert(args.length === 4 && !view && !opening)
+      assert(args.length === 4 && !view && !opening && !accountBusy)
       const item = port.file(attempt, manifest, index)
       if (op === 'read') {
         assert(item.kind === 'text')
@@ -364,5 +388,5 @@ exports.open = async function open(pkg, handle, broadcast) {
       }
     })
   }
-  return { dismiss, close() { dismiss(); return port?.close() } }
+  return { dismiss, close() { panel?.close(); dismiss(); return port?.close() } }
 }

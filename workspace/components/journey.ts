@@ -225,6 +225,7 @@ export function journeyHTML(s: Journey) {
 
 type Followup = {
   phase: 'choose' | 'assigned' | 'granted' | 'expired' | 'revoked' | 'unknown' | 'returned'
+  reason?: string
   worker?: 'engineering' | 'ux'
   assignmentId?: string
   grantId?: string
@@ -244,6 +245,12 @@ export type BuildJourney = {
   busy: boolean
   continueStep?: never
   build: {
+    automatic?: boolean
+    accounts?: {
+      provider: 'claude' | 'codex'
+      status: 'offline' | 'unavailable' | 'ready' | 'checking' | 'confirmed' | 'changed' | 'failed' | 'expired'
+      expiresAt?: number
+    }[]
     followup?: Followup
     available?: boolean
     receipt?: {
@@ -260,6 +267,38 @@ export type BuildJourney = {
   }
 }
 export const buildRoute = icon('voyage') + '<span>Build Marlotte</span>'
+
+function localExpiry(ms?: number) {
+  const date = ms == null ? null : new Date(ms)
+  return date && Number.isFinite(date.getTime())
+    ? date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' }) : ''
+}
+
+export function accountHTML(accounts: NonNullable<BuildJourney['build']['accounts']>, head: number): string {
+  const rows = accounts.map(({ provider, status, expiresAt }) => {
+    const name = provider === 'claude' ? 'Claude' : provider === 'codex' ? 'Codex' : ''
+    if (!name) return ''
+    const expiry = localExpiry(expiresAt)
+    const labels = {
+      offline: 'Installed · Account not checked offline',
+      unavailable: 'Unavailable · Account not checked',
+      ready: 'Ready to check after confirmation',
+      checking: 'Checking account…',
+      confirmed: 'Account confirmed' + (expiry ? ' until ' + expiry : ''),
+      changed: 'Account changed · Check no longer valid',
+      failed: 'Account check failed',
+      expired: 'Account check expired',
+    }
+    const op = status === 'ready' ? 'check'
+      : ['confirmed', 'changed', 'failed', 'expired'].includes(status) ? 'disconnect' : ''
+    const label = op === 'check' ? 'Check account…' : 'Disconnect'
+    return '<div><div><b>' + name + '</b><p>' + e(labels[status] ?? 'Status unavailable') + '</p></div>' +
+      (op ? '<button type="button" data-account="' + op + '-' + provider + '" data-head="' + head +
+        '" aria-label="' + label + ' · ' + name + '">' + label + '</button>' : '') + '</div>'
+  }).join('')
+  return rows ? '<section data-accounts aria-label="Provider accounts"><h2>Provider accounts</h2>' +
+    rows + '<p>Account checks are temporary. They don’t grant permission to run work.</p></section>' : ''
+}
 
 function buildAction(s: BuildJourney, op: string, label: string, primary = true) {
   return (
@@ -289,14 +328,16 @@ function followupHTML(s: BuildJourney, f: Followup) {
   const worker = f.worker === 'engineering' ? 'Engineering A' : f.worker === 'ux' ? 'UX' : ''
   const task = f.worker === 'engineering' ? 'Calculate the SHA-256 hash of each original.'
     : 'List each original’s size, UTF-8 status and line count where available.'
-  const expiry = f.expiresAt == null ? null : new Date(f.expiresAt)
-  const until = expiry && Number.isFinite(expiry.getTime())
-    ? expiry.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'long' }) : ''
+  const until = localExpiry(f.expiresAt)
   const phase = f.phase === 'choose' || worker !== '' ? f.phase : 'unknown'
   let message = ''
   let actions = ''
   switch (phase) {
     case 'choose':
+      if (s.build.automatic) {
+        message = 'First mate’s selection hasn’t been confirmed. No check can start.'
+        break
+      }
       message = 'Choose one check for First mate to assign. You’ll review permission separately.'
       actions = buildAction(s, 'assign-engineering', 'Engineering A · Hash originals', false) +
         buildAction(s, 'assign-ux', 'UX · Inventory files', false)
@@ -336,7 +377,10 @@ function followupHTML(s: BuildJourney, f: Followup) {
   return (
     '<section class="follow-up" data-followup tabindex="-1" aria-labelledby="followup-title">' +
     '<h3 id="followup-title">First mate · Evidence follow-up</h3>' +
-    (worker && phase !== 'returned' ? '<p><b>' + worker + '</b> · ' + task + '</p>' : '') +
+    (worker && !s.build.automatic && phase !== 'returned' ? '<p><b>' + worker + '</b> · ' + task + '</p>' : '') +
+    (s.build.automatic && worker && phase !== 'choose'
+      ? '<p>First mate selected ' + worker + ' automatically. ' + e(f.reason || 'No reason was recorded.') + '</p>'
+      : '') +
     '<p role="status">' + e(message) + '</p>' +
     (phase === 'returned' ? followupResults(f) : '') +
     '<p class="journey-note">An offline worker reads only the sealed review files. No provider is contacted and no plan step is unlocked.</p>' +
@@ -357,6 +401,8 @@ export function buildHTML(s: BuildJourney) {
     ? 'Architecture’s review was added manually. The finding remains unverified.'
     : receipt
     ? 'Architecture’s review was added manually. It hasn’t been independently verified. No further work has been authorized.'
+    : available && s.build.automatic
+      ? 'Adding Architecture’s review lets First mate select a follow-up automatically. You’ll decide whether to allow it and when to run it.'
     : available
       ? 'Architecture reviewed recovery outside the app. Add the report and original files to this plan. This won’t start work or mark the step complete.'
       : approved
@@ -415,6 +461,7 @@ export function buildHTML(s: BuildJourney) {
     message +
     '</p>' +
     rows +
-    (approved ? '' : buildAction(s, 'approve', 'Approve plan'))
+    (approved ? '' : buildAction(s, 'approve', 'Approve plan')) +
+    accountHTML(s.build.accounts ?? [], s.head)
   )
 }

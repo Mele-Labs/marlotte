@@ -26,11 +26,14 @@ function expired(f) {
 
 // The renderer gets the verified projection only. Check every host intent on
 // reopen, including the result that reuses its dispatch identity.
-function project(dir, scope, state, result, f, load) {
+function project(dir, scope, state, result, f, load, automatic = false) {
   const { head, receipts } = state
   const choices = head >= 3 ? targets(result) : []
   for (const [i, op] of ['assign', 'grant', 'release'].entries()) {
     if (head <= i + 3) assert(!fs.existsSync(path.join(dir, op)))
+  }
+  if (automatic) {
+    assert(head !== 3 && !fs.existsSync(path.join(dir, 'assign')))
   }
   if (head < 3) {
     assert(f === undefined)
@@ -55,8 +58,16 @@ function project(dir, scope, state, result, f, load) {
     assert.deepEqual(load(dir, i === 5 ? 'release' : op), { op, id, scope, head: i, target, ...extra })
     return id
   }
-  const assignmentId = check(3, 'assign')
-  const chosen = { ...base, worker, assignmentId }
+  const assignmentId = automatic
+    ? hash('auto-v1:' + scope + ':' + result.id).slice(0, 32)
+    : check(3, 'assign')
+  if (automatic) {
+    assert.deepEqual(receipts[3], {op:'assign', id:assignmentId, head:4})
+    assert(!receipts.slice(0,3).some(r => r.id === assignmentId))
+    assert.equal(index, result.evidence.some(file => file.name === 'index.html') ? 0 : 1)
+    assert(typeof f.reason === 'string' && f.reason.trim() && f.reason.length <= 512)
+  } else assert(f.reason == null)
+  const chosen = { ...base, worker, assignmentId, ...(automatic ? {reason:f.reason} : {}) }
   if (head === 4) {
     assert(f.phase === 'assigned' && !f.grantId && !f.expires && !f.result)
     return { ...chosen, phase: 'assigned' }
