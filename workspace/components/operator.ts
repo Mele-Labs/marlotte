@@ -1,6 +1,8 @@
 import { escape as e } from '../design/ui'
 
 export type OperatorView = {
+  control?: 'review' | 'stop' | 'stopping' | 'held' | 'busy' | 'finished'
+  notice?: string
   session: string
   head: number
   goal: string
@@ -18,7 +20,7 @@ export type OperatorView = {
 }
 
 const phases = new Map([
-  ['waiting', 'Waiting'], ['ungranted', 'Awaiting permission'], ['eligible', 'Ready'],
+  ['waiting', 'Waiting'], ['ungranted', 'Waiting for dispatch'], ['eligible', 'Ready'],
   ['held', 'On hold'], ['claimed', 'Reserved'], ['started', 'Start authorized'],
   ['reported', 'Reported'], ['returned', 'Awaiting verification'], ['passed', 'Passed'],
   ['failed', 'Failed'], ['stopped', 'Stopped'], ['unknown', 'Unconfirmed'],
@@ -37,13 +39,35 @@ function status(s: OperatorView): string {
   else if (s.approved && count && passed === count) state = 'Checks complete'
   const alert = s.steps.some(step => !phases.has(step.phase)) || has('unknown')
     ? 'Result unconfirmed' : has('failed') ? 'Check failed' : has('stopped') ? 'Check stopped' : ''
+  if (s.control === 'stopping') state = 'Stop requested'
+  else if (s.control === 'held') state = 'On hold'
+  else if (s.control === 'busy') state = 'Updating'
+  else if (s.control === 'finished' && s.mode === 'paused') state = 'Run stopped'
+  else if (s.control === 'finished' && passed !== count) state = 'Run ended'
   return [state, alert, s.approved || !count ? progress : ''].filter(Boolean).join(' · ')
 }
 
-function row(step: OperatorView['steps'][number], index: number): string {
+function controls(s: OperatorView): string {
+  if (s.control === 'review' && !s.approved && s.mode === 'running' && s.steps.length) {
+    return `<div class="journey-actions">
+      <button type="button" class="primary" data-operator-action="run" aria-haspopup="dialog"
+        aria-describedby="operator-scope">Review permission…</button>
+      <span id="operator-scope">Confirm in the system dialog to run all listed checks once, locally, without providers.</span>
+    </div>`
+  }
+  if (s.control === 'stop') {
+    return `<div class="journey-actions">
+      <button type="button" data-operator-action="stop" aria-describedby="operator-scope">Stop run</button>
+      <span id="operator-scope">Stopping is permanent for this run. Completed work stays in place.</span>
+    </div>`
+  }
+  return ''
+}
+
+function row(step: OperatorView['steps'][number], index: number, ended: boolean): string {
   const id = e(step.id)
   const evidence = step.attempt !== null || step.manifest !== null || step.log !== null
-    ? `<details data-evidence="${id}"><summary>Evidence for ${id}</summary>
+    ? `<details data-evidence="${id}"><summary>${step.manifest ? 'Evidence' : 'Attempt'} for ${id}</summary>
         ${step.attempt ? '<p>Attempt <code>' + e(step.attempt) + '</code></p>' : ''}
         ${step.manifest ? '<p>Manifest <code>' + e(step.manifest) + '</code></p>' : ''}
         ${step.log ? '<pre>' + e(step.log) + '</pre>' : '<p>No output available.</p>'}
@@ -52,7 +76,7 @@ function row(step: OperatorView['steps'][number], index: number): string {
   return `<article data-step="${id}" data-phase="${e(step.phase)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <strong>${e(step.task)}</strong>
-    <span class="phase">${phases.get(step.phase) ?? 'Unconfirmed'}</span>
+    <span class="phase">${ended && step.phase === 'ungranted' ? 'Not started' : phases.get(step.phase) ?? 'Unconfirmed'}</span>
     ${evidence}
   </article>`
 }
@@ -65,10 +89,14 @@ export function operatorHTML(s: OperatorView): string {
   return `<section class="journey" data-operator data-head="${e(String(s.head))}" tabindex="-1">
     <h1>Voyage supervision</h1>
     <p class="voyage-goal"><strong>Goal</strong>${e(s.goal) || 'Goal unavailable'}</p>
-    <p class="phase" data-operator-status role="status" aria-atomic="true">${status(s)}</p>
-    <p class="journey-note">Read-only · Offline simulation of First mate via MCP and crew via CLI. Checks run on a repository snapshot.</p>
+    <div data-operator-status role="status" aria-atomic="true">
+      <p class="phase">${status(s)}</p>
+      ${s.notice ? '<p data-operator-notice>' + e(s.notice) + '</p>' : ''}
+    </div>
+    <p class="journey-note">${s.control ? '' : 'Read-only · '}Offline simulation of First mate via MCP and crew via CLI. Checks run on a repository snapshot.</p>
+    ${controls(s)}
     <h2>Repository checks</h2>
-    ${s.steps.map(row).join('')}
+    ${s.steps.map((step,i) => row(step,i,s.control === 'finished' || s.mode === 'paused')).join('')}
     <section data-accounts><h2>Provider readiness</h2>
       <p class="journey-note">This Voyage uses no provider accounts.</p>
       ${providers || '<p>Readiness unavailable.</p>'}

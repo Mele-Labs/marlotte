@@ -85,6 +85,14 @@ if (observing) {
     emit(file,read(path.resolve(desktop,'../scripts',file)))
   const python = run('python3','-I','-B','-c','import sys;print(sys.executable)')
   buildPlan = {version:1, operator:{directory,bin,session,python,reader,readerHash:sha(read(reader)),planHash:sha(plan)}}
+  if (process.argv[8] === '--control') {
+    const tools = ['voyage-control','marlotte-work','voyage-view','voyage-offline',
+      'crewlib/roles.py','crewlib/protocol.py','crewlib/supervise.py']
+    const paths = tools.map(file => path.resolve(desktop,'../scripts',file))
+    const {revision} = JSON.parse(plan)
+    assert(revision === pin)
+    buildPlan.operator.control = {revision,tool:paths[0],pins:paths.map(file => [file,sha(read(file))])}
+  }
   for (const name of ['operator','agent-readiness']) emit(name+'.cjs',read(desktop+'/'+name+'.cjs'))
   if (silent) emit('build-test.cjs',read(desktop+'/tests/operator.cjs'))
 }

@@ -68,7 +68,13 @@ node desktop/package.mjs "$BASE" integration test operator "$DIR" "$ROOT/bin" &&
   "$ELECTRON" --user-data-dir="$BASE/chromium" "$BASE/integration/src" --build-marlotte
 ```
 
-Choose Open Voyage. The view polls the active CLI. After closure it verifies a private copy against the last closing witness. It shows task phases, attempt IDs, manifests and selected log summaries. Approval and Stop remain in the operator. The view cannot start a provider. A custody conflict, incompatible build or edited evidence can make the view unavailable. Preserve the original records.
+Choose Open Voyage. The view polls the active CLI. After closure it verifies a private copy against the last closing witness. It shows task phases, attempt IDs, manifests and selected log summaries. By default this view is read-only. The view cannot start a provider. A custody conflict, incompatible build or edited evidence can make the view unavailable. Preserve the original records.
+
+### Optional controls for a trusted local test
+
+To control a fresh proposal from the desktop, pause after planning. Append `--control` after `"$ROOT/bin"` on the packaging line above. Use only a private plan, tools and source you prepared and trust, at the same committed revision. This binds the desktop to the original operator on disk. Keep the checkout unchanged until closure.
+
+Choose Review permission and check the goal, named checks, revision and session. Cancel leaves the proposal untouched. Approve and run starts one offline run immediately. Use one approval route. Stop run asks the operator to stop permanently for this run. Wait for a sealed stopped record and inspect process exit and receipts. If the view is unavailable, work may still be running. Use the operator Stop command above when necessary. Preserve uncertain outcomes. Never retry to learn what happened.
 
 ## Repeatable desktop check
 
@@ -77,6 +83,8 @@ scripts/check-operator-desktop --electron "$ELECTRON" --bin "$ROOT/bin"
 ```
 
 This creates and approves a fresh offline test Voyage with the three named checks. It uses hidden Electron only. Expect exit zero, JSON with passed and preserved true, and matching session, attempt and manifest IDs on reopen. The report gives a private evidence directory with receipts, logs and screenshots. Intermediate record numbers depend on scheduling. The check requires an intermediate state and compares the final state with the Engine. Never publish the directory, which includes local access tickets. Retain the report and original evidence when the check fails.
+
+Append `--controls` for a fresh desktop-driven run or `--stop` for interruption during the first check. The hidden harness substitutes the native dialog response and checks its scope, cancellation and rejection of a scripted DOM click. Inspect the captures and compare them with the original receipts. Does the stopped view distinguish interrupted work from work that never began? Can the person tell whether the checks establish the goal? Review [the contract and remaining gaps](repeatable.md) before deciding. The real system dialog, accessibility and real agents still require separate review.
 
 ## Operator checks
 

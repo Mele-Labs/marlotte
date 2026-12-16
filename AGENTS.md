@@ -121,7 +121,7 @@ No prompt guarantees judgment. When you find a rule that matters and nothing enf
 
 ## Repeatable evidence
 
-For checkable claims, prefer reusable scripted checks with a clear failure signal. Follow [crew evidence guidance](docs/crew/repeatable.md). Record the expected and actual result and preserve original evidence in its appropriate format.
+Use [repeatable checks](docs/crew/repeatable.md) to surface contract obligations the crew might overlook. A passing check establishes only its assertions. Before accepting work, inspect the outcome independently against the applicable contract and the owner's goal. Explain the judgment, evidence and remaining gaps. First mate keeps check results separate from acceptance.
 
 ## Starting a crew role
 

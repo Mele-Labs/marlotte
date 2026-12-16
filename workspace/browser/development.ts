@@ -929,6 +929,7 @@ void start()
 
 type Port = {
   operator?: boolean
+  act?(action: string, head: number): Promise<boolean>
   observe(): Promise<OperatorView | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
@@ -1062,24 +1063,36 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   entry.onclick = rail.onclick = menu.onclick = visit
   if (port.operator) {
+    pane.onclick = event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
+      const head = button?.closest<HTMLElement>('[data-operator]')?.dataset.head
+      if (!button || !head || !port.act) return
+      void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
+    }
     let generation = 0
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
+      const focused = pane.querySelector<HTMLButtonElement>('[data-operator-action]:focus')?.dataset.operatorAction
       const expanded = Array.from(pane.querySelectorAll('details'), el => el.open)
       const active = Array.from(pane.querySelectorAll('summary')).findIndex(el => el === document.activeElement)
       const top = main.scrollTop
       goal.textContent = data?.goal || 'Waiting for the Voyage record'
       entry.querySelector('span')!.textContent = 'Open Voyage'
       entry.disabled = false
-      context.textContent = data ? 'Read only · Engine record ' + data.head : 'The Engine record could not be verified.'
+      context.textContent = data ? (data.control ? 'Offline · Engine record ' : 'Read only · Engine record ') + data.head : 'The Engine record could not be verified.'
       rail.hidden = menu.hidden = false
       for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
       pane.innerHTML = data ? operatorHTML(data) :
-        '<h1>Voyage unavailable</h1><p>Check the original receipts before continuing. No work was started or repeated.</p>'
+        '<h1>Voyage unavailable</h1><p>Work may still be running. Check the original receipts before continuing.</p>'
       pane.querySelectorAll('details').forEach((el, i) => { el.open = expanded[i] ?? false })
       if (active >= 0) pane.querySelectorAll('summary')[active]?.focus({ preventScroll: true })
+      if (focused) {
+        const button = pane.querySelector<HTMLButtonElement>('[data-operator-action]')
+        if (button?.dataset.operatorAction === focused) button.focus({ preventScroll: true })
+        else pane.focus({ preventScroll: true })
+      }
       if (!pane.hidden) main.scrollTop = top
     }
     const unsubscribe = port.changed(() => void observe())

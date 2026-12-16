@@ -1,8 +1,21 @@
 // Only the disposable Voyage stage provides this capability. The main process
 // independently checks enrollment, sender, action, current head and evidence.
 if (process.argv.includes('--operator-view')) {
+  const actions = {}
+  if (process.argv.includes('--operator-control')) {
+    let gesture
+    window.addEventListener('click', event => {
+      gesture = event.isTrusted && event.target.closest?.('button[data-operator-action]:enabled')?.dataset.operatorAction
+      setTimeout(() => { gesture = undefined }, 0)
+    }, true)
+    actions.act = (action, head) => {
+      if (!gesture || gesture !== action || !Number.isSafeInteger(head)) return Promise.resolve(false)
+      gesture = undefined
+      return ipc.invoke('operator-action', action, head)
+    }
+  }
   contextBridge.exposeInMainWorld('offlineVoyage', {
-    buildPlan: true, operator: true,
+    ...actions, buildPlan: true, operator: true,
     observe: () => ipc.invoke('operator-read'),
     changed: (fn) => subscribe('voyage-changed', fn),
   })

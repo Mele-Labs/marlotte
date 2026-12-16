@@ -1,5 +1,17 @@
 # Repeatable crew checks
 
+## How to use a check
+
+Start with the owner's goal and the relevant contract. Before running a check, name the obligation it helps you remember and what would violate it. When writing or extending a check, point to that contract in the check or its guide and make failures say what to inspect.
+
+After the run, inspect the work itself. Follow a plausible failure the assertions could miss. If the evidence conflicts with a green result, investigate the discrepancy and hold the affected claim. A failed check can also expose a bad assumption in the check. Preserve both observations.
+
+In your handback distinguish what the tool observed, what you concluded from your own review and what remains unknown. Use whatever format makes that clear. First mate decides whether the evidence supports the assignment. An Engine step marked passed never settles that decision by itself.
+
+For example, matching the desktop's record number to an Engine receipt establishes that the numbers agree. Read the screen and receipt together. Could a person mistake a stop request for confirmation that the worker has stopped? If so, return that finding even when every comparison passed.
+
+## Choosing a check
+
 First mate includes the behavior to prove and the expected observation in each assignment. Start with an existing check. When an important claim can be tested repeatedly, turn it into a reusable command and give it a failure case. Run it against the revision being handed back. Prefer a small focused check over a replay of an entire project.
 
 | Responsibility | What to demonstrate |

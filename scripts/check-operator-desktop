@@ -59,7 +59,8 @@ def exercise(root, args, report):
             plan["checks"] == CHECKS and plan["revision"] == revision, "Unexpected scope")
     session = plan["session"]
     report["session"] = session
-    call("node", "desktop/package.mjs", root, "integration", "test", "operator-test", directory, args.bin)
+    call("node", "desktop/package.mjs", root, "integration", "test", "operator-test", directory, args.bin,
+         *(["--control"] if args.controls else []))
     stage = root / "integration/src"
     pkg = read(stage / "package.json")
     require(pkg["silent"] and pkg["main"] == "build-test.cjs" and pkg["profile"] == "test"
@@ -69,6 +70,8 @@ def exercise(root, args, report):
 
     def desktop(watch):
         argv = [args.electron, "--user-data-dir=" + str(root / "chromium"), stage]
+        if args.stop:
+            argv.append("--stop-trial")
         if watch:
             argv.append("--watch-operator")
         with (root / "desktop.log").open("ab") as log:
@@ -82,7 +85,8 @@ def exercise(root, args, report):
                         require(proc.poll() is None and time.monotonic() < deadline, "Plan unavailable")
                         time.sleep(.05)
                     require(read(root / "2.json")["session"] == session, "Wrong plan")
-                    call(OP, "run", directory, "--approve", approval)
+                    if not args.controls:
+                        call(OP, "run", directory, "--approve", approval)
                 require(proc.wait(timeout=90) == 0, "Desktop test failed")
             finally:
                 if proc.poll() is None:
@@ -109,6 +113,20 @@ def exercise(root, args, report):
     view = read(root / f"{final}.json")
     require(len(view["providers"]) == 2 and all(p["ready"] is False for p in view["providers"]),
             "Unexpected live capability")
+    if args.stop:
+        require(view["mode"] == "paused" and view["control"] == "finished" and
+                (directory / "STOP").exists() and not (directory / "pending.json").exists()
+                and len(state["view"]["attempts"]) == 1 and
+                state["view"]["attempts"][0]["phase"] == "stopped"
+                and read(directory / "accounts.process.json")["status"] == "stopped",
+                "Unconfirmed stop")
+        before = state_files(directory)
+        (root / f"{final}.json").rename(root / "before-reopen.json")
+        desktop(False)
+        require(read(root / f"{final}.json") == view and state_files(directory) == before,
+                "Reopen changed stopped state")
+        report.update(heads=frames, final=final, preserved=True, stopped=True, passed=True)
+        return
     require(len(view["steps"]) == len(state["view"]["attempts"]) == len(CHECKS), "Missing work")
     for s, attempt in zip(view["steps"], state["view"]["attempts"]):
         out = directory / "evidence" / s["id"]
@@ -123,7 +141,7 @@ def exercise(root, args, report):
     desktop(False)
     require(read(root / f"{final}.json") == view and state_files(directory) == before,
             "Reopen changed the view or operator state")
-    require((root / "build.log").read_text().count("PASS read-only offline desktop") == 2,
+    require((root / "build.log").read_text().count("PASS offline desktop") == 2,
             "Incomplete desktop run")
     require(call("git", "rev-parse", "HEAD").strip() == revision, "Checkout changed")
     report.update(heads=frames, final=final, preserved=True,
@@ -135,11 +153,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--electron", required=True, type=Path)
     parser.add_argument("--bin", required=True, type=Path)
+    parser.add_argument("--controls", action="store_true", help="simulate native approval in a hidden fixture")
+    parser.add_argument("--stop", action="store_true", help="exercise Stop during an offline worker")
     args = parser.parse_args()
+    if args.stop:
+        args.controls = True
     args.electron = args.electron.resolve(strict=True)
     args.bin = args.bin.resolve(strict=True)
     root = Path(tempfile.mkdtemp(prefix="d21-view-", dir="/private/tmp"))
-    report = dict(passed=False, evidence=str(root))
+    report = dict(passed=False, controls=args.controls, evidence=str(root))
     try:
         exercise(root, args, report)
     except Exception as error:

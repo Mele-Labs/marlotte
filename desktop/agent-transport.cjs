@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process')
 const { randomUUID, createHash } = require('node:crypto')
 const fs = require('node:fs')
 const { parseAccount, validateCodexInit } = require('./agent-connection.cjs')
+const { claimProbe } = require('./agent-custody.cjs')
 const { matchesImage } = require('./agent-accounts.cjs')
 
 function requireBound(ok) {
@@ -52,8 +53,10 @@ function exchange(request, profile, pin, drained) {
       clearTimeout(retry)
       clearTimeout(deadline)
       signal.removeEventListener('abort', abort)
-      if (confirmed) drained()
-      else {
+      if (confirmed) {
+        try { drained() }
+        catch { bad = true }
+      } else {
         // Keep this enrollment blocked if group or pipe ownership is unresolved.
         child.stdout.destroy()
         child.stderr.destroy()
@@ -117,7 +120,8 @@ function exchange(request, profile, pin, drained) {
   })
 }
 
-function attendedAccounts(profiles) {
+function attendedAccounts(profiles, custody) {
+  const anchor = Object.freeze({...custody})
   const bindings = new Map()
   let occupied = false
   for (const provider of ['claude','codex']) {
@@ -160,8 +164,19 @@ function attendedAccounts(profiles) {
           requireBound(imageDigest === pin.digest && matchesImage(pin) && valid() &&
             !fs.readdirSync(profile.work).length)
           requireBound(!occupied)
+          // Custody must be outside every provider-controlled directory.
+          for (const {profile:p} of bindings.values()) {
+            for (const dir of [p.home,p.work,p.config]) {
+              requireBound(typeof anchor.dir === 'string' && anchor.dir !== dir &&
+                !anchor.dir.startsWith(dir + '/') && !dir.startsWith(anchor.dir + '/'))
+            }
+          }
+          const release = claimProbe(anchor)
           occupied = true
-          const {code, stdout} = await exchange(request,profile,pin, () => { occupied = false })
+          const {code, stdout} = await exchange(request,profile,pin, () => {
+            release()
+            occupied = false
+          })
           const actual = parseAccount(provider,stdout,code)
           requireBound(actual === identity && valid() && !request.signal.aborted)
           const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)

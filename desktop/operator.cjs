@@ -48,26 +48,106 @@ function stamp({directory, bin, reader}) {
 }
 
 async function open(pkg, handle, broadcast) {
-  let closed = false, timer, view, previous, head = -1
+  const cfg = pkg.buildPlan.operator
+  const exists = name => fs.existsSync(join(cfg.directory,name))
+  let closed = false, timer, view, previous, head = -1, generation = 0
+  let held = false, running, stopping, confirming = false, notice = ''
+
+  function decorate(s) {
+    if (!cfg.control) return s
+    let control = 'held'
+    if (held) notice = 'Outcome uncertain. Inspect the original receipts before continuing.'
+    else if (confirming) control = 'busy'
+    else if (exists('closure.json') && s.approved) {
+      if (!exists('pending.json') && exists('result.json') &&
+          (s.mode !== 'paused' || exists('STOP'))) control = 'finished'
+    } else if (exists('STOP') || stopping) control = 'stopping'
+    else if (s.approved && s.mode === 'running') control = 'stop'
+    else if (running) control = 'busy'
+    else if (s.head === 2 && !s.approved && s.mode === 'running' &&
+             s.steps.length && s.steps.every(t => t.phase === 'waiting') &&
+             !exists('pending.json') && !exists('result.json') && exists('closure.json')) control = 'review'
+    return {...s,control,notice}
+  }
+
   async function refresh() {
-    let next = null
+    clearTimeout(timer)
+    const ticket = ++generation
+    let next = null, current
     try {
-      const cfg = pkg.buildPlan.operator
-      const current = fs.existsSync(join(cfg.directory,'closure.json')) ? stamp(cfg) : undefined
-      next = current && current === previous && view ? view : await observe(cfg)
-      previous = current
-      if (next.head < head) next = null
-      else head = next.head
+      current = exists('closure.json') ? stamp(cfg) : undefined
+      const data = current && current === previous && view ? view : await observe(cfg)
+      if (data.head >= head) next = decorate(data)
     } catch { next = null }
-    if (closed) return
+    if (closed || ticket !== generation) return
+    previous = current
+    if (next) head = next.head
     if (JSON.stringify(view) !== JSON.stringify(next)) {
       view = next
       broadcast('voyage-changed')
     }
     timer = setTimeout(refresh, 1300)
   }
+
+  async function dispatch(action) {
+    const {control,python,directory,bin,session,planHash} = cfg
+    try {
+      need(control.pins.every(([file,hash]) => digest(file) === hash))
+      const result = await call(python,['-I','-B',control.tool,directory,'--bin',bin,
+        '--session',session,'--plan-sha',planHash,action], {
+        cwd:pkg.base,env:{PATH:'/opt/homebrew/bin:/usr/bin:/bin',HOME:join(pkg.base,'home'),TMPDIR:join(pkg.base,'tmp')},
+      }).catch(error => error)
+      const {status} = JSON.parse(result.stdout)
+      const expected = action === 'stop' ? {stop_requested:0} : {completed:0,failed:1,stopped:2}
+      need(Object.hasOwn(expected,status) && expected[status] === (result.code ?? 0))
+    } catch { held = true }
+    finally {
+      if (action === 'run') running = undefined
+      else stopping = undefined
+      if (!closed) await refresh()
+    }
+  }
+
   handle('operator-read', () => view ?? null)
+  if (cfg.control) handle('operator-action', async (sender, action, expectedHead) => {
+    if (closed || held || confirming || stopping || !view) return false
+    if (action === 'stop' && view.control === 'stop') {
+      // A later receipt in the same bound session must not defeat Stop.
+      stopping = dispatch(action)
+      void refresh()
+      return true
+    }
+    if (action !== 'run' || running || view.control !== 'review' || expectedHead !== view.head) return false
+    const proposal = view
+    confirming = true
+    notice = ''
+    try {
+      const {dialog,BrowserWindow} = require('electron')
+      const reply = await dialog.showMessageBox(BrowserWindow.fromWebContents(sender), {
+        type:'question', buttons:['Cancel','Approve and run'], defaultId:0, cancelId:0,
+        message:'Run these offline checks once?',
+        detail:[proposal.goal, ...proposal.steps.map(t => '• '+t.task),
+          'Repository revision '+cfg.control.revision, 'Session '+cfg.session,
+          'No provider accounts. Approval starts this run immediately.'].join('\n'),
+      })
+      if (closed || sender.isDestroyed() || reply.response !== 1) return false
+      const fresh = await observe(cfg)
+      if (closed || sender.isDestroyed()) return false
+      need(fresh.head === expectedHead && !fresh.approved && fresh.mode === 'running' &&
+        JSON.stringify(fresh.steps) === JSON.stringify(proposal.steps) && !exists('STOP'))
+      running = dispatch(action)
+      return true
+    } catch { held = true; return false }
+    finally {
+      confirming = false
+      if (!closed) void refresh()
+    }
+  })
   await refresh()
-  return { dismiss() {}, close() { closed = true; clearTimeout(timer) } }
+  return { dismiss() {}, async close() {
+    closed = true
+    clearTimeout(timer)
+    await Promise.allSettled([running,stopping])
+  } }
 }
 module.exports = {open,observe}
