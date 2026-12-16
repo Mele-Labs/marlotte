@@ -225,3 +225,7 @@ mod tests {
         assert_eq!(interrupt.intent(), observation.intent());
     }
 }
+
+#[allow(unexpected_cfgs)]
+#[cfg(all(unix, d22_desktop, build_voyage))]
+pub mod build;

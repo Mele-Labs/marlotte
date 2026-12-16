@@ -1,3 +1,4 @@
+#![allow(unexpected_cfgs)]
 //! Headless one-turn application boundary. No socket or provider path.
 use marlotte_engine_api::interaction::*;
 
@@ -317,3 +318,7 @@ impl<L: Local> Conversation<L> {
         Ok(())
     }
 }
+
+#[allow(unexpected_cfgs)]
+#[cfg(all(unix, d22_desktop, build_voyage))]
+pub mod build;
