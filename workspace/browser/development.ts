@@ -53,7 +53,13 @@ const p = preferences({
     })
   },
 })
-const panel = settings(root, p, 'Marlotte Development', () => journey?.visible() ? journey.focus() : editor.focus())
+function focusEditor() {
+  if (journey?.visible()) return journey.focus()
+  const collapsed = editor.closest('details:not([open])')
+  if (collapsed) collapsed.querySelector('summary')?.focus()
+  else editor.focus()
+}
+const panel = settings(root, p, 'Marlotte Development', focusEditor)
 let data: State, incoming: State | undefined, saving: Promise<void> | undefined
 let dirty = false,
   blocked = false,
@@ -247,7 +253,7 @@ function refresh() {
   const last = turn.hidden() ? undefined : turn.rows().at(-1)
   const link = home.querySelector<HTMLButtonElement>('[data-return]')!
   home.querySelector('[data-home-heading]')!.textContent =
-    last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
+    home.classList.contains('build-home') ? 'Marlotte' : last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
   link.querySelector('strong')!.textContent =
     last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
   link.querySelector('small')!.textContent = journey ? 'Drafts only while offline' : turn.hidden() ? turn.historyNotice() || turn.problem() :
@@ -588,7 +594,9 @@ function saved() {
   }, 1600)
 }
 function placeFeedback() {
-  if (page.hidden) home.after(saveLine)
+  const notes = home.querySelector('details')
+  if (page.hidden && notes) notes.after(saveLine)
+  else if (page.hidden) home.after(saveLine)
   else if (blocked) page.querySelector('.feedback')!.append(saveLine)
   else page.querySelector('.composer .grow')!.before(saveLine)
 }
@@ -615,7 +623,8 @@ function placeEditor() {
     home.querySelector('.privacy')!.before(editor)
     delete editor.dataset.aria
     delete editor.dataset.recipient
-    editor.removeAttribute('aria-describedby')
+    if (home.classList.contains('build-home')) editor.setAttribute('aria-describedby', 'personal-privacy')
+    else editor.removeAttribute('aria-describedby')
     editor.removeAttribute('aria-label')
     editor.placeholder = 'Write a note for yourself'
     refresh()
@@ -807,7 +816,7 @@ async function start() {
       data.place = btn.dataset.place as Place
       show()
       save(false, false)
-      editor.focus()
+      focusEditor()
     }
   root.querySelector<HTMLButtonElement>('[data-discard]')!.onclick = async () => {
     const r = await port.draft()
@@ -826,6 +835,8 @@ async function start() {
     }
   }
   root.querySelector<HTMLButtonElement>('[data-copy]')!.onclick = () => {
+    const notes = editor.closest('details')
+    if (notes) notes.open = true
     editor.focus()
     editor.select()
   }
@@ -909,7 +920,7 @@ async function start() {
   window.addEventListener('focus', () => {
     void p.reload().then(paint)
   })
-  editor.focus()
+  focusEditor()
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   port.ready()
 }
@@ -948,9 +959,41 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   menu.dataset.journeyLink = 'true'
   home.querySelector('h2')!.before(heading, entry)
   const context = document.createElement('p')
+  const goal = document.createElement('p')
   if (port.buildPlan) {
+    home.classList.add('build-home')
+    const title = get('[data-home-heading]')
+    title.textContent = 'Marlotte'
+    const voyages = document.createElement('section')
+    const pages = document.createElement('section')
+    const notes = document.createElement('details')
+    const summary = document.createElement('summary')
+    const label = home.querySelector('label[for=private]')!
+    label.removeAttribute('data-word')
+    label.textContent = 'Personal notes'
+    label.setAttribute('hidden', '')
+    summary.textContent = 'Personal notes · Only me'
+    const pageHeading = label.closest('h2')!
+    const privacy = get('.privacy')
+    privacy.id = 'personal-privacy'
+    privacy.textContent = 'This test profile is temporary. Keep a copy of anything important.'
+    notes.append(summary, label)
+    if (home.contains(editor)) {
+      editor.setAttribute('aria-describedby', privacy.id)
+      notes.append(editor)
+    }
+    notes.append(privacy)
+    pageHeading.textContent = 'Pages'
+    pages.append(pageHeading, notes)
+    goal.id = 'build-goal'
+    voyages.append(heading, goal, entry)
+    const columns = document.createElement('div')
+    columns.className = 'home-columns'
+    columns.append(pages, voyages)
+    home.append(columns)
+    placeFeedback()
     context.id = 'build-status'
-    entry.setAttribute('aria-describedby', context.id)
+    entry.setAttribute('aria-describedby', goal.id + ' ' + context.id)
     entry.after(context)
     context.setAttribute('role', 'status')
     entry.disabled = true
@@ -1050,13 +1093,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         delete entry.dataset.head
         entry.innerHTML = buildRoute
       }
+      goal.textContent = data ? 'Goal · ' + data.goal : ''
       context.textContent = !data
         ? 'Couldn’t confirm the Voyage. Quit and reopen this app to check the saved record.'
         : !started
           ? 'Create a local Voyage and review its prepared plan. No crew will start.'
           : data.build.approved
-            ? 'Waiting for crew'
-            : 'Needs review'
+            ? 'Approved · Waiting for crew. Work hasn’t started.'
+            : 'Review the proposed plan and decide whether to approve it.'
       pane.innerHTML = data
         ? buildHTML(data)
         : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Quit and reopen this app to check the saved record. Nothing will be repeated.</p>'
@@ -1100,7 +1144,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (state.head) return visit()
       if (blocked || frozen || composing || saving || dirty || staging) {
-        context.textContent = 'Wait for your private draft to save, then try again.'
+        context.textContent = 'Wait for your changes to save, then try again.'
         return
       }
       pending = true

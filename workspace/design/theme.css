@@ -1812,3 +1812,25 @@ main-host.development {
 }
 .development .journey > .primary { margin-top: var(--talk-space-16); }
 .development .journey h2 { flex-wrap: wrap; }
+
+.development .home-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--desk-top);
+}
+.development .home-columns h2 {
+  border-bottom: var(--pref-line) solid var(--divider);
+  padding-bottom: var(--talk-space-12);
+}
+.development .home-columns summary { cursor: pointer; padding-block: var(--talk-space-6); }
+.development .home-columns .save-line { width: 100%; overflow-wrap: anywhere; }
+.development .home-columns textarea { margin-top: var(--talk-space-8); }
+.development .home-columns p, .development .voyage-goal {
+  overflow-wrap: anywhere;
+  margin: var(--talk-space-12) 0;
+}
+.development .home-columns #build-status { color: var(--ink-2); }
+.development .voyage-goal strong { margin-inline-end: var(--talk-space-8); }
+@media (max-width: 56em) {
+  .development .home-columns { grid-template-columns: minmax(0, 1fr); }
+}

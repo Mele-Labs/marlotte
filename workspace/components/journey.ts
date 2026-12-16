@@ -223,6 +223,7 @@ export function journeyHTML(s: Journey) {
 }
 
 export type BuildJourney = {
+  name: string
   head: number
   goal: string
   artifacts: Artifact[]
@@ -264,8 +265,10 @@ export function buildHTML(s: BuildJourney) {
     .join('')
   return (
     '<h1>' +
+    e(s.name) +
+    '</h1><p class="voyage-goal"><strong>Goal</strong> ' +
     e(s.goal) +
-    '</h1><h2>Voyage plan <small>Revision ' +
+    '</p><h2>Voyage plan <small>Revision ' +
     revision +
     '</small></h2>' +
     '<p class="phase" role="status">' +

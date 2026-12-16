@@ -67,6 +67,7 @@ pub enum Refusal {
 
 #[derive(Debug)]
 pub struct Reply {
+    pub objective: String,
     pub state: State,
     pub replayed: bool,
 }

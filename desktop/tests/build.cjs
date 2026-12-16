@@ -106,6 +106,12 @@ app
         "Promise.resolve().then(()=>offlineVoyage.command('approve',1)).then(()=>false,()=>true)",
       ),
     )
+    const objective = 'Plan and verify development work inside Marlotte'
+    assert.equal(initial.name, 'Build Marlotte')
+    assert.equal(initial.goal, objective)
+    assert(await run("document.querySelector('#build-goal').innerText.includes(" + JSON.stringify(objective) + ")"))
+    assert(!(await run("document.querySelector('.private').innerText.includes('Private draft')")))
+    await click('.home-columns summary')
     if (!again) {
       await run(
         "const note=document.querySelector('#private');note.value='My private draft';note.setSelectionRange(2,6);note.dispatchEvent(new Event('input'))",
@@ -113,13 +119,29 @@ app
       await sleep(650)
     }
     assert.equal(await run("document.querySelector('#private').value"), 'My private draft')
+    await click('.home-columns summary')
+    assert(!(await run("document.querySelector('.private').innerText.includes('My private draft')")))
     await shot('home')
+    await click('nav [data-place=conversations]')
+    await until(() => exists('.page:not([hidden]) #private'))
+    assert.equal(await run("document.querySelector('#private').value"), '')
+    await click('nav [data-place=home]')
+    await until(() => exists('.private:not([hidden]) #private'))
+    assert(await run("document.activeElement.matches('.home-columns summary')"))
+    await click('.home-columns summary')
+    assert.equal(await run("document.querySelector('#private').value"), 'My private draft')
+    assert.deepEqual(await run("[document.querySelector('#private').selectionStart,document.querySelector('#private').selectionEnd]"), [2, 6])
+    await shot('notes')
+    await click('.home-columns summary')
+    await sleep(400)
     await click('.private .nav')
     await sleep(250)
     if (!(await exists('.journey:not([hidden]) h1'))) await shot('pending')
     await until(() => exists('.journey:not([hidden]) h1'))
     const reviewed = await state()
-    assert.equal(reviewed.goal, 'Build Marlotte')
+    assert.equal(reviewed.goal, objective)
+    assert.equal(await run("document.querySelector('.journey h1').innerText"), reviewed.name)
+    assert.equal(await run("document.querySelector('.voyage-goal').textContent"), 'Goal ' + objective)
     assert.equal(reviewed.head, phase || 1)
     assert.equal(reviewed.build.revision, 1)
     assert.equal(
@@ -151,6 +173,7 @@ app
     }
     win.setSize(420, 780)
     await until(() => run('innerWidth<=420'))
+    await shot('compact-home')
     await click('header .ship')
     await click('#destinations [data-journey-link]')
     await until(() => exists('.journey:not([hidden]) h1'))
@@ -161,6 +184,35 @@ app
     )
     await shot('compact')
     assert.deepEqual(await state(), final)
+    if (phase === 2) {
+      await click('header .ship')
+      await click('#destinations [data-link=home]')
+      await until(() => exists('.private:not([hidden]) #private'))
+      assert(await run("document.activeElement.matches('.home-columns summary')"))
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' })
+      wc.sendInputEvent({ type: 'char', keyCode: '\r' })
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' })
+      await until(() => exists('.home-columns details[open]'))
+      log('PASS keyboard activation')
+      // A rejected edit must not reveal a collapsed note, even when feedback is urgent.
+      // Assign past the DOM limit to force a refusal by the independent profile validator.
+      await run(`(()=>{
+        const note = document.querySelector('#private')
+        note.value = 'x'.repeat(65537)
+        note.dispatchEvent(new Event('input'))
+        note.closest('details').open = false
+      })()`)
+      await until(() => exists('.home-columns output[data-hold]'))
+      assert(!(await exists('.home-columns details[open]')))
+      await shot('held-note')
+      await click('[data-copy]')
+      assert(await exists('.home-columns details[open]'))
+      assert.equal(await run("document.querySelector('#private').selectionEnd"), 65537)
+      await click('[data-discard]')
+      await until(() => run("document.querySelector('#private').value === 'My private draft'"))
+      assert.deepEqual(await state(), final)
+      log('PASS rejected edit stays collapsed, explicit selection and recovery')
+    }
     log('PASS ' + phase + ' -> ' + final.head + ' plan, draft, no dispatch, compact return')
     app.quit()
   })

@@ -60,7 +60,7 @@ mod offline {
             match result {
                 Ok(reply) => send(
                     &mut out,
-                    json!({"ok":true,"state":reply.state,"replayed":reply.replayed}),
+                    json!({"ok":true,"objective":reply.objective,"state":reply.state,"replayed":reply.replayed}),
                 )?,
                 Err(error) => {
                     send(&mut out, json!({"ok":false,"error":error}))?;

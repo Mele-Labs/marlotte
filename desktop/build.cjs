@@ -33,7 +33,8 @@ function load(dir, name) {
   safe(file, false)
   return JSON.parse(fs.readFileSync(file, 'utf8'))
 }
-function project(dir, scope, s) {
+function project(dir, scope, s, objective) {
+  assert(typeof objective === 'string' && objective.trim() && objective.length <= 1024)
   assert(s.scope === scope && s.ship === 'Marlotte' && s.voyage === 'Build Marlotte')
   const head = s.head
   assert(
@@ -64,7 +65,8 @@ function project(dir, scope, s) {
   }
   return {
     head,
-    goal: s.voyage,
+    name: s.voyage,
+    goal: objective,
     busy: false,
     artifacts: [],
     build: { approved: s.approved, revision: s.plan, steps },
@@ -130,7 +132,7 @@ async function connect(pkg, changed) {
       const reply = JSON.parse(buffer)
       buffer = ''
       assert(reply.ok === true && reply.replayed === false)
-      const value = project(dir, scope, reply.state)
+      const value = project(dir, scope, reply.state, reply.objective)
       if (pending.expected !== undefined) assert.equal(value.head, pending.expected)
       pending.finish(value)
     } catch {

@@ -30,6 +30,16 @@ struct Record {
     state: State,
 }
 
+impl Record {
+    fn into_reply(self, replayed: bool) -> Reply {
+        Reply {
+            objective: self.objective,
+            state: self.state,
+            replayed,
+        }
+    }
+}
+
 fn proposal() -> Vec<Step> {
     let step = |id: &str, title: &str, owner: &str, after: &[&str]| Step {
         id: id.into(),
@@ -105,12 +115,12 @@ fn canonical(scope: &str, receipts: Vec<Receipt>) -> Result<Record, Refusal> {
         },
     })
 }
-fn decode(data: &[u8], scope: &str) -> Result<State, Refusal> {
+fn decode(data: &[u8], scope: &str) -> Result<Record, Refusal> {
     let record: Record = serde_json::from_slice(data).map_err(|_| Held)?;
     if record != canonical(scope, record.state.receipts.clone())? {
         return Err(Held);
     }
-    Ok(record.state)
+    Ok(record)
 }
 fn private(dir: &Path) -> Result<(), Refusal> {
     let m = dir.symlink_metadata().map_err(|_| Held)?;
@@ -165,8 +175,8 @@ impl Build {
                 .and_then(|f| f.sync_all())
                 .map_err(|_| Held)?;
         } else if let Some(next) = this.custody.prepared.as_ref() {
-            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope)?;
-            let successor = decode(next, scope)?;
+            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope)?.state;
+            let successor = decode(next, scope)?.state;
             if successor.head != prior.head + 1
                 || !successor.receipts.starts_with(&prior.receipts)
                 || &read(&this.db).map_err(|_| Held)? != next
@@ -178,7 +188,7 @@ impl Build {
         this.load()?;
         Ok(this)
     }
-    fn load(&self) -> Result<State, Refusal> {
+    fn load(&self) -> Result<Record, Refusal> {
         // Do not replace a lost witness from the in-memory projection.
         let dir = self.custody.directory.as_ref().ok_or(Held)?;
         let locked = self.writer.metadata().map_err(|_| Held)?;
@@ -234,14 +244,10 @@ impl Build {
         self.seal()
     }
     fn apply(&mut self, request: Request) -> Result<Reply, Refusal> {
-        let state = self.load()?;
+        let current = self.load()?;
+        let state = &current.state;
         let (scope, id, head, op, plan) = match request {
-            Request::Read {} => {
-                return Ok(Reply {
-                    state,
-                    replayed: false,
-                })
-            }
+            Request::Read {} => return Ok(current.into_reply(false)),
             Request::Start { scope, id, head } => (scope, id, head, Operation::Start, None),
             Request::Approve {
                 scope,
@@ -260,10 +266,7 @@ impl Build {
             if r.op != op || head != r.head - 1 || plan.is_some_and(|p| p != 1) {
                 return Err(Refusal::Conflict);
             }
-            return Ok(Reply {
-                state,
-                replayed: true,
-            });
+            return Ok(current.into_reply(true));
         }
         if head != state.head
             || !matches!(
@@ -273,7 +276,7 @@ impl Build {
         {
             return Err(Refusal::Stale);
         }
-        let mut receipts = state.receipts;
+        let mut receipts = current.state.receipts;
         receipts.push(Receipt {
             op,
             id,
@@ -281,10 +284,7 @@ impl Build {
         });
         let next = canonical(&self.scope, receipts)?;
         self.save(&next)?;
-        Ok(Reply {
-            state: next.state,
-            replayed: false,
-        })
+        Ok(next.into_reply(false))
     }
 }
 impl OwnerPort for Build {
@@ -379,6 +379,37 @@ mod tests {
         }
     }
     #[test]
+    fn objective_follows_the_validated_record_across_restart_and_replay() {
+        let root = root();
+        let dir = root.path().join("store");
+        let mut writer = Build::open(&dir, S, true).unwrap();
+        for request in [Request::Read {}, start(), approve('b', 1)] {
+            let reply = writer.dispatch(request).unwrap();
+            let stored: Record =
+                serde_json::from_slice(&fs::read(dir.join("seal")).unwrap()).unwrap();
+            assert_eq!(reply.objective, stored.objective);
+            assert_eq!(reply.state, stored.state);
+        }
+        drop(writer);
+        let mut writer = Build::open(&dir, S, false).unwrap();
+        let read = writer.dispatch(Request::Read {}).unwrap();
+        assert_eq!(
+            read.objective,
+            "Plan and verify development work inside Marlotte"
+        );
+        let replay = writer.dispatch(approve('b', 1)).unwrap();
+        assert!(replay.replayed);
+        assert_eq!(read.objective, replay.objective);
+        assert_eq!(read.state, replay.state);
+        let mut changed = writer.load().unwrap();
+        changed.objective.push('!');
+        assert!(matches!(
+            decode(&serde_json::to_vec(&changed).unwrap(), S),
+            Err(Held)
+        ));
+    }
+
+    #[test]
     fn prepared_requires_exact_committed_successor() {
         for committed in [true, false] {
             let root = root();
@@ -404,7 +435,7 @@ mod tests {
             drop(writer);
             let opened = Build::open(&dir, S, false);
             if committed {
-                assert_eq!(opened.unwrap().load().unwrap(), next.state);
+                assert_eq!(opened.unwrap().load().unwrap().state, next.state);
                 assert!(!dir.join("prepared").exists());
             } else {
                 assert!(opened.is_err());
