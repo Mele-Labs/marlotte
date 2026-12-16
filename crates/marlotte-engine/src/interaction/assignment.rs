@@ -84,6 +84,17 @@ impl Work {
         self.view.state = state.into();
         self.event(state, detail);
     }
+    // The caller supplies already validated paths. Projection confers no approval.
+    fn project_checkpoint(&mut self, paths: &[&str], r: &ResultRecord) {
+        self.view.patch = r.patch.clone();
+        self.view.files = paths.iter().map(|path| (*path).to_owned()).collect();
+        self.view.tree = r.tree.clone();
+        self.view.checkpoint = r.checkpoint.clone();
+        self.transition(
+            "changed",
+            "Host confirmed the source diff and retained a checkpoint",
+        );
+    }
     fn active(&self) -> bool {
         matches!(
             self.view.state.as_str(),
@@ -571,14 +582,7 @@ impl Disposable<'_> {
                         {
                             return Err(Hold::Integrity);
                         }
-                        w.view.patch = r.patch.clone();
-                        w.view.files = vec!["src/main.rs".into()];
-                        w.view.tree = r.tree.clone();
-                        w.view.checkpoint = r.checkpoint.clone();
-                        w.transition(
-                            "changed",
-                            "Host confirmed the source diff and retained a checkpoint",
-                        );
+                        w.project_checkpoint(&["src/main.rs"], &r);
                     }
                     Inspect => w.event(
                         "inspected",
@@ -641,4 +645,147 @@ impl Disposable<'_> {
 }
 fn stoppable(turn: &Turn) -> bool {
     turn.has(Fact::Reclaimed) && (turn.has(Fact::Stopped) || turn.has(Fact::Completed))
+}
+
+#[cfg(test)]
+mod checkpoint_tests {
+    use super::*;
+
+    fn investigating() -> Work {
+        let allocation = Allocation {
+            ship: "demo".into(),
+            repository: "fixture".into(),
+            assignment: "offline".into(),
+            environment: "local".into(),
+            baseline: "a".repeat(40),
+            tree: "b".repeat(40),
+            checkpoint: "a".repeat(40),
+            root_id: "synthetic".into(),
+        };
+        let request = Request {
+            intent: "desktop-1".into(),
+            body: "Synthetic edit".into(),
+        };
+        Work {
+            view: Snapshot {
+                instructions: vec![Instruction {
+                    intent: request.intent.clone(),
+                    revision: 1,
+                    ship: allocation.ship.clone(),
+                    assignment: allocation.assignment.clone(),
+                    body: request.body.clone(),
+                    state: "accepted".into(),
+                }],
+                preview: None,
+                assignment: allocation.assignment.clone(),
+                ship: allocation.ship.clone(),
+                repository: allocation.repository.clone(),
+                base: allocation.baseline.clone(),
+                environment: allocation.environment.clone(),
+                agent: "First mate".into(),
+                connection: "Offline".into(),
+                objective: request.body.clone(),
+                sequence: 1,
+                state: "investigating".into(),
+                attempt: Some("fixture".into()),
+                context: "unavailable".into(),
+                files: vec![],
+                patch: None,
+                tree: allocation.tree.clone(),
+                checkpoint: allocation.checkpoint.clone(),
+                verification: "pending".into(),
+                usage: Usage {
+                    attempts: 1,
+                    tokens: None,
+                },
+                events: vec![],
+                requirements: vec![],
+                destination: "Private".into(),
+            },
+            allocation,
+            denied_through: 0,
+            inputs: vec![request],
+            threads: vec![],
+            receipts: vec![],
+            pending: None,
+            step: 0,
+        }
+    }
+
+    fn assert_projection(paths: &[&str], patch: &str) {
+        assert!((1..=32768).contains(&patch.len()));
+        let mut work = investigating();
+        let result = ResultRecord {
+            permit: Permit {
+                id: "fixture".into(),
+                kind: Kind::Checkpoint,
+                tree: work.view.tree.clone(),
+                checkpoint: work.view.checkpoint.clone(),
+                replacement: None,
+            },
+            tree: "c".repeat(40),
+            checkpoint: "d".repeat(40),
+            passed: true,
+            cancelled: false,
+            patch: Some(patch.into()),
+            elapsed_ms: 1,
+            bytes: patch.len() as u64,
+            digest: "e".repeat(64),
+            reclaimed: true,
+        };
+        let mut expected = work.view.clone();
+        expected.files = paths.iter().map(|p| p.to_string()).collect();
+        expected.patch = Some(patch.to_owned());
+        expected.tree = result.tree.clone();
+        expected.checkpoint = result.checkpoint.clone();
+        expected.state = "changed".into();
+        expected.events.push(Event {
+            position: 1,
+            kind: "changed".into(),
+            detail: "Host confirmed the source diff and retained a checkpoint".into(),
+            intent: "desktop-1".into(),
+        });
+
+        work.project_checkpoint(paths, &result);
+
+        assert_eq!(work.view.files, paths);
+        assert_eq!(work.view.verification, "pending");
+        assert!(work.view.preview.is_none());
+        assert_eq!(work.view.instructions[0].state, "accepted");
+        assert_eq!(work.view, expected);
+    }
+
+    #[test]
+    fn greeting_projection_is_unchanged() {
+        assert_projection(
+            &["src/main.rs"],
+            r#"diff --git a/src/main.rs b/src/main.rs
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -1 +1 @@
+-    "Hello"
++    "Hello, crew!"
+"#,
+        );
+    }
+
+    #[test]
+    fn two_files_share_one_pending_checkpoint() {
+        assert_projection(
+            &["label.py", "limit.txt"],
+            r#"diff --git a/label.py b/label.py
+--- a/label.py
++++ b/label.py
+@@ -2 +2 @@
+-    return len(text) < limit
++    return len(text.encode('utf-8')) <= limit
+diff --git a/limit.txt b/limit.txt
+--- a/limit.txt
++++ b/limit.txt
+@@ -1 +1 @@
+-4
++8
+"#,
+        );
+    }
 }
