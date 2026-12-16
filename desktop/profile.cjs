@@ -269,15 +269,12 @@ function privateDirectory(dir) {
 // by this user, never a link or a directory. A concurrent call may remove
 // one between listing and inspection: a name that is already gone counts as
 // removed scratch, never as damage.
+function privateScratch(st) {
+  return st.isFile() && st.uid === process.getuid() && !(st.mode & 0o077) && st.size <= bound
+}
 function scratch(file) {
-  let st
-  try {
-    st = fs.lstatSync(file)
-  } catch (e) {
-    if (e.code === 'ENOENT') return true
-    throw e
-  }
-  return st.isFile() && st.uid === process.getuid() && !(st.mode & 0o077) && st.size <= bound && st.nlink === 1
+  const st = fs.lstatSync(file, { throwIfNoEntry: false })
+  return !st || (privateScratch(st) && st.nlink === 1)
 }
 function sameFile(file, ino) {
   try {
@@ -426,8 +423,19 @@ function attemptIdentity(root, expected, inject, revalidate) {
   if (a.verdict === 'compatible' && a.pending.length) {
     // Complete an interrupted commit. Other pending names are abandoned attempts.
     try {
-      for (const n of a.pending)
-        if (!a.linked.includes(n) && !scratch(path.join(root, n))) return { verdict: 'unsafe' }
+      for (const n of a.pending) {
+        if (a.linked.includes(n)) continue
+        const file = path.join(root, n)
+        const st = fs.lstatSync(file, { throwIfNoEntry: false })
+        if (!st) continue
+        if (!privateScratch(st)) return { verdict: 'unsafe' }
+        // macOS can report zero links during unlink. Only confirmed
+        // disappearance warrants a fresh assessment under identify's
+        // retry limit. Never clean up from this stale listing.
+        if (st.nlink === 0 && !fs.lstatSync(file, { throwIfNoEntry: false }))
+          return { verdict: 'interrupted' }
+        if (st.nlink !== 1) return { verdict: 'unsafe' }
+      }
     } catch {
       return { verdict: 'unsafe' }
     }
