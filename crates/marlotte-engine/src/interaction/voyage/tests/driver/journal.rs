@@ -13,10 +13,15 @@ struct Pending {
 }
 
 impl Pending {
-    fn save(e: &Disposable, path: &Path, decision: &Decision) -> Result<Self, Hold> {
+    fn save(
+        e: &Disposable,
+        path: &Path,
+        decision: &Decision,
+        choice: Choice,
+    ) -> Result<Self, Hold> {
         let pending = Self {
             origin: e.origin.clone(),
-            intent: entry(&e.id(), Action::Answer(decision.clone(), Choice::Apply)),
+            intent: entry(&e.id(), Action::Answer(decision.clone(), choice)),
         };
         let bytes = serde_json::to_vec(&pending).map_err(|_| Hold::Integrity)?;
         let mut file = File::create_new(path).map_err(|_| Hold::Storage)?;
@@ -69,6 +74,34 @@ fn query(e: &Disposable, pending: &Pending) -> Result<Resolution, Hold> {
         choice: *choice,
     })
 }
+// Private app fixture. Only a newly created journal may release an answer.
+pub(super) fn submit(
+    e: &mut Disposable,
+    path: &Path,
+    d: &Decision,
+    choice: Choice,
+    lose: bool,
+) -> Result<(), Hold> {
+    if e.voyage_log()?.view()?.answer.is_some() {
+        let prior = query(e, &Pending::load(path)?)?;
+        return if prior.decision == *d && prior.choice == choice && !lose {
+            Ok(())
+        } else {
+            Err(Hold::Conflict)
+        };
+    }
+    let saved = Pending::save(e, path, d, choice)?;
+    if lose {
+        e.cut = Cut::Committed;
+    }
+    e.record(&Actor::Owner, &saved.intent)?;
+    Ok(())
+}
+
+pub(super) fn check(e: &Disposable, path: &Path) -> Result<(), Hold> {
+    query(e, &Pending::load(path)?).map(|_| ())
+}
+
 fn projections(e: &Disposable, path: &Path) -> Result<Resolution, Hold> {
     let all=["Voyage","Inbox","Sitting"].map(|surface|{
         let reading=Pending::load(path).and_then(|pending|query(e,&pending));
@@ -91,7 +124,7 @@ fn before_loss(f: &mut Fixture, path: &Path, send: bool) {
     idle(f, &mut worker);
     let decision = held.decision.unwrap();
     let mut e = f.open().unwrap();
-    let pending = Pending::save(&e, path, &decision).unwrap();
+    let pending = Pending::save(&e, path, &decision, Choice::Apply).unwrap();
     let previous = read(&e.db).unwrap();
     assert_eq!(projections(&e, path), Err(Hold::Unknown));
     assert_eq!(read(&e.db).unwrap(), previous);
@@ -188,7 +221,10 @@ fn absent_receipt_never_borrows_another_answer() {
     assert_eq!(projections(&e, &path), Err(Hold::Unknown));
     assert_eq!(read(&e.db).unwrap(), before);
     let d = e.voyage_log().unwrap().view().unwrap().decision.unwrap();
-    assert!(matches!(Pending::save(&e, &path, &d), Err(Hold::Storage)));
+    assert!(matches!(
+        Pending::save(&e, &path, &d, Choice::Apply),
+        Err(Hold::Storage)
+    ));
     drop(e);
     idle(&mut f, &mut Worker::default());
     // Another surface resolved the same decision under its own intent.
