@@ -1,4 +1,4 @@
-import { journeyHTML, route, type Journey } from '../components/journey'
+import { buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
@@ -218,7 +218,7 @@ function refreshBar() {
       (work.snapshot.state==='idle' || work.followUp) ? (new TextEncoder().encode(editor.value).length>4096 ? 'Use up to 4,096 bytes.' : work.followUp?'One follow-up available. Only your new instruction is sent.':'') :
       '')
   } else {
-    note.textContent = journey ? 'Offline example. Conversation drafts stay on this Mac.' : turn.historyNotice() ? '' : turn.problem() ||
+    note.textContent = journey ? 'Offline. Conversation drafts stay on this Mac.' : turn.historyNotice() ? '' : turn.problem() ||
       (!turn.single && turn.active() && draft.text ? p.word('wait') : '')
   }
   note.classList.toggle('routine-wait', !work && !retained && !turn.problem())
@@ -250,7 +250,7 @@ function refresh() {
     last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
   link.querySelector('strong')!.textContent =
     last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
-  link.querySelector('small')!.textContent = journey ? 'Drafts only in this offline example' : turn.hidden() ? turn.historyNotice() || turn.problem() :
+  link.querySelector('small')!.textContent = journey ? 'Drafts only while offline' : turn.hidden() ? turn.historyNotice() || turn.problem() :
     (last?.route ?? turn.route) + (data.conversations.text ? ' · Draft in progress' : '')
   if (page.hidden) return
   const list = page.querySelector<HTMLElement>('.thread')!
@@ -850,7 +850,8 @@ async function start() {
   const reveal = (last = false) => {
     menu.hidden = false
     trigger.setAttribute('aria-expanded', 'true')
-    items[last ? items.length - 1 : 0].focus()
+    const visible=items.filter(item=>!item.hidden)
+    visible[last ? visible.length - 1 : 0].focus()
   }
   trigger.onclick = () => menu.hidden ? reveal() : dismiss()
   trigger.onkeydown = ev => {
@@ -862,7 +863,10 @@ async function start() {
   menu.onkeydown = ev => {
     const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0
     if (ev.key === 'Escape') dismiss()
-    else if (step) items[(items.indexOf(document.activeElement as HTMLButtonElement) + step + items.length) % items.length].focus()
+    else if (step) {
+      const visible=items.filter(item=>!item.hidden)
+      visible[(visible.indexOf(document.activeElement as HTMLButtonElement)+step+visible.length)%visible.length].focus()
+    }
     else return
     ev.preventDefault()
   }
@@ -912,7 +916,8 @@ async function start() {
 void start()
 
 type Port = {
-  read(): Promise<Journey | null>
+  buildPlan: boolean
+  read(): Promise<Journey | BuildJourney | null>
   command(op: string, head: number): Promise<boolean>
   file(op: string, attempt: string, manifest: string, index: number): Promise<string | boolean>
   close(): Promise<void>
@@ -936,12 +941,21 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   heading.textContent = 'Voyages'
   const entry = document.createElement('button')
   entry.className = 'nav'
-  entry.innerHTML = route
+  entry.innerHTML = port.buildPlan ? buildRoute : route
   const rail = entry.cloneNode(true) as HTMLButtonElement
   const menu = entry.cloneNode(true) as HTMLButtonElement
   menu.setAttribute('role', 'menuitem')
   menu.dataset.journeyLink = 'true'
   home.querySelector('h2')!.before(heading, entry)
+  const context = document.createElement('p')
+  if (port.buildPlan) {
+    context.id = 'build-status'
+    entry.setAttribute('aria-describedby', context.id)
+    entry.after(context)
+    context.setAttribute('role', 'status')
+    entry.disabled = true
+    rail.hidden = menu.hidden = true
+  }
   get('nav').append(rail)
   get('[data-link=settings]').before(menu)
   const layer = document.createElement('dialog')
@@ -951,7 +965,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   root.append(layer)
   const note = document.createElement('p')
   note.setAttribute('role', 'status')
-  let state: Journey | null = null,
+  let state: Journey | BuildJourney | null = null,
     revision = 0,
     pending = false,
     opener: HTMLButtonElement | undefined
@@ -979,12 +993,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     home.hidden = true
     page.hidden = true
     path.removeAttribute('data-word')
-    path.textContent = 'Page labels / Home'
+    path.textContent = port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
     for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
   }
+  let scroll = 0
   function leave() {
+    if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
     for (const el of [rail, menu]) el.removeAttribute('aria-current')
   }
@@ -994,8 +1010,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!(await canLeave())) return
     pane.hidden = false
     select()
-    main.scrollTop = 0
-    pane.focus()
+    pane.focus({ preventScroll: true })
+    main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
   const update = async () => {
@@ -1019,9 +1035,40 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const focused = pane.contains(focus)
     const top = main.scrollTop
     state = s
-    pane.innerHTML = s
-      ? journeyHTML(s)
-      : '<h1>Voyage unavailable</h1><p>The connection or evidence could not be verified. Nothing will be repeated. Check the last recorded action before continuing.</p>'
+    if (port.buildPlan) {
+      const data = s && 'build' in s ? s : null
+      const started = !!data?.build.revision
+      rail.hidden = menu.hidden = !started
+      entry.disabled = !data
+      entry.classList.toggle('primary', !!data && !started)
+      if (data && !started) {
+        entry.textContent = 'Start Build Marlotte'
+        entry.dataset.journey = 'start'
+        entry.dataset.head = String(data.head)
+      } else {
+        delete entry.dataset.journey
+        delete entry.dataset.head
+        entry.innerHTML = buildRoute
+      }
+      context.textContent = !data
+        ? 'Couldn’t confirm the Voyage. Quit and reopen this app to check the saved record.'
+        : !started
+          ? 'Create a local Voyage and review its prepared plan. No crew will start.'
+          : data.build.approved
+            ? 'Waiting for crew'
+            : 'Needs review'
+      pane.innerHTML = data
+        ? buildHTML(data)
+        : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Quit and reopen this app to check the saved record. Nothing will be repeated.</p>'
+      pane.append(note)
+      if (focused) pane.focus({ preventScroll: true })
+      if (!pane.hidden) main.scrollTop = 0
+      return
+    }
+    pane.innerHTML =
+      s && !('build' in s)
+        ? journeyHTML(s)
+        : '<h1>Voyage unavailable</h1><p>The connection or evidence could not be verified. Nothing will be repeated. Check the last recorded action before continuing.</p>'
     for (const el of pane.querySelectorAll<HTMLDetailsElement>('details[data-proof]')) {
       const old = details.find((d) => d.dataset.proof === el.dataset.proof)
       const matches = (a: Journey['artifacts'][number]) => a.step === el.dataset.proof
@@ -1044,6 +1091,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       })
     if (!pane.hidden) main.scrollTop = top
   }
+  if (port.buildPlan)
+    entry.onclick = async () => {
+      if (pending) return
+      if (!state) {
+        await update()
+        return
+      }
+      if (state.head) return visit()
+      if (blocked || frozen || composing || saving || dirty || staging) {
+        context.textContent = 'Wait for your private draft to save, then try again.'
+        return
+      }
+      pending = true
+      entry.disabled = true
+      try {
+        const started = await port.command('start', state.head)
+        await update()
+        if (started && state?.head && !home.hidden) await visit()
+      } catch {
+        await update()
+        context.textContent = 'Couldn’t confirm the Voyage. Check its status before continuing.'
+      } finally {
+        pending = false
+        entry.disabled = !state
+      }
+    }
   pane.onclick = async (e) => {
     const btn = (e.target as Element).closest<HTMLButtonElement>('button')
     const s = state
@@ -1055,7 +1128,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       btn.disabled = true
       try {
         if (!(await port.command(op, s.head)))
-          note.textContent = 'Check the current plan before continuing.'
+          note.textContent = port.buildPlan
+            ? 'Couldn’t confirm approval. Quit and reopen this app to check the saved decision.'
+            : 'Check the current plan before continuing.'
       } catch {
         note.textContent = 'Reply unconfirmed. Check the last recorded action.'
       } finally {

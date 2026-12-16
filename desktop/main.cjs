@@ -7,15 +7,25 @@ const startup = require('./startup.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { silent, codex } = pkg
-const journey = pkg.main === 'journey-test.cjs'
-if (journey || Object.hasOwn(pkg, 'voyage')) {
-  if (!journey || pkg.voyage?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
+const build = Object.hasOwn(pkg,'buildPlan')
+const rehearsal = pkg.main === 'journey-test.cjs'
+const journey = build || rehearsal
+if (build || pkg.main === 'build-test.cjs') {
+  if (pkg.buildPlan?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
+      pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
+      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base) ||
+      !((pkg.main === 'build-test.cjs' && silent === true) ||
+        (pkg.main === 'main.cjs' && silent === false && process.argv.includes('--build-marlotte'))))
+    process.exit(2)
+}
+if (rehearsal || Object.hasOwn(pkg, 'voyage')) {
+  if (!rehearsal || build || pkg.voyage?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
       silent !== true || pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
       !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base)) process.exit(2)
 }
 protocol.registerSchemesAsPrivileged([
   { scheme: 'development', privileges: { standard: true, secure: true } },
-  ...(journey ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
+  ...(rehearsal ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
 ])
 // Electron's default data folder for this app is the development profile
 // itself. startup.launch holds every Chromium path in a private folder until
@@ -105,7 +115,8 @@ async function start(root) {
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
-  const voyage = journey ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  const voyage = build ? await require('./build.cjs').open(pkg, handle, broadcast)
+    : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   const work = require('./package.json').assignment
     ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
     : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
@@ -251,7 +262,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: journey ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,

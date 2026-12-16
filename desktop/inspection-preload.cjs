@@ -1,6 +1,7 @@
 // Only the disposable Voyage stage provides this capability. The main process
 // independently checks enrollment, sender, action, current head and evidence.
-if (process.argv.includes('--offline-voyage')) {
+const buildPlan = process.argv.includes('--build-plan')
+if (buildPlan || process.argv.includes('--offline-voyage')) {
   let click
   window.addEventListener(
     'click',
@@ -10,6 +11,7 @@ if (process.argv.includes('--offline-voyage')) {
       const button = event.target.closest?.('button:enabled')
       if (button)
         click = {
+          head: button.dataset.head,
           action: button.dataset.journey || button.dataset.file,
           index: button.dataset.part,
           attempt: button.dataset.attempt,
@@ -21,12 +23,13 @@ if (process.argv.includes('--offline-voyage')) {
     },
     true,
   )
-  function consumeClick(action, index, attempt, manifest) {
+  function consumeClick(action, index, attempt, manifest, head) {
     const permit = click
     click = undefined
     if (
       !permit ||
       permit.action !== action ||
+      (buildPlan && permit.head !== String(head)) ||
       permit.index !== index ||
       permit.attempt !== attempt ||
       permit.manifest !== manifest
@@ -34,12 +37,14 @@ if (process.argv.includes('--offline-voyage')) {
       throw Error('Gesture required')
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {
+    buildPlan,
     read: () => ipc.invoke('voyage-read'),
     command: (action, head) => {
-      consumeClick(action)
+      consumeClick(action, undefined, undefined, undefined, head)
       return ipc.invoke('voyage-action', action, head)
     },
     file: (op, attempt, manifest, index) => {
+      if (buildPlan) throw Error('Unavailable')
       consumeClick(op, String(index), attempt, manifest)
       return ipc.invoke('voyage-file', op, attempt, manifest, index)
     },

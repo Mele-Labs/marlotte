@@ -221,3 +221,63 @@ export function journeyHTML(s: Journey) {
     '<p class="journey-note">Offline example · Simulated crew</p>'
   )
 }
+
+export type BuildJourney = {
+  head: number
+  goal: string
+  artifacts: Artifact[]
+  busy: boolean
+  continueStep?: never
+  build: {
+    revision: number | null
+    approved: boolean
+    steps: { id: string; title: string; owner: string; dependsOn: string[] }[]
+  }
+}
+export const buildRoute = icon('voyage') + '<span>Build Marlotte</span>'
+export function buildHTML(s: BuildJourney) {
+  const { approved, revision, steps } = s.build
+  if (!revision) return ''
+  const status = approved ? 'Approved · Waiting for crew' : 'Needs review'
+  const message = approved
+    ? 'Revision ' + revision + ' is approved. No crew are connected. Work hasn’t started.'
+    : 'This plan was prepared in advance. Approving it saves your decision. Crew are offline.'
+  const rows = steps
+    .map((step, i) => {
+      const after = step.dependsOn.map((id) => steps.findIndex((t) => t.id === id) + 1)
+      const dependency = after.length
+        ? ' · After ' + (after.length === 1 ? 'step ' : 'steps ') + after.join(' and ')
+        : ''
+      return (
+        '<article><span class="step-number">' +
+        (i + 1) +
+        '</span><div><b>' +
+        e(step.title) +
+        '</b><p>' +
+        e(step.owner) +
+        dependency +
+        '</p></div><span class="phase">' +
+        (approved ? 'Not started' : 'Proposed') +
+        '</span></article>'
+      )
+    })
+    .join('')
+  return (
+    '<h1>' +
+    e(s.goal) +
+    '</h1><h2>Voyage plan <small>Revision ' +
+    revision +
+    '</small></h2>' +
+    '<p class="phase" role="status">' +
+    status +
+    '</p><p>' +
+    message +
+    '</p>' +
+    rows +
+    (approved
+      ? ''
+      : '<button class="primary" data-journey="approve" data-head="' +
+        s.head +
+        '">Approve plan</button>')
+  )
+}

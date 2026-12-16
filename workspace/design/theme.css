@@ -1798,3 +1798,17 @@ main-host.development {
   .development .journey article { grid-template-columns:auto minmax(0,1fr); }
   .development .journey .phase { grid-column:2; }
 }
+
+.development .private .nav[data-journey=start],
+.development .private .nav:not(:has(span)) {
+  display: inline-flex;
+  width: fit-content;
+  padding-inline: var(--talk-space-16);
+}
+.development .journey .step-number {
+  color: var(--muted);
+  font-family: var(--mono);
+  min-width: var(--talk-space-24);
+}
+.development .journey > .primary { margin-top: var(--talk-space-16); }
+.development .journey h2 { flex-wrap: wrap; }

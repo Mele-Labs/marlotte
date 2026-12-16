@@ -21,12 +21,14 @@ const assignment = native || (trial === 'assignment' && profile === 'test')
 const development=assignment?{node:process.execPath,home:native?process.env.CFG_HOME:path.join(base,profile),fixture:!native}:undefined
 // Produce a disposable source stage only. It cannot reach signing or install.
 const voyage = trial === 'voyage' && profile === 'test'
-const silent = voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
-assert(voyage || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
+const building = ['build-test', 'build'].includes(trial) && profile === 'test'
+const sourceOnly = voyage || building
+const silent = trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
+assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
 const sha = (b) => createHash('sha256').update(b).digest('hex')
 const read = fs.readFileSync
-if (!voyage) assert.equal(
+if (!sourceOnly) assert.equal(
   sha(read(STOCK_ZIP)),
   '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3',
 )
@@ -54,13 +56,30 @@ for (const id of ['preferences', 'words'])
 for (const id of ['main', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 const preload = read(desktop + '/preload.cjs')
-emit('preload.cjs', voyage ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
+emit('preload.cjs', sourceOnly ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
 if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
 if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // Only a plain development build opens the persistent profile, resolved at
 // run time. Every trial and every preview or test build stays disposable,
 // in the folder this slot names under base.
 const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
+let buildPlan
+if (building) {
+  const engine = process.argv[6]
+  const stat = fs.lstatSync(base)
+  assert(stat.isDirectory() && stat.uid === process.getuid() && !(stat.mode & 0o077))
+  assert(path.isAbsolute(engine) && fs.realpathSync(engine) === engine)
+  assert(fs.statSync(engine).isFile() && !(fs.statSync(engine).mode & 0o022))
+  fs.accessSync(engine, fs.constants.X_OK)
+  const helper = path.join(out, 'build_marlotte')
+  const digest = sha(read(engine))
+  fs.copyFileSync(engine, helper, fs.constants.COPYFILE_EXCL)
+  fs.chmodSync(helper, 0o700)
+  assert.equal(sha(read(helper)), digest)
+  buildPlan = {version:1, engine:helper, digest}
+  emit('build.cjs', read(desktop + '/build.cjs'))
+  if (silent) emit('build-test.cjs', read(desktop + '/tests/build.cjs'))
+}
 const disposable = kind !== 'development'
 const root = disposable ? base + '/' + profile : undefined
 emit(
@@ -71,7 +90,8 @@ emit(
     version: '0.1.0',
     codex, assignment, development,
     voyage: voyage ? { version:1, node:process.execPath, digest:sha(read(process.execPath)), engine:process.argv[6] } : undefined,
-    main: voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
+    buildPlan,
+    main: building && silent ? 'build-test.cjs' : voyage ? 'journey-test.cjs' : assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
     silent,
     profile: kind,
     base: disposable ? base : undefined,
@@ -97,7 +117,7 @@ if (trial === 'exercise') {
   emit('example.cjs', read(desktop + '/tests/example.cjs'))
 }
 emit('theme.css', snapshot.get('design/theme.css'))
-const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png', ...(voyage ? ['first-mate.neutral.png','navigator.neutral.png'] : [])].map(name => [
+const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png', ...(sourceOnly ? ['first-mate.neutral.png','navigator.neutral.png'] : [])].map(name => [
   'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
     ';base64,' + snapshot.get('design/art/' + name).toString('base64'),
 ]))
@@ -129,7 +149,7 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
-if (voyage) process.exit(0)
+if (sourceOnly) process.exit(0)
 const requireTool = createRequire(path.join(PACK_TOOLS, 'package.json'))
 const asar = requireTool('@electron/asar')
 const { flipFuses, FuseVersion, FuseV1Options: O } = requireTool('@electron/fuses')
