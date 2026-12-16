@@ -17,3 +17,5 @@ pub use instance::Instance;
 pub use launchd::{install, plist, plist_path, uninstall, LABEL};
 pub use log::log;
 pub use server::{Server, SWEEP_EVERY};
+
+pub use routes::serve_qualified_once;

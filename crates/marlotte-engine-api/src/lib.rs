@@ -32,3 +32,7 @@ pub use settings::{
     SetSetting, Setting, SettingChanged, SettingSpec, Settings, ATTACHMENTS_MAX_BYTES,
     REPORT_MAX_AGE_DAYS, SETTINGS,
 };
+pub mod qualified;
+
+#[doc(hidden)]
+pub mod interaction;

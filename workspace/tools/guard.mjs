@@ -1,0 +1,211 @@
+import * as fs from 'node:fs'
+import { posix as path } from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const layers = {
+  model: [],
+  design: [],
+  application: ['model'],
+  components: ['design', 'application', 'model'],
+  fixtures: ['model'],
+  browser: ['application', 'components', 'fixtures'],
+}
+const layer = (p) => p.split('/')[0]
+
+// Never follow a directory link when enumerating the compiler and artwork inputs.
+export function inputs() {
+  const paths = ['tsconfig.json', 'tools/build.mjs', 'tools/guard.mjs']
+  function walk(p) {
+    const stat = fs.lstatSync(p)
+    if (stat.isDirectory()) {
+      for (const name of fs.readdirSync(p)) walk(p + '/' + name)
+    } else if (
+      stat.isFile() &&
+      (/^[\w/-]+\.ts$/.test(p) ||
+        p === 'design/theme.css' ||
+        /^design\/art\/[\w.-]+\.(png|svg)$/.test(p))
+    ) {
+      paths.push(p)
+    } else throw Error('Unexpected input or link ' + p)
+  }
+  for (const p of paths) if (!fs.lstatSync(p).isFile()) throw Error('Invalid file ' + p)
+  for (const dir of Object.keys(layers)) walk(dir)
+  return paths.sort()
+}
+
+// Conservative source restrictions complement compiler resolution. This is an
+// engineering check for trusted source, not a sandbox for untrusted scripts.
+function checkSource(p, text) {
+  if (
+    /\b(import\s*(?:\(|\/)|require\b|eval\b|Function\b|process\b|globalThis\b|fetch\b|XMLHttpRequest\b|WebSocket\b|EventSource\b|Worker\b|SharedWorker\b|navigator\b|electron\b|show\w+Picker\b)|@ts-(ignore|nocheck|expect-error)|\/\/\/\s*<reference|\\u(?:\{|[0-9a-fA-F]{4})/.test(
+      text,
+    )
+  )
+    throw Error('Unsupported import, directive or host API in ' + p)
+  if (
+    layer(p) !== 'browser' &&
+    /\b(window|self|frames|location|sessionStorage|localStorage|indexedDB|document|ownerDocument|defaultView|FileReader|FileSystemHandle|caches)\b/.test(
+      text,
+    )
+  )
+    throw Error('Host API in ' + p)
+}
+
+function destination(p, id) {
+  const target = path.join(path.dirname(p), id) + '.ts'
+  if (
+    !/^(?:\.\.\/|\.\/)[\w/-]+$/.test(id) ||
+    (layer(target) !== layer(p) && !layers[layer(p)].includes(layer(target)))
+  )
+    throw Error(p + ' cannot import ' + id)
+  return target
+}
+
+// The pinned compiler reports both type-only and value edges, including
+// re-exports. Require an exact local filename match for every resolution.
+export function checkGraph(sources, report) {
+  const graph = new Map(sources.map((p) => [p, []]))
+  const seen = new Set()
+  let target
+  for (const line of report.split(/\r?\n/)) {
+    if (!line) continue
+    if (!line.startsWith(' ')) {
+      target = line
+      if (graph.has(line)) seen.add(line)
+      else if (!/\/lib\/lib\.[\w.]+\.ts$/.test(line))
+        throw Error('Unexpected compiler input ' + line)
+    } else if (graph.has(target)) {
+      if (line.trimStart().startsWith('Matched by include pattern ')) continue
+      const match = line.match(/^\s+Imported via ['"]([^'"]+)['"] from file '([^']+)'$/)
+      if (!match || !graph.has(match[2]) || destination(match[2], match[1]) !== target)
+        throw Error('Unexpected resolution ' + target + ' ' + line)
+      graph.get(match[2]).push(target)
+    }
+  }
+  if (seen.size !== graph.size) throw Error('Missing compiler inputs')
+  const active = new Set(),
+    done = new Set()
+  function visit(p) {
+    if (active.has(p)) throw Error('Import cycle ' + [...active, p].join(' -> '))
+    if (done.has(p)) return
+    active.add(p)
+    graph.get(p).forEach(visit)
+    active.delete(p)
+    done.add(p)
+  }
+  sources.forEach(visit)
+  return graph
+}
+
+export function bundle(dir, snapshot, desktop = false) {
+  checkPreferences(snapshot)
+  const sources = [...snapshot.keys()].filter((p) => p.endsWith('.ts'))
+  for (const p of sources) checkSource(p, snapshot.get(p).toString())
+  const config = JSON.parse(snapshot.get('tsconfig.json'))
+  if (
+    config.extends ||
+    config.references ||
+    config.compilerOptions.paths ||
+    config.compilerOptions.baseUrl
+  )
+    throw Error('External configuration and aliases are unsupported')
+  for (const p of [...sources, 'tsconfig.json']) {
+    fs.mkdirSync(path.join(dir, path.dirname(p)), { recursive: true })
+    fs.writeFileSync(path.join(dir, p), snapshot.get(p))
+  }
+  const compile = (...args) => {
+    try {
+      return execFileSync('tsc', ['--pretty', 'false', ...args], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: { ...process.env, GOMAXPROCS: '2' },
+      })
+    } catch (e) {
+      throw Error(
+        e.stdout
+          ?.split('\n')
+          .filter((s) => s.includes('error TS'))
+          .join('\n') || e.message,
+      )
+    }
+  }
+  const graph = checkGraph(sources, compile('--outDir', 'out', '--explainFiles'))
+  // Domain and application code must also typecheck without browser globals.
+  fs.writeFileSync(dir + '/clone.d.ts', 'declare function structuredClone<T>(value:T):T')
+  fs.writeFileSync(
+    dir + '/pure.json',
+    JSON.stringify({
+      extends: './tsconfig.json',
+      compilerOptions: { lib: ['es2022'], noEmit: true },
+      include: ['clone.d.ts', 'model/**/*.ts', 'application/**/*.ts', 'fixtures/**/*.ts'],
+    }),
+  )
+  compile('--project', 'pure.json')
+
+  const modules = new Map()
+  function add(p) {
+    if (modules.has(p)) return
+    const emitted = fs.readFileSync(dir + '/out/' + p.replace(/\.ts$/, '.js'), 'utf8')
+    const text = emitted.replace(/\brequire\("([^"]+)"\)/g, (_, id) => {
+      const next = destination(p, id)
+      if (!graph.get(p).includes(next)) throw Error('Unverified require ' + id)
+      add(next)
+      return 'require(' + JSON.stringify(next.slice(0, -3)) + ')'
+    })
+    modules.set(p, JSON.stringify(p.slice(0, -3)) + ':function(exports,require){' + text + '\n}')
+  }
+  add(desktop ? 'browser/development.ts' : 'browser/main.ts')
+  if (desktop && [...modules.keys()].some((id) =>
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && id !== 'browser/development.ts')
+  )) throw Error('Desktop includes a simulation or browser bridge')
+  return [...modules.values()].join(',')
+}
+
+// Adopted sinks only. Extend this scope with each migrated surface.
+export function checkPreferences(src) {
+  const settings = src.get('components/settings.ts').toString()
+  const css = src.get('design/theme.css').toString()
+  const workspace = src.get('components/workspace.ts').toString()
+  const talk = src.get('components/turn.ts').toString()
+  if (
+    /<(?:button|summary|p|label|strong|h2|small|option)\b[^<>'\n]*>\s*[A-Za-z][^<>$]*<|(?:aria-label|placeholder|title)="[A-Za-z]|\.textContent\s*=\s*['"][A-Za-z]/.test(
+      settings,
+    ) ||
+    /<button\b[^<>'\n]*>\s*[A-Za-z]|aria-label="[A-Za-z]|\bb\(\s*['"][\w-]+['"],\s*['"][A-Za-z]/.test(talk)
+  )
+    throw Error('Unregistered label')
+  if (
+    /\.key\s*===\s*['"][A-Za-z0-9+-]['"]/.test(settings) ||
+    !workspace.includes('commands.find') ||
+    /\.key\s*===\s*['"][A-Za-z0-9+-]['"]/.test(
+      workspace.split('root.onkeydown')[1].split('return\n    }')[0],
+    )
+  )
+    throw Error('Unregistered shortcut')
+  for (const token of [
+    'data-control=',
+    'data-alias',
+    'data-layer=',
+    'data-info=',
+    'operations.rename',
+    'operations[action]',
+    'found.map(row)',
+  ])
+    if (!settings.includes(token)) throw Error('Missing editor ' + token)
+  if (!css.includes('--talk-column:')) throw Error('Missing conversation tokens')
+  const region = css
+    .slice(css.indexOf('--talk-column:'))
+    .replace(/--[\w-]+\s*:[^;{}]+;/g, '')
+    .replace(/@media\s*\(max-width:\s*540px\)/g, '')
+  if (/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(|\d(?:px|deg|vh|rem|ch|ms|s)\b/i.test(region))
+    throw Error('Unregistered style')
+  for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
+    if (
+      !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\))/.test(
+        body.trim(),
+      )
+    )
+      throw Error('Unregistered motion')
+  for (const name of ['answer', 'identity', 'feedback', 'press'])
+    if (!css.includes('data-no-' + name)) throw Error('Missing motion control')
+}

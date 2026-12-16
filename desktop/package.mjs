@@ -1,0 +1,230 @@
+// Offline development packaging only. Never run an install script or use the release updater.
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import assert from 'node:assert/strict'
+import { inputs, bundle } from '../workspace/tools/guard.mjs'
+const [base, slot, profile, trial] = process.argv.slice(2)
+assert(/^\/private\/tmp\/d21-[\w-]+$/.test(base) && fs.realpathSync(base) === base)
+assert(['dev', 'preview', 'test'].includes(profile) && /^[a-z]+$/.test(slot))
+const fixture = trial === 'qualification' && profile === 'preview'
+const attended = trial === 'attended' && profile === 'dev'
+const codex = (fixture || attended) ? {
+  fixture, node: process.execPath, home: process.env.CFG_HOME,
+  trial: fixture ? path.join(base,slot) : process.env.S61_TRIAL_DIR,
+} : undefined
+if (codex) assert(path.isAbsolute(codex.home) && path.isAbsolute(codex.trial))
+const native = trial==='native' && profile==='dev'
+const assignment = native || (trial === 'assignment' && profile === 'test')
+const development=assignment?{node:process.execPath,home:native?process.env.CFG_HOME:path.join(base,profile),fixture:!native}:undefined
+const silent = (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
+assert(assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
+const { STOCK_ZIP, PACK_TOOLS } = process.env
+const sha = (b) => createHash('sha256').update(b).digest('hex')
+const read = fs.readFileSync
+assert.equal(
+  sha(read(STOCK_ZIP)),
+  '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3',
+)
+const requireTool = createRequire(path.join(PACK_TOOLS, 'package.json'))
+const asar = requireTool('@electron/asar')
+const { flipFuses, FuseVersion, FuseV1Options: O } = requireTool('@electron/fuses')
+const run = (c, ...args) => execFileSync(c, args, { encoding: 'utf8' }).trim()
+const desktop = import.meta.dirname
+const pin = run('git', 'rev-parse', 'HEAD')
+const out = path.join(base, slot),
+  stage = out + '/src',
+  compile = out + '/compile'
+const name = 'Marlotte Development',
+  app = out + '/' + name + '.app',
+  c = app + '/Contents'
+fs.mkdirSync(out)
+fs.mkdirSync(stage)
+fs.mkdirSync(compile)
+process.chdir(path.join(desktop, '../workspace'))
+const snapshot = new Map(inputs().map((p) => [p, read(p)]))
+const modules = bundle(compile, snapshot, true)
+assert(!/workspaceLab|attendedCodex|sessionStorage|fixtures\//.test(modules))
+const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 'wx' })
+fs.mkdirSync(stage + '/model')
+for (const id of ['preferences', 'words'])
+  emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
+for (const id of ['main', 'preload', 'profile', 'conversation'])
+  emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
+if (codex) emit('attended.cjs', read(desktop + '/attended.cjs'))
+if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
+const root = base + '/' + profile
+emit(
+  'package.json',
+  JSON.stringify({
+    name: 'marlotte-development',
+    productName: name,
+    version: '0.1.0',
+    codex, assignment, development,
+    main: assignment && !native ? 'assignment-test.cjs' : fixture ? 'exercise.cjs' : trial === 'exercise' ? 'launch.cjs' : 'main.cjs',
+    silent,
+    root,
+    pin,
+    slot,
+    schema: 1,
+  }),
+)
+if (assignment) {
+  emit('assignment.cjs', read(desktop + '/assignment.cjs'))
+  if (!native) emit('assignment-test.cjs', read(desktop + '/tests/assignment.cjs'))
+}
+if (trial === 'exercise') {
+  emit('launch.cjs', read(desktop + '/tests/launch.cjs'))
+  emit('example.cjs', read(desktop + '/tests/example.cjs'))
+}
+emit('theme.css', snapshot.get('design/theme.css'))
+const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png'].map(name => [
+  'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
+    ';base64,' + snapshot.get('design/art/' + name).toString('base64'),
+]))
+emit(
+  'page.js',
+  `const art=${JSON.stringify(artwork)};const modules={${modules}},cache={}
+function load(id){if(!cache[id]){cache[id]={};modules[id](cache[id],load)}return cache[id]}
+load("browser/development")`,
+)
+emit(
+  'index.html',
+  `<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Marlotte Development</title><link rel="stylesheet" href="theme.css">
+<main-host class="development">
+<header></header>
+<div class="tools" data-rename-hint hidden><span></span><button data-done></button></div>
+<p role="alert" data-problem></p>
+<div class="shell"><nav></nav><main>
+<section class="private">
+<h1 data-home-heading></h1>
+<button data-return><span><strong></strong><small></small></span></button>
+<h2><label for="private" data-word="draft"></label></h2>
+<textarea id="private" maxlength="8192" spellcheck="false" placeholder="Write a note for yourself"></textarea>
+<div class="privacy">Only on this Mac</div>
+</section><div class="page" hidden></div>
+<div class="tools save-line"><output></output><button hidden data-copy data-word="selectDraft"></button><button hidden data-discard data-word="discardLocal"></button></div>
+</main></div>
+<dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
+<script src="page.js"></script></html>`,
+)
+run('/usr/bin/ditto', '-x', '-k', STOCK_ZIP, out)
+fs.renameSync(out + '/Electron.app', app)
+const plist = c + '/Info.plist'
+const pb = (cmd) => run('/usr/libexec/PlistBuddy', '-c', cmd, plist)
+assert.equal(pb('Print :CFBundleShortVersionString'), '45.7.0')
+fs.renameSync(c + '/MacOS/Electron', c + '/MacOS/' + name)
+for (const key of ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable'])
+  pb('Set :' + key + ' ' + name)
+pb(
+  'Set :CFBundleIdentifier com.melelabs.marlotte.development' +
+    (profile === 'dev' ? '' : '.' + profile),
+)
+if (silent)
+  pb(pb('Print').includes('LSUIElement') ? 'Set :LSUIElement true' : 'Add :LSUIElement bool true')
+fs.unlinkSync(c + '/Resources/default_app.asar')
+const a = c + '/Resources/app.asar'
+await asar.createPackage(stage, a)
+if (pb('Print').includes('ElectronAsarIntegrity')) pb('Delete :ElectronAsarIntegrity')
+pb('Add :ElectronAsarIntegrity dict')
+pb('Add :ElectronAsarIntegrity:Resources/app.asar dict')
+pb('Add :ElectronAsarIntegrity:Resources/app.asar:algorithm string SHA256')
+pb(
+  'Add :ElectronAsarIntegrity:Resources/app.asar:hash string ' +
+    sha(asar.getRawHeader(a).headerString),
+)
+await flipFuses(app, {
+  version: FuseVersion.V1,
+  resetAdHocDarwinSignature: false,
+  [O.RunAsNode]: false,
+  [O.EnableNodeOptionsEnvironmentVariable]: false,
+  [O.EnableNodeCliInspectArguments]: false,
+  [O.EnableEmbeddedAsarIntegrityValidation]: true,
+  [O.OnlyLoadAppFromAsar]: true,
+  [O.EnableCookieEncryption]: false,
+  [O.GrantFileProtocolExtraPrivileges]: false,
+  [O.LoadBrowserProcessSpecificV8Snapshot]: false,
+})
+const ent = out + '/local.plist'
+fs.writeFileSync(
+  ent,
+  '<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>',
+)
+const sign = (file, allow = false) =>
+  run(
+    '/usr/bin/codesign',
+    '--force',
+    '--sign',
+    '-',
+    '--timestamp=none',
+    '--options',
+    'runtime',
+    ...(allow ? ['--entitlements', ent] : []),
+    file,
+  )
+const f = c + '/Frameworks'
+for (const lib of run('/usr/bin/find', f, '-type', 'f', '-name', '*.dylib')
+  .split('\n')
+  .filter(Boolean))
+  sign(lib)
+for (const fw of fs.readdirSync(f).filter((x) => x.endsWith('.framework'))) sign(f + '/' + fw)
+for (const h of fs.readdirSync(f).filter((x) => x.endsWith('.app'))) sign(f + '/' + h, true)
+// Produce both siblings from this checkout, even when the UI is packaged
+// from a private snapshot. Never copy a previous attended target by name.
+const source = process.env.D22_SOURCE || path.resolve(desktop, '..')
+const env = { ...process.env, RUSTFLAGS: '--cfg s5_offline --cfg s51_supervised --cfg d22_desktop' }
+if (assignment) {
+  fs.copyFileSync('tools/attended-guard.cjs', c + '/Resources/attended-guard.cjs')
+  env.RUSTFLAGS += ' --cfg d3_assignment --cfg d3_native --cfg d3_mounted --cfg s6_live' +
+    (native?' --cfg d3_attended':' --cfg c2_fixture')
+  if(native) env.S61_TRIAL_DIR=out
+}
+delete env.GIT_DIR
+delete env.GIT_WORK_TREE
+delete env.CARGO_ENCODED_RUSTFLAGS
+assert(path.isAbsolute(env.CARGO_TARGET_DIR))
+assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: source, env, encoding: 'utf8' }).trim(), pin)
+if (codex) {
+  fs.copyFileSync('tools/attended-guard.cjs', c + '/Resources/attended-guard.cjs')
+  env.RUSTFLAGS = '--cfg s5_offline --cfg s51_supervised --cfg s6_live --cfg d22_attended'
+  if (fixture) env.RUSTFLAGS += ' --cfg c2_fixture'
+  env.S61_TRIAL_DIR = codex.trial
+}
+const build = (...examples) => execFileSync('cargo', [
+  'build', '--frozen', '-j2', '-p', 'marlotte-engined',
+  ...examples.flatMap(example => ['--example',example]),
+], { cwd: source, env, stdio: 'inherit' })
+const helpers = {}
+if (!codex) build('workspace_interaction',...(native?[]:['execution_host']))
+for (const name of attended || native ? ['workspace_interaction'] : ['workspace_interaction', 'execution_host']) {
+  if (codex) {
+    if (name === 'execution_host')
+      env.RUSTFLAGS = '--cfg s5_offline --cfg s51_supervised --cfg d22_desktop --cfg c2_fixture'
+    build(name)
+  }
+  const dest = path.join(c, 'Resources', name)
+  fs.copyFileSync(path.join(process.env.CARGO_TARGET_DIR, 'debug/examples', name), dest)
+  fs.chmodSync(dest, 0o700)
+  sign(dest)
+  helpers[name] = sha(read(dest))
+}
+sign(app, true)
+run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
+const meta = JSON.stringify({
+  pin,
+  root,
+  slot,
+  schema: 1,
+  trial: trial === 'exercise',
+  silent,
+  helpers,
+  asar: sha(read(a)),
+  binary: sha(read(c + '/MacOS/' + name)),
+  plist: sha(read(plist)),
+})
+fs.writeFileSync(out + '/manifest', meta, { flag: 'wx' })
+console.log('prepared', pin, slot, sha(meta))

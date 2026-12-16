@@ -1,0 +1,787 @@
+import type { WorkView } from '../application/assignment'
+import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
+import { frame } from '../components/desktop'
+import { conversation, type Conversation } from '../application/turn'
+import type { Question, Snapshot, ComposerDraft } from '../application/turn'
+import { thread, renderThread, inspect } from '../components/turn'
+import { scale, notices, preferences, type PreferenceHost } from '../application/preferences'
+import { settings } from '../components/settings'
+
+type Place = 'home' | 'conversations'
+type Draft = {
+  text: string
+  start: number
+  end: number
+  direction: 'forward' | 'backward' | 'none'
+}
+type State = { schema: 1; revision: number; place: Place; outgoing?: { revision: number; source: Draft } } & Record<Place, Draft>
+type Reply = { profile: State; problem?: string; superseded?: boolean }
+declare global {
+  interface Window {
+    development: PreferenceHost & {
+      draft(): Promise<Reply>
+      save(data: State, source?: string): Promise<Reply>
+      follow(fn: (s: State) => void): () => void
+      menu(fn: (id: string) => void): () => void
+      displayed(): Promise<void>
+      history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
+      readTurn(): Promise<Snapshot | null>
+      submit(text: string, revision: number): Promise<Question | false>
+      interrupt(attempt: string): Promise<string>
+      observe(fn: () => void): () => void
+      ready(): void
+    }
+    prepareClose(): Promise<boolean>
+  }
+}
+const port = window.development
+const root = document.querySelector<HTMLElement>('main-host')!
+const editor = root.querySelector('textarea')!
+const status = root.querySelector('output')!
+const dialog = root.querySelector<HTMLDialogElement>('dialog')!
+let committing: Promise<unknown> | undefined
+const p = preferences({
+  read: port.read,
+  subscribe: port.subscribe,
+  commit(n, e) {
+    const task = port.commit(n, e)
+    committing = task
+    return task.finally(() => {
+      committing = undefined
+    })
+  },
+})
+const panel = settings(root, p, 'Marlotte Development', () => editor.focus())
+let data: State, incoming: State | undefined, saving: Promise<void> | undefined
+let dirty = false,
+  blocked = false,
+  composing = false,
+  frozen = false
+const page = root.querySelector<HTMLElement>('.page')!
+const home = root.querySelector<HTMLElement>('.private')!
+const scope = root.querySelector<HTMLDialogElement>('dialog.scope')!
+const draft: ComposerDraft = { text: '', start: 0, end: 0, to: 'Codex', refs: [], participants: [] }
+let turn: Conversation
+let publishing: Promise<Question | false> | undefined
+let rotation: ReturnType<typeof publish>
+let staging: Draft | undefined
+let unsavedSource: string | undefined
+let reported = false
+let markup = ''
+let following = true
+let work: WorkView | undefined
+let stopping = false
+let workPosition: number | undefined
+let workProblem = ''
+function canAssign() {
+  return work && !workProblem && !work.prerequisite &&
+    (!work.exampleBody || work.exampleBody===editor.value) && ((work.snapshot.state==='idle' && !data.outgoing) || work.followUp) &&
+     !!editor.value.trim() && new TextEncoder().encode(editor.value).length<=4096
+}
+function displayWork(current:WorkView) {
+  const s=current.snapshot
+  const list=page.querySelector<HTMLElement>('.thread')!
+  const html=assignmentHTML(current,p.word)
+  if (html===markup) return
+  const prior=list.querySelector<HTMLDetailsElement>('.activity-line details')
+  const top=list.scrollTop
+  const focused=list.contains(document.activeElement) ? document.activeElement : null
+  const selection=getSelection()
+  const reading=selection && !selection.isCollapsed && list.contains(selection.anchorNode)
+  const next=list.cloneNode(false) as HTMLElement
+  next.innerHTML=html
+  const activity=next.querySelector<HTMLDetailsElement>('.activity-line details')
+  if (activity) activity.open=prior?.open ?? !!p.get('evidence')
+  const human=list.querySelector('.human'), incoming=next.querySelector('.human')
+  if (human && incoming && human.isEqualNode(incoming)) {
+    const old=list.querySelector('.response')!, response=next.querySelector('.response')!
+    const earlier=list.querySelector('.previous'), result=next.querySelector('.previous')
+    if (result && !earlier) human.after(result)
+    else if (!result) earlier?.remove()
+    else if (earlier) {
+      const expanded=earlier.querySelectorAll('details')
+      result.querySelectorAll('details').forEach((row,i)=>{row.open=!!expanded[i]?.open})
+      if (result.innerHTML!==earlier.innerHTML) earlier.replaceWith(result)
+    }
+    const retained=list.querySelector('.human ~ .human'), added=next.querySelector('.human ~ .human')
+    if (added && !retained) old.before(added)
+    else if (retained && !added) retained.remove()
+    else if (added && retained && !added.isEqualNode(retained)) retained.replaceWith(added)
+    // Append-only evidence keeps the original DOM ranges while the current
+    // status and available actions change. Never reuse across instructions.
+    const history=prior?.querySelector('ol'), updates=activity?.querySelector('ol')
+    if (prior && activity && history && updates && !!added===!!retained &&
+        [...history.children].every((el,i)=>el.isEqualNode(updates.children[i]))) {
+      old.setAttribute('data-activity',response.getAttribute('data-activity')!)
+      prior.querySelector('summary')!.replaceChildren(...activity.querySelector('summary')!.childNodes)
+      history.append(...[...updates.children].slice(history.children.length))
+      prior.querySelector('small')!.textContent=activity.querySelector('small')!.textContent
+      const line=prior.parentElement!, incomingLine=activity.parentElement!
+      const action=line.querySelector('button'), incomingAction=incomingLine.querySelector('button')
+      if (!incomingAction) action?.remove()
+      else if (!action) line.append(incomingAction)
+      else if (!action.isEqualNode(incomingAction)) action.replaceWith(incomingAction)
+      const before=[...line.parentElement!.children].slice(2)
+      const after=[...incomingLine.parentElement!.children].slice(2)
+      if (before.length!==after.length || before.some((el,i)=>!el.isEqualNode(after[i]))) {
+        for (const el of before) el.remove()
+        line.after(...after)
+      }
+    } else old.replaceWith(response)
+  } else list.replaceChildren(...next.childNodes)
+  markup=html
+  if (focused && !focused.isConnected) {
+    const stop=focused.matches('[data-do=stop-turn]') && list.querySelector<HTMLElement>('[data-do=stop-turn]')
+    ;(stop || list.querySelector<HTMLElement>('.activity-line summary') || list).focus({preventScroll:true})
+  }
+  if (reading || !running(s.state) || s.state==='blocked') following=false
+  list.scrollTop=following ? list.scrollHeight : top
+  page.querySelector<HTMLElement>('.announce')!.textContent=headline(current)
+  page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+6
+}
+function bound(view:WorkView) {
+  const s=view.snapshot
+  return Number.isSafeInteger(s.usage.attempts) && s.usage.attempts>=0 &&
+    (s.usage.tokens===null || (Number.isSafeInteger(s.usage.tokens) && s.usage.tokens>=0)) &&
+    Number.isSafeInteger(s.sequence) && s.sequence>=0 && s.instructions.length<=2 &&
+    (s.instructions[0]?.body ?? '')===s.objective &&
+    s.instructions.every((item,i)=>item.ship===s.ship && item.assignment===s.assignment &&
+      Number.isSafeInteger(item.revision) && item.revision>0 && item.intent==='desktop-'+item.revision &&
+      (!i || item.revision>s.instructions[i-1].revision) &&
+      s.events.some(event=>event.intent===item.intent && event.kind==='accepted'))
+}
+async function reconcileWork() {
+  const previous=work!
+  try {
+    const {work:next,ship}=await port.history()
+    if (!next || !ship || !bound(next)) throw Error()
+    const s=next.snapshot, prior=work!.snapshot
+    if (next.fixture!==work!.fixture || JSON.stringify(s.requirements)!==JSON.stringify(prior.requirements) ||
+        s.assignment!==prior.assignment || s.ship!==ship.id || prior.ship!==s.ship ||
+        s.repository!==prior.repository || s.base!==prior.base || s.environment!==prior.environment ||
+        s.destination!==prior.destination || s.agent!==prior.agent ||
+        s.connection!==prior.connection || (prior.objective && prior.objective!==s.objective) ||
+        prior.instructions.some((x,i)=>x.intent!==s.instructions[i]?.intent || x.body!==s.instructions[i]?.body)) throw Error()
+    if (s.sequence<prior.sequence) {
+      if (previous===work) throw Error()
+      return
+    }
+    const invalidated = s.state==='blocked' || s.state==='uncertain' || s.verification==='unknown'
+    if ((!invalidated && s.sequence===prior.sequence && JSON.stringify(s)!==JSON.stringify(prior)) ||
+      prior.events.some((x,i)=>JSON.stringify(x)!==JSON.stringify(s.events[i]))) throw Error()
+    work=next
+    workProblem=''
+  } catch {
+    if (previous===work) {
+      workProblem='Could not confirm the latest state. No request was repeated.'
+      // Keep the confirmed snapshot for comparison on reconnect.
+    }
+  }
+  refresh()
+}
+
+function unmatched() {
+  const prior = data.outgoing
+  if (work) return prior && !work.snapshot.instructions.some(item=>
+    item.revision===prior.revision && item.body===prior.source.text)
+  const q = turn.state.request
+  return prior && (q?.revision !== prior.revision || q.text !== prior.source.text)
+}
+function refreshBar() {
+  if (!turn || !data || page.hidden) return
+  const note = page.querySelector<HTMLElement>('#send-note')!
+  const retained = !work && turn.hidden() ? undefined : unsavedSource ??
+    (!publishing && unmatched() ? data.outgoing?.source.text : undefined)
+  if (retained) {
+    // Preserve exact whitespace and selection for copying during a hold.
+    const label = unsavedSource
+      ? 'Not sent. Copy this message before discarding local changes.'
+      : 'Submission unconfirmed. Retained message'
+    if (note.firstChild?.textContent !== label || note.lastElementChild?.textContent !== retained) {
+      const source = document.createElement('div')
+      source.className = 'prose'
+      source.style.maxHeight = '5em'
+      source.style.overflow = 'auto'
+      source.style.userSelect = 'all'
+      source.textContent = retained
+      note.replaceChildren(label, source)
+    }
+  } else if (work) {
+    const mismatch=work.exampleBody && editor.value && work.exampleBody!==editor.value
+    note.textContent = workProblem || work.prerequisite || (stopping?'Stop requested':
+      mismatch?'Use the exact instruction in Scope for this assignment.':
+      (work.snapshot.state==='idle' || work.followUp) ? (new TextEncoder().encode(editor.value).length>4096 ? 'Use up to 4,096 bytes.' : work.followUp?'One follow-up available. Only your new instruction is sent.':'') :
+      'You can draft while Send is unavailable.')
+  } else {
+    note.textContent = turn.historyNotice() ? '' : turn.problem() ||
+      (!turn.single && turn.active() && draft.text ? p.word('wait') : '')
+  }
+  note.classList.toggle('draft-hint', !retained && !workProblem && !work?.prerequisite && (!!work || !turn.problem()))
+  page.querySelector<HTMLButtonElement>('[data-do=send-turn]')!.disabled =
+    (work ? !canAssign() : !turn.canSend()) || unmatched() || !!publishing || blocked || frozen || composing
+  page.querySelector<HTMLButtonElement>('[data-do=scope-turn],[data-do=scope-work]')!.disabled = !work && !turn.canInspect()
+  const revise = page.querySelector<HTMLButtonElement>('[data-do=revise-turn]')
+  if (revise) revise.disabled = !!draft.text || blocked || frozen
+}
+function refresh() {
+  if (!turn || !data) return
+  // A withheld transcript is neither an empty Ship nor a source for a preview.
+  if (work) {
+    const link=home.querySelector<HTMLElement>('[data-return]')!
+    home.querySelector<HTMLElement>('[data-home-heading]')!.textContent = work.snapshot.objective ? 'Continue working' : 'Get started'
+    link.querySelector('strong')!.textContent=work.snapshot.objective || 'Development assignment'
+    link.querySelector('small')!.textContent=(work.fixture?'Offline example · ':'')+(workProblem || headline(work))
+    if (!page.hidden) {
+      displayWork(workProblem ? {fixture:work.fixture,snapshot:{...work.snapshot,
+        preview:null,state:'uncertain',verification:'unknown'}} : work)
+      refreshBar()
+    }
+    return
+  }
+  const last = turn.hidden() ? undefined : turn.rows().at(-1)
+  const link = home.querySelector<HTMLButtonElement>('[data-return]')!
+  home.querySelector('[data-home-heading]')!.textContent =
+    last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
+  link.querySelector('strong')!.textContent =
+    last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
+  link.querySelector('small')!.textContent = turn.hidden() ? turn.historyNotice() || turn.problem() :
+    (last?.route ?? turn.route) + (data.conversations.text ? ' · Draft in progress' : '')
+  if (page.hidden) return
+  const list = page.querySelector<HTMLElement>('.thread')!
+  const top = list.scrollTop
+  const selected = getSelection()
+  const reading = !following || (selected && !selected.isCollapsed && list.contains(selected.anchorNode))
+  const previous = markup
+  markup = renderThread(page, turn, p.word, p, () => {}, markup)
+  // The shared renderer follows the tail. On desktop a committed answer
+  // may span many screens. Reveal its beginning once, without taking focus.
+  if (previous && previous !== markup && !turn.hidden()) {
+    const answer = list.querySelector<HTMLElement>('article:last-child .answer.arrived')
+    if (answer) {
+      if (reading) list.scrollTop = top
+      else {
+        const response = answer.closest('.response')!
+        const start = list.getBoundingClientRect().top
+        if (answer.getBoundingClientRect().top < start)
+          list.scrollTop += (answer.firstElementChild && answer.firstElementChild.getBoundingClientRect().bottom -
+            response.getBoundingClientRect().top > list.clientHeight
+            ? answer.firstElementChild : response).getBoundingClientRect().top - start
+      }
+      following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
+      page.querySelector<HTMLElement>('.jump')!.hidden = following
+    }
+  }
+  if (turn.single && !reported && last?.reply) requestAnimationFrame(() => {
+    if (!reported && page.querySelector('.answer')?.getClientRects().length) {
+      reported = true
+      void port.displayed()
+    }
+  })
+  refreshBar()
+}
+async function publish(text: string) {
+  // Rotate before yielding to Chromium. drain() still owns the source
+  // until its last write finishes. Subsequent input belongs to staging.
+  staging = { text: '', start: 0, end: 0, direction: 'none' }
+  turn.state.revision++
+  Object.assign(draft, staging)
+  panel.forgetSelection()
+  editor.value = ''
+  editor.setSelectionRange(0, 0)
+  const fail = (problem?: string) => {
+    // A failed source save may have no durable copy. Keep both texts
+    // available under the existing hold until deliberate discard.
+    unsavedSource = text
+    data.conversations = staging!
+    staging = undefined
+    dirty = true
+    if (blocked) refreshBar()
+    else hold(problem === 'stale' ? notices.draftConflict : notices.draftHold)
+    return false as const
+  }
+  if (saving) await saving
+  if (blocked) return fail()
+  if (dirty || saving || data.place !== 'conversations' ||
+      text !== data.conversations.text) return fail()
+  status.textContent = notices.savingDraft
+  const revision = data.revision
+  const next = staging
+  let reply: Reply
+  try {
+    reply = await port.save({ ...data, conversations: next }, text)
+  } catch {
+    return fail()
+  }
+  if (reply.problem) return fail(reply.problem)
+  data = reply.profile
+  data.conversations = staging
+  staging = undefined
+  const result = port.submit(text, revision)
+  if (data.conversations !== next) save(true)
+  else status.textContent = next.text ? p.word('saved') : ''
+  applyIncoming()
+  // Navigation depends on the saved rotation and dispatch order, not
+  // the Engine receipt. Keep the receipt pending for Send and shutdown.
+  return { result }
+}
+async function connect() {
+  const { history, ship, connection, work:enrolled } = await port.history()
+  if (enrolled && (connection || !bound(enrolled) || !ship || ship.id!==enrolled.snapshot.ship)) throw Error('Unbound assignment')
+  work=enrolled
+  if (ship && (history !== ship.history || ship.destinations.join() !== 'home,conversations'))
+    throw Error('Unbound workspace')
+  frame(root, ship?.name ?? 'Marlotte Development')
+  turn = conversation({revision: 0, sequence: 0, grant: 0}, {
+    route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : 'Fictional Codex · workspace',
+    capacity: connection ? 1 : 12,
+    read: port.readTurn,
+    capture(text) {
+      rotation = publish(text)
+      publishing = rotation.then(sent => sent && sent.result).finally(() => {
+        publishing = undefined
+        refreshBar()
+      })
+      return publishing
+    },
+    stopAttempt: port.interrupt,
+    changed() {},
+  }, { authority: 'owner', engine: 'studio', history, stream: 'ship' }, () => draft, () => {})
+  page.innerHTML = thread(turn, p.word)
+  const subject = page.querySelector('h1')!
+  subject.replaceChildren(subject.firstElementChild!)
+  if (work) {
+    page.querySelector<HTMLElement>('.recipient small')!.textContent=work.snapshot.connection
+    subject.removeAttribute('data-word')
+    subject.textContent='Development · '+work.snapshot.repository
+    const inspectScope=page.querySelector<HTMLElement>('[data-do=scope-turn]')!
+    inspectScope.dataset.do='scope-work'
+    inspectScope.textContent='Scope'
+  }
+  if (connection) {
+    const details = document.createElement('small')
+    details.textContent = connection.failed ? 'Temporary connection unavailable. Check the session before sending anything else.' :
+      [connection.fixture ? 'Simulation' : connection.connection, connection.account,
+        connection.plan, connection.model, connection.fixture ? 'Offline' : 'Existing credits may be used.'].join(' · ')
+    details.style.whiteSpace = 'normal'
+    details.style.overflowWrap = 'anywhere'
+    subject.append(details)
+  }
+  const placeholder = page.querySelector('textarea')!
+  placeholder.remove()
+  const list = page.querySelector<HTMLElement>('.thread')!
+  // Opening evidence is a reading action. Do not follow the new bottom
+  // just because the disclosure changed the height of the thread.
+  list.addEventListener('click', ev => {
+    if ((ev.target as Element).closest('.activity-line summary, .review summary')) following = false
+  })
+  list.onscroll = () => {
+    // A queued scroll can arrive on Home. The hidden list measures
+    // zero in every dimension, which is not evidence of reading the end.
+    if (page.hidden) return
+    following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
+    page.querySelector<HTMLElement>('.jump')!.hidden = following
+  }
+  new ResizeObserver(() => {
+    if (page.hidden) return
+    if (following) list.scrollTop = list.scrollHeight
+    // The return control occupies its own row so it never covers code.
+    // Changing that row inside the observer would resize the observed list.
+    requestAnimationFrame(() => {
+      if (page.hidden) return
+      following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
+      page.querySelector<HTMLElement>('.jump')!.hidden = following
+    })
+  }).observe(list)
+  const send = () => {
+    if (blocked || composing || publishing || frozen || page.hidden || unmatched()) return
+    capture()
+    if (work) {
+      if (!canAssign()) return
+      following=true
+      rotation=publish(editor.value)
+      publishing=rotation.then(r=>r && r.result).catch(()=>false as const).finally(async()=>{
+        await reconcileWork()
+        publishing=undefined
+        refreshBar()
+      })
+      refreshBar()
+      editor.focus()
+      return
+    }
+    if (turn.canSend()) {
+      following = true
+      list.scrollTop = list.scrollHeight
+    }
+    turn.send()
+    refreshBar()
+    editor.focus()
+  }
+  editor.onkeydown = (ev) => {
+    if (!page.hidden && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing &&
+        ev.keyCode !== 229 && !composing) {
+      ev.preventDefault()
+      if (!ev.repeat && (!(connection || (work && !work.fixture)) || ev.isTrusted)) send()
+    }
+  }
+  page.onclick = (ev) => {
+    const control = (ev.target as Element).closest<HTMLButtonElement>('button[data-do]')
+    if (!control || frozen || ((connection || (work && !work.fixture)) && !ev.isTrusted && ['send-turn','stop-turn'].includes(control.dataset.do ?? ''))) return
+    switch (control.dataset.do) {
+      case 'send-turn': send(); break
+      case 'observe-work': if(work) void reconcileWork(); break
+      case 'stop-turn':
+        if (!work) turn.stop()
+        else if (!stopping && work.snapshot.attempt && running(work.snapshot.state)) {
+          stopping=true
+          refreshBar()
+          void port.interrupt(work.snapshot.attempt).then(reconcileWork,()=>{
+            workProblem='Stop unconfirmed. Work may still be running.'
+          }).finally(()=>{stopping=false;refresh()})
+        }
+        break
+      case 'scope-work':
+      case 'scope-turn': {
+        if (work) {
+          const s=work.snapshot
+          if (work.disposable) scope.innerHTML=disposableScope(work)
+          else scope.textContent=s.repository+' · '+s.base+' · '+s.agent+' · '+s.connection+' · '+s.destination+' · '+s.requirements.join(' · ')+
+            (work.fixture?' · Offline simulation. No repository access.':'')+
+            (work.exampleBody?' · Example instruction · '+work.exampleBody:'')
+        } else {
+          if (!turn.canInspect()) return
+          scope.innerHTML = inspect(turn, editor.value)
+        }
+        scope.setAttribute('aria-label', p.word('scope'))
+        const close = document.createElement('button')
+        close.textContent = p.word('close')
+        close.onclick = () => scope.close()
+        scope.append(close)
+        scope.showModal()
+        break
+      }
+      case 'revise-turn': {
+        const last = turn.rows().at(-1)
+        if (!blocked && !editor.value && last) {
+          editor.value = last.text
+          capture()
+          editor.focus()
+        }
+        break
+      }
+      case 'jump-turn':
+        following = true
+        list.scrollTop = list.scrollHeight
+        list.focus()
+    }
+  }
+  if (work) {
+    port.observe(()=>void reconcileWork())
+    // Close the gap between initial history and subscription, without dispatch.
+    await reconcileWork()
+    return
+  }
+  turn.listen(refresh)
+  port.observe(() => void turn.check())
+  await turn.check()
+}
+function placeEditor() {
+  const talking = data.place === 'conversations'
+  if (work && !page.hidden && !talking)
+    workPosition=page.querySelector<HTMLElement>('.thread')!.scrollTop
+  home.hidden = talking
+  page.hidden = !talking
+  if (talking) {
+    const bar = page.querySelector<HTMLElement>('.composer')!
+    if (!bar.contains(editor)) {
+      bar.prepend(editor)
+      editor.rows = 2
+      editor.dataset.aria = 'draft'
+      editor.dataset.recipient = ''
+      editor.setAttribute('aria-describedby', 'send-note')
+      panel.apply()
+    }
+    Object.assign(draft, data.conversations)
+    refresh()
+  } else if (!home.contains(editor)) {
+    home.querySelector('.privacy')!.before(editor)
+    delete editor.dataset.aria
+    delete editor.dataset.recipient
+    editor.removeAttribute('aria-describedby')
+    editor.removeAttribute('aria-label')
+    editor.placeholder = 'Write a note for yourself'
+    refresh()
+  } else refresh()
+}
+function show() {
+  placeEditor()
+  // A newly hydrated draft owns its selection, even if the text is identical.
+  panel.forgetSelection()
+  const d = data[data.place]
+  editor.value = d.text
+  editor.setSelectionRange(d.start, d.end, d.direction)
+  if (work) {
+    refreshBar()
+    if (!page.hidden && workPosition!==undefined) {
+      const list=page.querySelector<HTMLElement>('.thread')!
+      following=false
+      list.scrollTop=workPosition
+      workPosition=undefined
+      page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+6
+    }
+  }
+  root.querySelector<HTMLElement>('.current')!.dataset.word = data.place
+  root.querySelector('.current')!.textContent = p.word(data.place)
+  for (const btn of root.querySelectorAll<HTMLElement>('[data-place],[data-link]')) {
+    if ((btn.dataset.place ?? btn.dataset.link) === data.place) btn.setAttribute('aria-current', 'page')
+    else btn.removeAttribute('aria-current')
+  }
+}
+function paint() {
+  document.documentElement.dataset.theme = String(p.get('theme'))
+  root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
+  panel.apply()
+  refresh()
+  root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
+    ? notices.profileHold
+    : ''
+}
+function hold(message: string) {
+  blocked = true
+  refreshBar()
+  editor.readOnly = true
+  status.textContent = message
+  status.dataset.hold = 'true'
+  root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = false
+  root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = !dirty
+}
+function hydrate(state: State) {
+  if (!data) {
+    incoming = state
+    return
+  }
+  if (state.revision <= data.revision || blocked) return
+  if (dirty || saving || composing || staging) {
+    incoming = state
+    return
+  }
+  data = state
+  status.textContent = ''
+  show()
+}
+function applyIncoming() {
+  if (incoming) {
+    const next = incoming
+    incoming = undefined
+    hydrate(next)
+  }
+}
+function save(flush = false, announce = true) {
+  if (blocked || (frozen && !flush)) return
+  dirty = true
+  status.textContent = announce ? notices.savingDraft : ''
+  if (saving) return
+  saving = drain().finally(() => {
+    saving = undefined
+    applyIncoming()
+  })
+}
+async function drain() {
+  try {
+    while (dirty && !blocked) {
+      dirty = false
+      const savingDraft = structuredClone(data)
+      const reply = await port.save(savingDraft)
+      if (reply.superseded) {
+        // Another view consumed this selection's source. Its authoritative
+        // cleared draft arrives through follow. Never acknowledge a stale save.
+        if (!incoming || reply.profile.revision > incoming.revision) incoming = reply.profile
+        if (data.place === savingDraft.place && data.home.text === savingDraft.home.text &&
+            data.conversations.text === savingDraft.conversations.text) {
+          dirty = false
+          status.textContent = ''
+          return
+        }
+        // Preserve any edits that arrived while waiting for the other view.
+        dirty = true
+        hold(notices.draftConflict)
+        return
+      }
+      if (reply.problem) {
+        dirty = true
+        hold(reply.problem === 'stale' ? notices.draftConflict : notices.draftHold)
+        return
+      }
+      data.revision = reply.profile.revision
+    }
+    if (status.textContent) status.textContent = p.word('saved')
+  } catch {
+    dirty = true
+    hold(notices.draftHold)
+  }
+}
+function capture() {
+  if (blocked || composing || frozen) return
+  const d = staging ?? data[data.place]
+  const next = {
+    text: editor.value,
+    start: editor.selectionStart,
+    end: editor.selectionEnd,
+    direction: editor.selectionDirection,
+  }
+  if (JSON.stringify(d) === JSON.stringify(next)) return
+  if (data.place === 'conversations') {
+    if (d.text !== next.text) {
+      turn.state.revision++
+      turn.edit()
+    }
+    Object.assign(draft, next)
+    refreshBar()
+  }
+  if (staging) {
+    staging = next
+    return
+  }
+  data[data.place] = next
+  save()
+}
+window.prepareClose = async () => {
+  if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
+  capture()
+  frozen = true
+  editor.readOnly = true
+  await Promise.allSettled([saving, committing, publishing])
+  if (saving) await saving
+  return !dirty
+}
+async function start() {
+  const stop = port.follow(hydrate)
+  const [r] = await Promise.all([port.draft(), p.reload()])
+  await connect()
+  data = r.profile
+  if (incoming) {
+    hydrate(incoming)
+    incoming = undefined
+  }
+  panel.attach()
+  p.listen(paint)
+  paint()
+  show()
+  if (r.problem) hold(notices.draftHold)
+  editor.oninput = capture
+  editor.onselect = capture
+  editor.onblur = capture
+  editor.addEventListener('compositionstart', () => {
+    composing = true
+    refreshBar()
+  })
+  editor.addEventListener('compositionend', () => {
+    composing = false
+    capture()
+    refreshBar()
+  })
+  for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-place]'))
+    btn.onclick = async () => {
+      if (blocked || frozen || composing) return
+      capture()
+      if (staging) await rotation
+      // A failed write must leave the affected draft visible for copying.
+      // A second click or a new edit can start a different write while waiting.
+      if (saving) await saving
+      if (saving || dirty || blocked || frozen || composing || staging) return
+      data.place = btn.dataset.place as Place
+      show()
+      save(false, false)
+      editor.focus()
+    }
+  root.querySelector<HTMLButtonElement>('[data-discard]')!.onclick = async () => {
+    const r = await port.draft()
+    dirty = false
+    unsavedSource = undefined
+    data = r.profile
+    show()
+    root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = true
+    if (!r.problem) {
+      blocked = false
+      editor.readOnly = false
+      refreshBar()
+      root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = true
+      status.textContent = ''
+    }
+  }
+  root.querySelector<HTMLButtonElement>('[data-copy]')!.onclick = () => {
+    editor.focus()
+    editor.select()
+  }
+  const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
+  toolbar.onclick = () => panel.open(undefined, toolbar)
+  const trigger = root.querySelector<HTMLButtonElement>('header .ship')!
+  const menu = root.querySelector<HTMLElement>('#destinations')!
+  const items = [...menu.querySelectorAll<HTMLButtonElement>('button')]
+  const dismiss = (back = true) => {
+    menu.hidden = true
+    trigger.setAttribute('aria-expanded', 'false')
+    if (back) trigger.focus()
+  }
+  const reveal = (last = false) => {
+    menu.hidden = false
+    trigger.setAttribute('aria-expanded', 'true')
+    items[last ? items.length - 1 : 0].focus()
+  }
+  trigger.onclick = () => menu.hidden ? reveal() : dismiss()
+  trigger.onkeydown = ev => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      reveal(ev.key === 'ArrowUp')
+    }
+  }
+  menu.onkeydown = ev => {
+    const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0
+    if (ev.key === 'Escape') dismiss()
+    else if (step) items[(items.indexOf(document.activeElement as HTMLButtonElement) + step + items.length) % items.length].focus()
+    else return
+    ev.preventDefault()
+  }
+  for (const type of ['pointerdown', 'focusin'])
+    document.addEventListener(type, ev => {
+      const node = ev.target as Node
+      if (!menu.hidden && !menu.contains(node) && !trigger.contains(node)) dismiss(false)
+    })
+  const visit = (id: string) => root.querySelector<HTMLButtonElement>('[data-place=' + id + ']')!.click()
+  for (const item of items) item.onclick = () => {
+    dismiss()
+    if (item.dataset.link === 'settings') panel.open(undefined, trigger)
+    else visit(item.dataset.link!)
+  }
+  root.querySelector<HTMLButtonElement>('[data-return]')!.onclick = () => visit('conversations')
+  port.menu((id) => {
+    if (id === 'resume') {
+      frozen = false
+      editor.readOnly = blocked
+      refreshBar()
+      return
+    }
+    if (dialog.open || scope.open || composing || frozen) return
+    if (id === 'settings' || id === 'search') {
+      const origin = document.activeElement
+      panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
+      if (id === 'search') dialog.querySelector<HTMLInputElement>('[data-filter]')?.focus()
+    } else {
+      const v = Number(p.get('scale'))
+      const value =
+        id === 'normal' ? scale.initial : v + (id === 'larger' ? scale.step : -scale.step)
+      if (value >= scale.min && value <= scale.max)
+        void panel.update({ id: 'scale', scope: 'device', value })
+    }
+  })
+  window.addEventListener('pagehide', () => {
+    stop()
+    p.stop()
+  })
+  window.addEventListener('focus', () => {
+    void p.reload().then(paint)
+  })
+  editor.focus()
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  port.ready()
+}
+void start()

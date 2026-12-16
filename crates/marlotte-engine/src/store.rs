@@ -327,3 +327,19 @@ mod tests {
         assert_eq!(call, None);
     }
 }
+
+// The disposable interaction profile has no access to open(), legacy migration
+// or Q2. A single bounded canonical value keeps decision, reservation, ordered
+// facts and private audit together under the same SQLite transaction.
+pub(crate) fn interaction_db(path: &Path, fresh: bool) -> rusqlite::Result<Connection> {
+    use rusqlite::OpenFlags;
+    if fresh {
+        std::fs::File::create_new(path).map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.pragma_update(None, "synchronous", "FULL")?;
+    if fresh {
+        db.execute_batch("CREATE TABLE interaction(singleton INTEGER PRIMARY KEY CHECK(singleton=1), body BLOB NOT NULL); INSERT INTO interaction VALUES(1,x'');")?;
+    }
+    Ok(db)
+}
