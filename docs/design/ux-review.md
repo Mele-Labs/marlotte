@@ -17,6 +17,8 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 ## Evidence
 
+For a trusted local specimen, run `scripts/ux-lab screen.png --json` from the repository root with the actual file path. Inspect the annotated board and coverage before drawing conclusions. Use [UX Lab](../../workspace/tools/ux-lab/README.md) for comparisons, web captures, video and other Ship libraries. Pixel matches are leads. Verify component identity in source.
+
 Inspect real evidence. Don't approve from an engineering description when visual or interaction evidence is required: return "Insufficient evidence" and name what is missing.
 Read every visible string in your renders. Code inspection and token checks can't show editorial quality or composition.
 Judge the assembled surface as a person sees it, not each component alone: both themes, long content, selected, hovered and focused states, and narrow layouts ([craftsmanship addendum](craftsmanship-addendum.md), DC09). Component compliance is necessary, not sufficient.

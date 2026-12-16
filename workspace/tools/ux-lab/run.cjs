@@ -13,7 +13,7 @@ const json = (data) => JSON.stringify(data, null, 2) + '\n'
 const save = (dir, name, data) =>
   fs.writeFileSync(path.join(dir, name), data, { flag: 'wx', mode: 0o600 })
 
-async function run(out, input, baseline, mapFile) {
+async function run(out, input, baseline, mapFile, complete = summary => console.log(summary)) {
   if (baseline === '--map') {
     if (!mapFile) throw Error('Missing region map')
     baseline = undefined
@@ -313,7 +313,7 @@ async function run(out, input, baseline, mapFile) {
   }
   save(out, 'report.json', json(report))
   save(out, 'report.md', md.join('\n') + '\n')
-  console.log(summary)
+  complete(summary, report)
   return failures ? 1 : 0
 }
 if (require.main === module)

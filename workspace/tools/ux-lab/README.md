@@ -4,6 +4,20 @@ Reporting prototype for any Ship. It reads local fixtures and produces a compact
 
 ## Run from the repository root
 
+Start with **one command**. The lab selects the adapter by file type and prints the annotated board and report paths. Use trusted local synthetic inputs.
+
+```sh
+scripts/ux-lab screen.png
+scripts/ux-lab screen.png --baseline before.png --json
+scripts/ux-lab screen.png --map regions.json
+scripts/ux-lab journey
+scripts/ux-lab --help
+```
+
+For agents, use `--json` and read the single summary object first. Follow `board` for the first annotated view, `report` for all cases and `data` for grouped findings. A null board means no image was supplied. Annotation counts include visual candidates. Status `review` still requires judgment, `findings` includes measured failures and `incomplete` means no verdict. Default storage is temporary. Use `--out NEW_DIRECTORY` for retained evidence and `--library FILE.json` for another Ship.
+
+### Runtime and lower-level commands
+
 Use Node 24.21 or 26.8 with built-in TypeScript stripping. The browser adapter uses the same Playwright 1.66.0-alpha-2026-12-10 and Chromium headless shell 1255 paths as workspace/tools/check.cjs. PNG measurements use pngjs 7.0.0 from the existing local runtime. Override PW_MODULE and PNG_MODULE with absolute package directories and UX_CHROMIUM with a compatible executable. Video uses local ffmpeg (tested with 9.0.2). No installation or download step occurs. Browser checks require a host allowing headless Chromium. Each run requires a fresh output directory under an existing parent.
 
 ```sh
