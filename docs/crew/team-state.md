@@ -1,13 +1,25 @@
 # Team checkpoint · 05-X1 transfer
 
-Recorded at the UX thread changeover. Baseline handoff/05-x1 at 5e868896e07b9dee92426ae02ca42d9d265dbe0a. Refresh from incoming handbacks. This is a snapshot, not live status.
+Coordination transferred from Architecture to First mate after the UX thread changeover. Baseline handoff/05-x1 at 5e868896e07b9dee92426ae02ca42d9d265dbe0a. Refresh from incoming handbacks. This is a snapshot, not live status.
 
 The owner wants real engineering assignments through Marlotte. The first intended self-change is replacing a raw account identifier with useful connection identity. Keep that change reserved. A completed native conversation established a single exchange. Real provider-directed editing remains unproven.
 
-- A, Mac and Codex — paused after offline A3.1. No live authorization carries over.
-- B, Claude Cloud — owner sent D2.3-B-P1 portable profile work. Await a branch and independent verification.
-- C, Claude Cloud — C-A4.0 portable enrollment for the existing C2 environment. Confirm latest status before assuming progress or publication.
-- UX Principal — original thread reached its limit during Study 09. Resume from ux-state.md.
-- Architecture — reconcile handoffs, portable evidence and platform gates. See architecture-state.md only as needed.
+## Assignment register
 
-Reduce unnecessary paid work. Do not wake A for routine cloud questions. Keep Mac-only acceptance separate. Preserve local-first storage, managed worktrees and a specific owner for every retained resource. Do not create more top-level Development siblings. Do not rely on marlotte-docs for new durable knowledge.
+| Owner and environment | Evidence and current boundary | Next handoff |
+|---|---|---|
+| First mate | Owner requested one place for engineering questions. Coordinate delivery and reconcile replies. | Check for B and C reports. Answer settled points directly and send unresolved technical questions to Architecture. |
+| A · Codex on Mac | D3-A3.1 passed offline at 74a4a675. Runtime preflight consumed without releasing work. Paused. | Corrected preflight needs a new decision. Attended greeting assignment requires separate authority after success. |
+| B · Claude Cloud Linux | D2.3-B-P1 [published commit](https://github.com/Mele-Labs/marlotte/commit/81b0c55fd64374509d62f5b8c7feabbaa8655cb3) descends from the pilot. Six files. Branch publication alone established. | Obtain test and independent review disposition before acceptance. Host wiring, persistent installation and merge remain separate. |
+| C · Claude Cloud Linux | C-A4.0 portable repository enrollment. Latest execution and branch status unconfirmed. | Confirm current handback and any pending request before starting or duplicating work. Publication requires separate authority. |
+| UX Principal | Study 09 needs a successor after the original thread filled. | Resume from [UX state](ux-state.md). Activity treatment and Tools remain separate design work. |
+| Architecture Principal · Codex | Technical rulings, acceptance boundaries and 05-X1-E lessons. | Consult [Architecture state](architecture-state.md) for technical dependencies and unresolved issues. Keep routine coordination here. |
+
+## Decisions and dependencies
+
+- B's development data root is the separate Marlotte Development application-support space. Resolve at runtime. Never automatically import temporary profiles. P1 covers portable logic and tests only. Reuse slot selection initially. Keep binary rollback, migration and restore separate. The recovery finding remains open.
+- A owns Engine enrollment, C owns portable execution and B owns desktop continuity. Ordinary trusted development permits multi-file work. The greeting exercise does not define permanent product restrictions. Native safeguards and consequential authority still apply.
+- Before self-development, establish provider-directed editing on the disposable repository and qualify the actual integrated Marlotte environment. Portable preparation may proceed independently within scope. Do not release the reserved account-identity assignment.
+- Record each unresolved request with its owner, current evidence, decision needed and affected step. Close it on a verifiable response. The owner may relay messages between sessions. No automatic visibility into those conversations is assumed.
+
+Reduce unnecessary paid work. Keep Mac-only acceptance separate. Preserve local-first storage, managed worktrees and a specific owner for every retained resource. Do not create more top-level Development siblings. Do not rely on marlotte-docs for new durable knowledge.
