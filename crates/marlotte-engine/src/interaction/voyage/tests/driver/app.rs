@@ -1,9 +1,12 @@
 //! One disposable sample per test process. No caller-selected paths, work,
 //! principals, grants, effects, worker observations or arbitrary faults.
 use super::*;
+#[cfg(test)]
 use std::io::{self, BufRead, Read, Write};
+#[cfg(test)]
 use std::path::Path;
 
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "lowercase", deny_unknown_fields)]
 enum Input {
@@ -21,6 +24,7 @@ enum Input {
     Check {},
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Answer {
@@ -33,6 +37,7 @@ struct Answer {
     choice: String,
 }
 
+#[cfg(test)]
 fn apply(e: &mut Disposable, worker: &mut Worker, input: Input, path: &Path) -> Result<(), Hold> {
     let view = e.voyage_log()?.view()?;
     let lose = matches!(input, Input::AnswerLostAck(_));
@@ -107,6 +112,7 @@ pub(super) fn grants(e: &mut Disposable, view: &View, p: &Plan) -> Result<(), Ho
     Ok(())
 }
 
+#[cfg(test)]
 fn response(log: Log, result: Result<(), Hold>) -> Result<serde_json::Value, Hold> {
     let v = log.view()?;
     let phases: BTreeMap<_, _> = v
@@ -121,6 +127,7 @@ fn response(log: Log, result: Result<(), Hold>) -> Result<serde_json::Value, Hol
     )
 }
 
+#[cfg(test)]
 fn session(
     f: &mut Fixture,
     nonce: &str,

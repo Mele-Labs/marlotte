@@ -102,6 +102,7 @@ pub(super) fn check(e: &Disposable, path: &Path) -> Result<(), Hold> {
     query(e, &Pending::load(path)?).map(|_| ())
 }
 
+#[cfg(test)]
 fn projections(e: &Disposable, path: &Path) -> Result<Resolution, Hold> {
     let all=["Voyage","Inbox","Sitting"].map(|surface|{
         let reading=Pending::load(path).and_then(|pending|query(e,&pending));
@@ -113,6 +114,7 @@ fn projections(e: &Disposable, path: &Path) -> Result<Resolution, Hold> {
     all.into_iter().next().unwrap()
 }
 
+#[cfg(test)]
 fn before_loss(f: &mut Fixture, path: &Path, send: bool) {
     let mut worker = Worker::default();
     let p = approved(f);

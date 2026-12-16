@@ -327,7 +327,7 @@ fn dispatch(
 fn session() {
     let mut f = Fixture::new();
     let dir = f.dir.path().to_owned();
-    pipe(&mut f, &dir, "fixture", false);
+    pipe(&mut f, &dir, "fixture", false).unwrap();
 }
 
 // The independent host verifies its last closing witness before launch.
@@ -336,22 +336,35 @@ fn session() {
 #[test]
 #[ignore = "private companion pipe only"]
 fn companion() {
-    let session = std::env::var("VOYAGE_SESSION").unwrap();
-    assert!(session.len() == 32 && session.bytes().all(|b| b.is_ascii_hexdigit()));
-    let fresh = match std::env::var("VOYAGE_MODE").unwrap().as_str() {
-        "create" => true,
-        "resume" => false,
-        _ => panic!("unsupported mode"),
-    };
-    let dir = std::env::current_dir().unwrap();
+    serve_offline().unwrap();
+}
+
+/// Private, inherited pipe only. The launcher owns the session lock, tickets
+/// and independent closing witness. It passes no user-selected storage path.
+#[cfg(d22_desktop)]
+pub(in crate::interaction) fn serve_offline() -> Result<(), Hold> {
+    let dir = std::env::current_dir().map_err(|_| Hold::Storage)?;
     let mut f = Fixture::new();
-    f.custody = SyntheticCustody::desktop(&dir, fresh).unwrap();
-    pipe(
-        &mut f,
-        &dir,
-        &session,
-        std::env::var("VOYAGE_ASSIGN").as_deref() == Ok("1"),
-    );
+    if std::env::var("VOYAGE_MODE").as_deref() == Ok("session") {
+        pipe(&mut f, &dir, "fixture", false)?;
+        return Ok(());
+    }
+    let session = std::env::var("VOYAGE_SESSION").map_err(|_| Hold::Denied)?;
+    if session.len() != 32 || !session.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(Hold::Denied);
+    }
+    let fresh = match std::env::var("VOYAGE_MODE").as_deref() {
+        Ok("create") => true,
+        Ok("resume") => false,
+        _ => return Err(Hold::Denied),
+    };
+    let assignments = match std::env::var("VOYAGE_ASSIGN") {
+        Ok(s) if s == "1" => true,
+        Err(std::env::VarError::NotPresent) => false,
+        _ => return Err(Hold::Denied),
+    };
+    f.custody = SyntheticCustody::desktop(&dir, fresh)?;
+    pipe(&mut f, &dir, &session, assignments)
 }
 fn settled(e: &Disposable, path: &Path, assignments: bool) -> Result<(), Hold> {
     if assignments {
@@ -374,11 +387,11 @@ fn settled(e: &Disposable, path: &Path, assignments: bool) -> Result<(), Hold> {
     }
     Ok(())
 }
-fn pipe(f: &mut Fixture, dir: &Path, engine: &str, assignments: bool) {
+fn pipe(f: &mut Fixture, dir: &Path, engine: &str, assignments: bool) -> Result<(), Hold> {
     let joined = engine != "fixture";
     let path = dir.join("pending");
     let mut worker = Worker::default();
-    settled(&f.open_at(dir, engine).unwrap(), &path, assignments).unwrap();
+    settled(&f.open_at(dir, engine)?, &path, assignments)?;
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
     writeln!(output, "\nVOYAGE_RPC ready").unwrap();
@@ -435,8 +448,10 @@ fn pipe(f: &mut Fixture, dir: &Path, engine: &str, assignments: bool) {
             break;
         }
     }
+    Ok(())
 }
 
+#[cfg(test)]
 fn wake(head: usize, id: &str) -> Call {
     Call {
         op: "voyage.run".into(),
@@ -446,6 +461,7 @@ fn wake(head: usize, id: &str) -> Call {
     }
 }
 
+#[cfg(test)]
 fn granted(f: &mut Fixture) {
     let mut e = f.open().unwrap();
     e.record(&Actor::Owner, &create()).unwrap();

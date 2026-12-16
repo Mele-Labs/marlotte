@@ -1,9 +1,9 @@
-//! Test-only Voyage rehearsal under the disposable writer and its retained seal.
+//! Offline Voyage rehearsal under the disposable writer and its retained seal.
 //! Trusted fixture actors, never a worker, a provider, or a production grant.
 //! Replay folds committed facts only. It cannot invoke an effect.
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
-mod tests;
+pub(super) mod tests;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 struct Step {
