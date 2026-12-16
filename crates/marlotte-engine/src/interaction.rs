@@ -4,6 +4,8 @@
 #![allow(unexpected_cfgs)]
 #[cfg(d3_assignment)]
 pub mod assignment;
+#[cfg(test)]
+mod voyage;
 use crate::{agent_turn as b, ids, store, Clock};
 use marlotte_engine_api::interaction::*;
 use rusqlite::Connection;
@@ -49,6 +51,9 @@ struct Record {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct State {
+    #[cfg(test)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    voyage: Option<voyage::Log>,
     #[cfg(d3_assignment)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     work: Option<assignment::Work>,
@@ -319,6 +324,8 @@ impl<'a> Disposable<'a> {
         let db = store::interaction_db(path, fresh).map_err(|_| Hold::Storage)?;
         if fresh {
             let body = bytes(&State {
+                #[cfg(test)]
+                voyage: None,
                 #[cfg(d3_assignment)]
                 work: None,
                 origin: origin.clone(),
@@ -548,6 +555,16 @@ impl<'a> Disposable<'a> {
         result: &str,
         changed: bool,
     ) -> Result<(), Hold> {
+        #[cfg(test)]
+        if s.voyage.is_some() {
+            #[cfg(d3_assignment)]
+            if s.work.is_some() {
+                return Err(Hold::Conflict);
+            }
+            if !s.records.is_empty() {
+                return Err(Hold::Conflict);
+            }
+        }
         if s.audit.len() >= 1024 || self.cut == Cut::Audit {
             self.custody.held.set(true);
             return Err(Hold::Storage);
