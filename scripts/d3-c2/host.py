@@ -16,12 +16,17 @@ def scratch():
 
 
 def search_path(*tools):
-    """A PATH that holds the directories of the named tools, as found now, then the system."""
+    """A PATH that holds the directories of the named tools, as found now, then the system.
+
+    The first tool's directory comes first, then Homebrew on macOS, as before C-A4.0. A
+    tool found in a system directory does not move that directory ahead of the others."""
     dirs = []
-    for found in map(shutil.which, tools):
-        if found and str(Path(found).parent) not in dirs:
-            dirs.append(str(Path(found).parent))
-    return ":".join(dirs + [d for d in SYSTEM if d not in dirs])
+    for i, found in enumerate(map(shutil.which, tools)):
+        if found and (d := str(Path(found).parent)) not in dirs + SYSTEM:
+            dirs.append(d)
+        if i == 0 and MAC and "/opt/homebrew/bin" not in dirs:
+            dirs.append("/opt/homebrew/bin")
+    return ":".join(dirs + SYSTEM)
 
 
 def processes(group):

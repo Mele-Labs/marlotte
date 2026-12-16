@@ -84,14 +84,15 @@ def git_env(path):
 def git_in(work, env, *args, raw=False):
     data = sp.check_output(["git", "-c", "core.hooksPath=/dev/null", *args],
                            cwd=work, env=env, timeout=60)
-    return data if raw else data.decode().removesuffix("\n")
+    return data if raw else data.decode("utf-8", "surrogateescape").removesuffix("\n")
 
 
 def trees(work, env):
     """The index and the working files (untracked included, ignored excluded) as Git trees.
 
     A private index copy is used, so the real index and its stat cache are untouched.
-    Equal trees mean equal bytes and modes, trailing whitespace included."""
+    Equal trees mean equal content as Git stores it. Under eol, text or filter attributes
+    that is not the bytes on disk, so recovery also compares files directly."""
     gitdir = Path(git_in(work, env, "rev-parse", "--absolute-git-dir"))
     private = gitdir / "d3-snapshot.index"
     private.unlink(missing_ok=True)
@@ -103,6 +104,26 @@ def trees(work, env):
         return staged, git_in(work, env, "write-tree")
     finally:
         private.unlink(missing_ok=True)
+
+
+def files(work, env):
+    """Type, executable bit and bytes or link target of every working file Git would
+    track or add. A file replaced by a directory is reached through its children."""
+    names = git_in(work, env, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+    found = {}
+    for name in sorted(set(filter(None, names.split("\0")))):
+        path = work / name
+        if not os.path.lexists(path):
+            found[name] = None
+            continue
+        st = path.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            found[name] = ("link", os.readlink(path))
+        elif stat.S_ISREG(st.st_mode):
+            found[name] = ("file", bool(st.st_mode & 0o100), digest(path))
+        else:
+            found[name] = ("other", stat.S_IFMT(st.st_mode))
+    return found
 
 
 def stop(child):
@@ -150,7 +171,7 @@ class Slot:
         self.free = shutil.disk_usage(self.root).free
         check(self.free > reserve, "reservation")
         self.env = dict(
-            git_env(host.search_path("git", "python3", "node", "tsc", "cargo", "rustc",
+            git_env(host.search_path("node", "git", "python3", "tsc", "cargo", "rustc",
                                      "rustfmt")),
             HOME=str(self.root), TMPDIR=str(self.root) + "/",
             CARGO_HOME=os.environ.get("D3_CARGO_HOME", str(Path.home() / ".cargo")),
@@ -237,8 +258,10 @@ class Slot:
                     untracked=names("ls-files", "--others", "--exclude-standard"))
 
     def guard(self):
-        """Identity and custody, not scope: the source is the slot's own, still descends
-        from the enrolled revision, and every changed path is a readable file or link."""
+        """Identity and custody, not scope: the source is at the slot's own path with its
+        own Git directory path, still descends from the enrolled revision, and every
+        changed path is a readable file, link or directory. A Git directory swapped in
+        place for another clone of the same history is not detected."""
         check(identity(self.work) == self.source_id, "source displaced")
         check(Path(self.git("rev-parse", "--absolute-git-dir")) == self.work / ".git",
               "git directory")
@@ -249,7 +272,8 @@ class Slot:
             path = self.work / p
             if os.path.lexists(path):
                 mode = path.lstat().st_mode
-                check(stat.S_ISREG(mode) or stat.S_ISLNK(mode), "unexpected file type")
+                check(stat.S_ISREG(mode) or stat.S_ISLNK(mode) or stat.S_ISDIR(mode),
+                      "unexpected file type")
                 if stat.S_ISREG(mode):
                     digest(path)
         return found
@@ -347,19 +371,21 @@ class Slot:
               "unknown outcome admitted")
         return proc.returncode
 
-    def reconcile(self, name):
+    def reconcile(self, key):
         """The owner, after reaping and inspecting effects, retires a pending intent as
-        unknown. Nothing is replayed, and the step stays closed."""
-        pending = self.e / (name + ".pending")
+        unknown. Nothing is replayed, and the step stays closed. key is the attempt's
+        record name, such as step or step.retry2."""
+        pending = self.e / (key + ".pending")
         check(pending.exists(), "nothing pending")
-        pending.rename(self.e / (name + ".unknown"))
+        pending.rename(self.e / (key + ".unknown"))
+        name = key.split(".retry")[0]
         check(refused(lambda: self.begin(name)) and refused(lambda: self.begin(name, True)),
               "unknown replayed")
 
     def checkpoint(self):
         """Recovery point for the whole source: commits beyond the base, the index and the
         working files, new and untracked ones included. Ignored files are not covered."""
-        self.guard()
+        inventory = self.guard()
         head = self.git("rev-parse", "HEAD")
         staged, working = trees(self.work, self.env)
         files = dict(index=self.e / "index.patch", work=self.e / "work.patch")
@@ -372,6 +398,7 @@ class Slot:
             bundle = self.e / "commits.bundle"
             self.git("bundle", "create", "-q", bundle, self.base + "..HEAD")
         record = dict(base=self.base, head=head, staged=staged, working=working,
+                      inventory=inventory, files=digest_files(self.work, self.env),
                       hashes=[digest(files["index"]), digest(files["work"])],
                       bundle=bundle and digest(bundle))
         save(self.e / "checkpoint", record)
@@ -379,7 +406,10 @@ class Slot:
 
     def restore(self):
         """Displace the source, rebuild it from the checkpoint alone in a vacant checkout,
-        and prove the index and working trees are byte for byte the recorded ones."""
+        and prove the index and working trees, the change inventory and every working
+        file's bytes, mode and link target match the record. When they cannot, as with
+        eol or filter conversion or an intent-to-add entry, it refuses and the displaced
+        source remains the recovery point. The branch is always candidate."""
         record = json.loads((self.e / "checkpoint").read_bytes())
         check(record["base"] == self.base, "checkpoint base")
         old = self.root / "displaced"
@@ -402,7 +432,14 @@ class Slot:
             self.git("apply", "--whitespace=nowarn", patches[1])
         check(trees(self.work, self.env) == (record["staged"], record["working"]) ==
               trees(old, self.env), "state")
+        check(digest_files(self.work, self.env) == record["files"] ==
+              digest_files(old, self.env), "bytes")
         self.source_id = identity(self.work)
-        self.guard()
+        check(self.guard() == record["inventory"], "inventory")
         save(self.e / "reattached", dict(identity=self.source_id, hashes=record["hashes"]))
         return old
+
+
+def digest_files(work, env):
+    """files() as one JSON-stable digest per path, for the checkpoint record."""
+    return {k: v and list(v) for k, v in files(work, env).items()}

@@ -233,6 +233,63 @@ class Recovery(Fixture):
         self.assertTrue((s.root / "displaced").is_dir())          # Original preserved.
 
 
+class ReviewFindings(Fixture):
+    """Regressions for the independent review of e4a7132."""
+
+    def test_conversion_is_refused_not_reported_exact(self):
+        (self.repo / ".gitattributes").write_text("* text=auto\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "attributes")
+        self.record = enroll.describe(str(self.repo), git(self.repo, "rev-parse", "HEAD"), "eol")
+        s = self.prepared()
+        (s.work / "crlf.txt").write_bytes(b"line1\r\nline2\r\n")
+        s.checkpoint()
+        with self.assertRaisesRegex(ValueError, "bytes"):
+            s.restore()
+        self.assertEqual((s.root / "displaced/crlf.txt").read_bytes(), b"line1\r\nline2\r\n")
+
+    def test_intent_to_add_is_refused(self):
+        s = self.prepared()
+        (s.work / "new.txt").write_text("x\n")
+        s.git("add", "-N", "new.txt")
+        s.checkpoint()
+        with self.assertRaisesRegex(ValueError, "inventory"):
+            s.restore()
+
+    def test_file_replaced_by_directory(self):
+        s = self.prepared()
+        (s.work / "README.md").unlink()
+        (s.work / "README.md").mkdir()
+        (s.work / "README.md/index.md").write_text("moved\n")
+        before = s.guard()
+        self.assertIn("README.md/index.md", before["untracked"])
+        s.checkpoint()
+        s.restore()
+        self.assertEqual((s.work / "README.md/index.md").read_text(), "moved\n")
+
+    def test_non_utf8_name(self):
+        s = self.prepared()
+        name = os.fsdecode(b"caf\xe9.txt")
+        (s.work / name).write_text("bytes\n")
+        self.assertIn(name, s.guard()["untracked"])
+        s.checkpoint()
+        s.restore()
+        self.assertTrue((s.work / name).is_file())
+
+    def test_reconcile_a_retry(self):
+        s = self.prepared()
+        s.attempt("edit", ["false"])
+        self.assertEqual(s.begin("edit", retry=True), "edit.retry2")   # Its owner is lost.
+        s.reconcile("edit.retry2")
+        self.assertTrue((s.e / "edit.retry2.unknown").exists())
+        self.assertTrue(refused(lambda: s.begin("edit", retry=True)))
+
+    def test_search_path_keeps_system_last(self):
+        path = host.search_path("git", "python3").split(":")
+        self.assertEqual(path[-len(host.SYSTEM):], host.SYSTEM)
+        self.assertEqual(len(path), len(set(path)))
+
+
 class Portable(Fixture):
     def test_portable_run_then_release(self):
         s = self.slot("run", reserve=64 * MIB, ceiling=GIB, floor=32 * MIB)

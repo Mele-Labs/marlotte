@@ -106,7 +106,7 @@ def qualify(s):
     s.git("fetch", "-q", s.e / "candidate.bundle", "candidate", cwd=s.root / "displaced")
     check(s.git("rev-parse", "FETCH_HEAD", cwd=s.root / "displaced") == head, "bundle")
     save(s.e / "result", dict(
-        baseline=s.base, candidate=head, tree=s.git("rev-parse", "HEAD^{tree}"),
+        kind="portable", baseline=s.base, candidate=head, tree=s.git("rev-parse", "HEAD^{tree}"),
         changed=s.git("diff", "--name-only", "--no-renames", s.base).splitlines(),
         checks=s.events, cargo=rust, checkpoint=digest(s.e / "checkpoint"),
         recovered=point["working"], bundle=digest(s.e / "candidate.bundle"),

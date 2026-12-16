@@ -1,4 +1,7 @@
-"""Explicit retirement only for completed, private, synthetic C2 runs, macOS or portable."""
+"""Explicit retirement only for completed, private, synthetic C2 runs, macOS or portable.
+
+Evidence written before C-A4.0 lacks the enrollment and checkpoint fields this reads and
+is refused. Retire it with release.py from 5e868896e07b9dee92426ae02ca42d9d265dbe0a."""
 import fcntl
 import json
 import os
@@ -10,7 +13,7 @@ import sys
 import time
 
 import host
-from slot import allocated, check, digest, git_env, identity, save, trees
+from slot import allocated, check, digest, digest_files, git_env, identity, save, trees
 
 
 def release(e, expected, keep):
@@ -28,7 +31,7 @@ def release(e, expected, keep):
               and e.name == record["run"] and not any(e.glob("*.pending"))
               and all(item["group_empty"] for item in outcome["checks"]), "ownership")
         check(not (e / "release").exists() and not (e / "disposition").exists(), "already decided")
-        if "preview" in outcome:
+        if outcome.get("kind") != "portable":  # Only a portable run lacks the preview.
             check(digest(root / "candidate/manifest") == outcome["preview"]["sha256"], "preview")
             check((e / "capture.png").is_file(), "proof")
         check((e / "candidate.bundle").is_file(), "proof")
@@ -46,7 +49,9 @@ def release(e, expected, keep):
         # The displaced source still holds exactly the checkpointed work, untracked included.
         check(git("rev-parse", "HEAD", tree="displaced") == point["head"] and
               list(trees(root / "displaced", git_env(os.environ["PATH"]))) ==
-              [point["staged"], point["working"]], "displaced source")
+              [point["staged"], point["working"]] and
+              digest_files(root / "displaced", git_env(os.environ["PATH"])) ==
+              point["files"], "displaced source")
         check(git("bundle", "list-heads", e / "candidate.bundle") ==
               outcome["candidate"] + " refs/heads/candidate" and
               digest(e / "candidate.bundle") == outcome["bundle"], "bundle integrity")

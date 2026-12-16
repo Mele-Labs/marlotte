@@ -4,7 +4,8 @@
 
 REPOSITORY is a canonical absolute path to a local Git repository that holds REVISION,
 a full commit ID. The record is written once and checked again before every use, so a
-moved ref, a rewritten object store or an edited record stops the run before any effect.
+missing commit, a changed tree or an edited record stops the run before any effect. No
+ref is recorded: moving a branch afterwards neither matters nor is detected.
 Enrollment names what may be qualified. It grants no authority to act on it.
 """
 import json

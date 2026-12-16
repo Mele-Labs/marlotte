@@ -62,22 +62,30 @@ inputs, checkpoint, result, per-command records and hidden capture. Build and pa
 ceiling 300 seconds each, others at most 60. The macOS run starts with 13 GiB free and
 samples an 8 GiB use ceiling and 5 GiB floor; portable runs use 3, 2 and 1 GiB. These are
 sampled, not filesystem quotas. The supervisor polls its group and records intent before
-execution. The guard checks the source's identity, its Git directory and its descent from
-the enrolled revision, and inventories every committed, staged, unstaged and untracked
-change. It does not limit which paths change.
+execution. The guard checks the source's identity, the path of its Git directory and its
+descent from the enrolled revision, and inventories every committed, staged, unstaged and
+untracked change. It does not limit which paths change, and accepts files, links and
+directories, a file replaced by a directory included. It does not detect a Git directory
+swapped in place for another clone of the same history.
 
 Each step is an attempt. Repeating a step is refused. A new attempt after a recorded
 outcome must be requested explicitly, and its records are named step.retryN. An unknown
-outcome blocks all dispatch while pending, and its step stays closed once reconciled.
+outcome blocks all dispatch while pending, and its step stays closed once reconciled,
+by its record name (step or step.retryN). Attempt numbering reads the evidence directory,
+so removing a record from it defeats the duplicate check: keep evidence append-only.
 Stop and reconcile ownership and partial output externally on any failure. The death
 control covers the editing supervisor after mutation, not a surviving compiler following
 loss of every observer. Descendants escaping the group are outside this fixture.
 
 ## External continuation
 
-Keep the exact baseline reachable. The checkpoint records the head, the index tree and the
-working tree, which includes untracked files. Ignored files are not covered; inspect
-required ignored material separately. In a separate vacant private checkout of the base,
+Keep the exact baseline reachable. The checkpoint records the head, the index tree, the
+working tree (untracked files included), the change inventory and each working file's
+type, executable bit and SHA-256 or link target. Restore proves all of them again against
+both the record and the displaced source. Ignored files are not covered; inspect required
+ignored material separately. Restore refuses, leaving the displaced source as the recovery
+point, when the patches cannot reproduce the source: eol, text or filter attributes that
+convert bytes, and intent-to-add entries. A restored source is always on branch candidate. In a separate vacant private checkout of the base,
 fetch HEAD from commits.bundle if the checkpoint names one, verify the SHA-256 values in
 checkpoint, then apply index.patch with git apply --index and work.patch with git apply,
 skipping an empty patch. Compare both trees with the checkpoint before a build. Or fetch
@@ -88,7 +96,8 @@ Reattach only after explicit path ownership, identity, source, evidence and inac
 checks. A changed checkout can invalidate local Cargo outputs even at the same path.
 
 For a successful run only, after owner release and no external use, compare ROOT with the
-recorded private root and choose retain-preview or release exactly once.
+recorded private root and choose retain-preview or release exactly once. Evidence written
+before C-A4.0 is refused here; retire it with release.py from 5e86889.
 
     scripts/heavy python3 -B scripts/d3-c2/release.py "$E" "$ROOT" retain-preview
 
