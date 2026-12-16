@@ -30,7 +30,7 @@ async function observe(binding) {
   need(data.session === session && Number.isSafeInteger(data.head) && data.head >= 0 &&
        typeof data.goal === 'string' && typeof data.approved === 'boolean' &&
        typeof data.mode === 'string' && Array.isArray(data.steps) && data.steps.length <= 8)
-  const steps = data.steps.map(({id,task,phase,attempt,manifest,log,summary,html}) => {
+  const steps = data.steps.map(({id,task,phase,attempt,manifest,log,summary,html,hostNotice}) => {
     need([id,task,phase].every(s => typeof s === 'string') &&
          (attempt === null || typeof attempt === 'string') &&
          (manifest === null || /^[a-f0-9]{64}$/.test(manifest)) &&
@@ -39,7 +39,7 @@ async function observe(binding) {
     if (summary !== undefined || html !== undefined) {
       need(data.simulation === true && manifest && typeof summary === 'string' && summary.length <= 4096 &&
            typeof html === 'string' && html.length <= 32768)
-      Object.assign(review,{summary,html})
+      Object.assign(review,{summary,html,hostNotice:hostNotice === true})
     }
     return {id,task,phase,attempt,manifest,log,...review}
   })

@@ -1,4 +1,4 @@
-import { markdown } from './markdown'
+import { messageBody } from './presentation'
 import type { Preferences } from '../application/preferences'
 import { notices } from '../model/notices'
 import type { Conversation } from '../application/turn'
@@ -111,7 +111,7 @@ function transcript(turn: Conversation, word: Lookup, desktop: boolean, local?: 
       return `<article>${outgoing(turn, word, r.text)}
    <div class="message response" data-activity="${activity}"><span class="identity">${i('conversation')}</span>
    <div><strong>${e(r.route.split(' · ')[0])}</strong> <small>${e(r.route.split(' · ')[1])}</small>
-   ${r.reply ? '<div class="prose answer">' + markdown(r.reply) + '</div>' : ''}
+   ${r.reply ? '<div class="prose answer rich-body">' + messageBody(r.reply) + '</div>' : ''}
    <div class="activity-line"><details data-index="${index}" ${open ? 'open' : ''}><summary>${i('chevd')}${e(present)}</summary>
    ${desktop && active ? '<div class="past">' + e(notices.activityHistory) + '</div>' : ''}<ol>${events.map((x) => '<li>' + e(x) + '</li>').join('')}</ol></details>${control}</div>
    </div></div></article>`
@@ -180,12 +180,16 @@ export function renderThread(
   if (!list) return lastMarkup
   const pinned = list.scrollHeight - list.clientHeight - list.scrollTop < 6
   const top = list.scrollTop
-  if (turn.hidden() && lastMarkup) turn.state.scroll = top
+  // A history warning has its own layout. Preserve the last reading position
+  // through every refresh of the warning until the transcript returns.
+  const withheld = list.hasAttribute('data-withheld')
+  if (turn.hidden() && !withheld && lastMarkup) turn.state.scroll = top
+  list.toggleAttribute('data-withheld', turn.hidden())
   const focused = list.querySelector(':focus') as HTMLElement | null
   const focusIndex = focused?.closest('details')?.dataset.index
   // Native disclosure toggles synchronously, but its toggle event may still be queued.
   if (!turn.hidden() && list.querySelector('details')) {
-    turn.state.expanded = [...list.querySelectorAll<HTMLDetailsElement>('details[open]')].map(
+    turn.state.expanded = [...list.querySelectorAll<HTMLDetailsElement>('details[data-index][open]')].map(
       (el) => turn.rows()[Number(el.dataset.index)].id,
     )
   }
@@ -201,7 +205,7 @@ export function renderThread(
   }
   const { html, announcement } = transcript(turn, word, !!root.closest('.development'), local)
   if (lastMarkup !== html) {
-    const restoring = !lastMarkup && turn.state.scroll !== undefined
+    const restoring = !turn.hidden() && (!lastMarkup || withheld) && turn.state.scroll !== undefined
     const arrived = !!lastMarkup && !list.querySelector('article:last-child .answer')
     // Leave unchanged earlier messages and their native text selections intact.
     const next = list.cloneNode(false) as HTMLElement
@@ -259,7 +263,7 @@ export function renderThread(
       restoring && !force ? turn.state.scroll! : force || pinned ? list.scrollHeight : top
     find('.jump').hidden =
       force ||
-      pinned ||
+      (pinned && !restoring) ||
       turn.hidden() ||
       list.scrollHeight <= list.clientHeight + list.scrollTop + 6
   }

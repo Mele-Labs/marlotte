@@ -72,6 +72,10 @@ def _proposal(provider, request):
 <li>Compare the exit status and output with the evidence for {attempt}.</li></ol></details>
 <details><summary>Request fingerprint</summary><code>{binding}</code></details>
 </main></body></html>"""
+    # Proposal guidance is separate from the actual outcome in the local log.
+    summary = (f"**Simulated {provider.title()}** proposes the `{step}` check. {reason}\n\n"
+               f"| Review | What to look for |\n| --- | --- |\n"
+               f"| Scope | {first} |\n| Evidence | {second} |")
     return dict(step=step, attempt=attempt, summary=summary, html=document)
 
 

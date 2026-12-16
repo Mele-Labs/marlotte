@@ -144,3 +144,11 @@ For a repeatable trial add `--loss` to the desktop check above. This creates a f
 The offline accounts assignment includes synthetic custody, restart and readiness tests. Bootstrap the shared host record only during explicit first enrollment. Retain its digest independently of the record and both profiles. On restart use the retained digest to reopen the same custody for both providers. Missing, held, partly initialized or replaced records require investigation. Never bootstrap to clear a hold.
 
 Before a live trial, qualify isolated runtimes and establish stable Claude principal and organization identity and Codex user and workspace identity. Account checks need separate attended permission. They do not authorize an assignment. Require a one-use Engine work grant bound to the exact attempt, revision, identity, permitted data and tools, network, payer and spend limit. Recheck expiry and revocation before sending. Reconcile uncertain remote results against the original attempt. No live dispatch is enabled by these checks.
+
+## Read crew reports
+
+After an offline crew return, inspect the assignment in the Voyage, read Crew updates in Conversations in a fresh operator profile, or open the generated report under Pages on Ship Home. These are views of the same verified returns. The report is read-only. Personal notes have a separate local Markdown preview and stay out of the crew report.
+
+Use Markdown tables, task lists, quotations and fenced code for replies. A standalone embedded PNG can carry a screenshot. For richer evidence the offline worker supplies review.html. The sandbox allows passive content including expandable details and validated PNGs. Scripts, navigation and remote assets are unavailable. Check the explanation and readable source when a preview is refused. Keep originals with the evidence. These previews cover a subset of possible formats.
+
+Run scripts/check-operator-desktop with the documented Electron and binary paths and --compose to compare the three views and check selection across refresh. Inspect the captures for readability and correct attribution as well. A matching body alone cannot establish either.

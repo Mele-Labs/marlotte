@@ -1068,6 +1068,9 @@ main button {
   gap: var(--talk-space-4) var(--talk-space-12);
 }
 .activity-line details {
+  /* Keep the hover target below history in the flexible browser layout.
+     The desktop places these two controls in separate grid columns. */
+  flex-basis: 100%;
   min-width: 0;
 }
 .response[data-activity='started'] .identity {
@@ -1915,3 +1918,131 @@ main-host.development {
   height: 26em;
   border: var(--pref-line) solid var(--divider);
 }
+
+.development { --rich-scroll-limit: min(24em, 50vh); --rich-frame-height: min(26em, 65vh); }
+/* Shared reading surface. Keep overflow local to the item under inspection. */
+.development :is(.rich-page, .rich-notes, .rich-thread, .rich-body) {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.development :is(.rich-page, .rich-notes) > summary {
+  padding-block: var(--talk-space-8);
+  cursor: pointer;
+}
+.development .rich-notes { margin-inline-start: var(--talk-space-16); }
+.development .rich-notes > .rich-body {
+  margin-block: var(--talk-space-6) var(--talk-space-16);
+}
+.development .rich-body {
+  color: var(--ink);
+  line-height: 1.55;
+  user-select: text;
+}
+.development .rich-body > :is(h2,h3,h4,h5,h6) {
+  display: block;
+  color: inherit;
+  font: 600 1.08em/1.35 var(--font-display);
+  padding: 0;
+  border: 0;
+}
+.development .rich-body > h2 { font-size: 1.22em; }
+.development .journey article .rich-body[data-step-summary] { color: var(--ink); }
+.development :is(.journey, .home-columns, .thread) .rich-body p {
+  color: inherit;
+  font: inherit;
+  white-space: pre-wrap;
+}
+.development .rich-body :is(ol,ul) { padding-inline-start: 1.7em; }
+.development .rich-body li + li { margin-top: .3em; }
+.development .rich-body code {
+  font: .93em/1.55 var(--mono);
+  padding: .1em .3em;
+  border-radius: var(--r-sm);
+  background: var(--sidebar);
+}
+.development .rich-body pre,
+.development .rich-update details > pre {
+  padding: var(--talk-space-12);
+  background: var(--sidebar);
+  border: var(--talk-rule) solid var(--divider);
+  border-radius: var(--r-lg);
+  font: .93em/1.55 var(--mono);
+  white-space: pre;
+  overflow: auto;
+  max-height: var(--rich-scroll-limit);
+}
+.development .rich-body pre code { font: inherit; white-space: inherit; padding: 0; }
+.development :is(.rich-body, .message .answer) .markdown-language {
+  font-size: .91em;
+  color: var(--ink-2);
+}
+.development :is(.rich-body, .message .answer) .markdown-task { list-style: none; }
+.development :is(.rich-body, .message .answer) .markdown-task > span[role=img] {
+  display: inline-block;
+  width: 1.4em;
+  margin-inline-start: -1.4em;
+}
+.development :is(.rich-body, .message .answer) blockquote {
+  margin-inline: 0;
+  border-inline-start: var(--pref-ring) solid var(--control-border);
+  padding-inline-start: var(--talk-space-12);
+  color: var(--ink-2);
+}
+.development :is(.rich-body, .message .answer) blockquote p { margin-block: 0; }
+.development :is(.rich-body, .message .answer) hr {
+  border: 0;
+  border-top: var(--talk-rule) solid var(--divider);
+}
+.development :is(.rich-body, .message .answer) .markdown-table {
+  max-width: 100%;
+  max-height: var(--rich-scroll-limit);
+  overflow: auto;
+  white-space: normal;
+}
+.development .markdown-table table { border-collapse: collapse; width: 100%; }
+.development .markdown-table :is(th, td) {
+  min-width: 8em;
+  text-align: start;
+  vertical-align: top;
+  padding: var(--talk-space-8);
+  border-bottom: var(--talk-rule) solid var(--divider);
+}
+.development .markdown-table th { background: var(--sidebar); }
+.development :is(.rich-body, .rich-page, .rich-notes, .rich-update, .message .answer) :is(summary,pre,.markdown-table):focus-visible {
+  outline: var(--pref-ring) solid var(--focus);
+  outline-offset: var(--talk-space-2);
+}
+.development .rich-body iframe[data-rich-evidence] {
+  display: block;
+  width: 100%;
+  height: var(--rich-frame-height);
+  border: var(--pref-line) solid var(--divider);
+}
+.development :is(.journey, .home-columns, .thread) .rich-body > * { margin: 0; }
+.development :is(.journey, .home-columns, .thread) .rich-body > * + * { margin-top: var(--block-gap, var(--talk-space-12)); }
+.development :is(.journey, .home-columns, .thread) .rich-body > :is(h2,h3,h4,h5,h6,.markdown-language) + * {
+  margin-top: var(--talk-space-6);
+}
+.development .rich-thread { margin-block: var(--speaker-gap); }
+.development .rich-thread:first-child { margin-top: 0; }
+.development .rich-thread > h2 { margin: 0 0 var(--block-gap); }
+.development .rich-thread .rich-update { margin-inline-start: var(--reading-inset); }
+.development .rich-update { min-width: 0; scroll-margin-block: var(--talk-space-12); }
+.development .rich-update + .rich-update { margin-top: var(--speaker-gap, var(--talk-space-24)); }
+.development .rich-page > h3 {
+  font: 600 1.08em/1.35 var(--font-display);
+  color: var(--ink);
+  margin: var(--talk-space-6) 0 var(--talk-space-16);
+}
+.development .rich-update > p { color: var(--ink-2); margin: var(--talk-space-4) 0; }
+.development .rich-update > :is(details,.rich-body) { margin-top: var(--block-gap, var(--talk-space-12)); }
+.development .rich-update summary { padding-block: var(--talk-space-6); cursor: pointer; }
+.development .rich-update details > .rich-body { margin-block: var(--talk-space-6) var(--talk-space-12); }
+.development .rich-update details > pre { margin-block: var(--talk-space-8); }
+.development .rich-update details > p { color: var(--ink-2); margin-block: var(--talk-space-6); }
+.development .rich-body figcaption { color: var(--ink-2); margin-top: var(--talk-space-6); }
+
+
+/* Give a report the reading width when the owner opens it. */
+.development .home-columns > section:has(.rich-page[open]) { grid-column: 1 / -1; }
