@@ -2046,3 +2046,28 @@ main-host.development {
 
 /* Give a report the reading width when the owner opens it. */
 .development .home-columns > section:has(.rich-page[open]) { grid-column: 1 / -1; }
+
+.development [data-crew] h3 {
+  margin: var(--talk-space-16) 0 var(--talk-space-4);
+  font: 600 1em/1.4 var(--font-display);
+  color: var(--ink);
+}
+.development [data-crew] ul { list-style: none; margin: 0; padding: 0; }
+.development [data-crew-role] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--talk-space-12);
+  border-top: var(--pref-line) solid var(--divider);
+  padding-block: var(--talk-space-8);
+}
+.development [data-crew-role] small {
+  display: inline-block;
+  max-width: 100%;
+  padding-inline-end: var(--talk-space-4);
+}
+.development [data-crew-role] strong { margin-inline-end: var(--talk-space-8); }
+.development [data-crew-role] > span { color: var(--ink-2); }
+@media (max-width: 36em) {
+  .development [data-crew-role] small { display: block; }
+}

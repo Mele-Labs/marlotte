@@ -14,6 +14,7 @@
 mod agent_turn;
 mod clock;
 mod events;
+#[allow(unexpected_cfgs)]
 mod engine;
 mod ids;
 mod reports;

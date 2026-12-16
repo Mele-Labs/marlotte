@@ -1,0 +1,388 @@
+//! One private offline Ship per Engine home. Only the local ticket host
+//! constructs Callers. Presence is advisory and never conveys execution rights.
+use super::Ctx;
+use crate::{ids::ulid, store::Internal};
+use marlotte_engine_api::{
+    crew::{
+        CheckIn, Delivery, Enrollment, Inbox, Member, Members, Message, MessageId, SendMessage,
+    },
+    Caller, CallerKind, EngineError, ErrorCode, Grants, NoInput, Via,
+};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+
+type Result<T> = std::result::Result<T, EngineError>;
+
+pub(super) fn open(db: &Connection) -> Result<()> {
+    // Outside the production migration sequence. Never recycle a ticket alias.
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS crew_alias (session TEXT PRIMARY KEY);
+         CREATE TABLE IF NOT EXISTS crew_member (
+           scope TEXT NOT NULL, role TEXT NOT NULL, provider TEXT NOT NULL,
+           session TEXT NOT NULL, status TEXT NOT NULL, epoch INTEGER NOT NULL,
+           refreshed INTEGER NOT NULL, PRIMARY KEY(scope,role));
+         CREATE UNIQUE INDEX IF NOT EXISTS crew_session ON crew_member(session) WHERE session <> '';
+         CREATE TABLE IF NOT EXISTS crew_mail (
+           id TEXT PRIMARY KEY, recipient TEXT NOT NULL, scope TEXT NOT NULL,
+           role TEXT NOT NULL, epoch INTEGER NOT NULL, sender_role TEXT NOT NULL,
+           sender TEXT NOT NULL, body TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS crew_unread ON crew_mail(recipient);
+         CREATE TABLE IF NOT EXISTS crew_ack (id TEXT PRIMARY KEY, sender TEXT NOT NULL);",
+    )
+    .internal()
+}
+
+fn slug(s: &str) -> bool {
+    (1..=64).contains(&s.len())
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn scope(s: &str) -> bool {
+    s == "ship" || matches!(s.split_once(':'), Some(("mission" | "voyage", name)) if slug(name))
+}
+
+fn denied() -> EngineError {
+    EngineError::new(
+        ErrorCode::Forbidden,
+        "This local crew identity cannot perform that operation.",
+    )
+}
+
+pub(super) fn authorize(
+    db: &Connection,
+    caller: &Caller,
+    op: &str,
+    mutation: bool,
+    key: Option<&str>,
+) -> Result<()> {
+    if caller.via != Via::Socket || caller.device.is_some() || caller.grants != Grants::all() {
+        return Err(denied());
+    }
+    match (caller.kind, caller.id.as_str(), op) {
+        (CallerKind::Service, "owner", "crew.list" | "crew.set")
+        | (CallerKind::Service, "observer", "crew.list") => {}
+        (
+            CallerKind::Agent,
+            id,
+            "crew.list" | "crew.send" | "crew.inbox" | "crew.ack" | "crew.presence" | "crew.leave"
+            | "crew.delivery",
+        ) if slug(id)
+            && db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM crew_member WHERE session=?1)",
+                    [id],
+                    |row| row.get::<_, bool>(0),
+                )
+                .internal()? => {}
+        _ => return Err(denied()),
+    }
+    if mutation
+        && !key.is_some_and(|k| {
+            (1..=128).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_graphic())
+        })
+    {
+        return Err(EngineError::bad_input(
+            "idempotency_key",
+            "Provide a stable local operation key.",
+        ));
+    }
+    Ok(())
+}
+
+fn fresh(member: &Member) -> bool {
+    matches!(member.status.as_str(), "available" | "busy")
+}
+
+fn member(row: &Row<'_>, now: i64) -> rusqlite::Result<Member> {
+    project(row, now, false)
+}
+
+fn project(row: &Row<'_>, now: i64, allow_timeout: bool) -> rusqlite::Result<Member> {
+    let mut result = Member {
+        scope: row.get(0)?,
+        role: row.get(1)?,
+        provider: row.get(2)?,
+        session: row.get(3)?,
+        status: row.get(4)?,
+        epoch: row.get(5)?,
+    };
+    let refreshed: i64 = row.get(6)?;
+    let age = now.saturating_sub(refreshed);
+    if fresh(&result) && (age < 0 || (!allow_timeout && age >= 300)) {
+        result.status = "unknown".into();
+    }
+    Ok(result)
+}
+
+fn lookup(ctx: &Ctx<'_>, scope: &str, role: &str, allow_timeout: bool) -> Result<Option<Member>> {
+    ctx.db
+        .query_row(
+            "SELECT scope,role,provider,session,status,epoch,refreshed
+        FROM crew_member WHERE scope=?1 AND role=?2",
+            params![scope, role],
+            |r| project(r, ctx.now_unix(), allow_timeout),
+        )
+        .optional()
+        .internal()
+}
+
+pub(super) fn list(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Members> {
+    let filter = (ctx.caller.kind == CallerKind::Agent).then_some(&ctx.caller.id);
+    let mut stmt = ctx
+        .db
+        .prepare(
+            "SELECT scope,role,provider,session,status,epoch,refreshed
+        FROM crew_member WHERE ?1 IS NULL OR scope=(SELECT scope FROM crew_member WHERE session=?1)
+        ORDER BY scope,role",
+        )
+        .internal()?;
+    let members = stmt
+        .query_map([filter], |row| member(row, ctx.now_unix()))
+        .internal()?
+        .collect::<rusqlite::Result<_>>()
+        .internal()?;
+    Ok(Members { members })
+}
+
+fn stale() -> EngineError {
+    EngineError::new(
+        ErrorCode::StaleRevision,
+        "Read the current crew epoch before making a decision.",
+    )
+}
+
+pub(super) fn set(ctx: &mut Ctx<'_>, mut m: Member) -> Result<Enrollment> {
+    let valid = match m.status.as_str() {
+        "vacant" => m.provider == "none" && m.session.is_empty(),
+        "available" | "busy" | "paused" | "unknown" => {
+            matches!(m.provider.as_str(), "codex" | "claude")
+                && slug(&m.session)
+                && !matches!(m.session.as_str(), "owner" | "observer")
+        }
+        _ => false,
+    };
+    if !valid || !scope(&m.scope) || !slug(&m.role) {
+        return Err(EngineError::bad_input(
+            "member",
+            "Invalid crew slot or session.",
+        ));
+    }
+    let old = lookup(ctx, &m.scope, &m.role, false)?;
+    if old.as_ref().map_or(0, |previous| previous.epoch) != m.epoch || m.epoch >= (1 << 53) - 1 {
+        return Err(stale());
+    }
+    if let Some(previous) = &old {
+        if previous.session == m.session {
+            if previous.provider != m.provider {
+                return Err(EngineError::refused(
+                    "provider_changed",
+                    "Use a fresh session for another provider.",
+                ));
+            }
+        } else if ctx
+            .db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM crew_mail WHERE recipient=?1)",
+                [&previous.session],
+                |row| row.get::<_, bool>(0),
+            )
+            .internal()?
+        {
+            return Err(EngineError::refused(
+                "unread",
+                "The current recipient still has unread messages.",
+            ));
+        }
+    }
+    if !m.session.is_empty()
+        && old.as_ref().is_none_or(|p| p.session != m.session)
+        && ctx
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO crew_alias(session) VALUES(?1)",
+                [&m.session],
+            )
+            .internal()?
+            != 1
+    {
+        return Err(EngineError::refused(
+            "alias_used",
+            "Use a new session alias.",
+        ));
+    }
+    m.epoch += 1;
+    ctx.db
+        .execute(
+            "INSERT INTO crew_member(scope,role,provider,session,status,epoch,refreshed)
+        VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(scope,role) DO UPDATE SET
+        provider=excluded.provider,session=excluded.session,status=excluded.status,
+        epoch=excluded.epoch,refreshed=excluded.refreshed",
+            params![
+                m.scope,
+                m.role,
+                m.provider,
+                m.session,
+                m.status,
+                m.epoch,
+                ctx.now_unix()
+            ],
+        )
+        .internal()?;
+    Ok(Enrollment { member: m })
+}
+
+// The stored status, not the expired projection, determines renewal rights.
+// Neither the target nor the provider comes from the agent.
+pub(super) fn presence(ctx: &mut Ctx<'_>, input: CheckIn) -> Result<Enrollment> {
+    if !matches!(input.status.as_str(), "available" | "busy" | "paused") {
+        return Err(EngineError::bad_input(
+            "status",
+            "Expected available, busy or paused.",
+        ));
+    }
+    if input.epoch == 0 || input.epoch >= (1 << 53) - 1 {
+        return Err(stale());
+    }
+    let updated = ctx
+        .db
+        .query_row(
+            "UPDATE crew_member SET status=?1, refreshed=?2, epoch=epoch+1
+         WHERE session=?3 AND epoch=?4 AND status IN ('available','busy')
+         RETURNING scope,role,provider,session,status,epoch,refreshed",
+            params![input.status, ctx.now_unix(), ctx.caller.id, input.epoch],
+            |row| member(row, ctx.now_unix()),
+        )
+        .optional()
+        .internal()?;
+    match updated {
+        Some(member) => Ok(Enrollment { member }),
+        None => Err(EngineError::refused(
+            "presence_held",
+            "Check the current epoch and owner status.",
+        )),
+    }
+}
+
+pub(super) fn send(ctx: &mut Ctx<'_>, msg: SendMessage) -> Result<MessageId> {
+    queue(ctx, msg, false)
+}
+
+pub(super) fn leave(ctx: &mut Ctx<'_>, msg: SendMessage) -> Result<MessageId> {
+    queue(ctx, msg, true)
+}
+
+// Only the recipient lease can lapse for a deferred note. Neither operation
+// refreshes a session, grants work or changes the recipient of a prior note.
+fn queue(ctx: &mut Ctx<'_>, msg: SendMessage, allow_timeout: bool) -> Result<MessageId> {
+    if msg.body.trim().is_empty() || msg.body.len() > 4096 || msg.body.contains('\0') {
+        return Err(EngineError::bad_input(
+            "body",
+            "Provide up to 4096 bytes of message text.",
+        ));
+    }
+    let sender = ctx
+        .db
+        .query_row(
+            "SELECT scope,role,provider,session,status,epoch,refreshed
+        FROM crew_member WHERE session=?1",
+            [&ctx.caller.id],
+            |row| member(row, ctx.now_unix()),
+        )
+        .optional()
+        .internal()?
+        .ok_or_else(denied)?;
+    if sender.scope != msg.scope {
+        return Err(denied());
+    }
+    let target = lookup(ctx, &msg.scope, &msg.role, allow_timeout)?.ok_or_else(stale)?;
+    if target.epoch != msg.epoch {
+        return Err(stale());
+    }
+    if !fresh(&sender) || !fresh(&target) {
+        return Err(EngineError::refused(
+            "unavailable",
+            "The sender or recipient is unavailable for this operation.",
+        ));
+    }
+    let id = format!("msg_{}", ulid(ctx.now));
+    ctx.db
+        .execute(
+            "INSERT INTO crew_mail(id,recipient,scope,role,epoch,sender_role,sender,body)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![
+                id,
+                target.session,
+                target.scope,
+                target.role,
+                target.epoch,
+                sender.role,
+                sender.session,
+                msg.body
+            ],
+        )
+        .internal()?;
+    Ok(MessageId { id })
+}
+
+pub(super) fn inbox(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Inbox> {
+    let mut stmt = ctx
+        .db
+        .prepare(
+            "SELECT id,scope,role,epoch,sender_role,sender,body
+        FROM crew_mail WHERE recipient=?1 ORDER BY rowid LIMIT 32",
+        )
+        .internal()?;
+    let messages = stmt
+        .query_map([&ctx.caller.id], |r| {
+            Ok(Message {
+                id: r.get(0)?,
+                scope: r.get(1)?,
+                role: r.get(2)?,
+                epoch: r.get(3)?,
+                from: r.get(4)?,
+                session: r.get(5)?,
+                body: r.get(6)?,
+            })
+        })
+        .internal()?
+        .collect::<rusqlite::Result<_>>()
+        .internal()?;
+    Ok(Inbox { messages })
+}
+
+pub(super) fn ack(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<MessageId> {
+    let sender: String = ctx
+        .db
+        .query_row(
+            "DELETE FROM crew_mail WHERE recipient=?1 AND id=?2 RETURNING sender",
+            params![ctx.caller.id, msg.id],
+            |row| row.get(0),
+        )
+        .optional()
+        .internal()?
+        .ok_or_else(|| EngineError::not_found("No such unread message for this recipient."))?;
+    ctx.db
+        .execute(
+            "INSERT INTO crew_ack(id,sender) VALUES(?1,?2)",
+            params![msg.id, sender],
+        )
+        .internal()?;
+    Ok(msg)
+}
+
+pub(super) fn delivery(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<Delivery> {
+    let status = ctx
+        .db
+        .query_row(
+            "SELECT 'pending' FROM crew_mail WHERE sender=?1 AND id=?2
+         UNION ALL SELECT 'acknowledged' FROM crew_ack WHERE sender=?1 AND id=?2",
+            params![ctx.caller.id, msg.id],
+            |row| row.get(0),
+        )
+        .optional()
+        .internal()?
+        .ok_or_else(|| EngineError::not_found("No such message for this sender."))?;
+    Ok(Delivery { id: msg.id, status })
+}

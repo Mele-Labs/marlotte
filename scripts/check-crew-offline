@@ -1,0 +1,153 @@
+#!/usr/bin/env -S python3 -I -B
+"""Exercise the real offline Engine, CLI and MCP stdio with synthetic participants.
+Usage: scripts/check-crew-offline /absolute/crew /absolute/new-ship
+Use a private disposable directory. Never supply an existing Ship.
+"""
+from pathlib import Path
+import json
+import subprocess
+import sys
+
+exe, ship = map(Path, sys.argv[1:])
+assert exe.is_absolute() and ship.is_absolute() and not ship.exists()
+if not __debug__:
+    raise SystemExit("Assertions must be enabled")
+
+
+def run(*args, data="", success=True):
+    p = subprocess.run([exe, *args], input=data, text=True, capture_output=True,
+                       env={}, timeout=10)
+    assert (p.returncode == 0) == success, (p.returncode, p.stderr[:160])
+    return p.stdout
+
+
+def ticket(actor):
+    return ship / "tickets" / actor
+
+
+def call(actor, op, **args):
+    return json.loads(run("call", ship, ticket(actor), "crew." + op, data=json.dumps(args)))
+
+
+def mcp(actor, op, **args):
+    # A fresh process for every exchange tests discovery after cold start.
+    req = [{"id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18",
+            "clientInfo": {"name": "test", "version": "1"}, "capabilities": {}}},
+           {"method": "notifications/initialized"},
+           {"id": 2, "method": "tools/list"},
+           {"id": 3, "method": "tools/call", "params": {"name": "crew." + op, "arguments": args}}]
+    stream = "".join(json.dumps(dict(row, jsonrpc="2.0")) + "\n" for row in req)
+    raw = run("mcp", ship, ticket(actor), data=stream)
+    assert str(ship) not in raw and ticket(actor).read_text().split()[1] not in raw
+    hello, catalogue, response = map(json.loads, raw.splitlines())
+    assert hello["result"]["protocolVersion"] == "2025-06-18"
+    tools = {t["name"]: t["inputSchema"] for t in catalogue["result"]["tools"]}
+    assert "crew.set" not in tools
+    if actor in ("observer", "owner"):
+        assert set(tools) == {"crew.list"}
+    else:
+        assert "idempotency_key" in tools["crew.send"]["required"]
+    if "crew." + op not in tools:
+        assert "error" in response
+        return None
+    return json.loads(response["result"]["content"][0]["text"])
+
+
+def enroll(role, alias, provider, scope="ship", epoch=0, status="available"):
+    if alias and not ticket(alias).exists():
+        run("issue", ship, ticket("owner"), alias)
+    return call("owner", "set", role=role, session=alias, status=status, provider=provider,
+                scope=scope, epoch=epoch, idempotency_key="set-" + role + "-" + str(epoch) + "-" + (alias or "none"))
+
+
+run("init", ship)
+run("init", ship, success=False)
+assert mcp("observer", "list")["result"]["members"] == []
+assert mcp("observer", "send") is None
+run("issue", ship, ticket("observer"), "not-a-member", success=False)
+for role, alias, provider in [("first-mate", "prior", "codex"), ("ux-principal", "design", "codex"),
+                              ("architecture", "build", "codex")]:
+    assert enroll(role, alias, provider)["ok"]
+assert enroll("ux-principal", "other", "codex", "mission:desktop", status="unknown")["ok"]
+assert enroll("reviewer", "", "none", "voyage:startup", status="vacant")["ok"]
+assert len(mcp("observer", "list")["result"]["members"]) == 5
+assert len(call("design", "list")["result"]["members"]) == 3
+assert not call("design", "send", scope="mission:desktop", role="ux-principal",
+                epoch=1, body="Out of scope", idempotency_key="outside")["ok"]
+print("PASS observer, scope and duplicate role names")
+assert enroll("first-mate", "successor", "claude", epoch=1)["ok"]
+assert not call("prior", "list")["ok"]
+assert mcp("successor", "set") is None
+rows = mcp("successor", "list")["result"]["members"]
+ux, = [r for r in rows if r["role"] == "ux-principal"]
+assert ux["provider"] == "codex" and ux["session"] == "design"
+note = dict(scope=ux["scope"], role=ux["role"], epoch=ux["epoch"],
+            body="Please review the recorded layout. No execution requested.", idempotency_key="note")
+sent = mcp("successor", "send", **note)
+assert sent["ok"] and call("successor", "send", **note) == sent
+assert not call("successor", "send", **dict(note, body="Changed"))["ok"]
+assert mcp("successor", "delivery", **sent["result"])["result"]["status"] == "pending"
+assert not call("build", "delivery", **sent["result"])["ok"]
+assert not enroll("ux-principal", "another", "codex", epoch=1)["ok"]
+message, = call("design", "inbox")["result"]["messages"]
+assert message["body"] == note["body"] and message["session"] == "successor"
+assert message["id"] == sent["result"]["id"]
+assert not call("build", "ack", id=message["id"], idempotency_key="wrong")["ok"]
+assert call("design", "ack", id=message["id"], idempotency_key="read")["ok"]
+assert call("successor", "delivery", **sent["result"])["result"]["status"] == "acknowledged"
+assert mcp("design", "inbox")["result"]["messages"] == []
+reply = call("design", "send", scope="ship", role="first-mate", epoch=2,
+             body="Recorded. No action taken.", idempotency_key="reply")
+assert reply["ok"]
+answer, = mcp("successor", "inbox")["result"]["messages"]
+assert answer["id"] == reply["result"]["id"] and answer["from"] == "ux-principal"
+assert mcp("successor", "ack", id=answer["id"], idempotency_key="received")["ok"]
+assert not call("design", "send", scope="ship", role="first-mate", epoch=1,
+                body="Stale", idempotency_key="stale")["ok"]
+print("PASS simulated Claude successor, Codex peer, stale fencing, CLI/MCP receipt replay, pending mail and reply")
+refresh = dict(epoch=1, status="busy", idempotency_key="check-in")
+checked = mcp("design", "presence", **refresh)
+assert checked["result"]["member"]["epoch"] == 2
+assert checked == call("design", "presence", **refresh)
+assert enroll("ux-principal", "design", "codex", epoch=2, status="paused")["ok"]
+assert not mcp("design", "presence", epoch=3, status="available", idempotency_key="paused")["ok"]
+assert not mcp("successor", "send", **dict(note, epoch=3, idempotency_key="blocked"))["ok"]
+assert call("successor", "delivery", **sent["result"])["result"]["status"] == "acknowledged"
+assert mcp("design", "inbox")["result"]["messages"] == []
+assert not any(v["status"] == "available" for v in call("observer", "list")["result"]["members"]
+               if v["role"] == "ux-principal")
+print("PASS self check-in, stable receipt, explicit pause and no replay")
+assert not call("successor", "leave", **dict(note, epoch=3, idempotency_key="pause-leave"))["ok"]
+queued = mcp("successor", "leave", **dict(note, role="architecture", idempotency_key="later"))
+assert queued["ok"]
+assert call("build", "ack", idempotency_key="later-read", **queued["result"])["ok"]
+assert mcp("successor","delivery",**queued["result"])["result"]["status"] == "acknowledged"
+print("PASS sender-only delivery state and explicitly queued note")
+print("Receipts", sent["receipt"]["id"], reply["receipt"]["id"])
+
+
+# Independent CLI processes must agree on the committed receipt.
+from concurrent.futures import ThreadPoolExecutor
+def submit(_):
+    return call("successor", "send", **dict(note, role="architecture", idempotency_key="simultaneous"))
+with ThreadPoolExecutor(max_workers=4) as pool:
+    replies = list(pool.map(submit, range(8)))
+assert replies[0]["ok"] and all(r == replies[0] for r in replies)
+one, = call("build", "inbox")["result"]["messages"]
+assert one["id"] == replies[0]["result"]["id"]
+assert call("build", "ack", id=one["id"], idempotency_key="final")["ok"]
+print("PASS eight local submissions, one message, one receipt")
+
+# A different Ship, a symlink or a changed ticket cannot select this actor.
+foreign = ship.with_name(ship.name + "-other")
+run("init", foreign)
+run("list", ship, foreign / "tickets" / "observer", success=False)
+link = foreign / "link"
+link.symlink_to(ticket("observer"))
+run("list", ship, link, success=False)
+run("call", ship, ticket("observer"), "crew.set", data="{}", success=False)
+run("call", ship, ticket("design"), "settings.set", data="{}", success=False)
+run("call", ship, ticket("design"), "crew.list", data=" " * 8193, success=False)
+run("mcp", ship, ticket("observer"), data=" " * 8193, success=False)
+assert call("observer", "list")["ok"]
+print("PASS foreign and linked tickets, oversize input and operation isolation")

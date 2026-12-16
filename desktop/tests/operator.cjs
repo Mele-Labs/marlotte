@@ -97,6 +97,16 @@ app.whenReady().then(async () => {
   }
   log('Initial view '+JSON.stringify(await run('({head:document.querySelector("[data-operator]")?.dataset.head,hidden:document.querySelector(".journey")?.hidden,notice:document.querySelector("#build-status")?.textContent})')))
   await until(() => run('!!document.querySelector(".journey:not([hidden]) [data-operator]")'))
+  if (pkg.buildPlan.operator.crew) {
+    const members = await run('offlineVoyage.observe().then(s=>s.crew)')
+    assert(members?.length && !JSON.stringify(members).includes(pkg.buildPlan.operator.crew.root))
+    const displayed = await run('Array.from(document.querySelectorAll("[data-crew-role]"),el=>[el.dataset.scope,el.dataset.crewRole,el.dataset.status,Number(el.dataset.epoch)])')
+    assert.deepEqual(displayed.sort(),members.map(m=>[m.scope,m.role,m.status,m.epoch]).sort())
+    await run('document.querySelector("[data-crew]").scrollIntoView({block:"center",behavior:"instant"})')
+    await sleep(140)
+    fs.writeFileSync(base+'/crew.png',(await wc.capturePage()).toPNG())
+    log('PASS observed '+members.length+' scoped crew roles')
+  }
   const seen = new Set()
   const observe = async () => {
     const head = await run('document.querySelector("[data-operator]")?.dataset.head')
