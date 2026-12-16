@@ -12,8 +12,8 @@ async function test() {
   const base = fs.mkdtempSync(join(tmpdir(), 'voyage-port-'))
   const node = process.execPath
   console.log('Evidence', base)
-  for (const first of ['grant', 'delegate']) {
-    const root = join(base, first)
+  {
+    const root = join(base, 'ordered')
     const events = []
     const options = { root, engine, node, onChange(s) { events.push(s) } }
     const p = await openVoyage(options)
@@ -28,11 +28,15 @@ async function test() {
       assert.equal((await command('approve')).head, 3)
       const delegate = { step: 'compare', worker: 'mcp' }
       await assert.rejects(command('delegate', { ...delegate, worker:'other' }))
-      const pending = command(first, first === 'delegate' ? delegate : {})
-      await assert.rejects(command(first, first === 'delegate' ? delegate : {}))
+      await assert.rejects(command('delegate', delegate))
+      assert.equal((await p.read()).head, 3)
+      assert(!fs.readdirSync(root).some(f=>f.startsWith('release-')))
+      const pending = command('grant')
+      await assert.rejects(command('grant'))
       const intermediate = await pending
-      assert.equal(intermediate.view.attempts.length, first === 'delegate' ? 0 : 1)
-      await command(first === 'delegate' ? 'grant' : 'delegate', first === 'grant' ? delegate : {})
+      assert.equal(intermediate.view.attempts.length, 1)
+      assert.equal(intermediate.view.steps[0].phase, 'passed')
+      await command('delegate', delegate)
       latest = await p.idle()
       assert.equal(latest.error, null)
       assert.deepEqual(latest.view.attempts.map(a=>[a.worker,a.phase]), [['cli','passed'],['mcp','passed']])
@@ -48,7 +52,7 @@ async function test() {
       await assert.rejects(p.artifact({...key,manifest:'0'.repeat(64)}))
       await assert.rejects(p.artifact({...key,index:-1}))
       await assert.rejects(p.artifact({...key,path:'index.html'}))
-      console.log(first, latest.head, latest.artifacts.map(a=>a.kind), events.length)
+      console.log('ordered', latest.head, latest.artifacts.map(a=>a.kind), events.length)
     } finally {
       const close = await p.close()
       console.log('Closed', close.closed, close.held)
@@ -89,8 +93,9 @@ async function test() {
     fs.writeFileSync(asset, 'changed', {flag:'wx',mode:0o600})
     const ref = {attempt:item.attempt,manifest:item.manifest,index:item.index}
     await assert.rejects(port.artifact(ref))
+    await assert.rejects(port.command({op:'delegate',head:result.head,step:'compare',worker:'mcp'}))
     const current = await port.read()
-    assert(current.error && current.artifacts.length === 0)
+    assert(current.error && current.artifacts.length === 0 && current.head === 10)
     assert.equal(current.view.attempts[0].phase, 'passed')
   } finally { assert((await port.close()).closed) }
   const cutRoot = join(base, 'cut')

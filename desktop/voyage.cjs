@@ -29,6 +29,7 @@ function checkPlan(state) {
 
 exports.goal = goal
 exports.openVoyage = async function openVoyage({ root, engine, node, resume = false, onChange = () => {} }) {
+  let restoredHead
   let api, state, error = null, busy = false, held = false, closing = false
   let queue = Promise.resolve(), shutdown
   function serialize(fn) {
@@ -51,7 +52,8 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
         error = 'An evidence file is missing or has changed. The original review is preserved.'
       }
     }
-    return structuredClone({ ...state, artifacts, busy, error })
+    const continueStep = !busy && !held && !closing && !error ? unused()?.id ?? null : null
+    return structuredClone({ ...state, artifacts, busy, error, continueStep })
   }
   function notify() {
     if (state && !closing) {
@@ -78,6 +80,7 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
     api = await connect({ root, engine, resume, disconnect })
     state = await api.snapshot()
     checkPlan(state)
+    if (resume) restoredHead = state.head
   } catch {
     await api?.close().catch(() => {})
     throw Error('Cannot open the verified offline Voyage session.')
@@ -100,6 +103,30 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
     assert.deepEqual(result.attempt, state.view.attempts.find(a => a.id === attempt))
     return result.attempt
   }
+  function sourcePassed() {
+    const source = state.view.steps[0]
+    const attempt = state.view.attempts.find(a => a.id === source?.attempt)
+    return source?.phase === 'passed' && attempt?.step === 'source' &&
+      attempt.verification?.outcome === 'passed' && attempt.bundle?.status === 'intact' &&
+      attempt.verification.manifest === attempt.bundle.manifest
+  }
+  async function sourceRows() {
+    assert(sourcePassed())
+    const input = await observe(state.view.steps[0].attempt)
+    const items = store.load(api.session, input)
+    verify('source', items)
+    return JSON.parse(items[0].files[0].bytes)
+  }
+  function eligible(id) {
+    const v = state.view
+    const step = v.steps.find(s => s.id === id)
+    if (!step?.granted || step.attempt || step.phase !== 'eligible' || !v.approved) return
+    if (id === 'source' && !step.delegate && v.eligible.includes(id)) return step
+    if (id === 'compare' && sourcePassed() && step.delegate === 'mcp' && v.delegated.includes(id)) return step
+  }
+  function unused() {
+    if (state.head === restoredHead) return eligible('source') || eligible('compare')
+  }
   async function run(step) {
     const role = step.delegate || step.worker
     const generation = step.delegate ? { generation: step.generation } : {}
@@ -110,16 +137,10 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
     const start = await change(role, 'start', ref)
     const a = start.attempts.find(item => item.id === attempt)
     assert(a.worker === role && a.step === step.id && a.phase === 'started' && a.generation === step.generation)
-    let rows = pages
-    if (step.id === 'compare') {
-      const source = start.steps.find(s => s.id === 'source')
-      const input = await observe(source.attempt)
-      assert(input.phase === 'passed' && input.bundle.status === 'intact')
-      const items = store.load(api.session, input)
-      verify('source', items)
-      rows = JSON.parse(items[0].files[0].bytes)
-    }
-    // Original permit only. A read, reconnect or replay never visits here.
+    const rows = step.id === 'compare' ? await sourceRows() : pages
+    // A committed start permit is not proof of continued writer custody.
+    // Fail closed on a disconnect at the release boundary.
+    assert.deepEqual(await api.snapshot(), state)
     live()
     directory(join(root, 'worker'))
     save(join(root, 'release-' + attempt), { ...ref, role, step: step.id, session: api.session, head: state.head })
@@ -146,15 +167,6 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
     }
     await owner('verify', { ...basis, outcome, evidence })
   }
-  async function advance() {
-    for (const recipe of steps) {
-      if (closing || held) break
-      const v = state.view
-      const s = v.steps.find(item => item.id === recipe.id)
-      const authorized = s?.delegate ? v.delegated : v.eligible
-      if (authorized.includes(recipe.id)) await run(s)
-    }
-  }
   function validate(c) {
     if (!c || busy || c.head !== state.head) throw Error(stale)
     const v = state.view
@@ -163,7 +175,8 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
     if (c.op === 'approve' && keys(c, 'head op') && v.plan === 1 && !v.approved) return
     if (c.op === 'grant' && keys(c, 'head op') && v.approved &&
         !v.steps[0].granted && !v.steps[0].attempt) return
-    if (c.op === 'delegate' && keys(c, 'head op step worker') && c.step === 'compare' && c.worker === 'mcp' &&
+    if (c.op === 'continue' && keys(c, 'head op') && !error && unused()) return
+    if (c.op === 'delegate' && sourcePassed() && !error && keys(c, 'head op step worker') && c.step === 'compare' && c.worker === 'mcp' &&
         v.approved && !v.steps[1].delegate && !v.steps[1].attempt) return
     throw Error('That action is unavailable for this offline plan.')
   }
@@ -180,9 +193,23 @@ exports.openVoyage = async function openVoyage({ root, engine, node, resume = fa
           await owner('create', { goal })
           await change('mcp', 'propose', { steps })
         } else if (c.op === 'approve') await owner('approve', { plan: 1 })
-        else if (c.op === 'grant') await owner('grant', { plan: 1, step: 'source' })
-        else await owner('delegate', { plan: 1, step: 'compare', worker: 'mcp' })
-        if (c.op === 'grant' || c.op === 'delegate') await advance()
+        else {
+          // A grant and its claim are separate commits. A clean quit can
+          // leave the former intact. Only an explicit continuation claims it.
+          const id = c.op === 'continue' ? unused().id : c.op === 'grant' ? 'source' : 'compare'
+          if (id === 'compare') {
+            await sourceRows()
+            live()
+          }
+          if (c.op === 'grant') await owner('grant', { plan: 1, step: id })
+          if (c.op === 'delegate') await owner('delegate', { plan: 1, step: id, worker: 'mcp' })
+          if (!closing) {
+            live()
+            const step = eligible(id)
+            assert(step)
+            await run(step)
+          }
+        }
       } catch (e) {
         if (e.confirmed) error = stale
         else disconnect()
