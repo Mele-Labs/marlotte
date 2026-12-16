@@ -33,12 +33,65 @@ function load(dir, name) {
   safe(file, false)
   return JSON.parse(fs.readFileSync(file, 'utf8'))
 }
-function project(dir, scope, s, objective) {
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex')
+function stagedReview(pkg) {
+  const pin = pkg.buildPlan.review
+  if (!pin) return
+  const bytes = fs.readFileSync(path.join(__dirname, 'review.json'))
+  assert(bytes.length <= 480 * 1024 && sha(bytes) === pin.digest)
+  const body = JSON.parse(bytes)
+  const { assignment, snapshot, step, inputDigest, report, evidence } = body
+  assert.deepEqual(body, { assignment, snapshot, step, inputDigest, report, evidence })
+  assert(inputDigest === pin.inputDigest && /^[a-f0-9]{64}$/.test(inputDigest))
+  assert(assignment === 'architecture-recovery' && step === 'architecture')
+  assert(snapshot === '01d20f6addb7b507a9002f59a49ece4d6589487b')
+  assert(Array.isArray(report.findings) && Array.isArray(report.limits))
+  for (const text of [report.summary, ...report.findings, ...report.limits])
+    assert(typeof text === 'string' && text.trim() && Buffer.byteLength(text) <= 4096)
+  assert(Array.isArray(evidence) && evidence.length && evidence.length <= 8)
+  let total = 0
+  const names = new Set()
+  for (const { name, base64 } of evidence) {
+    assert(typeof name === 'string' && /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/.test(name))
+    assert(name.length <= 128 && !names.has(name.toLowerCase()))
+    names.add(name.toLowerCase())
+    const data = Buffer.from(base64, 'base64')
+    total += data.length
+    assert(total <= 256 * 1024 && data.toString('base64') === base64)
+  }
+  return { body, digest: pin.digest }
+}
+
+function returnedFiles(result, manifest) {
+  const types = { html: 'text/html', css: 'text/css', js: 'text/javascript' }
+  const files = result.evidence.map(({ name, base64 }) => {
+    const bytes = Buffer.from(base64, 'base64')
+    const type = types[name.split('.').pop()] || 'application/octet-stream'
+    return { name, bytes, sha256: sha(bytes), size: bytes.length, type }
+  })
+  const groups = []
+  const hasIndex = files.some(f => f.name === 'index.html')
+  for (const f of files) {
+    if (hasIndex && ['text/css', 'text/javascript'].includes(f.type)) continue
+    const active = f.name === 'index.html'
+    const plain = /\.(txt|md)$/i.test(f.name)
+    groups.push({
+      index: groups.length, attempt: result.id, manifest, worker: 'architecture',
+      step: result.step, generation: null, status: 'intact', candidate: result.snapshot,
+      revision: 'Plan 1', title: active ? 'Recovery walkthrough' : f.name,
+      kind: active ? 'interactive' : plain ? 'text' : 'opaque',
+      files: active ? files.filter(x => x === f || ['text/css','text/javascript'].includes(x.type)) : [f],
+    })
+  }
+  return groups
+}
+
+function project(dir, scope, s, objective, review, result) {
   assert(typeof objective === 'string' && objective.trim() && objective.length <= 1024)
   assert(s.scope === scope && s.ship === 'Marlotte' && s.voyage === 'Build Marlotte')
   const head = s.head
   assert(
-    [0, 1, 2].includes(head) && s.approved === (head === 2) && s.plan === (head === 0 ? null : 1),
+    [0, 1, 2, 3].includes(head) && s.approved === (head >= 2) && s.plan === (head === 0 ? null : 1),
   )
   assert(
     Array.isArray(s.steps) &&
@@ -53,7 +106,7 @@ function project(dir, scope, s, objective) {
     return { id, title, owner, dependsOn }
   })
   assert(Array.isArray(s.receipts) && s.receipts.length === head)
-  for (const [i, op] of ['start', 'approve'].entries()) {
+  for (const [i, op] of ['start', 'approve', 'import'].entries()) {
     if (i >= head) {
       assert(!fs.existsSync(path.join(dir, op)))
       continue
@@ -61,16 +114,34 @@ function project(dir, scope, s, objective) {
     const { id } = s.receipts[i]
     assert(/^[0-9a-f]{32}$/.test(id))
     assert.deepEqual(s.receipts[i], { op, id, head: i + 1 })
-    assert.deepEqual(load(dir, op), { op, id, scope, head: i, ...(i ? { plan: 1 } : {}) })
+    const intent = { op, id, scope, head: i, ...(i ? { plan: 1 } : {}) }
+    if (op === 'import') {
+      assert(review)
+      assert.deepEqual(load(dir, op), { ...intent, digest: review.digest })
+      assert.deepEqual(result, { ...intent, ...review.body, origin: 'external', verified: false })
+    } else assert.deepEqual(load(dir, op), intent)
   }
-  return {
+  assert((head === 3) === (result !== undefined))
+  if (review) assert(steps.length === 0 || steps[0].id === review.body.step)
+  const files = result ? returnedFiles(result, review.digest) : []
+  const artifacts = files.map(item => ({
+    ...item, files: item.files.map(({ name, size, sha256 }) => ({ name, size, sha256 })),
+  }))
+  const receipt = result && {
+    id: result.id, report: result.report, inputDigest: result.inputDigest,
+    assignment: result.assignment, step: result.step, snapshot: result.snapshot,
+  }
+  return { files, state: {
     head,
     name: s.voyage,
     goal: objective,
     busy: false,
-    artifacts: [],
-    build: { approved: s.approved, revision: s.plan, steps },
-  }
+    artifacts,
+    build: { approved: s.approved, revision: s.plan, steps,
+      ...(review && head === 2 ? { available: true } : {}),
+      ...(receipt ? { receipt } : {}),
+    },
+  } }
 }
 async function connect(pkg, changed) {
   const {
@@ -82,20 +153,22 @@ async function connect(pkg, changed) {
     path.isAbsolute(engine) && fs.realpathSync(engine) === engine && fs.statSync(engine).isFile(),
   )
   assert(!(fs.statSync(engine).mode & 0o022) && digest(engine) === pin)
+  const review = stagedReview(pkg)
   const dir = path.join(base, 'build-session')
   const fresh = !fs.existsSync(path.join(base, 'build-enrollment'))
   if (fresh) {
     assert(!fs.existsSync(dir))
-    save(base, 'build-enrollment', { scope: nonce(), pin })
+    save(base, 'build-enrollment', { scope: nonce(), pin, ...(review ? { review: review.digest } : {}) })
     fs.mkdirSync(dir, { mode: 0o700 })
   }
   safe(dir, true)
   const enrollment = load(base, 'build-enrollment')
   const { scope } = enrollment
+  assert(enrollment.review === review?.digest)
   assert(enrollment.pin === pin && /^[a-f0-9]{32}$/.test(scope))
   const db = path.join(dir, 'store')
   if (!fresh) safe(db, true)
-  const proc = spawn(engine, [fresh ? 'create' : 'open', db, scope], {
+  const proc = spawn(engine, [fresh ? 'create' : 'open', db, scope, ...(review ? [review.body.inputDigest] : [])], {
     cwd: dir,
     env: { HOME: dir, TMPDIR: dir, PATH: '/usr/bin:/bin' },
     stdio: ['pipe', 'pipe', 'ignore'],
@@ -125,15 +198,15 @@ async function connect(pkg, changed) {
   proc.stdout.setEncoding('utf8')
   proc.stdout.on('data', (chunk) => {
     buffer += chunk
-    if (!pending || buffer.length > 65536) return lose()
+    if (!pending || buffer.length > (review ? 524288 : 65536)) return lose()
     if (!buffer.includes('\n')) return
     try {
       assert(buffer.indexOf('\n') === buffer.length - 1)
       const reply = JSON.parse(buffer)
       buffer = ''
       assert(reply.ok === true && reply.replayed === false)
-      const value = project(dir, scope, reply.state, reply.objective)
-      if (pending.expected !== undefined) assert.equal(value.head, pending.expected)
+      const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn)
+      if (pending.expected !== undefined) assert.equal(value.state.head, pending.expected)
       pending.finish(value)
     } catch {
       lose()
@@ -156,20 +229,27 @@ async function connect(pkg, changed) {
   }
   let state = await ask({ op: 'read' })
   return {
-    read: () => (held || closing ? null : state),
+    read: () => (held || closing ? null : state?.state ?? null),
+    file(attempt, manifest, index) {
+      assert(!held && !closing && Number.isSafeInteger(index))
+      const item = state.files[index]
+      assert(item && item.attempt === attempt && item.manifest === manifest)
+      return item
+    },
     async act(op, head) {
       if (
         held ||
         closing ||
         pending ||
-        state?.head !== head ||
-        !((op === 'start' && head === 0) || (op === 'approve' && head === 1))
+        state?.state.head !== head ||
+        !((op === 'start' && head === 0) || (op === 'approve' && head === 1) || (op === 'import' && head === 2 && review))
       )
         return false
       try {
-        const intent = { op, scope, id: nonce(), head, ...(op === 'approve' ? { plan: 1 } : {}) }
-        save(dir, op, intent)
-        const next = await ask(intent, head + 1)
+        const intent = { op, scope, id: nonce(), head, ...(op !== 'start' ? { plan: 1 } : {}) }
+        const importing = op === 'import'
+        save(dir, op, importing ? { ...intent, digest: review.digest } : intent)
+        const next = await ask(importing ? { ...intent, ...review.body } : intent, head + 1)
         if (!next || held) return false
         state = next
         // The sole window reads the committed projection when its command resolves.
@@ -195,8 +275,58 @@ async function connect(pkg, changed) {
   }
 }
 exports.open = async function open(pkg, handle, broadcast) {
-  const port = await connect(pkg, () => broadcast('voyage-changed')).catch(() => null)
+  let view, opening
+  function dismiss() {
+    if (opening) opening.cancelled = true
+    view?.close()
+  }
+  const port = await connect(pkg, () => {
+    dismiss()
+    broadcast('voyage-changed')
+  }).catch(() => null)
   handle('voyage-read', () => port?.read() ?? null)
   handle('voyage-action', (_, ...args) => (args.length === 2 && port ? port.act(...args) : false))
-  return { dismiss() {}, close: () => port?.close() }
+  if (pkg.buildPlan.review) {
+    handle('voyage-close', dismiss)
+    handle('voyage-file', async (sender, ...args) => {
+      const [op, attempt, manifest, index] = args
+      assert(args.length === 4 && !view && !opening)
+      const item = port.file(attempt, manifest, index)
+      if (op === 'read') {
+        assert(item.kind === 'text')
+        return item.files[0].bytes.toString('utf8')
+      }
+      if (op === 'copy') {
+        const dir = fs.mkdtempSync(path.join(pkg.base, 'original-'))
+        const parts = item.files.map(({ bytes, ...data }, i) => {
+          const file = 'part-' + (i + 1) + '.bin'
+          fs.writeFileSync(path.join(dir, file), bytes, { flag: 'wx', mode: 0o600 })
+          return { ...data, file }
+        })
+        save(dir, 'index.json', { attempt, manifest, index, parts })
+        return dir
+      }
+      assert(op === 'open' && item.kind === 'interactive')
+      const parent = require('electron').BrowserWindow.fromWebContents(sender)
+      assert(parent)
+      const token = (opening = { cancelled: false })
+      try {
+        const result = await require('./artifact.cjs').mount(item, reason => {
+          token.cancelled = true
+          view = undefined
+          if (!sender.isDestroyed()) sender.send('voyage-dismissed', reason)
+        }, parent)
+        if (token.cancelled || sender.isDestroyed() || !port.read()) {
+          result.close()
+          return false
+        }
+        view = result
+        result.wc.focus()
+        return true
+      } finally {
+        opening = undefined
+      }
+    })
+  }
+  return { dismiss, close() { dismiss(); return port?.close() } }
 }

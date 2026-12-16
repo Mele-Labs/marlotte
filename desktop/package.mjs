@@ -78,6 +78,15 @@ if (building) {
   assert.equal(sha(read(helper)), digest)
   buildPlan = {version:1, engine:helper, digest}
   emit('build.cjs', read(desktop + '/build.cjs'))
+  if (process.argv[7]) {
+    const inputDigest = process.argv[8]
+    assert(/^[a-f0-9]{64}$/.test(inputDigest))
+    const review = read(process.argv[7])
+    assert(review.length <= 480 * 1024)
+    buildPlan.review = { digest: sha(review), inputDigest }
+    emit('review.json', review)
+    emit('artifact.cjs', read(desktop + '/artifact.cjs'))
+  }
   if (silent) emit('build-test.cjs', read(desktop + '/tests/build.cjs'))
 }
 const disposable = kind !== 'development'

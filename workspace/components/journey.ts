@@ -50,6 +50,7 @@ export type Journey = {
 }
 export const route = icon('voyage') + '<span>Page labels</span>'
 const person = (who: string) =>
+  who === 'architecture' ? 'Architecture' :
   who === 'cli' ? 'Surveyor' : who === 'mcp' ? 'Navigator' : 'First mate'
 const avatar = (who: string) =>
   portrait(person(who).toLowerCase().replace(' ', '-'), person(who), true)
@@ -93,12 +94,12 @@ function evidence(a: Artifact, i: number) {
     '</button>'
   const preview =
     a.kind === 'interactive'
-      ? button('open', 'Open comparison')
+      ? button('open', a.worker === 'architecture' ? 'Open walkthrough' : 'Open comparison')
       : a.kind === 'image'
         ? button('open', 'View image')
         : a.kind === 'source'
           ? button('read', 'Read data')
-          : 'No preview for this format.'
+          : a.kind === 'text' ? button('read', 'Show or hide report') : 'No preview for this format.'
   return (
     '<section><b>' +
     e(a.title) +
@@ -230,6 +231,15 @@ export type BuildJourney = {
   busy: boolean
   continueStep?: never
   build: {
+    available?: boolean
+    receipt?: {
+      id: string
+      assignment: string
+      step: string
+      snapshot: string
+      inputDigest: string
+      report: { summary: string; findings: string[]; limits: string[] }
+    }
     revision: number | null
     approved: boolean
     steps: { id: string; title: string; owner: string; dependsOn: string[] }[]
@@ -237,14 +247,35 @@ export type BuildJourney = {
 }
 export const buildRoute = icon('voyage') + '<span>Build Marlotte</span>'
 export function buildHTML(s: BuildJourney) {
-  const { approved, revision, steps } = s.build
+  const { approved, revision, steps, available, receipt } = s.build
   if (!revision) return ''
-  const status = approved ? 'Approved · Waiting for crew' : 'Needs review'
-  const message = approved
+  const status = receipt ? 'Plan approved · Review received'
+    : available ? 'Plan approved · Review available'
+    : approved ? 'Approved · Waiting for crew' : 'Needs review'
+  const message = receipt
+    ? 'Architecture’s review was added manually. It hasn’t been independently verified. No further work has been authorized.'
+    : available
+      ? 'Architecture reviewed recovery outside the app. Add the report and original files to this plan. This won’t start work or mark the step complete.'
+      : approved
     ? 'Revision ' + revision + ' is approved. No crew are connected. Work hasn’t started.'
     : 'This plan was prepared in advance. Approving it saves your decision. Crew are offline.'
   const rows = steps
     .map((step, i) => {
+      const linked = step.id === 'architecture'
+      const review = receipt && receipt.step === step.id
+        ? '<section class="review-return"><h3>Read-only recovery review</h3><p>Architecture · Manual return</p><p><b>' +
+          e(receipt.report.summary) + '</b></p>' +
+          receipt.report.findings.map(text => '<p>' + e(text) + '</p>').join('') +
+          '<b>Still unresolved</b>' +
+          receipt.report.limits.map(text => '<p>' + e(text) + '</p>').join('') +
+          '<details data-sources><summary>Sources and evidence (' + s.artifacts.length + ')</summary>' +
+          s.artifacts.map(evidence).join('') + '</details>' +
+          '<details data-receipt><summary>Return receipt</summary><p>Build Marlotte · Plan 1 · Step 1 · ' +
+          e(receipt.assignment) + '</p><p>Summary by First mate. Original report by Architecture.</p><p>Receipt ID</p><code>' + e(receipt.id) +
+          '</code><p>Reviewed commit</p><code>' + e(receipt.snapshot) +
+          '</code><p>Input manifest · SHA-256</p><code>' + e(receipt.inputDigest) +
+          '</code></details></section>'
+        : ''
       const after = step.dependsOn.map((id) => steps.findIndex((t) => t.id === id) + 1)
       const dependency = after.length
         ? ' · After ' + (after.length === 1 ? 'step ' : 'steps ') + after.join(' and ')
@@ -258,8 +289,11 @@ export function buildHTML(s: BuildJourney) {
         e(step.owner) +
         dependency +
         '</p></div><span class="phase">' +
-        (approved ? 'Not started' : 'Proposed') +
-        '</span></article>'
+        (review ? 'Returned · Unverified' : approved ? 'Not started' : 'Proposed') +
+        '</span></article>' + review +
+        (linked && available
+          ? '<button class="primary" data-journey="import" data-head="2">Add Architecture review</button>'
+          : '')
       )
     })
     .join('')

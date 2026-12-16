@@ -148,18 +148,103 @@ app
       reviewed.build.steps.length,
       await run("document.querySelectorAll('.journey article').length"),
     )
-    assert.equal(reviewed.build.approved, phase === 2)
-    assert.equal(await exists('[data-journey=approve]'), phase !== 2)
+    assert.equal(reviewed.build.approved, phase >= 2)
+    assert.equal(await exists('[data-journey=approve]'), phase < 2)
     assert(!(await exists('[data-journey=grant],[data-journey=delegate],[data-journey=continue]')))
     await shot('plan')
     if (phase === 1) {
       await click('[data-journey=approve]')
       await until(() =>
-        run("document.querySelector('.journey').innerText.includes('Waiting for crew')"),
+        run("document.querySelector('.journey').innerText.includes('Plan approved') || document.querySelector('.journey').innerText.includes('Waiting for crew')"),
       )
       assert.equal((await state()).head, 2)
       assert(!(await exists('[data-journey=approve]')))
       await shot('approved')
+    }
+    if (pkg.buildPlan.review && phase >= 2) {
+      const expected = JSON.parse(fs.readFileSync(__dirname + '/review.json'))
+      if (phase === 2) {
+        assert(!reviewed.build.receipt)
+        await click('[data-journey=import]')
+      }
+      await until(() => exists('.review-return'))
+      const received = await state()
+      assert.equal(received.head, 3)
+      assert.deepEqual(received.build.receipt.report, expected.report)
+      assert(!(await exists('[data-journey]')))
+      assert(!JSON.stringify(received).includes('base64'))
+      assert(await run("document.querySelector('.journey').innerText.includes('Returned · Unverified')"))
+      const id = received.build.receipt.id
+      assert.equal(id, JSON.parse(fs.readFileSync(base + '/build-session/import')).id)
+      await shot('received')
+      await click('[data-receipt] > summary')
+      assert(await run("document.querySelector('[data-receipt]').innerText.includes(" + JSON.stringify(id) + ")"))
+      await shot('receipt')
+      await click('[data-receipt] > summary')
+      await click('[data-sources] > summary')
+      if (await exists('[data-file=read]')) {
+        await click('[data-file=read]')
+        await until(() => exists('pre:not([hidden])'))
+        assert.equal(await run("document.querySelector('pre:not([hidden])').textContent"),
+          Buffer.from(expected.evidence.find(x => x.name.endsWith('.md')).base64, 'base64').toString())
+        await shot('report')
+        await click('[data-file=read]')
+      }
+      if (await exists('[data-file=open]')) {
+        await click('[data-file=open]')
+        const child = () => webContents.getAllWebContents().find(w => w.getURL().startsWith('artifact://'))
+        await until(() => child() && !child().isLoading())
+        assert(await child().executeJavaScript("typeof process==='undefined' && typeof offlineVoyage==='undefined'"))
+        assert(await child().executeJavaScript("!window.development && origin==='null'"))
+        const viewer = child()
+        const text = await viewer.executeJavaScript('document.body.innerText')
+        assert(text.trim())
+        fs.writeFileSync(base + '/' + phase + '-preview.txt', text)
+        await shot('inspector')
+        for (let tries = 0; tries < 4; tries++) {
+          try {
+            viewer.invalidate()
+            await sleep(200)
+            const image = await viewer.capturePage(undefined, { stayHidden: true })
+            assert(!image.isEmpty())
+            fs.writeFileSync(base + '/' + phase + '-preview.png', image.toPNG())
+            break
+          } catch (error) {
+            if (!String(error).includes('UnknownVizError')) throw error
+            if (tries === 3) log('LIMIT child capture unavailable on hidden surface')
+          }
+        }
+        const bounds = win.contentView.children.find(v => v.webContents === viewer).getBounds()
+        assert(bounds.width > 0 && bounds.height > 0)
+        assert(await run("document.querySelector('.inspection div').getBoundingClientRect().bottom") <= bounds.y)
+        if (await viewer.executeJavaScript("document.querySelectorAll('input[name=cut]').length === 3")) {
+          for (const id of ['b', 'c']) {
+            const scenario = await viewer.executeJavaScript(
+              "document.querySelector('#" + id + "').click();document.body.innerText")
+            assert.notEqual(scenario, text)
+            fs.writeFileSync(base + '/' + phase + '-scenario-' + id + '.txt', scenario)
+          }
+        }
+        if (phase === 3) viewer.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+        else await click('.inspection button')
+        await until(() => !child() && run("!document.querySelector('.inspection').open"))
+        assert(await run("document.activeElement.dataset.file === 'open'"))
+      }
+      for (const a of received.artifacts) {
+        await click('[data-file=copy][data-index="' + a.index + '"]')
+        await until(() => run("document.querySelectorAll('.review-return output')[" + a.index + "].textContent.includes('original-')"))
+      }
+      const parts = new Set()
+      for (const dir of fs.readdirSync(base).filter(x => x.startsWith('original-'))) {
+        const root = base + '/' + dir + '/'
+        for (const item of JSON.parse(fs.readFileSync(root+'index.json')).parts) {
+          assert.equal(fs.readFileSync(root+item.file).toString('base64'), expected.evidence.find(f=>f.name===item.name).base64)
+          parts.add(item.name)
+        }
+      }
+      assert.equal(parts.size, expected.evidence.length)
+      assert.deepEqual(await state(), received)
+      log('PASS unverified return, original bytes, unchanged state and receipt ' + id)
     }
     const final = await state()
     await click('nav [data-place=home]')

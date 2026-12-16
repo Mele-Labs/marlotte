@@ -1834,3 +1834,9 @@ main-host.development {
 @media (max-width: 56em) {
   .development .home-columns { grid-template-columns: minmax(0, 1fr); }
 }
+
+.development .review-return { margin: var(--talk-space-16) 0; overflow-wrap: anywhere; }
+.development .review-return details { margin-block: var(--talk-space-12); }
+.development .review-return h3 { font-size: 1.05em; margin-bottom: var(--talk-space-6); }
+.development .review-return summary { padding-block: var(--talk-space-6); }
+.development .review-return output { display: block; }

@@ -29,8 +29,15 @@ mod offline {
     }
     pub fn run() -> io::Result<()> {
         let args: Vec<_> = std::env::args_os().skip(1).collect();
-        let [mode, dir, scope] = args.as_slice() else {
-            return Err(io::ErrorKind::InvalidInput.into());
+        let (mode, dir, scope, digest) = match args.as_slice() {
+            [m, d, s] => (m, d, s, None),
+            [m, d, s, input] => (
+                m,
+                d,
+                s,
+                Some(input.to_str().ok_or(io::ErrorKind::InvalidInput)?),
+            ),
+            _ => return Err(io::ErrorKind::InvalidInput.into()),
         };
         let fresh = match mode.to_str() {
             Some("create") => true,
@@ -40,17 +47,27 @@ mod offline {
         let scope = scope.to_str().ok_or(io::ErrorKind::InvalidInput)?;
         let mut out = io::stdout().lock();
         let mut input = io::stdin().lock();
-        let Ok(port) = Build::open(dir.as_ref(), scope, fresh) else {
+        let profile = match digest {
+            Some(pin) => Build::open_for_review(dir.as_ref(), scope, fresh, pin),
+            None => Build::open(dir.as_ref(), scope, fresh),
+        };
+        let limit = if digest.is_some() { 512 * 1024 } else { 1024 };
+        let Ok(port) = profile else {
             send(&mut out, json!({"ok":false,"error":"held"}))?;
             return Err(io::ErrorKind::InvalidData.into());
         };
         let mut client = Client::new(port, scope.into());
         loop {
             let mut line = Vec::new();
-            if input.by_ref().take(1025).read_until(b'\n', &mut line)? == 0 {
+            if input
+                .by_ref()
+                .take(limit as u64 + 1)
+                .read_until(b'\n', &mut line)?
+                == 0
+            {
                 return Ok(());
             }
-            if line.len() > 1024 || !line.ends_with(b"\n") {
+            if line.len() > limit || !line.ends_with(b"\n") {
                 send(&mut out, json!({"ok":false,"error":"invalid"}))?;
                 return Err(io::ErrorKind::InvalidInput.into());
             }
@@ -58,10 +75,17 @@ mod offline {
                 .map_err(|_| Refusal::Invalid)
                 .and_then(|request| client.call(request));
             match result {
-                Ok(reply) => send(
-                    &mut out,
-                    json!({"ok":true,"objective":reply.objective,"state":reply.state,"replayed":reply.replayed}),
-                )?,
+                Ok(reply) => {
+                    let mut response = json!({"ok":true,"objective":reply.objective,"state":reply.state,"replayed":reply.replayed});
+                    if let Some(item) = reply.assignment_return {
+                        let mut result = json!(item);
+                        result["op"] = json!("import");
+                        result["origin"] = json!("external");
+                        result["verified"] = json!(false);
+                        response["assignmentReturn"] = result;
+                    }
+                    send(&mut out, response)?
+                }
                 Err(error) => {
                     send(&mut out, json!({"ok":false,"error":error}))?;
                     if error == Refusal::Held {

@@ -29,7 +29,7 @@ if (buildPlan || process.argv.includes('--offline-voyage')) {
     if (
       !permit ||
       permit.action !== action ||
-      (buildPlan && permit.head !== String(head)) ||
+      (buildPlan && index === undefined && permit.head !== String(head)) ||
       permit.index !== index ||
       permit.attempt !== attempt ||
       permit.manifest !== manifest
@@ -44,7 +44,6 @@ if (buildPlan || process.argv.includes('--offline-voyage')) {
       return ipc.invoke('voyage-action', action, head)
     },
     file: (op, attempt, manifest, index) => {
-      if (buildPlan) throw Error('Unavailable')
       consumeClick(op, String(index), attempt, manifest)
       return ipc.invoke('voyage-file', op, attempt, manifest, index)
     },

@@ -15,6 +15,7 @@ pub struct Build {
     custody: SyntheticCustody,
     scope: String,
     writer: File,
+    imports: bool,
 }
 
 // Each scope names exactly one Ship/Voyage pair. There is one immutable
@@ -27,6 +28,8 @@ struct Record {
     author: String,
     reviewer: Option<String>,
     execution_granted: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external: Option<Box<AssignmentReturn>>,
     state: State,
 }
 
@@ -34,10 +37,72 @@ impl Record {
     fn into_reply(self, replayed: bool) -> Reply {
         Reply {
             objective: self.objective,
+            assignment_return: self.external,
             state: self.state,
             replayed,
         }
     }
+}
+
+const SNAPSHOT: &str = "01d20f6addb7b507a9002f59a49ece4d6589487b";
+const INPUT: &str = "4ac2e4d38b9110ec86706ec56e9bc8b819ba8b58b25bc6959834cb3a85b6db84";
+
+// This assignment already happened externally. The trusted host pins the
+// supplied source input. The Engine never interprets the returned file bytes.
+fn validate_return(item: &AssignmentReturn) -> Result<(), Refusal> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    if item.snapshot != SNAPSHOT
+        || item.input_digest != INPUT
+        || item.assignment != "architecture-recovery"
+        || item.step != "architecture"
+    {
+        return Err(Refusal::Scope);
+    }
+    let report = &item.report;
+    if report.findings.len() > 16
+        || report.limits.len() > 16
+        || !(1..=8).contains(&item.evidence.len())
+    {
+        return Err(Refusal::Invalid);
+    }
+    for text in std::iter::once(&report.summary)
+        .chain(&report.findings)
+        .chain(&report.limits)
+    {
+        if text.trim().is_empty()
+            || text.len() > 4096
+            || text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(Refusal::Invalid);
+        }
+    }
+    let mut remaining: usize = 256 * 1024;
+    for (i, file) in item.evidence.iter().enumerate() {
+        let name = &file.name;
+        if name.is_empty()
+            || name.len() > 128
+            || !name.as_bytes()[0].is_ascii_alphanumeric()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+            || item.evidence[..i]
+                .iter()
+                .any(|p| p.name.eq_ignore_ascii_case(name))
+            || file.base64.is_empty()
+            || file.base64.len() > remaining.div_ceil(3) * 4
+        {
+            return Err(Refusal::Invalid);
+        }
+        let decoded = STANDARD
+            .decode(&file.base64)
+            .map_err(|_| Refusal::Invalid)?;
+        remaining = remaining
+            .checked_sub(decoded.len())
+            .ok_or(Refusal::Invalid)?;
+    }
+    Ok(())
 }
 
 fn proposal() -> Vec<Step> {
@@ -103,6 +168,7 @@ fn canonical(scope: &str, receipts: Vec<Receipt>) -> Result<Record, Refusal> {
         author: "Local development proposal".into(),
         reviewer: (head == 2).then(|| "owner".into()),
         execution_granted: false,
+        external: None,
         state: State {
             scope: scope.into(),
             ship: "Marlotte".into(),
@@ -115,9 +181,52 @@ fn canonical(scope: &str, receipts: Vec<Receipt>) -> Result<Record, Refusal> {
         },
     })
 }
-fn decode(data: &[u8], scope: &str) -> Result<Record, Refusal> {
+impl Record {
+    // Reuse the exact same transition on import and on durable reconstruction.
+    fn attach(&mut self, item: Box<AssignmentReturn>) -> Result<(), Refusal> {
+        let state = &mut self.state;
+        if item.scope != state.scope {
+            return Err(Refusal::Scope);
+        }
+        if !valid_id(&item.id) {
+            return Err(Refusal::Invalid);
+        }
+        if !state.approved
+            || state.head != 2
+            || item.head != state.head
+            || Some(item.plan) != state.plan
+        {
+            return Err(Refusal::Stale);
+        }
+        validate_return(&item)?;
+        if state.receipts.iter().any(|r| r.id == item.id) {
+            return Err(Refusal::Conflict);
+        }
+        state.head += 1;
+        state.receipts.push(Receipt {
+            op: Operation::Import,
+            id: item.id.clone(),
+            head: state.head,
+        });
+        self.version = 2;
+        self.external = Some(item);
+        Ok(())
+    }
+}
+fn decode(data: &[u8], scope: &str, imports: bool) -> Result<Record, Refusal> {
     let record: Record = serde_json::from_slice(data).map_err(|_| Held)?;
-    if record != canonical(scope, record.state.receipts.clone())? {
+    let mut prefix = record.state.receipts.clone();
+    if record.external.is_some() {
+        if !imports || prefix.len() != 3 {
+            return Err(Held);
+        }
+        prefix.pop();
+    }
+    let mut expected = canonical(scope, prefix)?;
+    if let Some(item) = &record.external {
+        expected.attach(item.clone()).map_err(|_| Held)?;
+    }
+    if record != expected {
         return Err(Held);
     }
     Ok(record)
@@ -131,6 +240,20 @@ fn private(dir: &Path) -> Result<(), Refusal> {
 }
 impl Build {
     pub fn open(dir: &Path, scope: &str, fresh: bool) -> Result<Self, Refusal> {
+        Self::open_profile(dir, scope, fresh, false)
+    }
+    pub fn open_for_review(
+        dir: &Path,
+        scope: &str,
+        fresh: bool,
+        input: &str,
+    ) -> Result<Self, Refusal> {
+        if input != INPUT {
+            return Err(Refusal::Scope);
+        }
+        Self::open_profile(dir, scope, fresh, true)
+    }
+    fn open_profile(dir: &Path, scope: &str, fresh: bool, imports: bool) -> Result<Self, Refusal> {
         if !valid_id(scope) || !dir.is_absolute() {
             return Err(Refusal::Invalid);
         }
@@ -160,7 +283,7 @@ impl Build {
         }
         let custody = SyntheticCustody::desktop(dir, fresh).map_err(|_| Held)?;
         if !fresh {
-            decode(custody.seal.as_deref().ok_or(Held)?, scope)?;
+            decode(custody.seal.as_deref().ok_or(Held)?, scope, imports)?;
         }
         let db = store::interaction_db(&dir.join("build.sqlite"), fresh).map_err(|_| Held)?;
         let mut this = Self {
@@ -168,6 +291,7 @@ impl Build {
             custody,
             scope: scope.into(),
             writer,
+            imports,
         };
         if fresh {
             this.save(&canonical(scope, vec![])?)?;
@@ -175,8 +299,8 @@ impl Build {
                 .and_then(|f| f.sync_all())
                 .map_err(|_| Held)?;
         } else if let Some(next) = this.custody.prepared.as_ref() {
-            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope)?.state;
-            let successor = decode(next, scope)?.state;
+            let prior = decode(this.custody.seal.as_deref().ok_or(Held)?, scope, imports)?.state;
+            let successor = decode(next, scope, imports)?.state;
             if successor.head != prior.head + 1
                 || !successor.receipts.starts_with(&prior.receipts)
                 || &read(&this.db).map_err(|_| Held)? != next
@@ -198,7 +322,7 @@ impl Build {
         if (locked.dev(), locked.ino()) != (current.dev(), current.ino())
             || !witness.is_file()
             || witness.nlink() != 1
-            || witness.len() > 16384
+            || witness.len() > if self.imports { 1024 * 1024 } else { 16384 }
             || dir.join("prepared").try_exists().map_err(|_| Held)?
             || self.custody.seal.as_ref() != Some(&fs::read(seal).map_err(|_| Held)?)
         {
@@ -211,7 +335,7 @@ impl Build {
         {
             return Err(Held);
         }
-        decode(&data, &self.scope)
+        decode(&data, &self.scope, self.imports)
     }
     fn seal(&mut self) -> Result<(), Refusal> {
         self.custody.persist(None).map_err(|_| Held)?;
@@ -244,10 +368,24 @@ impl Build {
         self.seal()
     }
     fn apply(&mut self, request: Request) -> Result<Reply, Refusal> {
-        let current = self.load()?;
+        let mut current = self.load()?;
         let state = &current.state;
         let (scope, id, head, op, plan) = match request {
             Request::Read {} => return Ok(current.into_reply(false)),
+            Request::Import(item) => {
+                if !self.imports || item.scope != self.scope {
+                    return Err(Refusal::Scope);
+                }
+                if state.receipts.iter().any(|r| r.id == item.id) {
+                    if current.external.as_ref() != Some(&item) {
+                        return Err(Refusal::Conflict);
+                    }
+                    return Ok(current.into_reply(true));
+                }
+                current.attach(item)?;
+                self.save(&current)?;
+                return Ok(current.into_reply(false));
+            }
             Request::Start { scope, id, head } => (scope, id, head, Operation::Start, None),
             Request::Approve {
                 scope,
@@ -320,6 +458,125 @@ mod tests {
             id: id.to_string().repeat(32),
             head: 1,
             plan,
+        }
+    }
+
+    fn external() -> AssignmentReturn {
+        AssignmentReturn {
+            scope: S.into(),
+            id: "d".repeat(32),
+            head: 2,
+            plan: 1,
+            step: "architecture".into(),
+            snapshot: SNAPSHOT.into(),
+            assignment: "architecture-recovery".into(),
+            input_digest: INPUT.into(),
+            report: Review {
+                summary: "Offline fixture".into(),
+                findings: vec![],
+                limits: vec!["Synthetic".into()],
+            },
+            evidence: vec![Attachment {
+                name: "control.bin".into(),
+                base64: "AP+A".into(),
+            }],
+        }
+    }
+    #[test]
+    fn external_return_is_exact_durable_and_never_a_grant() {
+        let root = root();
+        let dir = root.path().join("store");
+        let import = || Request::Import(Box::new(external()));
+        let mut old = Build::open(&dir, S, true).unwrap();
+        old.dispatch(start()).unwrap();
+        assert_eq!(old.dispatch(import()).unwrap_err(), Refusal::Scope);
+        drop(old);
+        assert!(Build::open_for_review(&dir, S, false, &"0".repeat(64)).is_err());
+        let open = || Build::open_for_review(&dir, S, false, INPUT).unwrap();
+        let mut writer = open();
+        assert_eq!(writer.dispatch(import()).unwrap_err(), Refusal::Stale);
+        let approved = writer.dispatch(approve('b', 1)).unwrap().state;
+        for (field, value) in [
+            ("head", "1"),
+            ("plan", "2"),
+            ("scope", "other"),
+            ("step", "engine"),
+            ("snapshot", "different"),
+            ("inputDigest", "wrong"),
+            ("assignment", "other"),
+            ("id", "bad"),
+        ] {
+            let mut json = serde_json::to_value(external()).unwrap();
+            json[field] = match field {
+                "plan" | "head" => serde_json::from_str(value).unwrap(),
+                _ => value.into(),
+            };
+            let bad = serde_json::from_value(json).unwrap();
+            assert!(writer.dispatch(Request::Import(bad)).is_err());
+        }
+        assert_eq!(writer.dispatch(Request::Read {}).unwrap().state, approved);
+        drop(writer.dispatch(import()).unwrap());
+        drop(writer);
+        assert!(Build::open(&dir, S, false).is_err());
+        let mut writer = open();
+        let done = writer.dispatch(Request::Read {}).unwrap();
+        assert_eq!(done.assignment_return.as_deref(), Some(&external()));
+        assert_eq!(done.state.head, 3);
+        assert!(done.state.approved && done.state.receipts.starts_with(&approved.receipts));
+        assert_eq!(done.state.steps, approved.steps);
+        assert!(!writer.load().unwrap().execution_granted);
+        for request in [start(), approve('b', 1), import()] {
+            let replay = writer.dispatch(request).unwrap();
+            assert!(replay.replayed);
+            assert_eq!(replay.state, done.state);
+            assert_eq!(replay.assignment_return, done.assignment_return);
+        }
+        let mut altered = external();
+        altered.report.summary.push('!');
+        assert_eq!(
+            writer
+                .dispatch(Request::Import(Box::new(altered)))
+                .unwrap_err(),
+            Refusal::Conflict
+        );
+        let mut changed = writer.load().unwrap();
+        changed.external.as_mut().unwrap().id = "e".repeat(32);
+        assert!(matches!(
+            decode(&serde_json::to_vec(&changed).unwrap(), S, true),
+            Err(Held)
+        ));
+    }
+
+    #[test]
+    fn opaque_files_and_report_have_strict_limits() {
+        use base64::{engine::general_purpose::STANDARD, Engine as _};
+        let mut boundary = external();
+        boundary.evidence[0].base64 = STANDARD.encode(vec![255; 256 * 1024]);
+        validate_return(&boundary).unwrap();
+        boundary.evidence[0].base64 = STANDARD.encode(vec![0; 256 * 1024 + 1]);
+        assert_eq!(validate_return(&boundary), Err(Refusal::Invalid));
+        let cases: &[fn(&mut AssignmentReturn)] = &[
+            |a| a.evidence.clear(),
+            |a| a.evidence = vec![a.evidence[0].clone(); 9],
+            |a| a.evidence[0].base64.clear(),
+            |a| a.evidence[0].base64 = "AA".into(),
+            |a| a.evidence[0].name = "../x".into(),
+            |a| a.evidence[0].name = "a".repeat(129),
+            |a| {
+                a.evidence.push(Attachment {
+                    name: "CONTROL.bin".into(),
+                    base64: "AQ==".into(),
+                })
+            },
+            |a| a.report.summary = " ".into(),
+            |a| a.report.summary = "é".repeat(2049),
+            |a| a.report.limits = vec!["x".into(); 17],
+            |a| a.report.findings.push("x\0".into()),
+        ];
+        for mutate in cases {
+            let mut bad = external();
+            mutate(&mut bad);
+            assert_eq!(validate_return(&bad), Err(Refusal::Invalid));
         }
     }
     #[test]
@@ -404,7 +661,7 @@ mod tests {
         let mut changed = writer.load().unwrap();
         changed.objective.push('!');
         assert!(matches!(
-            decode(&serde_json::to_vec(&changed).unwrap(), S),
+            decode(&serde_json::to_vec(&changed).unwrap(), S, false),
             Err(Held)
         ));
     }

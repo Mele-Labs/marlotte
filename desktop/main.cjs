@@ -25,7 +25,7 @@ if (rehearsal || Object.hasOwn(pkg, 'voyage')) {
 }
 protocol.registerSchemesAsPrivileged([
   { scheme: 'development', privileges: { standard: true, secure: true } },
-  ...(rehearsal ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
+  ...(rehearsal || (build && pkg.buildPlan.review) ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
 ])
 // Electron's default data folder for this app is the development profile
 // itself. startup.launch holds every Chromium path in a private folder until

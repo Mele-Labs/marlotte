@@ -1095,15 +1095,19 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       goal.textContent = data ? 'Goal · ' + data.goal : ''
       context.textContent = !data
-        ? 'Couldn’t confirm the Voyage. Quit and reopen this app to check the saved record.'
+        ? 'Couldn’t confirm the Voyage. Reopen once to check the record. If this persists, keep the profile for recovery. Don’t repeat the action.'
         : !started
           ? 'Create a local Voyage and review its prepared plan. No crew will start.'
-          : data.build.approved
+          : data.build.receipt
+            ? 'Architecture review received · Unverified'
+            : data.build.available
+              ? 'Architecture review available to add'
+              : data.build.approved
             ? 'Approved · Waiting for crew. Work hasn’t started.'
             : 'Review the proposed plan and decide whether to approve it.'
       pane.innerHTML = data
         ? buildHTML(data)
-        : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Quit and reopen this app to check the saved record. Nothing will be repeated.</p>'
+        : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Reopen once to check the record. If this persists, keep the profile for recovery. Nothing will be repeated.</p>'
       pane.append(note)
       if (focused) pane.focus({ preventScroll: true })
       if (!pane.hidden) main.scrollTop = 0
@@ -1173,7 +1177,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       try {
         if (!(await port.command(op, s.head)))
           note.textContent = port.buildPlan
-            ? 'Couldn’t confirm approval. Quit and reopen this app to check the saved decision.'
+            ? op === 'import' ? 'Couldn’t confirm the return. Check the saved receipt before continuing.'
+              : 'Couldn’t confirm approval. Quit and reopen this app to check the saved decision.'
             : 'Check the current plan before continuing.'
       } catch {
         note.textContent = 'Reply unconfirmed. Check the last recorded action.'
@@ -1191,7 +1196,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const status = section.querySelector('output')!
     try {
       if (action === 'open') {
-        const agent = item.worker === 'mcp' ? 'Navigator' : 'Surveyor'
+        const agent = item.worker === 'architecture' ? 'Architecture' : item.worker === 'mcp' ? 'Navigator' : 'Surveyor'
         layer.querySelector('b')!.textContent =
           item.title + ' · ' + agent + ' · ' + item.revision + ' · Offline'
         opener = btn
