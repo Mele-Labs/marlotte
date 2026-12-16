@@ -9,7 +9,8 @@ from protocol import Session, encode, load, require, save, sha
 CHECKS = {
     "accounts": ("Verify offline account identity and consent with synthetic providers",
                  ["--test", "--test-reporter=tap", "desktop/tests/agent-connection.cjs",
-                  "desktop/tests/agent-transport.cjs", "desktop/tests/agent-custody.cjs"]),
+                  "desktop/tests/agent-transport.cjs", "desktop/tests/agent-custody.cjs",
+                  "desktop/tests/agent-readiness.cjs"]),
     "startup": ("Check desktop startup and safe cleanup", ["desktop/tests/startup.cjs"]),
     "location": ("Check development and disposable profile locations", ["desktop/tests/location.cjs"]),
 }
