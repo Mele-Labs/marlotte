@@ -1,0 +1,8 @@
+{"id":1,"method":"initialize","params":{"capabilities":null,"clientInfo":{"name":"marlotte","title":null,"version":"0.0.0"}}}
+{"method":"initialized","params":{}}
+{"id":2,"method":"account/read","params":{"refreshToken":false}}
+{"id":3,"method":"model/list","params":{"includeHidden":false,"limit":8,"modelProvider":"openai"}}
+{"id":4,"method":"thread/start","params":{"approvalPolicy":"never","cwd":"/empty","ephemeral":true,"model":"fictional","modelProvider":"openai","sandbox":"read-only"}}
+{"id":5,"method":"account/rateLimits/read","params":{"excludeResetCreditDetails":true,"threadId":"T"}}
+{"id":6,"method":"turn/start","params":{"input":[{"text":"How can I tell two pages with the same title apart?","text_elements":[],"type":"text"}],"threadId":"T"}}
+{"id":7,"method":"turn/interrupt","params":{"threadId":"T","turnId":"U"}}

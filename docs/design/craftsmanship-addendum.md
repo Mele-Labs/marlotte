@@ -25,6 +25,8 @@ The checks were written for the browser prototype. In a UX review of Marlotte th
 
 Apply the [workspace refinements and regression cases](workspace-refinements.md) alongside these checks. The original clauses and identifiers below remain unchanged.
 
+For conversations, [ledger v24](design-ledger.md#conversation-composition-version-24) extends the review obligations alongside the preserved text below. Check shared alignment (DC02), legibility and rhythm (DC03, DC05), meaningful feedback and disclosure (DC06–DC08) across lifecycle transitions. Under DC09, pair [CC01–CC06](conversation-composition.md#comparative-acceptance) geometry with independent visual judgment. Review the activity region's effect on surrounding layout separately from its pending internal design.
+
 ## The package
 
 The package stays outside the repository, like the joint baseline's archive: `START_HERE.md`, `specimens.html` (static reference compositions with a theme toggle), `before/` (the owner's three regression screenshots) and `assets/` (seven unchanged crew portraits extracted from the prototype). Its `START_HERE.md` scoped the package to correcting the throwaway prototype; the owner's approval brings the contracts into this design authority. For a part kept outside, ask for it; don't reconstruct it.

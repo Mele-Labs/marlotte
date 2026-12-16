@@ -1,0 +1,340 @@
+const { app, BrowserWindow, ipcMain, Menu, session, protocol, dialog } = require('electron')
+const { join } = require('node:path')
+
+process.umask(0o077)
+const { desktop } = require('./profile.cjs')
+const startup = require('./startup.cjs')
+const model = require('./model/preferences')
+const pkg = require('./package.json')
+const { silent, codex } = pkg
+const build = Object.hasOwn(pkg,'buildPlan')
+const rehearsal = pkg.main === 'journey-test.cjs'
+const journey = build || rehearsal
+if (build || pkg.main === 'build-test.cjs') {
+  if (pkg.buildPlan?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
+      pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
+      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base) ||
+      !((pkg.main === 'build-test.cjs' && silent === true) ||
+        (pkg.main === 'main.cjs' && silent === false && process.argv.includes('--build-marlotte'))))
+    process.exit(2)
+}
+if (rehearsal || Object.hasOwn(pkg, 'voyage')) {
+  if (!rehearsal || build || pkg.voyage?.version !== 1 || pkg.profile !== 'test' || pkg.folder !== 'test' ||
+      silent !== true || pkg.assignment || pkg.development || codex || pkg.schema !== 1 ||
+      !/^\/private\/tmp\/d21-[\w-]+$/.test(pkg.base)) process.exit(2)
+}
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'development', privileges: { standard: true, secure: true } },
+  ...(rehearsal || (build && pkg.buildPlan.review) ? [{scheme:'artifact', privileges:{standard:true, secure:true}}] : []),
+])
+// Electron's default data folder for this app is the development profile
+// itself. startup.launch holds every Chromium path in a private folder until
+// the profile is verified and owned, so nothing is written into an
+// unverified profile. It returns a refusal for every failure; it does not throw.
+const where = { appData: app.getPath('appData') }
+const place = (dir) => ['userData', 'sessionData', 'logs', 'crashDumps'].forEach((name) => app.setPath(name, dir))
+app.commandLine.appendSwitch('disable-background-networking')
+app.commandLine.appendSwitch('disable-component-update')
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND')
+const plan = startup.launch({
+  pkg,
+  where,
+  paths: place,
+  lock: () => app.requestSingleInstanceLock(),
+  unlock: () => app.releaseSingleInstanceLock(),
+})
+if (plan.action === 'exit') {
+  // No safe folder for Chromium, or another instance owns the profile.
+  if (plan.diagnostic) process.stderr.write(JSON.stringify(plan.diagnostic) + '\n')
+  plan.cleanup()
+  app.exit(plan.code)
+  process.exit(plan.code)
+} else if (plan.action === 'open') {
+  plan.cleanup()
+  if (!silent) app.on('second-instance', () => BrowserWindow.getAllWindows()[0]?.focus())
+  app.whenReady().then(() => start(plan.root)).catch(() => app.exit(1))
+} else refuse(plan.outcome)
+// Open nothing. Say why, with Quit as the only action. Silent builds
+// report the outcome without a window. Chromium's paths are already in
+// the holding folder, never in the refused profile. app.exit emits no quit
+// event, so each exit path cleans up itself. Cleanup removes only holding
+// folders this process created and can still verify.
+function refuse(outcome) {
+  const code = outcome.certainty === 'confirmed' ? 3 : 4
+  const finish = () => {
+    plan.cleanup()
+    app.exit(code)
+  }
+  if (silent) {
+    process.stderr.write(JSON.stringify({ refused: outcome.verdict, certainty: outcome.certainty }) + '\n')
+    finish()
+    return
+  }
+  // Quitting from the menu while the notice is up ends the same way.
+  app.on('will-quit', (e) => {
+    e.preventDefault()
+    finish()
+  })
+  app.whenReady()
+    .then(() => dialog.showMessageBox(startup.notice(outcome)))
+    .finally(finish)
+}
+async function start(root) {
+  const port = desktop(root, model)
+  const views = new Set()
+  const url = 'development://local/index.html'
+  const isolated = session.fromPartition('local')
+  isolated.setPermissionRequestHandler((wc, p, cb) => cb(false))
+  isolated.setPermissionCheckHandler(() => false)
+  isolated.on('will-download', (e) => e.preventDefault())
+  const files = new Set(
+    ['index.html', 'page.js', 'theme.css'].map((n) => 'development://local/' + n),
+  )
+  isolated.protocol.handle('development', (req) => {
+    if (!files.has(req.url) || req.method !== 'GET') return new Response(null, { status: 403 })
+    const name = new URL(req.url).pathname.slice(1)
+    const type = {
+      'index.html': 'text/html',
+      'page.js': 'text/javascript',
+      'theme.css': 'text/css',
+    }[name]
+    return new Response(require('node:fs').readFileSync(join(__dirname, name)), {
+      headers: { 'Content-Type': type + '; charset=utf-8' },
+    })
+  })
+  isolated.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !files.has(d.url) }))
+  const trusted = (e) =>
+    views.has(e.sender) && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === url
+  function handle(key, fn) {
+    ipcMain.handle(key, (e, ...args) => {
+      if (!trusted(e)) throw Error('unbound view')
+      return fn(e.sender, ...args)
+    })
+  }
+  const broadcast = (name, data) => {
+    for (const view of views) if (!view.isDestroyed()) view.send(name, data)
+  }
+  // Enrollment belongs to the host. No renderer-supplied paths or commands.
+  const voyage = build ? await require('./build.cjs').open(pkg, handle, broadcast)
+    : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
+  const work = require('./package.json').assignment
+    ? await require('./assignment.cjs').open(root, port, () => broadcast('turn-changed'))
+    : !codex && require('./package.json').main === 'launch.cjs' && require('./example.cjs').open(root, port, () => broadcast('turn-changed'))
+  const chat = work || voyage ? undefined : require(codex ? './attended.cjs' : './conversation.cjs')(root, port, broadcast)
+  function projection() {
+    const current = work && work.view()
+    if (!current) return undefined
+    const {profile,problem} = port.draft.snapshot()
+    const {snapshot:s}=current
+    const [first]=s.instructions
+    const prior=profile.outgoing
+    if (prior && !problem && first) {
+      const intent='desktop-'+prior.revision
+      if (s.instructions.length===1 && first.state==='completed' && first.revision===prior.revision &&
+          first.intent===intent && prior.source.text===first.body && first.body===s.objective && s.state==='review' &&
+          s.verification==='passed' && s.usage.attempts===1 && work.followUp)
+        current.followUp=true
+    }
+    return current
+  }
+  handle('turn-history', async () => {
+    await work?.refresh?.()
+    return {history:chat?.history ?? port.history, ship:port.ship, work:projection(), connection:await chat?.connection}
+  })
+  handle('displayed', () => chat?.display?.())
+  handle('turn-read', () => chat?.read())
+  // A persisted copy alone cannot authorize a send, even on restart.
+  let capture
+  handle('turn-send', async (sender, text, revision) => {
+    if (journey) return false
+    if (capture?.sender !== sender || capture.revision !== revision) return false
+    const {kind:captureKind,enrollment,text:source}=capture
+    capture = undefined
+    if (text !== source) return false
+    if (work) {
+      const {profile,problem} = port.draft.snapshot()
+      const {snapshot,prerequisite} = work.view()
+      if (JSON.stringify(snapshot)!==enrollment) return false
+      const following=work.followUp && snapshot.state==='review' && snapshot.verification==='passed' &&
+        snapshot.usage.attempts===1 && captureKind==='follow'
+      if (!Number.isSafeInteger(revision) || revision<=0 || !work.allows(text) || problem || prerequisite || (!following && (snapshot.state !== 'idle' || captureKind!=='first')) || snapshot.ship !== port.ship.id ||
+          profile.outgoing?.revision !== revision || profile.outgoing.source.text !== text) return false
+      const intent = 'desktop-' + revision
+      await work.request('submit', {intent,body:text})
+      return false // Assignment evidence comes only from the enrolled snapshot.
+    }
+    return chat.submit(text, revision)
+  })
+  handle('turn-stop', async (_, attempt) => {
+    if (journey) throw Error('Unavailable')
+    if (!work) return chat.stop(attempt)
+    const {snapshot} = work.view()
+    if (!attempt || snapshot.attempt !== attempt || !['accepted','investigating','changed','verifying','blocked'].includes(snapshot.state))
+      throw Error('Inactive attempt')
+    await work.request('interrupt',{attempt})
+  })
+  handle('preferences', () => port.preferences.snapshot())
+  handle('draft', () => port.draft.snapshot())
+  handle('commit', (sender, n, edit) => {
+    const r = port.preferences.save(n, edit)
+    if (!r.problem) {
+      menu()
+      for (const v of views) v.send('changed', r.profile)
+    }
+    return r
+  })
+  handle('save', (sender, data, source) => {
+    const { profile } = port.draft.snapshot()
+    // Only the writer can rotate a draft into the retained source slot.
+    // Ordinary edits and cursor changes never manufacture or erase that slot.
+    let kind='first', enrollment
+    delete data.outgoing
+    if (source !== undefined) {
+      const prior = profile.outgoing
+      const task = projection()
+      if (task) enrollment=JSON.stringify(task.snapshot)
+      if (task?.followUp) kind='follow'
+      if (work && (!task || !work.allows(source) || task.prerequisite || task.snapshot.ship !== port.ship.id || (!task.followUp && (task.snapshot.state !== 'idle' || prior)) || typeof source !== 'string' || !source.isWellFormed() || Buffer.byteLength(source)>4096))
+        return {profile,problem:'stale'}
+      const view = chat?.read()
+      if ((!work && !view?.available) || typeof source !== 'string' || !/[^\s\x85]/.test(source))
+        return { profile, problem: 'stale' }
+      const last = view?.local?.request
+      if (profile.place !== 'conversations' || data.place !== profile.place ||
+          data.revision !== profile.revision || source !== profile.conversations.text ||
+          (!task?.followUp && prior && (prior.revision !== last?.revision || prior.source.text !== last.text)))
+        return { profile, problem: 'stale' }
+      data.outgoing = { revision: profile.revision, source: profile.conversations }
+    } else if (profile.outgoing) {
+      if (data.revision === profile.outgoing.revision &&
+          data.conversations.text === profile.outgoing.source.text &&
+          data.place === profile.place && data.home.text === profile.home.text)
+        return { profile, superseded: true }
+      data.outgoing = profile.outgoing
+    }
+    const r = port.draft.save(data.revision, data)
+    if (!r.problem) {
+      if (source !== undefined) capture = { sender, text: source, revision: data.revision, kind, enrollment }
+      for (const v of views) if (v !== sender) v.send('saved', r.profile)
+    }
+    return r
+  })
+  ipcMain.on('ready', (e) => {
+    if (!trusted(e)) return
+    const win = BrowserWindow.fromWebContents(e.sender)
+    if (!silent) win.show()
+    else win.rendered = true
+  })
+  let closing = false
+  async function close(list, quit) {
+    if (closing) return
+    closing = true
+    try {
+      const ready = await Promise.all(
+        list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
+      )
+      if (ready.every(Boolean)) {
+        await voyage?.close()
+        for (const v of list) BrowserWindow.fromWebContents(v)?.destroy()
+        if (quit || !views.size) {
+          await work?.close?.()
+          await chat?.close()
+          app.exit(0)
+        }
+      }
+    } catch {
+      app.exit(1)
+    } finally {
+      closing = false
+      for (const v of views) v.send('menu', 'resume')
+    }
+  }
+  function windowForDraft() {
+    if (views.size >= (codex || work || journey ? 1 : 2) || closing) return
+    const win = new BrowserWindow({
+      show: false,
+      focusable: !silent,
+      paintWhenInitiallyHidden: true,
+      titleBarStyle: 'hiddenInset',
+      trafficLightPosition: { x: 15, y: 19 },
+      width: 1180,
+      height: 800,
+      minWidth: 360,
+      minHeight: 420,
+      webPreferences: {
+        additionalArguments: build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        session: isolated,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        devTools: false,
+        spellcheck: false,
+        preload: join(__dirname, 'preload.cjs'),
+      },
+    })
+    const v = win.webContents
+    views.add(v)
+    if (voyage) {
+      for (const event of ['did-start-navigation', 'render-process-gone', 'destroyed'])
+        v.on(event, voyage.dismiss)
+    }
+    v.setWindowOpenHandler(() => ({ action: 'deny' }))
+    v.on('will-navigate', (e) => e.preventDefault())
+    v.on('will-attach-webview', (e) => e.preventDefault())
+    win.on('close', (e) => {
+      e.preventDefault()
+      void close([v], false)
+    })
+    v.on('destroyed', () => views.delete(v))
+    win.loadURL(url)
+    return win
+  }
+  function menu() {
+    const p = port.preferences.snapshot().profile
+    const value = (id) => model.inspect(p, id, 'device').effective
+    const action = (label, key, id) => ({
+      label,
+      accelerator: key,
+      click: () => BrowserWindow.getFocusedWindow()?.webContents.send('menu', id),
+    })
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        {
+          label: app.name,
+          submenu: [action(value('word.settings'), 'Cmd+,', 'settings'), { role: 'quit' }],
+        },
+        {
+          label: 'File',
+          submenu: [
+            { label: 'New Window', accelerator: 'Cmd+N', click: windowForDraft },
+            { role: 'close' },
+          ],
+        },
+        { role: 'editMenu' },
+        {
+          label: 'View',
+          submenu: model.commands.map((id) =>
+            action(
+              value('word.' + model.catalog[id].label),
+              'Cmd+' + (value(id) === '+' ? 'Plus' : value(id)),
+              id,
+            ),
+          ),
+        },
+      ]),
+    )
+  }
+  app.on('before-quit', (e) => {
+    e.preventDefault()
+    void close([...views], true)
+  })
+  app.on('window-all-closed', () => {
+    if (!closing) void Promise.resolve(voyage?.close() ?? work?.close?.() ?? chat?.close()).then(() => app.exit(0), () => app.exit(1))
+  })
+  if (!silent)
+    app.on('activate', () => {
+      if (!views.size) windowForDraft()
+    })
+  menu()
+  windowForDraft()
+}

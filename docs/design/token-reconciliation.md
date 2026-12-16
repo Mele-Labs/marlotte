@@ -4,7 +4,7 @@ This document reconciles the design export's appearance JSON, `accepted_01_marlo
 
 - [runtime-themes](../contracts/runtime-themes.md)
 - [component-interchange](../contracts/component-interchange.md)
-- the committed registry, [`crates/marlotte/design/registry/v1.json`](../../crates/marlotte/design/registry/v1.json)
+- the committed registry, [`crates/marlotte/design/registry/v1.json`](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/crates/marlotte/design/registry/v1.json)
 
 The export's `$schema` URL, its `compatibilityNamespace` (`armada-gpui`) and its document shape are not adopted.
 Registry names below are Marlotte's.

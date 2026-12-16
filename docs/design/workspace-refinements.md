@@ -6,6 +6,8 @@ These owner directions extend the [craftsmanship contracts](craftsmanship-addend
 
 ## Composition
 
+For conversations apply the [v24 composition contract](conversation-composition.md#reading-and-writing-surfaces). Keep the writing surface anchored and let history scroll independently. The [activity exclusion](conversation-composition.md#execution-activity-is-a-separate-decision) leaves the behavior below in force.
+
 | Surface | Required behavior | Existing clauses |
 |---|---|---|
 | Header and collection | One element owns their shared boundary. Use spacing or a single separator. Remove parallel rules around empty space. Keep meaningful row separators and focus indicators. | DC05, DC07 |
@@ -56,6 +58,7 @@ Use this supplement alongside the [original acceptance register](joint-baseline/
 | Routing · DC-A07, DC-A09, DC-A10 | Leave a draft in another Voyage. Open the same decision locally, from a banner and from an OS alert. Dismiss, defer, acknowledge and revisit after withdrawal or resolution elsewhere. | Reach current authorized work directly. Preserve the draft and return location. No stale action or automatic trip to the center. |
 | Decisions · DC-A09, DC-A10 | Send two crew requests for the same decision, then a separate decision. Lose the answer receipt, reopen the first request and reconcile. | Keep one shared need and one independent need. Preserve the pending answer without resubmission. Resolution of one leaves the other open. |
 | Activity · DC-A03, DC-A09, DC-A10 | Compare waiting, confirmed work and interruption while drafting. Expand steps and repeat with reduced motion. | Evidence matches the state. Focus, draft and selection survive. Motion is never the only cue. |
+| Conversation · DC-A05 through DC-A07, DC-A09 through DC-A11 | Run [CC01–CC06](conversation-composition.md#comparative-acceptance) from empty to recovery. | Compare shared anchors, composer stability, reading state, feedback and rhythm using measurements and independent visual inspection. |
 
 Under DC-A11, independently inspect both Midnight and Fieldnotes at desktop and narrow widths using the [review workflow](ux-review-workflow.md). Include long content, selected, hovered and focused states, keyboard, pointer, applicable touch and reduced motion. Record the surface, rule, status, original example, correction, regression result and evidence together. Repeated failures require checking other users of the pattern. A passing component check cannot close a composition finding.
 

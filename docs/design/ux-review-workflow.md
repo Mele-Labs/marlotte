@@ -25,6 +25,8 @@ Functional tests never waive a visual finding, and component compliance alone do
 
 For PR reviews, alerts, conversations and shared navigation, use the [workspace acceptance supplement](workspace-refinements.md#acceptance-and-regression-register). Carry each original example through correction and reinspection in the same finding. Record prototype observations separately from native results.
 
+For assembled conversations, use the [v24 evidence requirements](conversation-composition.md#comparative-acceptance) at the first mounted integration and after changes to shared layout or reading behavior. Supply matched comparisons and measured transitions to the independent reviewer. Record the pending execution activity treatment separately. Keep the composition review moving.
+
 These review docs are not themselves reviewed. Don't dispatch a UX review of `docs/design/ux-review*.md`, `docs/design/reviews/` or `.claude/agents/ux-reviewer.md`.
 
 ## Small or substantial

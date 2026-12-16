@@ -1,6 +1,6 @@
 # Voyage slice scope (10B)
 
-What the first Voyage slice builds, from which components, driven by what, and in which order. It answers steps 2 and 5 of the engineering handoff in the [Voyage slice proposal review](reviews/2026-12-10-voyage-slice-proposal.md#engineering-handoff), and is the review input for each component review and for the slice's implementation review.
+What the first Voyage slice builds, from which components, driven by what, and in which order. It answers steps 2 and 5 of the engineering handoff in the [Voyage slice proposal review](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-voyage-slice-proposal.md#engineering-handoff), and is the review input for each component review and for the slice's implementation review.
 Sources: the 10B renders (`crates/marlotte/design/reference/rendered/workspace-10b.midnight.png`, tier 4; `workspace-10b.fieldnotes.png`, review candidate), the approved implementation assessment, [components.md](components.md), [reference-index.md](reference-index.md), [principles.md](principles.md) and the ledger to [version 21](design-ledger.md#popover-divider-edge).
 
 | | |
@@ -173,7 +173,7 @@ Only the first item is new. The rest are already queued for the engineering-to-d
 | The 10A layout below 1024 | Design, queued | See [Below 1024](#below-1024). |
 | How a Fieldnotes selected row draws `selection-edge` and the focus ring together | Design, Missing (v20) | `nav-row` and `plan-step-row` draw the focus ring 2pt outside the outline; the selected-and-focused renders are marked provisional. |
 | Block heights for keyboard resize (⌥↑/⌥↓) | Design, queued | No preset keys; 4pt steps with Home and End, as today. |
-| A refused segment's `disabled-surface` box: in Fieldnotes it is the only boxed choice (1.33:1 on `elevated`), so refused presets look the most pressable; in Midnight `disabled-surface` equals `elevated` (1.00:1), so the box is invisible and only the ink shows the refusal ([batch 5 record](reviews/2026-12-10-voyage-slice-batch-5-implementation.md#design-decisions)) | Design, queued | `Look::Disabled` as decided. |
+| A refused segment's `disabled-surface` box: in Fieldnotes it is the only boxed choice (1.33:1 on `elevated`), so refused presets look the most pressable; in Midnight `disabled-surface` equals `elevated` (1.00:1), so the box is invisible and only the ink shows the refusal ([batch 5 record](https://github.com/Mele-Labs/marlotte/blob/4ef2f46a76f02f42acb74e1f2668b4a5d2ae60f1/docs/design/reviews/2026-12-10-voyage-slice-batch-5-implementation.md#design-decisions)) | Design, queued | `Look::Disabled` as decided. |
 
 ## Build order
 

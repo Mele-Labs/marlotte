@@ -173,3 +173,7 @@ mod tests {
         assert_eq!(moved, Ok(PathBuf::from("/tmp/mf-moved")));
     }
 }
+pub mod qualified;
+
+#[doc(hidden)]
+pub mod interaction;
