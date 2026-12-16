@@ -119,6 +119,38 @@ async function exercise() {
       ' processes ' +
       app.getAppMetrics().length,
   )
+  // v24 comparison. CSS pixels, one pixel tolerance for fractional layout at
+  // either display scale. No message text is collected by the geometry probe.
+  const geometry = async name => {
+    const row=await run(`(()=>{
+      const q=s=>document.querySelector(s), rect=s=>q(s)?.getBoundingClientRect()
+      const box=s=>{const r=rect(s);return r?[r.x,r.y,r.width,r.height]:null}
+      const list=q('.thread'),area=q('.composer textarea'),answer='article:last-child .answer'
+      const first=rect(answer+' > :first-child'), last=rect(answer+' > :last-child')
+      const within=s=>{const r=rect(s);return !!r&&r.width>0&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1}
+      const end=rect('.composer').bottom, top=rect('.thread').top
+      const a=q('article:last-child .response'), prose=a?.querySelector('.answer')
+      const previous=q('.human')?.getBoundingClientRect()
+      return {width:innerWidth,height:innerHeight,device:devicePixelRatio,theme:document.documentElement.dataset.theme,
+        scale:getComputedStyle(q('main-host')).getPropertyValue('--scale'),motion:q('main-host').dataset.reduce,
+        pane:box('.talk'),heading:box('.talk h1'),identity:box('.identity'),speaker:box('.message strong'),
+        body:box('.human .prose'),activity:box('.activity-line'),composer:box('.composer'),note:box('#send-note'),
+        output:box('output'),thread:box('.thread'),inset:innerHeight-end,paneInset:rect('.talk').bottom-end,
+        editor:box('.composer textarea'),overflow:area.scrollHeight-area.clientHeight,editorTop:area.scrollTop,
+        controls:['.recipient','.composer button','[data-do=send-turn]'].every(within),
+        stop:box('[data-do=stop-turn]'),later:list.scrollHeight-list.scrollTop-list.clientHeight,
+        jump:!q('.jump').hidden,opening:first?[first.top-top,rect('.thread').bottom-first.bottom]:null,
+        gaps:prose?[prose.getBoundingClientRect().top-a.querySelector('strong').getBoundingClientRect().bottom,
+          first.top-prose.getBoundingClientRect().top,prose.getBoundingClientRect().bottom-last.bottom]:null,
+        speakerGap:previous&&q('.response')?rect('.response').top-previous.bottom:null,
+        overlap:rect('.thread').bottom-end+rect('.composer').height,
+        selection:[area.selectionStart,area.selectionEnd,area.selectionDirection],
+        code:q('.answer pre')?.scrollLeft,expanded:q('details[open]')!==null,
+        horizontal:list.scrollWidth-list.clientWidth}
+    })()`)
+    log('CC '+JSON.stringify({name,...row}))
+    return row
+  }
   if (fs.existsSync(root+'/exercise-work')) {
     const {objective,current}=require('./example.cjs')
     const fixture=current()
@@ -130,16 +162,34 @@ async function exercise() {
     const snap=async name=>{
       w.webContents.invalidate()
       await sleep(180)
+      if (await run('!document.querySelector(".page").hidden')) {
+        const row=await geometry('work-'+name)
+        assert(Math.abs(row.paneInset)<=1 && row.controls && row.thread[3]>0 && row.horizontal<=1,name)
+        for(const box of [row.heading,row.identity,row.composer])
+          if(box) assert(Math.abs(box[0]-row.pane[0])<=1,name)
+        if(row.speaker && row.body) assert(Math.abs(row.speaker[0]-row.body[0])<=1,name)
+      }
       await shot(w,'work-'+name)
     }
     const send='document.querySelector("[data-do=send-turn]")'
     const draft='Include keyboard navigation in the next check.'
     const thread='document.querySelector(".thread")'
+    const submitLocal=async (text,nextDraft)=>{
+      pauseSelection=true
+      await run(send+'.click();document.execCommand("insertText",false,'+JSON.stringify(nextDraft)+')')
+      await until(()=>releaseSelection)
+      assert.equal(await run('document.querySelector(".local-assignment .prose")?.textContent'),text)
+      assert.equal(await run(area+'.value'),nextDraft)
+      assert(!await run('!!document.querySelector(".local-assignment .response")'))
+      if (phase==='work'||phase==='follow') await snap('pending-'+phase)
+      releaseSelection()
+      releaseSelection=undefined
+    }
     if (phase==='follow') {
       await state('Review changes')
       assert.equal(initial[2],draft)
       await until(()=>run('!'+send+'.disabled'))
-      await run(send+'.click();document.execCommand("insertText",false,"Keep this next draft")')
+      await submitLocal(draft,'Keep this next draft')
       await state('Follow-up received')
       await state(draft)
       await state(objective)
@@ -210,9 +260,10 @@ async function exercise() {
     await run('document.execCommand("delete")')
     await until(()=>run('!'+send+'.disabled'))
     await snap('objective')
-    await run(send+'.click();document.execCommand("insertText",false,'+JSON.stringify(draft)+')')
+    await submitLocal(objective,draft)
     assert.equal(await run(area+'.value'),draft)
     await see('[data-do=stop-turn]')
+    assert.equal(await run('document.querySelectorAll(".thread .human").length'),1)
     await run(area+'.setSelectionRange(2,10,"backward");'+area+'.dispatchEvent(new Event("select"))')
     assert.deepEqual(fixture.calls.filter(([op])=>op==='submit').map(([,v])=>v.body),[objective])
     fixture.advance()
@@ -384,9 +435,9 @@ async function exercise() {
       assert.equal(await run(area+'.value'),next)
       await until(()=>run('!!document.querySelector("[data-do=stop-turn]")'))
     }
-    const complete = async n => {
+    const complete = async (n,expected=next) => {
       await until(async()=>{const r=await read();return r?.records.length===n && r.records.at(-1).detached})
-      assert.equal(await run(area+'.value'),next)
+      assert.equal(await run(area+'.value'),expected)
     }
     const phase = fs.readFileSync(root + '/checkpoint','utf8')
     if (phase === 'restored') {
@@ -413,6 +464,7 @@ async function exercise() {
       assert(row.reply.startsWith('## A simulated review') && row.reply.includes('**Review the changes**'))
       assert(row.facts.includes('acknowledged') && row.facts.includes('answered'))
       fs.writeFileSync(root + '/canonical',row.reply,{flag:'wx'})
+      await sleep(220)
       await view('arrival')
       const opening = await run(`(()=>{
         const t=${thread}, a=${answer}, h=a.querySelector('h3').getBoundingClientRect()
@@ -573,6 +625,166 @@ async function exercise() {
     const changeTheme = async mode => {
       await click('[data-mode='+mode+']')
       await until(()=>run(theme+'==='+JSON.stringify(mode)))
+    }
+    if (/^(align|prior)/.test(phase)) {
+      const old=phase.startsWith('prior'), narrow=phase.endsWith('360')
+      const mode=phase.includes('fieldnotes')?'fieldnotes':'midnight'
+      await switchTo('conversations')
+      await settings()
+      await changeTheme(mode)
+      if (narrow) {
+        await run(`(()=>{const x=document.querySelector('[data-control=scale]')
+          x.value="6";x.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+        await until(()=>run('document.querySelector("main-host").style.getPropertyValue("--scale")==="1.5"'))
+        await click('[data-section=motion]')
+        await run(`(()=>{const x=document.querySelector('[data-control=reduce]')
+          x.selectedIndex=1;x.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+        await until(()=>run('document.querySelector("main-host").dataset.reduce==="on"'))
+      }
+      await close()
+      const size=async(width,height)=>{
+        w.setContentSize(width,height)
+        await until(()=>run('innerWidth==='+width+'&&innerHeight==='+height))
+        await sleep(170)
+      }
+      await size(narrow?360:1180,narrow?420:800)
+      const verify=(condition,label)=>{if(!condition){log('DRIFT '+label);if(!old) assert.fail(label)}}
+      const near=(a,b)=>Math.abs(a-b)<=1
+      let bottom
+      const capture=async(name,fast=false)=>{
+        // Hidden Electron can return the previous frame while a resize
+        // and a native text selection are being painted together.
+        if(!fast) await sleep(name==='drafting'?1020:name==='interrupted'?360:85)
+        const row=await geometry(name)
+        if (!fast || name==='waiting') await view(name)
+        bottom??=row.inset
+        verify(near(row.inset,bottom)&&near(row.paneInset,0),name+' bottom')
+        verify(row.controls&&row.thread[3]>0&&row.horizontal<=1&&row.overlap<=1,name+' usable')
+        verify(near(row.heading[0],row.pane[0])&&near(row.heading[0],row.composer[0])&&(!row.identity||near(row.identity[0],row.heading[0])),name+' origin')
+        if(row.speaker) verify(near(row.body[0],row.speaker[0])&&(!row.activity||near(row.activity[0],row.speaker[0])),name+' reading')
+        if(!fast) verify(row.jump===(row.later>1),name+' return')
+        return row
+      }
+      const replace=text=>run(area+'.focus();'+area+'.select();document.execCommand("insertText",false,'+JSON.stringify(text)+')')
+      const empty=await capture('empty')
+      await replace('Which pages reference the old API?')
+      await capture('typing')
+      const longDraft='First line\nSecond line\nThird line\nFourth line\nFifth line\n'+('Notes\n'.repeat(30))
+      await replace(longDraft)
+      const tall=await capture('growth')
+      verify(tall.editor[3]>empty.editor[3]&&tall.overflow>0,'editor growth and cap')
+      verify(tall.selection[0]===longDraft.length&&near(tall.editorTop,tall.overflow),'active end visible')
+      await replace('Which pages?')
+      verify(near((await capture('contract')).editor[3],empty.editor[3]),'editor contraction')
+      await until(()=>run('!'+send+'.disabled'))
+      gateAdmission='wait'
+      await run(area+'.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true,cancelable:true}));document.execCommand("insertText",false,'+JSON.stringify(next)+')')
+      const waiting=await capture('waiting',true)
+      verify(!!waiting.body,'local outgoing')
+      await until(()=>releaseAdmission)
+      const held=await capture('admission')
+      verify(!!held.body && !held.stop && !held.activity,'local capture has no provider evidence')
+      releaseAdmission()
+      releaseAdmission=undefined
+      verify(await run('document.querySelectorAll(".human").length===1 && document.querySelector(".human .prose").textContent==="Which pages?"'),'one local capture')
+      await until(()=>run('!!document.querySelector("[data-activity=started]")'))
+      const working=await capture('working')
+      verify(await run('document.querySelectorAll(".human").length===1'),'capture reconciled once')
+      await click('article:last-child summary')
+      const expanded=await capture('history')
+      verify(working.stop.every((x,i)=>near(x,expanded.stop[i])) && expanded.stop[1]+expanded.stop[3]<=expanded.thread[1]+expanded.thread[3]+1,'stable visible Stop')
+      await click('article:last-child summary')
+      await complete(1)
+      await until(()=>run('!!document.querySelector(".answer")'))
+      const short=await capture('short')
+      verify(short.opening[0]>=-1 && short.opening[1]>=-1,'short reply')
+      await submit('Show a Markdown example',true)
+      await complete(2)
+      await until(()=>run('!!document.querySelector(".answer pre")'))
+      const opening=await capture('answer')
+      verify(opening.opening[0]>=-1&&opening.opening[1]>=-1&&opening.jump,'long opening')
+      if(opening.jump) await click('[data-do=jump-turn]')
+      await capture('latest')
+      await submit('Which checks?',false)
+      await until(()=>run('!!document.querySelector("[data-activity=started]")'))
+      await click('article:last-child summary')
+      const anchor=async()=>run(`(()=>{
+        const block=document.querySelector('.answer pre'),t=document.querySelector('.thread'),s=getSelection()
+        return [block.getBoundingClientRect().top-t.getBoundingClientRect().top,block.scrollLeft,
+          s.anchorOffset,s.focusOffset,document.querySelector('article:last-child details').open]
+      })()`)
+      await run(`(()=>{const b=document.querySelector('.answer pre'),n=b.querySelector('code').firstChild
+        b.focus(); b.scrollIntoView({block:'start'}); b.scrollLeft=60
+        getSelection().setBaseAndExtent(n,9,n,2)})()`)
+      await capture('reader')
+      const start=await anchor()
+      await complete(3)
+      await until(()=>run('!!document.querySelector("article:last-child .answer")'))
+      await capture('later')
+      const arrival=await anchor()
+      await size(narrow?460:760,narrow?500:720)
+      await capture('reflow')
+      const resize=await anchor()
+      log('anchor '+JSON.stringify({start,arrival,resize}))
+      verify(start[1]>0&&start[2]===9&&start[3]===2&&start[4]&&[arrival,resize].every(a=>near(a[0],start[0])&&a.slice(1).join()===start.slice(1).join()),'reader anchor')
+      await run('getSelection().removeAllRanges()')
+      await click('[data-do=jump-turn]')
+      await until(()=>run('document.querySelector(".jump").hidden'))
+      await size(narrow?360:1180,narrow?420:800)
+      await submit('Pause here',true)
+      await until(()=>run('!!document.querySelector("[data-activity=started]")'))
+      await replace(longDraft)
+      await run(area+'.setSelectionRange(2,12,"backward");'+area+'.scrollTop=37')
+      const drafting=await capture('drafting')
+      verify(drafting.stop[1]+drafting.stop[3]<=drafting.thread[1]+drafting.thread[3]+1,'Stop after growth')
+      await click('[data-do=stop-turn]')
+      await complete(4,longDraft)
+      await until(()=>run('!document.querySelector("[data-do=stop-turn]")'))
+      const interrupted=await capture('interrupted')
+      verify(drafting.editorTop>0 && near(interrupted.editorTop,drafting.editorTop) &&
+        interrupted.selection.join()==='2,12,backward','draft continuity')
+      verify(!interrupted.jump,'stop visible')
+      await submit('Confirm the examples',false)
+      await until(()=>run('!!document.querySelector("[data-activity=started]")'))
+      await click('article:last-child summary')
+      const item='document.querySelector("article:last-child details[open] li")'
+      const evidence=()=>run(`(()=>{const li=${item},s=getSelection()
+        return [li.getBoundingClientRect().top-document.querySelector('.thread').getBoundingClientRect().top,
+          s.anchorOffset,s.focusOffset,s.anchorNode===li.firstChild]})()`)
+      await run(`(()=>{const li=${item},n=li.firstChild
+        li.scrollIntoView({block:'center'})
+        getSelection().setBaseAndExtent(n,9,n,2)})()`)
+      await sleep(160)
+      const prior=await evidence()
+      await complete(5)
+      await until(()=>run('!!document.querySelector("article:last-child .answer")'))
+      await sleep(180)
+      const after=await evidence()
+      log('evidence selection '+JSON.stringify({prior,after}))
+      verify(near(prior[0],after[0]) && after.slice(1).join()==='9,2,true','selected evidence retained')
+      if (narrow) {
+        await run('getSelection().removeAllRanges()')
+        await submit('Show a Markdown example',true)
+        await until(()=>run('!!document.querySelector("[data-activity=started]")'))
+        await click('article:last-child summary')
+        await replace(longDraft)
+        await sleep(160)
+        await run(`(()=>{const li=${item},t=document.querySelector('.thread')
+          t.scrollTop+=li.getBoundingClientRect().top-t.getBoundingClientRect().top+4
+        })()`)
+        await sleep(180)
+        const clipped=await evidence()
+        await complete(6,longDraft)
+        await until(()=>run('!!document.querySelector("article:last-child .answer")'))
+        await sleep(160)
+        const retained=await evidence()
+        log('unselected evidence '+JSON.stringify({clipped,retained}))
+        verify(near(clipped[0],-4)&&near(retained[0],clipped[0]),'clipped evidence retained')
+      }
+      verify((await read()).records.length===(narrow?6:5),'distinct requests')
+      log('END comparison '+mode)
+      app.quit()
+      return
     }
     if (fs.readFileSync(root+'/checkpoint','utf8')==='compact') {
       await switchTo('conversations')
@@ -1302,7 +1514,7 @@ async function exercise() {
       drop = true
       await send('Lose the receipt')
       await until(() => run(count + '===5'))
-      await until(() => run('document.querySelector("article:last-child summary").textContent.includes("outcome unknown")'))
+      await until(() => run('document.querySelector("article:last-child summary")?.textContent.includes("outcome unknown")'))
       assert.equal(spawns, 2)
       assert.equal(await run(area + '.value'), 'Restart draft')
       log('PASS lost receipt, automatic reconnect, original unresolved intent held')
@@ -1318,6 +1530,31 @@ async function exercise() {
     await until(() => run('document.querySelector("output").textContent==="Saved"'))
     assert.equal(await run('window.development.draft().then(d=>window.development.submit(d.profile.conversations.text,d.profile.revision))'), false)
     assert.equal((await run('window.development.readTurn()')).records.length, 5)
+    // The local outgoing article can precede the authoritative receipt.
+    // Sample uncertainty both on reconnect and after process restart.
+    for (const size of [1180,360]) {
+      const small=size===360
+      w.setContentSize(size,small?420:800)
+      await until(()=>run('innerWidth==='+size))
+      const mode=phase==='held'?'fieldnotes':'midnight'
+      await run('document.querySelector("[data-do=settings]").click()')
+      await run('document.querySelector("[data-mode='+mode+']").click()')
+      await until(()=>run('!!document.querySelector("dialog.prefs[open]:not([inert])") && '+theme+'==="'+mode+'"'))
+      await run(`(()=>{const x=document.querySelector('[data-control=scale]')
+        x.value="${small?6:1}"; x.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+      await until(()=>run('!!document.querySelector("dialog.prefs[open]:not([inert])") && document.querySelector("main-host").style.getPropertyValue("--scale")==="'+(small?1.5:1)+'"'))
+      await run('document.querySelector("[data-cfg=close]").click()')
+      await until(()=>run('!document.querySelector("dialog[open]")'))
+      w.webContents.invalidate()
+      await sleep(1200)
+      const label=phase+'-'+size
+      const row=await geometry(label)
+      assert(row.controls && row.thread[3]>0 && Math.abs(row.paneInset)<=1 && row.horizontal<=1)
+      assert.equal(row.theme,mode)
+      assert.equal(Number(row.scale),small?1.5:1)
+      assert(await run(button+'.disabled && document.querySelector("article:last-child summary").textContent.includes("outcome unknown")'))
+      await shot(w,label)
+    }
     log('PASS unresolved attempt prevents duplicate while drafting remains available')
     app.quit()
     return

@@ -3,7 +3,7 @@ import { assignmentHTML, disposableScope, headline, running } from '../component
 import { frame } from '../components/desktop'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
-import { thread, renderThread, inspect } from '../components/turn'
+import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
 import { scale, notices, preferences, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
@@ -69,6 +69,8 @@ let unsavedSource: string | undefined
 let reported = false
 let markup = ''
 let following = true
+// Visible for this send only. A local capture carries no execution evidence.
+let localSend: {text: string; count: number} | undefined
 let work: WorkView | undefined
 let stopping = false
 let workPosition: number | undefined
@@ -83,6 +85,7 @@ function displayWork(current:WorkView) {
   const list=page.querySelector<HTMLElement>('.thread')!
   const html=assignmentHTML(current,p.word)
   if (html===markup) return
+  list.querySelector('.local-assignment')?.remove()
   const prior=list.querySelector<HTMLDetailsElement>('.activity-line details')
   const top=list.scrollTop
   const focused=list.contains(document.activeElement) ? document.activeElement : null
@@ -137,7 +140,7 @@ function displayWork(current:WorkView) {
   if (reading || !running(s.state) || s.state==='blocked') following=false
   list.scrollTop=following ? list.scrollHeight : top
   page.querySelector<HTMLElement>('.announce')!.textContent=headline(current)
-  page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+6
+  page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+1
 }
 function bound(view:WorkView) {
   const s=view.snapshot
@@ -211,11 +214,12 @@ function refreshBar() {
     note.textContent = workProblem || work.prerequisite || (stopping?'Stop requested':
       mismatch?'Use the exact instruction in Scope for this assignment.':
       (work.snapshot.state==='idle' || work.followUp) ? (new TextEncoder().encode(editor.value).length>4096 ? 'Use up to 4,096 bytes.' : work.followUp?'One follow-up available. Only your new instruction is sent.':'') :
-      'You can draft while Send is unavailable.')
+      '')
   } else {
     note.textContent = turn.historyNotice() ? '' : turn.problem() ||
       (!turn.single && turn.active() && draft.text ? p.word('wait') : '')
   }
+  note.classList.toggle('routine-wait', !work && !retained && !turn.problem())
   note.classList.toggle('draft-hint', !retained && !workProblem && !work?.prerequisite && (!!work || !turn.problem()))
   page.querySelector<HTMLButtonElement>('[data-do=send-turn]')!.disabled =
     (work ? !canAssign() : !turn.canSend()) || unmatched() || !!publishing || blocked || frozen || composing
@@ -250,26 +254,44 @@ function refresh() {
   const list = page.querySelector<HTMLElement>('.thread')!
   const top = list.scrollTop
   const selected = getSelection()
-  const reading = !following || (selected && !selected.isCollapsed && list.contains(selected.anchorNode))
+  const reading = (!following && list.scrollHeight - list.scrollTop - list.clientHeight > 1) ||
+    (selected && !selected.isCollapsed && list.contains(selected.anchorNode))
+  // A reply is inserted above the live history. Preserve even a partially
+  // clipped event at the top, without pulling readers away from older text.
+  const viewport = list.getBoundingClientRect()
+  const evidence = reading && (selected && !selected.isCollapsed
+    ? selected.anchorNode?.parentElement?.closest('.activity-line ol li')
+    : [...list.querySelectorAll('article:last-child .activity-line details[open] li')].find(item => {
+        const box = item.getBoundingClientRect()
+        return box.top <= viewport.top + 1 && box.bottom > viewport.top
+      }))
+  const bounds = evidence && list.contains(evidence) ? evidence.getBoundingClientRect() : undefined
   const previous = markup
-  markup = renderThread(page, turn, p.word, p, () => {}, markup)
+  if (previous && following && !reading) list.scrollTop = list.scrollHeight
+  markup = renderThread(page, turn, p.word, p, () => {}, markup, false,
+    localSend?.count === turn.rows().length ? localSend.text : undefined)
   // The shared renderer follows the tail. On desktop a committed answer
   // may span many screens. Reveal its beginning once, without taking focus.
   if (previous && previous !== markup && !turn.hidden()) {
     const answer = list.querySelector<HTMLElement>('article:last-child .answer.arrived')
-    if (answer) {
-      if (reading) list.scrollTop = top
-      else {
-        const response = answer.closest('.response')!
-        const start = list.getBoundingClientRect().top
-        if (answer.getBoundingClientRect().top < start)
-          list.scrollTop += (answer.firstElementChild && answer.firstElementChild.getBoundingClientRect().bottom -
-            response.getBoundingClientRect().top > list.clientHeight
-            ? answer.firstElementChild : response).getBoundingClientRect().top - start
+    if (reading) {
+      if (evidence && evidence.isConnected && bounds && bounds.bottom > viewport.top && bounds.top < viewport.bottom)
+        list.scrollTop += evidence.getBoundingClientRect().top - bounds.top
+      else list.scrollTop = top
+    } else if (answer) {
+      const response = answer.closest('.response')!
+      const start = list.getBoundingClientRect().top
+      const first = answer.firstElementChild ?? answer
+      const opening = first.getBoundingClientRect()
+      const speaker = response.getBoundingClientRect().top
+      const bottom = answer.getBoundingClientRect().bottom
+      if (opening.top < start || bottom > start + list.clientHeight) {
+        const required = answer.offsetHeight <= list.clientHeight ? bottom : opening.bottom
+        list.scrollTop += (required - speaker <= list.clientHeight ? speaker : opening.top) - start
       }
-      following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
-      page.querySelector<HTMLElement>('.jump')!.hidden = following
     }
+    following = list.scrollHeight - list.scrollTop - list.clientHeight <= 1
+    page.querySelector<HTMLElement>('.jump')!.hidden = following
   }
   if (turn.single && !reported && last?.reply) requestAnimationFrame(() => {
     if (!reported && page.querySelector('.answer')?.getClientRects().length) {
@@ -318,7 +340,8 @@ async function publish(text: string) {
   staging = undefined
   const result = port.submit(text, revision)
   if (data.conversations !== next) save(true)
-  else status.textContent = next.text ? p.word('saved') : ''
+  else if (next.text) saved()
+  else status.textContent = ''
   applyIncoming()
   // Navigation depends on the saved rotation and dispatch order, not
   // the Engine receipt. Keep the receipt pending for Send and shutdown.
@@ -336,11 +359,14 @@ async function connect() {
     capacity: connection ? 1 : 12,
     read: port.readTurn,
     capture(text) {
+      localSend = {text, count: turn.rows().length}
       rotation = publish(text)
       publishing = rotation.then(sent => sent && sent.result).finally(() => {
+        localSend = undefined
         publishing = undefined
         refreshBar()
       })
+      refresh()
       return publishing
     },
     stopAttempt: port.interrupt,
@@ -366,41 +392,107 @@ async function connect() {
     details.style.overflowWrap = 'anywhere'
     subject.append(details)
   }
+  const feedback = document.createElement('div')
+  feedback.className = 'feedback'
+  const note = page.querySelector<HTMLElement>('#send-note')!
+  note.before(feedback)
+  feedback.append(note)
+  const context = document.createElement('div')
+  context.className = 'writing-context'
+  feedback.before(context)
+  context.append(feedback, page.querySelector('.jump')!)
   const placeholder = page.querySelector('textarea')!
   placeholder.remove()
   const list = page.querySelector<HTMLElement>('.thread')!
-  // Opening evidence is a reading action. Do not follow the new bottom
-  // just because the disclosure changed the height of the thread.
+  const jump = page.querySelector<HTMLElement>('.jump')!
+  let mark: {target: Range | Element; offset: number; width: number; scale: string} | undefined
+  const gap = () => list.scrollHeight - list.scrollTop - list.clientHeight
+  const selected = () => {
+    const s = getSelection()
+    return s && !s.isCollapsed && list.contains(s.anchorNode) ? s : undefined
+  }
+  function remember() {
+    mark = undefined
+    if (following || !list.scrollTop || page.hidden) return
+    const box = list.getBoundingClientRect()
+    const selection = selected()
+    const block = selection?.anchorNode?.parentElement?.closest('pre')
+    // Remember the visible text, not a proportion of a changing transcript.
+    // A code scroller owns its horizontal position independently.
+    let target: Range | Element | undefined
+    if (block && block.getBoundingClientRect().bottom > box.top &&
+        block.getBoundingClientRect().top < box.bottom) target = block
+    else {
+      const text = document.caretRangeFromPoint(box.left + list.clientWidth / 2, box.top + 2)
+      if (text && list.contains(text.startContainer) && text.startContainer.nodeType === Node.TEXT_NODE)
+        target = text.startContainer.parentElement?.closest('pre') ?? text
+    }
+    if (target) mark = {target, offset: target.getBoundingClientRect().top - box.top,
+      width: list.clientWidth, scale: getComputedStyle(list).fontSize}
+  }
+  function updateReturn() {
+    if (page.hidden) return
+    jump.hidden = gap() <= 1
+    following = jump.hidden && !selected()
+    remember()
+  }
+  let disclosed: {details: HTMLDetailsElement; top: number} | undefined
   list.addEventListener('click', ev => {
-    if ((ev.target as Element).closest('.activity-line summary, .review summary')) following = false
+    const summary = (ev.target as Element).closest('.activity-line summary, .review summary')
+    const details = summary?.closest('details')
+    if (!details) return
+    if (!details.open && following) disclosed = {details, top: list.scrollTop}
+    following = false
+    requestAnimationFrame(() => {
+      if (!details.open && disclosed?.details === details) {
+        if (Math.abs(list.scrollTop - disclosed.top) <= 1 && !selected()) list.scrollTop = list.scrollHeight
+        disclosed = undefined
+      }
+      updateReturn()
+    })
   })
   list.onscroll = () => {
-    // A queued scroll can arrive on Home. The hidden list measures
-    // zero in every dimension, which is not evidence of reading the end.
-    if (page.hidden) return
-    following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
-    page.querySelector<HTMLElement>('.jump')!.hidden = following
+    if (mark && mark.width !== list.clientWidth) return
+    updateReturn()
   }
   new ResizeObserver(() => {
     if (page.hidden) return
-    if (following) list.scrollTop = list.scrollHeight
-    // The return control occupies its own row so it never covers code.
-    // Changing that row inside the observer would resize the observed list.
-    requestAnimationFrame(() => {
-      if (page.hidden) return
-      following = list.scrollHeight - list.scrollTop - list.clientHeight < 6
-      page.querySelector<HTMLElement>('.jump')!.hidden = following
-    })
+    if (following && !selected()) list.scrollTop = list.scrollHeight
+    else if (mark && (mark.width !== list.clientWidth || mark.scale !== getComputedStyle(list).fontSize)) {
+      const {target, offset} = mark
+      if (list.contains(target instanceof Range ? target.startContainer : target))
+        list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - offset
+    }
+    // Keep the return action in flow, away from the text and focus rings.
+    requestAnimationFrame(updateReturn)
   }).observe(list)
+  // An input can resize the scrollport before the next paint. Follow
+  // synchronously so even the first frame keeps the current action visible.
+  editor.addEventListener('input', () => {
+    if (page.hidden || composing) return
+    if (following && !selected()) list.scrollTop = list.scrollHeight
+    updateReturn()
+  })
   const send = () => {
     if (blocked || composing || publishing || frozen || page.hidden || unmatched()) return
     capture()
     if (work) {
       if (!canAssign()) return
       following=true
+      // This echo has no work identity or evidence. Discard it on the
+      // first changed projection, or on settlement if nothing was admitted.
+      const opening = list.querySelector<HTMLElement>('.opening')
+      if (opening) opening.hidden = true
+      list.insertAdjacentHTML('beforeend', pendingTurn(turn, p.word, editor.value))
+      const echo = list.lastElementChild!
+      echo.classList.add('local-assignment')
+      list.scrollTop = list.scrollHeight
       rotation=publish(editor.value)
       publishing=rotation.then(r=>r && r.result).catch(()=>false as const).finally(async()=>{
         await reconcileWork()
+        echo.remove()
+        if (opening) opening.hidden = false
+        updateReturn()
         publishing=undefined
         refreshBar()
       })
@@ -471,7 +563,7 @@ async function connect() {
       case 'jump-turn':
         following = true
         list.scrollTop = list.scrollHeight
-        list.focus()
+        list.focus({preventScroll:true})
     }
   }
   if (work) {
@@ -484,12 +576,27 @@ async function connect() {
   port.observe(() => void turn.check())
   await turn.check()
 }
+const saveLine = status.parentElement!
+let confirmation: number | undefined
+function saved() {
+  clearTimeout(confirmation)
+  status.textContent = p.word('saved')
+  confirmation = window.setTimeout(() => {
+    if (!blocked && status.textContent === p.word('saved')) status.textContent = ''
+  }, 1600)
+}
+function placeFeedback() {
+  if (page.hidden) home.after(saveLine)
+  else if (blocked) page.querySelector('.feedback')!.append(saveLine)
+  else page.querySelector('.composer .grow')!.before(saveLine)
+}
 function placeEditor() {
   const talking = data.place === 'conversations'
   if (work && !page.hidden && !talking)
     workPosition=page.querySelector<HTMLElement>('.thread')!.scrollTop
   home.hidden = talking
   page.hidden = !talking
+  placeFeedback()
   if (talking) {
     const bar = page.querySelector<HTMLElement>('.composer')!
     if (!bar.contains(editor)) {
@@ -526,7 +633,7 @@ function show() {
       following=false
       list.scrollTop=workPosition
       workPosition=undefined
-      page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+6
+      page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+1
     }
   }
   root.querySelector<HTMLElement>('.current')!.dataset.word = data.place
@@ -551,6 +658,7 @@ function hold(message: string) {
   editor.readOnly = true
   status.textContent = message
   status.dataset.hold = 'true'
+  placeFeedback()
   root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = false
   root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = !dirty
 }
@@ -613,7 +721,7 @@ async function drain() {
       }
       data.revision = reply.profile.revision
     }
-    if (status.textContent) status.textContent = p.word('saved')
+    if (status.textContent && !blocked) saved()
   } catch {
     dirty = true
     hold(notices.draftHold)
@@ -631,6 +739,10 @@ function capture() {
   if (JSON.stringify(d) === JSON.stringify(next)) return
   if (data.place === 'conversations') {
     if (d.text !== next.text) {
+      // A multiline insertion can outrun Chromium's content-sized layout.
+      // Reveal only a newly edited tail, never a selection or restored draft.
+      if (next.start === next.end && next.end === next.text.length && next.text)
+        editor.scrollTop = editor.scrollHeight
       turn.state.revision++
       turn.edit()
     }
@@ -702,6 +814,7 @@ async function start() {
     root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = true
     if (!r.problem) {
       blocked = false
+      delete status.dataset.hold
       editor.readOnly = false
       refreshBar()
       root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = true

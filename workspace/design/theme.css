@@ -1337,7 +1337,7 @@ main-host.development {
   margin: 0;
   padding: 0;
 }
-.development .page:has(.talk) { height: auto; flex: 0 1 auto; max-height: 100%; min-height: 0; padding: 0; }
+.development .page:has(.talk) { height: auto; flex: 1 1 0; max-height: 100%; min-height: 0; padding: 0; }
 .development .private textarea {
   font: inherit;
   display: block;
@@ -1427,7 +1427,7 @@ main-host.development {
 .development [data-copy] { border: var(--talk-rule) solid var(--divider); }
 .development .thread, .development .compose-end { padding: 0; }
 .development .thread { max-height: 100%; }
-.development .talk { grid-template-rows: auto minmax(0,auto) auto; align-content: start; }
+
 .development .thread article { border: none; padding: 0; }
 .development .message {
   padding: .25em 0;
@@ -1442,11 +1442,11 @@ main-host.development {
 .development .message.human small, .development .response strong + small { display: none; }
 .development .message .prose { margin-top: .2em; }
 .development .page .direct { width: 100%; }
-.development .page textarea { max-height: 8em; }
-.development .compose-end { margin: var(--talk-space-4); margin-inline: 0; }
+
+
 .development .opening { max-width: 100%; text-align: left; margin: 0 0 1em; padding: 0; }
 .development .opening :is(svg,h2) { display: none; }
-.development .thread { padding-inline: var(--talk-space-4); }
+
 .development .talk { max-height: 100%; }
 .development .response .identity { justify-self: center; }
 .development [data-return] small { color: var(--ink-2); }
@@ -1556,10 +1556,7 @@ main-host.development {
    when a long title, a hold or enlarged controls need more space. */
 @media (max-height: 36em) {
   .development main { padding-block: var(--talk-space-6); }
-  .development .talk {
-    grid-template-rows: auto minmax(4em, auto) auto;
-    overflow: auto;
-  }
+  .development .talk { min-height: 0; }
   .development .talk h1 {
     font-size: 1em;
     margin-bottom: var(--talk-space-6);
@@ -1570,7 +1567,6 @@ main-host.development {
   .development .compose-end { margin: 0; }
   .development .page textarea {
     padding-block: var(--talk-space-4);
-    height: calc(2lh + var(--talk-space-8));
   }
   .development .direct .tools { padding-inline: 0; }
   .development .direct .tools button { padding-inline: var(--talk-space-4); }
@@ -1658,4 +1654,108 @@ main-host.development {
   padding: .7em;
   font: .9em/1.5 var(--mono);
   scroll-margin: var(--talk-space-6);
+}
+
+/* Desktop conversation. The pane owns the outer origin. The scrollport
+   extends into the inset so focus clearance does not indent the content. */
+.development .talk {
+  --speaker-gap: var(--talk-space-24);
+  --block-gap: var(--talk-space-12);
+  --reading-inset: calc(var(--talk-identity) + var(--talk-space-16));
+  --clearance: var(--talk-space-4);
+  grid-template-columns: minmax(0,1fr);
+  grid-template-rows: auto minmax(0,1fr) auto;
+  row-gap: var(--block-gap);
+}
+.development .talk h1 {
+  margin: 0;
+  max-height: var(--talk-opening);
+  overflow: auto;
+}
+.development .thread {
+  margin-inline: calc(-1 * var(--clearance));
+  padding: var(--clearance);
+  min-height: 0;
+}
+.development .thread article + article,
+.development .thread article > * + .message { margin-top: var(--speaker-gap); }
+.development .thread .message {
+  grid-template-columns: var(--talk-identity) minmax(0,1fr);
+  margin-bottom: 0;
+  padding: 0;
+}
+.development .thread .message .identity { justify-self: start; }
+.development .pending, .development .previous {
+  margin: var(--block-gap) 0 0 var(--reading-inset);
+}
+.development .message .prose { margin-block: var(--talk-space-4) 0; }
+.development .message .answer > * { margin-block: 0; }
+.development .message .answer > * + * { margin-top: var(--block-gap); }
+.development .message .answer > :is(h2,h3,h4,h5,h6) + * { margin-top: var(--talk-space-6); }
+.development .message .answer > :is(ol,ul) { margin-left: 0; }
+.development .opening, .development .compose-end { margin: 0; }
+.development .compose-end { min-width: 0; }
+.development .page .composer textarea {
+  field-sizing: content;
+  height: auto;
+  min-height: calc(2lh + var(--talk-space-16));
+  max-height: min(7lh, var(--talk-opening));
+}
+.development .composer .save-line { display: contents; }
+.development .composer output {
+  color: var(--ink-2);
+  font-size: calc(var(--talk-label) * var(--scale));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.development .composer output:empty { display: none; }
+.development .feedback {
+  overflow: auto;
+  max-height: min(8em, var(--talk-opening));
+  overflow-wrap: anywhere;
+}
+.development .feedback:has(#send-note:not(:empty), [data-hold]) {
+  padding-block: var(--talk-space-4);
+  margin-bottom: var(--talk-space-6);
+}
+.development .feedback #send-note { padding: 0; }
+.development .feedback .save-line { padding: var(--talk-space-4); margin: 0; }
+.development .jump { padding: var(--clearance); }
+.development .recipient { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 40em) {
+  .development .composer output {
+    position: absolute;
+    clip-path: inset(50%);
+    width: var(--talk-rule);
+  }
+}
+@media (max-height: 36em) {
+  .development .talk { --speaker-gap: var(--talk-space-16); --block-gap: var(--talk-space-6); }
+  .development .page .composer textarea {
+    min-height: calc(1lh + var(--talk-space-8));
+    max-height: calc(2lh + var(--talk-space-8));
+  }
+  .development .feedback { max-height: calc(0.6 * var(--talk-opening)); }
+  .development .jump { margin: 0; }
+}
+
+.development .writing-context {
+  display: flex;
+  align-items: center;
+  min-height: calc(1lh + var(--talk-space-24));
+  gap: var(--talk-space-6);
+}
+.development .writing-context .jump {
+  margin: 0 0 0 auto;
+  flex: none;
+}
+.development .writing-context .feedback { min-width: 0; margin-bottom: 0; }
+@media (max-width: 40em) {
+  .development .writing-context:has(.jump:not([hidden])):has(.routine-wait) .feedback:not(:has([data-hold])) {
+    display: none;
+  }
+  .development .writing-context:has(.jump:not([hidden])):has(#send-note:not(.routine-wait):not(:empty), [data-hold]) {
+    flex-wrap: wrap;
+  }
 }

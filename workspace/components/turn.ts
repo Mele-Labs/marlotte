@@ -68,18 +68,21 @@ export function thread(turn: Conversation, word: Lookup) {
 export function exchange(turn: Conversation, word: Lookup) {
   return transcript(turn, word, false)
 }
-function transcript(turn: Conversation, word: Lookup, desktop: boolean) {
+export function pendingTurn(turn: Conversation, word: Lookup, text: string) {
+  return '<article>' + outgoing(turn, word, text) + '<p class="pending">' + e(notices.deliveryPending) + '</p></article>'
+}
+function outgoing(turn: Conversation, word: Lookup, text: string) {
+  return `<div class="message human"><span class="identity">${i('person')}</span>
+ <div><strong data-word="you">${e(word('you'))}</strong> <small><span data-word="to">${e(word('to'))}</span> ${e(turn.route)}</small><div class="prose">${e(text)}</div></div></div>`
+}
+function transcript(turn: Conversation, word: Lookup, desktop: boolean, local?: string) {
   const t = turn.state
   if (turn.hidden()) {
     const notice = turn.historyNotice()
     return { html: notice ? '<p class="opening">' + e(notice) + '</p>' : '', announcement: notice }
   }
   const entries = turn.rows()
-  const pending = t.request && t.request.id !== entries.at(-1)?.id ? t.request : undefined
-  const outgoing = (
-    text: string,
-  ) => `<div class="message human"><span class="identity">${i('person')}</span>
- <div><strong data-word="you">${e(word('you'))}</strong> <small><span data-word="to">${e(word('to'))}</span> ${e(turn.route)}</small><div class="prose">${e(text)}</div></div></div>`
+  const pending = t.request && t.request.id !== entries.at(-1)?.id ? t.request : local ? {text: local} : undefined
   let html = entries
     .map((r, index) => {
       const current = r.id === t.request?.id
@@ -105,7 +108,7 @@ function transcript(turn: Conversation, word: Lookup, desktop: boolean) {
               : ''
       const events = [notices.messageSaved, ...r.facts.map((f) => label[f])]
       if (events.at(-1) === present || present.endsWith(' · ' + events.at(-1))) events.pop()
-      return `<article>${outgoing(r.text)}
+      return `<article>${outgoing(turn, word, r.text)}
    <div class="message response" data-activity="${activity}"><span class="identity">${i('conversation')}</span>
    <div><strong>${e(r.route.split(' · ')[0])}</strong> <small>${e(r.route.split(' · ')[1])}</small>
    ${r.reply ? '<div class="prose answer">' + markdown(r.reply) + '</div>' : ''}
@@ -114,9 +117,7 @@ function transcript(turn: Conversation, word: Lookup, desktop: boolean) {
    </div></div></article>`
     })
     .join('')
-  if (pending)
-    html +=
-      '<article>' + outgoing(pending.text) + '<p class="pending">' + e(notices.deliveryPending) + '</p></article>'
+  if (pending) html += pendingTurn(turn, word, pending.text)
   if (!html)
     html =
       '<div class="opening">' +
@@ -144,10 +145,34 @@ function transcript(turn: Conversation, word: Lookup, desktop: boolean) {
 }
 
 // Both presentations preserve the same activity disclosures, focus and scroll anchor.
+// Keep native ranges in expanded, append-only evidence. A response can
+// arrive above that evidence while the reader is still selecting it.
+function retainHistory(old: Element, next: Element) {
+  const history = old.querySelector('details[open] ol')
+  const incoming = next.querySelector('details[open] ol')
+  if (!history || !incoming || old.querySelector('.answer') ||
+      ![...history.children].every((row,i) => row.isEqualNode(incoming.children[i]))) return false
+  const line = history.closest('.activity-line')!
+  const update = incoming.closest('.activity-line')!
+  old.setAttribute('data-activity', next.getAttribute('data-activity')!)
+  const summary = line.querySelector('summary')!
+  const label = update.querySelector('summary')!
+  if (!summary.isEqualNode(label)) summary.replaceWith(label)
+  line.querySelector('.past')?.remove()
+  const past = update.querySelector('.past')
+  if (past) history.before(past)
+  history.append(...[...incoming.children].slice(history.children.length))
+  line.querySelector('button')?.remove()
+  const button = update.querySelector('button')
+  if (button) line.append(button)
+  const answer = next.querySelector('.answer')
+  if (answer) line.before(answer)
+  return true
+}
 export function renderThread(
   root: HTMLElement, turn: Conversation, word: Lookup,
   prefs: Preferences | undefined,
-  save: () => void, lastMarkup: string, force = false,
+  save: () => void, lastMarkup: string, force = false, local?: string,
 ) {
   const find = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!
   const edit = () => find<HTMLTextAreaElement>('textarea')
@@ -174,7 +199,7 @@ export function renderThread(
       }
     turn.state.known = [...seen]
   }
-  const { html, announcement } = transcript(turn, word, !!root.closest('.development'))
+  const { html, announcement } = transcript(turn, word, !!root.closest('.development'), local)
   if (lastMarkup !== html) {
     const restoring = !lastMarkup && turn.state.scroll !== undefined
     const arrived = !!lastMarkup && !list.querySelector('article:last-child .answer')
@@ -198,7 +223,8 @@ export function renderThread(
           node.lastElementChild &&
           was.lastElementChild
         ) {
-          if (!was.lastElementChild.isEqualNode(node.lastElementChild))
+          if (!was.lastElementChild.isEqualNode(node.lastElementChild) &&
+              !(root.closest('.development') && retainHistory(was.lastElementChild, node.lastElementChild)))
             was.lastElementChild.replaceWith(node.lastElementChild)
         } else was.replaceWith(node)
       }
