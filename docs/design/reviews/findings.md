@@ -157,3 +157,23 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-workspace-18 | Minor | Comparison discovery and result attribution | open | Desktop | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-18--comparison-discovery-and-result-attribution) |
 | UXR-20261216-workspace-19 | Minor | Private rich viewer metadata and Close | open | Evidence UX | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-19--private-rich-viewer-metadata-and-close) |
 | UXR-20261216-workspace-20 | Major | UX Lab independent validation | open | Design system | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-20--ux-lab-independent-validation) |
+| UXR-20261216-desktop-journal-1 | Blocking | Journal verification and source provenance | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-2 | Major | Journal step status: reported done | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-3 | Major | Journal lost and unavailable copy | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-4 | Major | Conversation route in journal mode | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-5 | Major | Home Voyage entry | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-6 | Minor | Journal header and row qualifiers | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-7 | Minor | Handback checks and refs lines | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-8 | Minor | Handback outcome and hash status ink | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-9 | Minor | Step status colours (shared .phase) | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-10 | Minor | Journal breadcrumb | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-11 | Minor | Journal evidence coverage | open | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-12 | Major | Journal check independence: recorder | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-13 | Minor | Journal row source line | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-14 | Minor | Journal step status at 768 | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-15 | Minor | Journal partial-read notice | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-16 | Minor | Home Voyages double rule | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-17 | Suggestion | Journal decision time | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-18 | Suggestion | Journal hash separator ink | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-19 | Minor | Journal and operator evidence gaps | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-20 | Suggestion | Journey summary hover state (shared) | open | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
