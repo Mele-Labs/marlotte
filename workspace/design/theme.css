@@ -2152,7 +2152,8 @@ main-host.development {
 .development .journey[data-journal=ready] > :is(h1, .voyage-goal, [data-meta], [data-columns="1"]) { max-width: var(--desk-width); }
 .development [data-columns="2"] { display: grid; grid-template-columns: var(--desk-columns); gap: var(--desk-gap); align-items: start; }
 .development [data-columns] > div > section:first-child > h2 { margin-top: var(--desk-top); }
-@container overview (max-width: 51.25em) {
+/* In px: a container query's em is the container's font (14 px); this is the 51.25em it was. */
+@container overview (max-width: 717.5px) {
   .development [data-columns="2"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
 .development [data-journal] [data-waiting][data-needs-you=none] { margin-top: var(--talk-space-16); }
@@ -2279,6 +2280,12 @@ main-host.development {
 .development [data-journal] [data-waiting-handback] { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; padding-inline-start: 1.06em; }
 /* A handback lists as a decision row does: its glyph in the slot a row's ▶ takes, its name in ink. */
 .development [data-journal] [data-waiting-handback] > svg { position: absolute; inset-inline-start: 0; top: calc((1lh - 1em) / 2); width: 1em; height: 1em; color: var(--ink-2); }
+/* In the band, a handback row takes the decision rows' box; in the Sitting's empty state, the
+   "No open decisions" line's glyph and text slots. */
+.development [data-journal] [data-needs-rows] > [data-waiting-handback] { margin: 0; padding-block: var(--talk-space-8); }
+.development [data-journal] [data-needs-rows] > [data-waiting-handback] > svg { top: calc(var(--talk-space-8) + (1lh - 1em) / 2); }
+.development [data-view=sitting] [data-sitting-side] [data-waiting-handback] { margin: 0; padding: var(--talk-space-6) var(--talk-space-10) var(--talk-space-6) calc(var(--talk-space-10) + var(--desk-glyph) + var(--talk-space-8)); }
+.development [data-view=sitting] [data-sitting-side] [data-waiting-handback] > svg { inset-inline-start: var(--talk-space-10); top: calc(var(--talk-space-6) + (1lh - var(--desk-glyph)) / 2); width: var(--desk-glyph); height: var(--desk-glyph); }
 .development [data-journal] [data-waiting-handback] button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
 .development [data-journal] [data-settled] [data-waiting-handback] button { color: inherit; }
 .development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
@@ -2335,6 +2342,8 @@ main-host.development {
 }
 .development [data-sitting-list] button:hover { background: var(--elevated); color: var(--ink); }
 .development [data-sitting-list] button[aria-current] { background: var(--selection); color: var(--ink); }
+/* Midnight's hover and selection fills sit close; the current row also takes the primary edge. */
+[data-theme=midnight] .development [data-sitting-list] button[aria-current] { box-shadow: inset var(--talk-space-2) 0 0 var(--primary); }
 .development [data-sitting-list] button:focus-visible, .development [data-sitting-fold]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development :is([data-sitting-list], [data-sitting-fold]) svg { width: var(--desk-glyph); height: var(--desk-glyph); margin-top: calc((1lh - var(--desk-glyph)) / 2); color: var(--muted); }
 .development [data-sitting-list] [data-row-state=refused] svg { color: var(--attention); }
