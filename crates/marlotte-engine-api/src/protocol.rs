@@ -159,6 +159,9 @@ impl std::error::Error for EngineError {}
 /// The record every call leaves, refused or not. `outcome` is `ok` or the error code.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Receipt {
+    /// The stored receipt's id, `rc_…`. Empty, and left out of the reply, only when a refusal's receipt was not
+    /// kept because its bound was reached (crew-messaging plan K5); the error's `receipt` detail then says so.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub id: String,
     pub op: String,
     pub v: Option<u32>,

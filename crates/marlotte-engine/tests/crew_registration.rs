@@ -469,43 +469,57 @@ fn r6_an_unknown_token_is_refused_with_a_bounded_number_of_receipts() {
         let reply = call(&engine, &holder("random-token"), "fleet.status", json!({}), None);
         refused(&reply, ErrorCode::Forbidden, Some("unknown_binding"));
         if n >= 5 {
-            assert!(reply.error.unwrap().details["receipt"].as_str().unwrap().starts_with("not kept"));
+            let error = reply.error.as_ref().unwrap();
+            assert_eq!(error.details["receipt"], json!("not kept: capped at 5 refusals a minute for this token"));
+            // Past the cap no receipt is stored, so the reply names none.
+            assert_eq!(reply.receipt.id, "", "no id for a receipt that was not kept");
+            assert!(serde_json::to_value(&reply).unwrap()["receipt"].get("id").is_none());
+            assert_eq!(reply.receipt.outcome, "forbidden");
+        } else {
+            assert!(reply.receipt.id.starts_with("rc_"));
         }
     }
     assert_eq!(receipts(dir.path(), "forbidden").len(), 5, "five a minute for one token");
 
-    // Each token has its own count, under one cap for them all.
+    // Each token has its own count, under one cap for all unknown binding tokens.
     for n in 0..80 {
-        refused(&call(&engine, &holder(&format!("t{n}")), "fleet.status", json!({}), None), ErrorCode::Forbidden, None);
+        let reply = call(&engine, &holder(&format!("t{n}")), "fleet.status", json!({}), None);
+        refused(&reply, ErrorCode::Forbidden, None);
+        if n >= 55 {
+            let error = reply.error.unwrap();
+            assert_eq!(error.details["receipt"], json!("not kept: capped at 60 unknown_binding refusals a minute"));
+        }
     }
     assert_eq!(receipts(dir.path(), "forbidden").len(), 60, "sixty a minute in all");
 }
 
 #[test]
-fn r13_a_replaced_holders_call_commits_before_the_bind_or_is_refused_after_it() {
-    // Before: the call commits, and stays.
+fn r6_a_flood_of_unknown_tokens_leaves_room_for_a_replaced_holder_and_a_wrong_owner_token() {
     let (dir, engine) = home();
     register(&engine, dir.path(), "first-mate");
-    let first = bound(&engine, dir.path(), "token-a");
-    assert!(post(&engine, &holder("token-a"), "before").ok);
+    bound(&engine, dir.path(), "token-a");
     bound(&engine, dir.path(), "token-b");
+    for n in 0..100 {
+        call(&engine, &holder(&format!("junk-{n}")), "fleet.status", json!({}), None);
+    }
+    assert_eq!(receipts(dir.path(), "forbidden").len(), 60, "the unknown tokens' cap is full");
 
-    // After: refused with nothing written, and a receipt naming the binding, its epoch and the key's hash.
-    let reply = post(&engine, &holder("token-a"), "after");
+    // The replaced holder's refusal is the receipt it reconciles by, so it is kept.
+    let reply = post(&engine, &holder("token-a"), "after-flood");
     refused(&reply, ErrorCode::Forbidden, Some("binding_ended"));
-    let caller = serde_json::to_value(&reply.receipt.caller).unwrap();
-    assert_eq!((&caller["binding"], &caller["epoch"]), (&first["binding"], &json!(1)));
-    assert_eq!(caller["key_sha256"], json!(sha256_hex(b"after")));
-    let stored = receipts(dir.path(), "forbidden");
-    assert_eq!(stored.last().unwrap(), &caller);
-    let entries: i64 = Connection::open(dir.path().join("fleet.sqlite"))
+    assert!(reply.receipt.id.starts_with("rc_") && reply.error.as_ref().unwrap().details.get("receipt").is_none());
+    let kept: i64 = Connection::open(dir.path().join("fleet.sqlite"))
         .unwrap()
-        .query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get(0))
+        .query_row("SELECT count(*) FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0))
         .unwrap();
-    assert_eq!(entries, 1, "only the call before the bind wrote");
-    // A success receipt names no key.
-    let ok_callers = receipts(dir.path(), "ok");
-    assert!(ok_callers.iter().all(|c| c.get("key_sha256").is_none()), "{ok_callers:?}");
+    assert_eq!(kept, 1);
+
+    // So is a wrong owner token's.
+    let wrong = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(b"not the owner") }, Some(501));
+    let reply = call(&engine, &wrong, "crew.roles", json!({}), None);
+    refused(&reply, ErrorCode::Forbidden, Some("unknown_owner_token"));
+    assert!(reply.receipt.id.starts_with("rc_"));
+    assert_eq!(receipts(dir.path(), "forbidden").len(), 62);
 }
 
 /// The race left to the store: either may take the writer first. Whichever did, the outcome matches the order the

@@ -501,8 +501,9 @@ impl Engine {
         }
     }
 
-    /// Refuses a call whose credential proved nothing. Its receipt is written while the bound allows (plan K5);
-    /// past it the call is refused all the same, and the reply says no receipt was kept.
+    /// Refuses a call whose credential proved nothing. Its receipt is written while its pool's bound allows (plan
+    /// K5); past it the call is refused all the same, the reply names no receipt id, and its `receipt` detail says
+    /// which cap was reached.
     #[cfg(crew_messaging)]
     fn refuse_credential(
         &self,
@@ -524,13 +525,17 @@ impl Engine {
             at: rfc3339(unix(now)),
             outcome: String::new(),
         };
-        let admitted = self.refusals.lock().unwrap_or_else(PoisonError::into_inner).admit(&refusal.token_sha256, unix(now));
-        if admitted {
-            return refuse(conn, receipt, refusal.error, now);
+        let admitted =
+            self.refusals.lock().unwrap_or_else(PoisonError::into_inner).admit(refusal.pool, &refusal.token_sha256, unix(now));
+        match admitted {
+            Ok(()) => refuse(conn, receipt, refusal.error, now),
+            // Nothing was stored, so the reply names no receipt id.
+            Err(capped) => {
+                let error = refusal.error.with("receipt", format!("not kept: {capped}"));
+                let receipt = Receipt { id: String::new(), outcome: error.code.as_str().to_owned(), ..receipt };
+                Reply::failure(error, receipt)
+            }
         }
-        let error = refusal.error.with("receipt", "not kept: too many refusals for this token this minute");
-        let receipt = Receipt { outcome: error.code.as_str().to_owned(), ..receipt };
-        Reply::failure(error, receipt)
     }
 
     /// The caller a presented credential proves, for a route that is not an operation, such as the event stream.

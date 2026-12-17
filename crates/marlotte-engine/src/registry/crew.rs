@@ -23,10 +23,11 @@ use super::sha256_hex;
 /// The owner token's file in the home.
 pub(crate) const OWNER_TOKEN: &str = "owner.token";
 
-/// At most this many refusal receipts a minute for one presented token, and for all of them together (K5). Past
-/// either, the call is still refused, without a receipt.
+/// At most this many refusal receipts a minute for one presented token, and for all tokens of one pool together
+/// (K5). Past either, the call is still refused, without a receipt. Each pool has its own total, so a flood of
+/// unknown tokens cannot crowd out the receipt a replaced holder reconciles by, or a wrong owner token's.
 const RECEIPTS_PER_TOKEN_PER_MINUTE: u32 = 5;
-const RECEIPTS_PER_MINUTE: u32 = 60;
+const RECEIPTS_PER_POOL_PER_MINUTE: u32 = 60;
 
 /// A new owner token: 32 random bytes, as 64 hex digits.
 pub(crate) fn new_token() -> Result<String, EngineError> {
@@ -98,13 +99,16 @@ pub(crate) struct Refusal {
     pub caller: Caller,
     /// The presented token's hash, for the receipt bound.
     pub token_sha256: String,
+    /// The bound's pool: the refusal's reason.
+    pub pool: &'static str,
 }
 
-fn refused(reason: &str, message: String, caller: Caller, token_sha256: &str) -> Refusal {
+fn refused(reason: &'static str, message: String, caller: Caller, token_sha256: &str) -> Refusal {
     Refusal {
         error: EngineError::new(ErrorCode::Forbidden, message).with("reason", reason),
         caller: Caller { credential: None, ..caller },
         token_sha256: token_sha256.to_owned(),
+        pool: reason,
     }
 }
 
@@ -112,7 +116,12 @@ fn refused(reason: &str, message: String, caller: Caller, token_sha256: &str) ->
 /// `crew.admin`, or a live binding as `<role>@<ship>` with a binding's grants. `None` when nothing was presented.
 pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Caller>, Refusal> {
     let Some(credential) = &caller.credential else { return Ok(None) };
-    let internal = |e: EngineError, hash: &str| Refusal { error: e, caller: Caller { credential: None, ..caller.clone() }, token_sha256: hash.to_owned() };
+    let internal = |e: EngineError, hash: &str| Refusal {
+        error: e,
+        caller: Caller { credential: None, ..caller.clone() },
+        token_sha256: hash.to_owned(),
+        pool: "internal",
+    };
     match credential {
         Credential::Owner { token_sha256 } => {
             let row: Option<String> = conn
@@ -201,24 +210,38 @@ pub(crate) fn still_live(tx: &Connection, caller: &Caller) -> Result<(), EngineE
 #[derive(Default)]
 pub(crate) struct RefusalBound {
     minute: i64,
-    total: u32,
+    per_pool: HashMap<&'static str, u32>,
     per_token: HashMap<String, u32>,
 }
 
+/// Which cap stopped a refusal's receipt, in words for the error's `receipt` detail.
+pub(crate) struct Capped(String);
+
+impl std::fmt::Display for Capped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 impl RefusalBound {
-    /// Whether a refusal for `token_sha256` at `now` (unix seconds) may leave a receipt, counting it if so.
-    pub(crate) fn admit(&mut self, token_sha256: &str, now: i64) -> bool {
+    /// Whether a refusal in `pool` for `token_sha256` at `now` (unix seconds) may leave a receipt, counting it if
+    /// so; if not, the cap that was reached.
+    pub(crate) fn admit(&mut self, pool: &'static str, token_sha256: &str, now: i64) -> Result<(), Capped> {
         let minute = now.div_euclid(60);
         if minute != self.minute {
             *self = Self { minute, ..Self::default() };
         }
         let count = self.per_token.entry(token_sha256.to_owned()).or_default();
-        if *count >= RECEIPTS_PER_TOKEN_PER_MINUTE || self.total >= RECEIPTS_PER_MINUTE {
-            return false;
+        if *count >= RECEIPTS_PER_TOKEN_PER_MINUTE {
+            return Err(Capped(format!("capped at {RECEIPTS_PER_TOKEN_PER_MINUTE} refusals a minute for this token")));
+        }
+        let total = self.per_pool.entry(pool).or_default();
+        if *total >= RECEIPTS_PER_POOL_PER_MINUTE {
+            return Err(Capped(format!("capped at {RECEIPTS_PER_POOL_PER_MINUTE} {pool} refusals a minute")));
         }
         *count += 1;
-        self.total += 1;
-        true
+        *total += 1;
+        Ok(())
     }
 }
 
