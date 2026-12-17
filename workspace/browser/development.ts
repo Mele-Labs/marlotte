@@ -1,5 +1,6 @@
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, journalWaiting, voyageRow, type JournalView } from '../components/journal'
+import { journalHTML, journalRow, journalTitle, journalWaiting, needsYouShortcut, railVoyage, voyageRow, type JournalView } from '../components/journal'
+import { attachRail, expand, railOpen, railOverview, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -951,6 +952,46 @@ async function start() {
     else visit(item.dataset.link!)
   }
   root.querySelector<HTMLButtonElement>('[data-return]')!.onclick = () => visit('conversations')
+  // The rail: a tree, and below 1024 pt an overlay the toggle and ⌘\ open and close.
+  const tree = root.querySelector<HTMLElement>('nav [role=tree]')!
+  attachRail(tree)
+  rove(tree)
+  const toggle = root.querySelector<HTMLButtonElement>('[data-rail-toggle]')!
+  const narrow = matchMedia('(max-width: 63.99em)')
+  const scrim = document.createElement('div')
+  scrim.dataset.scrim = ''
+  scrim.hidden = true
+  root.querySelector('.shell')!.append(scrim)
+  const drawer = (open: boolean, back = true) => {
+    const was = root.hasAttribute('data-rail-open')
+    open &&= narrow.matches
+    root.toggleAttribute('data-rail-open', open)
+    toggle.setAttribute('aria-expanded', String(open))
+    toggle.title = (open ? 'Hide' : 'Show') + ' sidebar (⌘\\)'
+    scrim.hidden = !open
+    root.querySelector('main')!.inert = open
+    if (open) tree.querySelector<HTMLElement>('[role=treeitem][tabindex="0"]')?.focus()
+    else if (was && back) toggle.focus()
+  }
+  toggle.onclick = () => drawer(!root.hasAttribute('data-rail-open'))
+  scrim.onclick = () => drawer(false)
+  narrow.addEventListener('change', () => drawer(false, false))
+  tree.addEventListener('click', ev => { if ((ev.target as Element).closest('[role=treeitem]')) drawer(false, false) })
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && root.hasAttribute('data-rail-open')) {
+      ev.preventDefault()
+      return drawer(false)
+    }
+    if (!ev.metaKey || ev.altKey || ev.ctrlKey) return
+    if (ev.key === '\\' && !ev.shiftKey && narrow.matches) {
+      ev.preventDefault()
+      drawer(!root.hasAttribute('data-rail-open'))
+    } else if (ev.shiftKey && ev.key.toLowerCase() === 'd' && journey?.needsYou) {
+      ev.preventDefault()
+      drawer(false, false)
+      void journey.needsYou()
+    }
+  })
   port.menu((id) => {
     if (id === 'resume') {
       frozen = false
@@ -1008,7 +1049,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const home = get('.private'),
     page = get('.page'),
     main = get('main'),
-    path = get('.current')
+    path = get('.current'),
+    tree = get('nav [role=tree]'),
+    crumb = get('[data-crumb]'),
+    gap = get('[data-crumb-gap]')
   const pane = document.createElement('section')
   pane.className = 'journey'
   pane.hidden = true
@@ -1019,7 +1063,33 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const entry = document.createElement('button')
   entry.className = 'nav'
   entry.innerHTML = port.buildPlan ? buildRoute : route
-  const rail = entry.cloneNode(true) as HTMLButtonElement
+  // The rail's Voyage row. In the journal it is the open Voyage, expanded into its one view.
+  const rail = document.createElement('li')
+  rail.className = 'nav'
+  rail.setAttribute('role', 'treeitem')
+  rail.tabIndex = -1
+  rail.dataset.journeyRow = ''
+  rail.setAttribute('aria-describedby', 'rail-voyages')
+  rail.innerHTML = entry.innerHTML
+  const overview = document.createElement('li')
+  if (port.journal) {
+    rail.innerHTML = railOpen()
+    overview.className = 'nav'
+    overview.setAttribute('role', 'treeitem')
+    overview.tabIndex = -1
+    overview.dataset.view = 'overview'
+    overview.innerHTML = railOverview()
+    rail.querySelector('ul')!.append(overview)
+    expand(rail, true)
+  }
+  // What the rail marks as the current page while the Voyage is shown.
+  const shown = port.journal ? overview : rail
+  const railLabel = document.createElement('li')
+  railLabel.setAttribute('role', 'none')
+  railLabel.dataset.railLabel = ''
+  railLabel.setAttribute('aria-hidden', 'true')
+  railLabel.id = 'rail-voyages'
+  railLabel.textContent = 'Voyages'
   const menu = entry.cloneNode(true) as HTMLButtonElement
   menu.setAttribute('role', 'menuitem')
   menu.dataset.journeyLink = 'true'
@@ -1083,7 +1153,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     entry.disabled = true
     rail.hidden = menu.hidden = true
   }
-  get('nav').append(rail)
+  tree.append(railLabel, rail)
+  // The label and the rows follow the Voyage row: shown together, hidden together.
+  new MutationObserver(() => {
+    railLabel.hidden = rail.hidden
+    rove(tree)
+  }).observe(rail, { attributes: true, attributeFilter: ['hidden'] })
+  railLabel.hidden = rail.hidden
   get('[data-link=settings]').before(menu)
   const layer = document.createElement('dialog')
   layer.className = 'inspection'
@@ -1120,16 +1196,23 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     home.hidden = true
     page.hidden = true
     path.removeAttribute('data-word')
-    path.textContent = port?.journal ? voyageTitle + ' / Home' : port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
+    // Ship / Voyage / view in the journal; Ship / place in the other modes.
+    const where = trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle)
+    crumb.hidden = gap.hidden = !where.crumb
+    crumb.textContent = crumb.title = where.crumb ?? ''
+    path.textContent = where.current
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
-    for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
+    for (const el of [shown, menu]) el.setAttribute('aria-current', 'page')
+    rove(tree)
   }
   let scroll = 0, voyageTitle = 'Voyage'
   function leave() {
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
-    for (const el of [rail, menu]) el.removeAttribute('aria-current')
+    crumb.hidden = gap.hidden = true
+    for (const el of [shown, menu]) el.removeAttribute('aria-current')
+    rove(tree)
   }
   const visit = async () => {
     get('#destinations').hidden = true
@@ -1140,7 +1223,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.focus({ preventScroll: true })
     main.scrollTop = scroll
   }
-  entry.onclick = rail.onclick = menu.onclick = visit
+  entry.onclick = menu.onclick = crumb.onclick = visit
+  rail.onclick = () => {
+    if (port.journal) expand(rail, true)
+    void visit()
+  }
   // The other Voyages, around the chosen one in the list's own order, so choosing
   // one shows it in place and no row moves.
   const above = document.createElement('div'), list = document.createElement('div')
@@ -1187,11 +1274,23 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   if (port.operator) {
     above.onclick = list.onclick = async event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-slug]:enabled')
-      if (!row || !port.choose) return
+      if (row) await choose(row.dataset.slug!)
+    }
+    // A Voyage row in the rail opens that Voyage on its overview, its one view.
+    tree.addEventListener('click', event => {
+      const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
+      if (row && !row.hasAttribute('aria-disabled')) void choose(row.dataset.slug!)
+    })
+    const choose = async (slug: string) => {
+      if (!port.choose) return
       for (const b of [...above.querySelectorAll('button'), ...list.querySelectorAll('button')]) b.disabled = true
-      const ok = await port.choose(row.dataset.slug!).catch(() => false)
+      for (const r of others) r.setAttribute('aria-disabled', 'true')
+      const ok = await port.choose(slug).catch(() => false)
       await observe()
-      if (ok) await visit()
+      if (ok) {
+        expand(rail, true)
+        await visit()
+      }
     }
     pane.onclick = event => {
       // A handback named under "Waiting on you" opens in its step, where it is judged.
@@ -1209,7 +1308,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
         // Accept and Send back share a form and its words; an answer has its own.
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
-        const label = sit.textContent
+        // Its markup, keycap and all, to give it back as it was.
+        const label = sit.innerHTML
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
@@ -1235,7 +1335,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
             for (const b of others) b.disabled = false
             sit.removeAttribute('aria-disabled')
             text.readOnly = false
-            sit.textContent = label
+            sit.innerHTML = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)
             text.focus()
@@ -1265,12 +1365,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
     }
     let generation = 0
+    let others: HTMLElement[] = []
+    let lastView: JournalView | null = null
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
       if (port.journal) {
         const view = data && 'journal' in data ? data.journal : null
+        lastView = view
         voyageTitle = journalTitle(view)
         goal.hidden = context.hidden = true
         entry.className = ''
@@ -1297,9 +1400,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         entry.setAttribute('aria-label', 'Open ' + voyageTitle)
         entry.setAttribute('aria-describedby', 'journal-row-status')
         entry.disabled = false
-        if (!pane.hidden) path.textContent = voyageTitle + ' / Home'
-        rail.hidden = menu.hidden = false
-        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
+        menu.hidden = false
+        menu.querySelector('span')!.textContent = 'Voyage'
+        // The rail lists the Voyages in the list's own order; the one shown expands in place.
+        // Until the journal is read, the Voyage's status is unknown, and the row says so.
+        const status = view?.state === 'ready' ? view.voyage.status : ''
+        rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status }, !!journalWaiting(view))
+        const railRow = (v: (typeof listed)[number]) => {
+          const li = document.createElement('li')
+          li.className = 'nav'
+          li.setAttribute('role', 'treeitem')
+          li.tabIndex = -1
+          li.dataset.slug = v.slug
+          li.setAttribute('aria-describedby', 'rail-voyages')
+          li.innerHTML = railVoyage(v)
+          return li
+        }
+        for (const r of others) r.remove()
+        others = [...listed.slice(0, Math.max(at, 0)).map(railRow), ...listed.slice(at + 1).map(railRow)]
+        rail.before(...others.slice(0, Math.max(at, 0)))
+        rail.after(...others.slice(Math.max(at, 0)))
+        // With no Voyage recorded there is none to list, and its label goes with it.
+        rail.hidden = view?.state === 'empty'
+        rove(tree)
         // Keep disclosures, focus and scroll across refreshes.
         // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
         const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
@@ -1422,7 +1546,43 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const unsubscribe = port.changed(() => void observe())
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
-    return { select, leave, menu, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
+    // ⌘⇧D: to the overview, then to the first open decision's first option or its words.
+    // With no Voyage ever opened, a polite line where the owner is; focus stays put.
+    // Not knowing what waits, the overview's status line, which says why. Only the journal acts on it.
+    const said = document.createElement('p')
+    said.dataset.shortcutSaid = ''
+    said.setAttribute('role', 'status')
+    said.setAttribute('aria-live', 'polite')
+    root.append(said)
+    let quiet = 0
+    const needsYou = async () => {
+      const go = needsYouShortcut(lastView)
+      if ('say' in go) {
+        said.textContent = go.say
+        clearTimeout(quiet)
+        quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
+        return
+      }
+      if (pane.hidden) await visit()
+      if (pane.hidden) return
+      // A read can land while the overview opens, so where to go is worked out again.
+      const now = needsYouShortcut(lastView)
+      const target = 'focus' in now ? document.getElementById(now.focus) : null
+      if (!target || !pane.contains(target)) return
+      const fold = target.closest('details')
+      if (fold) fold.open = true
+      target.focus()
+    }
+    // ⌘↵ presses Record answer in the form it's typed in, so an empty form says what's missing, as a click does.
+    if (port.journal) pane.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter' || !ev.metaKey || ev.shiftKey || ev.altKey || ev.ctrlKey) return
+      const form = (ev.target as Element).closest<HTMLFormElement>('form[data-answer]')
+      const send = form?.querySelector<HTMLButtonElement>('button[data-sitting-action=answer]:enabled')
+      if (!form || !send) return
+      ev.preventDefault()
+      send.click()
+    })
+    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
   }
   const accountAction = async (event: Event) => {
     const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
@@ -1672,5 +1832,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     visible: () => !pane.hidden,
     focus: () => pane.focus(),
     inspecting: () => layer.open,
+    needsYou: undefined,
   }
 }

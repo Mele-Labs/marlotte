@@ -1,4 +1,4 @@
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -15,12 +15,13 @@ type Assignment = Source & {
   holder: Holder
   branch?: string
   // `returned` is the owner's send-back of this handback: no work is redone by it.
-  handback?: Source & { entry: string; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string } }
+  handback?: Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string } }
   checks: Check[]
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
 type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
-type Decision = Source & { entry: string; question: string; recommendation?: string; waiting?: string; options: string[] }
+// `seq` is the decision entry's place in the journal, when the host read the entry.
+type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[] }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
@@ -124,6 +125,15 @@ function holder(h: Holder): string {
   const named = h.alias && /-(claude|codex)$/.test(h.alias)
   return `<span title="${e(person(h.role))}">${e(person(h.alias ?? h.role))}</span>` +
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
+}
+
+// A role's own portrait, or its monogram when it has none. No role borrows another's.
+declare const art: Record<string, string> | undefined
+function face(role: string): string {
+  const src = typeof art === 'undefined' ? undefined : art['art/' + role + '.neutral.png']
+  if (src) return `<img class="face" data-face alt="" src="${e(src)}">`
+  const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+  return `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`
 }
 
 // A meta line breaks only between segments and never starts with the separator.
@@ -258,7 +268,7 @@ function row(s: Step, index: number, shared: string, sitting?: Record<string, Si
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><strong>${e(s.title)}</strong>
-      ${a ? `<p data-assignment>${holder(a.holder)}</p>` : ''}
+      ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
     </div>
@@ -337,11 +347,14 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
     ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
-    <button type="button" data-sitting="${id}" data-sitting-action="answer">Record answer</button>
+    <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
 }
 
 // `gone` is a decision answered here that has since left the open list.
+// Record answer's label with its keycap, drawn here and given back after a refusal.
+export const recordLabel = 'Record answer <kbd data-keycap aria-hidden="true">⌘↵</kbd>'
+
 function decision(d: Decision, shared: string, sitting?: Record<string, Sitting>, gone = false): string {
   const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
   const mine = sitting?.[d.entry]
@@ -397,6 +410,90 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
   </section>`
 }
 
+// Needs you, across the overview. Only what is still open needs the owner: the one that has
+// waited longest inline, the other open ones one line each. Answers already given stay below,
+// quiet, so their outcome isn't lost.
+const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
+// `row` is how an open one lists when it isn't first; without it, a disclosure of its question.
+type Card = { entry: string; question: string; html: string; row?: string }
+function band(open: Card[], settled: Card[], note: string): string {
+  const quiet = settled.length ? '<div data-settled>' + settled.map(c => c.html).join('') + '</div>' : ''
+  if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
+    <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${icon('check')}<span>Nothing needs you</span></p>
+    ${quiet}
+  </section>`
+  const [first, ...rest] = open
+  return `<section data-waiting data-needs-you="${rest.length ? 'several' : 'one'}" aria-labelledby="journal-waiting">
+    <h2 id="journal-waiting" tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${diamond}<span>Needs you</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
+    ${first.html}
+    ${rest.length ? '<div data-needs-rows>' + rest.map(c => c.row ?? `<details data-evidence="needs-${e(c.entry)}" data-needs-row>
+      <summary>${e(c.question)}</summary>${c.html}</details>`).join('') + '</div>' : ''}
+    ${quiet}
+    ${note}
+  </section>`
+}
+
+// The one order for the owner's decisions, wherever they are listed. The owner's ruling:
+// oldest first for now (Engine seq 366). Once the Engine records what each decision blocks,
+// this becomes "blocks the most work". Oldest is the entry's journal seq. An entry the read
+// didn't reach has no seq and is newer than every one it did, so it comes after them. Among
+// those, the recorded time when all have one; otherwise the brief's order reversed, as the
+// brief lists open decisions newest first. The array's own order is never taken as the answer.
+export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]): T[] {
+  const ranked = list.map((d, i) => ({ d, i, t: d.at ? Date.parse(d.at) : NaN }))
+  const sequenced = ranked.filter(r => Number.isSafeInteger(r.d.seq)), rest = ranked.filter(r => !Number.isSafeInteger(r.d.seq))
+  const timed = rest.every(r => !Number.isNaN(r.t))
+  sequenced.sort((a, b) => a.d.seq! - b.d.seq! || b.i - a.i)
+  rest.sort((a, b) => (timed && a.t !== b.t ? a.t - b.t : b.i - a.i))
+  return [...sequenced, ...rest].map(r => r.d)
+}
+
+// What needs the owner, oldest first, split into what is still open and what they answered
+// here. A decision is open until the owner's answer is recorded or held; refused, it is open
+// again. A handback is open while the Engine shows it waiting and its form is offered; once
+// pressed, it stays listed with how its press stands until that is recorded, as an answer does.
+// Read only, everything waiting is open.
+type Ready = Extract<JournalView, { state: 'ready' }>
+type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: Step; n: number; a: Assignment; mine?: Sitting })
+function needs(v: Ready): { open: Need[]; settled: Need[] } {
+  const isOpen = (d: Decision) => !v.sitting || !v.sitting[d.entry] || v.sitting[d.entry].state === 'refused'
+  const open: Need[] = [], settled: Need[] = []
+  for (const d of v.decisions.filter(yours)) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
+  v.steps.forEach((step, n) => {
+    const a = step.assignment, st = a && standing(a, v.sitting)
+    if (!a || !st || !st.listed) return
+    const need = { seq: a.handback!.seq, at: a.handback!.at, step, n, a, mine: st.mine }
+    ;((v.sitting ? st.open : st.waiting) ? open : settled).push(need)
+  })
+  return { open: oldestFirst(open), settled: oldestFirst(settled) }
+}
+
+// Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
+// no options; read only, its question. A handback first: the button that opens it in its
+// step. With none open, or nothing to press, "Nothing needs you" or the band's heading.
+// When the app can't tell whether anything waits, the overview's status line, which says why.
+export function needsYouFocus(v: JournalView | null): string {
+  if (v?.state !== 'ready') return 'journal-status'
+  const [first] = needs(v).open
+  if (!first) return 'journal-waiting'
+  if (!('decision' in first)) return v.sitting ? `open-${first.a.entry}` : 'journal-waiting'
+  const d = first.decision
+  if (!v.sitting) return `q-${d.entry}`
+  return d.options.length ? `answer-${d.entry}-0` : `answer-${d.entry}-text`
+}
+
+// Where ⌘⇧D goes from anywhere, until pull request B builds the Sitting (sitting-shortcut).
+// The open Voyage is the one the host shows, and it keeps the last one read
+// while the Engine is away, so "the Voyage last opened" is that same Voyage. With it,
+// ⌘⇧D opens its overview and moves to the band. When the Engine has recorded no Voyage,
+// none was ever opened: say so where the owner is, and go nowhere. Before the first read,
+// or when it failed, nothing is known, so open the overview on its status line, which says
+// what is true. With an earlier read kept, the band is the target, as it is shown.
+export function needsYouShortcut(v: JournalView | null): { open: true; focus: string } | { say: string } {
+  if (v?.state === 'empty') return { say: 'Nothing needs you' }
+  return { open: true, focus: needsYouFocus(v) }
+}
+
 // A Voyage row's secondary line, the same for every row. `voyage.list` carries no
 // waiting count, so no row claims one; the Voyage view says what waits on you.
 const listedLine = (status: string, recorded: string) =>
@@ -420,22 +517,27 @@ export function journalHTML(v: JournalView | null): string {
       : v.state === 'outdated' ? 'The Engine is older than this version of Marlotte, so it can’t show the journal. Update the Engine and the journal appears here.'
       : 'Couldn’t read the journal.'
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
-      <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
+      <h1 id="journal-title">Voyage</h1><p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
   }
-  const mine = v.decisions.filter(yours), others = v.decisions.filter(d => !yours(d))
+  const others = v.decisions.filter(d => !yours(d))
+  const { open, settled } = needs(v)
   const sitting = v.sitting
   // Answers given here whose decision has left the open list.
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
-  // A handback that waits on the owner is judged in its step, beside its evidence; here it is
-  // named, with how the owner's press stands until it is recorded, as an answer keeps its card.
-  const handbacks = v.steps.map((s, i) => [s, i, s.assignment && standing(s.assignment, sitting)] as const).filter(([, , st]) => st && st.listed)
-    // Read only, nothing on the page is a control, so the line is named but not pressed.
-    .map(([s, i, st]) => { const name = `Handback for step ${i + 1}, ${e(s.title)}`
-      return `<p data-waiting-handback>${sitting ? `<button type="button" data-open-handback="${e(s.assignment!.entry)}">${name}</button>` : name}${st!.open || !st!.mine ? '' : `<span>· ${pressed(st!.mine)}</span>`}</p>` }).join('')
-  const waiting = mine.map(d => decision(d, shared, sitting)).join('')
-    + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('') + handbacks
+  // The briefing is the crew's own handoff and what was decided; the app writes none of it.
+  const briefing = (v.handoff ? handoff(v.handoff) : '') + decided(v.decided, shared)
+  // A handback is judged in its step, beside its evidence; here it is named, with a button
+  // to it there, and how the owner's press stands until it is recorded.
+  const card = (x: Need): Card => {
+    if ('decision' in x) return { entry: x.decision.entry, question: x.decision.question, html: decision(x.decision, shared, sitting) }
+    const name = `Handback for step ${x.n + 1}, ${e(x.step.title)}`
+    const html = `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled.includes(x) ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
+    return { entry: x.a.entry, question: name, html, row: html }
+  }
+  const done: Card[] = [...settled.map(card), ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
+      html: p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p) }))]
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
@@ -443,16 +545,16 @@ export function journalHTML(v: JournalView | null): string {
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
-    <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
-      ${waiting || '<p>Nothing.</p>'}
-      ${sitting && waiting ? '<p class="journey-note" data-asserted>What you record here is yours on this app’s word. It doesn’t start or stop any work.</p>' : ''}
-    </section>
-    <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
-      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
-    </section>
-    ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
-    ${v.handoff ? handoff(v.handoff) : ''}
-    ${decided(v.decided, shared)}
+    ${band(open.map(card), done, sitting && open.length ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : '')}
+    <div data-columns="${briefing ? 2 : 1}">
+      ${briefing ? '<div data-briefing>' + briefing + '</div>' : ''}
+      <div data-plan-column>
+        <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
+          ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
+        </section>
+        ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
+      </div>
+    </div>
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`
 }
@@ -472,8 +574,8 @@ export function journalRow(v: JournalView | null): string {
 // read only or not, as a question does.
 export function journalWaiting(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
-  const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
-  const h = v.steps.filter(s => { const st = s.assignment && standing(s.assignment, v.sitting); return st && (v.sitting ? st.open : st.waiting) }).length
+  const { open } = needs(v)
+  const n = open.filter(x => 'decision' in x).length, h = open.length - n
   const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} handback${h === 1 ? '' : 's'}` : ''].filter(Boolean)
   if (!said.length) return ''
   return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(v.voyage.title)}`
@@ -482,4 +584,15 @@ export function journalWaiting(v: JournalView | null): string {
 // The other Voyages on Home, in the list's order, each a row like the chosen one.
 export function voyageRow(v: Listed): string {
   return icon('voyage') + `<span><strong>${e(v.title)}</strong><small>${listedLine(v.status, v.recorded)}</small></span>` + icon('chev')
+}
+
+// A Voyage's row in the rail: its status glyph, then its title. The status word is the
+// glyph's name. Only the Voyage shown says it waits on you, from the brief already read.
+// An open Voyage has no glyph, as its status has no word; the slot stays, so titles align.
+const glyph = new Map<string, Icon>([['held', 'pause'], ['done', 'check'], ['archived', 'archive']])
+export function railVoyage(v: { title: string; status: string }, waits = false): string {
+  const words = [voyageText.get(v.status) ?? 'Unknown', waits ? 'Waits on you' : ''].filter(Boolean).join(', ')
+  const mark = waits ? diamond : v.status === 'open' ? '<span data-glyph-slot></span>' : icon(glyph.get(v.status) ?? 'voyage')
+  return mark + `<span title="${e(v.title)}">${e(v.title)}</span>`
+    + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }

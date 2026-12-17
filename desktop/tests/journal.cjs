@@ -151,7 +151,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
   // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Waiting on you<\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
+  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only · Last recorded/)
@@ -271,7 +271,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
     accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
   const html = journalHTML({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
-  // The owner reads as you, as "Waiting on you" does.
+  // The owner reads as you, as "Needs you" does.
   assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
   assert.match(html, /<h3>Accepted by you<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
@@ -404,7 +404,7 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
   assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.voyage.slug, 'build-marlotte')
   assert.match(journalHTML(null), /data-journal="loading".*Reading the journal…/s)
   for (const html of [journalHTML(null), journalHTML({ state: 'empty' }), journalHTML({ state: 'unreachable' })])
-    assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
+    assert.doesNotMatch(html, /Plan|Needs you|Nothing needs you|Handoff/)
 })
 
 test('a reply under a version it was not asked for is refused, and nothing from it is shown', async t => {
@@ -415,7 +415,7 @@ test('a reply under a version it was not asked for is refused, and nothing from 
   const v = o.read().journal
   assert.equal(v.state, 'unavailable')
   assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
-  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
+  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Needs you/)
   // A Voyage read under its pins and then answered otherwise keeps its last good read, marked as such.
   mode('')
   const p = await opened()

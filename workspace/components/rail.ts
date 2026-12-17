@@ -1,0 +1,90 @@
+// The rail: a tree of the Ship's places and Voyages, one tab stop with a roving tabindex.
+import { icon } from '../design/ui'
+
+// The open Voyage's row, until the journal names it, and its one view.
+export const railOpen = () => '<span data-row>' + icon('voyage') + '<span>Voyage</span></span><ul role="group"></ul>'
+export const railOverview = () => icon('overview') + '<span>Overview</span>'
+
+// A visible row as the keys see it: its parent's index among the visible rows (-1 at the
+// top), and whether it can expand (undefined), is expanded (true) or collapsed (false).
+export type RailRow = { parent: number; expanded?: boolean }
+export type RailMove = { focus?: number; expand?: number; collapse?: number; activate?: number }
+
+// What a key does from the row at `at`. Up and Down move, Home and End go to the ends,
+// Right expands a collapsed row or enters an expanded one, Left collapses an expanded row
+// or goes to the parent, and Return or Space opens the row. Any other key does nothing.
+export function railMove(rows: RailRow[], at: number, key: string): RailMove | null {
+  if (!rows.length || at < 0 || at >= rows.length) return null
+  const row = rows[at]
+  switch (key) {
+    case 'ArrowDown': return at + 1 < rows.length ? { focus: at + 1 } : {}
+    case 'ArrowUp': return at > 0 ? { focus: at - 1 } : {}
+    case 'Home': return { focus: 0 }
+    case 'End': return { focus: rows.length - 1 }
+    case 'ArrowRight':
+      if (row.expanded === false) return { expand: at }
+      if (row.expanded === true && rows[at + 1]?.parent === at) return { focus: at + 1 }
+      return {}
+    case 'ArrowLeft':
+      if (row.expanded === true) return { collapse: at }
+      return row.parent >= 0 ? { focus: row.parent } : {}
+    case 'Enter': case ' ': return { activate: at }
+  }
+  return null
+}
+
+// The rows a person can reach: every treeitem not hidden and not inside a collapsed row.
+function visible(tree: HTMLElement): HTMLElement[] {
+  return Array.from(tree.querySelectorAll<HTMLElement>('[role=treeitem]')).filter(el =>
+    !el.hidden && !el.parentElement?.closest('[role=treeitem][aria-expanded=false]'))
+}
+
+// One row holds the tab stop: the current one, else the one that held it, else the first.
+export function rove(tree: HTMLElement) {
+  const rows = visible(tree)
+  const keep = rows.find(el => el.hasAttribute('aria-current'))
+    ?? rows.find(el => el.tabIndex === 0) ?? rows[0]
+  for (const el of tree.querySelectorAll<HTMLElement>('[role=treeitem]')) el.tabIndex = el === keep ? 0 : -1
+}
+
+export function expand(row: HTMLElement, open: boolean) {
+  row.setAttribute('aria-expanded', String(open))
+  const group = row.querySelector<HTMLElement>(':scope > [role=group]')
+  if (group) group.hidden = !open
+}
+
+export function attachRail(tree: HTMLElement) {
+  tree.addEventListener('keydown', ev => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const rows = visible(tree)
+    const at = rows.indexOf((ev.target as Element).closest<HTMLElement>('[role=treeitem]')!)
+    const shape = rows.map(el => ({
+      parent: rows.indexOf(el.parentElement?.closest<HTMLElement>('[role=treeitem]') as HTMLElement),
+      expanded: el.hasAttribute('aria-expanded') ? el.getAttribute('aria-expanded') === 'true' : undefined,
+    }))
+    const move = railMove(shape, at, ev.key)
+    if (!move) return
+    ev.preventDefault()
+    if (move.expand !== undefined) expand(rows[move.expand], true)
+    if (move.collapse !== undefined) expand(rows[move.collapse], false)
+    if (move.activate !== undefined) rows[move.activate].click()
+    if (move.focus !== undefined) {
+      for (const el of rows) el.tabIndex = -1
+      rows[move.focus].tabIndex = 0
+      rows[move.focus].focus()
+    }
+  })
+  tree.addEventListener('focusin', ev => {
+    const row = (ev.target as Element).closest<HTMLElement>('[role=treeitem]')
+    if (!row) return
+    for (const el of tree.querySelectorAll<HTMLElement>('[role=treeitem]')) el.tabIndex = el === row ? 0 : -1
+  })
+}
+
+// The top row past the Ship switcher: Ship / Voyage / view in the journal, where the
+// Voyage crumb opens its overview, and Ship / place in the other modes.
+export type Mode = 'journal' | 'operator' | 'buildPlan' | 'labels'
+export function trail(mode: Mode, voyage: string): { crumb?: string; current: string } {
+  if (mode === 'journal') return { crumb: voyage, current: 'Overview' }
+  return { current: mode === 'operator' ? 'Voyage' : mode === 'buildPlan' ? 'Build Marlotte' : 'Page labels' }
+}

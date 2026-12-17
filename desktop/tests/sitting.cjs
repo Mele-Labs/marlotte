@@ -549,11 +549,11 @@ test('Waiting on you lists the handback waiting for an answer, pointing at its s
   const s = setup()
   const h = await host(s)
   const waiting = () => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
-  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button></p>`))
+  assert.match(waiting(), new RegExp(`<p data-waiting-handback><svg[^>]*>.*?<\\/svg><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button></p>`))
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.settle()
-  assert.doesNotMatch(waiting(), /Nothing\./, 'Not "Nothing." while a handback waits')
+  assert.doesNotMatch(waiting(), /Nothing needs you/, 'Not "Nothing needs you" while a handback waits')
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' })
   await h.settle()
   assert.doesNotMatch(waiting(), /data-waiting-handback/, 'Answered, it no longer waits')
@@ -568,7 +568,7 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
   await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.assigned.id].state, 'held')
-  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button><span>· Not recorded yet</span></p>`))
+  assert.match(waiting(), new RegExp(`<p data-waiting-handback><svg[^>]*>.*?<\\/svg><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button><span>· Not recorded yet</span></p>`))
   assert.match(waiting(), new RegExp(`data-decision="${s.open.id}".*Not recorded yet\\.`, 's'), 'A held answer stays listed with its state too')
   s.mode('')
   await h.settle()
@@ -578,7 +578,7 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
 
 test('the handback under Waiting on you says how a pending accept, an unknown or an unchecked press stands', async t => {
   const line = (h, s) => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
-    .match(new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
+    .match(new RegExp(`<p data-waiting-handback><svg[^>]*>.*?<\\/svg><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
   { // An accept held for the connection is not recorded yet.
     const s = setup(), h = await host(s)
     s.mode('record-down'); t.after(() => s.mode(''))
@@ -612,7 +612,7 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   const v = handlers['operator-read']().journal
   assert.equal(v.sitting, undefined)
   const html = journalHTML(v)
-  assert.match(html, /<p data-waiting-handback>Handback for step 1, Decide in the desktop<\/p>/)
+  assert.match(html, /<p data-waiting-handback><svg[^>]*>.*?<\/svg>Handback for step 1, Decide in the desktop<\/p>/)
   assert.doesNotMatch(html, /<button|data-sitting=|data-asserted/)
   assert.equal(journalWaiting(v), '2 questions and 1 handback wait on you in Build Marlotte')
 })
