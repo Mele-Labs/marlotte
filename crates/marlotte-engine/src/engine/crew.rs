@@ -424,18 +424,24 @@ pub(super) fn ack(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<MessageId> {
 }
 
 pub(super) fn delivery(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<Delivery> {
-    let status = ctx
+    let (status, wake) = ctx
         .db
         .query_row(
-            "SELECT 'pending' FROM crew_mail WHERE sender=?1 AND id=?2
-         UNION ALL SELECT 'acknowledged' FROM crew_ack WHERE sender=?1 AND id=?2",
+            "SELECT 'pending', CASE w.taken WHEN 0 THEN 'requested' WHEN 1 THEN 'taken' END
+             FROM crew_mail m LEFT JOIN crew_wake w ON w.id=m.id
+             WHERE m.sender=?1 AND m.id=?2
+         UNION ALL SELECT 'acknowledged', NULL FROM crew_ack WHERE sender=?1 AND id=?2",
             params![ctx.caller.id, msg.id],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .internal()?
         .ok_or_else(|| EngineError::not_found("No such message for this sender."))?;
-    Ok(Delivery { id: msg.id, status })
+    Ok(Delivery {
+        id: msg.id,
+        status,
+        wake,
+    })
 }
 
 // The pending note owns the signal. A consumed row prevents a second request

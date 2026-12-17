@@ -110,6 +110,10 @@ operation!(Ack, "crew.ack", 1, None, true, MessageId, MessageId);
 pub struct Delivery {
     pub id: String,
     pub status: String,
+    /// Only present while a note with a signal is pending. A taken signal
+    /// proves a committed claim, not that a process saw it or resumed work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wake: Option<String>,
 }
 
 operation!(Leave, "crew.leave", 1, None, true, SendMessage, MessageId);
