@@ -18,7 +18,37 @@
 //                 "default"
 //   crew-link     .marlotte/crew there is not a link to the main checkout's
 //                 .marlotte/crew, or that is not a 0700 folder of this user
+//   binding-file  the role token path is not <fleet home>/bindings/<name>.token,
+//                 or is named owner.token
+//   ship, verify  no Ship slug, or no verify function
+//   locked        another supervisor holds this profile's lock and its
+//                 process is alive
 //   busy          a child is already running
+//
+// Identity (Architecture's identity rules 1-4, 6, 7, 9 of 17 Dec). The host
+// knows one role token path, never the owner's, and never reads either: the
+// child's CLI reads the token. MARLOTTE_BINDING_FILE always names it, even
+// when the file is missing, so an unflagged `marlotte crew|threads` call from
+// the child refuses instead of falling back to the owner token. Before
+// supervised work (at start, and before each owner turn) an injected verify()
+// runs a read-only crew.roles with that token. One identity field results:
+//   bound               the reply is ok, the caller is a binding, that binding
+//                       holds first-mate in this Ship, and its epoch is the
+//                       one recorded (or the first seen)
+//   not-bound           no token file, unknown_binding, or any other refusal
+//   given-away          binding_ended, or the binding or epoch moved. A live
+//                       turn is stopped as for quit
+//   held                first-mate is held by another binding ("Held by <label>")
+//   engine-not-reached  verify() failed or gave no reply
+// ("Claim waiting for you" needs the claim action, rule 5, in PR 3.)
+// Anything but bound is briefing only: the turn goes out with a notice that
+// the session holds no role, and nothing is queued, resent or claimed. Only
+// the binding id and epoch are kept, in memory.
+//
+// The one file written is the lock beside the profile (<profile>.lock, 0600,
+// naming this process and the token path), held from start to the child's end
+// so two app instances can't supervise one role. A lock whose process is gone
+// is reclaimed.
 //
 // States the host can show: stopped (no child yet, or it ended cleanly),
 // starting, ready, working, waiting-for-you, stopping, failed, refused. `ready`
@@ -27,12 +57,14 @@
 // valid init. Every state event carries the state and, for failed and refused,
 // a reason; `ended` reports how the child ended.
 //
-// Nothing here writes a file (DP-8). The stream lives in the callbacks only.
+// Apart from that lock nothing here writes a file (DP-8). The stream lives in
+// the callbacks only.
 // stderr is kept as a capped tail and surfaces as one redacted line.
 const { spawn: nodeSpawn, execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
-const { join, isAbsolute, resolve, dirname } = require('node:path')
+const { randomUUID } = require('node:crypto')
+const { join, isAbsolute, resolve, dirname, basename } = require('node:path')
 const fm = require('./first-mate-protocol.cjs')
 const { daily } = require('./journal.cjs')
 
@@ -47,6 +79,9 @@ const INHERIT = Object.freeze(['HOME', 'USER', 'LOGNAME', 'LANG', 'TMPDIR', 'SSH
 const GRACE = 3000
 const STDERR_TAIL = 4096
 const DETAIL = 200
+const ROLE = 'first-mate'
+// Turn input when the session holds no role. It names no role, caller or path.
+const BRIEFING = 'This session holds no role. Brief only: read the checkout and .marlotte/crew, and make no Engine writes.\n\n'
 const GIT_ENV = { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_OPTIONAL_LOCKS: '0' }
 
 class Refused extends Error {
@@ -56,8 +91,10 @@ const need = (ok, reason) => { if (!ok) throw new Refused(reason) }
 
 // One line of stderr, safe to show: no control characters, no token-like
 // runs, no key=value secrets, no addresses, no home folder, and short.
-function redact(text, home) {
+// `hide` lists literal strings to remove first, such as the token path.
+function redact(text, home, hide = []) {
   let s = String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+  for (const h of hide) if (typeof h === 'string' && h.length > 1) s = s.split(h).join('[redacted]')
   if (typeof home === 'string' && home.length > 1) s = s.split(home).join('~')
   s = s
     .replace(/\b(?:sk|pk|rk)-[A-Za-z0-9_-]{6,}/g, '[redacted]')
@@ -139,8 +176,54 @@ function environment(source, o) {
   env.PATH = o.path
   env.CLAUDE_CONFIG_DIR = o.profile
   env.MARLOTTE_FLEET_HOME = o.fleetHome
+  // Always set, even when the file is missing: unset, the pilot CLI acts as
+  // the owner.
+  env.MARLOTTE_BINDING_FILE = o.bindingFile
   env.ARMADA_DRONE = '1'
   return env
+}
+
+// The role's token: <fleet home>/bindings/<name>.token, never owner.token.
+// Checked by name only; the host does not open it.
+function checkBindingFile(o) {
+  const f = o.bindingFile
+  need(typeof f === 'string' && isAbsolute(f) && resolve(f) === f, 'binding-file')
+  const name = basename(f)
+  need(/^[A-Za-z0-9][A-Za-z0-9._-]*\.token$/.test(name) && name !== 'owner.token', 'binding-file')
+  need(dirname(f) === join(o.fleetHome, 'bindings'), 'binding-file')
+}
+
+// <profile>.lock, beside the profile, never inside it.
+function lockPath(profile) { return resolve(profile) + '.lock' }
+
+function stale(file) {
+  let pid
+  try { pid = JSON.parse(fs.readFileSync(file, 'utf8')).pid } catch { return false }
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return false } catch (error) { return error.code === 'ESRCH' }
+}
+
+// Returns this holder's nonce, or throws Refused('locked').
+function acquire(file, bindingFile) {
+  const nonce = randomUUID()
+  const body = JSON.stringify({ pid: process.pid, nonce, bindingFile }) + '\n'
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let fd
+    try { fd = fs.openSync(file, 'wx', 0o600) } catch (error) {
+      if (error.code === 'EEXIST' && attempt === 0 && stale(file)) {
+        try { fs.unlinkSync(file) } catch { /* someone else reclaimed it */ }
+        continue
+      }
+      throw new Refused('locked')
+    }
+    try { fs.writeSync(fd, body) } finally { fs.closeSync(fd) }
+    return nonce
+  }
+  throw new Refused('locked')
+}
+
+function release(file, nonce) {
+  try { if (JSON.parse(fs.readFileSync(file, 'utf8')).nonce === nonce) fs.unlinkSync(file) } catch { /* not ours, or gone */ }
 }
 
 // Throws Refused, or returns what to spawn.
@@ -160,12 +243,17 @@ function preflight(o) {
     isDaily = daily(o.fleetHome, o.mac)
   } catch (error) { if (error instanceof Refused) throw error; throw new Refused('fleet-home') }
   need(!isDaily, 'daily-home')
+  checkBindingFile(o)
+  need(typeof o.ship === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(o.ship), 'ship')
+  need(typeof o.verify === 'function', 'verify')
   checkWorktree(o.worktree, o.git)
   return { binary: o.binary, argv: [...ARGV], cwd: o.worktree, env: environment(o.env, o) }
 }
 
-// options: binary, path, profile, worktree, fleetHome (all required), and
-// grace (ms), onEvent(event). Tests also inject env (the host environment
+// options: binary, path, profile, worktree, fleetHome, bindingFile, ship and
+// verify (all required), and grace (ms), onEvent(event). verify({ bindingFile,
+// fleetHome }) resolves with the Engine's reply to a read-only crew.roles made
+// with that token file, and rejects when the Engine is not reached. Tests also inject env (the host environment
 // the allowlist reads), mac (whose Engine home counts as daily), git and spawn.
 function supervisor(options) {
   const o = {
@@ -174,6 +262,9 @@ function supervisor(options) {
   }
   let state = 'stopped', reason, ended
   let child, stream, run
+  // Identity: one field, and the binding id and epoch last verified.
+  let identity = null, known, checking
+  const lock = lockPath(o.profile)
 
   function emit(e) { try { o.onEvent(e) } catch { /* a host callback never breaks supervision */ } }
   function set(next, why) {
@@ -196,6 +287,52 @@ function supervisor(options) {
     if (state === 'stopping') return
     if (stream.pending.length) return set('waiting-for-you')
     set(run.turn ? 'working' : 'ready')
+  }
+
+  // The reply to crew.roles, read as one identity.
+  function classify(reply) {
+    if (!reply || typeof reply !== 'object' || typeof reply.ok !== 'boolean') return { identity: 'engine-not-reached' }
+    if (!reply.ok) {
+      const why = reply.error && reply.error.reason
+      if (why === 'binding_ended') return { identity: 'given-away', why }
+      return { identity: 'not-bound', why: why === 'unknown_binding' ? why : 'refused' }
+    }
+    const caller = (reply.receipt && reply.receipt.caller) || {}
+    const { binding, epoch } = caller
+    // The owner token, or an asserted caller, is never this role.
+    if (typeof binding !== 'string' || binding === '' || !Number.isInteger(epoch)) return { identity: 'not-bound', why: 'no-binding' }
+    const roles = reply.result && Array.isArray(reply.result.roles) ? reply.result.roles : []
+    const role = roles.find(r => r && r.name === ROLE && r.ship === o.ship)
+    const holder = role && role.holder
+    if (!holder) return { identity: 'not-bound', why: 'no-holder' }
+    if (holder.binding !== binding) return { identity: 'held', label: redact(holder.label ?? '', o.env.HOME, [o.bindingFile]) }
+    if (holder.epoch !== epoch || (known && (known.binding !== binding || known.epoch !== epoch))) return { identity: 'given-away', why: 'epoch' }
+    known = { binding, epoch }
+    return { identity: 'bound' }
+  }
+
+  async function probe() {
+    // Present and a plain file, by lstat only; the CLI reads it.
+    try { if (!fs.lstatSync(o.bindingFile).isFile()) return { identity: 'not-bound', why: 'missing' } } catch { return { identity: 'not-bound', why: 'missing' } }
+    let reply
+    try { reply = await o.verify({ bindingFile: o.bindingFile, fleetHome: o.fleetHome }) } catch { return { identity: 'engine-not-reached' } }
+    return classify(reply)
+  }
+
+  // Verifies once, or joins the verification already running. Resolves with
+  // the identity; never rejects.
+  function check() {
+    if (checking) return checking
+    checking = probe().catch(() => ({ identity: 'engine-not-reached' })).then(next => {
+      checking = undefined
+      const changed = next.identity !== identity || next.label !== undefined
+      identity = next.identity
+      if (changed) emit({ kind: 'identity', ...next })
+      // Given to another session mid-turn: stopped as for quit.
+      if (identity === 'given-away' && child && run.turn && !run.done && !run.stage) stop()
+      return identity
+    })
+    return checking
   }
 
   function onStdout(chunk) {
@@ -223,10 +360,11 @@ function supervisor(options) {
   function finish(code, signal) {
     if (run.done) return
     run.done = true
+    release(lock, run.lock)
     clearTimeout(run.term); clearTimeout(run.kill)
     if (run.pid && !absent(run.pid)) signalGroup(run.pid, 'SIGKILL')
     expire()
-    const detail = redact(lastLine(run.stderr), o.env.HOME)
+    const detail = redact(lastLine(run.stderr), o.env.HOME, [o.bindingFile, basename(o.bindingFile)])
     const base = { code: code ?? null, signal: signal ?? null }
     if (run.stderrBytes) Object.assign(base, { stderrBytes: run.stderrBytes })
     if (run.refused) {
@@ -261,11 +399,20 @@ function supervisor(options) {
       set('refused', error.reason)
       return { refused: error.reason }
     }
+    let held
+    try { held = acquire(lock, o.bindingFile) } catch (error) {
+      ended = undefined
+      set('refused', error.reason)
+      return { refused: error.reason }
+    }
     stream = fm.session()
-    run = { turn: false, done: false, stage: undefined, refused: undefined, stderr: Buffer.alloc(0), stderrBytes: 0, waiters: [] }
+    run = { turn: false, done: false, stage: undefined, refused: undefined, stderr: Buffer.alloc(0), stderrBytes: 0, waiters: [], lock: held }
     ended = undefined
     set('starting')
-    const c = o.spawn(plan.binary, plan.argv, { cwd: plan.cwd, env: plan.env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let c
+    try {
+      c = o.spawn(plan.binary, plan.argv, { cwd: plan.cwd, env: plan.env, shell: false, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    } catch (error) { release(lock, held); throw error }
     child = c
     run.pid = c.pid
     let code, signal
@@ -284,6 +431,8 @@ function supervisor(options) {
       if (run.pid && !absent(run.pid)) signalGroup(run.pid, 'SIGKILL')
     })
     c.on('close', (x, y) => finish(code ?? x, signal ?? y))
+    // The child may brief meanwhile; each owner turn verifies again.
+    check()
     return { ok: true }
   }
 
@@ -291,9 +440,17 @@ function supervisor(options) {
     try { child.stdin.write(line); return true } catch { return false }
   }
 
-  function send(text) {
-    if (!child || state !== 'ready') return { refused: 'state' }
-    const r = stream.send(text)
+  // Verifies, then sends the owner's turn: as given when bound, otherwise
+  // after the briefing notice. If the child left or the state moved while
+  // verifying, nothing is sent and nothing is kept to send later.
+  async function send(text) {
+    if (!child || state !== 'ready' || run.sending) return { refused: 'state' }
+    const me = run
+    me.sending = true
+    let now
+    try { now = await check() } finally { me.sending = false }
+    if (run !== me || me.done || !child || state !== 'ready') return { refused: 'state' }
+    const r = stream.send(now === 'bound' ? text : BRIEFING + text)
     if (!r.line) return r
     if (!write(r.line)) return { refused: 'closed' }
     run.turn = true
@@ -355,8 +512,9 @@ function supervisor(options) {
     get ended() { return ended },
     get pending() { return stream && child ? stream.pending : [] },
     get pid() { return child ? child.pid : undefined },
-    start, send, answer, interrupt, stop,
+    get identity() { return identity },
+    start, send, answer, interrupt, stop, check,
   }
 }
 
-module.exports = { ARGV, INHERIT, GRACE, supervisor, preflight, redact, Refused }
+module.exports = { ARGV, INHERIT, GRACE, BRIEFING, supervisor, preflight, redact, Refused }

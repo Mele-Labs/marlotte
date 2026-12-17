@@ -3,9 +3,11 @@
 // A stand-in for the claude CLI in stream-json mode, for the supervisor tests.
 // It reads stdin lines and replays the synthetic fixtures in
 // fixtures/first-mate. The first user message names the scenario:
-// "scenario <name>". It writes no file and opens no socket.
+// "scenario <name>". It writes no file and opens no socket. The cli scenario
+// runs fake-marlotte.cjs.
 const fs = require('node:fs')
 const { join } = require('node:path')
+const { execFileSync } = require('node:child_process')
 
 const lines = name => fs.readFileSync(join(__dirname, 'fixtures', 'first-mate', name + '.jsonl'), 'utf8').split('\n').filter(Boolean)
 const out = x => process.stdout.write((typeof x === 'string' ? x : JSON.stringify(x)) + '\n')
@@ -48,6 +50,25 @@ const scenarios = {
     process.stderr.write('last line CANARY-fm-5e1d-AAAAAAAAAAAAAAAAAAAAAAAA\n', () => process.exit(1))
   },
   quiet() { init(); result() },
+  // Runs the stub CLI with no flag, as a child's unflagged `marlotte threads
+  // list` would, and says what it chose.
+  cli() {
+    init()
+    let said
+    try {
+      said = execFileSync(process.execPath, [join(__dirname, 'fake-marlotte.cjs'), 'threads', 'list'], { encoding: 'utf8' })
+    } catch (error) { said = error.stdout }
+    text(said.trim())
+    result()
+  },
+  // Puts the token path, the token and its hash on stderr, then crashes.
+  leak() {
+    init()
+    const file = process.env.MARLOTTE_BINDING_FILE
+    const token = fs.readFileSync(file, 'utf8').trim()
+    const hash = require('node:crypto').createHash('sha256').update(token).digest('hex')
+    process.stderr.write(`binding ${file} token ${token} sha256 ${hash}\n`, () => process.exit(3))
+  },
   // Ignores interrupt and the end of stdin; SIGTERM ends it.
   term() { init(); onInterrupt = () => {}; onEnd = () => {}; alive() },
   // Ignores interrupt, the end of stdin and SIGTERM.
@@ -66,7 +87,8 @@ process.stdin.on('data', d => {
     if (x.type === 'user') {
       const t = x.message.content[0].text
       if (scenario === undefined) {
-        scenario = t.replace(/^scenario /, '')
+        // The last line, so a briefing notice before it is allowed.
+        scenario = t.split('\n').pop().replace(/^scenario /, '')
         scenarios[scenario]()
       } else { text('again'); result() }
     } else if (x.type === 'control_response') {
