@@ -23,7 +23,7 @@ The catalogue below describes v1. Neither of these separately authorized capabil
 - **Qualified reads.** For an explicitly enrolled store, authenticate one writer and bind scope, object and history to an independent witness. A matching event position alone cannot establish continuity. Hold ambiguous recovery. Resolve the exact authorized revision with its integrity evidence before disclosing it. The isolated format remains a proposal. See [A-005](../amendments/A-005-qualified-reads.md) for the complete Q2 requirements.
 - **Protected text interaction.** Submit one authenticated intent to its authorized recipient. The Engine binds a single release to the actual write. A missing confirmation leaves the outcome unresolved. Do not resend automatically. Interrupt the exact assignment and observe only authorized evidence. A local exit or Stop request cannot establish remote completion. See [A-006](../amendments/A-006-protected-interaction.md) for authorization, limits, durable receipts and recovery.
 
-A third capability is proposed, not authorized. **Crew messaging** is only in a build with `--cfg crew_messaging`: role registration with per-role keys, an owner token, conversations between the owner and roles, and schema 5. No accepted contract covers it. In that build, asserted callers that name a registered role are refused on every operation through `dispatch`, though not on the event stream. See [A-010](../amendments/A-010-crew-messaging.md) for the proposed contract, the owner's rulings on its conflicts and the conditions for promotion. Its fixed permission set, `crew.admin` and owner-token location are replaced by [A-011](../amendments/A-011-delegated-authority.md), below.
+A third capability is proposed, not authorized. **Crew messaging** is only in a build with `--cfg crew_messaging`: role registration with per-role keys, an owner token, conversations between the owner and roles, and schema 5. No accepted contract covers it yet: [A-011](../amendments/A-011-delegated-authority.md), accepted, sets its authority model, but its guarantees take effect only when A-010 is accepted and the pilot is promoted. In that build, asserted callers that name a registered role are refused on every operation through `dispatch`, though not on the event stream. See [A-010](../amendments/A-010-crew-messaging.md) for the proposed contract, the owner's rulings on its conflicts and the conditions for promotion. Its fixed permission set, `crew.admin` and owner-token location are replaced by [A-011](../amendments/A-011-delegated-authority.md), below.
 
 ## Quality targets
 
@@ -186,7 +186,17 @@ Each listener resolves who is calling before `dispatch` sees the call.
 
 The local socket rejects a different macOS user with 403 `forbidden`. Today the server gives a same-user connection every permission and takes `Marlotte-Caller` as asserted identity (default `person:owner`). This is the K6 gap. Identity must be authenticated and authority scoped. The legacy `job` kind grants nothing by itself.
 
-**Crew roles ([A-011](../amendments/A-011-delegated-authority.md), accepted).** In the `crew_messaging` build, a role acts only under an authorization: a capability on a scope, in one of four modes (`automatic`, `notify`, `approval_required`, `prohibited`), standing or one-time, revocable with cascade. Every receipt names the authorization and binding it ran under. Only the owner escalates. A merge runs in `notify` mode only with CI, reviews, findings and a routine classification recorded for the head commit; a consequential change asks the owner. Paid sessions run under a standing authorization with a budget and counted usage. Release promotion asks the owner. The owner token lives at `<home>/private/owner.token`, read only by the app's main process. **Implementation gap:** none of A-011 is built yet. Until the authority store lands, the pilot behaves as A-010 describes. K6 stays open.
+**Crew roles ([A-011](../amendments/A-011-delegated-authority.md), accepted).** In the `crew_messaging` build:
+
+- A role acts only under an authorization: a capability on a scope, in one of four modes (`automatic`, `notify`, `approval_required`, `prohibited`), standing or one-time, revocable with cascade.
+- A call with no authorization is `forbidden`, `reason` `no_authorization`. Every receipt names the authorization and binding it ran under.
+- Only the owner allows an escalation, and binding a role that exceeds the binder is one.
+- External actions are recorded as a use before the host acts, then as an outcome. An unknown outcome is reconciled.
+- A merge runs in `notify` mode only with CI, reviews, findings, scope and a routine classification gathered by the host for the head commit. A consequential change asks the owner.
+- Paid sessions run under a standing authorization with a budget and host-counted usage. Release promotion asks the owner.
+- The owner token lives at `<home>/private/owner.token`, read only by the app's main process.
+
+**When it applies.** A-011's guarantees take effect when A-010 is accepted and the pilot is promoted. **Implementation gap:** none of A-011 is built yet. Until the authority store lands, the pilot behaves as A-010 describes. K6 stays open, as does the merge-credential gap A-011 names.
 
 `dispatch` checks in this order: the operation exists, the caller holds its permission, the idempotency key, then the input. A caller without the permission gets `forbidden` whatever its input, so it learns nothing about the input's shape.
 
