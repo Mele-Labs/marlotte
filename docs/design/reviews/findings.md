@@ -186,3 +186,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-desktop-journal-27 | Minor | Codes in recorded decisions | open | First mate | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
 | UXR-20261216-desktop-journal-28 | Minor | Decided and shared hover evidence | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
 | UXR-20261216-desktop-journal-29 | Minor | Commit copy runs short and full ids together | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-30 | Major | Meta segment overflows and clips "(not independent)" at 360 px | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-31 | Minor | Short commit unselectable: highlight gap, double-click empty | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-32 | Minor | Evidence lines start with "·" and split the hash status | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-33 | Suggestion | Handback "From" and holder lines bypass meta() | open | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-34 | Suggestion | "Matches the record" repeated per file | open | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-35 | Minor | Short commit sits 2 px below the baseline | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-36 | Suggestion | "(not independent)" splits across lines | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
