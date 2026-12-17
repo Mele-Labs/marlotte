@@ -435,14 +435,17 @@ function band(open: Card[], settled: Card[], note: string): string {
 
 // The one order for the owner's decisions, wherever they are listed. The owner's ruling:
 // oldest first for now (Engine seq 366). Once the Engine records what each decision blocks,
-// this becomes "blocks the most work". Oldest is the entry's journal seq; without a seq on
-// every one, its recorded time; without either, the brief's order reversed, as the brief
-// lists open decisions newest first. The array's own order is never taken as the answer.
+// this becomes "blocks the most work". Oldest is the entry's journal seq. An entry the read
+// didn't reach has no seq and is newer than every one it did, so it comes after them. Among
+// those, the recorded time when all have one; otherwise the brief's order reversed, as the
+// brief lists open decisions newest first. The array's own order is never taken as the answer.
 export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]): T[] {
   const ranked = list.map((d, i) => ({ d, i, t: d.at ? Date.parse(d.at) : NaN }))
-  const by = ranked.every(r => Number.isSafeInteger(r.d.seq)) ? (r: typeof ranked[number]) => r.d.seq!
-    : ranked.every(r => !Number.isNaN(r.t)) ? (r: typeof ranked[number]) => r.t : null
-  return ranked.sort((a, b) => (by && by(a) !== by(b) ? by(a) - by(b) : b.i - a.i)).map(r => r.d)
+  const sequenced = ranked.filter(r => Number.isSafeInteger(r.d.seq)), rest = ranked.filter(r => !Number.isSafeInteger(r.d.seq))
+  const timed = rest.every(r => !Number.isNaN(r.t))
+  sequenced.sort((a, b) => a.d.seq! - b.d.seq! || b.i - a.i)
+  rest.sort((a, b) => (timed && a.t !== b.t ? a.t - b.t : b.i - a.i))
+  return [...sequenced, ...rest].map(r => r.d)
 }
 
 // What needs the owner, oldest first, split into what is still open and what they answered
@@ -468,8 +471,9 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
 // Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
 // no options; read only, its question. A handback first: the button that opens it in its
 // step. With none open, or nothing to press, "Nothing needs you" or the band's heading.
-export function needsYouFocus(v: JournalView | null): string | null {
-  if (v?.state !== 'ready') return null
+// When the app can't tell whether anything waits, the overview's status line, which says why.
+export function needsYouFocus(v: JournalView | null): string {
+  if (v?.state !== 'ready') return 'journal-status'
   const [first] = needs(v).open
   if (!first) return 'journal-waiting'
   if (!('decision' in first)) return v.sitting ? `open-${first.a.entry}` : 'journal-waiting'
@@ -483,8 +487,9 @@ export function needsYouFocus(v: JournalView | null): string | null {
 // while the Engine is away, so "the Voyage last opened" is that same Voyage. With it,
 // ⌘⇧D opens its overview and moves to the band. When the Engine has recorded no Voyage,
 // none was ever opened: say so where the owner is, and go nowhere. Before the first read,
-// or when it failed, nothing is known, so open the overview, which says what is true.
-export function needsYouShortcut(v: JournalView | null): { open: true; focus: string | null } | { say: string } {
+// or when it failed, nothing is known, so open the overview on its status line, which says
+// what is true. With an earlier read kept, the band is the target, as it is shown.
+export function needsYouShortcut(v: JournalView | null): { open: true; focus: string } | { say: string } {
   if (v?.state === 'empty') return { say: 'Nothing needs you' }
   return { open: true, focus: needsYouFocus(v) }
 }
@@ -512,7 +517,7 @@ export function journalHTML(v: JournalView | null): string {
       : v.state === 'outdated' ? 'The Engine is older than this version of Marlotte, so it can’t show the journal. Update the Engine and the journal appears here.'
       : 'Couldn’t read the journal.'
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
-      <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
+      <h1 id="journal-title">Voyage</h1><p id="journal-status" tabindex="-1" role="status">${body}</p></section>`
   }
   const others = v.decisions.filter(d => !yours(d))
   const { open, settled } = needs(v)
@@ -528,7 +533,7 @@ export function journalHTML(v: JournalView | null): string {
   const card = (x: Need): Card => {
     if ('decision' in x) return { entry: x.decision.entry, question: x.decision.question, html: decision(x.decision, shared, sitting) }
     const name = `Handback for step ${x.n + 1}, ${e(x.step.title)}`
-    const html = `<p data-waiting-handback>${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled.includes(x) ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
+    const html = `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled.includes(x) ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
     return { entry: x.a.entry, question: name, html, row: html }
   }
   const done: Card[] = [...settled.map(card), ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
@@ -588,6 +593,6 @@ const glyph = new Map<string, Icon>([['held', 'pause'], ['done', 'check'], ['arc
 export function railVoyage(v: { title: string; status: string }, waits = false): string {
   const words = [voyageText.get(v.status) ?? 'Unknown', waits ? 'Waits on you' : ''].filter(Boolean).join(', ')
   const mark = waits ? diamond : v.status === 'open' ? '<span data-glyph-slot></span>' : icon(glyph.get(v.status) ?? 'voyage')
-  return mark + `<span>${e(v.title)}</span>`
+  return mark + `<span title="${e(v.title)}">${e(v.title)}</span>`
     + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }

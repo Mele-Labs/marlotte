@@ -15,6 +15,7 @@ execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '
   'workspace/components/journal.ts', 'workspace/components/rail.ts', 'workspace/components/desktop.ts'],
   { cwd: join(__dirname, '../..'), stdio: 'inherit' })
 const { journalHTML, needsYouFocus, railVoyage, journalWaiting, oldestFirst, recordLabel, needsYouShortcut } = require(join(base, 'components/journal.js'))
+const { icon } = require(join(base, 'design/ui.js'))
 const { railMove, trail } = require(join(base, 'components/rail.js'))
 const { frame } = require(join(base, 'components/desktop.js'))
 
@@ -65,12 +66,14 @@ test('nothing waits: one quiet line, no box, no heading and no keycap', () => {
   assert.match(journalHTML(view({ decisions: [decision('d9', 'Theirs?', [], 'architecture-principal')] })), /Other open decisions<\/h2><article data-decision="d9">/)
 })
 
-test('not ready: no band at all, and ⌘⇧D has nowhere to go', () => {
-  for (const state of ['empty', 'unreachable', 'unavailable']) {
+test('not ready: no band at all, and ⌘⇧D lands on the status line that says why', () => {
+  for (const state of ['empty', 'unreachable', 'unavailable', 'outdated']) {
     assert.doesNotMatch(journalHTML({ state }), /data-waiting|Needs you/)
-    assert.equal(needsYouFocus({ state }), null)
+    assert.equal(needsYouFocus({ state }), 'journal-status')
+    assert.match(journalHTML({ state }), /<p id="journal-status" tabindex="-1" role="status">/)
   }
-  assert.equal(needsYouFocus(null), null)
+  assert.equal(needsYouFocus(null), 'journal-status')
+  assert.match(journalHTML(null), /id="journal-status" tabindex="-1" role="status">Reading the journal…</)
 })
 
 test('⌘⇧D: the first open decision’s first option, or its words when it has none', () => {
@@ -99,8 +102,12 @@ test('⌘⇧D from anywhere, until the Sitting is built: the open Voyage\'s over
   assert.deepEqual(needsYouShortcut(view({ sitting, lost: 'unreachable', decisions: [decision('d2', 'B?', [])] })), { open: true, focus: 'answer-d2-text' })
   // No Voyage ever opened: say so, go nowhere, move no focus.
   assert.deepEqual(needsYouShortcut({ state: 'empty', voyages: [] }), { say: 'Nothing needs you' })
-  // Not read yet, or the read failed: nothing is known, so the overview says what is true; no focus target.
-  for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }]) assert.deepEqual(needsYouShortcut(v), { open: true, focus: null })
+  // Not read yet, or the read failed: nothing is known, so the overview's status line, which says what is true.
+  // It never claims "Nothing needs you" there.
+  for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }, { state: 'outdated' }]) {
+    assert.deepEqual(needsYouShortcut(v), { open: true, focus: 'journal-status' })
+    assert.doesNotMatch(journalHTML(v), /Nothing needs you/)
+  }
 })
 
 test('Record answer carries ⌘↵ as its shortcut', () => {
@@ -113,9 +120,13 @@ test('oldest first by journal seq, whatever order the decisions arrive in', () =
   const [a, b, c] = [decision('a', 'A?'), decision('b', 'B?'), decision('c', 'C?')]
   for (const list of [[c, a, b], [b, c, a], [a, b, c], [c, b, a]])
     assert.deepEqual(oldestFirst(list).map(d => d.entry), ['a', 'b', 'c'])
-  // Seq wins over time; without a seq on every one, time; without either, the brief's order reversed.
+  // Seq wins over time. One the read didn't reach has no seq and comes after every one with a seq,
+  // which keep their own order; among those without, time, else the brief's order reversed.
   assert.deepEqual(oldestFirst([{ entry: 'x', seq: 2, at: '2026-01-01T00:00:00Z' }, { entry: 'y', seq: 1, at: '2026-12-01T00:00:00Z' }]).map(d => d.entry), ['y', 'x'])
-  assert.deepEqual(oldestFirst([{ entry: 'x', at: '2026-12-01T00:00:00Z' }, { entry: 'y', seq: 1, at: '2026-01-01T00:00:00Z' }]).map(d => d.entry), ['y', 'x'])
+  assert.deepEqual(oldestFirst([{ entry: 'x', at: '2026-01-01T00:00:00Z' }, { entry: 'y', seq: 1, at: '2026-12-01T00:00:00Z' }]).map(d => d.entry), ['y', 'x'])
+  const at = '2026-12-01T00:00:00Z'
+  assert.deepEqual(oldestFirst([{ entry: 'd-unread' }, { entry: 'hb-step1', seq: 5, at }, { entry: 'hb-step2', seq: 10, at }]).map(d => d.entry), ['hb-step1', 'hb-step2', 'd-unread'])
+  assert.deepEqual(oldestFirst([{ entry: 'u1', at: '2026-12-02T00:00:00Z' }, { entry: 'hb', seq: 10 }, { entry: 'u0', at: '2026-12-01T00:00:00Z' }]).map(d => d.entry), ['hb', 'u0', 'u1'])
   assert.deepEqual(oldestFirst([{ entry: 'newest' }, { entry: 'middle' }, { entry: 'oldest' }]).map(d => d.entry), ['oldest', 'middle', 'newest'])
   // The band and ⌘⇧D follow it: the oldest is inline and focused, not the array's first.
   const v = view({ sitting: {}, decisions: [c, a, b] })
@@ -167,7 +178,7 @@ test('handbacks: open ones need you beside the decisions, oldest first; a presse
   const v = view({ sitting: {}, decisions: [d], steps: [s1, s2] })
   const b = band(journalHTML(v))
   assert.match(b, /data-needs-you="several"/)
-  const inline = b.indexOf('<p data-waiting-handback><button type="button" id="open-as-s2" data-open-handback="as-s2">Handback for step 2, Lay out the overview</button></p>')
+  const inline = b.indexOf('<p data-waiting-handback>' + icon('chev') + '<button type="button" id="open-as-s2" data-open-handback="as-s2">Handback for step 2, Lay out the overview</button></p>')
   const rows = b.indexOf('data-needs-rows')
   assert.ok(inline > 0 && inline < rows, 'the oldest, a handback, is inline')
   // A handback's row is its line, not a disclosure of the same words.
@@ -179,7 +190,7 @@ test('handbacks: open ones need you beside the decisions, oldest first; a presse
   const held = { kind: 'acceptance', state: 'held', handback: 'hb-s2', said: 'Meets the brief.' }
   const p = view({ sitting: { 'as-s2': held }, steps: [s2] })
   const q = band(journalHTML(p))
-  assert.match(q, /data-needs-you="none"[\s\S]*<div data-settled><p data-waiting-handback><button[^>]*>Handback for step 1, Lay out the overview<\/button><span>· Not recorded yet<\/span><\/p>/)
+  assert.match(q, /data-needs-you="none"[\s\S]*<div data-settled><p data-waiting-handback><svg[^>]*>.*?<\/svg><button[^>]*>Handback for step 1, Lay out the overview<\/button><span>· Not recorded yet<\/span><\/p>/)
   assert.doesNotMatch(q, /<h2|data-asserted/)
   assert.equal(journalWaiting(p), '')
   assert.equal(needsYouFocus(p), 'journal-waiting')
@@ -195,7 +206,7 @@ test('handbacks: open ones need you beside the decisions, oldest first; a presse
   }
   // Read only: listed and open, named with no button, and ⌘⇧D goes to the heading.
   const ro = view({ steps: [s2] })
-  assert.match(band(journalHTML(ro)), /data-needs-you="one"[\s\S]*<p data-waiting-handback>Handback for step 1, Lay out the overview<\/p>/)
+  assert.match(band(journalHTML(ro)), /data-needs-you="one"[\s\S]*<p data-waiting-handback><svg[^>]*>.*?<\/svg>Handback for step 1, Lay out the overview<\/p>/)
   assert.equal(needsYouFocus(ro), 'journal-waiting')
 })
 
@@ -274,15 +285,17 @@ test('rail Voyage rows: the Engine’s status in the app’s words, and waiting 
   assert.equal(words('archived'), 'Archived')
   assert.equal(words('mystery'), 'Unknown')
   // An unknown status claims none: not the open dot, the plain Voyage mark.
-  const { icon } = require(join(base, 'design/ui.js'))
   assert.ok(railVoyage({ title: 'T', status: '' }).startsWith(icon('voyage')))
   // Open has no word, so no glyph either; the slot stays, so the title lines up.
-  assert.ok(railVoyage({ title: 'T', status: 'open' }).startsWith('<span data-glyph-slot></span><span>T</span>'))
+  assert.ok(railVoyage({ title: 'T', status: 'open' }).startsWith('<span data-glyph-slot></span><span title="T">T</span>'))
   assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /<svg/)
-  assert.match(railVoyage({ title: '<b>', status: 'open' }), /<span>&lt;b&gt;<\/span>/)
+  // A long title is cut to fit; the whole of it is in the label's title.
+  const long = 'A'.repeat(90)
+  assert.match(railVoyage({ title: long, status: 'open' }), new RegExp(`<span title="${long}">${long}</span>`))
+  assert.match(railVoyage({ title: '<b>', status: 'open' }), /<span title="&lt;b&gt;">&lt;b&gt;<\/span>/)
   assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Waits on you|data-diamond/)
   assert.match(railVoyage({ title: 'T', status: 'held' }, true), /data-diamond.*class="visually-hidden">, On hold, Waits on you</s)
-  // The open Voyage waits only when its own journal says a question waits on the owner.
+  // The open Voyage waits only when its own journal says something waits on the owner: a question or a handback.
   assert.equal(journalWaiting(view()), '')
   assert.notEqual(journalWaiting(view({ decisions: [decision('d1', 'A?')] })), '')
 })

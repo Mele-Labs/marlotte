@@ -224,3 +224,10 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-restyle-a-11 | Major | Rail with no Voyage recorded | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-12 | Major | Needs you band attention colour in Midnight | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-13 | Minor | ⌘⇧D when what waits is unknown | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-14 | Minor | Needs you band double rule | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-15 | Minor | Needs you band handback rows | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-16 | Minor | Rail and path full Voyage title | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-17 | Suggestion | Decision option radio alignment | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |

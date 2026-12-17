@@ -986,7 +986,7 @@ async function start() {
     if (ev.key === '\\' && !ev.shiftKey && narrow.matches) {
       ev.preventDefault()
       drawer(!root.hasAttribute('data-rail-open'))
-    } else if (ev.shiftKey && ev.key.toLowerCase() === 'd' && journey) {
+    } else if (ev.shiftKey && ev.key.toLowerCase() === 'd' && journey?.needsYou) {
       ev.preventDefault()
       drawer(false, false)
       void journey.needsYou()
@@ -1199,7 +1199,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // Ship / Voyage / view in the journal; Ship / place in the other modes.
     const where = trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle)
     crumb.hidden = gap.hidden = !where.crumb
-    crumb.textContent = where.crumb ?? ''
+    crumb.textContent = crumb.title = where.crumb ?? ''
     path.textContent = where.current
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
@@ -1400,7 +1400,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         entry.setAttribute('aria-label', 'Open ' + voyageTitle)
         entry.setAttribute('aria-describedby', 'journal-row-status')
         entry.disabled = false
-        if (!pane.hidden) crumb.textContent = voyageTitle
+        if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
         menu.hidden = false
         menu.querySelector('span')!.textContent = 'Voyage'
         // The rail lists the Voyages in the list's own order; the one shown expands in place.
@@ -1421,7 +1421,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         others = [...listed.slice(0, Math.max(at, 0)).map(railRow), ...listed.slice(at + 1).map(railRow)]
         rail.before(...others.slice(0, Math.max(at, 0)))
         rail.after(...others.slice(Math.max(at, 0)))
-        rail.hidden = false
+        // With no Voyage recorded there is none to list, and its label goes with it.
+        rail.hidden = view?.state === 'empty'
         rove(tree)
         // Keep disclosures, focus and scroll across refreshes.
         // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
@@ -1547,6 +1548,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     void observe()
     // ⌘⇧D: to the overview, then to the first open decision's first option or its words.
     // With no Voyage ever opened, a polite line where the owner is; focus stays put.
+    // Not knowing what waits, the overview's status line, which says why. Only the journal acts on it.
     const said = document.createElement('p')
     said.dataset.shortcutSaid = ''
     said.setAttribute('role', 'status')
@@ -1554,7 +1556,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     root.append(said)
     let quiet = 0
     const needsYou = async () => {
-      if (!port.journal) return
       const go = needsYouShortcut(lastView)
       if ('say' in go) {
         said.textContent = go.say
@@ -1580,7 +1581,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       ev.preventDefault()
       send.click()
     })
-    return { select, leave, menu, needsYou, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
+    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
   }
   const accountAction = async (event: Event) => {
     const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
@@ -1830,6 +1831,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     visible: () => !pane.hidden,
     focus: () => pane.focus(),
     inspecting: () => layer.open,
-    needsYou: async () => {},
+    needsYou: undefined,
   }
 }

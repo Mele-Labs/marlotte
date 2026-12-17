@@ -2157,6 +2157,8 @@ main-host.development {
 .development [data-journal] [data-nothing] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0; color: var(--ink-2); }
 .development [data-journal] [data-nothing]:focus { outline: 0; }
 .development [data-journal] [data-nothing]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-journal] #journal-status:focus { outline: 0; }
+.development [data-journal] #journal-status:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-journal] [data-waiting]:not([data-needs-you=none]) {
   margin-top: var(--talk-space-16); padding: var(--talk-space-14) var(--talk-space-16);
   border: var(--talk-rule) solid color-mix(in srgb, var(--attention) 40%, var(--divider)); border-radius: var(--desk-band-radius);
@@ -2169,12 +2171,14 @@ main-host.development {
 .development [data-journal] [data-diamond] { display: inline-flex; color: var(--attention); }
 .development [data-journal] [data-waiting] > article { border: 0; padding-inline: 0; }
 .development [data-journal] [data-needs-rows] { margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-journal] details[data-needs-row] { border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-needs-rows] > :is(details[data-needs-row], [data-waiting-handback]) { border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-journal] details[data-needs-row] > summary { color: var(--ink); }
 .development [data-journal] [data-settled] > article { border: 0; padding-inline: 0; }
 /* Answered: kept for what became of it, read in the secondary ink, under a rule. */
 .development [data-journal] [data-settled] { color: var(--ink-2); }
 .development [data-journal] [data-waiting]:not([data-needs-you=none]) [data-settled] { margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
+/* One rule between the last open row and what was answered. */
+.development [data-journal] [data-waiting] [data-needs-rows] + [data-settled] { border-top: 0; }
 .development [data-journal] [data-needs-you=none] [data-settled] { margin-top: var(--talk-space-8); }
 .development [data-journal] kbd[data-keycap] {
   padding: 0 var(--talk-space-4); font: var(--desk-keycap); color: var(--muted);
@@ -2259,8 +2263,11 @@ main-host.development {
 .development [data-journal] :is([data-answer], [data-accept]) textarea:read-only { color: var(--ink-2); }
 /* A handback named under "Waiting on you" opens in its step. */
 /* Buttons are flex boxes, so the line is one too: the press's state sits beside the name and wraps after it. */
-.development [data-journal] [data-waiting-handback] { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; }
-.development [data-journal] [data-waiting-handback] button { padding: 0; color: var(--primary); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-waiting-handback] { display: flex; flex-wrap: wrap; align-items: baseline; }
+.development [data-journal] [data-waiting-handback] > span { margin-inline-start: .3em; }
+/* A handback lists as a decision row does: its glyph in the slot a row's ▶ takes, its name in ink. */
+.development [data-journal] [data-waiting-handback] > svg { flex: none; align-self: center; width: 1em; height: 1em; margin-inline-end: .06em; color: var(--ink-2); }
+.development [data-journal] [data-waiting-handback] button { padding: 0; color: var(--ink); text-align: start; background: none; border: 0; }
 .development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
@@ -2278,7 +2285,7 @@ main-host.development {
 .development [data-journal] details[data-said]:not([open]) [data-less] { display: none; }
 /* Options drawn from tokens: an empty ring, a filled dot when chosen, and the chosen one at full ink once sent. */
 .development [data-journal] [data-answer] input[type=radio] {
-  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2) 0 0;
+  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2 + .1em) 0 0;
   border: var(--talk-rule) solid var(--control-border); border-radius: 50%; background: transparent;
 }
 .development [data-journal] [data-answer] input[type=radio]::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: var(--primary); scale: 0; }
@@ -2292,4 +2299,7 @@ main-host.development {
 .development [data-journal] [data-answer] input[type=radio]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 /* Why an answer wasn't sent, under its field. */
 .development [data-journal] [data-invalid] { margin: 0; color: var(--attention); font-size: .91em; }
+/* In Midnight the band's one attention colour is its diamond; the state is carried in bold ink. */
+[data-theme=midnight] .development [data-journal] [data-waiting] :is([data-sitting-state] strong, [data-invalid]) { color: var(--ink); }
+[data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }
 .development [data-journal] textarea[aria-invalid=true] { border-color: var(--attention); }
