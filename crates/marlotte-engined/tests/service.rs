@@ -563,3 +563,200 @@ async fn start_if_missing_starts_the_built_binary_which_stops_cleanly_on_sigterm
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[allow(unexpected_cfgs)]
+mod gated {
+    #[cfg(crew_messaging)]
+    mod crew {
+        use super::super::*;
+
+        #[tokio::test]
+        async fn s4_a_start_that_replaces_the_owner_token_says_so_in_fleet_log_without_the_token() {
+            let (_dir, home) = short_home();
+            drop(Engine::open(&home).unwrap());
+            let old = std::fs::read_to_string(home.join("owner.token")).unwrap();
+            std::fs::remove_file(home.join("owner.token")).unwrap();
+
+            let client = EngineClient::at(&home);
+            let Started::Spawned { pid } = client.start_if_missing(Some(Path::new(ENGINED))).await.unwrap() else {
+                panic!("nothing else runs on this home");
+            };
+            let _daemon = Daemon(pid);
+            let log = std::fs::read_to_string(home.join("fleet.log")).unwrap();
+            let new = std::fs::read_to_string(home.join("owner.token")).unwrap();
+            assert!(new != old, "a new token");
+            assert!(log.contains("was replaced (no_file)."), "the reason is logged");
+            let hashes = [old.as_str(), new.as_str()].map(|t| marlotte_engine::registry::sha256_hex(t.as_bytes()));
+            for secret in [&old, &new, &hashes[0], &hashes[1]] {
+                assert!(!log.contains(secret.as_str()), "no token or hash in fleet.log");
+            }
+        }
+
+        /// N5: the credential headers end to end over the socket, one at a time and both at once.
+        #[tokio::test]
+        async fn the_owner_and_binding_headers_reach_dispatch_over_the_socket_and_both_at_once_are_refused() {
+            let running = Running::start();
+            let token = std::fs::read_to_string(running.home.join("owner.token")).unwrap();
+            let post = |headers: String, body: &str| {
+                format!(
+                    "POST /v1/call HTTP/1.1\r\nHost: fleet\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let register = r#"{"op":"crew.register","input":{"scope":{"ship":"marlotte"},"role":"first-mate","title":"First mate"},"idempotency_key":"n5"}"#;
+
+            // The owner's token, with the newline a file read leaves, proves the owner.
+            let owned = raw(&running.socket(), &post(format!("Marlotte-Owner: {token}\r\n"), register)).await;
+            let (status, body) = status_and_body(&owned);
+            assert_eq!((status, &body["ok"]), (200, &json!(true)), "{}", body["error"]);
+            let caller = &body["receipt"]["caller"];
+            assert_eq!((&caller["id"], &caller["authenticated"]), (&json!("owner"), &json!(true)));
+
+            // A binding token that matches nothing is checked by dispatch, refused, and receipted.
+            let roles = r#"{"op":"crew.roles","input":{}}"#;
+            let unknown = raw(&running.socket(), &post("Marlotte-Binding: not-a-binding\r\n".to_owned(), roles)).await;
+            let (status, body) = status_and_body(&unknown);
+            assert_eq!((status, &body["error"]["code"], &body["error"]["reason"]), (200, &json!("forbidden"), &json!("unknown_binding")));
+            assert!(body["receipt"]["id"].as_str().unwrap().starts_with("rc_"));
+
+            // Both at once: refused before dispatch, with no receipt.
+            let both = raw(
+                &running.socket(),
+                &post(format!("Marlotte-Owner: {token}\r\nMarlotte-Binding: not-a-binding\r\n"), roles),
+            )
+            .await;
+            let (status, body) = status_and_body(&both);
+            assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_input")), "{body}");
+            assert!(body["error"]["message"].as_str().unwrap().starts_with("Send one of Marlotte-Caller, Marlotte-Owner or Marlotte-Binding"));
+            assert!(body.get("receipt").is_none());
+            assert!(!both.contains(token.trim()), "the token is not echoed");
+            running.stop().await;
+        }
+
+        /// Calls as `client`, expecting success.
+        async fn ok(client: &EngineClient, op: &str, input: Value, key: &str) -> Value {
+            let reply = client.call(Call::new(op, input).with_idempotency_key(key)).await.unwrap();
+            assert!(reply.ok, "{op}: {:?}", reply.error);
+            reply.result.unwrap()
+        }
+
+        /// Registers, claims and binds `role` on Ship `marlotte`, returning a client holding its binding token.
+        async fn bound(running: &Running, owner: &EngineClient, role: &str, token: &str) -> EngineClient {
+            let scope = json!({ "ship": "marlotte" });
+            ok(owner, "crew.register", json!({ "scope": scope, "role": role, "title": "Crew" }), &format!("register-{role}")).await;
+            let claim = json!({
+                "scope": scope, "role": role, "provider": "Anthropic", "harness": "Claude Code", "label": "test session",
+                "token_sha256": marlotte_engine::registry::sha256_hex(token.as_bytes()),
+            });
+            let claimed = ok(&running.client(), "crew.claim", claim, &format!("claim-{role}-{token}")).await;
+            ok(owner, "crew.bind", json!({ "claim": claimed["claim"], "code": claimed["code"] }), &format!("bind-{role}-{token}")).await;
+            running.client().with_binding_token(token)
+        }
+
+        fn owner(running: &Running) -> EngineClient {
+            running.client().with_owner_token(std::fs::read_to_string(running.home.join("owner.token")).unwrap())
+        }
+
+        async fn listening(running: &Running) -> Vec<Value> {
+            let page = running.engine.read_events(None, Some(5000)).unwrap();
+            page.events.into_iter().filter(|e| e.kind == "crew.listening").map(|e| e.data).collect()
+        }
+
+        /// M10 and crew.listening over the socket: a binding's stream carries thread events of its own threads only,
+        /// and opening and closing it records listening.
+        #[tokio::test]
+        async fn a_binding_stream_carries_only_its_own_threads_and_records_listening() {
+            let running = Running::start();
+            let owner = owner(&running);
+            let mate = bound(&running, &owner, "first-mate", "token-mate").await;
+            let engineer = bound(&running, &owner, "engineer", "token-engineer").await;
+            let _stranger = bound(&running, &owner, "stranger", "token-stranger").await;
+            let head = running.engine.read_events(None, Some(5000)).unwrap().next_cursor;
+
+            let mut theirs = engineer.events(Some(head)).await.unwrap();
+            let mut strangers = running.client().with_binding_token("token-stranger").events(Some(head)).await.unwrap();
+            let mut watching = running.client().events(Some(head)).await.unwrap();
+            let with = json!([{ "ship": "marlotte", "role": "engineer" }]);
+            let opened = ok(&mate, "threads.open", json!({ "with": with, "subject": "Stream", "scope": { "ship": "marlotte" } }), "open").await;
+            let thread = opened["thread"].as_str().unwrap();
+            ok(&mate, "threads.post", json!({ "thread": thread, "kind": "message", "body": "Hello." }), "post").await;
+            ok(&owner, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 31 }), "marker").await;
+
+            // Each reader opened listening first; then the engineer sees both thread events, the others neither.
+            let mut kinds = Vec::new();
+            while kinds.last().map(String::as_str) != Some("settings.changed") {
+                kinds.push(next_event(&mut theirs).await.kind);
+            }
+            assert_eq!(kinds.iter().filter(|k| k.starts_with("thread.")).collect::<Vec<_>>(), ["thread.opened", "thread.posted"]);
+            for stream in [&mut strangers, &mut watching] {
+                let mut kinds = Vec::new();
+                while kinds.last().map(String::as_str) != Some("settings.changed") {
+                    kinds.push(next_event(stream).await.kind);
+                }
+                assert!(kinds.iter().all(|k| !k.starts_with("thread.")), "{kinds:?}");
+            }
+
+            let open = listening(&running).await;
+            assert_eq!(open.len(), 2, "one each for the engineer and the stranger, none for the observer: {open:?}");
+            assert!(open.iter().all(|d| d["listening"] == json!(true)));
+            drop(theirs);
+            let deadline = Instant::now() + WAIT;
+            while listening(&running).await.len() < 3 {
+                assert!(Instant::now() < deadline, "the closed stream recorded no false");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let after = listening(&running).await;
+            // The engineer's stream opened first, so its binding is the first recorded listening.
+            assert_eq!((&after[2]["binding"], &after[2]["listening"]), (&open[0]["binding"], &json!(false)));
+            assert_eq!(after[2]["role"]["title"], json!("Crew"));
+            running.stop().await;
+        }
+
+        /// Review F2 on the stream: an unauthenticated reader is told a claim waits, without its code; the owner gets
+        /// the code.
+        #[tokio::test]
+        async fn a_streamed_claim_carries_its_code_to_the_owner_only() {
+            let running = Running::start();
+            let owner = owner(&running);
+            ok(&owner, "crew.register", json!({ "scope": { "ship": "marlotte" }, "role": "engineer", "title": "Crew" }), "register").await;
+            let head = running.engine.read_events(None, Some(5000)).unwrap().next_cursor;
+            let mut owners = owner.events(Some(head.clone())).await.unwrap();
+            let mut watching = running.client().events(Some(head)).await.unwrap();
+            let claim = json!({
+                "scope": { "ship": "marlotte" }, "role": "engineer", "provider": "Anthropic", "harness": "Claude Code",
+                "label": "test session", "token_sha256": marlotte_engine::registry::sha256_hex(b"token-pending"),
+            });
+            let claimed = ok(&running.client(), "crew.claim", claim, "claim").await;
+
+            let seen = next_event(&mut owners).await;
+            assert_eq!((seen.kind.as_str(), &seen.data["code"]), ("crew.claimed", &claimed["code"]));
+            let seen = next_event(&mut watching).await;
+            assert_eq!((seen.kind.as_str(), &seen.data["claim"]), ("crew.claimed", &claimed["claim"]));
+            assert!(seen.data.get("code").is_none(), "{:?}", seen.data);
+            running.stop().await;
+        }
+
+        /// R16: a stream opened with a binding closes with 1008 when the owner gives the role to another session.
+        #[tokio::test]
+        async fn a_binding_stream_closes_with_1008_when_its_role_is_rebound() {
+            let running = Running::start();
+            let owner = owner(&running);
+            let engineer = bound(&running, &owner, "engineer", "token-old").await;
+            let mut stream = engineer.events(None).await.unwrap();
+            bound(&running, &owner, "engineer", "token-new").await;
+            loop {
+                match next(&mut stream).await {
+                    Ok(_) => continue,
+                    Err(ClientError::Closed { code, reason }) => {
+                        assert_eq!((code, reason.as_str()), (1008, "binding_ended"));
+                        break;
+                    }
+                    Err(other) => panic!("expected the stream closed, got {other:?}"),
+                }
+            }
+            // The ended token opens no new stream.
+            assert!(engineer.events(None).await.is_err(), "a replaced binding cannot reconnect");
+            running.stop().await;
+        }
+    }
+}

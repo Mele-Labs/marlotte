@@ -25,7 +25,16 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 
 /// Each entry moves the schema up to its `user_version`, in order. Add to the end; never edit one that shipped.
 /// The numbers only go up, and skip [`RESERVED`].
-const MIGRATIONS: &[(u32, &str)] = &[(1, r#"
+#[cfg(not(crew_messaging))]
+const MIGRATIONS: &[(u32, &str)] = SHIPPED;
+
+/// The shipped migrations, then the crew-messaging pilot's schema 5. Only a `crew_messaging` build, for the dogfood
+/// Engine and disposable homes, takes a store to 5; a default build stays at 4 and refuses a store at 5.
+#[cfg(crew_messaging)]
+const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING)];
+
+/// The migrations every build has.
+const SHIPPED: &[(u32, &str)] = &[(1, r#"
 CREATE TABLE reports (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at INTEGER NOT NULL,
@@ -135,12 +144,237 @@ WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 "#)];
 
+/// Schema 5, the crew-messaging pilot (crew-messaging plan, §3.13.6 and §3.14.6). Additive: no table before it
+/// changes. Roles, claims and bindings are never deleted; ending a binding sets `ended_at` once. Threads, messages
+/// and agreements are append-only like `voyage_entries`, and a thread's scope never changes. Tokens are never
+/// stored, only their SHA-256.
+#[cfg(crew_messaging)]
+const CREW_MESSAGING: &str = r#"
+-- The owner's credential: one row, its token's hash. marlotte-fleetd writes it when it applies this migration,
+-- and replaces it on a start where the row or owner.token is missing or they disagree (plan §3.13.6).
+CREATE TABLE crew_owner (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    token_sha256 TEXT NOT NULL CHECK (length(token_sha256) = 64),
+    made_at INTEGER NOT NULL
+);
+
+-- Each start that replaced the owner token: when and why, never the token or its hash. Kept for good.
+CREATE TABLE crew_owner_replaced (
+    at INTEGER NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('no_row', 'no_file', 'mismatch'))
+);
+CREATE TRIGGER crew_owner_replaced_never_changes BEFORE UPDATE ON crew_owner_replaced
+BEGIN SELECT RAISE(ABORT, 'Owner token replacements are kept as they were written.'); END;
+CREATE TRIGGER crew_owner_replaced_never_goes BEFORE DELETE ON crew_owner_replaced
+BEGIN SELECT RAISE(ABORT, 'Owner token replacements are kept as they were written.'); END;
+
+-- A role is a slot in a Ship, not a caller: a lowercase slug, unique in the Ship. Kept for the Ship's life.
+CREATE TABLE crew_role (
+    id TEXT PRIMARY KEY,
+    ship TEXT NOT NULL,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64 AND name NOT GLOB '*[^a-z0-9-]*'
+                              AND name NOT GLOB '-*' AND name NOT GLOB '*-'),
+    title TEXT NOT NULL,
+    registered_by TEXT NOT NULL,
+    registered_at INTEGER NOT NULL,
+    UNIQUE (ship, name)
+);
+CREATE TRIGGER crew_role_never_changes BEFORE UPDATE ON crew_role
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+CREATE TRIGGER crew_role_never_goes BEFORE DELETE ON crew_role
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+-- INSERT OR REPLACE would delete the row it collides with without firing the triggers above.
+CREATE TRIGGER crew_role_never_replaced BEFORE INSERT ON crew_role
+WHEN EXISTS (SELECT 1 FROM crew_role WHERE id = NEW.id OR (ship = NEW.ship AND name = NEW.name))
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+
+-- A session's request to hold a role. Grants nothing until the owner binds it. Decided once; never deleted.
+-- Its code is the first 8 hex digits of token_sha256, so it is not stored.
+CREATE TABLE crew_claim (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    provider TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    label TEXT NOT NULL,
+    token_sha256 TEXT NOT NULL UNIQUE CHECK (length(token_sha256) = 64),
+    claimed_by TEXT NOT NULL,
+    claimed_at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'bound', 'declined', 'expired')),
+    decided_at INTEGER,
+    CHECK ((state = 'pending') = (decided_at IS NULL))
+);
+CREATE INDEX crew_claim_by_role ON crew_claim (role, state);
+CREATE TRIGGER crew_claim_decided_once BEFORE UPDATE ON crew_claim
+WHEN OLD.state <> 'pending'
+  OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role OR NEW.provider IS NOT OLD.provider
+  OR NEW.harness IS NOT OLD.harness OR NEW.label IS NOT OLD.label OR NEW.token_sha256 IS NOT OLD.token_sha256
+  OR NEW.claimed_by IS NOT OLD.claimed_by OR NEW.claimed_at IS NOT OLD.claimed_at
+BEGIN SELECT RAISE(ABORT, 'A crew claim is decided once, and nothing else in it changes.'); END;
+CREATE TRIGGER crew_claim_never_goes BEFORE DELETE ON crew_claim
+BEGIN SELECT RAISE(ABORT, 'Crew claims are never deleted.'); END;
+CREATE TRIGGER crew_claim_never_replaced BEFORE INSERT ON crew_claim
+WHEN EXISTS (SELECT 1 FROM crew_claim WHERE id = NEW.id OR token_sha256 = NEW.token_sha256)
+BEGIN SELECT RAISE(ABORT, 'Crew claims are never deleted.'); END;
+
+-- One holder of one role at one epoch, with the session it declared. At most one live binding per role.
+-- Ended once (released or replaced), kept after it ends, never deleted.
+CREATE TABLE crew_binding (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    epoch INTEGER NOT NULL CHECK (epoch >= 1),
+    claim TEXT NOT NULL UNIQUE REFERENCES crew_claim (id),
+    token_sha256 TEXT NOT NULL UNIQUE CHECK (length(token_sha256) = 64),
+    provider TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    label TEXT NOT NULL,
+    bound_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    end_reason TEXT CHECK (end_reason IN ('released', 'replaced')),
+    CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
+    UNIQUE (role, epoch)
+);
+CREATE UNIQUE INDEX crew_binding_one_live ON crew_binding (role) WHERE ended_at IS NULL;
+CREATE TRIGGER crew_binding_ends_once BEFORE UPDATE ON crew_binding
+WHEN OLD.ended_at IS NOT NULL
+  OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role OR NEW.epoch IS NOT OLD.epoch OR NEW.claim IS NOT OLD.claim
+  OR NEW.token_sha256 IS NOT OLD.token_sha256 OR NEW.provider IS NOT OLD.provider OR NEW.harness IS NOT OLD.harness
+  OR NEW.label IS NOT OLD.label OR NEW.bound_at IS NOT OLD.bound_at
+BEGIN SELECT RAISE(ABORT, 'A crew binding ends once, and nothing else in it changes.'); END;
+CREATE TRIGGER crew_binding_never_goes BEFORE DELETE ON crew_binding
+BEGIN SELECT RAISE(ABORT, 'Crew bindings are never replaced or deleted.'); END;
+CREATE TRIGGER crew_binding_never_replaced BEFORE INSERT ON crew_binding
+WHEN EXISTS (SELECT 1 FROM crew_binding WHERE id = NEW.id OR claim = NEW.claim OR token_sha256 = NEW.token_sha256
+             OR (role = NEW.role AND (epoch = NEW.epoch OR (ended_at IS NULL AND NEW.ended_at IS NULL))))
+BEGIN SELECT RAISE(ABORT, 'Crew bindings are never replaced or deleted.'); END;
+
+-- A conversation, scoped to a Ship or to a Voyage of it. The scope is fixed when it opens.
+CREATE TABLE crew_thread (
+    id TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('ship', 'voyage')),
+    ship TEXT NOT NULL,
+    voyage TEXT,
+    opened_by TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    CHECK ((scope_kind = 'voyage') = (voyage IS NOT NULL))
+);
+CREATE TRIGGER crew_thread_never_changes BEFORE UPDATE ON crew_thread
+BEGIN SELECT RAISE(ABORT, 'A thread keeps the scope and subject it opened with.'); END;
+CREATE TRIGGER crew_thread_never_goes BEFORE DELETE ON crew_thread
+BEGIN SELECT RAISE(ABORT, 'Threads are never deleted.'); END;
+CREATE TRIGGER crew_thread_never_replaced BEFORE INSERT ON crew_thread
+WHEN EXISTS (SELECT 1 FROM crew_thread WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Threads are never deleted.'); END;
+
+-- Who is in a thread: `owner` or a role's id. Fixed when it opens.
+CREATE TABLE crew_thread_party (
+    thread TEXT NOT NULL REFERENCES crew_thread (id),
+    party TEXT NOT NULL,
+    PRIMARY KEY (thread, party)
+);
+CREATE INDEX crew_thread_party_by_party ON crew_thread_party (party, thread);
+CREATE TRIGGER crew_thread_party_never_changes BEFORE UPDATE ON crew_thread_party
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+CREATE TRIGGER crew_thread_party_never_goes BEFORE DELETE ON crew_thread_party
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+CREATE TRIGGER crew_thread_party_never_replaced BEFORE INSERT ON crew_thread_party
+WHEN EXISTS (SELECT 1 FROM crew_thread_party WHERE thread = NEW.thread AND party = NEW.party)
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+
+-- Append-only, like voyage_entries. A role's message carries the binding and epoch that sent it, which must be
+-- live in the inserting transaction. A correction is a new message with `corrects`.
+CREATE TABLE crew_message (
+    id TEXT PRIMARY KEY,
+    thread TEXT NOT NULL REFERENCES crew_thread (id),
+    seq INTEGER NOT NULL CHECK (seq >= 1),
+    from_party TEXT NOT NULL,
+    from_binding TEXT REFERENCES crew_binding (id),
+    from_epoch INTEGER,
+    kind TEXT NOT NULL CHECK (kind IN ('message', 'request', 'proposal')),
+    body TEXT NOT NULL,
+    refs TEXT NOT NULL,
+    reply_to TEXT REFERENCES crew_message (id),
+    corrects TEXT REFERENCES crew_message (id),
+    key TEXT NOT NULL,
+    canonical TEXT NOT NULL,
+    posted_at INTEGER NOT NULL,
+    CHECK ((from_binding IS NULL) = (from_epoch IS NULL)),
+    UNIQUE (from_party, key),
+    UNIQUE (thread, seq)
+);
+CREATE TRIGGER crew_message_from_a_live_binding BEFORE INSERT ON crew_message
+WHEN NEW.from_binding IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM crew_binding WHERE id = NEW.from_binding AND epoch = NEW.from_epoch AND ended_at IS NULL)
+BEGIN SELECT RAISE(ABORT, 'The binding that sent this message has ended.'); END;
+CREATE TRIGGER crew_message_never_changes BEFORE UPDATE ON crew_message
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+CREATE TRIGGER crew_message_never_goes BEFORE DELETE ON crew_message
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+CREATE TRIGGER crew_message_never_replaced BEFORE INSERT ON crew_message
+WHEN EXISTS (SELECT 1 FROM crew_message WHERE id = NEW.id OR (thread = NEW.thread AND seq = NEW.seq)
+             OR (from_party = NEW.from_party AND key = NEW.key))
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+
+-- Per message and recipient party. Each state is set once: never cleared, moved or deleted.
+CREATE TABLE crew_message_state (
+    message TEXT NOT NULL REFERENCES crew_message (id),
+    party TEXT NOT NULL,
+    delivered_at INTEGER,
+    delivered_binding TEXT REFERENCES crew_binding (id),
+    read_at INTEGER,
+    ack TEXT,
+    resolve TEXT,
+    PRIMARY KEY (message, party)
+);
+CREATE INDEX crew_message_state_unread ON crew_message_state (party, message) WHERE read_at IS NULL;
+CREATE TRIGGER crew_message_state_set_once BEFORE UPDATE ON crew_message_state
+WHEN NEW.message IS NOT OLD.message OR NEW.party IS NOT OLD.party
+  OR (OLD.delivered_at IS NOT NULL AND NEW.delivered_at IS NOT OLD.delivered_at)
+  OR (OLD.delivered_binding IS NOT NULL AND NEW.delivered_binding IS NOT OLD.delivered_binding)
+  OR (OLD.read_at IS NOT NULL AND NEW.read_at IS NOT OLD.read_at)
+  OR (OLD.ack IS NOT NULL AND NEW.ack IS NOT OLD.ack)
+  OR (OLD.resolve IS NOT NULL AND NEW.resolve IS NOT OLD.resolve)
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+CREATE TRIGGER crew_message_state_never_goes BEFORE DELETE ON crew_message_state
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+CREATE TRIGGER crew_message_state_never_replaced BEFORE INSERT ON crew_message_state
+WHEN EXISTS (SELECT 1 FROM crew_message_state WHERE message = NEW.message AND party = NEW.party)
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+
+-- The owner's agreement to a proposal, and the Voyage decision entry it wrote, if any. Append-only.
+CREATE TABLE crew_agreement (
+    message TEXT PRIMARY KEY REFERENCES crew_message (id),
+    agreed_by TEXT NOT NULL,
+    agreed_at INTEGER NOT NULL,
+    entry TEXT REFERENCES voyage_entries (id)
+);
+CREATE TRIGGER crew_agreement_never_changes BEFORE UPDATE ON crew_agreement
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+CREATE TRIGGER crew_agreement_never_goes BEFORE DELETE ON crew_agreement
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+CREATE TRIGGER crew_agreement_never_replaced BEFORE INSERT ON crew_agreement
+WHEN EXISTS (SELECT 1 FROM crew_agreement WHERE message = NEW.message)
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
-/// number alone never mixes the two up.
+/// number alone never mixes the two up. 5 belongs to the crew-messaging pilot: a default build never migrates to
+/// it, so a store at 5 always holds the pilot's tables, and a default build refuses it.
+#[cfg(not(crew_messaging))]
+const RESERVED: &[u32] = &[3, 5];
+#[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
+
+/// What a reserved schema number is kept for, in the refusal.
+fn reserved_for(version: u32) -> &'static str {
+    match version {
+        3 => "the qualified-read store",
+        _ => "the crew-messaging pilot",
+    }
+}
 
 /// The folder beside `fleet.sqlite` where the Engine keeps a copy of the store before each migration.
 pub(crate) const BACKUPS: &str = "backups";
@@ -148,10 +382,37 @@ pub(crate) const BACKUPS: &str = "backups";
 /// The highest event `seq` retention removed; a cursor before it reads as a gap.
 pub(crate) const EVENTS_PRUNED_THROUGH: &str = "events_pruned_through";
 
+#[cfg(test)]
 pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
+    open_reporting(path).map(|(conn, _)| conn)
+}
+
+/// As [`open`], also saying why this start replaced the owner token, if it did (schema 5; `None` otherwise).
+pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static str>), EngineError> {
+    open_with(path, false)
+}
+
+/// The migration step of `marlotte-fleetd upgrade`, once its backup has verified: the one way a store that holds
+/// anything moves to schema 5 (plan §3.13.7).
+#[cfg(crew_messaging)]
+pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
+    open_with(path, true).map(|(conn, _)| conn)
+}
+
+fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'static str>), EngineError> {
     let mut conn = Connection::open(path).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
+    // A crew Engine never moves a store that holds anything to schema 5 by itself: that takes `upgrade`, which
+    // proves its backup restores first. A new, empty store is made at schema 5 directly; there is nothing to back up.
+    #[cfg(crew_messaging)]
+    if !_upgrading && version < LATEST && holds_anything(&conn)? {
+        let home = path.parent().unwrap_or(Path::new("."));
+        return Err(EngineError::refused("upgrade_required", format!(
+            "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
+            home.display()
+        )));
+    }
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
         .internal()?;
     conn.pragma_update(None, "synchronous", "FULL").internal()?;
@@ -161,21 +422,29 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     conn.pragma_update(None, "checkpoint_fullfsync", true).internal()?;
     conn.pragma_update(None, "foreign_keys", true).internal()?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).internal()?;
-    migrate(&mut conn, path, version)?;
-    Ok(conn)
+    let _made = migrate(&mut conn, path, version)?;
+    // Schema 5's owner token: written after the migration commits, or remade when a start stopped before it was,
+    // or when the store was upgraded before the owner row existed (plan §3.13.6).
+    #[cfg(crew_messaging)]
+    let replaced = crate::registry::settle_owner(&conn, path.parent().unwrap_or(Path::new(".")), _made)?;
+    #[cfg(not(crew_messaging))]
+    let replaced = None;
+    Ok((conn, replaced))
 }
 
 /// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].
 fn known(conn: &Connection) -> Result<u32, EngineError> {
     let version = schema(conn)?;
-    if RESERVED.contains(&version) {
-        return Err(EngineError::refused("schema_reserved", format!(
-            "fleet.sqlite has schema {version}, the number Marlotte keeps for the qualified-read store, so this Engine does not open it."
-        )));
-    }
+    // Newer first: a store at a reserved number above LATEST was written by a newer Engine.
     if version > LATEST {
         return Err(EngineError::refused("schema_newer", format!(
             "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
+        )));
+    }
+    if RESERVED.contains(&version) {
+        return Err(EngineError::refused("schema_reserved", format!(
+            "fleet.sqlite has schema {version}, the number Marlotte keeps for {}, so this Engine does not open it.",
+            reserved_for(version)
         )));
     }
     Ok(version)
@@ -183,20 +452,27 @@ fn known(conn: &Connection) -> Result<u32, EngineError> {
 
 /// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
 /// into [`BACKUPS`]; if either fails, the store is left as it was and the Engine refuses to open it.
-fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), EngineError> {
+/// Returns the owner token schema 5's migration made, for [`open`] to write once it commits.
+fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<String>, EngineError> {
     let pending: Vec<&(u32, &str)> = MIGRATIONS.iter().filter(|(to, _)| *to > version).collect();
     if pending.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    let tables: i64 = conn
-        .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
-        .internal()?;
-    let backup = if tables > 0 { Some(back_up(conn, path, version)?) } else { None };
+    #[cfg(crew_messaging)]
+    let owner = if pending.iter().any(|(to, _)| *to == 5) { Some(crate::registry::new_token()?) } else { None };
+    #[cfg(not(crew_messaging))]
+    let owner: Option<String> = None;
+    let backup = if holds_anything(conn)? { Some(back_up(conn, path, version)?) } else { None };
     // Every pending migration in one transaction, so a failure leaves the store as it was.
     let applied = (|| {
         let tx = conn.transaction()?;
         for (to, sql) in pending {
             tx.execute_batch(sql)?;
+            // The owner's row is written in the commit that makes its table (plan §3.13.6).
+            #[cfg(crew_messaging)]
+            if let (5, Some(token)) = (*to, &owner) {
+                crate::registry::insert_owner(&tx, token)?;
+            }
             tx.pragma_update(None, "user_version", to)?;
         }
         tx.commit()
@@ -204,7 +480,14 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), Engin
     applied.map_err(|e| {
         let kept = backup.map(|b| format!(" The backup {} is kept.", b.display())).unwrap_or_default();
         not_moved(version, format!("its migration failed ({}).{kept}", sqlite_message(&e)))
-    })
+    })?;
+    Ok(owner)
+}
+
+/// Whether the store has any table, index or trigger: an empty file, or none at all, has nothing to back up.
+fn holds_anything(conn: &Connection) -> Result<bool, EngineError> {
+    let entries: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0)).internal()?;
+    Ok(entries > 0)
 }
 
 /// The Engine's refusal to migrate. It changed nothing, so it stays down until a person acts, rather than retrying.
@@ -367,6 +650,17 @@ pub(crate) fn write_receipt(conn: &Connection, receipt: &Receipt, at: i64) -> Re
     .internal()
 }
 
+/// Whose keys a caller's key is among, as `(caller_kind, caller_id)`: a crew binding's own, under the kind
+/// `binding` that no asserted caller can name, so neither the holder that replaces it nor anyone asserting its id
+/// gets its replies; otherwise the caller's kind and id.
+fn idempotency_id(caller: &Caller) -> (&str, &str) {
+    #[cfg(crew_messaging)]
+    if let Some(binding) = &caller.binding {
+        return ("binding", binding);
+    }
+    (caller.kind.as_str(), &caller.id)
+}
+
 /// A call a key was first used for, and its reply.
 pub(crate) struct Remembered {
     pub op: String,
@@ -388,7 +682,8 @@ pub(crate) fn remembered(
              WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
         )
         .and_then(|mut stmt| {
-            stmt.query_row(params![caller.kind.as_str(), caller.id, key], |row| {
+            let (kind, id) = idempotency_id(caller);
+            stmt.query_row(params![kind, id, key], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, u32>(1)?,
@@ -424,9 +719,10 @@ pub(crate) fn remember(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )
     .and_then(|mut stmt| {
+        let (kind, id) = idempotency_id(caller);
         stmt.execute(params![
-            caller.kind.as_str(),
-            caller.id,
+            kind,
+            id,
             key,
             reply.receipt.op,
             reply.receipt.v,
@@ -479,9 +775,22 @@ pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
 #[cfg(test)]
 mod recovery;
 
+#[cfg(all(test, crew_messaging))]
+mod crew_messaging;
+
+#[cfg(crew_messaging)]
+pub mod upgrade;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The call that migrates a store that holds anything: the Engine's start in a default build, the last step of
+    /// `upgrade` in a crew build, whose Engine refuses such a store (see `a_crew_engine_refuses_...` below).
+    #[cfg(not(crew_messaging))]
+    use super::open as migrating;
+    #[cfg(crew_messaging)]
+    use super::open_upgrading as migrating;
 
     #[test]
     fn canonical_json_puts_every_objects_keys_in_order() {
@@ -524,7 +833,7 @@ mod tests {
     fn schema_1_moves_to_the_latest_keeping_remembered_keys_without_their_call() {
         let dir = tempfile::tempdir().unwrap();
         let path = store_at(dir.path(), 1);
-        let conn = open(&path).unwrap();
+        let conn = migrating(&path).unwrap();
         assert_eq!(schema(&conn).unwrap(), LATEST);
         let call: Option<String> = conn.query_row("SELECT call FROM idempotency", [], |row| row.get(0)).unwrap();
         assert_eq!(call, None);
@@ -543,7 +852,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = store_at(dir.path(), 1);
-        open(&path).unwrap();
+        migrating(&path).unwrap();
         let made = backups(dir.path());
         assert_eq!(made.len(), 1, "{made:?}");
         let name = made[0].file_name().unwrap().to_string_lossy().into_owned();
@@ -559,7 +868,7 @@ mod tests {
         assert_eq!(mode(&dir.path().join(BACKUPS)), 0o700);
         assert_eq!(mode(&made[0]), 0o600);
         // Opening again at the latest schema migrates nothing, so it backs up nothing.
-        open(&path).unwrap();
+        migrating(&path).unwrap();
         assert_eq!(backups(dir.path()).len(), 1);
     }
 
@@ -569,7 +878,7 @@ mod tests {
         let path = store_at(dir.path(), 1);
         // Something other than a folder where the backups go.
         std::fs::write(dir.path().join(BACKUPS), "in the way").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert_eq!(error.details["reason"], "migration_refused");
         assert!(error.message.contains("could not back up"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
@@ -592,7 +901,7 @@ mod tests {
             )
             .unwrap();
         }
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert!(error.message.contains("integrity check"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert_eq!(version_of(&path), 1);
@@ -619,7 +928,7 @@ mod tests {
         let path = store_at(dir.path(), 1);
         // A table in the way of a later migration, so the earlier ones would already have run.
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert_eq!(error.details["reason"], "migration_refused", "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert!(error.message.contains(BACKUPS), "names the backup it kept: {}", error.message);
@@ -639,14 +948,14 @@ mod tests {
         let path = store_at(dir.path(), 1);
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
         for _ in 0..3 {
-            assert_eq!(open(&path).unwrap_err().details["reason"], "migration_refused");
+            assert_eq!(migrating(&path).unwrap_err().details["reason"], "migration_refused");
         }
         let made = backups(dir.path());
         assert_eq!(made.len(), 1, "one copy however often a client starts the Engine: {made:?}");
 
         // A copy that no longer checks out is never replaced or removed, and the migration is refused.
         std::fs::write(&made[0], "not a store").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert!(error.message.contains("no longer checks out"), "{}", error.message);
         assert!(error.message.contains(&*made[0].to_string_lossy()), "{}", error.message);
         assert_eq!(std::fs::read(&made[0]).unwrap(), b"not a store");
@@ -661,7 +970,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        open(&path).unwrap_err();
+        migrating(&path).unwrap_err();
         assert_eq!(backups(dir.path()).len(), 2);
     }
 
@@ -676,6 +985,29 @@ mod tests {
         assert!(error.message.contains("schema 3"), "{}", error.message);
         assert_eq!(error.details["reason"], "schema_reserved");
         assert_eq!(version_of(&path), 3);
+    }
+
+    #[test]
+    fn no_shipped_migration_takes_a_reserved_number() {
+        assert!(SHIPPED.iter().all(|(to, _)| *to != 3 && *to != 5), "3 is A-005's, 5 the crew-messaging pilot's");
+        assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
+    }
+
+    /// R12: a default build stays at 4 and refuses a store the crew-messaging build moved to 5, before it changes
+    /// anything in it, and says why.
+    #[cfg(not(crew_messaging))]
+    #[test]
+    fn a_default_build_refuses_a_crew_messaging_store_as_newer() {
+        assert_eq!(LATEST, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), LATEST);
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 5).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "schema_newer", "{}", error.message);
+        assert!(error.message.contains("schema 5, newer than this Engine knows (4)"), "{}", error.message);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
+        assert!(backups(dir.path()).is_empty());
     }
 
     #[test]

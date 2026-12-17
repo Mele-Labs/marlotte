@@ -3,6 +3,7 @@
 //! permission and typed input and result. The CLI, the app and Pocket link this crate; the store
 //! and `dispatch` live in `marlotte-engine`. The design is `docs/fleet/api.md`.
 
+#[allow(unexpected_cfgs)]
 mod caller;
 mod events;
 #[allow(unexpected_cfgs)]

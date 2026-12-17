@@ -1,4 +1,5 @@
 //! Offline-only exposure, historical receipts and mailbox identity.
+// `crew_messaging` builds the crew-messaging pilot's schema 5 (marlotte-engine, store.rs).
 #![allow(unexpected_cfgs)]
 
 use marlotte_engine::{
@@ -13,13 +14,20 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
     let home = tempfile::tempdir().unwrap();
     let db = Engine::open(home.path()).unwrap();
     let caller = Caller::socket(CallerKind::Service, "owner", None);
-    assert!(db
+    let crew: Vec<String> = db
         .dispatch(Call::new("catalogue.list", json!({})), &caller)
         .into_result::<marlotte_engine::api::CatalogueList>()
         .unwrap()
         .operations
-        .iter()
-        .all(|op| !op.name.starts_with("crew.")));
+        .into_iter()
+        .map(|op| op.name)
+        .filter(|name| name.starts_with("crew."))
+        .collect();
+    #[cfg(not(crew_messaging))]
+    assert!(crew.is_empty(), "{crew:?}");
+    // A `crew_messaging` build serves crew registration, and none of the offline host's operations.
+    #[cfg(crew_messaging)]
+    assert_eq!(crew, ["crew.roles", "crew.register", "crew.claim", "crew.bind", "crew.release"]);
     for op in [
         "list",
         "set",
@@ -41,6 +49,7 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
     }
     drop(db);
     let sql = rusqlite::Connection::open(home.path().join("fleet.sqlite")).unwrap();
+    #[cfg(not(crew_messaging))]
     assert_eq!(
         sql.query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE name GLOB 'crew_*'",
@@ -50,6 +59,33 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
         .unwrap(),
         0
     );
+    // A `crew_messaging` build holds schema 5's tables, and still none of the offline host's.
+    #[cfg(crew_messaging)]
+    {
+        let mut tables = sql
+            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name GLOB 'crew_*' ORDER BY name")
+            .unwrap();
+        let tables: Vec<String> = tables
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            tables,
+            [
+                "crew_agreement",
+                "crew_binding",
+                "crew_claim",
+                "crew_message",
+                "crew_message_state",
+                "crew_owner",
+                "crew_owner_replaced",
+                "crew_role",
+                "crew_thread",
+                "crew_thread_party"
+            ]
+        );
+    }
 }
 
 #[cfg(voyage_offline)]

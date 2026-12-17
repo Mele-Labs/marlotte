@@ -1,6 +1,9 @@
 //! `marlotte-fleetd`: runs Marlotte's Engine in the foreground; `install` and `uninstall` manage
 //! its login item.
 
+// `crew_messaging` builds the crew-messaging pilot, whose `upgrade` and `rollback` the default build leaves out.
+#![allow(unexpected_cfgs)]
+
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -9,15 +12,29 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use marlotte_engine::api::ErrorCode;
+#[cfg(crew_messaging)]
+use marlotte_engine::upgrade::{self, Rollback, Upgrade};
 use marlotte_engine::{default_home, Engine};
 use marlotte_engine_client::{build_of, sha256_hex, REFUSED_FILE, SOCKET_PATH_MAX};
 use marlotte_engined::{install, log, uninstall, Instance, Server};
 use tokio::signal::unix::{signal, SignalKind};
 
+#[cfg(not(crew_messaging))]
 const USAGE: &str = "Usage: marlotte-fleetd [install | uninstall]
   (none)      Runs the Engine in the foreground
   install     Writes the login item and starts it through launchd
   uninstall   Stops it and removes the login item";
+
+/// The crew-messaging build adds `upgrade` and `rollback`, which move a stopped home's store across a schema change.
+#[cfg(crew_messaging)]
+const USAGE: &str = "Usage: marlotte-fleetd [install | uninstall | upgrade | rollback]
+  (none)      Runs the Engine in the foreground
+  install     Writes the login item and starts it through launchd
+  uninstall   Stops it and removes the login item
+  upgrade --home HOME
+              Backs up the stopped home's store, proves the backup restores, then migrates it
+  rollback --home HOME --to BACKUP --export DIR
+              Exports what changed since that upgrade's BACKUP to DIR, keeps the upgraded store, and puts BACKUP back";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -43,6 +60,45 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        #[cfg(crew_messaging)]
+        ["upgrade", "--home", home] => stopped(home, |home| match upgrade::upgrade(home)? {
+            Upgrade::Current(schema) => Ok(format!("The store is already at schema {schema}. Nothing was changed.")),
+            Upgrade::Upgraded { from, to, backup, manifest } => Ok(format!(
+                "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}",
+                backup.display(),
+                manifest.display()
+            )),
+        }),
+        #[cfg(crew_messaging)]
+        ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
+            match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
+                Rollback::RolledBack { schema, export, kept, returned, made } => {
+                    let mut said = format!(
+                        "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
+                        export.display(),
+                        kept.display()
+                    );
+                    if returned > 0 {
+                        said.push_str(&format!(
+                            "\n{returned} rows the upgraded store no longer held, deleted or changed since the upgrade, are back as they were; each <table>.removed.jsonl in the export lists them."
+                        ));
+                    }
+                    if let Some((store, its_export)) = made {
+                        said.push_str(&format!(
+                            "\nAn Engine made a store while an earlier rollback was unfinished. Kept: {}\nIts export: {}",
+                            store.display(),
+                            its_export.display()
+                        ));
+                    }
+                    Ok(said)
+                }
+                Rollback::Already { schema, export, kept } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. Nothing was changed.\nExport: {}\nUpgraded store kept: {}",
+                    export.display(),
+                    kept.display()
+                )),
+            }
+        }),
         ["-h" | "--help"] => {
             println!("{USAGE}");
             ExitCode::SUCCESS
@@ -54,10 +110,62 @@ fn main() -> ExitCode {
     }
 }
 
+/// Runs `step` on a home only while no Engine runs on it: it holds the home's lock throughout, and refuses, changing
+/// nothing, when an Engine or another upgrade holds it.
+#[cfg(crew_messaging)]
+fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> ExitCode {
+    let home = Path::new(home);
+    let lock = Instance::lock_path(home);
+    // A home holds its store or the lock an Engine took on it. Anything else is left as it was, lock and all.
+    let lock_existed = lock.is_file();
+    if !home.is_dir() || !(lock_existed || home.join("fleet.sqlite").is_file()) {
+        eprintln!("{} is not a Marlotte home. Nothing was changed.", home.display());
+        return ExitCode::FAILURE;
+    }
+    // A refusal says "Nothing was changed." Only true if the lock was already there.
+    let unchanged = |said: String| {
+        if lock_existed {
+            said
+        } else {
+            said.replace(
+                "Nothing was changed.",
+                &format!("Nothing else was changed; {} was made to hold the home.", lock.display()),
+            )
+        }
+    };
+    let _instance = match Instance::acquire(home) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => {
+            eprintln!(
+                "An Engine is running on {}: it holds {}. Stop it first. Nothing was changed.",
+                home.display(),
+                Instance::lock_path(home).display()
+            );
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("{}", unchanged(format!("Could not take {}: {e}. Nothing was changed.", lock.display())));
+            return ExitCode::FAILURE;
+        }
+    };
+    match step(home) {
+        Ok(done) => {
+            println!("{done}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{}", unchanged(why));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Runs the Engine until SIGTERM or SIGINT. Exits 0 at once when another Engine holds the home's lock. An Engine that
 /// cannot start says why in `<home>/fleet.refused` as well as `fleet.log`, for the client waiting on it; an Engine that
 /// starts removes it. One that refuses its store, as newer or as failing to migrate, also exits 0, so the login item
-/// does not restart it.
+/// does not restart it. So does a crew-messaging build on a store below its schema that holds anything: only
+/// `upgrade` migrates that (`upgrade_required`).
+#[allow(unexpected_cfgs)]
 fn run() -> ExitCode {
     let home = match default_home() {
         Ok(home) => home,
@@ -92,7 +200,17 @@ fn run() -> ExitCode {
     let build = build_of(exe.as_deref().unwrap_or(Path::new("")), option_env!("MARLOTTE_COMMIT"));
     let sha256 = exe.as_deref().and_then(|exe| sha256_hex(exe).ok());
     let engine = match Engine::open(&home) {
-        Ok(engine) => Arc::new(engine.with_build(build, sha256)),
+        Ok(engine) => {
+            #[cfg(crew_messaging)]
+            if let Some(reason) = engine.owner_replaced() {
+                // The reason only: never the token or its hash. Kept in the store too, as crew.owner_replaced.
+                log(format!(
+                    "The owner token in {} was replaced ({reason}). Clients holding the old one must read owner.token again.",
+                    home.display()
+                ));
+            }
+            Arc::new(engine.with_build(build, sha256))
+        }
         Err(e) => {
             let reason = format!("The Engine could not open its store in {}: {}", home.display(), e.message);
             let exit = refuse(&home, reason);

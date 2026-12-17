@@ -9,6 +9,14 @@ use serde::{Deserialize, Serialize};
 /// The HTTP header that names the caller, as `kind:id`.
 pub const CALLER_HEADER: &str = "Marlotte-Caller";
 
+/// The HTTP header that carries the owner token from `<home>/owner.token` (crew-messaging plan §3.13.3).
+#[cfg(crew_messaging)]
+pub const OWNER_HEADER: &str = "Marlotte-Owner";
+
+/// The HTTP header that carries a crew binding's token (crew-messaging plan §3.13.3).
+#[cfg(crew_messaging)]
+pub const BINDING_HEADER: &str = "Marlotte-Binding";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum CallerKind {
@@ -71,6 +79,19 @@ pub enum Permission {
     VoyageRead,
     #[serde(rename = "voyage.write")]
     VoyageWrite,
+    /// Registering roles and binding claims. Only the owner, proved by the owner token, holds it; an asserted
+    /// caller never does.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "crew.admin")]
+    CrewAdmin,
+    /// Listing and reading the caller's own threads. Proved callers only: the owner and live bindings.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "threads.read")]
+    ThreadsRead,
+    /// Opening threads and posting to them. Proved callers only.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "threads.write")]
+    ThreadsWrite,
 }
 
 impl Permission {
@@ -93,6 +114,12 @@ impl Permission {
             Permission::SettingsWrite => "settings.write",
             Permission::VoyageRead => "voyage.read",
             Permission::VoyageWrite => "voyage.write",
+            #[cfg(crew_messaging)]
+            Permission::CrewAdmin => "crew.admin",
+            #[cfg(crew_messaging)]
+            Permission::ThreadsRead => "threads.read",
+            #[cfg(crew_messaging)]
+            Permission::ThreadsWrite => "threads.write",
         }
     }
 }
@@ -109,6 +136,30 @@ impl Grants {
 
     pub fn none() -> Self {
         Self::default()
+    }
+
+    /// The owner's, proved by the owner token: every permission, `crew.admin` and `threads.*` included.
+    #[cfg(crew_messaging)]
+    pub fn owner() -> Self {
+        Permission::ALL
+            .into_iter()
+            .chain([Permission::CrewAdmin, Permission::ThreadsRead, Permission::ThreadsWrite])
+            .collect()
+    }
+
+    /// A live crew binding's: its Voyage work, its own threads and the event stream filtered to what it may see,
+    /// nothing of the owner's (plan §3.13.3).
+    #[cfg(crew_messaging)]
+    pub fn binding() -> Self {
+        [
+            Permission::EventsRead,
+            Permission::VoyageRead,
+            Permission::VoyageWrite,
+            Permission::ThreadsRead,
+            Permission::ThreadsWrite,
+        ]
+        .into_iter()
+        .collect()
     }
 
     pub fn allows(&self, permission: Permission) -> bool {
@@ -142,6 +193,39 @@ pub struct Caller {
     #[serde(skip)]
     #[schemars(skip)]
     pub grants: Grants,
+    /// True for the owner proved by the owner token; absent for an asserted caller.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub authenticated: bool,
+    /// The crew binding a binding token proved, `bd_…`.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<String>,
+    /// That binding's epoch.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epoch: Option<u32>,
+    /// On a binding caller's refusal receipt only: the sha256 of the call's idempotency key, so the owner or the
+    /// successor can tell what was refused when the reply was lost (plan §3.13.2).
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_sha256: Option<String>,
+    /// The credential the listener read, not yet checked. `dispatch` checks it against the store; it never
+    /// leaves the Engine.
+    #[cfg(crew_messaging)]
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub credential: Option<Credential>,
+}
+
+/// A credential a listener read from a request, as the sha256 of its token. The token itself is never kept.
+#[cfg(crew_messaging)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Credential {
+    /// From `Marlotte-Owner`.
+    Owner { token_sha256: String },
+    /// From `Marlotte-Binding`.
+    Binding { token_sha256: String },
 }
 
 impl Caller {
@@ -154,6 +238,30 @@ impl Caller {
             uid,
             device: None,
             grants: Grants::all(),
+            #[cfg(crew_messaging)]
+            authenticated: false,
+            #[cfg(crew_messaging)]
+            binding: None,
+            #[cfg(crew_messaging)]
+            epoch: None,
+            #[cfg(crew_messaging)]
+            key_sha256: None,
+            #[cfg(crew_messaging)]
+            credential: None,
+        }
+    }
+
+    /// A socket caller that sent a credential. It holds nothing until `dispatch` checks the credential.
+    #[cfg(crew_messaging)]
+    pub fn presenting(credential: Credential, uid: Option<u32>) -> Self {
+        let (kind, id) = match credential {
+            Credential::Owner { .. } => (CallerKind::Person, "owner"),
+            Credential::Binding { .. } => (CallerKind::Agent, "unbound"),
+        };
+        Self {
+            grants: Grants::none(),
+            credential: Some(credential),
+            ..Self::socket(kind, id, uid)
         }
     }
 
@@ -166,6 +274,16 @@ impl Caller {
             uid: None,
             device: Some(device.into()),
             grants,
+            #[cfg(crew_messaging)]
+            authenticated: false,
+            #[cfg(crew_messaging)]
+            binding: None,
+            #[cfg(crew_messaging)]
+            epoch: None,
+            #[cfg(crew_messaging)]
+            key_sha256: None,
+            #[cfg(crew_messaging)]
+            credential: None,
         }
     }
 }

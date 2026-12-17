@@ -18,9 +18,15 @@ mod events;
 mod engine;
 mod ids;
 mod journal;
+/// Crew registration, built only under `--cfg crew_messaging` (crew-messaging plan §3.13); empty otherwise. In that
+/// build, listeners hash a presented token with `registry::sha256_hex`.
+#[allow(unexpected_cfgs)]
+pub mod registry;
 mod reports;
 mod retention;
 mod settings;
+// `crew_messaging` builds the crew-messaging pilot's schema 5 (store.rs).
+#[allow(unexpected_cfgs)]
 mod store;
 
 pub use marlotte_engine_api as api;
@@ -28,6 +34,14 @@ pub use marlotte_engine_api as api;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{default_home, Engine, Listener, Subscription, SubscriptionId, HOME_ENV};
 pub use retention::Swept;
+/// `marlotte-fleetd upgrade` and `rollback`, in the crew-messaging build only: the default build ships neither.
+#[allow(unexpected_cfgs)]
+mod crew_only {
+    #[cfg(crew_messaging)]
+    pub use crate::store::upgrade;
+}
+#[allow(unused_imports)]
+pub use crew_only::*;
 
 mod witness;
 pub mod qualified;

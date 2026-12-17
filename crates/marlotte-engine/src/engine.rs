@@ -149,6 +149,26 @@ fn operations() -> Vec<Op> {
         op::<registry::Wakes>(crew::wakes),
         #[cfg(voyage_offline)]
         op::<registry::TakeWake>(crew::take_wake),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRoles>(crate::registry::roles),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRegister>(crate::registry::register),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewClaim>(crate::registry::claim),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewBind>(crate::registry::bind),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRelease>(crate::registry::release),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsOpen>(crate::registry::open),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsPost>(crate::registry::post),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsList>(crate::registry::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsRead>(crate::registry::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsMarkRead>(crate::registry::mark_read),
     ]
 }
 
@@ -247,6 +267,19 @@ pub struct Engine {
     next_listener: AtomicU64,
     build: Option<EngineBuild>,
     fleetd_sha256: Option<String>,
+    /// Refusal receipts for bad credentials this minute (crew-messaging plan K5).
+    #[cfg(crew_messaging)]
+    refusals: Mutex<crate::registry::RefusalBound>,
+    /// Why this start replaced the owner token, if it did.
+    #[cfg(crew_messaging)]
+    owner_replaced: Option<&'static str>,
+    /// Open event streams per binding, for `crew.listening` (plan §3.13.4). In memory: a start opens none.
+    #[cfg(crew_messaging)]
+    streams: Mutex<std::collections::HashMap<String, u32>>,
+    /// A test's seam: run once after the caller is resolved and before the write transaction begins, so a test can
+    /// land another Engine's commit exactly there.
+    #[cfg(all(test, crew_messaging))]
+    before_write: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Engine {
@@ -255,12 +288,22 @@ impl Engine {
         Self::open_with_clock(home, Arc::new(SystemClock))
     }
 
+    /// Why this start replaced the owner token (`no_row`, `no_file` or `mismatch`), if it did, for
+    /// marlotte-fleetd to log. The same is kept in the store and announced as `crew.owner_replaced`.
+    #[cfg(crew_messaging)]
+    pub fn owner_replaced(&self) -> Option<&'static str> {
+        self.owner_replaced
+    }
+
     /// As [`Engine::open`], reading the time from `clock`.
     pub fn open_with_clock(home: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Result<Self, EngineError> {
         let home = home.into();
         DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
-        let db = store::open(&home.join("fleet.sqlite"))?;
+        #[allow(unused_mut)]
+        let (mut db, _owner_replaced) = store::open_reporting(&home.join("fleet.sqlite"))?;
+        #[cfg(crew_messaging)]
+        crate::registry::nobody_listening(&mut db, clock.now())?;
         #[cfg(voyage_offline)]
         crew::open(&db)?;
         Ok(Self {
@@ -274,6 +317,14 @@ impl Engine {
             next_listener: AtomicU64::new(1),
             build: None,
             fleetd_sha256: None,
+            #[cfg(crew_messaging)]
+            refusals: Mutex::default(),
+            #[cfg(crew_messaging)]
+            owner_replaced: _owner_replaced,
+            #[cfg(crew_messaging)]
+            streams: Mutex::default(),
+            #[cfg(all(test, crew_messaging))]
+            before_write: Mutex::new(None),
         })
     }
 
@@ -319,7 +370,21 @@ impl Engine {
         let now = self.clock.now();
         let mut conn = self.lock_db();
         let op = self.find(&call.op, call.v);
-        let receipt = Receipt {
+        // A presented credential is checked before anything else: the caller is who it proves, or the call is
+        // refused (crew-messaging plan §3.13.3).
+        #[cfg(crew_messaging)]
+        let proved;
+        #[cfg(crew_messaging)]
+        let caller = match crate::registry::resolve(&conn, caller) {
+            Ok(None) => caller,
+            Ok(Some(found)) => {
+                proved = found;
+                &proved
+            }
+            Err(refusal) => return self.refuse_credential(&conn, &call, op, refusal, now),
+        };
+        #[allow(unused_mut)]
+        let mut receipt = Receipt {
             id: format!("rc_{}", ulid(now)),
             op: call.op.clone(),
             v: op.map(|op| op.v).or(call.v),
@@ -327,6 +392,12 @@ impl Engine {
             at: rfc3339(unix(now)),
             outcome: String::new(),
         };
+        // A binding caller's refusal receipt names the call's key by its hash, so whoever holds the role next can
+        // tell what was refused when the reply was lost (plan §3.13.2).
+        #[cfg(crew_messaging)]
+        if caller.binding.is_some() {
+            receipt.caller.key_sha256 = call.idempotency_key.as_deref().map(|key| crate::registry::sha256_hex(key.as_bytes()));
+        }
         let Some(op) = op else {
             return refuse(&conn, receipt, EngineError::unknown_op(&call.op, call.v, &self.versions(&call.op)), now);
         };
@@ -366,6 +437,10 @@ impl Engine {
             }
         }
         let key = key.zip(canonical.as_deref());
+        #[cfg(all(test, crew_messaging))]
+        if let Some(hook) = self.before_write.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            hook();
+        }
         match self.run(&mut conn, op, call.input, caller, now, &receipt, key) {
             Ok((reply, mut events)) => {
                 if op.name == ReportsCreate::NAME {
@@ -393,6 +468,11 @@ impl Engine {
         key: Option<(&str, &str)>,
     ) -> Result<(Reply, Vec<Event>), EngineError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
+        // A binding replaced while this call waited is refused here, in the transaction that would commit it.
+        #[cfg(crew_messaging)]
+        crate::registry::still_live(&tx, caller)?;
+        #[cfg(crew_messaging)]
+        crate::registry::not_a_registered_role(&tx, caller, op.name)?;
         #[cfg(voyage_offline)]
         if op.name.starts_with("crew.") {
             crew::authorize(&tx, caller, op.name, op.mutating, key.map(|(id, _)| id))?;
@@ -425,10 +505,15 @@ impl Engine {
             cleanup: Vec::new(),
         };
         let outcome = (op.run)(&mut ctx, input).and_then(|result| {
-            let receipt = Receipt {
+            #[allow(unused_mut)]
+            let mut receipt = Receipt {
                 outcome: "ok".to_owned(),
                 ..receipt.clone()
             };
+            #[cfg(crew_messaging)]
+            {
+                receipt.caller.key_sha256 = None;
+            }
             let reply = Reply::success(result, receipt);
             store::write_receipt(&tx, &reply.receipt, unix(now))?;
             if let Some((key, call)) = key {
@@ -446,6 +531,88 @@ impl Engine {
                 Err(error)
             }
         }
+    }
+
+    /// Refuses a call whose credential proved nothing. Its receipt is written while its pool's bound allows (plan
+    /// K5); past it the call is refused all the same, the reply names no receipt id, and its `receipt` detail says
+    /// which cap was reached.
+    #[cfg(crew_messaging)]
+    fn refuse_credential(
+        &self,
+        conn: &Connection,
+        call: &Call,
+        op: Option<&Op>,
+        refusal: crate::registry::Refusal,
+        now: OffsetDateTime,
+    ) -> Reply {
+        let mut caller = refusal.caller;
+        if caller.binding.is_some() {
+            caller.key_sha256 = call.idempotency_key.as_deref().map(|key| crate::registry::sha256_hex(key.as_bytes()));
+        }
+        let receipt = Receipt {
+            id: format!("rc_{}", ulid(now)),
+            op: call.op.clone(),
+            v: op.map(|op| op.v).or(call.v),
+            caller,
+            at: rfc3339(unix(now)),
+            outcome: String::new(),
+        };
+        let admitted =
+            self.refusals.lock().unwrap_or_else(PoisonError::into_inner).admit(refusal.pool, &refusal.token_sha256, unix(now));
+        match admitted {
+            Ok(()) => refuse(conn, receipt, refusal.error, now),
+            // Nothing was stored, so the reply names no receipt id.
+            Err(capped) => {
+                let error = refusal.error.with("receipt", format!("not kept: {capped}"));
+                let receipt = Receipt { id: String::new(), outcome: error.code.as_str().to_owned(), ..receipt };
+                Reply::failure(error, receipt)
+            }
+        }
+    }
+
+    /// The caller a presented credential proves, for a route that is not an operation, such as the event stream.
+    /// A caller that presented none comes back as it was.
+    #[cfg(crew_messaging)]
+    pub fn authenticate(&self, caller: &Caller) -> Result<Caller, EngineError> {
+        match crate::registry::resolve(&self.lock_db(), caller) {
+            Ok(found) => Ok(found.unwrap_or_else(|| caller.clone())),
+            Err(refusal) => Err(refusal.error),
+        }
+    }
+
+    /// What `caller`, as [`Engine::authenticate`] returned it, may see of the event log.
+    #[cfg(crew_messaging)]
+    pub fn audience(&self, caller: &Caller) -> Result<crate::registry::Audience, EngineError> {
+        crate::registry::Audience::of(&self.lock_db(), caller)
+    }
+
+    /// Counts a binding's event stream opening (`open`) or closing. When its count goes from 0 to 1 or from 1 to 0
+    /// the Engine records `crew.listening`. Nothing else records it: no heartbeat, no timer.
+    #[cfg(crew_messaging)]
+    pub fn listening(&self, binding: &str, open: bool) -> Result<(), EngineError> {
+        let mut conn = self.lock_db();
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = streams.entry(binding.to_owned()).or_insert(0);
+        let changed = match open {
+            true => {
+                *count += 1;
+                *count == 1
+            }
+            // A close with no open stream counted changes nothing.
+            false if *count == 0 => false,
+            false => {
+                *count -= 1;
+                *count == 0
+            }
+        };
+        if *count == 0 {
+            streams.remove(binding);
+        }
+        if changed {
+            let event = crate::registry::record_listening(&mut conn, self.clock.now(), binding, open)?;
+            self.notify(&[event]);
+        }
+        Ok(())
     }
 
     /// Runs the retention sweep now. The daemon calls it hourly; `dispatch` runs it after each
@@ -545,5 +712,62 @@ mod tests {
             served,
             listed.iter().map(|(name, v)| (name.as_str(), *v)).collect::<Vec<_>>()
         );
+    }
+
+    /// R13, with the order forced: a bind from another Engine on the same store commits after this call resolved
+    /// its binding and before its write transaction began. Only the check inside that transaction can refuse it.
+    #[cfg(crew_messaging)]
+    #[test]
+    fn r13_a_bind_that_lands_between_resolve_and_the_write_is_caught_in_the_transaction() {
+        use marlotte_engine_api::{Credential, ErrorCode};
+        use serde_json::json;
+
+        use crate::registry::sha256_hex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+        let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
+        let call = |engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str| {
+            engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller)
+        };
+        let claim = |engine: &Engine, token: &str| {
+            let input = json!({
+                "scope": { "ship": "marlotte" }, "role": "first-mate", "provider": "Anthropic", "harness": "Claude Code",
+                "label": "test", "token_sha256": sha256_hex(token.as_bytes()),
+            });
+            let reply = call(engine, &session, "crew.claim", input, &format!("claim-{token}"));
+            let result = reply.result.unwrap();
+            json!({ "claim": result["claim"], "code": result["code"] })
+        };
+        let register = json!({ "scope": { "ship": "marlotte" }, "role": "first-mate", "title": "First mate" });
+        assert!(call(&engine, &owner, "crew.register", register, "register").ok);
+        assert!(call(&engine, &owner, "crew.bind", claim(&engine, "token-a"), "bind-a").ok);
+        let replacing = claim(&engine, "token-b");
+
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (home, hook_owner, flag) = (dir.path().to_owned(), owner.clone(), ran.clone());
+        *engine.before_write.lock().unwrap() = Some(Box::new(move || {
+            let other = Engine::open(&home).unwrap();
+            assert!(other.dispatch(Call::new("crew.bind", replacing).with_idempotency_key("bind-b"), &hook_owner).ok);
+            flag.store(true, Ordering::SeqCst);
+        }));
+        let holder = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"token-a") }, Some(501));
+        let record = json!({
+            "voyage": "crew-test", "kind": "voyage", "level": "recorded",
+            "body": { "title": "Crew test", "goal": "Prove the live check", "status": "open" },
+        });
+        let reply = call(&engine, &holder, "voyage.record", record, "between");
+        assert!(ran.load(Ordering::SeqCst), "the bind landed between resolve and the write");
+
+        let error = reply.error.unwrap_or_else(|| panic!("a replaced holder's call committed: {:?}", reply.result));
+        assert_eq!((error.code, &error.details["reason"]), (ErrorCode::Forbidden, &json!("binding_ended")));
+        assert_eq!((reply.receipt.caller.epoch, reply.receipt.outcome.as_str()), (Some(1), "forbidden"));
+        let conn = engine.lock_db();
+        let entries: i64 = conn.query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(entries, 0, "nothing written");
+        let kept: i64 = conn.query_row("SELECT count(*) FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 1, "the refusal's receipt is kept");
     }
 }

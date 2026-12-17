@@ -83,7 +83,11 @@ async fn resolve(
     mut request: Request,
     next: Next,
 ) -> Response {
-    match caller(engine_uid, peer.uid, request.headers().get(CALLER_HEADER)) {
+    #[cfg(crew_messaging)]
+    let found = credentialed(engine_uid, peer.uid, request.headers());
+    #[cfg(not(crew_messaging))]
+    let found = caller(engine_uid, peer.uid, request.headers().get(CALLER_HEADER));
+    match found {
         Ok(caller) => {
             request.extensions_mut().insert(caller);
             next.run(request).await
@@ -112,6 +116,40 @@ fn caller(
         .map_err(|_| bad(format!("The {CALLER_HEADER} header must be plain text.")))?;
     let (kind, id) = parse_caller_header(header).map_err(|e| bad(e.0))?;
     Ok(Caller::socket(kind, id, peer_uid))
+}
+
+/// The socket's caller in the crew-messaging build: as [`caller`], or one presenting the owner token
+/// (`Marlotte-Owner`) or a binding token (`Marlotte-Binding`) for `dispatch` to check (plan §3.13.3). The token is
+/// hashed here and never kept. A request names at most one of the three headers.
+#[cfg(crew_messaging)]
+fn credentialed(
+    engine_uid: u32,
+    peer_uid: Option<u32>,
+    headers: &axum::http::HeaderMap,
+) -> Result<Caller, (StatusCode, EngineError)> {
+    use marlotte_engine::api::{Credential, BINDING_HEADER, OWNER_HEADER};
+    let asserted = caller(engine_uid, peer_uid, headers.get(CALLER_HEADER))?;
+    let bad = |message: String| (StatusCode::BAD_REQUEST, EngineError::new(ErrorCode::BadInput, message));
+    let named = [CALLER_HEADER, OWNER_HEADER, BINDING_HEADER].into_iter().filter(|name| headers.contains_key(*name));
+    if named.count() > 1 || headers.get_all(OWNER_HEADER).iter().count() > 1 || headers.get_all(BINDING_HEADER).iter().count() > 1 {
+        return Err(bad(format!(
+            "Send one of {CALLER_HEADER}, {OWNER_HEADER} or {BINDING_HEADER}, once, not several."
+        )));
+    }
+    let token = |name: &str| -> Result<Option<String>, (StatusCode, EngineError)> {
+        let Some(value) = headers.get(name) else { return Ok(None) };
+        match value.to_str() {
+            Ok(text) if !text.trim().is_empty() => Ok(Some(marlotte_engine::registry::sha256_hex(text.trim().as_bytes()))),
+            _ => Err(bad(format!("The {name} header must be the token, as plain text."))),
+        }
+    };
+    if let Some(token_sha256) = token(OWNER_HEADER)? {
+        return Ok(Caller::presenting(Credential::Owner { token_sha256 }, peer_uid));
+    }
+    if let Some(token_sha256) = token(BINDING_HEADER)? {
+        return Ok(Caller::presenting(Credential::Binding { token_sha256 }, peer_uid));
+    }
+    Ok(asserted)
 }
 
 #[cfg(test)]
@@ -147,5 +185,66 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(error.code, ErrorCode::BadInput);
         assert!(error.message.contains("not a caller kind"), "{}", error.message);
+    }
+
+    #[cfg(crew_messaging)]
+    mod credentials {
+        use axum::http::HeaderMap;
+        use marlotte_engine::api::{Credential, BINDING_HEADER, OWNER_HEADER};
+        use marlotte_engine::registry::sha256_hex;
+
+        use super::*;
+
+        fn headers(pairs: &[(&'static str, &'static str)]) -> HeaderMap {
+            let mut map = HeaderMap::new();
+            for (name, value) in pairs {
+                map.append(*name, HeaderValue::from_static(value));
+            }
+            map
+        }
+
+        #[test]
+        fn a_token_is_hashed_and_proves_nothing_yet() {
+            let owner = credentialed(501, Some(501), &headers(&[(OWNER_HEADER, " owner-secret \t")])).unwrap();
+            assert_eq!(owner.credential, Some(Credential::Owner { token_sha256: sha256_hex(b"owner-secret") }));
+            assert_eq!((owner.kind, owner.id.as_str(), &owner.grants), (CallerKind::Person, "owner", &Grants::none()));
+            assert!(!owner.authenticated);
+            let held = credentialed(501, Some(501), &headers(&[(BINDING_HEADER, "binding-secret")])).unwrap();
+            assert_eq!(held.credential, Some(Credential::Binding { token_sha256: sha256_hex(b"binding-secret") }));
+            assert_eq!(held.grants, Grants::none());
+            assert!(!format!("{held:?}{owner:?}").contains("secret"), "no token in what is logged of a caller");
+        }
+
+        #[test]
+        fn another_user_is_refused_before_a_token_is_read() {
+            let (status, _) = credentialed(501, Some(502), &headers(&[(OWNER_HEADER, "owner-secret")])).unwrap_err();
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+
+        #[test]
+        fn one_credential_once_and_as_plain_text() {
+            for pairs in [
+                vec![(OWNER_HEADER, "a"), (BINDING_HEADER, "b")],
+                vec![(CALLER_HEADER, "person:owner"), (OWNER_HEADER, "a")],
+                vec![(CALLER_HEADER, "agent:x"), (BINDING_HEADER, "b")],
+                vec![(BINDING_HEADER, "a"), (BINDING_HEADER, "b")],
+                vec![(OWNER_HEADER, "a"), (OWNER_HEADER, "a")],
+                vec![(OWNER_HEADER, "   ")],
+                vec![(BINDING_HEADER, "")],
+            ] {
+                let (status, error) = credentialed(501, Some(501), &headers(&pairs)).unwrap_err();
+                assert_eq!((status, error.code), (StatusCode::BAD_REQUEST, ErrorCode::BadInput), "{pairs:?}");
+            }
+            let mut map = HeaderMap::new();
+            map.insert(OWNER_HEADER, HeaderValue::from_bytes(b"caf\xe9").unwrap());
+            assert_eq!(credentialed(501, Some(501), &map).unwrap_err().0, StatusCode::BAD_REQUEST);
+        }
+
+        #[test]
+        fn no_credential_is_as_today() {
+            let asserted = credentialed(501, Some(501), &headers(&[(CALLER_HEADER, "person:owner")])).unwrap();
+            assert_eq!(asserted, caller(501, Some(501), Some(&HeaderValue::from_static("person:owner"))).unwrap());
+            assert_eq!(asserted.credential, None);
+        }
     }
 }

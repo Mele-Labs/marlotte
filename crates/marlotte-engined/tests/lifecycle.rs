@@ -1,6 +1,9 @@
 //! Stopping, restarting and recovering the built `marlotte-fleetd` through `marlotte-engine-client`, each on a
 //! disposable home under /tmp. No test asks the real launchd anything: every `launchctl` call goes to [`Recorded`].
 
+// `crew_messaging` builds the crew-messaging pilot (marlotte-engine, store.rs).
+#![allow(unexpected_cfgs)]
+
 use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -109,7 +112,7 @@ async fn the_status_names_the_build_the_binary_and_the_schema() {
     let build = status.build.expect("a build");
     assert_eq!((build.build.as_str(), build.channel.as_str()), ("dev", "dev"), "a binary outside Marlotte.app is a dev build");
     assert_eq!(status.fleetd_sha256.as_deref(), Some(sha256_hex(Path::new(ENGINED)).unwrap().as_str()));
-    assert_eq!(status.schema, Some(4));
+    assert_eq!(status.schema, Some(if cfg!(crew_messaging) { 5 } else { 4 }), "a default build stays at schema 4");
 }
 
 #[tokio::test]
@@ -243,6 +246,64 @@ fn an_engine_that_refuses_its_store_stays_down_instead_of_restarting() {
     let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
     assert!(reason.contains("newer than this Engine knows"), "{reason}");
     assert!(!home.join("fleet.sock").exists());
+}
+
+/// R12: a default build stays down on a store the crew-messaging build moved to schema 5, and says why.
+#[cfg(not(crew_messaging))]
+#[test]
+fn a_default_build_stays_down_on_a_crew_messaging_store() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap().pragma_update(None, "user_version", 5).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "a refusal exits 0 so the login item does not restart it: {status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    assert!(reason.contains("schema 5, newer than this Engine knows"), "{reason}");
+    assert!(!home.join("fleet.sock").exists());
+    let version: u32 = rusqlite::Connection::open(home.join("fleet.sqlite"))
+        .unwrap()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 5);
+}
+
+/// S1 of the final review: a crew-messaging build's Engine never migrates a store that holds anything by itself. It
+/// stays down, says to run `upgrade`, and leaves the store byte-identical.
+#[cfg(crew_messaging)]
+#[tokio::test]
+async fn a_crew_build_stays_down_on_an_older_store_until_it_is_upgraded() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+    conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value); INSERT INTO meta VALUES ('report_counter', 1);").unwrap();
+    conn.pragma_update(None, "user_version", 4).unwrap();
+    drop(conn);
+    let before = std::fs::read(home.join("fleet.sqlite")).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "a refusal exits 0 so the login item does not restart it: {status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    let want = format!("run `marlotte-fleetd upgrade --home {}` first", home.display());
+    assert!(reason.contains("schema 4") && reason.contains(&want), "{reason}");
+    assert_eq!(std::fs::read(home.join("fleet.sqlite")).unwrap(), before, "the store is byte-identical");
+    for made in ["fleet.sock", "fleet.sqlite-wal", "backups", "upgrade", "owner.token"] {
+        assert!(!home.join(made).exists(), "{made}");
+    }
+    // A client start reports the same reason, and the store is still as it was.
+    let error = EngineClient::at(&home).start_if_missing(Some(Path::new(ENGINED))).await.unwrap_err().to_string();
+    assert!(error.contains(&want), "{error}");
+    assert_eq!(std::fs::read(home.join("fleet.sqlite")).unwrap(), before);
 }
 
 #[tokio::test]
