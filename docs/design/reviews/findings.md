@@ -262,3 +262,14 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-crew-v29-20 | Minor | "Start from the brief" names an undefined thing | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
 | UXR-20261217-crew-v29-21 | Minor | Quit sheet: answer-in-flight row and focus after Cancel | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
 | UXR-20261217-crew-v29-22 | Suggestion | Crew Idle and Working glyphs alike at 12 pt | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md), fixed in a834666 |
+| UXR-20261217-crew-always-1 | Blocking | Crew Always allow: free-text prefix can grant every command | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-2 | Blocking | Crew Always allow: rule store unsettled against the host plan | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-3 | Major | Crew Always allow: prefix field doesn't select its choice | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-4 | Major | Crew Always allow: "All the crew" overclaims | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-5 | Major | Crew Always allow: no saving, failure or exact-command states | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-6 | Minor | Crew Always allow: disabled without reason; note not described | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-7 | Minor | Crew Always allow: outcome line breaks around code | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-8 | Minor | Crew Always allow: Remove rewrites the card's history | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-9 | Minor | Crew Always allow: rules hard to find; time without date | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-10 | Minor | Crew permission answers overrun the card at 360 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261217-crew-always-11 | Suggestion | Crew Always allow: note wording | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
