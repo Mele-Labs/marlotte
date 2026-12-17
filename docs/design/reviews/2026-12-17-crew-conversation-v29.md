@@ -555,7 +555,7 @@ None of these needs the owner. The four entries stay `open` until the owner appr
 
 ## Refinements (revision 4)
 
-The owner asked for these before approving. First mate accepted the five places the design departs from the D3 host plan. The UX Principal folded in the open findings in revision 4 of the mock and re-cut the references: 36 `v29-*` renders, no overflow, no page errors.
+The owner asked for these before approving. First mate accepted the five places the design departs from the D3 host plan. The UX Principal folded in the open findings in revision 4 of the mock (commit a834666) and re-cut the references: 36 `v29-*` renders, no overflow, no page errors.
 
 | Finding | What changed |
 |---|---|
