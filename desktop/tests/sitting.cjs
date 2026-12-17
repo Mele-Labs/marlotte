@@ -43,9 +43,20 @@ const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mod
 if (mode === 'down' || (mode === 'record-down' && op === 'voyage.record')) { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
 // The journal can't be read whole: an entry the host refuses.
 if (mode === 'entries-bad' && op === 'voyage.entries' && input.key === undefined) { console.log(JSON.stringify({ ok: true, result: { entries: [{ id: 'x' }] }, receipt: { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } })); process.exit(0) }
+// A journal longer than the host reads: every page full, and always another after it.
+if (mode === 'long' && op === 'voyage.entries' && input.key === undefined) {
+  const from = input.after ?? 0
+  const entries = Array.from({ length: input.limit }, (_, i) => ({ id: 've_long_' + (from + i + 1), seq: from + i + 1, voyage: input.voyage,
+    kind: 'note', body: {}, level: 'recorded', trust: 'asserted', caller: 'agent:first-mate', occurred_at: 'now', recorded_at: 'now' }))
+  // A page is larger than a pipe holds, so it is written whole before the exit.
+  const page = Buffer.from(JSON.stringify({ ok: true, result: { entries, next_after: from + input.limit }, receipt: { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } }) + '\\n')
+  for (let o = 0; o < page.length;) try { o += fs.writeSync(1, page, o) } catch (e) { if (e.code !== 'EAGAIN') throw e }
+  process.exit(0)
+}
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 // Left unpinned, a call gets the newest version, as the Engine in review would give.
-const receipt = { id: 'r', op, v: Number(flag('--op-version') ?? 2), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
+// In 'record-v2' and 'refuse-v2' a record is answered under v2 whatever was asked.
+const receipt = { id: 'r', op, v: op === 'voyage.record' && mode.endsWith('-v2') ? 2 : Number(flag('--op-version') ?? 2), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
 const save = () => fs.writeFileSync(join(home, 'fixture.json'), JSON.stringify(data))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -57,7 +68,7 @@ else if (op === 'voyage.record') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'already_superseded', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
   }
-  if (mode === 'refuse') {
+  if (mode === 'refuse' || mode === 'refuse-v2') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'idempotency_key_reused', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
   }
@@ -529,4 +540,119 @@ test('every call is pinned to v1, and a second supersede refused by the Engine r
   assert(calls.length > 3)
   for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--op-version') + 1], '1', c.op)
   assert(calls.every(c => c.argv.includes('--op-version')))
+})
+
+test('a record answered under any version but v1 is not believed: recorded stays unknown until its key is looked up', async t => {
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  s.mode('record-v2')
+  await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 1, 'Sent once')
+  assert.equal(h.read().sitting[s.asked.id].state, 'unknown', 'The v2 reply is not taken as recorded')
+  assert.doesNotMatch(journalHTML(h.read()), /<strong>Recorded\.<\/strong>/)
+  // A refusal under v2 isn't believed either: no reason from it is shown.
+  s.mode('refuse-v2')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.open.id].state, 'unknown')
+  assert.doesNotMatch(journalHTML(h.read()), /refused|idempotency key reused/)
+  // Under v1 again, each is looked up by its key: the one the Engine kept is recorded, once.
+  s.mode('')
+  await h.settle()
+  assert.equal(s.records().length, 3, 'The refused one goes again, the recorded one does not')
+  assert.equal(h.read().sitting[s.asked.id].state, 'recorded')
+  assert.equal(h.read().sitting[s.open.id].state, 'recorded')
+  assert.equal(new Set(s.records().filter(r => r.input.supersedes === s.asked.id).map(r => r.key)).size, 1)
+})
+
+test('a journal too long to read whole leaves the answer unchecked for good, and it is not tried again', async t => {
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  s.mode('long')
+  t.after(() => s.mode(''))
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  const p = h.read().sitting[s.open.id]
+  assert.equal(p.state, 'unchecked')
+  assert.equal(p.final, true)
+  const html = journalHTML(h.read())
+  assert.match(html, /Not recorded\.<\/strong> The journal is too long to check that it’s still open\./)
+  assert.doesNotMatch(html, /tried again/)
+  // Read until the limit, then stopped.
+  const reads = s.calls().filter(c => c.op === 'voyage.entries' && c.input.key === undefined).length
+  assert(reads >= 10, 'Paged to the limit: ' + reads)
+  const before = s.calls().length
+  await h.port.sitting.resume()
+  await h.port.sitting.resume()
+  assert.equal(s.calls().length, before, 'resume reads nothing for it')
+  assert.equal(s.pending().actions[0].final, true, 'Kept as final across a restart')
+})
+
+test('a decision handed to someone else after it was shown is checked against the journal and records nothing', async t => {
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  assert(h.read().decisions.some(d => d.entry === s.open.id && d.waiting === 'owner'), 'Shown as waiting on the owner')
+  // Now waiting on First mate, in the journal; the view the press came from is older.
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  data.entries['build-marlotte'].find(x => x.id === s.open.id).body.waiting_on = 'first-mate'
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert.equal(h.read().sitting[s.open.id].state, 'stale')
+})
+
+test('a refused answer shows its choice once, still chosen, with the Engine\'s reason', async t => {
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  s.mode('refuse')
+  t.after(() => s.mode(''))
+  await h.act({ action: 'answer', target: s.asked.id, answer: 'Wait for review' })
+  await h.port.sitting.idle()
+  const html = journalHTML(h.read())
+  const card = html.match(new RegExp(`<article data-decision="${s.asked.id}">[\\s\\S]*?</article>`))[0]
+  assert.match(card, /value="Wait for review" data-draft checked>/)
+  assert.match(card, /The Engine refused it: idempotency key reused\./)
+  assert.doesNotMatch(card, /data-said/, 'Not quoted again under the checked option')
+  assert.equal(card.match(/Wait for review/g).length, 2, 'The option, by its value and its label, and nowhere else')
+})
+
+test('a long answer is quoted in its first lines, the rest behind one press', async t => {
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  const words = 'The desktop should say so. '.repeat(40).trim()
+  await h.act({ action: 'answer', target: s.open.id, answer: words })
+  await h.settle()
+  const html = journalHTML(h.read())
+  assert.match(html, new RegExp(`<details data-said data-evidence="said-${s.open.id}"><summary><span>“The desktop`))
+  assert.match(html, /<span data-more>Show all<\/span><span data-less>Show less<\/span><\/summary><\/details>/)
+  // A short one stays a line.
+  const t2 = setup()
+  const h2 = await host(t2)
+  t.after(() => h2.port.close())
+  await h2.act({ action: 'answer', target: t2.open.id, answer: 'Marlotte' })
+  await h2.settle()
+  assert.match(journalHTML(h2.read()), /<p data-said>“Marlotte”<\/p>/)
+})
+
+test('Home says how many questions wait on the owner in the Voyage shown, and nothing when none do', async t => {
+  const { journalWaiting } = require(join(out, 'components/journal.js'))
+  const s = setup()
+  const h = await host(s)
+  t.after(() => h.port.close())
+  assert.equal(journalWaiting(h.read()), '2 questions wait on you in Build Marlotte')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.settle()
+  assert.equal(journalWaiting(h.read()), '1 question waits on you in Build Marlotte')
+  await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
+  await h.settle()
+  assert.equal(journalWaiting(h.read()), '')
+  for (const v of [null, { state: 'empty' }, { state: 'unreachable' }, { state: 'unavailable' }]) assert.equal(journalWaiting(v), '')
 })

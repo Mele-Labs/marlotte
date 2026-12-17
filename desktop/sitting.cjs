@@ -53,6 +53,8 @@ class Offline extends Error {}
 class Unknown extends Error {}
 // The owner's words don't fit in one record. Nothing was written down or sent.
 class TooLong extends Error { constructor() { super('Too long') } }
+// The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
+class Unreadable extends Error {}
 
 // The decision's question is copied into the answer so the record reads on its
 // own. When the question and the owner's words don't fit together, the copy is
@@ -147,7 +149,8 @@ function open(binding, { read, changed }) {
   // journal. A journal too long to read whole can't be checked.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
-    need(Array.isArray(all) && !partial)
+    need(Array.isArray(all))
+    if (partial) throw new Unreadable()
     const t = action.target
     const x = all.find(y => y.id === t)
     if (!x || all.some(y => y.supersedes === t)) return false
@@ -184,7 +187,9 @@ function open(binding, { read, changed }) {
     } catch (e) {
       // Not sent this time. An unknown outcome stays unknown until its key is
       // looked up; otherwise the Engine was away, or the check couldn't be made.
-      if (!sent) return update(action, { state: before === 'unknown' ? 'unknown' : e instanceof Offline ? 'held' : 'unchecked' })
+      // A journal too long to check stays unchecked for good, and isn't tried again.
+      if (!sent) return update(action, before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
+        : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) })
       if (e instanceof Offline) update(action, { state: 'held' })
       // Answered elsewhere between the check and the send: the Engine's own check says so.
       else if (e instanceof Refusal && e.code === 'already_superseded') update(action, { state: 'stale' })
@@ -229,9 +234,10 @@ function open(binding, { read, changed }) {
       return action.key
     },
     // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
+    // One whose journal is too long to check never can be, so it isn't.
     resume() {
       return serial(async () => {
-        for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state))) await deliver(a)
+        for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state) && !x.final)) await deliver(a)
       })
     },
     idle: () => busy,
@@ -240,7 +246,7 @@ function open(binding, { read, changed }) {
       return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
         state: a.state, kind: a.input.kind,
         said: a.input.kind === 'decision' ? a.input.body.resolution : a.input.body.judgment,
-        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.shown ? { decision: a.shown } : {}),
+        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },
   }

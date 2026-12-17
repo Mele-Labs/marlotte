@@ -27,6 +27,8 @@ export type Sitting = {
   said: string
   question?: string
   reason?: string
+  // Unchecked for good: the journal is too long to check, so it won't be tried again.
+  final?: boolean
   // The decision as it was shown when answered, so its card keeps its shape once it leaves the open list.
   decision?: Decision
 }
@@ -209,7 +211,7 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>)
   const open = !mine || mine.state === 'refused'
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine) : ''}
+    ${mine ? outcome(mine, a.entry) : ''}
     ${open && a.handback && !a.accepted ? `<form aria-label="Accept the handback for ${e(title)}">
       <label for="accept-${id}-text">Why you accept it</label>
       <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
@@ -240,20 +242,28 @@ const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
-function outcome(p: Sitting, quote = true): string {
+function outcome(p: Sitting, key: string, quote = true): string {
   const said = '“' + e(p.said) + '”'
   const accept = p.kind === 'acceptance'
   const text = {
     sending: '<strong>Recording…</strong>',
     unknown: '<strong>Checking whether it was recorded…</strong>',
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
-    unchecked: '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
+    unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open.'
+      : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
     recorded: '<strong>Recorded.</strong>',
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (p.reason ? ': ' + e(p.reason.replaceAll('_', ' ')) : '') + '.',
     stale: '<strong>Not recorded.</strong> ' + (accept ? 'This was already accepted, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}" role="status" tabindex="-1">${text}</p>
-    ${quote ? `<p data-said>${accept ? 'Accepted: ' : ''}${said}</p>` : ''}`
+    ${quote ? quoted((accept ? 'Accepted: ' : '') + said, p, key) : ''}`
+}
+
+// The owner's words as recorded. A long answer shows its first lines, the rest one press away.
+const LONG = 280
+function quoted(html: string, p: Sitting, key: string): string {
+  if (p.said.length <= LONG && p.said.split('\n').length <= 3) return `<p data-said>${html}</p>`
+  return `<details data-said data-evidence="said-${e(key)}"><summary><span>${html}</span><span data-more>Show all</span><span data-less>Show less</span></summary></details>`
 }
 
 // The option the recommendation names, when it names one exactly.
@@ -265,15 +275,16 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // button give way to what became of it. Form and options are named by the question.
 function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   const id = e(d.entry)
-  const chosen = mine && !open ? d.options.indexOf(mine.said) : -1
+  // Refused, the form opens again with the option that was sent still chosen.
+  const chosen = mine ? d.options.indexOf(mine.said) : -1
   const options = d.options.map((o, i) => open
-    ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft> ${e(o)}${mark(d, i)}</label>`
+    ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
     : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
-  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, chosen < 0) : ''}</div>`
+  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
-    ${mine ? outcome(mine) : ''}
+    ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
     <button type="button" data-sitting="${id}" data-sitting-action="answer">Record answer</button>
@@ -299,7 +310,7 @@ function decision(d: Decision, shared: string, sitting?: Record<string, Sitting>
 
 // An answer whose decision is no longer open stays in place until the app closes.
 function answered(entry: string, p: Sitting): string {
-  return `<article data-decision="${e(entry)}"><div><strong>${e(p.question ?? '')}</strong>${outcome(p)}</div></article>`
+  return `<article data-decision="${e(entry)}"><div><strong>${e(p.question ?? '')}</strong>${outcome(p, entry)}</div></article>`
 }
 
 function ruling(d: Ruling, shared: string): string {
@@ -395,6 +406,14 @@ export function journalTitle(v: JournalView | null): string {
 
 export function journalRow(v: JournalView | null): string {
   return icon('voyage') + `<span><strong>${e(journalTitle(v))}</strong><small id="journal-row-status">${journalStatus(v)}</small></span>` + icon('chev')
+}
+
+// Home's one line for what waits on the owner in the Voyage shown, from the brief
+// already read. An answer the owner has given here no longer waits, unless it was refused.
+export function journalWaiting(v: JournalView | null): string {
+  if (v?.state !== 'ready') return ''
+  const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
+  return n ? `${n} question${n === 1 ? ' waits' : 's wait'} on you in ${e(v.voyage.title)}` : ''
 }
 
 // The other Voyages on Home, in the list's order, each a row like the chosen one.

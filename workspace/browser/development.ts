@@ -1,5 +1,5 @@
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, voyageRow, type JournalView } from '../components/journal'
+import { journalHTML, journalRow, journalTitle, journalWaiting, voyageRow, type JournalView } from '../components/journal'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -1145,14 +1145,40 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // one shows it in place and no row moves.
   const above = document.createElement('div'), list = document.createElement('div')
   above.dataset.voyageList = list.dataset.voyageList = ''
-  if (port.journal) { entry.before(above); entry.after(list) }
+  // What waits on the owner in the Voyage shown, said once under the heading.
+  const waiting = document.createElement('p')
+  waiting.dataset.voyageWaiting = ''
+  waiting.hidden = true
+  if (port.journal) { entry.before(waiting, above); entry.after(list) }
   // The owner's unsent words, by field, kept across redraws and a refused answer.
   const drafts = new Map<string, string | boolean>()
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
+  // Why an answer wasn't sent, by its text field: said under the field, kept across
+  // redraws, and gone once the owner changes the answer.
+  const invalid = new Map<string, string>()
+  const explain = (text: HTMLTextAreaElement) => {
+    const said = invalid.get(text.id)
+    const note = document.getElementById(text.id + '-invalid')
+    if (!said) {
+      note?.remove()
+      text.removeAttribute('aria-invalid')
+      text.removeAttribute('aria-describedby')
+      return
+    }
+    const p = note ?? document.createElement('p')
+    p.id = text.id + '-invalid'
+    p.dataset.invalid = ''
+    p.textContent = said
+    if (!note) text.after(p)
+    text.setAttribute('aria-invalid', 'true')
+    text.setAttribute('aria-describedby', p.id)
+  }
   if (port.journal) pane.oninput = event => {
     const field = event.target as HTMLInputElement | HTMLTextAreaElement
     const form = answering(field)
     if (!form || !field.hasAttribute('data-draft')) return
+    const text = form.querySelector('textarea')!
+    if (invalid.delete(text.id)) explain(text)
     // An option and the owner's own words are one answer: choosing one clears the other.
     if (field instanceof HTMLTextAreaElement && field.value) for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
     if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
@@ -1173,9 +1199,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const accepting = sit.dataset.sittingAction === 'accept'
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
-          text.setCustomValidity(words ? 'Keep it under 2,000 characters.' : accepting ? 'Say why you accept it.' : 'Choose an option or write an answer.')
-          text.oninput = () => text.setCustomValidity('')
-          text.reportValidity()
+          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : accepting ? 'Say why you accept it.' : 'Choose an option or write an answer.')
+          explain(text)
+          text.focus()
           return
         }
         // The press shows at once, at the button's width, and can't be sent twice.
@@ -1188,10 +1214,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           if (ok === 'too-long' && sit.isConnected) {
             sit.disabled = false
             sit.textContent = accepting ? 'Accept' : 'Record answer'
-            text.setCustomValidity('Too long to record. Shorten it.')
-            text.oninput = () => text.setCustomValidity('')
+            invalid.set(text.id, 'Too long to record. Shorten it.')
+            explain(text)
             text.focus()
-            text.reportValidity()
           } else if (ok !== true) void observe()
         }).catch(() => void observe())
         return
@@ -1229,8 +1254,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         entry.className = ''
         entry.dataset.voyageRow = ''
         entry.innerHTML = journalRow(view)
+        waiting.innerHTML = journalWaiting(view)
+        waiting.hidden = !waiting.innerHTML
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
         entry.dataset.slug = shown
+        // The Voyage shown is the one the sidebar's Voyage opens.
+        if (shown) entry.setAttribute('aria-current', 'true')
+        else entry.removeAttribute('aria-current')
         const listed = view?.voyages ?? [], at = listed.findIndex(v => v.slug === shown)
         const row = (v: (typeof listed)[number]) => {
           const b = document.createElement('button')
@@ -1269,6 +1299,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
           else if (typeof kept === 'string') field.value = kept
         }
+        for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
         const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
           || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
           || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))

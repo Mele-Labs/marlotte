@@ -40,8 +40,8 @@ const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mod
 if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
 const argv = process.argv.slice(2), flag = f => argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined
 const op = argv[4], input = JSON.parse(flag('--input'))
-// Left unpinned, a call gets the newest version.
-const v = Number(flag('--op-version') ?? 2)
+// Left unpinned, a call gets the newest version. In 'v2' the Engine answers with v2 whatever was asked.
+const v = mode === 'v2' ? 2 : Number(flag('--op-version') ?? 2)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -400,6 +400,26 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
   assert.match(journalHTML(null), /data-journal="loading".*Reading the journal…/s)
   for (const html of [journalHTML(null), journalHTML({ state: 'empty' }), journalHTML({ state: 'unreachable' })])
     assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
+})
+
+test('a reply under any version but v1 is refused, and nothing from it is shown', async t => {
+  fixture(); mode('v2')
+  t.after(() => mode(''))
+  const o = await opened()
+  t.after(() => o.port.close())
+  const v = o.read().journal
+  assert.equal(v.state, 'unavailable')
+  assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
+  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
+  // A Voyage read under v1 and then answered in v2 keeps its last good read, marked as such.
+  mode('')
+  const p = await opened()
+  t.after(() => p.port.close())
+  assert.equal(p.read().journal.state, 'ready')
+  mode('v2')
+  await p.port.refresh()
+  assert.equal(p.read().journal.state, 'ready')
+  assert.equal(p.read().journal.lost, 'unavailable')
 })
 
 test('a malformed entry is refused, not partly shown', async () => {
