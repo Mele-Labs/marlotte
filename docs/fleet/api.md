@@ -86,7 +86,7 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `voyage.record` | 1, 2 | `voyage.write` | Appends one entry to a Voyage's journal. Version 2 adds the kind `return` |
 | `voyage.brief` | 1, 2 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB. Version 2 may name `return` in `last_kind` |
 | `voyage.list` | 1 | `voyage.read` | Every Voyage, most recently recorded first |
-| `voyage.entries` | 1 | `voyage.read` | A Voyage's entries in order, a page at a time |
+| `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -124,7 +124,7 @@ Content-Type: application/json
 
 #### What a client skips
 
-The Engine may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. The Engine still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when the Engine does not know it, because the same object appears in results.
+The Engine may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. It also passes over an event whose `v` it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. The Engine still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when the Engine does not know it, because the same object appears in results.
 
 #### Idempotency and receipts
 
@@ -279,7 +279,7 @@ Rules:
 - A Voyage begins with its first `voyage` entry. Any other kind for a Voyage that has none is `not_found`. That first entry fixes the scope; a later `voyage` entry naming another scope is `bad_input` with `field` `body.scope`. The latest `voyage` entry gives the title, goal and status.
 - `assignment` in a `handback`, `verification`, `acceptance` or `return` must be the id of an `assignment` entry of the same Voyage, else `bad_input` with `field` `body.assignment`.
 - An entry is superseded at most once; supersede the newest in its chain. A second is `refused` with reason `already_superseded`, and `details.successor` names the entry that superseded it. A repeat of the first supersede with its own key still gets its first result.
-- `handback` in a `return` must be the id of a `handback` of that assignment that nothing superseded, else `bad_input` with `field` `body.handback`. An assignment with an `acceptance` that nothing superseded cannot be returned: `refused` with `reason` `already_accepted`. A `return` may itself be superseded by another `return`.
+- `handback` in a `return` must be the id of a `handback` of that assignment that nothing superseded, else `bad_input` with `field` `body.handback`. An assignment with an `acceptance` that nothing superseded cannot be returned: `refused` with `reason` `already_accepted`. Any live handback of the assignment may be returned, not only the newest. A `return` may be superseded only by another `return`, which replaces its reason; it cannot be withdrawn. An assignment stays open until an `acceptance` names it.
 - The whole input may be at most 4096 bytes, and a `handoff` body at most 1024: `too_large`. Refer to longer evidence with `refs`.
 - A ref's `id` is 1 to 1024 characters, with no space at either end and no control characters. `sha256`, when given, is 64 lowercase hex digits; the Engine stores it and does not read the file.
 - A ref that names a path on this Mac may not point into a provider's private store: `~/.claude`, `~/.codex`, `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`. That is `refused` with `reason` `provider_store`. A `file` ref is a path. So is a `file:` URL in a ref of any kind (`file:///path`, `file://localhost/path` or `file:/path`, percent-decoded), and any other ref whose `id` starts with `/` or `~`. The Engine follows symlinks before it works out `..`, compares names without case, and also compares each folder's identity with the stores', which finds a store reached through a firmlink such as `/System/Volumes/Data`.
@@ -290,7 +290,7 @@ Each recorded entry emits `voyage.recorded`: version 2 of the event for a `retur
 
 ### Reading the journal
 
-`voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. It returns every entry, `return` included; a reader passes over a kind it does not know. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
+`voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. Version 2 adds `return`; version 1 leaves those entries out, and a version 1 `kind` of `return` is `bad_input` with `field` `kind`. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
 
 `{ id, seq, voyage, kind, body, level, trust, caller, occurred_at, recorded_at, supersedes?, refs?, key }`
 

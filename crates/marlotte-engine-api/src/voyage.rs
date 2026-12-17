@@ -348,24 +348,44 @@ impl<'de> Deserialize<'de> for RecordEntry {
     }
 }
 
-/// `voyage.record` version 1 input: a [`RecordEntry`] of any kind but `return`, which its schema leaves out and
-/// the Engine refuses at version 1.
+/// A shape as version 1 of a Voyage operation has it: the same value, with a schema that leaves out the kind
+/// `return`, which version 2 added. The Engine refuses or leaves out a `return` at version 1.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct RecordEntryV1(pub RecordEntry);
+pub struct WithoutReturn<T>(pub T);
 
-impl JsonSchema for RecordEntryV1 {
+/// `voyage.record` version 1 input.
+pub type RecordEntryV1 = WithoutReturn<RecordEntry>;
+
+impl<T: JsonSchema> JsonSchema for WithoutReturn<T> {
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        "RecordEntryV1".into()
+        format!("{}V1", T::schema_name()).into()
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        let mut schema = RecordEntry::json_schema(generator);
-        let is_return = |variant: &serde_json::Value| variant["properties"]["kind"]["const"] == "return";
-        if let Some(variants) = schema.get_mut("oneOf").and_then(serde_json::Value::as_array_mut) {
-            variants.retain(|variant| !is_return(variant));
+        // Inline every subschema, so the kinds in shared definitions are left out too.
+        let mut inline = generator.settings().clone().with(|s| s.inline_subschemas = true).into_generator();
+        let mut schema = T::json_schema(&mut inline).to_value();
+        leave_out_return(&mut schema);
+        schema.try_into().unwrap_or_default()
+    }
+}
+
+fn leave_out_return(value: &mut serde_json::Value) {
+    let is_return = |v: &serde_json::Value| {
+        v == "return" || v["const"] == "return" || v["properties"]["kind"]["const"] == "return"
+    };
+    match value {
+        serde_json::Value::Object(map) => {
+            for key in ["enum", "oneOf", "anyOf"] {
+                if let Some(serde_json::Value::Array(items)) = map.get_mut(key) {
+                    items.retain(|item| !is_return(item));
+                }
+            }
+            map.values_mut().for_each(leave_out_return);
         }
-        schema
+        serde_json::Value::Array(items) => items.iter_mut().for_each(leave_out_return),
+        _ => {}
     }
 }
 

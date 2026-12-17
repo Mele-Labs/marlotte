@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 use marlotte_engine_api::{
     AcceptanceBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan,
     BriefReturn, BriefVoyage, DecisionStatus, Entry, EntryKind, EntryPage, EngineError, EvidenceRef, HandbackBody,
-    Level, ListEntries, ListVoyages, Omitted, Recorded, Ref, RefKind, ReturnBody, Trust, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
+    Level, ListEntries, ListVoyages, Omitted, Recorded, Ref, RefKind, ReturnBody, Trust, WithoutReturn, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
     ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES, VOYAGE_RECORDED,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -304,7 +304,23 @@ fn check_return(db: &Connection, voyage: &str, r: &ReturnBody) -> Result<(), Eng
     Ok(())
 }
 
+/// `voyage.entries` version 1: every entry but a `return`, a kind version 1 does not know.
+pub(crate) fn entries_v1(
+    ctx: &mut Ctx<'_>,
+    WithoutReturn(input): WithoutReturn<ListEntries>,
+) -> Result<WithoutReturn<EntryPage>, EngineError> {
+    if input.kind == Some(EntryKind::Return) {
+        return Err(EngineError::bad_input("kind", "voyage.entries version 1 has no kind return. Use version 2."));
+    }
+    entries_at(ctx, input, false).map(WithoutReturn)
+}
+
+/// `voyage.entries` version 2.
 pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage, EngineError> {
+    entries_at(ctx, input, true)
+}
+
+fn entries_at(ctx: &mut Ctx<'_>, input: ListEntries, returns: bool) -> Result<EntryPage, EngineError> {
     let limit = match input.limit.unwrap_or(ListEntries::DEFAULT_LIMIT) {
         limit @ 1..=ListEntries::MAX_LIMIT => limit,
         _ => {
@@ -321,6 +337,7 @@ pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage
             "SELECT {COLUMNS} FROM voyage_entries
              WHERE voyage = ?1 AND seq > ?2 AND (?3 IS NULL OR kind = ?3)
                AND (?4 IS NULL OR (key = ?4 AND caller_kind = ?6 AND caller_id = ?7))
+               AND (?8 OR kind != 'return')
              ORDER BY seq LIMIT ?5"
         ))
         .internal()?;
@@ -334,6 +351,7 @@ pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage
                 limit + 1,
                 ctx.caller.kind.as_str(),
                 ctx.caller.id,
+                returns,
             ],
             read_row,
         )
@@ -379,8 +397,8 @@ const HANDBACKS: usize = 5;
 const CHECKS: usize = 3;
 
 /// `voyage.brief` version 1: `last_kind` is never `return`, a kind version 1 does not know.
-pub(crate) fn brief_v1(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, EngineError> {
-    fold(ctx, input, false)
+pub(crate) fn brief_v1(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<WithoutReturn<Brief>, EngineError> {
+    fold(ctx, input, false).map(WithoutReturn)
 }
 
 /// `voyage.brief` version 2.

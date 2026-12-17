@@ -27,7 +27,7 @@ Start with the list and one brief. `voyage.brief` lists open assignments (those 
 
 Record the plan, assignments, decisions, handbacks, verifications, acceptances and returns with `voyage.record` as the work happens, each with a fixed `--idempotency-key`. After an unknown outcome, look the key up with `voyage.entries {voyage, key}` before trying again. Every assignment names a holder. A handback says what was run; a verification says who ran it and whether that caller was independent. Both are asserted until callers are authenticated ([read-only access](../engineering-notes.md#read-only-access-to-the-engine-asked-for-versus-enforced)).
 
-To send a handback back without accepting it, record a `return` naming the assignment, the handback and the reason. It needs `voyage.record` version 2, the newest. A returned assignment stays open until a later handback is accepted. To correct an entry, supersede the newest one in its chain; an entry is superseded once, and a second try is refused with `already_superseded`, naming the entry to supersede instead.
+To send a handback back without accepting it, record a `return` naming the assignment, the handback and the reason. It needs `voyage.record` version 2, the newest. A returned assignment stays open until a later handback is accepted. A return cannot be withdrawn; superseding it records another return. To correct an entry, supersede the newest one in its chain; an entry is superseded once, and a second try is refused with `already_superseded`, naming the entry to supersede instead.
 
 ## Open it in the desktop
 

@@ -57,6 +57,13 @@ impl Harness {
         serde_json::from_value(reply.result.unwrap()).unwrap()
     }
 
+    /// `voyage.entries` at version `v`, as the raw reply.
+    fn entries_v(&self, v: u32, input: Value) -> Reply {
+        let mut call = Call::new("voyage.entries", input);
+        call.v = Some(v);
+        self.engine.dispatch(call, &owner())
+    }
+
     fn record(&self, key: &str, input: Value) -> Reply {
         self.record_as(&first_mate(), key, input)
     }
@@ -632,27 +639,75 @@ fn version_1_of_record_refuses_a_return() {
 }
 
 #[test]
-fn a_reader_that_skips_unknown_kinds_still_reads_the_journal() {
+fn version_1_of_entries_leaves_out_returns_and_pages_past_them() {
     let h = Harness::new();
     h.put("k-voyage", voyage("r1"));
     let a = h.put("k-a", assignment("r1", "engine"));
     let hb = h.put("k-hb", handback("r1", &a));
-    h.put("k-return", returning("r1", &a, &hb));
-    h.put("k-handoff", json!({
+    let back = h.put("k-return", returning("r1", &a, &hb));
+    let handoff = h.put("k-handoff", json!({
         "voyage": "r1", "kind": "handoff", "level": "recorded",
         "body": { "from": "first-mate", "next": "Fix the race test" },
     }));
-    // A version 1 reader knows these kinds, and passes over the rest, as desktop/journal.cjs does.
-    let known = ["voyage", "plan", "assignment", "handback", "verification", "acceptance", "decision", "handoff"];
-    let page = h.read("voyage.entries", json!({ "voyage": "r1" }));
-    let entries = page["entries"].as_array().unwrap();
-    assert_eq!(entries.len(), 5, "every entry is listed");
-    let read: Vec<_> = entries.iter().filter(|e| known.contains(&e["kind"].as_str().unwrap())).collect();
-    assert_eq!(read.len(), 4);
-    assert!(read.iter().all(|e| e["supersedes"].is_null()), "nothing it reads points at the return");
+
+    // Version 2 lists every kind.
+    let all = h.entries_v(2, json!({ "voyage": "r1" })).result.unwrap();
+    let ids: Vec<_> = all["entries"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(ids.contains(&back.as_str()));
+    let only = h.entries_v(2, json!({ "voyage": "r1", "kind": "return" })).result.unwrap();
+    assert_eq!(only["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(only["entries"][0]["kind"], json!("return"));
+
+    // Version 1 never yields one, and pages across it one entry at a time.
+    let mut seen = Vec::new();
+    let mut after = None::<u64>;
+    loop {
+        let mut input = json!({ "voyage": "r1", "limit": 1 });
+        if let Some(after) = after {
+            input["after"] = json!(after);
+        }
+        let reply = h.entries_v(1, input);
+        assert!(reply.ok, "{:?}", reply.error);
+        let page = reply.result.unwrap();
+        for entry in page["entries"].as_array().unwrap() {
+            assert_ne!(entry["kind"], json!("return"));
+            seen.push(entry["id"].as_str().unwrap().to_owned());
+        }
+        match page["next_after"].as_u64() {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen.last(), Some(&handoff), "the entry after the return is reached");
+    assert!(!seen.contains(&back));
+
+    // Asking version 1 for the kind it does not have is refused, as before version 2 existed.
+    let reply = h.entries_v(1, json!({ "voyage": "r1", "kind": "return" }));
+    assert_eq!(error(&reply).0, ErrorCode::BadInput);
+    assert_eq!(error(&reply).2, json!("kind"));
+
+    // The version 1 brief still reads the rest of the journal.
     let v1 = h.brief_v(1, "r1");
     assert_eq!(v1.handoff.as_ref().unwrap().body.next, "Fix the race test");
     assert_eq!(v1.assignments.len(), 1);
+}
+
+#[test]
+fn an_older_handback_can_be_returned_while_a_newer_one_waits() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let older = h.put("k-hb-1", handback("r1", &a));
+    let newer = h.put("k-hb-2", handback("r1", &a));
+    // Both are live handbacks of the assignment, so either may be returned. Only the one named shows it.
+    let back = h.put("k-return", returning("r1", &a, &older));
+    let brief = h.brief_v(2, "r1");
+    assert_eq!(brief.assignments.len(), 1, "still open");
+    let of = |id: &str| brief.handbacks.iter().find(|b| b.entry == id).unwrap().returned.clone();
+    assert_eq!(of(&older).unwrap().entry, back);
+    assert!(of(&newer).is_none(), "the newer handback is not returned by it");
 }
 
 #[test]

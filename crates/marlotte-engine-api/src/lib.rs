@@ -35,7 +35,7 @@ pub use voyage::{
     AcceptanceBody, AssignmentBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback,
     BriefHandoff, BriefPlan, BriefReturn, BriefVoyage, DecisionBody, DecisionStatus, Entry, EntryKind, EntryPage,
     EvidenceRef, HandbackBody, HandoffBody, Holder, Level, ListEntries, ListVoyages, Omitted, PlanBody,
-    PlanStep, RecordEntry, Recorded, RefKind, ReturnBody, StepStatus, Trust, VerificationBody, VoyageBody, VoyageList,
+    PlanStep, RecordEntry, Recorded, RefKind, ReturnBody, StepStatus, WithoutReturn, Trust, VerificationBody, VoyageBody, VoyageList,
     VoyageRecordedData, VoyageStatus, VoyageSummary, BRIEF_MAX_BYTES, ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES,
     VOYAGE_RECORDED,
 };

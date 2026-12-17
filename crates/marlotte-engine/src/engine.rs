@@ -10,7 +10,7 @@ use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
     EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
     Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageBriefV2,
-    VoyageEntries, VoyageListOp, VoyageRecord, VoyageRecordV2,
+    VoyageEntries, VoyageEntriesV2, VoyageListOp, VoyageRecord, VoyageRecordV2,
 };
 use rusqlite::{Connection, TransactionBehavior};
 use serde::de::DeserializeOwned;
@@ -125,7 +125,8 @@ fn operations() -> Vec<Op> {
         op::<VoyageBrief>(journal::brief_v1),
         op::<VoyageBriefV2>(journal::brief),
         op::<VoyageListOp>(journal::list),
-        op::<VoyageEntries>(journal::entries),
+        op::<VoyageEntries>(journal::entries_v1),
+        op::<VoyageEntriesV2>(journal::entries),
         #[cfg(voyage_offline)]
         op::<registry::List>(crew::list),
         #[cfg(voyage_offline)]
