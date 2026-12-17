@@ -1,0 +1,306 @@
+//! Stopping and restarting the Engine from outside it, for `marlotte engine stop` and `restart`, the updater's restart
+//! and `marlotte-fleetd uninstall`. Local only: they signal a process of the same user, so they are no operation, pass no
+//! permission check and write no receipt.
+//!
+//! A restart keeps the Engine supervised the way it was. An Engine launchd started comes back through
+//! `launchctl kickstart`; any other comes back the way a client starts one. Which it was is decided by pid: launchd's pid
+//! for the login item against the pid `fleet.status` names. A loaded login item alone proves nothing, since a client may
+//! have started the Engine that answers while launchd's own copy exited on the held lock.
+
+use std::fs::{OpenOptions, TryLockError};
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use marlotte_engine_api::{Call, EngineStatus, EngineStatusOp, NoInput};
+
+use crate::{is_standard_home, sha256_hex, ClientError, EngineClient, Started, START_WAIT};
+
+/// The login item's launchd label.
+pub const LAUNCHD_LABEL: &str = "com.marlotte.fleet";
+/// How long a stop waits for the Engine to let go of `fleet.lock` after `SIGTERM`.
+pub const STOP_WAIT: Duration = Duration::from_secs(10);
+const LOOK_EVERY: Duration = Duration::from_millis(20);
+
+/// Runs `launchctl`. The real one is [`SystemLaunchctl`]; tests pass their own, so no test reaches launchd.
+pub trait Launchctl {
+    fn run(&self, args: &[&str]) -> io::Result<LaunchctlOutput>;
+}
+
+/// What a `launchctl` run printed, and whether it succeeded.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LaunchctlOutput {
+    pub success: bool,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// `/bin/launchctl`.
+pub struct SystemLaunchctl;
+
+impl Launchctl for SystemLaunchctl {
+    fn run(&self, args: &[&str]) -> io::Result<LaunchctlOutput> {
+        let output = Command::new("/bin/launchctl").args(args).stdin(Stdio::null()).output()?;
+        Ok(LaunchctlOutput {
+            success: output.status.success(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        })
+    }
+}
+
+/// `gui/<uid>`, the launchd domain of the user who owns the home folder `user_home`.
+pub fn launchd_domain(user_home: &Path) -> io::Result<String> {
+    Ok(format!("gui/{}", std::fs::metadata(user_home)?.uid()))
+}
+
+/// The pid launchd runs `service` (`gui/<uid>/com.marlotte.fleet`) as, from `launchctl print`. `None` when the job is
+/// not loaded, is loaded but not running, or `launchctl` could not run.
+pub fn launchd_pid(launchctl: &dyn Launchctl, service: &str) -> Option<u32> {
+    let output = launchctl.run(&["print", service]).ok().filter(|output| output.success)?;
+    output.stdout.lines().find_map(|line| line.trim().strip_prefix("pid = ")?.trim().parse().ok())
+}
+
+/// The launchd service of the login item, when `home` is this Mac's own Engine home: the only home the login item runs.
+fn login_item(home: &Path) -> Option<String> {
+    if !is_standard_home(home) {
+        return None;
+    }
+    let user = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    launchd_domain(Path::new(&user)).ok().map(|domain| format!("{domain}/{LAUNCHD_LABEL}"))
+}
+
+/// `service`, when launchd runs it as `pid`: the Engine that answered is the login item's. A loaded job whose pid is
+/// another, or none, did not start it.
+fn owned_by(service: Option<String>, launchctl: &dyn Launchctl, pid: u32) -> Option<String> {
+    service.filter(|service| launchd_pid(launchctl, service) == Some(pid))
+}
+
+/// An Engine this client stopped, and how it had been started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stopped {
+    pub pid: u32,
+    /// The launchd service, when launchd ran the stopped Engine: its pid was the login item's.
+    pub launchd: Option<String>,
+}
+
+/// The Engine a restart brought back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restarted {
+    /// The pid `fleet.status` names now.
+    pub pid: u32,
+    /// Whether launchd started it, through `launchctl kickstart`.
+    pub by_launchd: bool,
+    /// What does not match: the pid this restart started against the one answering, or the running binary's sha256
+    /// against the one it meant to start. `None` when both match. A mismatch is reported, never retried.
+    pub mismatch: Option<String>,
+}
+
+impl EngineClient {
+    /// The running Engine's status, or `Ok(None)` when no Engine answers.
+    pub(crate) async fn running_status(&self) -> Result<Option<EngineStatus>, ClientError> {
+        if !self.is_running().await {
+            return Ok(None);
+        }
+        let reply = self.call(Call::of::<EngineStatusOp>(&NoInput {})).await?;
+        reply.into_result::<EngineStatusOp>().map(Some).map_err(|e| ClientError::Transport(format!("fleet.status: {}", e.message)))
+    }
+
+    /// Stops the Engine that answers on this home: `SIGTERM` to the pid `fleet.status` names, then waits up to `wait`
+    /// for `fleet.lock` to be free. `Ok(None)` when no Engine answers, so nothing was stopped.
+    pub async fn stop(&self, launchctl: &dyn Launchctl, wait: Duration) -> Result<Option<Stopped>, ClientError> {
+        match self.running_status().await? {
+            None => Ok(None),
+            Some(status) => self.stop_pid(status.pid, launchctl, wait).await.map(Some),
+        }
+    }
+
+    /// Stops the Engine whose pid `fleet.status` named as `pid`, as [`EngineClient::stop`] does.
+    pub async fn stop_pid(&self, pid: u32, launchctl: &dyn Launchctl, wait: Duration) -> Result<Stopped, ClientError> {
+        let failed = |detail: String| ClientError::Unreachable(format!("The Engine did not stop: {detail}"));
+        // `kill` reads 0 as this process group and 1 as every process.
+        if pid <= 1 {
+            return Err(failed(format!("fleet.status named pid {pid}.")));
+        }
+        let launchd = owned_by(login_item(self.home()), launchctl, pid);
+        // An Engine that exited since `fleet.status` is as good as stopped; the wait for the lock finds out either way.
+        Command::new("/bin/kill")
+            .args(["-TERM", &pid.to_string()])
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| failed(format!("/bin/kill did not run ({e}).")))?;
+        let lock = self.home().join("fleet.lock");
+        let deadline = Instant::now() + wait;
+        while !lock_is_free(&lock).map_err(|e| failed(format!("{} could not be read ({e}).", lock.display())))? {
+            if Instant::now() >= deadline {
+                return Err(failed(format!(
+                    "Engine {pid} still held {} {} seconds after SIGTERM.",
+                    lock.display(),
+                    wait.as_secs()
+                )));
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+        Ok(Stopped { pid, launchd })
+    }
+
+    /// Brings back the Engine `stopped` was: through `launchctl kickstart` when launchd ran it, else by starting
+    /// `engined` as any client does, as it also does with nothing stopped. Then checks that the Engine answering is the
+    /// one started, running `engined`'s bytes.
+    pub async fn restart_after(&self, stopped: Option<&Stopped>, launchctl: &dyn Launchctl, engined: Option<&Path>) -> Result<Restarted, ClientError> {
+        let launchd = stopped.and_then(|stopped| stopped.launchd.as_ref());
+        let started = match launchd {
+            Some(service) => {
+                let output = launchctl
+                    .run(&["kickstart", service])
+                    .map_err(|e| ClientError::Unreachable(format!("The Engine did not restart: launchctl did not run ({e}).")))?;
+                if !output.success {
+                    return Err(ClientError::Unreachable(format!(
+                        "The Engine did not restart: launchctl kickstart {service} failed. {}",
+                        output.stderr.trim()
+                    )));
+                }
+                self.wait_for_socket().await?;
+                launchd_pid(launchctl, service)
+            }
+            None => match self.start_if_missing(engined).await? {
+                Started::Spawned { pid } => Some(pid),
+                Started::AlreadyRunning => None,
+            },
+        };
+        let status = self
+            .running_status()
+            .await?
+            .ok_or_else(|| ClientError::Unreachable("The Engine stopped again as soon as it started.".to_owned()))?;
+        let mut mismatch = Vec::new();
+        match started {
+            Some(pid) if pid == status.pid => {}
+            Some(pid) => mismatch.push(format!("Engine {} answers, not {pid}, the one this restart started.", status.pid)),
+            None => mismatch.push(format!("Engine {} answers, which this restart did not start.", status.pid)),
+        }
+        if let Some(engined) = engined {
+            let expected = sha256_hex(engined).ok();
+            match (status.fleetd_sha256.as_deref(), expected.as_deref()) {
+                (Some(running), Some(expected)) if running == expected => {}
+                (Some(running), Some(expected)) => mismatch.push(format!(
+                    "Engine {} runs a marlotte-fleetd with sha256 {running}, not {expected} of {}.",
+                    status.pid,
+                    engined.display()
+                )),
+                (None, _) => mismatch.push(format!("Engine {} does not say which marlotte-fleetd it runs.", status.pid)),
+                (_, None) => mismatch.push(format!("{} could not be read to compare.", engined.display())),
+            }
+        }
+        Ok(Restarted {
+            pid: status.pid,
+            by_launchd: launchd.is_some(),
+            mismatch: (!mismatch.is_empty()).then(|| mismatch.join(" ")),
+        })
+    }
+
+    async fn wait_for_socket(&self) -> Result<(), ClientError> {
+        let deadline = Instant::now() + START_WAIT;
+        while !self.is_running().await {
+            if Instant::now() >= deadline {
+                return Err(ClientError::Unreachable(format!(
+                    "The Engine did not restart: its socket did not appear within {} seconds; {} says why.",
+                    START_WAIT.as_secs(),
+                    self.home().join("fleet.log").display()
+                )));
+            }
+            tokio::time::sleep(LOOK_EVERY).await;
+        }
+        Ok(())
+    }
+}
+
+/// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check.
+fn lock_is_free(lock: &Path) -> io::Result<bool> {
+    let file = match OpenOptions::new().write(true).open(lock) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+    };
+    match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(TryLockError::WouldBlock) => Ok(false),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Printed(String, bool);
+
+    impl Launchctl for Printed {
+        fn run(&self, _args: &[&str]) -> io::Result<LaunchctlOutput> {
+            Ok(LaunchctlOutput { success: self.1, stdout: self.0.clone(), stderr: String::new() })
+        }
+    }
+
+    #[test]
+    fn launchds_pid_is_read_from_print_and_absent_when_not_running_or_not_loaded() {
+        let running = "gui/501/com.marlotte.fleet = {\n\tactive count = 1\n\tstate = running\n\tpid = 4242\n\tendpoints = {\n\t}\n}\n";
+        assert_eq!(launchd_pid(&Printed(running.into(), true), "gui/501/com.marlotte.fleet"), Some(4242));
+        let waiting = "gui/501/com.marlotte.fleet = {\n\tstate = not running\n\tlast exit code = 0\n}\n";
+        assert_eq!(launchd_pid(&Printed(waiting.into(), true), "gui/501/com.marlotte.fleet"), None);
+        assert_eq!(launchd_pid(&Printed(String::new(), false), "gui/501/com.marlotte.fleet"), None, "not loaded");
+    }
+
+    const SERVICE: &str = "gui/501/com.marlotte.fleet";
+
+    #[test]
+    fn an_engine_launchd_runs_restarts_through_launchd_and_any_other_through_a_client_start() {
+        let loaded_as = |pid: &str| format!("{SERVICE} = {{\n\tstate = running\n\tpid = {pid}\n}}\n");
+        let launchd_owned = Printed(loaded_as("4242"), true);
+        assert_eq!(owned_by(Some(SERVICE.into()), &launchd_owned, 4242).as_deref(), Some(SERVICE), "kickstart");
+
+        // The job is loaded, but the Engine that answers is one a client started: launchd's copy is another process.
+        let client_started = Printed(loaded_as("4243"), true);
+        assert_eq!(owned_by(Some(SERVICE.into()), &client_started, 4242), None, "spawn");
+        let loaded_not_running = Printed("gui/501/com.marlotte.fleet = {\n\tstate = not running\n}\n".into(), true);
+        assert_eq!(owned_by(Some(SERVICE.into()), &loaded_not_running, 4242), None, "spawn");
+        assert_eq!(owned_by(Some(SERVICE.into()), &Printed(String::new(), false), 4242), None, "not loaded: spawn");
+        assert_eq!(owned_by(None, &launchd_owned, 4242), None, "a home the login item does not run: spawn");
+    }
+
+    #[tokio::test]
+    async fn a_lock_that_never_frees_is_a_plain_error_not_a_second_engine() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let held = OpenOptions::new().create(true).truncate(false).write(true).open(dir.path().join("fleet.lock")).unwrap();
+        held.try_lock().unwrap();
+        // A stand-in for the Engine, which SIGTERM ends while the lock stays held.
+        let mut stand_in = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let client = EngineClient::at(dir.path());
+        let error = client.stop_pid(stand_in.id(), &Printed(String::new(), false), Duration::from_millis(200)).await.unwrap_err();
+        let _ = stand_in.kill();
+        let _ = stand_in.wait();
+        assert!(error.is_unreachable());
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "The Engine did not stop: Engine {} still held {} 0 seconds after SIGTERM.",
+                stand_in.id(),
+                dir.path().join("fleet.lock").display()
+            )
+        );
+        let refused = client.stop_pid(1, &Printed(String::new(), false), Duration::from_millis(200)).await.unwrap_err();
+        assert_eq!(refused.to_string(), "The Engine did not stop: fleet.status named pid 1.");
+    }
+
+    #[test]
+    fn a_lock_nobody_holds_is_free_and_a_held_one_is_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let lock = dir.path().join("fleet.lock");
+        assert!(lock_is_free(&lock).unwrap(), "a missing lock is free");
+        let held = OpenOptions::new().create(true).truncate(false).write(true).open(&lock).unwrap();
+        held.try_lock().unwrap();
+        assert!(!lock_is_free(&lock).unwrap());
+        drop(held);
+        assert!(lock_is_free(&lock).unwrap());
+    }
+}

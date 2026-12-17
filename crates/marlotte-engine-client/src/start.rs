@@ -5,9 +5,9 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
-use crate::{ClientError, EngineClient, HOME_ENV};
+use crate::{installed_app, is_standard_home, ClientError, EngineClient, HOME_ENV, REFUSED_FILE, SOCKET_PATH_MAX};
 
 /// The service's program name.
 pub const ENGINED: &str = "marlotte-fleetd";
@@ -53,20 +53,36 @@ impl EngineClient {
     /// Starts `engined` for this client's home unless an Engine already answers, detached in its own
     /// process group with its output appended to `fleet.log`, and waits up to [`START_WAIT`] for
     /// its socket. Two starts at once are safe: the second Engine finds the lock held and exits.
+    ///
+    /// Starts nothing, and says why, when the socket path is too long for macOS, or when the home is this Mac's own
+    /// ([`crate::standard_home`]) and `engined` is not inside an installed `Marlotte.app`: a binary `cargo build` made
+    /// runs only on a disposable home.
     pub async fn start_if_missing(&self, engined: Option<&Path>) -> Result<Started, ClientError> {
+        let failed = |detail: String| ClientError::Unreachable(format!("The Engine isn't running and can't start: {detail}"));
+        let socket = self.socket_path();
+        let length = socket.as_os_str().len();
+        if length > SOCKET_PATH_MAX {
+            return Err(failed(format!(
+                "its socket {} would be {length} bytes, longer than the {SOCKET_PATH_MAX} macOS allows. Set {HOME_ENV} to a shorter folder, such as /tmp/mf-try.",
+                socket.display()
+            )));
+        }
         if self.is_running().await {
             return Ok(Started::AlreadyRunning);
         }
-        let failed = |detail: String| ClientError::Unreachable(format!("The Engine isn't running and can't start: {detail}"));
         let Some(engined) = engined else {
             return Err(failed(ENGINED_NOT_FOUND.to_owned()));
         };
+        if let Some(refusal) = refusal(&self.home, is_standard_home(&self.home), engined) {
+            return Err(failed(refusal));
+        }
         let log_path = self.home.join("fleet.log");
         let log = open_log(&self.home, &log_path)
             .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
         let stderr = log
             .try_clone()
             .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
+        let spawned_at = SystemTime::now();
         let mut child = Command::new(engined)
             .env(HOME_ENV, &self.home)
             .stdin(Stdio::null())
@@ -86,18 +102,20 @@ impl EngineClient {
         let mut lost_race = false;
         loop {
             if self.is_running().await {
-                return Ok(if lost_race { Started::AlreadyRunning } else { Started::Spawned { pid } });
+                // Another start may have won while this one's Engine is still finding the lock held: only an Engine
+                // that names this pid is this start's.
+                let answering = self.running_status().await.ok().flatten().map(|status| status.pid);
+                return Ok(if !lost_race && answering == Some(pid) { Started::Spawned { pid } } else { Started::AlreadyRunning });
             }
             if !lost_race {
                 match exit.try_recv() {
                     // Another Engine holds the lock; wait for its socket.
                     Ok(Ok(status)) if status.success() => lost_race = true,
                     Ok(Ok(status)) => {
-                        return Err(failed(format!(
-                            "{} exited with {status}; {} says why.",
-                            engined.display(),
-                            log_path.display()
-                        )));
+                        return Err(failed(match refused_since(&self.home, spawned_at) {
+                            Some(reason) => format!("{reason} ({} exited with {status}.)", engined.display()),
+                            None => format!("{} exited with {status}; {} says why.", engined.display(), log_path.display()),
+                        }));
                     }
                     Ok(Err(_)) | Err(_) => {}
                 }
@@ -112,6 +130,31 @@ impl EngineClient {
             tokio::time::sleep(LOOK_EVERY).await;
         }
     }
+}
+
+/// Why `engined` may not start on `home`: only a `marlotte-fleetd` inside an installed `Marlotte.app` runs on this Mac's
+/// own home, so a development build never opens the daily store.
+fn refusal(home: &Path, standard: bool, engined: &Path) -> Option<String> {
+    (standard && installed_app(engined).is_none()).then(|| {
+        format!(
+            "{} is not inside an installed Marlotte.app, so it does not run on this Mac's own Engine home {}. Set {HOME_ENV} to a disposable folder, such as /tmp/mf-try.",
+            engined.display(),
+            home.display()
+        )
+    })
+}
+
+/// The reason in `fleet.refused`, when an Engine wrote it at or after `since`, so a reason left by an earlier start is
+/// not taken for this one's.
+fn refused_since(home: &Path, since: SystemTime) -> Option<String> {
+    let path = home.join(REFUSED_FILE);
+    // A file system's clock can be coarser than this one's; a second's slack still excludes an earlier start's file.
+    let written = path.metadata().and_then(|meta| meta.modified()).ok()?;
+    if written + Duration::from_secs(1) < since {
+        return None;
+    }
+    let reason = std::fs::read_to_string(path).ok()?;
+    Some(reason.trim().to_owned()).filter(|reason| !reason.is_empty())
 }
 
 /// Opens `fleet.log` for appending, making Engine's home (mode 0700) if it is missing.
@@ -157,6 +200,65 @@ mod tests {
             error.to_string(),
             "The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH."
         );
+    }
+
+    #[test]
+    fn only_a_bundled_engine_starts_on_this_macs_own_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = Path::new("/Users/someone/Library/Application Support/Marlotte/Fleet");
+        let loose = dir.path().join("target/debug/marlotte-fleetd");
+        std::fs::create_dir_all(loose.parent().unwrap()).unwrap();
+        std::fs::write(&loose, "").unwrap();
+        let app = dir.path().join("Marlotte.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+        std::fs::write(app.join("Contents/Resources/build.json"), "{}").unwrap();
+        let bundled = app.join("Contents/MacOS/marlotte-fleetd");
+        std::fs::write(&bundled, "").unwrap();
+
+        let refused = refusal(home, true, &loose).expect("a loose binary is refused on the standard home");
+        assert_eq!(
+            refused,
+            format!(
+                "{} is not inside an installed Marlotte.app, so it does not run on this Mac's own Engine home {}. Set MARLOTTE_FLEET_HOME to a disposable folder, such as /tmp/mf-try.",
+                loose.display(),
+                home.display()
+            )
+        );
+        assert_eq!(refusal(home, true, &bundled), None, "the bundled one starts");
+        assert_eq!(refusal(Path::new("/tmp/mf-x/h"), false, &loose), None, "anything starts on a disposable home");
+    }
+
+    #[tokio::test]
+    async fn a_socket_path_too_long_for_macos_is_refused_before_anything_runs() {
+        let dir = short_home();
+        let home = dir.path().join("h".repeat(SOCKET_PATH_MAX));
+        let error = EngineClient::at(&home).start_if_missing(Some(Path::new("/usr/bin/false"))).await.unwrap_err();
+        assert!(error.is_unreachable());
+        let message = error.to_string();
+        let socket = home.join("fleet.sock");
+        assert_eq!(
+            message,
+            format!(
+                "The Engine isn't running and can't start: its socket {} would be {} bytes, longer than the 103 macOS allows. Set MARLOTTE_FLEET_HOME to a shorter folder, such as /tmp/mf-try.",
+                socket.display(),
+                socket.as_os_str().len()
+            )
+        );
+        assert!(!home.exists(), "nothing was made or run");
+    }
+
+    #[test]
+    fn a_refusal_left_by_an_earlier_start_is_not_this_ones() {
+        let dir = short_home();
+        std::fs::write(dir.path().join(REFUSED_FILE), "fleet.sqlite has schema 9, newer than this Engine knows (2).\n").unwrap();
+        let now = SystemTime::now();
+        assert_eq!(
+            refused_since(dir.path(), now).as_deref(),
+            Some("fleet.sqlite has schema 9, newer than this Engine knows (2).")
+        );
+        assert_eq!(refused_since(dir.path(), now + Duration::from_secs(5)), None);
+        assert_eq!(refused_since(&dir.path().join("none"), now), None);
     }
 
     #[tokio::test]

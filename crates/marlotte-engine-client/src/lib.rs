@@ -3,7 +3,9 @@
 //! and the `marlotte` CLI link this crate and `marlotte-engine-api`, never the store, so neither
 //! compiles SQLite. The design is `docs/fleet/api.md`.
 
+mod bundle;
 mod error;
+mod lifecycle;
 mod start;
 mod stream;
 
@@ -17,7 +19,12 @@ use hyper_util::rt::TokioIo;
 use marlotte_engine_api::{Call, Reply, CALLER_HEADER};
 use tokio::net::UnixStream;
 
+pub use bundle::{build_mismatch, build_of, installed_app, sha256_hex};
 pub use error::ClientError;
+pub use lifecycle::{
+    launchd_domain, launchd_pid, Launchctl, LaunchctlOutput, Restarted, Stopped, SystemLaunchctl, LAUNCHD_LABEL,
+    STOP_WAIT,
+};
 pub use start::{find_engined, Started, ENGINED, ENGINED_NOT_FOUND, START_WAIT};
 pub use stream::{EventStream, StreamItem};
 
@@ -26,16 +33,39 @@ pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
 /// The environment variable naming who calls, as `kind:id`, such as `agent:8b03ffe6`.
 pub const CALLER_ENV: &str = "MARLOTTE_CALLER";
 
+/// The longest socket path macOS binds: `sun_path` is 104 bytes, one of them the closing NUL.
+pub const SOCKET_PATH_MAX: usize = 103;
+/// Why an Engine last refused to start, written in its home before it exits on a failure and removed once it listens.
+pub const REFUSED_FILE: &str = "fleet.refused";
+
 /// `MARLOTTE_FLEET_HOME`, else `~/Library/Application Support/Marlotte/Fleet/`. The same rule as
 /// `marlotte_engine::default_home`, kept here so a client links no store.
 pub fn default_home() -> Result<PathBuf, ClientError> {
     if let Some(home) = std::env::var_os(HOME_ENV).filter(|home| !home.is_empty()) {
         return Ok(PathBuf::from(home));
     }
-    let user = std::env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .ok_or(ClientError::NoHome)?;
-    Ok(PathBuf::from(user).join("Library/Application Support/Marlotte/Fleet"))
+    standard_home().ok_or(ClientError::NoHome)
+}
+
+/// This Mac's own Engine home, `~/Library/Application Support/Marlotte/Fleet/` under `HOME`, whatever
+/// `MARLOTTE_FLEET_HOME` says. `None` when `HOME` is not set.
+pub fn standard_home() -> Option<PathBuf> {
+    let user = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    Some(standard_home_in(Path::new(&user)))
+}
+
+/// The Engine home of the user whose home folder is `user_home`.
+pub fn standard_home_in(user_home: &Path) -> PathBuf {
+    user_home.join("Library/Application Support/Marlotte/Fleet")
+}
+
+/// Whether `home` is [`standard_home`], as named or as it resolves, such as through `MARLOTTE_FLEET_HOME` naming it.
+pub fn is_standard_home(home: &Path) -> bool {
+    standard_home().is_some_and(|standard| same_place(home, &standard))
+}
+
+pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
+    a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
 /// Talks to the Engine whose home is `home`. Each call opens its own connection to the socket.

@@ -130,6 +130,11 @@ fn migrate(conn: &mut Connection) -> Result<(), EngineError> {
     Ok(())
 }
 
+/// The store's schema version, its `user_version`.
+pub(crate) fn schema(conn: &Connection) -> Result<u32, EngineError> {
+    conn.pragma_query_value(None, "user_version", |row| row.get(0)).internal()
+}
+
 pub(crate) fn meta(conn: &Connection, key: &str) -> Result<i64, EngineError> {
     conn.prepare_cached("SELECT value FROM meta WHERE key = ?1")
         .and_then(|mut stmt| stmt.query_row([key], |row| row.get(0)).optional())

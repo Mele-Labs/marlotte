@@ -1,11 +1,15 @@
 //! `marlotte-fleetd`: runs Marlotte's Engine in the foreground; `install` and `uninstall` manage
 //! its login item.
 
+use std::fs::{self, DirBuilder};
 use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use marlotte_engine::{default_home, Engine};
+use marlotte_engine_client::{build_of, sha256_hex, REFUSED_FILE, SOCKET_PATH_MAX};
 use marlotte_engined::{install, log, uninstall, Instance, Server};
 use tokio::signal::unix::{signal, SignalKind};
 
@@ -49,7 +53,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the Engine until SIGTERM or SIGINT. Exits 0 at once when another Engine holds the home's lock.
+/// Runs the Engine until SIGTERM or SIGINT. Exits 0 at once when another Engine holds the home's lock. An Engine that
+/// cannot start says why in `<home>/fleet.refused` as well as `fleet.log`, for the client waiting on it; an Engine that
+/// starts removes it.
 fn run() -> ExitCode {
     let home = match default_home() {
         Ok(home) => home,
@@ -67,39 +73,82 @@ fn run() -> ExitCode {
             ));
             return ExitCode::SUCCESS;
         }
-        Err(e) => {
-            log(format!("The Engine could not take {}: {e}", Instance::lock_path(&home).display()));
-            return ExitCode::FAILURE;
-        }
+        Err(e) => return refuse(&home, format!("The Engine could not take {}: {e}", Instance::lock_path(&home).display())),
     };
+    let socket = home.join("fleet.sock");
+    let length = socket.as_os_str().len();
+    if length > SOCKET_PATH_MAX {
+        return refuse(
+            &home,
+            format!(
+                "The Engine's socket {} would be {length} bytes, longer than the {SOCKET_PATH_MAX} macOS allows. Set MARLOTTE_FLEET_HOME to a shorter folder.",
+                socket.display()
+            ),
+        );
+    }
+    let exe = std::env::current_exe().ok();
+    let build = build_of(exe.as_deref().unwrap_or(Path::new("")), option_env!("MARLOTTE_COMMIT"));
+    let sha256 = exe.as_deref().and_then(|exe| sha256_hex(exe).ok());
     let engine = match Engine::open(&home) {
-        Ok(engine) => Arc::new(engine),
-        Err(e) => {
-            log(format!("The Engine could not open its store in {}: {}", home.display(), e.message));
-            return ExitCode::FAILURE;
-        }
+        Ok(engine) => Arc::new(engine.with_build(build, sha256)),
+        Err(e) => return refuse(&home, format!("The Engine could not open its store in {}: {}", home.display(), e.message)),
     };
     let served = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .enable_time()
         .build()
-        .and_then(|runtime| runtime.block_on(serve(engine, instance)));
+        .map_err(Stop::Failed)
+        .and_then(|runtime| runtime.block_on(serve(engine, instance, home.clone())));
     match served {
         Ok(()) => {
             log("The Engine stopped.");
             ExitCode::SUCCESS
         }
-        Err(e) => {
+        Err(Stop::Refused(reason)) => refuse(&home, reason),
+        Err(Stop::Failed(e)) => {
             log(format!("The Engine stopped on an error: {e}"));
             ExitCode::FAILURE
         }
     }
 }
 
-async fn serve(engine: Arc<Engine>, instance: Instance) -> io::Result<()> {
+/// Logs why the Engine does not start and leaves it in `<home>/fleet.refused`, then exits on a failure.
+fn refuse(home: &Path, reason: String) -> ExitCode {
+    log(&reason);
+    let written = DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(home)
+        .and_then(|()| fs::write(home.join(REFUSED_FILE), format!("{reason}\n")));
+    if let Err(e) = written {
+        log(format!("{} could not be written: {e}", home.join(REFUSED_FILE).display()));
+    }
+    ExitCode::FAILURE
+}
+
+enum Stop {
+    /// The Engine did not start serving.
+    Refused(String),
+    /// It served, then stopped on an error.
+    Failed(io::Error),
+}
+
+impl From<io::Error> for Stop {
+    fn from(e: io::Error) -> Self {
+        Self::Failed(e)
+    }
+}
+
+async fn serve(engine: Arc<Engine>, instance: Instance, home: PathBuf) -> Result<(), Stop> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
-    let server = Server::bind(engine, instance)?;
+    let server = Server::bind(engine, instance)
+        .map_err(|e| Stop::Refused(format!("The Engine could not listen on {}: {e}", home.join("fleet.sock").display())))?;
+    match fs::remove_file(home.join(REFUSED_FILE)) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => log(format!("{} could not be removed: {e}", home.join(REFUSED_FILE).display())),
+    }
     log(format!("The Engine is listening on {}.", server.socket_path().display()));
     server
         .run(async move {
@@ -109,4 +158,5 @@ async fn serve(engine: Arc<Engine>, instance: Instance) -> io::Result<()> {
             }
         })
         .await
+        .map_err(Stop::Failed)
 }

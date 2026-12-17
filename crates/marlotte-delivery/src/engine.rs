@@ -16,7 +16,8 @@ pub trait Engine {
     fn pid(&self) -> Result<u32, String>;
     /// Sends `SIGTERM` to `pid` and returns once that process has exited.
     fn stop(&self, pid: u32) -> Result<(), String>;
-    /// Starts the Engine the way any client does, from beside this program.
+    /// Starts the Engine again after [`Engine::stop`], supervised the way the stopped one was: through launchd when launchd
+    /// ran it, else the way any client does, from beside this program.
     fn start(&self) -> Result<(), String>;
 }
 

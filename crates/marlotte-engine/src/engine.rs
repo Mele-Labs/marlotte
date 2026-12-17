@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
-    EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
+    EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
     ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet,
 };
 use rusqlite::{Connection, TransactionBehavior};
@@ -213,6 +213,8 @@ pub struct Engine {
     catalogue: OnceLock<Catalogue>,
     listeners: Mutex<Vec<(SubscriptionId, Listener)>>,
     next_listener: AtomicU64,
+    build: Option<EngineBuild>,
+    fleetd_sha256: Option<String>,
 }
 
 impl Engine {
@@ -238,7 +240,17 @@ impl Engine {
             catalogue: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
             next_listener: AtomicU64::new(1),
+            build: None,
+            fleetd_sha256: None,
         })
+    }
+
+    /// Names the build of `marlotte-fleetd` that runs this Engine, and its binary's sha256, for `fleet.status`. The
+    /// service sets them once, before it serves; an Engine run in-process names none.
+    pub fn with_build(mut self, build: EngineBuild, fleetd_sha256: Option<String>) -> Self {
+        self.build = Some(build);
+        self.fleetd_sha256 = fleetd_sha256;
+        self
     }
 
     pub fn home(&self) -> &Path {
@@ -470,6 +482,9 @@ impl Engine {
             attachment_bytes: store::attachment_bytes(conn)?,
             database_bytes: file_len("fleet.sqlite") + file_len("fleet.sqlite-wal"),
             cursor: events::head(conn)?,
+            build: self.build.clone(),
+            fleetd_sha256: self.fleetd_sha256.clone(),
+            schema: Some(store::schema(conn)?),
         })
     }
 }
