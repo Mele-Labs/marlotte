@@ -382,15 +382,37 @@ pub(crate) const BACKUPS: &str = "backups";
 /// The highest event `seq` retention removed; a cursor before it reads as a gap.
 pub(crate) const EVENTS_PRUNED_THROUGH: &str = "events_pruned_through";
 
+#[cfg(test)]
 pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     open_reporting(path).map(|(conn, _)| conn)
 }
 
 /// As [`open`], also saying why this start replaced the owner token, if it did (schema 5; `None` otherwise).
 pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static str>), EngineError> {
+    open_with(path, false)
+}
+
+/// The migration step of `marlotte-fleetd upgrade`, once its backup has verified: the one way a store that holds
+/// anything moves to schema 5 (plan §3.13.7).
+#[cfg(crew_messaging)]
+pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
+    open_with(path, true).map(|(conn, _)| conn)
+}
+
+fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'static str>), EngineError> {
     let mut conn = Connection::open(path).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
+    // A crew Engine never moves a store that holds anything to schema 5 by itself: that takes `upgrade`, which
+    // proves its backup restores first. A new, empty store is made at schema 5 directly; there is nothing to back up.
+    #[cfg(crew_messaging)]
+    if !_upgrading && version < LATEST && holds_anything(&conn)? {
+        let home = path.parent().unwrap_or(Path::new("."));
+        return Err(EngineError::refused("upgrade_required", format!(
+            "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
+            home.display()
+        )));
+    }
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
         .internal()?;
     conn.pragma_update(None, "synchronous", "FULL").internal()?;
@@ -440,10 +462,7 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<St
     let owner = if pending.iter().any(|(to, _)| *to == 5) { Some(crate::registry::new_token()?) } else { None };
     #[cfg(not(crew_messaging))]
     let owner: Option<String> = None;
-    let tables: i64 = conn
-        .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
-        .internal()?;
-    let backup = if tables > 0 { Some(back_up(conn, path, version)?) } else { None };
+    let backup = if holds_anything(conn)? { Some(back_up(conn, path, version)?) } else { None };
     // Every pending migration in one transaction, so a failure leaves the store as it was.
     let applied = (|| {
         let tx = conn.transaction()?;
@@ -463,6 +482,12 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<St
         not_moved(version, format!("its migration failed ({}).{kept}", sqlite_message(&e)))
     })?;
     Ok(owner)
+}
+
+/// Whether the store has any table, index or trigger: an empty file, or none at all, has nothing to back up.
+fn holds_anything(conn: &Connection) -> Result<bool, EngineError> {
+    let entries: i64 = conn.query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0)).internal()?;
+    Ok(entries > 0)
 }
 
 /// The Engine's refusal to migrate. It changed nothing, so it stays down until a person acts, rather than retrying.
@@ -753,11 +778,19 @@ mod recovery;
 #[cfg(all(test, crew_messaging))]
 mod crew_messaging;
 
+#[cfg(crew_messaging)]
 pub mod upgrade;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The call that migrates a store that holds anything: the Engine's start in a default build, the last step of
+    /// `upgrade` in a crew build, whose Engine refuses such a store (see `a_crew_engine_refuses_...` below).
+    #[cfg(not(crew_messaging))]
+    use super::open as migrating;
+    #[cfg(crew_messaging)]
+    use super::open_upgrading as migrating;
 
     #[test]
     fn canonical_json_puts_every_objects_keys_in_order() {
@@ -800,7 +833,7 @@ mod tests {
     fn schema_1_moves_to_the_latest_keeping_remembered_keys_without_their_call() {
         let dir = tempfile::tempdir().unwrap();
         let path = store_at(dir.path(), 1);
-        let conn = open(&path).unwrap();
+        let conn = migrating(&path).unwrap();
         assert_eq!(schema(&conn).unwrap(), LATEST);
         let call: Option<String> = conn.query_row("SELECT call FROM idempotency", [], |row| row.get(0)).unwrap();
         assert_eq!(call, None);
@@ -819,7 +852,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = store_at(dir.path(), 1);
-        open(&path).unwrap();
+        migrating(&path).unwrap();
         let made = backups(dir.path());
         assert_eq!(made.len(), 1, "{made:?}");
         let name = made[0].file_name().unwrap().to_string_lossy().into_owned();
@@ -835,7 +868,7 @@ mod tests {
         assert_eq!(mode(&dir.path().join(BACKUPS)), 0o700);
         assert_eq!(mode(&made[0]), 0o600);
         // Opening again at the latest schema migrates nothing, so it backs up nothing.
-        open(&path).unwrap();
+        migrating(&path).unwrap();
         assert_eq!(backups(dir.path()).len(), 1);
     }
 
@@ -845,7 +878,7 @@ mod tests {
         let path = store_at(dir.path(), 1);
         // Something other than a folder where the backups go.
         std::fs::write(dir.path().join(BACKUPS), "in the way").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert_eq!(error.details["reason"], "migration_refused");
         assert!(error.message.contains("could not back up"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
@@ -868,7 +901,7 @@ mod tests {
             )
             .unwrap();
         }
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert!(error.message.contains("integrity check"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert_eq!(version_of(&path), 1);
@@ -895,7 +928,7 @@ mod tests {
         let path = store_at(dir.path(), 1);
         // A table in the way of a later migration, so the earlier ones would already have run.
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert_eq!(error.details["reason"], "migration_refused", "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert!(error.message.contains(BACKUPS), "names the backup it kept: {}", error.message);
@@ -915,14 +948,14 @@ mod tests {
         let path = store_at(dir.path(), 1);
         Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
         for _ in 0..3 {
-            assert_eq!(open(&path).unwrap_err().details["reason"], "migration_refused");
+            assert_eq!(migrating(&path).unwrap_err().details["reason"], "migration_refused");
         }
         let made = backups(dir.path());
         assert_eq!(made.len(), 1, "one copy however often a client starts the Engine: {made:?}");
 
         // A copy that no longer checks out is never replaced or removed, and the migration is refused.
         std::fs::write(&made[0], "not a store").unwrap();
-        let error = open(&path).unwrap_err();
+        let error = migrating(&path).unwrap_err();
         assert!(error.message.contains("no longer checks out"), "{}", error.message);
         assert!(error.message.contains(&*made[0].to_string_lossy()), "{}", error.message);
         assert_eq!(std::fs::read(&made[0]).unwrap(), b"not a store");
@@ -937,7 +970,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        open(&path).unwrap_err();
+        migrating(&path).unwrap_err();
         assert_eq!(backups(dir.path()).len(), 2);
     }
 

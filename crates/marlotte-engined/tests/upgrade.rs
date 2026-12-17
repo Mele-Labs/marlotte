@@ -1,6 +1,8 @@
 //! `marlotte-fleetd upgrade` and `rollback` as built, on disposable homes under /tmp (crew-messaging plan, U1).
 //! What each does to a store is tested in marlotte-engine (`store/upgrade/tests.rs`); these hold the wiring: the
-//! home's lock, the arguments and the exit codes.
+//! home's lock, the arguments and the exit codes. The default build has neither command (see `default_build.rs`).
+#![allow(unexpected_cfgs)]
+#![cfg(crew_messaging)]
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

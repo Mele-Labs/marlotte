@@ -34,8 +34,14 @@ pub use marlotte_engine_api as api;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{default_home, Engine, Listener, Subscription, SubscriptionId, HOME_ENV};
 pub use retention::Swept;
-/// `marlotte-fleetd upgrade` and `rollback`.
-pub use store::upgrade;
+/// `marlotte-fleetd upgrade` and `rollback`, in the crew-messaging build only: the default build ships neither.
+#[allow(unexpected_cfgs)]
+mod crew_only {
+    #[cfg(crew_messaging)]
+    pub use crate::store::upgrade;
+}
+#[allow(unused_imports)]
+pub use crew_only::*;
 
 mod witness;
 pub mod qualified;

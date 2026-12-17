@@ -120,7 +120,20 @@ fn the_runbook_puts_back_the_backup_and_exports_what_came_after() {
     let home = dir.path().join("h");
     schema_2_home(&home);
 
-    // This Engine backs the store up, migrates it to the journal, and records work after the backup.
+    // This Engine backs the store up, migrates it to the journal, and records work after the backup. A crew build's
+    // Engine refuses the old store, changing nothing, and its migration runs as `upgrade`'s last step instead.
+    // The migrating connection stays open, without a checkpoint on close, so the migration stays in the log as the
+    // Engine's own would.
+    #[cfg(crew_messaging)]
+    let migrated = {
+        let before = std::fs::read(home.join("fleet.sqlite")).unwrap();
+        let refused = Engine::open(&home).err().expect("a crew Engine refuses a schema 2 store");
+        assert_eq!(refused.details["reason"], "upgrade_required", "{}", refused.message);
+        assert_eq!(std::fs::read(home.join("fleet.sqlite")).unwrap(), before);
+        let conn = super::open_upgrading(&home.join("fleet.sqlite")).unwrap();
+        conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true).unwrap();
+        conn
+    };
     let clock = Arc::new(ManualClock::new(datetime!(2026-12-16 09:00:00 UTC)));
     let engine = Engine::open_with_clock(&home, clock.clone()).unwrap();
     let voyage = json!({
@@ -152,6 +165,8 @@ fn the_runbook_puts_back_the_backup_and_exports_what_came_after() {
     assert_eq!(one::<i64>(&holder, "SELECT count(*) FROM voyage_entries"), 2);
     drop(engine);
     drop(holder);
+    #[cfg(crew_messaging)]
+    drop(migrated);
     assert!(home.join("fleet.sqlite-wal").is_file());
 
     let made: Vec<PathBuf> = std::fs::read_dir(home.join(BACKUPS)).unwrap().map(|e| e.unwrap().path()).collect();
@@ -216,6 +231,12 @@ fn the_runbook_puts_back_the_backup_and_exports_what_came_after() {
     assert_eq!(exported[0]["body"]["title"], "Voyage journal");
 
     // Moving forward again, each entry is recorded again from its export, with its caller and key, under a new id.
+    // A crew build refuses the restored store too, until it is migrated as `upgrade` does.
+    #[cfg(crew_messaging)]
+    {
+        assert_eq!(Engine::open(&home).err().expect("refused").details["reason"], "upgrade_required");
+        super::open_upgrading(&home.join("fleet.sqlite")).unwrap();
+    }
     let engine = Engine::open_with_clock(&home, clock).unwrap();
     for entry in &exported {
         let mut input = entry["call"]["input"].clone();

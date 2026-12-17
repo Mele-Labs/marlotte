@@ -97,10 +97,10 @@ fn upgraded(home: &Path) -> (PathBuf, Value) {
     (backup, serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap())
 }
 
-/// The scratch home a stop names, if it says one is kept.
-fn kept_scratch(message: &str) -> Option<PathBuf> {
+/// The scratch home a stop names, if it says it was removed.
+fn removed_scratch(message: &str) -> Option<PathBuf> {
     let start = message.find("the scratch home ")? + "the scratch home ".len();
-    let end = message[start..].find(" is kept")? + start;
+    let end = message[start..].find(" was removed")? + start;
     Some(PathBuf::from(&message[start..end]))
 }
 
@@ -151,7 +151,7 @@ fn u3_a_backup_whose_write_fails_after_the_copy_is_removed_and_the_home_is_untou
 }
 
 #[test]
-fn u4_a_backup_that_differs_in_any_table_stops_the_upgrade_and_keeps_the_scratch_home() {
+fn u4_a_backup_that_differs_in_any_table_stops_the_upgrade_and_removes_the_scratch_home() {
     let mut tampers = vec![
         "UPDATE settings SET value = '7'",
         "DELETE FROM idempotency",
@@ -169,9 +169,9 @@ fn u4_a_backup_that_differs_in_any_table_stops_the_upgrade_and_keeps_the_scratch
         let error = upgrade_with(&home, &Faults { tamper: Some(tamper), ..Faults::default() }).unwrap_err();
         assert!(error.starts_with(STOPPED), "{tamper}: {error}");
         assert!(error.contains("differs"), "{tamper}: {error}");
-        let scratch = kept_scratch(&error).expect("names the scratch home");
-        assert!(scratch.join(STORE).is_file(), "kept for inspection: {}", scratch.display());
-        fs::remove_dir_all(scratch).unwrap();
+        let scratch = removed_scratch(&error).expect("names the scratch home");
+        assert!(scratch.starts_with(std::env::temp_dir()), "{tamper}: {}", scratch.display());
+        assert!(!scratch.exists(), "{tamper}: no copy of the records is left in {}", scratch.display());
         assert_same(&snapshot(&home), &before, "{tamper}: the home is byte-identical");
     }
 }
@@ -182,8 +182,8 @@ fn u5_a_scratch_restore_that_cannot_open_stops_the_upgrade() {
     let before = snapshot(&home);
     let error = upgrade_with(&home, &Faults { scratch_unreadable: true, ..Faults::default() }).unwrap_err();
     assert!(error.starts_with(STOPPED), "{error}");
-    let scratch = kept_scratch(&error).expect("names the scratch home");
-    fs::remove_dir_all(scratch).unwrap();
+    let scratch = removed_scratch(&error).expect("names the scratch home");
+    assert!(!scratch.exists(), "no copy of the records is left in {}", scratch.display());
     assert_same(&snapshot(&home), &before, "unchanged");
 }
 
@@ -549,6 +549,31 @@ fn n7_a_row_changed_after_the_upgrade_is_returned_and_counted_with_the_deleted_o
 }
 
 #[test]
+fn sqlite_sequence_is_not_counted_as_a_returned_row() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    // A new report moves the AUTOINCREMENT counter, so the backup's sqlite_sequence row differs from the store's.
+    Connection::open(home.join(STORE)).unwrap().execute_batch("INSERT INTO reports (created_at, note) VALUES (2, 'after')").unwrap();
+    let export = dir.path().join("export");
+    let Rollback::RolledBack { returned, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    assert_eq!(returned, 0, "nothing the owner recorded was deleted or changed");
+    assert!(!export.join("sqlite_sequence.removed.jsonl").exists());
+    let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+    assert!(manifest["removed"].get("sqlite_sequence").is_none(), "{manifest}");
+    assert_eq!(manifest["removed"]["reports"]["rows"], 0);
+    assert_eq!(manifest["tables"]["reports"]["rows"], 1, "the new report is exported");
+    check_export(&export).unwrap();
+
+    // Negative: a report deleted after the upgrade is still returned and counted.
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    Connection::open(home.join(STORE)).unwrap().execute_batch("DELETE FROM attachments WHERE report = 1; DELETE FROM reports WHERE number = 1").unwrap();
+    let export = dir.path().join("export");
+    let Rollback::RolledBack { returned, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    assert_eq!(returned, 2, "the deleted report and its attachment");
+}
+
+#[test]
 fn n8_a_failed_staging_keeps_the_export_and_says_to_rerun_with_a_new_one() {
     let (dir, home) = home_at_previous();
     let (backup, _) = upgraded(&home);
@@ -574,4 +599,22 @@ fn the_backup_and_the_restored_store_are_the_owners_alone() {
     assert_eq!(mode(&backup), 0o600, "store.backup");
     rollback(&home, &backup, &dir.path().join("export")).unwrap();
     assert_eq!(mode(&home.join(STORE)), 0o600, "the restored store");
+}
+
+/// S1 of the final review: a crew Engine's start refuses a store below its schema and changes nothing in the home;
+/// `upgrade` is the way forward, and the Engine then starts.
+#[test]
+fn an_engine_refuses_the_old_store_until_upgrade_runs_and_then_starts() {
+    let (_dir, home) = home_at_previous();
+    let before = snapshot(&home);
+    let refused = crate::Engine::open(&home).err().expect("the Engine refuses a store below its schema");
+    assert_eq!(refused.details["reason"], "upgrade_required", "{}", refused.message);
+    assert!(refused.message.contains(&format!("run `marlotte-fleetd upgrade --home {}` first", home.display())), "{}", refused.message);
+    assert_same(&snapshot(&home), &before, "the refused start left the home byte-identical");
+    assert_eq!(version(&home.join(STORE)), previous());
+
+    upgraded(&home);
+    let engine = crate::Engine::open(&home).expect("starts after the upgrade");
+    drop(engine);
+    assert_eq!(version(&home.join(STORE)), LATEST);
 }

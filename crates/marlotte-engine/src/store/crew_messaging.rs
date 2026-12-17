@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
 
-use super::{open, schema, BACKUPS, LATEST, MIGRATIONS};
+use super::{open, open_upgrading, schema, BACKUPS, LATEST, MIGRATIONS};
 
 const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -72,7 +72,7 @@ fn tables(conn: &Connection) -> Vec<String> {
 
 /// A migrated store with a role, its live binding, a Ship thread, a message, its state and an agreement.
 fn crew_store(dir: &Path) -> Connection {
-    let conn = open(&schema_4_fixture(dir)).unwrap();
+    let conn = open_upgrading(&schema_4_fixture(dir)).unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
              VALUES ('cr_1', 'marlotte', 'ux-principal', 'UX Principal', 'person:owner', 1);
@@ -108,7 +108,7 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
     drop(before);
 
     assert_eq!(LATEST, 5);
-    let conn = open(&path).unwrap();
+    let conn = open_upgrading(&path).unwrap();
     assert_eq!(schema(&conn).unwrap(), 5);
     for (table, rows) in old_tables.iter().zip(&old_rows) {
         assert_eq!(&dump(&conn, table), rows, "{table} kept as it was");
@@ -129,6 +129,40 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
     assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len(), "nothing else added: {new_tables:?}");
     let backups: Vec<_> = std::fs::read_dir(dir.path().join(BACKUPS)).unwrap().collect();
     assert_eq!(backups.len(), 1, "the schema 4 store was backed up before migrating");
+}
+
+/// S1 of the final review: the Engine's own start never migrates a store that holds anything. Only `upgrade`,
+/// which proves its backup restores first, takes it to 5.
+#[test]
+fn a_crew_engine_refuses_a_schema_4_store_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = schema_4_fixture(dir.path());
+    let before = std::fs::read(&path).unwrap();
+    for _ in 0..2 {
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "upgrade_required", "{}", error.message);
+        let want = format!("fleet.sqlite has schema 4; run `marlotte-fleetd upgrade --home {}` first.", dir.path().display());
+        assert_eq!(error.message, want);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the store is byte-identical");
+    }
+    let mut left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    left.sort();
+    assert_eq!(left, ["fleet.sqlite"], "no backup, no owner token, no journal files");
+    let mode: String = Connection::open(&path).unwrap().query_row("PRAGMA journal_mode", [], |row| row.get(0)).unwrap();
+    assert_eq!(mode, "delete", "not even switched to WAL");
+}
+
+/// An empty store has nothing to back up, so a crew Engine makes it at schema 5 directly.
+#[test]
+fn a_crew_engine_makes_a_new_store_at_schema_5() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = open(&dir.path().join("fleet.sqlite")).unwrap();
+    assert_eq!(schema(&conn).unwrap(), 5);
+    assert!(!dir.path().join(BACKUPS).exists(), "nothing to back up");
+    assert!(dir.path().join(crate::registry::OWNER_TOKEN).is_file());
+    drop(conn);
+    // And a store already at 5 opens as before.
+    assert_eq!(schema(&open(&dir.path().join("fleet.sqlite")).unwrap()).unwrap(), 5);
 }
 
 #[test]

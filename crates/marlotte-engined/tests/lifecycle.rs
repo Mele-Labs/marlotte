@@ -273,6 +273,39 @@ fn a_default_build_stays_down_on_a_crew_messaging_store() {
     assert_eq!(version, 5);
 }
 
+/// S1 of the final review: a crew-messaging build's Engine never migrates a store that holds anything by itself. It
+/// stays down, says to run `upgrade`, and leaves the store byte-identical.
+#[cfg(crew_messaging)]
+#[tokio::test]
+async fn a_crew_build_stays_down_on_an_older_store_until_it_is_upgraded() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
+    conn.execute_batch("CREATE TABLE meta (key TEXT PRIMARY KEY, value); INSERT INTO meta VALUES ('report_counter', 1);").unwrap();
+    conn.pragma_update(None, "user_version", 4).unwrap();
+    drop(conn);
+    let before = std::fs::read(home.join("fleet.sqlite")).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "a refusal exits 0 so the login item does not restart it: {status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    let want = format!("run `marlotte-fleetd upgrade --home {}` first", home.display());
+    assert!(reason.contains("schema 4") && reason.contains(&want), "{reason}");
+    assert_eq!(std::fs::read(home.join("fleet.sqlite")).unwrap(), before, "the store is byte-identical");
+    for made in ["fleet.sock", "fleet.sqlite-wal", "backups", "upgrade", "owner.token"] {
+        assert!(!home.join(made).exists(), "{made}");
+    }
+    // A client start reports the same reason, and the store is still as it was.
+    let error = EngineClient::at(&home).start_if_missing(Some(Path::new(ENGINED))).await.unwrap_err().to_string();
+    assert!(error.contains(&want), "{error}");
+    assert_eq!(std::fs::read(home.join("fleet.sqlite")).unwrap(), before);
+}
+
 #[tokio::test]
 async fn a_successful_start_removes_an_earlier_refusal() {
     let (_dir, home) = short_home();

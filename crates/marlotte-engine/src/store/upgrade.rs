@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use super::{integrity, known, open, schema, LATEST};
+use super::{integrity, known, open_upgrading, schema, LATEST};
 use crate::ids::ulid;
 
 /// The store's file in a home.
@@ -143,7 +143,7 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<Upgrade, String> {
         .map_err(|e| format!("Upgrade stopped: the manifest could not be written ({e}). The store was not changed."))?;
 
     // 7. The migration, under the Engine's own rules: one transaction, refused on any failure.
-    open(&store).map_err(|e| {
+    open_upgrading(&store).map_err(|e| {
         format!("{} The verified backup and its manifest are in {}; run upgrade again once the cause is fixed.", e.message, dir.display())
     })?;
     Ok(Upgrade::Upgraded { from, to: LATEST, backup, manifest })
@@ -173,8 +173,8 @@ fn write_backup(store: &Path, backup: &Path, faults: &Faults) -> Result<(), Stri
 }
 
 /// Copies the backup into a fresh scratch home, opens it read-only and compares it with the store table by
-/// table. Returns each table's rows, high-water mark and canonical hash. The scratch home is removed after a
-/// match and kept after a mismatch, for inspection.
+/// table. Returns each table's rows, high-water mark and canonical hash. The scratch home is a copy of the owner's
+/// records outside the home, so it is removed either way; a stop names where it was.
 fn verify_in_scratch(store: &Path, backup: &Path, faults: &Faults) -> Result<BTreeMap<String, Value>, String> {
     let scratch = std::env::temp_dir().join(format!("marlotte-upgrade-{}", ulid(OffsetDateTime::now_utc())));
     DirBuilder::new().mode(0o700).create(&scratch).map_err(|e| format!("could not make a scratch home ({e})"))?;
@@ -198,7 +198,10 @@ fn verify_in_scratch(store: &Path, backup: &Path, faults: &Faults) -> Result<BTr
             let _ = fs::remove_dir_all(&scratch);
             Ok(tables)
         }
-        Err(why) => Err(format!("{why}; the scratch home {} is kept for inspection", scratch.display())),
+        Err(why) => match fs::remove_dir_all(&scratch) {
+            Ok(()) => Err(format!("{why}; the scratch home {} was removed", scratch.display())),
+            Err(e) => Err(format!("{why}; the scratch home {} could not be removed ({e}), remove it by hand", scratch.display())),
+        },
     }
 }
 
@@ -448,8 +451,9 @@ fn set_aside(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
 }
 
 /// Every row the backup does not hold, one `<table>.jsonl` per table. A table the backup lacks, and `settings`, go
-/// whole. Then every row of the backup the store no longer holds, one `<table>.removed.jsonl` per table both hold:
-/// those rows come back with the backup, and the export names them. `manifest.json` records each file's rows and
+/// whole. Then every row of the backup the store no longer holds, one `<table>.removed.jsonl` per table both hold
+/// other than `sqlite_sequence`, SQLite's own counters rather than a record: those rows come back with the backup,
+/// and the export names them. `manifest.json` records each file's rows and
 /// SHA-256. Then the export is read back and checked; a failure removes what this run wrote. Returns how many rows
 /// come back.
 fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> Result<u64, String> {
@@ -476,7 +480,7 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
                 format!("SELECT * FROM main.\"{table}\" EXCEPT SELECT * FROM backup.\"{table}\"")
             };
             files.insert(table.clone(), export_rows(&conn, &sql, export, &format!("{table}.jsonl"))?);
-            if same_columns {
+            if same_columns && table != "sqlite_sequence" {
                 let sql = format!("SELECT * FROM backup.\"{table}\" EXCEPT SELECT * FROM main.\"{table}\"");
                 let entry = export_rows(&conn, &sql, export, &format!("{table}.removed.jsonl"))?;
                 returned += entry["rows"].as_u64().unwrap_or_default();
