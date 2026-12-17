@@ -25,7 +25,13 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 
 /// Each entry moves the schema up to its `user_version`, in order. Add to the end; never edit one that shipped.
 /// The numbers only go up, and skip [`RESERVED`].
+#[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
+
+/// The shipped migrations, then the crew-messaging pilot's schema 5. Only a `crew_messaging` build, for the dogfood
+/// Engine and disposable homes, takes a store to 5; a default build stays at 4 and refuses a store at 5.
+#[cfg(crew_messaging)]
+const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING)];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -137,6 +143,209 @@ WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
              OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 "#)];
+
+/// Schema 5, the crew-messaging pilot (crew-messaging plan, §3.13.6 and §3.14.6). Additive: no table before it
+/// changes. Roles, claims and bindings are never deleted; ending a binding sets `ended_at` once. Threads, messages
+/// and agreements are append-only like `voyage_entries`, and a thread's scope never changes. Tokens are never
+/// stored, only their SHA-256.
+#[cfg(crew_messaging)]
+const CREW_MESSAGING: &str = r#"
+-- The owner's credential: one row, its token's hash. marlotte-fleetd writes it when it applies this migration,
+-- and replaces it only when the token file was never written (plan §3.13.6).
+CREATE TABLE crew_owner (
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    token_sha256 TEXT NOT NULL CHECK (length(token_sha256) = 64),
+    made_at INTEGER NOT NULL
+);
+
+-- A role is a slot in a Ship, not a caller: a lowercase slug, unique in the Ship. Kept for the Ship's life.
+CREATE TABLE crew_role (
+    id TEXT PRIMARY KEY,
+    ship TEXT NOT NULL,
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 64 AND name NOT GLOB '*[^a-z0-9-]*'
+                              AND name NOT GLOB '-*' AND name NOT GLOB '*-'),
+    title TEXT NOT NULL,
+    registered_by TEXT NOT NULL,
+    registered_at INTEGER NOT NULL,
+    UNIQUE (ship, name)
+);
+CREATE TRIGGER crew_role_never_changes BEFORE UPDATE ON crew_role
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+CREATE TRIGGER crew_role_never_goes BEFORE DELETE ON crew_role
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+-- INSERT OR REPLACE would delete the row it collides with without firing the triggers above.
+CREATE TRIGGER crew_role_never_replaced BEFORE INSERT ON crew_role
+WHEN EXISTS (SELECT 1 FROM crew_role WHERE id = NEW.id OR (ship = NEW.ship AND name = NEW.name))
+BEGIN SELECT RAISE(ABORT, 'Crew roles are never changed or deleted.'); END;
+
+-- A session's request to hold a role. Grants nothing until the owner binds it. Decided once; never deleted.
+-- Its code is the first 8 hex digits of token_sha256, so it is not stored.
+CREATE TABLE crew_claim (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    provider TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    label TEXT NOT NULL,
+    token_sha256 TEXT NOT NULL UNIQUE CHECK (length(token_sha256) = 64),
+    claimed_by TEXT NOT NULL,
+    claimed_at INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'bound', 'declined', 'expired')),
+    decided_at INTEGER,
+    CHECK ((state = 'pending') = (decided_at IS NULL))
+);
+CREATE INDEX crew_claim_by_role ON crew_claim (role, state);
+CREATE TRIGGER crew_claim_decided_once BEFORE UPDATE ON crew_claim
+WHEN OLD.state <> 'pending'
+  OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role OR NEW.provider IS NOT OLD.provider
+  OR NEW.harness IS NOT OLD.harness OR NEW.label IS NOT OLD.label OR NEW.token_sha256 IS NOT OLD.token_sha256
+  OR NEW.claimed_by IS NOT OLD.claimed_by OR NEW.claimed_at IS NOT OLD.claimed_at
+BEGIN SELECT RAISE(ABORT, 'A crew claim is decided once, and nothing else in it changes.'); END;
+CREATE TRIGGER crew_claim_never_goes BEFORE DELETE ON crew_claim
+BEGIN SELECT RAISE(ABORT, 'Crew claims are never deleted.'); END;
+CREATE TRIGGER crew_claim_never_replaced BEFORE INSERT ON crew_claim
+WHEN EXISTS (SELECT 1 FROM crew_claim WHERE id = NEW.id OR token_sha256 = NEW.token_sha256)
+BEGIN SELECT RAISE(ABORT, 'Crew claims are never deleted.'); END;
+
+-- One holder of one role at one epoch, with the session it declared. At most one live binding per role.
+-- Ended once (released or replaced), kept after it ends, never deleted.
+CREATE TABLE crew_binding (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    epoch INTEGER NOT NULL CHECK (epoch >= 1),
+    claim TEXT NOT NULL UNIQUE REFERENCES crew_claim (id),
+    token_sha256 TEXT NOT NULL UNIQUE CHECK (length(token_sha256) = 64),
+    provider TEXT NOT NULL,
+    harness TEXT NOT NULL,
+    label TEXT NOT NULL,
+    bound_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    end_reason TEXT CHECK (end_reason IN ('released', 'replaced')),
+    CHECK ((ended_at IS NULL) = (end_reason IS NULL)),
+    UNIQUE (role, epoch)
+);
+CREATE UNIQUE INDEX crew_binding_one_live ON crew_binding (role) WHERE ended_at IS NULL;
+CREATE TRIGGER crew_binding_ends_once BEFORE UPDATE ON crew_binding
+WHEN OLD.ended_at IS NOT NULL
+  OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role OR NEW.epoch IS NOT OLD.epoch OR NEW.claim IS NOT OLD.claim
+  OR NEW.token_sha256 IS NOT OLD.token_sha256 OR NEW.provider IS NOT OLD.provider OR NEW.harness IS NOT OLD.harness
+  OR NEW.label IS NOT OLD.label OR NEW.bound_at IS NOT OLD.bound_at
+BEGIN SELECT RAISE(ABORT, 'A crew binding ends once, and nothing else in it changes.'); END;
+CREATE TRIGGER crew_binding_never_goes BEFORE DELETE ON crew_binding
+BEGIN SELECT RAISE(ABORT, 'Crew bindings are never replaced or deleted.'); END;
+CREATE TRIGGER crew_binding_never_replaced BEFORE INSERT ON crew_binding
+WHEN EXISTS (SELECT 1 FROM crew_binding WHERE id = NEW.id OR claim = NEW.claim OR token_sha256 = NEW.token_sha256
+             OR (role = NEW.role AND (epoch = NEW.epoch OR (ended_at IS NULL AND NEW.ended_at IS NULL))))
+BEGIN SELECT RAISE(ABORT, 'Crew bindings are never replaced or deleted.'); END;
+
+-- A conversation, scoped to a Ship or to a Voyage of it. The scope is fixed when it opens.
+CREATE TABLE crew_thread (
+    id TEXT PRIMARY KEY,
+    subject TEXT NOT NULL,
+    scope_kind TEXT NOT NULL CHECK (scope_kind IN ('ship', 'voyage')),
+    ship TEXT NOT NULL,
+    voyage TEXT,
+    opened_by TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    CHECK ((scope_kind = 'voyage') = (voyage IS NOT NULL))
+);
+CREATE TRIGGER crew_thread_never_changes BEFORE UPDATE ON crew_thread
+BEGIN SELECT RAISE(ABORT, 'A thread keeps the scope and subject it opened with.'); END;
+CREATE TRIGGER crew_thread_never_goes BEFORE DELETE ON crew_thread
+BEGIN SELECT RAISE(ABORT, 'Threads are never deleted.'); END;
+CREATE TRIGGER crew_thread_never_replaced BEFORE INSERT ON crew_thread
+WHEN EXISTS (SELECT 1 FROM crew_thread WHERE id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Threads are never deleted.'); END;
+
+-- Who is in a thread: `owner` or a role's id. Fixed when it opens.
+CREATE TABLE crew_thread_party (
+    thread TEXT NOT NULL REFERENCES crew_thread (id),
+    party TEXT NOT NULL,
+    PRIMARY KEY (thread, party)
+);
+CREATE INDEX crew_thread_party_by_party ON crew_thread_party (party, thread);
+CREATE TRIGGER crew_thread_party_never_changes BEFORE UPDATE ON crew_thread_party
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+CREATE TRIGGER crew_thread_party_never_goes BEFORE DELETE ON crew_thread_party
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+CREATE TRIGGER crew_thread_party_never_replaced BEFORE INSERT ON crew_thread_party
+WHEN EXISTS (SELECT 1 FROM crew_thread_party WHERE thread = NEW.thread AND party = NEW.party)
+BEGIN SELECT RAISE(ABORT, 'A thread keeps its participants.'); END;
+
+-- Append-only, like voyage_entries. A role's message carries the binding and epoch that sent it, which must be
+-- live in the inserting transaction. A correction is a new message with `corrects`.
+CREATE TABLE crew_message (
+    id TEXT PRIMARY KEY,
+    thread TEXT NOT NULL REFERENCES crew_thread (id),
+    seq INTEGER NOT NULL CHECK (seq >= 1),
+    from_party TEXT NOT NULL,
+    from_binding TEXT REFERENCES crew_binding (id),
+    from_epoch INTEGER,
+    kind TEXT NOT NULL CHECK (kind IN ('message', 'request', 'proposal')),
+    body TEXT NOT NULL,
+    refs TEXT NOT NULL,
+    reply_to TEXT REFERENCES crew_message (id),
+    corrects TEXT REFERENCES crew_message (id),
+    key TEXT NOT NULL,
+    canonical TEXT NOT NULL,
+    posted_at INTEGER NOT NULL,
+    CHECK ((from_binding IS NULL) = (from_epoch IS NULL)),
+    UNIQUE (from_party, key),
+    UNIQUE (thread, seq)
+);
+CREATE TRIGGER crew_message_from_a_live_binding BEFORE INSERT ON crew_message
+WHEN NEW.from_binding IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM crew_binding WHERE id = NEW.from_binding AND epoch = NEW.from_epoch AND ended_at IS NULL)
+BEGIN SELECT RAISE(ABORT, 'The binding that sent this message has ended.'); END;
+CREATE TRIGGER crew_message_never_changes BEFORE UPDATE ON crew_message
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+CREATE TRIGGER crew_message_never_goes BEFORE DELETE ON crew_message
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+CREATE TRIGGER crew_message_never_replaced BEFORE INSERT ON crew_message
+WHEN EXISTS (SELECT 1 FROM crew_message WHERE id = NEW.id OR (thread = NEW.thread AND seq = NEW.seq)
+             OR (from_party = NEW.from_party AND key = NEW.key))
+BEGIN SELECT RAISE(ABORT, 'Messages are append-only.'); END;
+
+-- Per message and recipient party. Each state is set once: never cleared, moved or deleted.
+CREATE TABLE crew_message_state (
+    message TEXT NOT NULL REFERENCES crew_message (id),
+    party TEXT NOT NULL,
+    delivered_at INTEGER,
+    delivered_binding TEXT REFERENCES crew_binding (id),
+    read_at INTEGER,
+    ack TEXT,
+    resolve TEXT,
+    PRIMARY KEY (message, party)
+);
+CREATE INDEX crew_message_state_unread ON crew_message_state (party, message) WHERE read_at IS NULL;
+CREATE TRIGGER crew_message_state_set_once BEFORE UPDATE ON crew_message_state
+WHEN NEW.message IS NOT OLD.message OR NEW.party IS NOT OLD.party
+  OR (OLD.delivered_at IS NOT NULL AND NEW.delivered_at IS NOT OLD.delivered_at)
+  OR (OLD.delivered_binding IS NOT NULL AND NEW.delivered_binding IS NOT OLD.delivered_binding)
+  OR (OLD.read_at IS NOT NULL AND NEW.read_at IS NOT OLD.read_at)
+  OR (OLD.ack IS NOT NULL AND NEW.ack IS NOT OLD.ack)
+  OR (OLD.resolve IS NOT NULL AND NEW.resolve IS NOT OLD.resolve)
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+CREATE TRIGGER crew_message_state_never_goes BEFORE DELETE ON crew_message_state
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+CREATE TRIGGER crew_message_state_never_replaced BEFORE INSERT ON crew_message_state
+WHEN EXISTS (SELECT 1 FROM crew_message_state WHERE message = NEW.message AND party = NEW.party)
+BEGIN SELECT RAISE(ABORT, 'A message state is set once.'); END;
+
+-- The owner's agreement to a proposal, and the Voyage decision entry it wrote, if any. Append-only.
+CREATE TABLE crew_agreement (
+    message TEXT PRIMARY KEY REFERENCES crew_message (id),
+    agreed_by TEXT NOT NULL,
+    agreed_at INTEGER NOT NULL,
+    entry TEXT REFERENCES voyage_entries (id)
+);
+CREATE TRIGGER crew_agreement_never_changes BEFORE UPDATE ON crew_agreement
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+CREATE TRIGGER crew_agreement_never_goes BEFORE DELETE ON crew_agreement
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+CREATE TRIGGER crew_agreement_never_replaced BEFORE INSERT ON crew_agreement
+WHEN EXISTS (SELECT 1 FROM crew_agreement WHERE message = NEW.message)
+BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
+"#;
 
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
@@ -495,6 +704,9 @@ pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
 
 #[cfg(test)]
 mod recovery;
+
+#[cfg(all(test, crew_messaging))]
+mod crew_messaging;
 
 #[cfg(test)]
 mod tests {
