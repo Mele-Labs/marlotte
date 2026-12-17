@@ -1,5 +1,5 @@
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, type JournalView } from '../components/journal'
+import { journalHTML, journalRow, journalTitle, journalWaiting, voyageRow, type JournalView } from '../components/journal'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -988,6 +988,9 @@ type Port = {
   operator?: boolean
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
+  choose?(slug: string): Promise<boolean>
+  // 'too-long' when the owner's words don't fit one record; nothing was sent.
+  answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
@@ -1138,8 +1141,86 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
+  // The other Voyages, around the chosen one in the list's own order, so choosing
+  // one shows it in place and no row moves.
+  const above = document.createElement('div'), list = document.createElement('div')
+  above.dataset.voyageList = list.dataset.voyageList = ''
+  // What waits on the owner in the Voyage shown, said once under the heading.
+  const waiting = document.createElement('p')
+  waiting.dataset.voyageWaiting = ''
+  waiting.hidden = true
+  if (port.journal) { entry.before(waiting, above); entry.after(list) }
+  // The owner's unsent words, by field, kept across redraws and a refused answer.
+  const drafts = new Map<string, string | boolean>()
+  const answering = (target: Element) => target.closest<HTMLFormElement>('form')
+  // Why an answer wasn't sent, by its text field: said under the field, kept across
+  // redraws, and gone once the owner changes the answer.
+  const invalid = new Map<string, string>()
+  const explain = (text: HTMLTextAreaElement) => {
+    const said = invalid.get(text.id)
+    const note = document.getElementById(text.id + '-invalid')
+    if (!said) {
+      note?.remove()
+      text.removeAttribute('aria-invalid')
+      text.removeAttribute('aria-describedby')
+      return
+    }
+    const p = note ?? document.createElement('p')
+    p.id = text.id + '-invalid'
+    p.dataset.invalid = ''
+    p.textContent = said
+    if (!note) text.after(p)
+    text.setAttribute('aria-invalid', 'true')
+    text.setAttribute('aria-describedby', p.id)
+  }
+  if (port.journal) pane.oninput = event => {
+    const field = event.target as HTMLInputElement | HTMLTextAreaElement
+    const form = answering(field)
+    if (!form || !field.hasAttribute('data-draft')) return
+    const text = form.querySelector('textarea')!
+    if (invalid.delete(text.id)) explain(text)
+    // An option and the owner's own words are one answer: choosing one clears the other.
+    if (field instanceof HTMLTextAreaElement && field.value) for (const r of form.querySelectorAll<HTMLInputElement>('input[type=radio]')) r.checked = false
+    if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
+  }
   if (port.operator) {
+    above.onclick = list.onclick = async event => {
+      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-slug]:enabled')
+      if (!row || !port.choose) return
+      for (const b of [...above.querySelectorAll('button'), ...list.querySelectorAll('button')]) b.disabled = true
+      const ok = await port.choose(row.dataset.slug!).catch(() => false)
+      await observe()
+      if (ok) await visit()
+    }
     pane.onclick = event => {
+      const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled')
+      if (sit && port.answer) {
+        const form = answering(sit)!, text = form.querySelector('textarea')!
+        const accepting = sit.dataset.sittingAction === 'accept'
+        const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
+        if (!words || new TextEncoder().encode(words).length > 2000) {
+          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : accepting ? 'Say why you accept it.' : 'Choose an option or write an answer.')
+          explain(text)
+          text.focus()
+          return
+        }
+        // The press shows at once, at the button's width, and can't be sent twice.
+        sit.style.minWidth = sit.offsetWidth + 'px'
+        sit.disabled = true
+        sit.textContent = accepting ? 'Accepting…' : 'Recording…'
+        const request = { action: accepting ? 'accept' : 'answer', target: sit.dataset.sitting!, [accepting ? 'judgment' : 'answer']: words }
+        void port.answer(request).then(ok => {
+          // Too long to record with its question: said here, and the form given back as it was.
+          if (ok === 'too-long' && sit.isConnected) {
+            sit.disabled = false
+            sit.textContent = accepting ? 'Accept' : 'Record answer'
+            invalid.set(text.id, 'Too long to record. Shorten it.')
+            explain(text)
+            text.focus()
+          } else if (ok !== true) void observe()
+        }).catch(() => void observe())
+        return
+      }
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
       if (button?.dataset.operatorAction === 'plan' && port.act) {
         const input = pane.querySelector<HTMLTextAreaElement>('#operator-goal')!
@@ -1173,6 +1254,24 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         entry.className = ''
         entry.dataset.voyageRow = ''
         entry.innerHTML = journalRow(view)
+        waiting.innerHTML = journalWaiting(view)
+        waiting.hidden = !waiting.innerHTML
+        const shown = view?.state === 'ready' ? view.voyage.slug : ''
+        entry.dataset.slug = shown
+        // The Voyage shown is the one the sidebar's Voyage opens.
+        if (shown) entry.setAttribute('aria-current', 'true')
+        else entry.removeAttribute('aria-current')
+        const listed = view?.voyages ?? [], at = listed.findIndex(v => v.slug === shown)
+        const row = (v: (typeof listed)[number]) => {
+          const b = document.createElement('button')
+          b.dataset.voyageRow = ''
+          b.dataset.slug = v.slug
+          b.innerHTML = voyageRow(v)
+          b.setAttribute('aria-label', 'Open ' + v.title)
+          return b
+        }
+        above.replaceChildren(...listed.slice(0, Math.max(at, 0)).map(row))
+        list.replaceChildren(...listed.slice(at + 1).map(row))
         entry.setAttribute('aria-label', 'Open ' + voyageTitle)
         entry.setAttribute('aria-describedby', 'journal-row-status')
         entry.disabled = false
@@ -1180,13 +1279,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         rail.hidden = menu.hidden = false
         for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
         // Keep disclosures, focus and scroll across refreshes.
-        const opened = new Set(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => d.open ? d.dataset.evidence : '').filter(Boolean))
+        // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
+        const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
         const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
         const wasInside = pane.contains(document.activeElement)
         const top = main.scrollTop
+        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
+          drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+        const active = document.activeElement as HTMLElement | null
+        const focusedField = wasInside ? active?.id : ''
+        // A pressed answer keeps focus on its card, now named by what became of it.
+        const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
+        const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
         pane.innerHTML = journalHTML(view)
-        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]')) d.open = opened.has(d.dataset.evidence!)
-        const again = focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`)
+        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
+          if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
+        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
+          const kept = drafts.get(field.id)
+          if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
+          else if (typeof kept === 'string') field.value = kept
+        }
+        for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
+        const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
+          || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+          || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
         if (again) again.focus({ preventScroll: true })
         else if (wasInside) pane.focus({ preventScroll: true })
         if (!pane.hidden) main.scrollTop = top

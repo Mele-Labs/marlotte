@@ -193,3 +193,22 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-desktop-journal-34 | Suggestion | "Matches the record" repeated per file | open | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
 | UXR-20261216-desktop-journal-35 | Minor | Short commit sits 2 px below the baseline | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
 | UXR-20261216-desktop-journal-36 | Suggestion | "(not independent)" splits across lines | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261217-desktop-d2-1 | Blocking | Sitting Accept beside a collapsed handback | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-2 | Blocking | Sitting form and option group names | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-3 | Major | Sitting card reflow on press | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-4 | Minor | Sitting held and unknown copy | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-5 | Minor | Sitting footnote wording | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-6 | Minor | Sitting recommended option | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-7 | Major | Home Voyage picker waiting signal | resolved | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-8 | Minor | Step status against the handback | open | Architecture | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-9 | Major | First mate questions in the Sitting card | open | First mate | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-10 | Major | Sitting states and paths shown | open | Desktop | [Implementation](2026-12-17-desktop-sitting-implementation.md) |
+| UXR-20261217-desktop-d2-11 | Major | Home waiting line for the open Voyage | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-12 | Minor | Sitting radio theming | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-13 | Minor | Sitting inline validation | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-14 | Minor | Sitting long recorded answer | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-15 | Minor | Sitting refused state duplication | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-16 | Suggestion | Home open Voyage mark | resolved | Desktop | [Implementation, re-review](2026-12-17-desktop-sitting-implementation.md#re-review-of-13f842b) |
+| UXR-20261217-desktop-d2-17 | Blocking | Sitting refusal shows a raw Engine code | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |
+| UXR-20261217-desktop-d2-18 | Minor | Sitting too-long-to-check dead end | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |
+| UXR-20261217-desktop-d2-19 | Suggestion | Sitting radio alignment | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |

@@ -121,7 +121,9 @@ if (observing) {
   if (silent) emit('build-test.cjs',read(desktop+'/tests/operator.cjs'))
 }
 if (journaling) {
-  // Read-only Voyage journal from one disposable Engine home, through its CLI.
+  // A Voyage journal from one disposable Engine home, through its CLI. The Sitting
+  // records answers and acceptances there as the owner, keeping each pending
+  // action in this stage until its outcome is known.
   const [cli, home, repo, voyage] = process.argv.slice(6)
   for (const [file, dir] of [[cli, false], [home, true], ...(repo ? [[repo, true]] : [])]) {
     const info = fs.lstatSync(file)
@@ -134,10 +136,13 @@ if (journaling) {
   fs.copyFileSync(cli, copy, fs.constants.COPYFILE_EXCL)
   fs.chmodSync(copy, 0o700)
   assert.equal(sha(read(copy)), sha(read(cli)))
-  buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage}}
+  const state = path.join(out, 'sitting')
+  fs.mkdirSync(state, {mode: 0o700})
+  buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage, state}}
   // Refuses this Mac's own Engine home, here and again at run time.
   createRequire(import.meta.url)('./journal.cjs').validate(buildPlan.journal)
   emit('journal.cjs', read(desktop + '/journal.cjs'))
+  emit('sitting.cjs', read(desktop + '/sitting.cjs'))
 }
 if (building) {
   const engine = process.argv[6]

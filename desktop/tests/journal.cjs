@@ -20,7 +20,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock } = require(join(out, 'components/journal.js'))
 
 // A repository with one file as recorded, one changed and one gone.
 const repo = join(base, 'repo')
@@ -38,8 +38,10 @@ const home = process.env.MARLOTTE_FLEET_HOME
 fs.appendFileSync(join(home, 'calls.log'), JSON.stringify({ argv: process.argv.slice(2), env: Object.keys(process.env).sort() }) + '\\n')
 const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mode'), 'utf8') : ''
 if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
-const [, , , , op, , raw] = process.argv.slice(2)
-const input = JSON.parse(raw)
+const argv = process.argv.slice(2), flag = f => argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined
+const op = argv[4], input = JSON.parse(flag('--input'))
+// Left unpinned, a call gets the newest version. In 'v2' the Engine answers with v2 whatever was asked.
+const v = mode === 'v2' ? 2 : Number(flag('--op-version') ?? 2)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -50,11 +52,13 @@ else if (op === 'voyage.entries') {
   result = { entries: page, ...(rest.length > page.length ? { next_after: page.at(-1).seq } : {}) }
 } else process.exit(1)
 const caller = mode === 'imposter' ? { kind: 'agent', id: 'observer', via: 'socket' } : { kind: 'app', id: 'observer', via: 'socket', uid: 501 }
-console.log(JSON.stringify({ ok: true, result, receipt: { id: 'r', op: mode === 'swapped' ? 'voyage.record' : op, v: 1, caller, at: 'now', outcome: 'ok' } }))
+console.log(JSON.stringify({ ok: true, result, receipt: { id: 'r', op: mode === 'swapped' ? 'voyage.record' : op, v, caller, at: 'now', outcome: 'ok' } }))
 `, { mode: 0o700 })
 
 let seq = 0
 const at = '2026-12-16T21:30:00Z'
+// Half an hour after the record, so its times read as the same day's, whenever the test runs.
+clock.now = () => new Date(Date.parse(at) + 30 * 60e3)
 function e(kind, body, extra = {}) {
   seq += 1
   return { id: 've_' + seq, seq, voyage: 'build-marlotte', kind, body, level: 'recorded', trust: 'asserted',
@@ -104,12 +108,12 @@ const calls = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().spli
 const binding = (extra = {}) => ({ cli, cliHash: sha(fs.readFileSync(cli)), home, repo, ...extra })
 
 async function opened(extra) {
-  let read
+  const handlers = {}
   const changes = []
   const port = await journal.open({ buildPlan: { journal: binding(extra) } },
-    (name, fn) => { assert.equal(name, 'operator-read'); read = fn }, name => changes.push(name), { poll: 3600e3 })
+    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3 })
   after(() => port.close())
-  return { port, read: () => read(), changes }
+  return { port, read: () => handlers['operator-read'](), changes, handlers }
 }
 
 test('this Mac’s own Engine home is refused, also through a link', () => {
@@ -143,7 +147,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
   // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Waiting on you<\/h2>.*Publish a Nightly tonight\?.*Recommended: Wait for review.*<li>Yes<\/li>/s)
+  assert.match(html, /Waiting on you<\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only · Last recorded/)
@@ -167,9 +171,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet">Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
   assert.doesNotMatch(html, /Passed|Run in Marlotte|Observed|<button|<a |No handback recorded/)
-  assert.equal(journalStatus(v), '1 waiting on you')
-  assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">1 waiting on you<\/small>/)
-  assert.doesNotMatch(journalRow(v), /Open/)
+  // Every Voyage row carries the same fields; voyage.list has no waiting count to show.
+  assert.match(journalStatus(v), /^Last recorded /)
+  assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
+  assert.doesNotMatch(journalRow(v), /Open|waiting/)
 
   // Agents reporting different parts read as the crew, said once.
   const crew = { ...v, steps: v.steps.map(s => s.id !== 'd1' ? s : { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, level: 'recorded' } } }) }
@@ -248,7 +253,7 @@ test('what was decided is shown from the journal, as the record says it was made
   assert.doesNotMatch(html, /earlier decision/)
   assert.doesNotMatch(html, /Hold it/)
   // Decided is not waiting on anyone.
-  assert.equal(journalStatus(v), '1 waiting on you')
+  assert.equal(html.match(/<section data-waiting[\s\S]*?<\/section>/)[0].match(/data-decision=/g).length, 1)
   assert.doesNotMatch(journalHTML({ ...v, decided: [] }), /Decided<\/h2>/)
   // A ruling the host could not prove whole is refused, not shown in part.
   fixture({ entries: [...entries, e('decision', { question: 'Q?', status: 'resolved' })] })
@@ -309,7 +314,7 @@ test('only the three reads are sent, as the observer, with a bare environment', 
   for (const { argv, env } of log) {
     assert.deepEqual(argv.slice(0, 4), ['--json', '--caller', 'app:observer', 'call'])
     assert(['voyage.list', 'voyage.brief', 'voyage.entries'].includes(argv[4]), argv[4])
-    assert.equal(argv[5], '--input')
+    assert.deepEqual(argv.slice(5, 8), ['--op-version', '1', '--input'], 'Pinned to v1')
     assert.deepEqual(env.filter(k => !['__CF_USER_TEXT_ENCODING'].includes(k)), ['MARLOTTE_FLEET_HOME', 'PATH'])
   }
   assert(log.filter(c => c.argv[4] === 'voyage.entries').length >= 3, 'Entries are read page by page')
@@ -341,12 +346,14 @@ test('a lost Engine keeps the last journal with its time, then recovers', async 
   assert.equal(changes.length, 4, 'An unchanged journal is not re-announced')
 })
 
-test('an unchanged Voyage costs one read a poll, and a new entry brings the whole record', async () => {
+test('an unchanged Voyage costs one read a poll, and a new entry brings the whole record', async t => {
   fixture(); mode('')
   const ops = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l).argv[4])
   const wait = ms => new Promise(r => setTimeout(r, ms))
   let read
-  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { read = fn }, () => {}, { poll: 10 })
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 10 })
+  // Closed even when an assertion fails, or the 10 ms poll keeps the process alive.
+  t.after(() => port.close())
   const start = ops().length
   await wait(600)
   const quiet = ops().slice(start)
@@ -365,6 +372,7 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
   // With no quiet interval every poll reads the whole record, so file evidence stays checked.
   fixture()
   const eager = await journal.open({ buildPlan: { journal: binding() } }, () => {}, () => {}, { poll: 10, recheck: 0 })
+  t.after(() => eager.close())
   const from = ops().length
   await wait(600)
   await eager.close()
@@ -387,13 +395,69 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
   }
   mode('')
   assert.equal((await opened({ cliHash: sha('other') })).read().journal.state, 'unavailable', 'A changed CLI is not run')
-  assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.state, 'empty')
+  // A Voyage asked for that isn't listed falls back to the newest, as no choice does.
+  assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.voyage.slug, 'build-marlotte')
   assert.match(journalHTML(null), /data-journal="loading".*Reading the journal…/s)
   for (const html of [journalHTML(null), journalHTML({ state: 'empty' }), journalHTML({ state: 'unreachable' })])
     assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
 })
 
+test('a reply under any version but v1 is refused, and nothing from it is shown', async t => {
+  fixture(); mode('v2')
+  t.after(() => mode(''))
+  const o = await opened()
+  t.after(() => o.port.close())
+  const v = o.read().journal
+  assert.equal(v.state, 'unavailable')
+  assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
+  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
+  // A Voyage read under v1 and then answered in v2 keeps its last good read, marked as such.
+  mode('')
+  const p = await opened()
+  t.after(() => p.port.close())
+  assert.equal(p.read().journal.state, 'ready')
+  mode('v2')
+  await p.port.refresh()
+  assert.equal(p.read().journal.state, 'ready')
+  assert.equal(p.read().journal.lost, 'unavailable')
+})
+
 test('a malformed entry is refused, not partly shown', async () => {
   fixture({ entries: [...entries, { ...handoff, id: 've_x', seq: 99, level: 'trusted' }] }); mode('')
   assert.equal((await opened()).read().journal.state, 'unavailable')
+})
+
+test('a time from before midnight reads with its date once the day has turned', () => {
+  const late = new Date(2026, 11, 16, 23, 50), next = new Date(2026, 11, 17, 0, 10)
+  const time = late.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  assert.equal(when(late.toISOString(), new Date(2026, 11, 16, 23, 55)), time, 'The same day reads as its time')
+  assert.equal(when(late.toISOString(), next), late.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + time)
+  // Through the page's clock, as journalHTML reads it.
+  const saved = clock.now
+  clock.now = () => next
+  try { assert.equal(when(late.toISOString()), late.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + time) }
+  finally { clock.now = saved }
+})
+
+// A failed assertion inside a fast-polling test must not keep the run alive.
+test('a failing poll test still lets the run exit', () => {
+  const dir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'hang-'))
+  const child = join(dir, 'child.cjs')
+  fs.writeFileSync(child, `
+const { test } = require('node:test'), assert = require('node:assert/strict')
+const journal = require(${JSON.stringify(join(__dirname, '..', 'journal.cjs'))})
+test('fails mid-poll', async t => {
+  const port = await journal.open({ buildPlan: { journal: ${JSON.stringify(binding())} } }, () => {}, () => {}, { poll: 10 })
+  t.after(() => port.close())
+  await new Promise(r => setTimeout(r, 50))
+  assert.fail('on purpose')
+})
+`)
+  const started = Date.now()
+  const r = require('node:child_process').spawnSync(process.execPath, ['--test', '--test-timeout=10000', child], { encoding: 'utf8', timeout: 20000, env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT')) })
+  fs.rmSync(dir, { recursive: true, force: true })
+  assert.equal(r.error, undefined, 'The child exited by itself')
+  assert.equal(r.status, 1, r.stdout)
+  assert.match(r.stdout, /on purpose/)
+  assert(Date.now() - started < 15000)
 })

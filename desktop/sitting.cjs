@@ -1,0 +1,255 @@
+'use strict'
+// The Sitting's one write path: the owner answers a requested decision or
+// accepts a handback, recorded in the Voyage journal through the pinned CLI.
+//
+// The renderer names only what it answers and the owner's words. This host
+// builds the whole input from the record it read, and refuses anything that is
+// not one of the two shapes below, whatever asks for it. The caller is
+// person:owner, asserted: the Engine takes this app's word for who it is (K6).
+//
+// Commit before acknowledging. Each action gets its idempotency key and is
+// written to disk before the CLI runs. An outcome this host did not see is
+// reconciled by that key before anything is sent again; an action made while
+// the Engine is away is held and says so.
+//
+// Whether an answer is still wanted is checked against the whole journal, not
+// the brief: the brief keeps only the newest handbacks and decisions.
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { createHash, randomUUID } = require('node:crypto')
+const { execFile } = require('node:child_process')
+
+const CALLER = 'person:owner'
+const SOURCE = 'owner in the desktop'
+const LIMIT = 4096
+// The owner's words, at most. The renderer holds the same limit.
+const WORDS = 2000
+// A copied question is cut to fit the input, never to less than this.
+const KEEP = 120
+const digest = data => createHash('sha256').update(data).digest('hex')
+const need = condition => { if (!condition) throw Error('Refused') }
+const text = (s, max = LIMIT) => typeof s === 'string' && s.trim().length > 0 && Buffer.byteLength(s) <= max
+const id = s => typeof s === 'string' && /^[\x21-\x7e]{1,128}$/.test(s)
+const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
+  Object.keys(o).sort().join() === [...keys].sort().join()
+
+// The only two records this app may write, field for field.
+function permitted(input) {
+  need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
+  need(/^[a-z0-9-]{1,64}$/.test(input.voyage) && input.level === 'recorded')
+  const b = input.body
+  if (input.kind === 'decision') {
+    need(id(input.supersedes) && exactly(b, ['question', 'status', 'resolution', 'source']) &&
+      text(b.question) && b.status === 'resolved' && text(b.resolution) && b.source === SOURCE)
+  } else {
+    need(input.kind === 'acceptance' && exactly(b, ['assignment', 'accepted_by', 'judgment']) &&
+      id(b.assignment) && b.accepted_by === 'owner' && text(b.judgment))
+  }
+  need(Buffer.byteLength(JSON.stringify(input)) <= LIMIT)
+  return input
+}
+
+class Offline extends Error {}
+class Unknown extends Error {}
+// The owner's words don't fit in one record. Nothing was written down or sent.
+class TooLong extends Error { constructor() { super('Too long') } }
+// The journal is longer than the desktop reads, so whether a target is still open can't be checked, now or later.
+class Unreadable extends Error {}
+
+// The decision's question is copied into the answer so the record reads on its
+// own. When the question and the owner's words don't fit together, the copy is
+// cut on a character boundary and ends in an ellipsis, as the brief cuts text;
+// `supersedes` still names the whole question. The owner's words are never cut.
+function fit(input) {
+  const size = x => Buffer.byteLength(JSON.stringify(x))
+  if (size(input) <= LIMIT) return input
+  if (input.kind !== 'decision') throw new TooLong()
+  const chars = [...input.body.question]
+  const cut = k => ({ ...input, body: { ...input.body, question: chars.slice(0, k).join('').trimEnd() + '…' } })
+  let lo = Math.min(KEEP, chars.length - 1), hi = chars.length - 1
+  if (size(cut(lo)) > LIMIT) throw new TooLong()
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (size(cut(mid)) <= LIMIT) lo = mid
+    else hi = mid - 1
+  }
+  return cut(lo)
+}
+// Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
+const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
+class Refusal extends Error { constructor(code, message) { super(message); this.code = code } }
+
+// One CLI call as the owner. Exit 2 is the CLI's "no Engine answered": it never
+// connected, so nothing was sent. A reply the host can't read, a timeout or a
+// crash leaves the outcome unknown.
+function call(binding, op, input, key) {
+  need(op === 'voyage.record' ? !!key : op === 'voyage.entries')
+  need(digest(fs.readFileSync(binding.cli)) === binding.cliHash)
+  // Pinned to v1: a newer version of any of these is a change the desktop hasn't been built for.
+  const args = ['--json', '--caller', CALLER, 'call', op, '--op-version', '1', ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
+  return new Promise((resolve, reject) => {
+    execFile(binding.cli, args, {
+      env: { MARLOTTE_FLEET_HOME: binding.home, PATH: '/usr/bin:/bin' },
+      timeout: binding.timeout ?? 10_000, maxBuffer: 1024 * 1024,
+    }, (error, stdout) => {
+      if (error && error.code === 2) return reject(new Offline())
+      let reply
+      try { reply = JSON.parse(stdout) } catch { return reject(new Unknown()) }
+      const mine = reply?.receipt?.op === op && reply.receipt.v === 1 && reply.receipt.caller?.kind === 'person' && reply.receipt.caller.id === 'owner'
+      if (!error && reply?.ok === true && mine && reply.result && typeof reply.result === 'object') return resolve(reply.result)
+      // The Engine answered and said no; nothing was recorded.
+      if (error?.code === 1 && reply?.ok === false && mine && typeof reply.error?.code === 'string')
+        return reject(new Refusal(reply.error.reason ?? reply.error.code, String(reply.error.message ?? '')))
+      reject(new Unknown())
+    })
+  })
+}
+
+// What the owner may say. Everything else about the record comes from the host.
+function request(r) {
+  need(exactly(r, r?.action === 'answer' ? ['action', 'target', 'answer'] : ['action', 'target', 'judgment']))
+  need(id(r.target))
+  if (r.action === 'answer') need(text(r.answer, WORDS))
+  else need(r.action === 'accept' && text(r.judgment, WORDS))
+  return r
+}
+
+function open(binding, { read, changed }) {
+  const file = join(binding.state, 'pending.json')
+  const save = actions => {
+    const tmp = file + '.tmp'
+    const fd = fs.openSync(tmp, 'w', 0o600)
+    fs.writeSync(fd, JSON.stringify({ version: 1, actions }))
+    fs.fsyncSync(fd)
+    fs.closeSync(fd)
+    fs.renameSync(tmp, file)
+    const dir = fs.openSync(binding.state, 'r')
+    fs.fsyncSync(dir)
+    fs.closeSync(dir)
+  }
+  // An action that was being sent when the app stopped has an unknown outcome.
+  // One already recorded, refused or stale was shown; it is not kept.
+  let actions = []
+  try {
+    const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+    need(stored.version === 1 && Array.isArray(stored.actions))
+    actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
+      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state }))
+  } catch (e) { if (e.code !== 'ENOENT') throw e }
+  save(actions)
+  let busy = Promise.resolve()
+
+  const update = (action, change) => {
+    Object.assign(action, change, { at: new Date().toISOString() })
+    save(actions)
+    changed(action.state)
+  }
+
+  // Whether the target still waits on the owner, from a fresh read of the whole
+  // journal. A journal too long to read whole can't be checked.
+  async function current(action) {
+    const { all, partial } = await read(action.input.voyage)
+    need(Array.isArray(all))
+    if (partial) throw new Unreadable()
+    const t = action.target
+    const x = all.find(y => y.id === t)
+    if (!x || all.some(y => y.supersedes === t)) return false
+    return action.input.kind === 'decision'
+      ? x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on)
+      : x.kind === 'assignment' && all.some(y => y.kind === 'handback' && y.body?.assignment === t) &&
+        !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t)
+  }
+
+  async function reconcile(action) {
+    const { entries } = await call(binding, 'voyage.entries', { voyage: action.input.voyage, key: action.key })
+    need(Array.isArray(entries) && entries.length <= 1)
+    const found = entries[0]
+    if (found) need(found.key === action.key && found.caller === CALLER && found.kind === action.input.kind)
+    return found
+  }
+
+  // Sends one action, after a fresh check that it is still wanted. A held or
+  // unknown action is first looked up by its key, so nothing is recorded twice.
+  async function deliver(action) {
+    const before = action.state
+    let sent = false
+    try {
+      if (action.tried) {
+        const found = await reconcile(action)
+        if (found) return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
+      }
+      if (!(await current(action))) return update(action, { state: 'stale' })
+      sent = true
+      update(action, { state: 'sending', tried: true })
+      const result = await call(binding, 'voyage.record', action.input, action.key)
+      need(id(result.id) && Number.isSafeInteger(result.seq))
+      update(action, { state: 'recorded', entry: result.id, seq: result.seq })
+    } catch (e) {
+      // Not sent this time. An unknown outcome stays unknown until its key is
+      // looked up; otherwise the Engine was away, or the check couldn't be made.
+      // A journal too long to check stays unchecked for good, and isn't tried again.
+      if (!sent) return update(action, before === 'unknown' ? { state: 'unknown' } : e instanceof Offline ? { state: 'held' }
+        : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) })
+      if (e instanceof Offline) update(action, { state: 'held' })
+      // Answered elsewhere between the check and the send: the Engine's own check says so.
+      else if (e instanceof Refusal && e.code === 'already_superseded') update(action, { state: 'stale' })
+      else if (e instanceof Refusal) update(action, { state: 'refused', reason: e.code })
+      else update(action, { state: 'unknown' })
+    }
+  }
+
+  const serial = fn => (busy = busy.then(fn, fn))
+
+  return {
+    // The owner's request. One action per target at a time: a second press while
+    // one is sending, held or unknown sends nothing and returns the first.
+    act(raw, view) {
+      const r = request(raw)
+      const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state))
+      if (first) return first.key
+      need(view?.state === 'ready')
+      // The decision as it was shown, so its card keeps its shape once answered.
+      let input, shown
+      if (r.action === 'answer') {
+        const d = view.decisions.find(x => x.entry === r.target)
+        need(d && owner(d.waiting))
+        shown = d
+        input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
+          body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
+      } else {
+        const a = view.steps.map(s => s.assignment).find(x => x?.entry === r.target)
+        need(a?.handback && !a.accepted)
+        input = fit({ voyage: view.voyage.slug, kind: 'acceptance', level: 'recorded',
+          body: { assignment: a.entry, accepted_by: 'owner', judgment: r.judgment.trim() } })
+      }
+      permitted(input)
+      // Written down, with its key, before anything is sent.
+      actions = actions.filter(a => a.target !== r.target)
+      const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
+        ...(shown ? { shown } : {}) }
+      actions.push(action)
+      save(actions)
+      changed()
+      void serial(() => deliver(action))
+      return action.key
+    },
+    // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
+    // One whose journal is too long to check never can be, so it isn't.
+    resume() {
+      return serial(async () => {
+        for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state) && !x.final)) await deliver(a)
+      })
+    },
+    idle: () => busy,
+    // What the renderer shows, for one Voyage.
+    view(voyage) {
+      return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
+        state: a.state, kind: a.input.kind,
+        said: a.input.kind === 'decision' ? a.input.body.resolution : a.input.body.judgment,
+        question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
+      }]))
+    },
+  }
+}
+
+module.exports = { open, permitted, request, fit, SOURCE, Offline, TooLong }

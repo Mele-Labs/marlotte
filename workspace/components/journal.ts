@@ -1,7 +1,8 @@
 import { escape as e, icon } from '../design/ui'
 
-// The desktop's read-only projection of one Voyage's Engine journal. The host
-// validates every field; this only presents it.
+// The desktop's projection of one Voyage's Engine journal, and the Sitting's two
+// answers: a decision resolved and a handback accepted. The host validates every
+// field and builds every record; this only presents them and passes on the owner's words.
 type Level = 'external' | 'recorded' | 'supervised'
 // `by` is who recorded the entry; a body's own claim of who did the work has its own field.
 type Source = { level: Level | null; by?: string; agent?: boolean; at?: string }
@@ -18,11 +19,24 @@ type Assignment = Source & {
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
 type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
-type Decision = Source & { question: string; recommendation?: string; waiting?: string; options: string[] }
+type Decision = Source & { entry: string; question: string; recommendation?: string; waiting?: string; options: string[] }
+// One of the owner's answers, as the host holds it. `said` is the owner's own words.
+export type Sitting = {
+  state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
+  kind: 'decision' | 'acceptance'
+  said: string
+  question?: string
+  reason?: string
+  // Unchecked for good: the journal is too long to check, so it won't be tried again.
+  final?: boolean
+  // The decision as it was shown when answered, so its card keeps its shape once it leaves the open list.
+  decision?: Decision
+}
+type Listed = { slug: string; title: string; status: string; recorded: string }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
 export type JournalView =
-  | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined }
+  | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined; voyages?: Listed[] }
   | {
       state: 'ready'
       read: string
@@ -35,6 +49,9 @@ export type JournalView =
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
       partial: boolean
+      voyages?: Listed[]
+      // Present only when this app may record the owner's answers.
+      sitting?: Record<string, Sitting>
     }
 
 const statusText = new Map([
@@ -60,7 +77,10 @@ export function person(id: string): string {
   return id.replaceAll('-', ' ').replace(/^[a-z]/, c => c.toUpperCase())
 }
 
-export function when(iso: string | undefined, now = new Date()): string {
+// The page's clock. Tests set a fixed one, so a time reads the same whenever they run.
+export const clock = { now: () => new Date() }
+
+export function when(iso: string | undefined, now = clock.now()): string {
   const t = iso ? new Date(iso) : undefined
   if (!t || Number.isNaN(t.getTime())) return ''
   const time = t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
@@ -161,7 +181,9 @@ function status(s: Step): { text: string; tone: string } {
   return { text: statusText.get(s.status) ?? 'Unknown', tone: tone.get(s.status) ?? '' }
 }
 
-function evidence(a: Assignment): string {
+// `then` follows the evidence inside the disclosure: the Sitting's Accept, which
+// opens it, so the handback is read before it is accepted.
+function evidence(a: Assignment, then = ''): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
@@ -170,7 +192,7 @@ function evidence(a: Assignment): string {
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
     ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + commit(c) + '</li>'),
     ...h.refs.map(ref)] : []
-  return `<details data-evidence="${e(a.entry)}"><summary>${h ? 'Handback' : 'Evidence'}</summary>
+  return `<details data-evidence="${e(a.entry)}"${then ? ' open' : ''}><summary>${h ? 'Handback' : 'Evidence'}</summary>
     ${h ? `<p class="journey-note">From ${e(person(h.by ?? a.holder.role))} · ${when(h.at)}</p>
       <p data-outcome>${e(h.outcome)}</p>
       ${h.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''}
@@ -179,10 +201,26 @@ function evidence(a: Assignment): string {
     ${a.accepted ? `<h3>Accepted by ${acceptor(a.accepted.acceptedBy)}</h3>
       ${a.accepted.by && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
       <p data-outcome>${e(a.accepted.judgment)}</p>` : ''}
+    ${then}
   </details>`
 }
 
-function row(s: Step, index: number, shared: string): string {
+function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
+  const mine = sitting?.[a.entry]
+  if (!sitting || (!mine && (!a.handback || a.accepted))) return ''
+  const open = !mine || mine.state === 'refused'
+  const id = e(a.entry)
+  return `<div data-accept="${id}">
+    ${mine ? outcome(mine, a.entry) : ''}
+    ${open && a.handback && !a.accepted ? `<form aria-label="Accept the handback for ${e(title)}">
+      <label for="accept-${id}-text">Why you accept it</label>
+      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
+      <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
+    </form>` : ''}
+  </div>`
+}
+
+function row(s: Step, index: number, shared: string, sitting?: Record<string, Sitting>): string {
   const a = s.assignment
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
@@ -195,22 +233,94 @@ function row(s: Step, index: number, shared: string): string {
       ${state ? `<p data-verification>${state}</p>` : ''}
     </div>
     <span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>
-    ${a ? evidence(a) : ''}
+    ${a ? evidence(a, accept(a, s.title, sitting)) : ''}
   </article>`
 }
 
 // Decisions name who they wait on in free text. Owner and person callers are the owner.
 const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 
-function decision(d: Decision, shared: string): string {
+// The refusals voyage.record can give this screen, in the owner's words. Any other code
+// (bad_input, supervised_is_engine_only, provider_store, internal) means the app sent
+// something it never should, so no reason is shown. already_superseded is shown as stale.
+const refusal = new Map([
+  ['idempotency_key_reused', ', because it matched an earlier answer from this app. Try again.'],
+  ['not_found', ', because this Voyage or question is no longer in the journal.'],
+  ['forbidden', ', because this app isn’t allowed to record answers here.'],
+  ['too_large', ', because the answer is too long. Shorten it and try again.'],
+])
+
+// What became of an answer. Recorded is all it ever says: a record starts,
+// stops and verifies nothing. `quote` is off when a checked option already shows it.
+function outcome(p: Sitting, key: string, quote = true): string {
+  const said = '“' + e(p.said) + '”'
+  const accept = p.kind === 'acceptance'
+  const text = {
+    sending: '<strong>Recording…</strong>',
+    unknown: '<strong>Checking whether it was recorded…</strong>',
+    held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
+    unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
+      : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
+    recorded: '<strong>Recorded.</strong>',
+    refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
+    stale: '<strong>Not recorded.</strong> ' + (accept ? 'This was already accepted, or is no longer open.' : 'This was already answered elsewhere.'),
+  }[p.state]
+  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
+    ${quote ? quoted((accept ? 'Accepted: ' : '') + said, p, key) : ''}`
+}
+
+// The owner's words as recorded. A long answer shows its first lines, the rest one press away.
+const LONG = 280
+function quoted(html: string, p: Sitting, key: string): string {
+  if (p.said.length <= LONG && p.said.split('\n').length <= 3) return `<p data-said>${html}</p>`
+  return `<details data-said data-evidence="said-${e(key)}"><summary><span>${html}</span><span data-more>Show all</span><span data-less>Show less</span></summary></details>`
+}
+
+// The option the recommendation names, when it names one exactly.
+const recommended = (d: Decision) => d.recommendation ? d.options.findIndex(o => o.trim() === d.recommendation!.trim()) : -1
+const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-recommended>Recommended</span>' : ''
+
+// The owner's answer: one of the options, or their own words. Once pressed, the
+// options stay where they were, the chosen one checked, and only the words and the
+// button give way to what became of it. Form and options are named by the question.
+function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
+  const id = e(d.entry)
+  // Refused, the form opens again with the option that was sent still chosen.
+  const chosen = mine ? d.options.indexOf(mine.said) : -1
+  const options = d.options.map((o, i) => open
+    ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
+    : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
+  const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
+  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0) : ''}</div>`
+  return `<form data-answer="${id}" aria-labelledby="q-${id}">
+    ${group}
+    ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
+    <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
+    <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
+    <button type="button" data-sitting="${id}" data-sitting-action="answer">Record answer</button>
+  </form>`
+}
+
+// `gone` is a decision answered here that has since left the open list.
+function decision(d: Decision, shared: string, sitting?: Record<string, Sitting>, gone = false): string {
   const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
-  return `<article data-decision>
-    <div><strong>${e(d.question)}</strong>
-      ${d.recommendation ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
-      ${d.options.length ? '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' : ''}
+  const mine = sitting?.[d.entry]
+  const asks = !!sitting && yours(d)
+  const open = asks && !gone && (!mine || mine.state === 'refused')
+  const id = e(d.entry)
+  return `<article data-decision="${id}">
+    <div><strong id="q-${id}">${e(d.question)}</strong>
+      ${d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
+      ${d.options.length && !asks ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
       <p data-source>${meta(from)}</p>
+      ${asks ? answer(d, mine, open) : ''}
     </div>
   </article>`
+}
+
+// An answer whose decision is no longer open stays in place until the app closes.
+function answered(entry: string, p: Sitting): string {
+  return `<article data-decision="${e(entry)}"><div><strong>${e(p.question ?? '')}</strong>${outcome(p, entry)}</div></article>`
 }
 
 function ruling(d: Ruling, shared: string): string {
@@ -247,14 +357,18 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
   </section>`
 }
 
-// The Home row's secondary line.
+// A Voyage row's secondary line, the same for every row. `voyage.list` carries no
+// waiting count, so no row claims one; the Voyage view says what waits on you.
+const listedLine = (status: string, recorded: string) =>
+  [voyageText.get(status) ?? 'Unknown', 'Last recorded ' + when(recorded)].filter(Boolean).join(' · ')
+
+// The Home row's secondary line for the Voyage shown.
 export function journalStatus(v: JournalView | null): string {
   if (!v) return 'Reading the journal…'
   if (v.state === 'empty') return 'No Voyage recorded'
   if (v.state !== 'ready') return v.state === 'unreachable' ? 'Engine not answering' : 'Couldn’t read the journal'
   if (v.lost) return (v.lost === 'unreachable' ? 'Connection lost' : 'Couldn’t read the latest journal') + ' · As of ' + when(v.read)
-  const waiting = v.decisions.filter(yours).length
-  return [voyageText.get(v.voyage.status) ?? 'Unknown', waiting ? waiting + ' waiting on you' : 'Read only'].filter(Boolean).join(' · ')
+  return listedLine(v.voyage.status, v.voyage.recorded)
 }
 
 export function journalHTML(v: JournalView | null): string {
@@ -267,20 +381,26 @@ export function journalHTML(v: JournalView | null): string {
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
   }
   const mine = v.decisions.filter(yours), others = v.decisions.filter(d => !yours(d))
+  const sitting = v.sitting
+  // Answers given here whose decision has left the open list.
+  const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
+  const waiting = mine.map(d => decision(d, shared, sitting)).join('')
+    + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('')
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
     <h1 id="journal-title">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
-      ${mine.length ? mine.map(d => decision(d, shared)).join('') : '<p>Nothing.</p>'}
+      ${waiting || '<p>Nothing.</p>'}
+      ${sitting && waiting ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : ''}
     </section>
     <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
-      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
+      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
     </section>
     ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
     ${v.handoff ? handoff(v.handoff) : ''}
@@ -296,4 +416,17 @@ export function journalTitle(v: JournalView | null): string {
 
 export function journalRow(v: JournalView | null): string {
   return icon('voyage') + `<span><strong>${e(journalTitle(v))}</strong><small id="journal-row-status">${journalStatus(v)}</small></span>` + icon('chev')
+}
+
+// Home's one line for what waits on the owner in the Voyage shown, from the brief
+// already read. An answer the owner has given here no longer waits, unless it was refused.
+export function journalWaiting(v: JournalView | null): string {
+  if (v?.state !== 'ready') return ''
+  const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
+  return n ? `${n} question${n === 1 ? ' waits' : 's wait'} on you in ${e(v.voyage.title)}` : ''
+}
+
+// The other Voyages on Home, in the list's order, each a row like the chosen one.
+export function voyageRow(v: Listed): string {
+  return icon('voyage') + `<span><strong>${e(v.title)}</strong><small>${listedLine(v.status, v.recorded)}</small></span>` + icon('chev')
 }
