@@ -71,12 +71,13 @@ impl Drop for FakeLaunchd {
     }
 }
 
-/// Kills, with SIGKILL, every pid it holds, however the test ends.
-struct Kill(Vec<u32>);
+/// Kills, with SIGKILL, the pid it holds, however the test ends. It holds only an Engine still running, so a pid
+/// reused by another process is never signalled.
+struct Kill(Option<u32>);
 
 impl Drop for Kill {
     fn drop(&mut self) {
-        for pid in &self.0 {
+        if let Some(pid) = self.0 {
             let _ = Command::new("/bin/kill").args(["-KILL", &pid.to_string()]).stderr(Stdio::null()).status();
         }
     }
@@ -131,7 +132,7 @@ async fn on_this_macs_own_home_a_restart_kickstarts_only_launchds_engine_and_sto
     let Started::Spawned { pid: client_started } = client.start_if_missing(Some(&bundled)).await.unwrap() else {
         panic!("nothing else runs here");
     };
-    let mut kill = Kill(vec![client_started]);
+    let mut kill = Kill(Some(client_started));
     assert_ne!(launchd.pid.get(), Some(client_started));
     let error = client.restart(&launchd, Some(loose), WAIT).await.unwrap_err().to_string();
     assert!(error.starts_with("The Engine was not stopped, because it could not be started again: "), "{error}");
@@ -142,8 +143,11 @@ async fn on_this_macs_own_home_a_restart_kickstarts_only_launchds_engine_and_sto
     assert_eq!(status(&client).await.pid, client_started);
 
     // 3. With the installed app's binary, the same restart spawns, never kickstarts, and checks what it started.
-    let (stopped, restarted) = client.restart(&launchd, Some(&bundled), WAIT).await.unwrap();
-    kill.0.push(restarted.pid);
+    let restart = client.restart(&launchd, Some(&bundled), WAIT).await;
+    if let Ok((_, restarted)) = &restart {
+        kill.0 = Some(restarted.pid);
+    }
+    let (stopped, restarted) = restart.unwrap();
     assert_eq!(stopped.map(|stopped| (stopped.pid, stopped.launchd)), Some((client_started, None)));
     assert!(!restarted.by_launchd);
     assert_eq!(launchd.kickstarts(), 1, "no kickstart for an Engine launchd did not run");

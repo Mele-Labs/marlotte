@@ -356,7 +356,7 @@ The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd rest
 **After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
 
 1. Read the `pid` from `fleet.status`, and the pid launchd runs `gui/<uid>/com.marlotte.fleet` as, from `launchctl print`.
-2. If launchd's pid is not the status `pid`, check that a client could start the new binary on this home, as below. If it could not, refuse and stop nothing. Otherwise send `SIGTERM` to the status `pid` and wait, bounded, for `fleet.lock` to be free.
+2. If launchd's pid is not the status `pid`, check that a client could start the new binary on this home, as below. If it could not, refuse and stop nothing. This check cannot foresee a refusal the new Engine makes only once it runs, such as a newer schema; that Engine is left stopped and its reason is reported from `fleet.refused`. Otherwise send `SIGTERM` to the status `pid` and wait, bounded, for `fleet.lock` to be free.
 3. If launchd's pid was the status `pid`, start it again with `launchctl kickstart`, and report the reason in `fleet.refused` if that Engine refuses to start. Otherwise start it the way any client does, from beside the new binary.
 4. Check that the Engine now answering has the pid this restart started and that its `fleetd_sha256` is the new binary's. A mismatch is reported, not hidden.
 
