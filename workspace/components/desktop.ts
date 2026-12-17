@@ -8,7 +8,7 @@ export function frame(root: HTMLElement, name: string) {
       : `<li class="nav" role="treeitem" tabindex="${id === 'home' ? 0 : -1}" data-place="${id}">${inner}</li>`
   }).join('')
   root.querySelector('header')!.innerHTML = `
-    <button data-rail-toggle aria-label="Sidebar" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Meta+Backslash">${icon('sidebar')}</button>
+    <button data-rail-toggle aria-label="Sidebar" title="Show sidebar (⌘\\)" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Meta+Backslash">${icon('sidebar')}</button>
     <button class="ship" aria-haspopup="menu" aria-expanded="false" aria-controls="destinations">
       <span class="mark">${emblem('midnight')}${emblem('fieldnotes')}</span>${e(name)}${icon('chevd')}
     </button>

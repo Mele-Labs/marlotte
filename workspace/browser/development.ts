@@ -1,5 +1,5 @@
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, journalWaiting, needsYouFocus, railVoyage, voyageRow, type JournalView } from '../components/journal'
+import { journalHTML, journalRow, journalTitle, journalWaiting, needsYouShortcut, railVoyage, voyageRow, type JournalView } from '../components/journal'
 import { attachRail, expand, railOpen, railOverview, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
@@ -967,6 +967,7 @@ async function start() {
     open &&= narrow.matches
     root.toggleAttribute('data-rail-open', open)
     toggle.setAttribute('aria-expanded', String(open))
+    toggle.title = (open ? 'Hide' : 'Show') + ' sidebar (⌘\\)'
     scrim.hidden = !open
     root.querySelector('main')!.inert = open
     if (open) tree.querySelector<HTMLElement>('[role=treeitem][tabindex="0"]')?.focus()
@@ -1068,6 +1069,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   rail.setAttribute('role', 'treeitem')
   rail.tabIndex = -1
   rail.dataset.journeyRow = ''
+  rail.setAttribute('aria-describedby', 'rail-voyages')
   rail.innerHTML = entry.innerHTML
   const overview = document.createElement('li')
   if (port.journal) {
@@ -1086,6 +1088,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   railLabel.setAttribute('role', 'none')
   railLabel.dataset.railLabel = ''
   railLabel.setAttribute('aria-hidden', 'true')
+  railLabel.id = 'rail-voyages'
   railLabel.textContent = 'Voyages'
   const menu = entry.cloneNode(true) as HTMLButtonElement
   menu.setAttribute('role', 'menuitem')
@@ -1305,7 +1308,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
         // Accept and Send back share a form and its words; an answer has its own.
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
-        const label = sit.textContent
+        // Its markup, keycap and all, to give it back as it was.
+        const label = sit.innerHTML
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
@@ -1331,7 +1335,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
             for (const b of others) b.disabled = false
             sit.removeAttribute('aria-disabled')
             text.readOnly = false
-            sit.textContent = label
+            sit.innerHTML = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)
             text.focus()
@@ -1409,6 +1413,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           li.setAttribute('role', 'treeitem')
           li.tabIndex = -1
           li.dataset.slug = v.slug
+          li.setAttribute('aria-describedby', 'rail-voyages')
           li.innerHTML = railVoyage(v)
           return li
         }
@@ -1541,25 +1546,39 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
     // ⌘⇧D: to the overview, then to the first open decision's first option or its words.
+    // With no Voyage ever opened, a polite line where the owner is; focus stays put.
+    const said = document.createElement('p')
+    said.dataset.shortcutSaid = ''
+    said.setAttribute('role', 'status')
+    said.setAttribute('aria-live', 'polite')
+    root.append(said)
+    let quiet = 0
     const needsYou = async () => {
       if (!port.journal) return
+      const go = needsYouShortcut(lastView)
+      if ('say' in go) {
+        said.textContent = go.say
+        clearTimeout(quiet)
+        quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
+        return
+      }
       if (pane.hidden) await visit()
       if (pane.hidden) return
-      const id = needsYouFocus(lastView)
+      const id = go.focus
       const target = id ? document.getElementById(id) : null
       if (!target || !pane.contains(target)) return
       const fold = target.closest('details')
       if (fold) fold.open = true
       target.focus()
     }
-    // ⌘↵ records the answer in the form it's typed in, once there is one to record.
+    // ⌘↵ presses Record answer in the form it's typed in, so an empty form says what's missing, as a click does.
     if (port.journal) pane.addEventListener('keydown', ev => {
       if (ev.key !== 'Enter' || !ev.metaKey || ev.shiftKey || ev.altKey || ev.ctrlKey) return
       const form = (ev.target as Element).closest<HTMLFormElement>('form[data-answer]')
       const send = form?.querySelector<HTMLButtonElement>('button[data-sitting-action=answer]:enabled')
       if (!form || !send) return
       ev.preventDefault()
-      if (form.querySelector('input[type=radio]:checked') || form.querySelector('textarea')!.value.trim()) send.click()
+      send.click()
     })
     return { select, leave, menu, needsYou, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
   }

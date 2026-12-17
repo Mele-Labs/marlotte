@@ -197,7 +197,7 @@ function fold(voyage, brief, journal, check) {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
     need(maybe(whole.question, 4096) && maybe(whole.recommendation, 4096))
-    return { entry: d.entry, question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
+    return { entry: d.entry, ...(x ? { seq: x.seq } : {}), question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
       options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
   })
   // The brief keeps open decisions only. What was decided stays in the journal.

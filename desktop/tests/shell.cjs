@@ -14,13 +14,15 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', base,
   'workspace/components/journal.ts', 'workspace/components/rail.ts', 'workspace/components/desktop.ts'],
   { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, needsYouFocus, railVoyage, journalWaiting } = require(join(base, 'components/journal.js'))
+const { journalHTML, needsYouFocus, railVoyage, journalWaiting, oldestFirst, recordLabel, needsYouShortcut } = require(join(base, 'components/journal.js'))
 const { railMove, trail } = require(join(base, 'components/rail.js'))
 const { frame } = require(join(base, 'components/desktop.js'))
 
 const at = '2026-12-16T21:30:00Z'
+// Each decision made here is newer than the last: its journal seq counts up.
+let seq = 100
 const decision = (entry, question, options = ['Yes', 'No'], waiting = 'owner') =>
-  ({ level: 'recorded', by: 'first-mate', at, entry, question, options, waiting })
+  ({ level: 'recorded', by: 'first-mate', at, seq: ++seq, entry, question, options, waiting })
 const view = (over = {}) => ({
   state: 'ready', read: at, voyage: { slug: 'v', title: 'Desktop restyle', status: 'open', recorded: at },
   revision: 1, steps: [], decisions: [], decided: [], omitted: 0, partial: false, ...over,
@@ -31,21 +33,23 @@ test('one decision: the band holds it inline under Needs you, with its keycap', 
   const html = journalHTML(view({ decisions: [decision('d1', 'Ship it?')] }))
   const b = band(html)
   assert.match(b, /data-needs-you="one"/)
-  assert.match(b, /<h2 id="journal-waiting" tabindex="-1">.*Needs you<kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>/)
+  assert.match(b, /<h2 id="journal-waiting" tabindex="-1" aria-keyshortcuts="Meta\+Shift\+D">.*<span>Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>/)
   assert.match(b, /<article data-decision="d1">/)
   assert.doesNotMatch(b, /data-needs-row|Nothing needs you/)
   // The band comes before the plan.
   assert.ok(html.indexOf('data-waiting') < html.indexOf('data-plan'))
 })
 
-test('several: the first inline in journal order, the others one line each that opens to the same card', () => {
+test('several: the oldest inline, the others one line each that opens to the same card', () => {
   const html = journalHTML(view({ decisions: [decision('d1', 'First?'), decision('d2', 'Second?'), decision('d3', 'Third?')] }))
   const b = band(html)
   assert.match(b, /data-needs-you="several"/)
   const first = b.indexOf('<article data-decision="d1">'), rows = b.indexOf('data-needs-rows')
   assert.ok(first > 0 && first < rows, 'the first decision is inline, above the rows')
   assert.equal(b.match(/<details data-evidence="needs-d[23]" data-needs-row>/g).length, 2)
-  assert.match(b, /<summary><span data-diamond>.*<\/span><span>Second\?<\/span><\/summary><article data-decision="d2">/s)
+  // A row is a plain disclosure: its question in ink, no diamond of its own.
+  assert.match(b, /<summary>Second\?<\/summary><article data-decision="d2">/)
+  assert.equal(b.match(/data-diamond/g).length, 1, 'one diamond, on the heading')
   assert.ok(b.indexOf('Second?') < b.indexOf('Third?'))
   assert.doesNotMatch(b, /data-evidence="needs-d1"/)
 })
@@ -54,7 +58,7 @@ test('nothing waits: one quiet line, no box, no heading and no keycap', () => {
   for (const decisions of [[], [decision('d9', 'Theirs?', [], 'architecture-principal')]]) {
     const b = band(journalHTML(view({ decisions })))
     assert.match(b, /data-needs-you="none"/)
-    assert.match(b, /<p id="journal-waiting" data-nothing tabindex="-1">.*<span>Nothing needs you<\/span><\/p>/s)
+    assert.match(b, /<p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta\+Shift\+D">.*<span>Nothing needs you<\/span><\/p>/s)
     assert.doesNotMatch(b, /<h2|kbd|data-decision|Needs you</)
   }
   // Someone else's decision stays out of the band, under Other open decisions.
@@ -77,7 +81,7 @@ test('⌘⇧D: the first open decision’s first option, or its words when it ha
   const recorded = { state: 'recorded', kind: 'decision', said: 'Yes' }
   assert.equal(needsYouFocus(view({ sitting: { d1: recorded }, decisions: [decision('d1', 'A?'), decision('d2', 'B?', [])] })), 'answer-d2-text')
   assert.equal(needsYouFocus(view({ sitting: { d1: { ...recorded, state: 'refused' } }, decisions: [decision('d1', 'A?')] })), 'answer-d1-0')
-  // Every one answered: the band's heading. Read only: the first question. Nothing: the quiet line.
+  // Every one answered: the quiet line. Read only: the first question. Nothing: the quiet line.
   assert.equal(needsYouFocus(view({ sitting: { d1: recorded }, decisions: [decision('d1', 'A?')] })), 'journal-waiting')
   assert.equal(needsYouFocus(view({ decisions: [decision('d1', 'A?')] })), 'q-d1')
   assert.equal(needsYouFocus(view()), 'journal-waiting')
@@ -86,9 +90,69 @@ test('⌘⇧D: the first open decision’s first option, or its words when it ha
     assert.match(journalHTML(v), new RegExp('id="' + needsYouFocus(v) + '"'))
 })
 
-test('Record answer carries ⌘↵ as its shortcut', () => {
+test('⌘⇧D from anywhere, until the Sitting is built: the open Voyage\'s overview, or a line when none was ever opened', () => {
+  const sitting = {}
+  // The open Voyage, from any view: its overview, on the band's target.
+  assert.deepEqual(needsYouShortcut(view({ sitting, decisions: [decision('d1', 'A?')] })), { open: true, focus: 'answer-d1-0' })
+  assert.deepEqual(needsYouShortcut(view({ sitting })), { open: true, focus: 'journal-waiting' })
+  // The Engine away: the host keeps the Voyage last opened, marked lost, and ⌘⇧D still opens it on its band.
+  assert.deepEqual(needsYouShortcut(view({ sitting, lost: 'unreachable', decisions: [decision('d2', 'B?', [])] })), { open: true, focus: 'answer-d2-text' })
+  // No Voyage ever opened: say so, go nowhere, move no focus.
+  assert.deepEqual(needsYouShortcut({ state: 'empty', voyages: [] }), { say: 'Nothing needs you' })
+  // Not read yet, or the read failed: nothing is known, so the overview says what is true; no focus target.
+  for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }]) assert.deepEqual(needsYouShortcut(v), { open: true, focus: null })
+})
+
+test('Record answer carries ⌘↵ as its shortcut, from the one label the refusal path redraws', () => {
   const html = journalHTML(view({ sitting: {}, decisions: [decision('d1', 'A?')] }))
   assert.match(html, /aria-keyshortcuts="Meta\+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵<\/kbd><\/button>/)
+  assert.ok(html.includes('>' + recordLabel + '</button>'))
+})
+
+test('oldest first by journal seq, whatever order the decisions arrive in', () => {
+  const [a, b, c] = [decision('a', 'A?'), decision('b', 'B?'), decision('c', 'C?')]
+  for (const list of [[c, a, b], [b, c, a], [a, b, c], [c, b, a]])
+    assert.deepEqual(oldestFirst(list).map(d => d.entry), ['a', 'b', 'c'])
+  // Seq wins over time; without a seq on every one, time; without either, the brief's order reversed.
+  assert.deepEqual(oldestFirst([{ entry: 'x', seq: 2, at: '2026-01-01T00:00:00Z' }, { entry: 'y', seq: 1, at: '2026-12-01T00:00:00Z' }]).map(d => d.entry), ['y', 'x'])
+  assert.deepEqual(oldestFirst([{ entry: 'x', at: '2026-12-01T00:00:00Z' }, { entry: 'y', seq: 1, at: '2026-01-01T00:00:00Z' }]).map(d => d.entry), ['y', 'x'])
+  assert.deepEqual(oldestFirst([{ entry: 'newest' }, { entry: 'middle' }, { entry: 'oldest' }]).map(d => d.entry), ['oldest', 'middle', 'newest'])
+  // The band and ⌘⇧D follow it: the oldest is inline and focused, not the array's first.
+  const v = view({ sitting: {}, decisions: [c, a, b] })
+  const html = band(journalHTML(v))
+  assert.ok(html.indexOf('<article data-decision="a">') < html.indexOf('data-needs-rows'))
+  assert.ok(html.indexOf('needs-b') < html.indexOf('needs-c'))
+  assert.equal(needsYouFocus(v), 'answer-a-0')
+})
+
+test('answered: Needs you only while something is open; answers stay below, quiet', () => {
+  const recorded = { state: 'recorded', kind: 'decision', said: 'Yes' }
+  const [d1, d2, d3] = [decision('d1', 'A?'), decision('d2', 'B?'), decision('d3', 'C?')]
+  // The only decision recorded: the quiet line, its answer still shown, and the rail and Home agree.
+  for (const state of ['recorded', 'held', 'sending', 'unknown', 'unchecked', 'stale']) {
+    const v = view({ sitting: { d1: { ...recorded, state } }, decisions: [d1] })
+    const b = band(journalHTML(v))
+    assert.match(b, /data-needs-you="none"/, state)
+    assert.match(b, /Nothing needs you<\/span><\/p>\s*<div data-settled><article data-decision="d1">/, state)
+    assert.doesNotMatch(b, /<h2|data-diamond|kbd|data-asserted/, state)
+    assert.equal(journalWaiting(v), '', state)
+    assert.equal(needsYouFocus(v), 'journal-waiting', state)
+  }
+  // Refused is open again: Needs you, inline, and counted.
+  const refused = view({ sitting: { d1: { ...recorded, state: 'refused' } }, decisions: [d1] })
+  assert.match(band(journalHTML(refused)), /data-needs-you="one"[\s\S]*Needs you[\s\S]*<article data-decision="d1">/)
+  assert.match(journalWaiting(refused), /^1 question waits/)
+  // Several, the oldest recorded: the next open one goes inline, the last is a row, the answered one is quiet below.
+  const v = view({ sitting: { d1: recorded }, decisions: [d3, d2, d1] })
+  const b = band(journalHTML(v))
+  assert.match(b, /data-needs-you="several"/)
+  const inline = b.indexOf('<article data-decision="d2">'), rows = b.indexOf('data-needs-rows'), quiet = b.indexOf('<div data-settled><article data-decision="d1">')
+  assert.ok(inline > 0 && inline < rows && rows < quiet, 'open inline, then open rows, then the answered one')
+  assert.doesNotMatch(b, /needs-d1|needs-d2/)
+  assert.match(journalWaiting(v), /^2 questions wait/)
+  // An answer whose decision left the open list is quiet too, and nothing else is open.
+  const gone = view({ sitting: { d9: { ...recorded, question: 'Gone?' } }, decisions: [] })
+  assert.match(band(journalHTML(gone)), /data-needs-you="none"[\s\S]*<div data-settled><article data-decision="d9"><div><strong>Gone\?/)
 })
 
 test('briefing beside the plan when there is one; the plan alone otherwise', () => {
@@ -141,7 +205,7 @@ test('top row: toggle, Ship switcher, a hidden Voyage crumb, then the current pl
   const h = parts.header.innerHTML
   const order = ['data-rail-toggle', 'class="ship"', 'data-crumb hidden', 'class="current" aria-current="page"', 'data-do="settings"']
   order.reduce((last, s) => { const i = h.indexOf(s); assert.ok(i > last, s); return i }, -1)
-  assert.match(h, /<button data-rail-toggle aria-label="Sidebar" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Meta\+Backslash">/)
+  assert.match(h, /<button data-rail-toggle aria-label="Sidebar" title="Show sidebar \(⌘\\\)" aria-expanded="false" aria-controls="rail" aria-keyshortcuts="Meta\+Backslash">/)
   // The Ship menu keeps its items, as buttons.
   assert.match(h, /<div role="menu" id="destinations" hidden>\s*<h3>Marlotte &lt;Ship&gt;<\/h3><button class="nav" role="menuitem" data-link="home">.*<button class="nav" role="menuitem" data-link="conversations">.*data-link="settings"/s)
   assert.doesNotMatch(h + parts.nav.innerHTML, /\bJob\b|\bFleet\b|⌘K/)
@@ -168,7 +232,9 @@ test('rail Voyage rows: the Engine’s status in the app’s words, and waiting 
   // An unknown status claims none: not the open dot, the plain Voyage mark.
   const { icon } = require(join(base, 'design/ui.js'))
   assert.ok(railVoyage({ title: 'T', status: '' }).startsWith(icon('voyage')))
-  assert.ok(railVoyage({ title: 'T', status: 'open' }).startsWith(icon('dot')))
+  // Open has no word, so no glyph either; the slot stays, so the title lines up.
+  assert.ok(railVoyage({ title: 'T', status: 'open' }).startsWith('<span data-glyph-slot></span><span>T</span>'))
+  assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /<svg/)
   assert.match(railVoyage({ title: '<b>', status: 'open' }), /<span>&lt;b&gt;<\/span>/)
   assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Waits on you|data-diamond/)
   assert.match(railVoyage({ title: 'T', status: 'held' }, true), /data-diamond.*class="visually-hidden">, On hold, Waits on you</s)

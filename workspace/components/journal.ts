@@ -20,7 +20,8 @@ type Assignment = Source & {
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
 type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
-type Decision = Source & { entry: string; question: string; recommendation?: string; waiting?: string; options: string[] }
+// `seq` is the decision entry's place in the journal, when the host read the entry.
+type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[] }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
@@ -346,11 +347,14 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
     ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
-    <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵</kbd></button>
+    <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
 }
 
 // `gone` is a decision answered here that has since left the open list.
+// Record answer's label with its keycap, drawn here and given back after a refusal.
+export const recordLabel = 'Record answer <kbd data-keycap aria-hidden="true">⌘↵</kbd>'
+
 function decision(d: Decision, shared: string, sitting?: Record<string, Sitting>, gone = false): string {
   const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
   const mine = sitting?.[d.entry]
@@ -406,32 +410,67 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
   </section>`
 }
 
-// Needs you, across the overview: the first decision inline and the others one line each,
-// in the journal's order. The journal doesn't record what each one blocks, so no other order is claimed.
+// Needs you, across the overview. Only what is still open needs the owner: the one that has
+// waited longest inline, the other open ones one line each. Answers already given stay below,
+// quiet, so their outcome isn't lost.
 const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
 type Card = { entry: string; question: string; html: string }
-function band(cards: Card[], note: string): string {
-  if (!cards.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
-    <p id="journal-waiting" data-nothing tabindex="-1">${icon('check')}<span>Nothing needs you</span></p>
+function band(open: Card[], settled: Card[], note: string): string {
+  const quiet = settled.length ? '<div data-settled>' + settled.map(c => c.html).join('') + '</div>' : ''
+  if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
+    <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${icon('check')}<span>Nothing needs you</span></p>
+    ${quiet}
   </section>`
-  const [first, ...rest] = cards
+  const [first, ...rest] = open
   return `<section data-waiting data-needs-you="${rest.length ? 'several' : 'one'}" aria-labelledby="journal-waiting">
-    <h2 id="journal-waiting" tabindex="-1">${diamond}Needs you<kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
+    <h2 id="journal-waiting" tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${diamond}<span>Needs you</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
     ${first.html}
     ${rest.length ? '<div data-needs-rows>' + rest.map(c => `<details data-evidence="needs-${e(c.entry)}" data-needs-row>
-      <summary>${diamond}<span>${e(c.question)}</span></summary>${c.html}</details>`).join('') + '</div>' : ''}
+      <summary>${e(c.question)}</summary>${c.html}</details>`).join('') + '</div>' : ''}
+    ${quiet}
     ${note}
   </section>`
 }
 
+// The one order for the owner's decisions, wherever they are listed. The owner's ruling:
+// oldest first for now (Engine seq 366). Once the Engine records what each decision blocks,
+// this becomes "blocks the most work". Oldest is the entry's journal seq; without a seq on
+// every one, its recorded time; without either, the brief's order reversed, as the brief
+// lists open decisions newest first. The array's own order is never taken as the answer.
+export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]): T[] {
+  const ranked = list.map((d, i) => ({ d, i, t: d.at ? Date.parse(d.at) : NaN }))
+  const by = ranked.every(r => Number.isSafeInteger(r.d.seq)) ? (r: typeof ranked[number]) => r.d.seq!
+    : ranked.every(r => !Number.isNaN(r.t)) ? (r: typeof ranked[number]) => r.t : null
+  return ranked.sort((a, b) => (by && by(a) !== by(b) ? by(a) - by(b) : b.i - a.i)).map(r => r.d)
+}
+
+// The owner's decisions, oldest first, split into those still open and those answered here.
+// An answer refused by the Engine is open again. Read only, every one of them is open.
+function yoursSplit(v: Extract<JournalView, { state: 'ready' }>): { open: Decision[]; settled: Decision[] } {
+  const mine = oldestFirst(v.decisions.filter(yours))
+  const isOpen = (d: Decision) => !v.sitting || !v.sitting[d.entry] || v.sitting[d.entry].state === 'refused'
+  return { open: mine.filter(isOpen), settled: mine.filter(d => !isOpen(d)) }
+}
+
 // Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
-// no options. Read only, its question; with none open, the band's heading or "Nothing needs you".
+// no options. Read only, its question; with none open, "Nothing needs you".
 export function needsYouFocus(v: JournalView | null): string | null {
   if (v?.state !== 'ready') return null
-  const mine = v.decisions.filter(yours)
-  const open = v.sitting && mine.find(d => !v.sitting![d.entry] || v.sitting![d.entry].state === 'refused')
-  if (open) return open.options.length ? `answer-${open.entry}-0` : `answer-${open.entry}-text`
-  return !v.sitting && mine.length ? `q-${mine[0].entry}` : 'journal-waiting'
+  const [first] = yoursSplit(v).open
+  if (!first) return 'journal-waiting'
+  if (!v.sitting) return `q-${first.entry}`
+  return first.options.length ? `answer-${first.entry}-0` : `answer-${first.entry}-text`
+}
+
+// Where ⌘⇧D goes from anywhere, until pull request B builds the Sitting (sitting-shortcut).
+// The open Voyage is the one the host shows, and it keeps the last one read
+// while the Engine is away, so "the Voyage last opened" is that same Voyage. With it,
+// ⌘⇧D opens its overview and moves to the band. When the Engine has recorded no Voyage,
+// none was ever opened: say so where the owner is, and go nowhere. Before the first read,
+// or when it failed, nothing is known, so open the overview, which says what is true.
+export function needsYouShortcut(v: JournalView | null): { open: true; focus: string | null } | { say: string } {
+  if (v?.state === 'empty') return { say: 'Nothing needs you' }
+  return { open: true, focus: needsYouFocus(v) }
 }
 
 // A Voyage row's secondary line, the same for every row. `voyage.list` carries no
@@ -459,7 +498,8 @@ export function journalHTML(v: JournalView | null): string {
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
   }
-  const mine = v.decisions.filter(yours), others = v.decisions.filter(d => !yours(d))
+  const others = v.decisions.filter(d => !yours(d))
+  const { open, settled } = yoursSplit(v)
   const sitting = v.sitting
   // Answers given here whose decision has left the open list.
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
@@ -467,8 +507,8 @@ export function journalHTML(v: JournalView | null): string {
   const shared = sharedSource(records(v))
   // The briefing is the crew's own handoff and what was decided; the app writes none of it.
   const briefing = (v.handoff ? handoff(v.handoff) : '') + decided(v.decided, shared)
-  const cards: Card[] = [...mine.map(d => ({ entry: d.entry, question: d.question, html: decision(d, shared, sitting) })),
-    ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
+  const card = (d: Decision): Card => ({ entry: d.entry, question: d.question, html: decision(d, shared, sitting) })
+  const done: Card[] = [...settled.map(card), ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
       html: p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p) }))]
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
@@ -477,7 +517,7 @@ export function journalHTML(v: JournalView | null): string {
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
-    ${band(cards, sitting && cards.length ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : '')}
+    ${band(open.map(card), done, sitting && open.length ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : '')}
     <div data-columns="${briefing ? 2 : 1}">
       ${briefing ? '<div data-briefing>' + briefing + '</div>' : ''}
       <div data-plan-column>
@@ -506,7 +546,7 @@ export function journalRow(v: JournalView | null): string {
 // read only or not, as a question does.
 export function journalWaiting(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
-  const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
+  const n = yoursSplit(v).open.length
   const h = v.steps.filter(s => { const st = s.assignment && standing(s.assignment, v.sitting); return st && (v.sitting ? st.open : st.waiting) }).length
   const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} handback${h === 1 ? '' : 's'}` : ''].filter(Boolean)
   if (!said.length) return ''
@@ -520,9 +560,11 @@ export function voyageRow(v: Listed): string {
 
 // A Voyage's row in the rail: its status glyph, then its title. The status word is the
 // glyph's name. Only the Voyage shown says it waits on you, from the brief already read.
-const glyph = new Map<string, Icon>([['open', 'dot'], ['held', 'pause'], ['done', 'check'], ['archived', 'archive']])
+// An open Voyage has no glyph, as its status has no word; the slot stays, so titles align.
+const glyph = new Map<string, Icon>([['held', 'pause'], ['done', 'check'], ['archived', 'archive']])
 export function railVoyage(v: { title: string; status: string }, waits = false): string {
   const words = [voyageText.get(v.status) ?? 'Unknown', waits ? 'Waits on you' : ''].filter(Boolean).join(', ')
-  return (waits ? diamond : icon(glyph.get(v.status) ?? 'voyage')) + `<span>${e(v.title)}</span>`
+  const mark = waits ? diamond : v.status === 'open' ? '<span data-glyph-slot></span>' : icon(glyph.get(v.status) ?? 'voyage')
+  return mark + `<span>${e(v.title)}</span>`
     + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }

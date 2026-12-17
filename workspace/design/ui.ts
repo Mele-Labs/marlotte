@@ -39,7 +39,6 @@ const P = {
   person: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
   diamond: '<path d="M8 3.5 12.5 8 8 12.5 3.5 8z" fill="currentColor"/>',
   sidebar: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
-  dot: '<circle cx="8" cy="8" r="2.5"/>',
   pause: '<path d="M6 5v6M10 5v6"/>',
   archive: '<path d="M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3"/>',
 }

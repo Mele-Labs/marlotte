@@ -151,7 +151,7 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
   // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Needs you<kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
+  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only · Last recorded/)
