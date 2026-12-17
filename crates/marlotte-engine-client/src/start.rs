@@ -59,23 +59,18 @@ impl EngineClient {
     /// runs only on a disposable home.
     pub async fn start_if_missing(&self, engined: Option<&Path>) -> Result<Started, ClientError> {
         let failed = |detail: String| ClientError::Unreachable(format!("The Engine isn't running and can't start: {detail}"));
-        let socket = self.socket_path();
-        let length = socket.as_os_str().len();
-        if length > SOCKET_PATH_MAX {
-            return Err(failed(format!(
-                "its socket {} would be {length} bytes, longer than the {SOCKET_PATH_MAX} macOS allows. Set {HOME_ENV} to a shorter folder, such as /tmp/mf-try.",
-                socket.display()
-            )));
+        if let Some(too_long) = self.socket_too_long() {
+            return Err(failed(too_long));
         }
         if self.is_running().await {
             return Ok(Started::AlreadyRunning);
         }
+        if let Some(refusal) = self.start_refusal(engined) {
+            return Err(failed(refusal));
+        }
         let Some(engined) = engined else {
             return Err(failed(ENGINED_NOT_FOUND.to_owned()));
         };
-        if let Some(refusal) = refusal(&self.home, is_standard_home(&self.home), engined) {
-            return Err(failed(refusal));
-        }
         let log_path = self.home.join("fleet.log");
         let log = open_log(&self.home, &log_path)
             .map_err(|e| failed(format!("{} could not be opened ({e}).", log_path.display())))?;
@@ -132,8 +127,33 @@ impl EngineClient {
     }
 }
 
-/// Why `engined` may not start on `home`: only a `marlotte-fleetd` inside an installed `Marlotte.app` runs on this Mac's
-/// own home, so a development build never opens the daily store.
+impl EngineClient {
+    /// Why this client would not start `engined` on its home, before anything runs: the socket path is too long, there
+    /// is no `marlotte-fleetd` to start, or it is not an installed app's and the home is this Mac's own.
+    pub(crate) fn start_refusal(&self, engined: Option<&Path>) -> Option<String> {
+        if let Some(too_long) = self.socket_too_long() {
+            return Some(too_long);
+        }
+        let Some(engined) = engined else {
+            return Some(ENGINED_NOT_FOUND.to_owned());
+        };
+        refusal(&self.home, is_standard_home(&self.home), engined)
+    }
+
+    fn socket_too_long(&self) -> Option<String> {
+        let socket = self.socket_path();
+        let length = socket.as_os_str().len();
+        (length > SOCKET_PATH_MAX).then(|| {
+            format!(
+                "its socket {} would be {length} bytes, longer than the {SOCKET_PATH_MAX} macOS allows. Set {HOME_ENV} to a shorter folder, such as /tmp/mf-try.",
+                socket.display()
+            )
+        })
+    }
+}
+
+/// Why `engined` may not start on `home`: only a `marlotte-fleetd` inside an installed `Marlotte.app` is started by a
+/// client on this Mac's own home, so a client never starts a development build on the daily store.
 fn refusal(home: &Path, standard: bool, engined: &Path) -> Option<String> {
     (standard && installed_app(engined).is_none()).then(|| {
         format!(
@@ -146,7 +166,7 @@ fn refusal(home: &Path, standard: bool, engined: &Path) -> Option<String> {
 
 /// The reason in `fleet.refused`, when an Engine wrote it at or after `since`, so a reason left by an earlier start is
 /// not taken for this one's.
-fn refused_since(home: &Path, since: SystemTime) -> Option<String> {
+pub(crate) fn refused_since(home: &Path, since: SystemTime) -> Option<String> {
     let path = home.join(REFUSED_FILE);
     // A file system's clock can be coarser than this one's; a second's slack still excludes an earlier start's file.
     let written = path.metadata().and_then(|meta| meta.modified()).ok()?;

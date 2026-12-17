@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::future::Future;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,13 +32,15 @@ pub fn restart_engine_after_update(updater: &Updater) -> Result<EngineRestart, U
 /// The Engine in its default home, reached over its socket.
 struct SocketEngine {
     client: EngineClient,
+    /// The `marlotte-fleetd` a client start runs: the one beside this app.
+    engined: Option<PathBuf>,
     /// The Engine [`Engine::stop`] stopped, and how it had been started, for [`Engine::start`].
     stopped: RefCell<Option<Stopped>>,
 }
 
 impl SocketEngine {
     fn at(client: EngineClient) -> Self {
-        Self { client, stopped: RefCell::new(None) }
+        Self { client, engined: find_engined(), stopped: RefCell::new(None) }
     }
 }
 
@@ -54,7 +57,8 @@ impl Engine for SocketEngine {
 
     fn stop(&self, pid: u32) -> Result<(), String> {
         let started = Instant::now();
-        let stopped = block_on(self.client.stop_pid(pid, &SystemLaunchctl, STOP_WAIT))?.map_err(|e| e.to_string())?;
+        let stopped = block_on(self.client.stop_to_restart(pid, &SystemLaunchctl, self.engined.as_deref(), STOP_WAIT))?
+            .map_err(|e| e.to_string())?;
         *self.stopped.borrow_mut() = Some(stopped);
         // `fleet.lock` is free; the process may still be on its way out.
         let deadline = started + STOP_WAIT;
@@ -69,9 +73,8 @@ impl Engine for SocketEngine {
 
     fn start(&self) -> Result<(), String> {
         let stopped = self.stopped.borrow().clone().ok_or("no Engine was stopped to start again")?;
-        let engined = find_engined();
-        let restarted =
-            block_on(self.client.restart_after(Some(&stopped), &SystemLaunchctl, engined.as_deref()))?.map_err(|e| e.to_string())?;
+        let restarted = block_on(self.client.restart_after(Some(&stopped), &SystemLaunchctl, self.engined.as_deref()))?
+            .map_err(|e| e.to_string())?;
         match restarted.mismatch {
             None => Ok(()),
             Some(mismatch) => Err(mismatch),
@@ -123,8 +126,24 @@ mod tests {
         let pid = orphan();
         assert!(kill("-0", pid).unwrap(), "running before the stop");
         let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
-        SocketEngine::at(EngineClient::at(home.path())).stop(pid).unwrap();
+        // Any file stands in for the `marlotte-fleetd` a restart would start; the stop runs none.
+        let engine = SocketEngine { engined: Some(std::env::current_exe().unwrap()), ..SocketEngine::at(EngineClient::at(home.path())) };
+        engine.stop(pid).unwrap();
         assert!(!kill("-0", pid).unwrap(), "gone once the stop returns");
+    }
+
+    #[test]
+    fn an_engine_that_could_not_be_started_again_is_not_stopped() {
+        let pid = orphan();
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let engine = SocketEngine { engined: None, ..SocketEngine::at(EngineClient::at(home.path())) };
+        let error = engine.stop(pid).unwrap_err();
+        assert!(kill("-0", pid).unwrap(), "still running after the refusal");
+        let _ = kill("-KILL", pid);
+        assert_eq!(
+            error,
+            "The Engine was not stopped, because it could not be started again: marlotte-fleetd is neither beside marlotte nor on PATH."
+        );
     }
 
     #[test]

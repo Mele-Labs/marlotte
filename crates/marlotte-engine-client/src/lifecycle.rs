@@ -12,10 +12,11 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use marlotte_engine_api::{Call, EngineStatus, EngineStatusOp, NoInput};
 
+use crate::start::refused_since;
 use crate::{is_standard_home, sha256_hex, ClientError, EngineClient, Started, START_WAIT};
 
 /// The login item's launchd label.
@@ -146,6 +147,41 @@ impl EngineClient {
         Ok(Stopped { pid, launchd })
     }
 
+    /// Stops the Engine `pid` to start it again with [`EngineClient::restart_after`]. When launchd does not run it, a
+    /// client must start it again, so if this client could not, it refuses with nothing stopped.
+    pub async fn stop_to_restart(
+        &self,
+        pid: u32,
+        launchctl: &dyn Launchctl,
+        engined: Option<&Path>,
+        wait: Duration,
+    ) -> Result<Stopped, ClientError> {
+        if owned_by(login_item(self.home()), launchctl, pid).is_none() {
+            if let Some(reason) = self.start_refusal(engined) {
+                return Err(ClientError::Unreachable(format!(
+                    "The Engine was not stopped, because it could not be started again: {reason}"
+                )));
+            }
+        }
+        self.stop_pid(pid, launchctl, wait).await
+    }
+
+    /// Stops the Engine on this home and starts it again the way it had been started, as
+    /// [`EngineClient::stop_to_restart`] and [`EngineClient::restart_after`] do; starts it when none was running.
+    pub async fn restart(
+        &self,
+        launchctl: &dyn Launchctl,
+        engined: Option<&Path>,
+        wait: Duration,
+    ) -> Result<(Option<Stopped>, Restarted), ClientError> {
+        let stopped = match self.running_status().await? {
+            None => None,
+            Some(status) => Some(self.stop_to_restart(status.pid, launchctl, engined, wait).await?),
+        };
+        let restarted = self.restart_after(stopped.as_ref(), launchctl, engined).await?;
+        Ok((stopped, restarted))
+    }
+
     /// Brings back the Engine `stopped` was: through `launchctl kickstart` when launchd ran it, else by starting
     /// `engined` as any client does, as it also does with nothing stopped. Then checks that the Engine answering is the
     /// one started, running `engined`'s bytes.
@@ -153,6 +189,7 @@ impl EngineClient {
         let launchd = stopped.and_then(|stopped| stopped.launchd.as_ref());
         let started = match launchd {
             Some(service) => {
+                let kickstarted_at = SystemTime::now();
                 let output = launchctl
                     .run(&["kickstart", service])
                     .map_err(|e| ClientError::Unreachable(format!("The Engine did not restart: launchctl did not run ({e}).")))?;
@@ -162,7 +199,7 @@ impl EngineClient {
                         output.stderr.trim()
                     )));
                 }
-                self.wait_for_socket().await?;
+                self.wait_for_socket(kickstarted_at).await?;
                 launchd_pid(launchctl, service)
             }
             None => match self.start_if_missing(engined).await? {
@@ -200,9 +237,13 @@ impl EngineClient {
         })
     }
 
-    async fn wait_for_socket(&self) -> Result<(), ClientError> {
+    /// Waits for launchd's Engine to listen, and stops waiting with its reason if it refuses to start.
+    async fn wait_for_socket(&self, since: SystemTime) -> Result<(), ClientError> {
         let deadline = Instant::now() + START_WAIT;
         while !self.is_running().await {
+            if let Some(reason) = refused_since(self.home(), since) {
+                return Err(ClientError::Unreachable(format!("The Engine did not restart: {reason}")));
+            }
             if Instant::now() >= deadline {
                 return Err(ClientError::Unreachable(format!(
                     "The Engine did not restart: its socket did not appear within {} seconds; {} says why.",
@@ -216,7 +257,9 @@ impl EngineClient {
     }
 }
 
-/// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check.
+/// Whether no Engine holds `lock`. A missing lock is free. The probe holds it for no longer than the check; an Engine
+/// that tries the lock in that instant exits 0 as if another Engine held it, and the client starting it waits out its
+/// start.
 fn lock_is_free(lock: &Path) -> io::Result<bool> {
     let file = match OpenOptions::new().write(true).open(lock) {
         Ok(file) => file,

@@ -91,13 +91,11 @@ pub async fn stop(ctx: &Ctx) -> Result<(), Failure> {
 }
 
 /// `marlotte engine restart`: stops the Engine, then starts it the way it had been started: through launchd when
-/// launchd ran it, else from beside this program. Starts it when none was running. A new Engine that is not the one
+/// launchd ran it, else from beside this program. Starts it when none was running. Stops nothing it could not start again. A new Engine that is not the one
 /// started, or not the bytes of the `marlotte-fleetd` beside this program, is a failure, said plainly.
 pub async fn restart(ctx: &Ctx) -> Result<(), Failure> {
     let client = ctx.client()?;
-    let engined = find_engined();
-    let stopped = client.stop(&SystemLaunchctl, STOP_WAIT).await?;
-    let restarted = client.restart_after(stopped.as_ref(), &SystemLaunchctl, engined.as_deref()).await?;
+    let (stopped, restarted) = client.restart(&SystemLaunchctl, find_engined().as_deref(), STOP_WAIT).await?;
     if ctx.json {
         if restarted.mismatch.is_none() {
             let result = RestartResult { stopped: stopped.as_ref().map(|s| s.pid), pid: restarted.pid, by_launchd: restarted.by_launchd };

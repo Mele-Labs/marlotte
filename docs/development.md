@@ -207,7 +207,7 @@ cargo run -p marlotte-cli -- events follow                    # CI tests only
 
 If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, run `marlotte engine stop`.
 
-Without `MARLOTTE_FLEET_HOME`, a client refuses to start a `marlotte-fleetd` that is not inside an installed `Marlotte.app`, so a development build never runs on the daily home. `marlotte-fleetd install` refuses a development build, and refuses whenever `MARLOTTE_FLEET_HOME` is set. Don't run it while you develop: from an installed app it writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
+Without `MARLOTTE_FLEET_HOME`, a client refuses to start a `marlotte-fleetd` that is not inside an installed `Marlotte.app`, so a client never starts a development build on the daily home. Running `marlotte-fleetd` directly is not guarded, so always set `MARLOTTE_FLEET_HOME` first. `marlotte-fleetd install` refuses a development build, and refuses whenever `MARLOTTE_FLEET_HOME` is set. Don't run it while you develop: from an installed app it writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
 
 ### Where data lives
 
