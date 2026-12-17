@@ -129,7 +129,7 @@ pub async fn follow(ctx: &Ctx, args: FollowArgs) -> Result<(), Failure> {
 }
 
 /// The newest event's cursor, from `fleet.status`. It is not printed, so `--json` stays events.
-async fn head(client: &EngineClient) -> Result<Cursor, Failure> {
+pub(crate) async fn head(client: &EngineClient) -> Result<Cursor, Failure> {
     let reply = client.call(Call::of::<EngineStatusOp>(&NoInput {})).await?;
     if !reply.ok {
         return Err(Failure::Reply(Box::new(reply)));

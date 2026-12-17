@@ -8,7 +8,14 @@
 //! Exit status: 0 when the reply is `ok`, 1 for an error reply, 2 when the Engine could not be reached
 //! or started, 64 when the command itself was wrong and nothing was sent.
 
+// `crew_messaging` gates the crew commands until they are promoted (crew-messaging plan §3.14.9). It is declared
+// nowhere, and a derived subcommand's cfg can't take a narrower allow.
+#![allow(unexpected_cfgs)]
+
 mod build;
+/// `crew` and `threads`, built only under `--cfg crew_messaging`.
+#[cfg(crew_messaging)]
+mod crew;
 mod events;
 mod engine;
 mod out;
@@ -72,6 +79,18 @@ enum Command {
     },
     /// Run any operation by name, for scripts. List them: marlotte call catalogue.list
     Call(CallArgs),
+    /// Roles in a Ship and the sessions that hold them.
+    #[cfg(crew_messaging)]
+    Crew {
+        #[command(subcommand)]
+        verb: crew::CrewVerb,
+    },
+    /// Threads between roles and the owner.
+    #[cfg(crew_messaging)]
+    Threads {
+        #[command(subcommand)]
+        verb: crew::ThreadsVerb,
+    },
 }
 
 #[derive(Subcommand)]
@@ -315,6 +334,10 @@ async fn run(ctx: &Ctx, command: Command) -> Result<(), Failure> {
         Command::Engine { verb: EngineVerb::Restart } => engine::restart(ctx).await,
         Command::Call(args) => call(ctx, args).await,
         Command::Build { verb: BuildVerb::Offer(args) } => build::offer(ctx, args).await,
+        #[cfg(crew_messaging)]
+        Command::Crew { verb } => crew::crew(ctx, verb).await,
+        #[cfg(crew_messaging)]
+        Command::Threads { verb } => crew::threads(ctx, verb).await,
     }
 }
 
