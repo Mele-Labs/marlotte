@@ -34,6 +34,18 @@ From the first briefing on, and in every provider, follow the [First mate commun
 
 These are project working roles. This directory does not amend the product's crew roster, design authority, engineering charter or permissions. The separate ux-reviewer is an independent reviewer.
 
+## Work efficiently
+
+Every crew role, in any harness, aims for useful progress per token. This is the owner's direction of 2026-12-17.
+
+- Keep context compact and incremental. Brief a worker with the change, the rule it must meet and the exact checks to run, and let it fetch deeper sources on demand. Don't hand it a summary of everything.
+- Use the harness's own efficiencies: background agents, resumed workers that keep their context, and parallel independent calls. Don't rebuild them with scripts.
+- Scale independent review to risk. A consequential change gets one independent review; after a fix, recheck only the fix. A routine change gets the checks only.
+- Don't duplicate an investigation or a verification. When a worker or reviewer has run a check, cite its result instead of rerunning it, unless you are the independent check.
+- Prefer deterministic checks (tests, probes, the check scripts) for mechanical work. Save model reasoning for judgment.
+- Fold new concerns into existing work. Don't open another planning exercise.
+- Record outcomes in the Engine, not every internal harness step: what was decided, accepted or changed, with its evidence. Hosted sessions record each turn's outcome, usage and state changes, and keep no transcript copy. Below Deck is where that activity is observed.
+
 ## Evidence from the transfer pilot
 
 The checkpoints describe work on a separate revision. Use the [05-X1 handoff](https://github.com/Mele-Labs/marlotte/blob/5e868896e07b9dee92426ae02ca42d9d265dbe0a/docs/handoff/05-X1.md), [v24 composition criteria](https://github.com/Mele-Labs/marlotte/blob/5e868896e07b9dee92426ae02ca42d9d265dbe0a/docs/design/conversation-composition.md) and [Voyage lessons](https://github.com/Mele-Labs/marlotte/blob/5e868896e07b9dee92426ae02ca42d9d265dbe0a/docs/voyage-lessons.md) for that work. These sources may be absent from your checkout. The pilot's design ledger was v24 while main was v23 at transfer. A checkpoint cannot change the authority on your branch. Short historical pins identify evidence that may be available only to its original reviewer.
