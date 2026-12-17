@@ -1,6 +1,6 @@
 //! U2-U12 of the crew-messaging plan (§5, U table), against disposable homes. U1, the lock, is held by
 //! `marlotte-fleetd` and tested there. The tests move a store across the last migration this build has: 2 to 4
-//! in a default build, 4 to 5 under `crew_messaging`.
+//! in a default build, 5 to 7 under `crew_messaging`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -41,6 +41,13 @@ fn home_at_previous() -> (tempfile::TempDir, PathBuf) {
     .unwrap();
     if previous() >= 4 {
         conn.execute_batch(&entry("ve_1", "k1")).unwrap();
+    }
+    // A crew store at 5 has its owner row and the token beside it, as the Engine's start settled them.
+    #[cfg(crew_messaging)]
+    if previous() >= 5 {
+        let token = crate::registry::new_token().unwrap();
+        crate::registry::insert_owner(&conn, &token).unwrap();
+        fs::write(home.join(crate::registry::OWNER_TOKEN), &token).unwrap();
     }
     (dir, home)
 }
@@ -269,7 +276,19 @@ fn write_after_upgrade(home: &Path) {
          INSERT INTO crew_message (id, thread, seq, from_party, kind, body, refs, key, canonical, posted_at)
              VALUES ('ms_1', 'th_1', 1, 'owner', 'proposal', 'Go?', '[]', 'k', '{{}}', 2);
          INSERT INTO crew_message_state (message, party) VALUES ('ms_1', 'cr_1');
-         INSERT INTO crew_agreement (message, agreed_by, agreed_at) VALUES ('ms_1', 'person:owner', 3);",
+         INSERT INTO crew_agreement (message, agreed_by, agreed_at) VALUES ('ms_1', 'person:owner', 3);
+         INSERT INTO authority_authorization (id, role, capability, scope, mode, kind, source, granted_by, reason, created_at)
+             VALUES ('au_1', 'cr_1', 'external.merge', 'ship:marlotte', 'automatic', 'one_time', 'request', 'person:owner', 'r', 3);
+         INSERT INTO authority_consumed (authorization, receipt, at) VALUES ('au_1', 'rc_2', 3);
+         INSERT INTO authority_request (id, kind, role, capability, scope, reason, not_after, state, decided_by, decided_at, created_at)
+             VALUES ('rq_1', 'capability', 'cr_1', 'external.merge', 'ship:marlotte', 'r', 9, 'allowed', 'person:owner', 3, 2);
+         INSERT INTO authority_use (id, authorization, role, binding, capability, scope, subject, subject_digest, receipt, created_at)
+             VALUES ('us_1', 'au_1', 'cr_1', 'bd_1', 'external.merge', 'ship:marlotte', '{{}}', 'd', 'rc_2', 3);
+         INSERT INTO authority_outcome (use_id, outcome, refs, receipt, recorded_at) VALUES ('us_1', 'succeeded', '[]', 'rc_2', 3);
+         INSERT INTO authority_usage (authorization, session, amount, unit, source, recorded_at)
+             VALUES ('au_1', 's', 1, 'usd_cents', 'host', 3);
+         INSERT INTO authority_log (at, kind, role, actor, data) VALUES (3, 'grant', 'cr_1', 'person:owner', '{{}}');
+         INSERT INTO authority_consequential_path (ship, path, added_by, added_at) VALUES ('marlotte', 'docs/', 'person:owner', 3);",
         h = "c".repeat(64)
     ))
     .unwrap();
@@ -308,13 +327,19 @@ fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
     let notes: Vec<_> = rows("reports").iter().map(|r| r["note"].clone()).collect();
     assert_eq!(notes.len(), 2, "the new report and the old one changed since: {notes:?}");
     assert_eq!(rows("settings")[0]["value"], "30", "the changed setting");
-    for table in ["attachments", "events", "receipts", "idempotency", "meta", "voyage_entries"] {
+    for table in ["attachments", "events", "idempotency", "meta", "voyage_entries"] {
         assert_eq!(rows(table).len(), 1, "{table}: only what came after");
     }
+    // Schema 7 adds columns to receipts, so the whole table is exported: the old receipt and the new one.
+    #[cfg(not(crew_messaging))]
+    assert_eq!(rows("receipts").len(), 1, "receipts: only what came after");
+    #[cfg(crew_messaging)]
+    assert_eq!(rows("receipts").len(), 2, "receipts: the table, its columns changed");
     #[cfg(crew_messaging)]
     for table in [
         "crew_owner", "crew_owner_replaced", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
-        "crew_message_state", "crew_agreement",
+        "crew_message_state", "crew_agreement", "authority_authorization", "authority_consumed", "authority_request",
+        "authority_use", "authority_outcome", "authority_usage", "authority_log", "authority_consequential_path",
     ] {
         assert_eq!(rows(table).len(), 1, "{table}");
     }

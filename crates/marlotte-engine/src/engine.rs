@@ -63,6 +63,15 @@ pub(crate) struct Ctx<'a> {
     pub events: Vec<Event>,
     /// Folders written in this transaction, removed if it does not commit.
     pub cleanup: Vec<PathBuf>,
+    /// The call's receipt id, for rows that name it (A-011).
+    #[cfg(crew_messaging)]
+    pub receipt: &'a str,
+    /// The authorization and rule the call ran under, written on its receipt.
+    #[cfg(crew_messaging)]
+    pub attribution: Option<(String, marlotte_engine_api::Rule)>,
+    /// Set by a refusal whose writes must commit with its receipt: a request it raised, a request it closed.
+    #[cfg(crew_messaging)]
+    pub keep: bool,
 }
 
 impl Ctx<'_> {
@@ -182,6 +191,26 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::ThreadsRead>(crate::registry::read),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsMarkRead>(crate::registry::mark_read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityGrant>(crate::registry::grant),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthoritySetMode>(crate::registry::set_mode),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityRevoke>(crate::registry::revoke),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityRequest>(crate::registry::ask),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityDecide>(crate::registry::decide),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityReleaseHold>(crate::registry::release_hold),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityHistory>(crate::registry::history),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityUse>(crate::registry::use_external),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityOutcome>(crate::registry::outcome),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityUsage>(crate::registry::usage),
     ]
 }
 
@@ -404,6 +433,12 @@ impl Engine {
             caller: caller.clone(),
             at: rfc3339(unix(now)),
             outcome: String::new(),
+            #[cfg(crew_messaging)]
+            authorization: None,
+            #[cfg(crew_messaging)]
+            rule: None,
+            #[cfg(crew_messaging)]
+            owner_channel: crate::registry::is_owner(caller).then(|| "file".to_owned()),
         };
         // A binding caller's refusal receipt names the call's key by its hash, so whoever holds the role next can
         // tell what was refused when the reply was lost (plan §3.13.2).
@@ -450,11 +485,17 @@ impl Engine {
             }
         }
         let key = key.zip(canonical.as_deref());
+        // The authorization a binding's call would run under, read before its transaction: one revoked or replaced
+        // by the time it commits refuses it (A-011, Replacement).
+        #[cfg(crew_messaging)]
+        let pre: Pre = crate::registry::preselect(&conn, caller, op.name, &call.input, unix(now));
+        #[cfg(not(crew_messaging))]
+        let pre: Pre = ();
         #[cfg(all(test, crew_messaging))]
         if let Some(hook) = self.before_write.lock().unwrap_or_else(PoisonError::into_inner).take() {
             hook();
         }
-        match self.run(&mut conn, op, call.input, caller, now, &receipt, key) {
+        match self.run(&mut conn, op, call.input, caller, now, &receipt, key, pre) {
             Ok((reply, mut events)) => {
                 if op.name == ReportsCreate::NAME {
                     // The report is saved whatever the sweep does; the hourly sweep tries again.
@@ -479,6 +520,7 @@ impl Engine {
         now: OffsetDateTime,
         receipt: &Receipt,
         key: Option<(&str, &str)>,
+        #[allow(unused_variables)] pre: Pre,
     ) -> Result<(Reply, Vec<Event>), EngineError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
         // A binding replaced while this call waited is refused here, in the transaction that would commit it.
@@ -516,8 +558,22 @@ impl Engine {
             now,
             events: Vec::new(),
             cleanup: Vec::new(),
+            #[cfg(crew_messaging)]
+            receipt: &receipt.id,
+            #[cfg(crew_messaging)]
+            attribution: None,
+            #[cfg(crew_messaging)]
+            keep: false,
         };
-        let outcome = (op.run)(&mut ctx, input).and_then(|result| {
+        // A binding's call is checked against its role's authorizations in the transaction that would commit it.
+        #[cfg(crew_messaging)]
+        let gated = crate::registry::gate(&mut ctx, op.name, &input, pre);
+        #[cfg(not(crew_messaging))]
+        let gated: Result<(), EngineError> = Ok(());
+        let ran = gated.and_then(|()| (op.run)(&mut ctx, input));
+        #[cfg(crew_messaging)]
+        let attribution = ctx.attribution.clone();
+        let outcome = ran.and_then(|result| {
             #[allow(unused_mut)]
             let mut receipt = Receipt {
                 outcome: "ok".to_owned(),
@@ -526,6 +582,10 @@ impl Engine {
             #[cfg(crew_messaging)]
             {
                 receipt.caller.key_sha256 = None;
+                if let Some((authorization, rule)) = attribution {
+                    receipt.authorization = Some(authorization);
+                    receipt.rule = Some(rule);
+                }
             }
             let reply = Reply::success(result, receipt);
             store::write_receipt(&tx, &reply.receipt, unix(now))?;
@@ -534,6 +594,20 @@ impl Engine {
             }
             Ok(reply)
         });
+        // A refusal that raised or closed a request commits it, with its receipt, so the request outlives the
+        // refused call. The key is not remembered: the same call may be made again once the owner answers.
+        #[cfg(crew_messaging)]
+        let outcome = match outcome {
+            Err(error) if ctx.keep => {
+                let mut receipt = Receipt { outcome: error.code.as_str().to_owned(), ..receipt.clone() };
+                if let Some((authorization, rule)) = ctx.attribution.clone() {
+                    receipt.authorization = Some(authorization);
+                    receipt.rule = Some(rule);
+                }
+                store::write_receipt(&tx, &receipt, unix(now)).map(|()| Reply::failure(error, receipt))
+            }
+            outcome => outcome,
+        };
         let Ctx { events, cleanup, .. } = ctx;
         match outcome.and_then(|reply| tx.commit().internal().map(|()| reply)) {
             Ok(reply) => Ok((reply, events)),
@@ -569,6 +643,9 @@ impl Engine {
             caller,
             at: rfc3339(unix(now)),
             outcome: String::new(),
+            authorization: None,
+            rule: None,
+            owner_channel: None,
         };
         let admitted =
             self.refusals.lock().unwrap_or_else(PoisonError::into_inner).admit(refusal.pool, &refusal.token_sha256, unix(now));
@@ -701,6 +778,12 @@ impl Engine {
         })
     }
 }
+
+/// The authorization `dispatch` read for a binding's call before its transaction began.
+#[cfg(crew_messaging)]
+type Pre = Option<String>;
+#[cfg(not(crew_messaging))]
+type Pre = ();
 
 /// Writes a refused call's receipt and builds its reply. The reply goes out even if the receipt
 /// cannot be written, since the store is then what failed.
@@ -917,5 +1000,70 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert!(matches!(&bindings[..], [Some(x), Some(y)] if x.starts_with("bd_") && y.starts_with("bd_") && x != y), "{bindings:?}");
+    }
+
+    /// A-011, Replacement, with the order forced: the owner replaces the row a call was preselected under after
+    /// it was read and before the call's write transaction began. The call is refused with
+    /// `authorization_revoked`, writes nothing, and keeps its receipt; a retry runs under the successor.
+    #[cfg(crew_messaging)]
+    #[test]
+    fn a_call_whose_authorization_is_replaced_before_it_commits_is_refused_as_revoked() {
+        use marlotte_engine_api::{Credential, ErrorCode};
+        use serde_json::json;
+
+        use crate::registry::sha256_hex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+        let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
+        let call = |engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str| {
+            engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller)
+        };
+        let register = json!({ "scope": { "ship": "marlotte" }, "role": "first-mate", "title": "First mate" });
+        assert!(call(&engine, &owner, "crew.register", register, "register").ok);
+        let input = json!({
+            "scope": { "ship": "marlotte" }, "role": "first-mate", "provider": "Anthropic", "harness": "Claude Code",
+            "label": "test", "token_sha256": sha256_hex(b"token-a"),
+        });
+        let claimed = call(&engine, &session, "crew.claim", input, "claim").result.unwrap();
+        assert!(call(&engine, &owner, "crew.bind", json!({ "claim": claimed["claim"], "code": claimed["code"] }), "bind").ok);
+        let row: String = engine
+            .lock_db()
+            .query_row(
+                "SELECT id FROM authority_authorization WHERE capability = 'voyage.write' AND revoked_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (home, hook_owner, flag, replaced) = (dir.path().to_owned(), owner.clone(), ran.clone(), row.clone());
+        *engine.before_write.lock().unwrap() = Some(Box::new(move || {
+            let other = Engine::open(&home).unwrap();
+            let set = json!({ "authorization": replaced, "mode": "automatic", "reason": "Same mode, new row." });
+            assert!(other.dispatch(Call::new("authority.set_mode", set).with_idempotency_key("set"), &hook_owner).ok);
+            flag.store(true, Ordering::SeqCst);
+        }));
+        let holder = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"token-a") }, Some(501));
+        let record = json!({
+            "voyage": "in-flight", "kind": "voyage", "level": "recorded",
+            "body": { "title": "In flight", "goal": "Prove the replacement check", "status": "open" },
+        });
+        let reply = call(&engine, &holder, "voyage.record", record.clone(), "between");
+        assert!(ran.load(Ordering::SeqCst), "the replacement landed between the read and the write");
+        let error = reply.error.unwrap_or_else(|| panic!("a call under a replaced row committed: {:?}", reply.result));
+        assert_eq!((error.code, &error.details["reason"]), (ErrorCode::Refused, &json!("authorization_revoked")));
+        assert_eq!(error.details["authorization"], json!(row));
+        {
+            let conn = engine.lock_db();
+            let entries: i64 = conn.query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get(0)).unwrap();
+            assert_eq!(entries, 0, "nothing written");
+            let kept: i64 = conn.query_row("SELECT count(*) FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0)).unwrap();
+            assert_eq!(kept, 1, "the refusal's receipt is kept");
+        }
+        // Tried again, the call runs under the successor.
+        assert!(call(&engine, &holder, "voyage.record", record, "again").ok);
     }
 }

@@ -9,9 +9,11 @@ mod events;
 mod narrative;
 #[allow(unexpected_cfgs)]
 mod ops;
+#[allow(unexpected_cfgs)]
 mod protocol;
 mod reports;
 mod settings;
+#[allow(unexpected_cfgs)]
 mod voyage;
 
 pub use caller::{

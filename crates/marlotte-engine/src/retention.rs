@@ -1,5 +1,6 @@
 //! The retention sweep: old reports removed whole, attachments pruned past the size cap, and old
 //! events, receipts and idempotency keys dropped.
+#![allow(unexpected_cfgs)]
 
 use std::fs;
 use std::io;
@@ -41,6 +42,19 @@ fn size(bytes: u64) -> String {
     }
     format!("{bytes} bytes")
 }
+
+#[cfg(not(crew_messaging))]
+const RECEIPTS_SWEEP: &str = "DELETE FROM receipts WHERE at < ?1";
+/// Authority's receipts are kept whole (A-011): an authority operation's, one that ran under an authorization, and
+/// any an authority record names, so the append-only record never points at a receipt that's gone.
+#[cfg(crew_messaging)]
+const RECEIPTS_SWEEP: &str = "DELETE FROM receipts WHERE at < ?1
+     AND op NOT LIKE 'authority.%' AND authorization IS NULL
+     AND id NOT IN (SELECT receipt FROM authority_log WHERE receipt IS NOT NULL
+                    UNION SELECT receipt FROM authority_consumed WHERE receipt IS NOT NULL
+                    UNION SELECT receipt FROM authority_request WHERE receipt IS NOT NULL
+                    UNION SELECT receipt FROM authority_use WHERE receipt IS NOT NULL
+                    UNION SELECT receipt FROM authority_outcome WHERE receipt IS NOT NULL)";
 
 pub(crate) fn sweep(
     conn: &mut Connection,
@@ -103,7 +117,7 @@ pub(crate) fn sweep(
 
     let receipt_cutoff = now_secs.saturating_sub(RECEIPT_DAYS * DAY_SECS);
     swept.receipts_removed = tx
-        .prepare_cached("DELETE FROM receipts WHERE at < ?1")
+        .prepare_cached(RECEIPTS_SWEEP)
         .and_then(|mut stmt| stmt.execute([receipt_cutoff]))
         .internal()? as u64;
     tx.prepare_cached("DELETE FROM idempotency WHERE at < ?1")

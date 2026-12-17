@@ -204,8 +204,8 @@ operation!(
     CrewRoles, "crew.roles", 1, None, false, ListRoles, Roles
 );
 operation!(
-    /// Registers a role in a Ship. The owner's alone.
-    CrewRegister, "crew.register", 1, Some(Permission::CrewAdmin), true, RegisterRole, Registered
+    /// Registers a role in a Ship. The owner, or a role whose `crew.roles` authorization allows it (A-011).
+    CrewRegister, "crew.register", 1, Some(Permission::CrewRoles), true, RegisterRole, Registered
 );
 operation!(
     /// Asks for a role with a token's hash. Open to any caller: a claim grants nothing until the owner binds it.
@@ -213,7 +213,7 @@ operation!(
 );
 operation!(
     /// Binds a pending claim whose code matches, ending and revoking the role's previous binding in the same commit.
-    CrewBind, "crew.bind", 1, Some(Permission::CrewAdmin), true, BindClaim, Bound
+    CrewBind, "crew.bind", 1, Some(Permission::CrewBind), true, BindClaim, Bound
 );
 operation!(
     /// Ends a binding. Its holder or the owner.

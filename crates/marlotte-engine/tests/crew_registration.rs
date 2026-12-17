@@ -120,13 +120,13 @@ fn owner_row(home: &Path) -> Option<String> {
 // ---- Step 5: the owner token ----
 
 #[test]
-fn r1_an_asserted_owner_never_holds_crew_admin_and_the_token_does() {
+fn r1_an_asserted_owner_never_holds_crew_roles_and_the_token_does() {
     let (dir, engine) = home();
     let input = json!({ "scope": { "ship": SHIP }, "role": "first-mate", "title": "First mate" });
     for caller in [asserted(CallerKind::Person, "owner"), asserted(CallerKind::Service, "owner")] {
         let reply = call(&engine, &caller, "crew.register", input.clone(), Some("r1"));
         refused(&reply, ErrorCode::Forbidden, None);
-        assert!(reply.error.unwrap().message.contains("crew.admin"));
+        assert!(reply.error.unwrap().message.contains("crew.roles"));
     }
     let forbidden = receipts(dir.path(), "forbidden");
     assert_eq!(forbidden.len(), 2, "each refusal leaves a receipt");
@@ -419,7 +419,8 @@ fn r4_r5_a_bind_ends_the_old_binding_and_its_token_in_the_same_commit() {
     let a = holder("token-a");
     assert!(post(&engine, &a, "a-1").ok, "a live binding writes to the journal");
     refused(&call(&engine, &a, "reports.create", json!({}), Some("r")), ErrorCode::Forbidden, None);
-    refused(&call(&engine, &a, "crew.register", json!({}), Some("x")), ErrorCode::Forbidden, None);
+    // A-011: First mate holds `crew.roles` by default, so its register gets past the gate to the input check.
+    refused(&call(&engine, &a, "crew.register", json!({}), Some("x")), ErrorCode::BadInput, None);
 
     // A newer claim expires the older pending one, so binding the older is stale.
     let (stale_claim, stale_code) = claim(&engine, "first-mate", "token-b");
@@ -531,7 +532,9 @@ fn a_binding_is_released_by_its_holder_or_the_owner_once() {
 
     let page = ok(call(&engine, &owner(dir.path()), "events.since", json!({}), None));
     let kinds: Vec<&str> = page["events"].as_array().unwrap().iter().map(|e| e["type"].as_str().unwrap()).collect();
-    assert_eq!(kinds, ["crew.claimed", "crew.bound", "crew.released", "crew.claimed", "crew.bound", "crew.released"]);
+    // Each claim is also an A-011 `bind` request, closed allowed by the bind.
+    let round = ["crew.claimed", "authority.requested", "authority.request_closed", "crew.bound", "crew.released"];
+    assert_eq!(kinds, [round, round].concat());
 }
 
 #[test]

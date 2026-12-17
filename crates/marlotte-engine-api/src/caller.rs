@@ -79,15 +79,19 @@ pub enum Permission {
     VoyageRead,
     #[serde(rename = "voyage.write")]
     VoyageWrite,
-    /// Writing the owner-facing narrative. Never an asserted caller's: only the owner, proved by the owner token,
-    /// and a binding of the First mate role, whose role the Engine read from the binding (`Grants::binding`).
+    /// Writing the owner-facing narrative (A-011 `narrative.write`). Never an asserted caller's. The owner holds it;
+    /// a binding passes this gate and its role's authorization decides.
     #[serde(rename = "narrative.write")]
     NarrativeWrite,
-    /// Registering roles and binding claims. Only the owner, proved by the owner token, holds it; an asserted
-    /// caller never does.
+    /// Registering roles (A-011 `crew.roles`). The owner holds it; a binding passes this gate and its role's
+    /// authorization decides. An asserted caller never holds it.
     #[cfg(crew_messaging)]
-    #[serde(rename = "crew.admin")]
-    CrewAdmin,
+    #[serde(rename = "crew.roles")]
+    CrewRoles,
+    /// Binding a claim, or replacing or removing a holder (A-011 `crew.bind`). Held as `crew.roles` is.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "crew.bind")]
+    CrewBind,
     /// Listing and reading the caller's own threads. Proved callers only: the owner and live bindings.
     #[cfg(crew_messaging)]
     #[serde(rename = "threads.read")]
@@ -121,7 +125,9 @@ impl Permission {
             Permission::VoyageWrite => "voyage.write",
             Permission::NarrativeWrite => "narrative.write",
             #[cfg(crew_messaging)]
-            Permission::CrewAdmin => "crew.admin",
+            Permission::CrewRoles => "crew.roles",
+            #[cfg(crew_messaging)]
+            Permission::CrewBind => "crew.bind",
             #[cfg(crew_messaging)]
             Permission::ThreadsRead => "threads.read",
             #[cfg(crew_messaging)]
@@ -129,10 +135,6 @@ impl Permission {
         }
     }
 }
-
-/// The crew role whose binding may write the owner-facing narrative.
-#[cfg(crew_messaging)]
-pub const FIRST_MATE: &str = "first-mate";
 
 /// The permissions a listener resolved for a caller. A socket caller holds them all; the network
 /// listener grants what the device was paired with.
@@ -148,32 +150,33 @@ impl Grants {
         Self::default()
     }
 
-    /// The owner's, proved by the owner token: every permission, `narrative.write`, `crew.admin` and `threads.*`
-    /// included.
+    /// The owner's, proved by the owner token: every permission, `narrative.write`, `crew.roles`, `crew.bind` and
+    /// `threads.*` included.
     #[cfg(crew_messaging)]
     pub fn owner() -> Self {
         Permission::ALL
             .into_iter()
-            .chain([Permission::NarrativeWrite, Permission::CrewAdmin, Permission::ThreadsRead, Permission::ThreadsWrite])
+            .chain([Permission::NarrativeWrite, Permission::CrewRoles, Permission::CrewBind, Permission::ThreadsRead, Permission::ThreadsWrite])
             .collect()
     }
 
-    /// A live crew binding's: its Voyage work, its own threads and the event stream filtered to what it may see,
-    /// nothing of the owner's (plan §3.13.3). Only the First mate's binding also writes the owner-facing
-    /// narrative (`narrative.write`); every other role reads it with `voyage.read`. `role` is the name the Engine
-    /// read from the binding's registration, never one the caller supplied.
+    /// A live crew binding's gates: its Voyage work, its own threads, the event stream filtered to what it may see,
+    /// and the gates its role's authorizations decide past (A-011): settings, roles, binding and the narrative.
+    /// Passing a gate grants nothing; the Engine checks the role's authorization in the call's write transaction.
     #[cfg(crew_messaging)]
-    pub fn binding(role: &str) -> Self {
-        let narrates = (role == FIRST_MATE).then_some(Permission::NarrativeWrite);
+    pub fn binding() -> Self {
         [
             Permission::EventsRead,
             Permission::VoyageRead,
             Permission::VoyageWrite,
             Permission::ThreadsRead,
             Permission::ThreadsWrite,
+            Permission::SettingsWrite,
+            Permission::CrewRoles,
+            Permission::CrewBind,
+            Permission::NarrativeWrite,
         ]
         .into_iter()
-        .chain(narrates)
         .collect()
     }
 

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 
 use marlotte_engine_api::{
     Caller, EngineError, ErrorCode, EvidenceRef, ListThreads, MarkRead, MarkedRead, MessageKind, MessageRef, MessageShown,
-    MessageState, OpenThread, Opened, Participant, Permission, PostMessage, Posted, ReadThread, ThreadMessages,
+    MessageState, OpenThread, Opened, Participant, PostMessage, Posted, ReadThread, ThreadMessages,
     ThreadOpenedData, ThreadPostedData, ThreadScope, ThreadShown, Threads, With, OWNER_PARTY, THREAD_OPENED,
     THREAD_POSTED,
 };
@@ -34,7 +34,7 @@ pub(crate) fn party_of(db: &Connection, caller: &Caller) -> Result<Option<String
     if let Some(binding) = &caller.binding {
         return db.query_row("SELECT role FROM crew_binding WHERE id = ?1", [binding], |r| r.get(0)).optional().internal();
     }
-    if caller.authenticated && caller.grants.allows(Permission::CrewAdmin) {
+    if caller.authenticated {
         return Ok(Some(OWNER_PARTY.to_owned()));
     }
     Ok(None)
@@ -495,9 +495,9 @@ pub(crate) fn thread_parties(data: &serde_json::Value) -> HashSet<&str> {
 pub enum Audience {
     /// The owner: every event.
     Owner,
-    /// A live binding: thread events of its own threads, and no claim codes.
+    /// A live binding: thread events of its own threads, authority events about its own role, and no claim codes.
     Binding { binding: String, party: String },
-    /// A caller that presented no credential, such as `app:observer`: no thread events, and no claim codes.
+    /// A caller that presented no credential, such as `app:observer`: no thread or authority events, and no claim codes.
     Unauthenticated,
 }
 
@@ -513,10 +513,13 @@ impl Audience {
     /// Whether this reader is shown `event`.
     pub fn sees(&self, event: &marlotte_engine_api::Event) -> bool {
         let thread = event.kind.starts_with("thread.");
+        // Authority events name the role they are about: a binding sees its own role's (A-011).
+        let authority = event.kind.starts_with("authority.");
         match self {
             Audience::Owner => true,
-            Audience::Unauthenticated => !thread,
+            Audience::Unauthenticated => !thread && !authority,
             Audience::Binding { party, .. } if thread => thread_parties(&event.data).contains(party.as_str()),
+            Audience::Binding { party, .. } if authority => event.data["role"]["id"].as_str() == Some(party.as_str()),
             Audience::Binding { .. } => event.kind != "crew.claimed",
         }
     }

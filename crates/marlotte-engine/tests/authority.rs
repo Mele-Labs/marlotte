@@ -1,0 +1,796 @@
+//! Delegated authority through `dispatch` (A-011): the defaults a first binding gets, the four modes, the owner's
+//! answers and one-time allowances, replacement and revocation, delegation limits, external merges and paid runs,
+//! outcomes, receipts and history.
+#![allow(unexpected_cfgs)]
+#![cfg(crew_messaging)]
+
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+
+use marlotte_engine::api::{Call, Caller, Credential, ErrorCode, Reply};
+use marlotte_engine::registry::sha256_hex;
+use marlotte_engine::{Engine, ManualClock};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+const SHIP: &str = "marlotte";
+
+struct Home {
+    dir: TempDir,
+    clock: Arc<ManualClock>,
+    engine: Engine,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let clock = Arc::new(ManualClock::new(time::OffsetDateTime::now_utc()));
+        let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+        Self { dir, clock, engine }
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn owner(&self) -> Caller {
+        let token = fs::read_to_string(self.path().join("owner.token")).unwrap();
+        Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.as_bytes()) }, Some(501))
+    }
+
+    fn call(&self, caller: &Caller, op: &str, input: Value, key: Option<&str>) -> Reply {
+        let mut call = Call::new(op, input);
+        if let Some(key) = key {
+            call = call.with_idempotency_key(key);
+        }
+        self.engine.dispatch(call, caller)
+    }
+
+    fn owner_call(&self, op: &str, input: Value, key: &str) -> Value {
+        ok(self.call(&self.owner(), op, input, Some(key)))
+    }
+
+    /// Registers `name`, claims it with `token` and binds it: the role id, the binding id and its caller.
+    fn crew(&self, name: &str, token: &str) -> (String, String, Caller) {
+        let role = self.owner_call("crew.register", json!({ "scope": { "ship": SHIP }, "role": name, "title": name }), &format!("reg-{name}"))["role"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let session = Caller::socket(marlotte_engine::api::CallerKind::Agent, "session", Some(501));
+        let claim = ok(self.call(
+            &session,
+            "crew.claim",
+            json!({
+                "scope": { "ship": SHIP }, "role": name, "provider": "Anthropic", "harness": "Claude Code",
+                "label": name, "token_sha256": sha256_hex(token.as_bytes()),
+            }),
+            Some(&format!("claim-{name}")),
+        ));
+        let bound = self.owner_call("crew.bind", json!({ "claim": claim["claim"], "code": claim["code"] }), &format!("bind-{name}"));
+        let caller = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(token.as_bytes()) }, Some(501));
+        (role, bound["binding"].as_str().unwrap().to_owned(), caller)
+    }
+
+    fn db(&self) -> Connection {
+        Connection::open(self.path().join("fleet.sqlite")).unwrap()
+    }
+
+    /// The live row for `capability` held by `role`.
+    fn row(&self, role: &str, capability: &str) -> Option<(String, String, String, bool)> {
+        self.db()
+            .query_row(
+                "SELECT id, scope, mode, held FROM authority_authorization
+                 WHERE role = ?1 AND capability = ?2 AND kind = 'standing' AND revoked_at IS NULL",
+                [role, capability],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? == 1)),
+            )
+            .ok()
+    }
+
+    fn row_role(&self, binding: &str) -> String {
+        self.db().query_row("SELECT role FROM crew_binding WHERE id = ?1", [binding], |r| r.get(0)).unwrap()
+    }
+
+    fn logged(&self, kind: &str) -> i64 {
+        self.db().query_row("SELECT count(*) FROM authority_log WHERE kind = ?1", [kind], |r| r.get(0)).unwrap()
+    }
+
+    fn requests(&self, role: &str, state: &str) -> Vec<String> {
+        let db = self.db();
+        let mut stmt = db.prepare("SELECT id FROM authority_request WHERE role = ?1 AND state = ?2 ORDER BY id").unwrap();
+        stmt.query_map([role, state], |r| r.get(0)).unwrap().map(Result::unwrap).collect()
+    }
+}
+
+#[track_caller]
+fn ok(reply: Reply) -> Value {
+    assert!(reply.ok, "refused: {:?}", reply.error);
+    reply.result.unwrap()
+}
+
+#[track_caller]
+fn refused(reply: &Reply, code: ErrorCode, reason: &str) -> Value {
+    let Some(error) = reply.error.as_ref() else { panic!("not refused: {:?}", reply.result) };
+    assert_eq!(error.code, code, "{error:?}");
+    assert_eq!(error.details["reason"], json!(reason), "{error:?}");
+    assert!(reply.result.is_none());
+    serde_json::to_value(&error.details).unwrap()
+}
+
+fn record(slug: &str, status: &str) -> Value {
+    json!({
+        "voyage": slug, "kind": "voyage", "level": "recorded",
+        "body": { "title": "Authority", "goal": "Prove the modes", "status": status },
+    })
+}
+
+fn passing(head: &str, patch: &str, declared: &str, labels: Value) -> Value {
+    let fact = json!({ "head": head, "base": "b0", "state": "passed" });
+    json!({
+        "ci": fact, "reviews": fact, "findings": fact, "scope": fact,
+        "classification": { "head": head, "base": "b0", "declared": declared },
+        "paths": [{ "path": "crates/marlotte-app/src/lib.rs" }], "labels": labels, "patch_id": patch,
+    })
+}
+
+fn merge(binding: &str, head: &str, facts: Value) -> Value {
+    json!({
+        "binding": binding, "capability": "external.merge", "scope": format!("ship:{SHIP}"),
+        "subject": { "repository": "Mele-Labs/marlotte", "pull_request": 7, "head": head }, "facts": facts,
+    })
+}
+
+// ---- Defaults and the four modes ----
+
+#[test]
+fn a_first_binding_gets_its_defaults_live_and_each_mode_does_what_it_says() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, ux_caller) = h.crew("ux-principal", "ux-token");
+
+    // First mate's defaults, not held: a first bind is the owner's act.
+    for (capability, mode) in [
+        ("voyage.read", "automatic"),
+        ("voyage.write", "automatic"),
+        ("threads", "automatic"),
+        ("assignments.manage", "automatic"),
+        ("narrative.write", "automatic"),
+        ("voyage.close", "notify"),
+        ("crew.bind", "notify"),
+        ("crew.roles", "notify"),
+        ("authority.delegate", "notify"),
+        ("ship.settings", "notify"),
+        ("external.merge", "notify"),
+        ("app.settings", "approval_required"),
+        ("external.release", "approval_required"),
+    ] {
+        let row = h.row(&fm, capability).unwrap_or_else(|| panic!("{capability}"));
+        assert_eq!((row.2.as_str(), row.3), (mode, false), "{capability}");
+    }
+    assert!(h.row(&fm, "external.paid_runs").is_none(), "paid runs are never a default");
+    assert_eq!(h.row(&ux, "crew.roles").unwrap().2, "prohibited");
+    assert!(h.row(&ux, "external.paid_runs").is_none());
+
+    // automatic: runs and tells no one.
+    ok(h.call(&first_mate, "voyage.record", record("modes", "open"), Some("auto")));
+    assert_eq!(h.logged("authority.used"), 0);
+
+    // notify: runs and tells the owner.
+    ok(h.call(&first_mate, "voyage.record", record("modes", "done"), Some("notify")));
+    assert_eq!(h.logged("authority.used"), 1);
+
+    // approval_required: refused, and the request it raised waits for the owner.
+    let details = refused(&h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 30 }), Some("approval")), ErrorCode::Refused, "approval_required");
+    let request = details["request"].as_str().unwrap();
+    assert!(request.starts_with("rq_"));
+    assert!(h.requests(&fm, "pending").contains(&request.to_owned()));
+
+    // prohibited: refused, with no request.
+    let pending = h.requests(&ux, "pending").len();
+    refused(&h.call(&ux_caller, "crew.register", json!({ "scope": { "ship": SHIP }, "role": "x", "title": "X" }), Some("never")), ErrorCode::Refused, "prohibited");
+    assert_eq!(h.requests(&ux, "pending").len(), pending);
+}
+
+#[test]
+fn a_role_with_no_row_for_a_capability_is_forbidden_with_no_authorization() {
+    let h = Home::new();
+    let (_, binding, ux) = h.crew("ux-principal", "ux-token");
+    let input = json!({
+        "binding": binding, "capability": "external.paid_runs", "scope": format!("ship:{SHIP}"),
+        "subject": { "provider": "anthropic", "session": "s1" },
+    });
+    refused(&h.call(&ux, "authority.use", input, Some("paid")), ErrorCode::Forbidden, "no_authorization");
+}
+
+#[test]
+fn an_unknown_capability_scope_or_mode_is_bad_input() {
+    let h = Home::new();
+    let (fm, _, _) = h.crew("first-mate", "fm-token");
+    for (capability, scope, mode) in [("voyage.erase", "app", "automatic"), ("voyage.read", "galaxy:1", "automatic"), ("voyage.read", "app", "sometimes")] {
+        let input = json!({ "role": fm, "capability": capability, "scope": scope, "mode": mode, "reason": "test" });
+        let reply = h.call(&h.owner(), "authority.grant", input, Some(&format!("bad-{capability}-{scope}-{mode}")));
+        assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput), "{reply:?}");
+    }
+}
+
+// ---- Replacement, revocation and delegation ----
+
+#[test]
+fn set_mode_replaces_the_row_and_revoke_cascades_to_what_was_delegated_from_it() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, ux_caller) = h.crew("ux-principal", "ux-token");
+
+    // First mate gives UX crew.roles at no more than its own notify.
+    let input = |mode: &str| json!({ "role": ux, "capability": "crew.roles", "scope": format!("ship:{SHIP}"), "mode": mode, "reason": "Let UX register reviewers." });
+    let more = h.call(&first_mate, "authority.grant", input("automatic"), Some("more"));
+    refused(&more, ErrorCode::Refused, "escalation_requires_owner");
+    let release = h.call(&first_mate, "authority.grant", json!({ "role": ux, "capability": "external.release", "scope": format!("ship:{SHIP}"), "mode": "approval_required", "reason": "x" }), Some("release"));
+    refused(&release, ErrorCode::Refused, "escalation_requires_owner");
+    let selfish = h.call(&first_mate, "authority.grant", json!({ "role": fm, "capability": "crew.roles", "scope": format!("ship:{SHIP}"), "mode": "automatic", "reason": "x" }), Some("self"));
+    refused(&selfish, ErrorCode::Refused, "escalation_requires_owner");
+
+    // UX's own crew.roles is Never. A delegated row beside it would lift the block, so only the owner can.
+    refused(&h.call(&first_mate, "authority.grant", input("notify"), Some("over-never")), ErrorCode::Refused, "escalation_requires_owner");
+    let (never, ..) = h.row(&ux, "crew.roles").unwrap();
+    h.owner_call("authority.set_mode", json!({ "authorization": never, "mode": "notify", "reason": "UX may register reviewers." }), "ux-own");
+
+    let child = ok(h.call(&first_mate, "authority.grant", input("notify"), Some("child")));
+    let child_id = child["authorization"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(child["authorization"]["source"], json!("delegated"));
+
+    // The owner changes First mate's crew.roles by replacement: the old row is revoked and the new one names it.
+    let (old, ..) = h.row(&fm, "crew.roles").unwrap();
+    let set = h.owner_call("authority.set_mode", json!({ "authorization": old, "mode": "approval_required", "reason": "Ask me first." }), "set");
+    let new = set["authorization"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(set["replaced"], json!(old));
+    assert_eq!(set["authorization"]["replaces"], json!(old));
+    assert_eq!(set["authorization"]["scope"], json!(format!("ship:{SHIP}")), "every other field is copied");
+    let (live, _, mode, _) = h.row(&fm, "crew.roles").unwrap();
+    assert_eq!((live.as_str(), mode.as_str()), (new.as_str(), "approval_required"));
+    let gone: Option<i64> = h.db().query_row("SELECT revoked_at FROM authority_authorization WHERE id = ?1", [&old], |r| r.get(0)).unwrap();
+    assert!(gone.is_some(), "the replaced row is kept, revoked");
+    // The child no longer exceeds its giver only by clamping: it is replaced too, at no more than approval_required.
+    let child_mode: (Option<i64>, String) = h
+        .db()
+        .query_row("SELECT revoked_at, mode FROM authority_authorization WHERE id = ?1", [&child_id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert!(child_mode.0.is_some(), "the child was replaced");
+    let successor: String = h.db().query_row("SELECT mode FROM authority_authorization WHERE replaces = ?1 AND revoked_at IS NULL", [&child_id], |r| r.get(0)).unwrap();
+    assert_eq!(successor, "approval_required");
+
+    // Revoking the giver's row revokes what hangs from it.
+    let revoked = h.owner_call("authority.revoke", json!({ "authorization": new, "reason": "No more." }), "revoke");
+    assert!(revoked["revoked"].as_array().unwrap().len() >= 2, "{revoked}");
+    let live_children: i64 = h
+        .db()
+        .query_row("SELECT count(*) FROM authority_authorization WHERE source = 'delegated' AND revoked_at IS NULL", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(live_children, 0);
+    refused(
+        &h.call(&first_mate, "crew.register", json!({ "scope": { "ship": SHIP }, "role": "y", "title": "Y" }), Some("after")),
+        ErrorCode::Forbidden,
+        "no_authorization",
+    );
+    let _ = ux_caller;
+}
+
+/// A session's claim on `name` in `ship`, as `crew.bind` takes it.
+fn claim(h: &Home, ship: &str, name: &str, token: &str) -> Value {
+    let session = Caller::socket(marlotte_engine::api::CallerKind::Agent, "session", Some(501));
+    let claim = ok(h.call(
+        &session,
+        "crew.claim",
+        json!({
+            "scope": { "ship": ship }, "role": name, "provider": "Anthropic", "harness": "Claude Code",
+            "label": name, "token_sha256": sha256_hex(token.as_bytes()),
+        }),
+        Some(&format!("claim-{ship}-{name}-{token}")),
+    ));
+    json!({ "claim": claim["claim"], "code": claim["code"] })
+}
+
+#[test]
+fn only_the_owner_binds_first_mate_in_any_scope() {
+    let h = Home::new();
+    let (_, _, first_mate) = h.crew("first-mate", "fm-token");
+    // A new holder of this Ship's First mate role.
+    let here = claim(&h, SHIP, "first-mate", "fm-next");
+    refused(&h.call(&first_mate, "crew.bind", here, Some("bind-here")), ErrorCode::Refused, "escalation_requires_owner");
+    // First mate in another Ship.
+    h.owner_call("crew.register", json!({ "scope": { "ship": "elsewhere" }, "role": "first-mate", "title": "First mate" }), "reg-elsewhere");
+    let there = claim(&h, "elsewhere", "first-mate", "fm-there");
+    refused(&h.call(&first_mate, "crew.bind", there.clone(), Some("bind-there")), ErrorCode::Refused, "escalation_requires_owner");
+    // The owner can.
+    h.owner_call("crew.bind", there, "owner-there");
+}
+
+#[test]
+fn a_handoff_rebinds_first_mate_and_keeps_its_narrative_row() {
+    let h = Home::new();
+    let (fm, _, old) = h.crew("first-mate", "fm-token");
+    let (before, scope, mode, held) = h.row(&fm, "narrative.write").unwrap();
+    assert_eq!((scope.as_str(), mode.as_str(), held), (format!("ship:{SHIP}").as_str(), "automatic", false));
+    let (ux, ..) = h.crew("ux-principal", "ux-token");
+    assert!(h.row(&ux, "narrative.write").is_none(), "no other role holds it by default");
+
+    h.owner_call("crew.bind", claim(&h, SHIP, "first-mate", "fm-next"), "handoff");
+    let (after, ..) = h.row(&fm, "narrative.write").unwrap();
+    assert_eq!(after, before, "the row is the role's, not the binding's");
+    refused(&h.call(&old, "voyage.record", record("handoff", "open"), Some("old")), ErrorCode::Forbidden, "binding_ended");
+    let new = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"fm-next") }, Some(501));
+    ok(h.call(&new, "voyage.record", record("handoff", "open"), Some("new")));
+}
+
+#[test]
+fn a_role_never_lifts_its_own_never() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    // Lowering to Never is the role's own call.
+    let (app, ..) = h.row(&fm, "app.settings").unwrap();
+    let never = ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": app, "mode": "prohibited", "reason": "Not mine." }), Some("lower")));
+    let never = never["authorization"]["id"].as_str().unwrap().to_owned();
+    // Revoking it, or narrowing it, would lift the block: the owner's call.
+    refused(&h.call(&first_mate, "authority.revoke", json!({ "authorization": never, "reason": "x" }), Some("lift")), ErrorCode::Refused, "escalation_requires_owner");
+    let (ship, ..) = h.row(&fm, "ship.settings").unwrap();
+    let ship_never = ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": ship, "mode": "prohibited", "reason": "x" }), Some("lower-ship")));
+    let ship_never = ship_never["authorization"]["id"].as_str().unwrap().to_owned();
+    refused(
+        &h.call(&first_mate, "authority.set_mode", json!({ "authorization": ship_never, "mode": "prohibited", "scope": "voyage:one", "reason": "x" }), Some("narrow")),
+        ErrorCode::Refused,
+        "escalation_requires_owner",
+    );
+    assert_eq!(h.row(&fm, "app.settings").unwrap().0, never, "the Never stands");
+    // Revoking a row that isn't a Never is still the role's own call.
+    let (close, ..) = h.row(&fm, "voyage.close").unwrap();
+    ok(h.call(&first_mate, "authority.revoke", json!({ "authorization": close, "reason": "Not closing." }), Some("drop")));
+    assert!(h.row(&fm, "voyage.close").is_none());
+    // The owner can lift it.
+    h.owner_call("authority.revoke", json!({ "authorization": never, "reason": "Lifted." }), "owner-lift");
+}
+
+#[test]
+fn a_role_only_lowers_its_own_rules_and_only_the_owner_decides_releases_and_records_usage() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, _) = h.crew("ux-principal", "ux-token");
+    let (app, ..) = h.row(&fm, "app.settings").unwrap();
+    let (theirs, ..) = h.row(&ux, "voyage.write").unwrap();
+    refused(
+        &h.call(&first_mate, "authority.set_mode", json!({ "authorization": app, "mode": "automatic", "reason": "x" }), Some("raise")),
+        ErrorCode::Refused,
+        "escalation_requires_owner",
+    );
+    refused(
+        &h.call(&first_mate, "authority.set_mode", json!({ "authorization": app, "mode": "approval_required", "release_hold": true, "reason": "x" }), Some("hold")),
+        ErrorCode::Refused,
+        "escalation_requires_owner",
+    );
+    for (op, input) in [
+        ("authority.set_mode", json!({ "authorization": theirs, "mode": "prohibited", "reason": "x" })),
+        ("authority.revoke", json!({ "authorization": theirs, "reason": "x" })),
+    ] {
+        refused(&h.call(&first_mate, op, input, Some(op)), ErrorCode::Refused, "escalation_requires_owner");
+    }
+    for (op, input) in [
+        ("authority.decide", json!({ "request": "rq_x", "answer": "allowed" })),
+        ("authority.release_hold", json!({ "role": fm, "reason": "x" })),
+        ("authority.usage", json!({ "authorization": app, "session": "s", "amount": 1, "unit": "u", "source": "x" })),
+    ] {
+        refused(&h.call(&first_mate, op, input, Some(op)), ErrorCode::Forbidden, "owner_only");
+    }
+    // Lowering its own rule is the role's to do.
+    let lowered = ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": app, "mode": "prohibited", "reason": "Not mine." }), Some("lower")));
+    assert_eq!(lowered["authorization"]["mode"], json!("prohibited"));
+}
+
+// ---- The owner's answers ----
+
+#[test]
+fn an_allowed_request_with_no_subject_grants_a_standing_row_and_a_declined_one_grants_nothing() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let details = refused(&h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 30 }), Some("ask1")), ErrorCode::Refused, "approval_required");
+    let first = details["request"].as_str().unwrap().to_owned();
+    let decided = h.owner_call("authority.decide", json!({ "request": first, "answer": "declined" }), "no");
+    assert_eq!(decided["state"], json!("declined"));
+    assert_eq!(h.row(&fm, "app.settings").unwrap().2, "approval_required", "a decline changes nothing");
+    // A decided request isn't decided again.
+    refused(&h.call(&h.owner(), "authority.decide", json!({ "request": first, "answer": "allowed" }), Some("again")), ErrorCode::Refused, "request_closed");
+
+    let asked = ok(h.call(
+        &first_mate,
+        "authority.request",
+        json!({ "kind": "mode", "capability": "app.settings", "scope": "app", "mode": "notify", "authorization": h.row(&fm, "app.settings").unwrap().0, "reason": "Let me set the theme." }),
+        Some("ask2"),
+    ));
+    let decided = h.owner_call("authority.decide", json!({ "request": asked["request"], "answer": "allowed" }), "yes");
+    assert_eq!(decided["state"], json!("allowed"));
+    assert_eq!(h.row(&fm, "app.settings").unwrap().2, "notify");
+    ok(h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 30 }), Some("set")));
+}
+
+// ---- External merges and Land ----
+
+#[test]
+fn a_consequential_merge_asks_and_the_owners_one_time_yes_covers_that_diff_once() {
+    let h = Home::new();
+    let (fm, binding, first_mate) = h.crew("first-mate", "fm-token");
+
+    // Routine with passing facts: First mate merges under notify.
+    let used = ok(h.call(&first_mate, "authority.use", merge(&binding, "h0", passing("h0", "p0", "routine", json!([]))), Some("m0")));
+    assert_eq!(used["rule"]["mode"], json!("notify"));
+    // Missing facts ask the owner.
+    let missing = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h0", json!({ "patch_id": "p0" })), Some("m-missing")), ErrorCode::Refused, "approval_required");
+    assert!(missing["because"].as_array().unwrap().iter().any(|b| b == "ci is missing"), "{missing}");
+    // A path on the consequential list asks too.
+    let mut touching = passing("h0", "p0", "routine", json!([]));
+    touching["paths"] = json!([{ "path": "crates/marlotte-engine/src/store/upgrade.rs" }]);
+    let listed = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h0", touching), Some("m-path")), ErrorCode::Refused, "approval_required");
+    assert!(listed["because"].as_array().unwrap().iter().any(|b| b.as_str().unwrap().starts_with("touches ")), "{listed}");
+
+    // Labelled consequential with passing checks: a request, then the owner's yes for head h1.
+    let facts = passing("h1", "p1", "routine", json!(["consequential"]));
+    let asked = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", facts.clone()), Some("m1")), ErrorCode::Refused, "approval_required");
+    let request = asked["request"].as_str().unwrap().to_owned();
+    // The head moved since the card was drawn: nothing is granted and the request closes.
+    refused(&h.call(&h.owner(), "authority.decide", json!({ "request": request, "answer": "allowed", "once": true, "head": "h9" }), Some("stale")), ErrorCode::Refused, "request_changed");
+    assert!(!h.requests(&fm, "pending").contains(&request));
+
+    let asked = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", facts.clone()), Some("m2")), ErrorCode::Refused, "approval_required");
+    let request = asked["request"].as_str().unwrap().to_owned();
+    // A subject's yes is once.
+    let reply = h.call(&h.owner(), "authority.decide", json!({ "request": request, "answer": "allowed", "head": "h1" }), Some("not-once"));
+    assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    let decided = h.owner_call("authority.decide", json!({ "request": request, "answer": "allowed", "once": true, "head": "h1" }), "land");
+    let one_time = decided["authorization"].as_str().unwrap().to_owned();
+
+    // Another diff for the same pull request isn't covered.
+    let mut other = facts.clone();
+    other["patch_id"] = json!("p2");
+    refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", other), Some("m-diff")), ErrorCode::Refused, "request_changed");
+    // Another head isn't either.
+    refused(&h.call(&first_mate, "authority.use", merge(&binding, "h2", passing("h2", "p1", "routine", json!(["consequential"]))), Some("m-head")), ErrorCode::Refused, "request_changed");
+    // Failing checks leave only Return.
+    let mut failing = facts.clone();
+    failing["ci"]["state"] = json!("failed");
+    let details = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", failing), Some("m-fail")), ErrorCode::Refused, "facts_failing");
+    assert_eq!(details["authorization"], json!(one_time));
+    assert!(details["because"].as_array().is_some_and(|b| !b.is_empty()), "{details}");
+    assert!(details.get("request").is_none(), "failing facts raise no request: {details}");
+
+    let used = ok(h.call(&first_mate, "authority.use", merge(&binding, "h1", facts.clone()), Some("m3")));
+    assert_eq!(used["authorization"], json!(one_time));
+    let consumed: i64 = h.db().query_row("SELECT count(*) FROM authority_consumed WHERE authorization = ?1", [&one_time], |r| r.get(0)).unwrap();
+    assert_eq!(consumed, 1);
+    refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", facts), Some("m4")), ErrorCode::Refused, "authorization_used");
+}
+
+#[test]
+fn land_writes_the_decision_and_then_an_acceptance_naming_the_request_and_its_receipt() {
+    let h = Home::new();
+    let (_, binding, first_mate) = h.crew("first-mate", "fm-token");
+    let slug = "land";
+    ok(h.call(&first_mate, "voyage.record", record(slug, "open"), Some("v")));
+    let assignment = ok(h.call(
+        &first_mate,
+        "voyage.record",
+        json!({
+            "voyage": slug, "kind": "assignment", "level": "recorded",
+            "body": { "step": "P1", "holder": { "role": "engine", "alias": "p1", "provider": "Claude", "harness": "Claude Code" }, "branch": "engine/x", "baseline": "abc" },
+        }),
+        Some("a"),
+    ))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ok(h.call(&first_mate, "voyage.record", json!({ "voyage": slug, "kind": "handback", "level": "recorded", "body": { "assignment": assignment, "outcome": "done" } }), Some("hb")));
+
+    let facts = passing("h1", "p1", "consequential", json!([]));
+    let asked = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", facts), Some("m1")), ErrorCode::Refused, "approval_required");
+    let request = asked["request"].as_str().unwrap().to_owned();
+
+    let decide = h.call(&h.owner(), "authority.decide", json!({ "request": request, "answer": "allowed", "once": true, "head": "h1" }), Some("land-decide"));
+    let receipt = decide.receipt.id.clone();
+    ok(decide);
+    let acceptance = json!({
+        "voyage": slug, "kind": "acceptance", "level": "recorded",
+        "body": { "assignment": assignment, "accepted_by": "person:owner", "judgment": "Land at h1" },
+        "refs": [{ "kind": "request", "id": request }, { "kind": "receipt", "id": receipt }],
+    });
+    let accepted = ok(h.call(&h.owner(), "voyage.record", acceptance.clone(), Some("land-accept")));
+    let page = h.owner_call("voyage.entries", json!({ "voyage": slug }), "read");
+    let entry = page["entries"].as_array().unwrap().iter().find(|e| e["id"] == accepted["id"]).cloned().unwrap();
+    assert_eq!(entry["kind"], json!("acceptance"));
+    assert_eq!(entry["refs"][0], json!({ "kind": "request", "id": request }), "{entry}");
+    assert_eq!(entry["refs"][1], json!({ "kind": "receipt", "id": receipt }), "{entry}");
+    // The decision came first: the request is closed as allowed before the acceptance names it.
+    assert!(h.requests(&h.row_role(&binding), "allowed").contains(&request));
+    // The idempotency key makes a retried Land one acceptance.
+    let again = ok(h.call(&h.owner(), "voyage.record", acceptance, Some("land-accept")));
+    assert_eq!(again["id"], accepted["id"]);
+}
+
+// ---- Paid runs ----
+
+#[test]
+fn a_paid_run_starts_within_its_budget_and_unknown_or_spent_usage_holds_it() {
+    let h = Home::new();
+    let (fm, binding, first_mate) = h.crew("first-mate", "fm-token");
+    let conditions = json!({ "provider": "anthropic", "budget": { "unit": "usd_cents", "limit": 100, "period": "month" } });
+    // A budget is required.
+    let reply = h.call(&h.owner(), "authority.grant", json!({ "role": fm, "capability": "external.paid_runs", "scope": format!("ship:{SHIP}"), "mode": "notify", "reason": "x" }), Some("nobudget"));
+    assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    let granted = h.owner_call(
+        "authority.grant",
+        json!({ "role": fm, "capability": "external.paid_runs", "scope": format!("ship:{SHIP}"), "mode": "notify", "conditions": conditions, "reason": "A month of runs." }),
+        "grant",
+    );
+    let id = granted["authorization"]["id"].as_str().unwrap().to_owned();
+    let start = |provider: &str, session: &str| {
+        json!({
+            "binding": binding, "capability": "external.paid_runs", "scope": format!("ship:{SHIP}"),
+            "subject": { "provider": provider, "session": session },
+        })
+    };
+    refused(&h.call(&first_mate, "authority.use", start("openai", "s0"), Some("other")), ErrorCode::Forbidden, "no_authorization");
+    ok(h.call(&first_mate, "authority.use", start("anthropic", "s1"), Some("s1")));
+
+    // Unknown usage is never zero: the session is held and the owner asked.
+    let unknown = h.owner_call("authority.usage", json!({ "authorization": id, "session": "s1", "unit": "usd_cents", "source": "poll" }), "u0");
+    assert_eq!((unknown["hold"].clone(), unknown["total"].clone()), (json!(true), json!(0)));
+    assert!(unknown["request"].as_str().unwrap().starts_with("rq_"));
+    let mismatch = h.owner_call("authority.usage", json!({ "authorization": id, "session": "s1", "amount": 5, "unit": "tokens", "source": "poll" }), "u1");
+    assert_eq!(mismatch["hold"], json!(true));
+
+    let under = h.owner_call("authority.usage", json!({ "authorization": id, "session": "s1", "amount": 60, "unit": "usd_cents", "source": "poll" }), "u2");
+    assert_eq!((under["hold"].clone(), under["total"].clone()), (json!(false), json!(60)));
+    let spent = h.owner_call("authority.usage", json!({ "authorization": id, "session": "s1", "amount": 40, "unit": "usd_cents", "source": "poll" }), "u3");
+    assert_eq!((spent["hold"].clone(), spent["total"].clone()), (json!(true), json!(100)));
+    let details = refused(&h.call(&first_mate, "authority.use", start("anthropic", "s2"), Some("s2")), ErrorCode::Refused, "budget_exceeded");
+    assert_eq!((details["total"].clone(), details["limit"].clone()), (json!(100), json!(100)));
+}
+
+// ---- Outcomes, receipts and history ----
+
+#[test]
+fn an_unknown_outcome_is_reconciled_by_naming_it_and_nothing_else_is() {
+    let h = Home::new();
+    let (_, binding, first_mate) = h.crew("first-mate", "fm-token");
+    let used = ok(h.call(&first_mate, "authority.use", merge(&binding, "h0", passing("h0", "p0", "routine", json!([]))), Some("m0")));
+    let r#use = used["use"].as_str().unwrap();
+    let first = ok(h.call(&first_mate, "authority.outcome", json!({ "use": r#use, "outcome": "unknown" }), Some("o1")));
+    let seq = first["seq"].as_u64().unwrap();
+    // A second outcome must reconcile the unknown one.
+    let reply = h.call(&first_mate, "authority.outcome", json!({ "use": r#use, "outcome": "succeeded" }), Some("o2"));
+    assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    let second = ok(h.call(&first_mate, "authority.outcome", json!({ "use": r#use, "outcome": "succeeded", "reconciles": seq, "refs": [{ "kind": "commit", "id": "abc" }] }), Some("o3")));
+    // A known outcome isn't reconciled.
+    let reply = h.call(&first_mate, "authority.outcome", json!({ "use": r#use, "outcome": "failed", "reconciles": second["seq"] }), Some("o4"));
+    assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    // Both outcomes are kept.
+    let kept: i64 = h.db().query_row("SELECT count(*) FROM authority_outcome WHERE use_id = ?1", [r#use], |r| r.get(0)).unwrap();
+    assert_eq!(kept, 2);
+}
+
+#[test]
+fn a_receipt_names_the_authorization_and_rule_a_call_ran_under_and_the_owners_channel() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let reply = h.call(&first_mate, "voyage.record", record("receipts", "open"), Some("r1"));
+    let receipt = reply.receipt.id.clone();
+    ok(reply);
+    let (id, ..) = h.row(&fm, "voyage.write").unwrap();
+    let (authorization, rule, channel): (Option<String>, Option<String>, Option<String>) = h
+        .db()
+        .query_row("SELECT authorization, rule, owner_channel FROM receipts WHERE id = ?1", [&receipt], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap();
+    assert_eq!(authorization.as_deref(), Some(id.as_str()));
+    let rule: Value = serde_json::from_str(&rule.unwrap()).unwrap();
+    assert_eq!((rule["mode"].clone(), rule["source"].clone()), (json!("automatic"), json!("default")));
+    assert_eq!(channel, None);
+
+    // A refusal by rule is attributed too.
+    let reply = h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 30 }), Some("r2"));
+    let refusal = reply.receipt.id.clone();
+    let (app, ..) = h.row(&fm, "app.settings").unwrap();
+    let authorization: Option<String> = h.db().query_row("SELECT authorization FROM receipts WHERE id = ?1", [&refusal], |r| r.get(0)).unwrap();
+    assert_eq!(authorization.as_deref(), Some(app.as_str()));
+
+    // The owner's calls name the channel they came by.
+    let reply = h.call(&h.owner(), "crew.roles", json!({}), None);
+    let channel: Option<String> = h.db().query_row("SELECT owner_channel FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0)).unwrap();
+    assert_eq!(channel.as_deref(), Some("file"));
+}
+
+#[test]
+fn history_reads_in_pages_of_a_hundred_and_a_role_reads_only_its_own() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, _) = h.crew("ux-principal", "ux-token");
+    for i in 0..110 {
+        ok(h.call(&first_mate, "voyage.record", record(&format!("h{i}"), "done"), Some(&format!("k{i}"))));
+    }
+    let first = h.owner_call("authority.history", json!({ "role": fm, "capability": "voyage.close" }), "h1");
+    assert_eq!(first["entries"].as_array().unwrap().len(), 100);
+    let second = h.owner_call("authority.history", json!({ "role": fm, "capability": "voyage.close", "cursor": first["cursor"] }), "h2");
+    assert_eq!(second["entries"].as_array().unwrap().len(), 10);
+    let mine = ok(h.call(&first_mate, "authority.history", json!({ "capability": "voyage.close" }), None));
+    assert_eq!(mine["entries"].as_array().unwrap().len(), 100);
+    refused(&h.call(&first_mate, "authority.history", json!({ "role": ux }), None), ErrorCode::Forbidden, "no_authorization");
+}
+
+// ---- A binding's end ----
+
+#[test]
+fn a_binding_that_ended_revokes_its_one_time_allowances() {
+    let h = Home::new();
+    let (fm, binding, first_mate) = h.crew("first-mate", "fm-token");
+    let facts = passing("h1", "p1", "consequential", json!([]));
+    let asked = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", facts), Some("m1")), ErrorCode::Refused, "approval_required");
+    let decided = h.owner_call("authority.decide", json!({ "request": asked["request"], "answer": "allowed", "once": true, "head": "h1" }), "yes");
+    let one_time = decided["authorization"].as_str().unwrap().to_owned();
+    h.owner_call("crew.release", json!({ "binding": binding, "reason": "Done." }), "end");
+    let (revoked_at, revoked_by): (Option<i64>, Option<String>) = h
+        .db()
+        .query_row("SELECT revoked_at, revoked_by FROM authority_authorization WHERE id = ?1", [&one_time], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap();
+    assert!(revoked_at.is_some());
+    assert!(revoked_by.unwrap_or_default().contains("binding_ended"));
+    let _ = fm;
+}
+
+// ---- Retention, reuse of an open card, and the giver's current delegate ----
+
+#[test]
+fn the_receipt_sweep_keeps_authoritys_receipts_and_those_it_names() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let plain = h.call(&h.owner(), "voyage.record", record("plain", "open"), Some("plain")).receipt.id.clone();
+    let gated = h.call(&first_mate, "voyage.record", record("gated", "open"), Some("gated")).receipt.id.clone();
+    let (app, ..) = h.row(&fm, "app.settings").unwrap();
+    let lowered = h.call(&first_mate, "authority.set_mode", json!({ "authorization": app, "mode": "prohibited", "reason": "x" }), Some("lower"));
+    let authority = lowered.receipt.id.clone();
+    let named: String = h.db().query_row("SELECT receipt FROM authority_log WHERE receipt IS NOT NULL ORDER BY rowid LIMIT 1", [], |r| r.get(0)).unwrap();
+    h.db().execute("UPDATE receipts SET at = at - 100 * 86400", []).unwrap();
+
+    let swept = h.engine.sweep().unwrap();
+    assert!(swept.receipts_removed >= 1);
+    let kept = |id: &str| h.db().query_row("SELECT count(*) FROM receipts WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap() == 1;
+    assert!(!kept(&plain), "an ordinary receipt still goes at 90 days");
+    for id in [&gated, &authority, &named] {
+        assert!(kept(id), "{id} is kept");
+    }
+}
+
+#[test]
+fn asking_again_while_the_card_is_open_reuses_it() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let mut asked = Vec::new();
+    for value in [30, 31, 32, 30] {
+        let reply = h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": value }), Some(&format!("ask-{value}-{}", asked.len())));
+        asked.push(refused(&reply, ErrorCode::Refused, "approval_required")["request"].as_str().unwrap().to_owned());
+    }
+    assert!(asked.iter().all(|r| *r == asked[0]), "{asked:?}");
+    assert_eq!(h.requests(&fm, "pending").len(), 1);
+}
+
+#[test]
+fn a_giver_raises_what_it_gave_only_while_its_delegate_allows() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, ux_caller) = h.crew("ux-principal", "ux-token");
+    let (rev, ..) = h.crew("reviewer", "rev-token");
+    let at_ship = format!("ship:{SHIP}");
+    let grant = |to: &str, capability: &str, mode: &str| json!({ "role": to, "capability": capability, "scope": at_ship, "mode": mode, "reason": "x" });
+
+    // Delegation limits.
+    refused(&h.call(&first_mate, "authority.grant", grant(&fm, "narrative.write", "automatic"), Some("self")), ErrorCode::Refused, "escalation_requires_owner");
+    refused(&h.call(&first_mate, "authority.grant", grant(&ux, "external.merge", "notify"), Some("ext")), ErrorCode::Refused, "escalation_requires_owner");
+    let late = json!({ "role": ux, "capability": "narrative.write", "scope": "voyage:v", "mode": "automatic", "not_after": "2099-01-01T00:00:00Z", "reason": "x" });
+    h.owner_call("authority.grant", json!({ "role": fm, "capability": "narrative.write", "scope": "voyage:v", "mode": "automatic", "not_after": "2098-01-01T00:00:00Z", "reason": "x" }), "fm-v");
+    refused(&h.call(&first_mate, "authority.grant", late, Some("late")), ErrorCode::Refused, "escalation_requires_owner");
+
+    let child = ok(h.call(&first_mate, "authority.grant", grant(&ux, "narrative.write", "approval_required"), Some("child")));
+    let child = child["authorization"]["id"].as_str().unwrap().to_owned();
+    // Not delegated again without the owner.
+    let (ux_delegate, ..) = h.row(&ux, "authority.delegate").unwrap();
+    h.owner_call("authority.set_mode", json!({ "authorization": ux_delegate, "mode": "notify", "reason": "x" }), "ux-delegate");
+    refused(&h.call(&ux_caller, "authority.grant", grant(&rev, "narrative.write", "approval_required"), Some("again")), ErrorCode::Refused, "escalation_requires_owner");
+
+    // Raising it is checked, and told, like a grant.
+    let used = h.logged("authority.used");
+    let raised = ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": child, "mode": "notify", "reason": "x" }), Some("raise")));
+    assert_eq!(h.logged("authority.used"), used + 1, "a notify-mode delegate tells the owner");
+    let child = raised["authorization"]["id"].as_str().unwrap().to_owned();
+    let (delegate, ..) = h.row(&fm, "authority.delegate").unwrap();
+    h.owner_call("authority.set_mode", json!({ "authorization": delegate, "mode": "prohibited", "reason": "Stop delegating." }), "stop");
+    refused(&h.call(&first_mate, "authority.set_mode", json!({ "authorization": child, "mode": "automatic", "reason": "x" }), Some("raise-2")), ErrorCode::Refused, "escalation_requires_owner");
+    // Lowering stays the giver's.
+    ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": child, "mode": "prohibited", "reason": "x" }), Some("lower")));
+}
+
+#[test]
+fn a_giver_never_sets_a_child_above_its_own_rule_or_binds_a_stronger_role() {
+    let h = Home::new();
+    let (_, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (ux, _, _) = h.crew("ux-principal", "ux-token");
+    let child = ok(h.call(&first_mate, "authority.grant", json!({ "role": ux, "capability": "narrative.write", "scope": format!("ship:{SHIP}"), "mode": "notify", "reason": "x" }), Some("child")));
+    let child = child["authorization"]["id"].as_str().unwrap().to_owned();
+    // First mate's narrative.write is automatic. Lower it, then the child can't go above it.
+    let fm_row = h.db().query_row("SELECT id FROM authority_authorization WHERE capability = 'narrative.write' AND source <> 'delegated' AND revoked_at IS NULL AND role <> ?1", [&ux], |r| r.get::<_, String>(0)).unwrap();
+    ok(h.call(&first_mate, "authority.set_mode", json!({ "authorization": fm_row, "mode": "approval_required", "reason": "x" }), Some("lower")));
+    let child: String = h.db().query_row("SELECT id FROM authority_authorization WHERE replaces = ?1 AND revoked_at IS NULL", [&child], |r| r.get(0)).unwrap_or(child);
+    refused(&h.call(&first_mate, "authority.set_mode", json!({ "authorization": child, "mode": "notify", "reason": "x" }), Some("above")), ErrorCode::Refused, "escalation_requires_owner");
+
+    // A role First mate can't match: the owner gives it app.settings at automatic, so First mate can't bind it.
+    let (strong, ..) = {
+        let role = h.owner_call("crew.register", json!({ "scope": { "ship": SHIP }, "role": "strong", "title": "Strong" }), "reg-strong")["role"].as_str().unwrap().to_owned();
+        (role,)
+    };
+    h.owner_call("authority.grant", json!({ "role": strong, "capability": "app.settings", "scope": "app", "mode": "automatic", "reason": "x" }), "strong-app");
+    refused(&h.call(&first_mate, "crew.bind", claim(&h, SHIP, "strong", "strong-token"), Some("bind-strong")), ErrorCode::Refused, "escalation_requires_owner");
+}
+
+#[test]
+fn an_asserted_socket_caller_is_never_the_owner_or_a_role_at_the_authority_ops() {
+    let h = Home::new();
+    let (fm, binding, _) = h.crew("first-mate", "fm-token");
+    let asserted = Caller::socket(marlotte_engine::api::CallerKind::Person, "owner", Some(501));
+    let (app, ..) = h.row(&fm, "app.settings").unwrap();
+    for (op, input) in [
+        ("authority.grant", json!({ "role": fm, "capability": "narrative.write", "scope": "voyage:v", "mode": "automatic", "reason": "x" })),
+        ("authority.set_mode", json!({ "authorization": app, "mode": "automatic", "reason": "x" })),
+        ("authority.revoke", json!({ "authorization": app, "reason": "x" })),
+        ("authority.decide", json!({ "request": "rq_x", "answer": "allowed" })),
+        ("authority.release_hold", json!({ "role": fm, "reason": "x" })),
+        ("authority.use", merge(&binding, "h0", passing("h0", "p0", "routine", json!([])))),
+    ] {
+        let reply = h.call(&asserted, op, input, Some(op));
+        assert!(!reply.ok, "{op}: {:?}", reply.result);
+        assert!(matches!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::Forbidden | ErrorCode::Refused)), "{op}: {:?}", reply.error);
+    }
+    assert_eq!(h.row(&fm, "app.settings").unwrap().0, app, "nothing changed");
+    let granted: i64 = h.db().query_row("SELECT count(*) FROM authority_authorization WHERE scope = 'voyage:v'", [], |r| r.get(0)).unwrap();
+    assert_eq!(granted, 0);
+}
+
+#[test]
+fn a_use_with_no_outcome_after_fifteen_minutes_is_unknown_and_is_reconciled_before_another() {
+    let h = Home::new();
+    let (_, binding, first_mate) = h.crew("first-mate", "fm-token");
+    let used = ok(h.call(&first_mate, "authority.use", merge(&binding, "h0", passing("h0", "p0", "routine", json!([]))), Some("m0")));
+    let r#use = used["use"].as_str().unwrap().to_owned();
+    // Within the wait, the host may still record it: no refusal for that alone.
+    h.clock.advance(time::Duration::minutes(14));
+    let again = h.call(&first_mate, "authority.use", merge(&binding, "h0", passing("h0", "p0", "routine", json!([]))), Some("m1"));
+    assert_ne!(again.error.as_ref().map(|e| e.details["reason"].clone()), Some(json!("outcome_unknown")));
+    // Past it, the earlier use reads as unknown, and is reconciled before the same thing is used again.
+    h.clock.advance(time::Duration::minutes(1));
+    let outcomes = h.logged("authority.outcome");
+    let details = refused(&h.call(&first_mate, "authority.use", merge(&binding, "h1", passing("h1", "p1", "routine", json!([]))), Some("m2")), ErrorCode::Refused, "outcome_unknown");
+    assert_eq!(details["use"], json!(r#use));
+    assert_eq!(h.logged("authority.outcome"), outcomes, "nothing is recorded when the wait passes");
+    ok(h.call(&first_mate, "authority.outcome", json!({ "use": r#use, "outcome": "succeeded", "refs": [] }), Some("o1")));
+    ok(h.call(&first_mate, "authority.use", merge(&binding, "h1", passing("h1", "p1", "routine", json!([]))), Some("m3")));
+}
+
+/// Voyages carry no Ship yet. With one Ship a `ship:` row covers every Voyage; once roles are registered for a
+/// second Ship it covers none, and the call is refused before anything is written (A-011, fail closed).
+#[test]
+fn a_ship_row_covers_a_voyage_only_while_there_is_one_ship() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    ok(h.call(&first_mate, "voyage.record", record("one-ship", "open"), Some("one")));
+    h.owner_call("crew.register", json!({ "scope": { "ship": "elsewhere" }, "role": "ux", "title": "UX" }), "reg-elsewhere");
+    let entries = |h: &Home| h.db().query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get::<_, i64>(0)).unwrap();
+    let before = entries(&h);
+    refused(&h.call(&first_mate, "voyage.record", record("two-ships", "open"), Some("two")), ErrorCode::Forbidden, "no_authorization");
+    assert_eq!(entries(&h), before, "nothing is written");
+    // A Voyage-scoped authorization still answers.
+    h.owner_call("authority.grant", json!({ "role": fm, "capability": "voyage.write", "scope": "voyage:two-ships", "mode": "automatic", "reason": "x" }), "voy");
+    ok(h.call(&first_mate, "voyage.record", record("two-ships", "open"), Some("three")));
+}

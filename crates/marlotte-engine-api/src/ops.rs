@@ -130,6 +130,10 @@ pub use registry::*;
 #[cfg(crew_messaging)]
 mod threads;
 #[cfg(crew_messaging)]
+mod authority;
+#[cfg(crew_messaging)]
+pub use authority::*;
+#[cfg(crew_messaging)]
 pub use threads::*;
 /// The credential headers, re-exported here so their `cfg` sits where unknown cfgs are allowed.
 #[cfg(crew_messaging)]
@@ -241,6 +245,26 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<ThreadsRead>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsMarkRead>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityGrant>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthoritySetMode>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityRevoke>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityRequest>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityDecide>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityReleaseHold>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityHistory>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityUse>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityOutcome>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityUsage>(),
         ],
     }
 }

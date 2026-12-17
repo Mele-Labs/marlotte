@@ -610,11 +610,11 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("crew.roles".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
-            ("crew.register".into(), 1, json!("crew.admin")),
+            ("crew.register".into(), 1, json!("crew.roles")),
             #[cfg(crew_messaging)]
             ("crew.claim".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
-            ("crew.bind".into(), 1, json!("crew.admin")),
+            ("crew.bind".into(), 1, json!("crew.bind")),
             #[cfg(crew_messaging)]
             ("crew.release".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
@@ -627,6 +627,26 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("threads.read".into(), 1, json!("threads.read")),
             #[cfg(crew_messaging)]
             ("threads.mark_read".into(), 1, json!("threads.read")),
+            #[cfg(crew_messaging)]
+            ("authority.grant".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.set_mode".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.revoke".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.request".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.decide".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.release_hold".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.history".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.use".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.outcome".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.usage".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];

@@ -126,8 +126,8 @@ fn refused(reason: &'static str, message: String, caller: Caller, token_sha256: 
     }
 }
 
-/// The caller a presented credential proves, checked against the store: the owner with every grant and
-/// `crew.admin`, or a live binding as `<role>@<ship>` with a binding's grants. `None` when nothing was presented.
+/// The caller a presented credential proves, checked against the store: the owner with every grant,
+/// `crew.roles` and `crew.bind` among them, or a live binding as `<role>@<ship>` with a binding's grants. `None` when nothing was presented.
 pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Caller>, Refusal> {
     let Some(credential) = &caller.credential else { return Ok(None) };
     let internal = |e: EngineError, hash: &str| Refusal {
@@ -185,7 +185,7 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                 id: format!("{name}@{ship}"),
                 binding: Some(binding),
                 epoch: Some(epoch),
-                grants: Grants::binding(&name),
+                grants: Grants::binding(),
                 credential: None,
                 ..caller.clone()
             };
@@ -471,44 +471,58 @@ pub(crate) fn claim(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claimed, Engi
         )
         .internal()?;
     let code = code(&input.token_sha256);
+    let session = serde_json::json!({ "provider": input.provider, "harness": input.harness, "label": input.label });
     ctx.emit(
         CREW_CLAIMED,
         &ClaimedData { claim: id.clone(), role: role_ref(&role, &title), code: code.clone(), provider: input.provider, label: input.label },
     )?;
+    // The claim is also a `bind` request for the owner to answer (A-011).
+    super::authority::on_claim(ctx, &role, &id, &session)?;
     Ok(Claimed { claim: id, code })
 }
 
 pub(crate) fn bind(ctx: &mut Ctx<'_>, input: BindClaim) -> Result<Bound, EngineError> {
+    bind_claim(ctx, &input.claim, Some(&input.code))
+}
+
+/// Binds a pending claim: from `crew.bind`, which checks the code the session showed, or from the owner's yes to
+/// the claim's `bind` request, which needs none. A role's first binding creates its default authorizations.
+pub(crate) fn bind_claim(ctx: &mut Ctx<'_>, claim: &str, code: Option<&str>) -> Result<Bound, EngineError> {
+    let input = (claim, code);
     let found: Option<(String, String, String, String, String, String, String)> = ctx
         .db
         .query_row(
             "SELECT c.role, c.provider, c.harness, c.label, c.token_sha256, c.state, r.title
              FROM crew_claim c JOIN crew_role r ON r.id = c.role WHERE c.id = ?1",
-            [&input.claim],
+            [claim],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )
         .optional()
         .internal()?;
     let Some((role, provider, harness, label, token_sha256, state, title)) = found else {
-        return Err(EngineError::not_found(format!("There is no claim {}.", input.claim)));
+        return Err(EngineError::not_found(format!("There is no claim {claim}.")));
     };
     match state.as_str() {
         "pending" => {}
-        "declined" => return Err(EngineError::refused("claim_declined", format!("The claim {} was declined.", input.claim))),
+        "declined" => return Err(EngineError::refused("claim_declined", format!("The claim {claim} was declined."))),
         _ => {
             return Err(EngineError::refused(
                 "stale_epoch",
-                format!("The claim {} was already {state}, so the role has moved on. Ask the session to claim again.", input.claim),
+                format!("The claim {claim} was already {state}, so the role has moved on. Ask the session to claim again."),
             ))
         }
     }
-    let given: String = input.code.chars().filter(|c| *c != '-').collect::<String>().to_ascii_uppercase();
-    if given != token_sha256[..8].to_ascii_uppercase() {
-        return Err(EngineError::refused(
-            "code_mismatch",
-            format!("That code does not match the claim {}. Compare it with the code the session shows.", input.claim),
-        ));
+    if let Some(given) = input.1 {
+        let given: String = given.chars().filter(|c| *c != '-').collect::<String>().to_ascii_uppercase();
+        if given != token_sha256[..8].to_ascii_uppercase() {
+            return Err(EngineError::refused(
+                "code_mismatch",
+                format!("That code does not match the claim {claim}. Compare it with the code the session shows."),
+            ));
+        }
     }
+    // A role binding another can't give it more than it holds itself (A-011, Delegation).
+    super::authority::check_binder(ctx, &role)?;
     let now = ctx.now_unix();
     let live: Option<String> = ctx
         .db
@@ -530,24 +544,26 @@ pub(crate) fn bind(ctx: &mut Ctx<'_>, input: BindClaim) -> Result<Bound, EngineE
         .execute(
             "INSERT INTO crew_binding (id, role, epoch, claim, token_sha256, provider, harness, label, bound_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![id, role, epoch, input.claim, token_sha256, provider, harness, label, now],
+            params![id, role, epoch, claim, token_sha256, provider, harness, label, now],
         )
         .internal()?;
     ctx.db
-        .execute("UPDATE crew_claim SET state = 'bound', decided_at = ?2 WHERE id = ?1", params![input.claim, now])
+        .execute("UPDATE crew_claim SET state = 'bound', decided_at = ?2 WHERE id = ?1", params![claim, now])
         .internal()?;
+    super::authority::on_bound(ctx, &role, claim, live.as_deref())?;
     ctx.emit(CREW_BOUND, &BoundData { role: role_ref(&role, &title), binding: id.clone(), epoch, replaced: live.clone() })?;
     Ok(Bound { binding: id, epoch, replaced: live })
 }
 
 pub(crate) fn release(ctx: &mut Ctx<'_>, input: ReleaseBinding) -> Result<Released, EngineError> {
     text("reason", &input.reason)?;
-    if !ctx.caller.grants.allows(Permission::CrewAdmin) && ctx.caller.binding.as_deref() != Some(input.binding.as_str()) {
+    // Another role's binding is released only with crew.bind on that role, which the authority gate checks.
+    if !ctx.caller.grants.allows(Permission::CrewBind) && ctx.caller.binding.as_deref() != Some(input.binding.as_str()) {
         return Err(EngineError::new(
             ErrorCode::Forbidden,
             "Only the binding's holder or the owner can release it.",
         )
-        .with("permission", Permission::CrewAdmin.as_str()));
+        .with("permission", Permission::CrewBind.as_str()));
     }
     let found: Option<(String, String, Option<i64>)> = ctx
         .db
@@ -568,6 +584,7 @@ pub(crate) fn release(ctx: &mut Ctx<'_>, input: ReleaseBinding) -> Result<Releas
     ctx.db
         .execute("UPDATE crew_binding SET ended_at = ?2, end_reason = 'released' WHERE id = ?1", params![input.binding, now])
         .internal()?;
+    super::authority::on_binding_ended(ctx, &input.binding)?;
     ctx.emit(CREW_RELEASED, &ReleasedData { role: role_ref(&role, &title), binding: input.binding.clone(), reason: input.reason })?;
     Ok(Released { binding: input.binding, ended_at: rfc3339(now) })
 }

@@ -30,12 +30,14 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 #[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
-/// The shipped migrations, then the crew-messaging pilot's schema 5 and its narratives and ledger at 6. Only a
-/// `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a default build stays
-/// at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when
-/// the pilot is promoted the default build takes these same migrations in this order.
+/// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, and the
+/// authority store at 7 (A-011). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a
+/// store past 4; a default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the
+/// same tables in every build, and when the pilot is promoted the default build takes these same migrations in this
+/// order.
 #[cfg(crew_messaging)]
-const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES)];
+const MIGRATIONS: &[(u32, &str)] =
+    &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES), (7, AUTHORITY)];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -405,6 +407,192 @@ WHEN EXISTS (SELECT 1 FROM crew_agreement WHERE message = NEW.message)
 BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
 "#;
 
+/// Schema 7, the authority store (A-011): authorizations, requests, uses, outcomes, usage, the authority log and
+/// each Ship's consequential paths, all additive over 5. Nothing here is deleted. An authorization row changes only
+/// by its revocation, once; a mode change, a clamp or a release from hold revokes it and adds a successor that
+/// `replaces` it. A request is decided once. Migrating from 5 turns each live binding's permission set into
+/// standing authorizations and each claim into a request of kind `bind`, and holds every migrated row, with First
+/// mate's defaults beside them, until the owner releases them ([`crate::registry::migrate_authority`]).
+#[cfg(crew_messaging)]
+const AUTHORITY: &str = r#"
+ALTER TABLE receipts ADD COLUMN authorization TEXT;
+ALTER TABLE receipts ADD COLUMN rule TEXT;
+ALTER TABLE receipts ADD COLUMN owner_channel TEXT;
+
+CREATE TABLE authority_authorization (
+    id TEXT PRIMARY KEY,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    capability TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    source TEXT NOT NULL,
+    granted_by TEXT NOT NULL,
+    parent TEXT REFERENCES authority_authorization (id),
+    delegable INTEGER NOT NULL DEFAULT 0 CHECK (delegable IN (0, 1)),
+    request TEXT,
+    subject_digest TEXT,
+    binding TEXT REFERENCES crew_binding (id),
+    conditions TEXT,
+    not_after INTEGER,
+    held INTEGER NOT NULL DEFAULT 0 CHECK (held IN (0, 1)),
+    replaces TEXT REFERENCES authority_authorization (id),
+    reason TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    revoked_by TEXT,
+    CHECK ((revoked_at IS NULL) = (revoked_by IS NULL))
+);
+CREATE INDEX authority_authorization_by_role ON authority_authorization (role, capability);
+CREATE INDEX authority_authorization_by_parent ON authority_authorization (parent);
+-- A row's only change is its revocation, once. A mode change, a clamp or a release from hold revokes the row and
+-- adds a successor that `replaces` it. Mode, kind and source are checked against the Engine's registry, not here,
+-- so a value a later Engine wrote is kept and grants nothing.
+CREATE TRIGGER authority_authorization_kept BEFORE UPDATE ON authority_authorization
+WHEN OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL
+  OR NEW.id IS NOT OLD.id OR NEW.role IS NOT OLD.role OR NEW.capability IS NOT OLD.capability
+  OR NEW.scope IS NOT OLD.scope OR NEW.mode IS NOT OLD.mode OR NEW.kind IS NOT OLD.kind OR NEW.source IS NOT OLD.source
+  OR NEW.granted_by IS NOT OLD.granted_by OR NEW.parent IS NOT OLD.parent OR NEW.delegable IS NOT OLD.delegable
+  OR NEW.request IS NOT OLD.request OR NEW.subject_digest IS NOT OLD.subject_digest OR NEW.binding IS NOT OLD.binding
+  OR NEW.conditions IS NOT OLD.conditions OR NEW.not_after IS NOT OLD.not_after OR NEW.held IS NOT OLD.held
+  OR NEW.replaces IS NOT OLD.replaces OR NEW.reason IS NOT OLD.reason OR NEW.created_at IS NOT OLD.created_at
+BEGIN SELECT RAISE(ABORT, 'An authorization changes only by its revocation, once.'); END;
+CREATE TRIGGER authority_authorization_never_goes BEFORE DELETE ON authority_authorization
+BEGIN SELECT RAISE(ABORT, 'Authorizations are never deleted.'); END;
+
+-- A one-time authorization's single use: the primary key refuses a second.
+CREATE TABLE authority_consumed (
+    authorization TEXT PRIMARY KEY REFERENCES authority_authorization (id),
+    receipt TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE TRIGGER authority_consumed_never_changes BEFORE UPDATE ON authority_consumed
+BEGIN SELECT RAISE(ABORT, 'A use is never undone.'); END;
+CREATE TRIGGER authority_consumed_never_goes BEFORE DELETE ON authority_consumed
+BEGIN SELECT RAISE(ABORT, 'A use is never undone.'); END;
+
+CREATE TABLE authority_request (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    capability TEXT,
+    scope TEXT,
+    mode TEXT,
+    authorization TEXT REFERENCES authority_authorization (id),
+    rule TEXT,
+    binding TEXT REFERENCES crew_binding (id),
+    epoch INTEGER,
+    claim TEXT REFERENCES crew_claim (id),
+    session TEXT,
+    facts TEXT,
+    conditions TEXT,
+    subject TEXT,
+    subject_digest TEXT,
+    reason TEXT,
+    not_after INTEGER,
+    state TEXT NOT NULL DEFAULT 'pending',
+    decided_by TEXT,
+    decided_at INTEGER,
+    receipt TEXT,
+    created_at INTEGER NOT NULL,
+    CHECK ((state = 'pending') = (decided_at IS NULL))
+);
+CREATE INDEX authority_request_by_role ON authority_request (role, state);
+CREATE TRIGGER authority_request_decided_once BEFORE UPDATE ON authority_request
+WHEN OLD.state <> 'pending'
+  OR NEW.id IS NOT OLD.id OR NEW.kind IS NOT OLD.kind OR NEW.role IS NOT OLD.role
+  OR NEW.capability IS NOT OLD.capability OR NEW.scope IS NOT OLD.scope OR NEW.mode IS NOT OLD.mode
+  OR NEW.authorization IS NOT OLD.authorization OR NEW.rule IS NOT OLD.rule OR NEW.binding IS NOT OLD.binding
+  OR NEW.epoch IS NOT OLD.epoch OR NEW.claim IS NOT OLD.claim OR NEW.session IS NOT OLD.session
+  OR NEW.facts IS NOT OLD.facts OR NEW.conditions IS NOT OLD.conditions OR NEW.subject IS NOT OLD.subject
+  OR NEW.subject_digest IS NOT OLD.subject_digest OR NEW.reason IS NOT OLD.reason OR NEW.not_after IS NOT OLD.not_after
+  OR NEW.created_at IS NOT OLD.created_at
+BEGIN SELECT RAISE(ABORT, 'A request is decided once, and nothing else in it changes.'); END;
+CREATE TRIGGER authority_request_never_goes BEFORE DELETE ON authority_request
+BEGIN SELECT RAISE(ABORT, 'Requests are never deleted.'); END;
+
+-- An external action's use, recorded and allowed before the host acts, and its outcomes after.
+CREATE TABLE authority_use (
+    id TEXT PRIMARY KEY,
+    authorization TEXT NOT NULL REFERENCES authority_authorization (id),
+    role TEXT NOT NULL REFERENCES crew_role (id),
+    binding TEXT NOT NULL REFERENCES crew_binding (id),
+    capability TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    subject_digest TEXT NOT NULL,
+    facts TEXT,
+    receipt TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE TRIGGER authority_use_never_changes BEFORE UPDATE ON authority_use
+BEGIN SELECT RAISE(ABORT, 'Uses are append-only.'); END;
+CREATE TRIGGER authority_use_never_goes BEFORE DELETE ON authority_use
+BEGIN SELECT RAISE(ABORT, 'Uses are append-only.'); END;
+CREATE TABLE authority_outcome (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    use_id TEXT NOT NULL REFERENCES authority_use (id),
+    outcome TEXT NOT NULL CHECK (outcome IN ('succeeded', 'failed', 'unknown')),
+    refs TEXT NOT NULL,
+    reconciles INTEGER REFERENCES authority_outcome (seq),
+    receipt TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL
+);
+CREATE TRIGGER authority_outcome_never_changes BEFORE UPDATE ON authority_outcome
+BEGIN SELECT RAISE(ABORT, 'Outcomes are append-only.'); END;
+CREATE TRIGGER authority_outcome_never_goes BEFORE DELETE ON authority_outcome
+BEGIN SELECT RAISE(ABORT, 'Outcomes are append-only.'); END;
+
+-- A paid session's reported usage. The counted total is the sum for the current period.
+CREATE TABLE authority_usage (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    authorization TEXT NOT NULL REFERENCES authority_authorization (id),
+    session TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount >= 0),
+    unit TEXT NOT NULL,
+    source TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL
+);
+CREATE INDEX authority_usage_by_authorization ON authority_usage (authorization, recorded_at);
+CREATE TRIGGER authority_usage_never_changes BEFORE UPDATE ON authority_usage
+BEGIN SELECT RAISE(ABORT, 'Usage is append-only.'); END;
+CREATE TRIGGER authority_usage_never_goes BEFORE DELETE ON authority_usage
+BEGIN SELECT RAISE(ABORT, 'Usage is append-only.'); END;
+
+-- Every grant, mode change, revocation, use, refusal, request and decision, in order: what `authority.history`
+-- reads by cursor.
+CREATE TABLE authority_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    role TEXT,
+    capability TEXT,
+    authorization TEXT,
+    request TEXT,
+    receipt TEXT,
+    actor TEXT NOT NULL,
+    data TEXT NOT NULL
+);
+CREATE TRIGGER authority_log_never_changes BEFORE UPDATE ON authority_log
+BEGIN SELECT RAISE(ABORT, 'The authority log is append-only.'); END;
+CREATE TRIGGER authority_log_never_goes BEFORE DELETE ON authority_log
+BEGIN SELECT RAISE(ABORT, 'The authority log is append-only.'); END;
+
+-- A Ship's consequential paths: a merge touching one is never routine. Ship data, so the check doesn't depend on
+-- the host. Shortening the list is an escalation, so nothing here removes a path.
+CREATE TABLE authority_consequential_path (
+    ship TEXT NOT NULL,
+    path TEXT NOT NULL,
+    added_by TEXT NOT NULL,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, path)
+);
+CREATE TRIGGER authority_consequential_path_never_changes BEFORE UPDATE ON authority_consequential_path
+BEGIN SELECT RAISE(ABORT, 'Shortening the consequential list needs the owner.'); END;
+CREATE TRIGGER authority_consequential_path_never_goes BEFORE DELETE ON authority_consequential_path
+BEGIN SELECT RAISE(ABORT, 'Shortening the consequential list needs the owner.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
@@ -412,7 +600,7 @@ pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
 /// past 4, so a store at 5, 6 or 7 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5];
+const RESERVED: &[u32] = &[3, 5, 6, 7];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -420,6 +608,8 @@ const RESERVED: &[u32] = &[3];
 fn reserved_for(version: u32) -> &'static str {
     match version {
         3 => "the qualified-read store",
+        6 => "the narratives table",
+        7 => "the authority store",
         _ => "the crew-messaging pilot",
     }
 }
@@ -451,11 +641,11 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     let mut conn = Connection::open(path).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
-    // A crew Engine never moves a store that holds anything to schema 5 by itself: that takes `upgrade`, which
-    // proves its backup restores first. A new, empty store is made at its latest directly; there is nothing to back
-    // up. From 5 on, the additive migrations run at start, after the usual backup.
+    // A crew Engine never moves a store that holds anything to schema 5 or to 7 by itself: 5 makes the owner and 7
+    // makes every authorization (A-011), so each takes `upgrade`, which proves its backup restores first. A new,
+    // empty store is made at its latest directly; there is nothing to back up.
     #[cfg(crew_messaging)]
-    if !_upgrading && version < 5 && holds_anything(&conn)? {
+    if !_upgrading && version < 7 && holds_anything(&conn)? {
         let home = path.parent().unwrap_or(Path::new("."));
         return Err(EngineError::refused("upgrade_required", format!(
             "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
@@ -512,6 +702,7 @@ fn migration_name(id: u32) -> &'static str {
         4 => "voyage_journal",
         5 => "crew_messaging",
         6 => "narratives",
+        7 => "authority",
         _ => "unnamed",
     }
 }
@@ -608,6 +799,11 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<St
             #[cfg(crew_messaging)]
             if let (5, Some(token)) = (*to, &owner) {
                 crate::registry::insert_owner(&tx, token)?;
+            }
+            // Each live binding's permission set and each claim, carried into the authority store (A-011).
+            #[cfg(crew_messaging)]
+            if *to == 7 {
+                crate::registry::migrate_authority(&tx)?;
             }
             #[cfg(crew_messaging)]
             record_migration(&tx, *to)?;
@@ -778,6 +974,24 @@ pub(crate) fn attachment_bytes(conn: &Connection) -> Result<u64, EngineError> {
 
 pub(crate) fn write_receipt(conn: &Connection, receipt: &Receipt, at: i64) -> Result<(), EngineError> {
     let caller = serde_json::to_string(&receipt.caller).internal()?;
+    #[cfg(crew_messaging)]
+    {
+        let rule = receipt.rule.as_ref().map(serde_json::to_string).transpose().internal()?;
+        return conn
+            .prepare_cached(
+                "INSERT INTO receipts (id, at, op, v, caller, outcome, authorization, rule, owner_channel)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            )
+            .and_then(|mut stmt| {
+                stmt.execute(params![
+                    receipt.id, at, receipt.op, receipt.v, caller, receipt.outcome, receipt.authorization, rule,
+                    receipt.owner_channel
+                ])
+            })
+            .map(drop)
+            .internal();
+    }
+    #[cfg(not(crew_messaging))]
     conn.prepare_cached(
         "INSERT INTO receipts (id, at, op, v, caller, outcome) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )

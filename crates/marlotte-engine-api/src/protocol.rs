@@ -168,6 +168,19 @@ pub struct Receipt {
     pub caller: Caller,
     pub at: String,
     pub outcome: String,
+    /// The authorization a crew role's call ran under, `au_…` (A-011). Absent for the owner and for calls no
+    /// authorization decides.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub authorization: Option<String>,
+    /// The rule the call ran under: the authorization's mode and source.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<crate::ops::Rule>,
+    /// How the owner proved it acted: `file`, the owner token, now; `signed` later. Absent unless the owner acted.
+    #[cfg(crew_messaging)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_channel: Option<String>,
 }
 
 /// The reply to every call, whatever happened.

@@ -44,6 +44,12 @@ pub enum RefKind {
     File,
     Pr,
     Url,
+    /// An authority request, `rq_…`, such as the one a Land acceptance answers (A-011).
+    #[cfg(crew_messaging)]
+    Request,
+    /// An Engine receipt, `rc_…`, such as the decision a Land acceptance follows.
+    #[cfg(crew_messaging)]
+    Receipt,
 }
 
 /// Evidence held by reference, never by copy. A file ref is an absolute path, or one under `~/`; the Engine
