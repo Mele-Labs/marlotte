@@ -231,7 +231,12 @@ pub(crate) fn not_a_registered_role(tx: &Connection, caller: &Caller, op: &str) 
     }
     let Some((name, ship)) = caller.id.split_once('@') else { return Ok(()) };
     let registered: bool = tx
-        .query_row("SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 AND name = ?2)", params![ship, name], |r| r.get(0))
+        // In any case: `First-Mate@Marlotte` reads as the role to a person, so it is refused like the slug.
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 COLLATE NOCASE AND name = ?2 COLLATE NOCASE)",
+            params![ship, name],
+            |r| r.get(0),
+        )
         .internal()?;
     if !registered {
         return Ok(());

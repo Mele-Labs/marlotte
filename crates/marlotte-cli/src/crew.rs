@@ -238,16 +238,21 @@ fn binding_file(holder: Holder) -> Option<PathBuf> {
     holder.binding.or_else(|| std::env::var_os(BINDING_FILE_ENV).filter(|v| !v.is_empty()).map(PathBuf::from))
 }
 
-/// R9: a token file inside a provider's store (`~/.claude`, `~/.codex`) is refused before any call, by the path as
-/// given and by where it leads.
+/// R9: a token file inside a provider's store (`~/.claude`, `~/.codex`, or where `CLAUDE_CONFIG_DIR` and
+/// `CODEX_HOME` move them) is refused before any call, by the path as given and by where it leads.
 fn outside_provider_stores(path: &Path) -> Result<(), Failure> {
-    let Some(user) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return Ok(());
-    };
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let user = set("HOME");
+    let stores = [
+        (user.as_ref().map(|home| home.join(".claude")), "~/.claude".to_owned()),
+        (user.as_ref().map(|home| home.join(".codex")), "~/.codex".to_owned()),
+        (set("CLAUDE_CONFIG_DIR"), "$CLAUDE_CONFIG_DIR".to_owned()),
+        (set("CODEX_HOME"), "$CODEX_HOME".to_owned()),
+    ];
     let given = std::env::current_dir().map(|dir| dir.join(path)).unwrap_or_else(|_| path.to_owned());
     let resolved = std::fs::canonicalize(&given).ok();
-    for store in [".claude", ".codex"] {
-        let root = user.join(store);
+    for (root, store) in stores {
+        let Some(root) = root else { continue };
         let roots = [Some(root.clone()), std::fs::canonicalize(&root).ok()];
         let inside = [Some(&given), resolved.as_ref()]
             .into_iter()
@@ -255,7 +260,7 @@ fn outside_provider_stores(path: &Path) -> Result<(), Failure> {
             .any(|path| roots.iter().flatten().any(|root| path.starts_with(root)));
         if inside {
             return Err(Failure::Usage(format!(
-                "The token file is inside ~/{store}, a provider's store, so it was not used. Keep it under $MARLOTTE_FLEET_HOME/{BINDINGS}."
+                "The token file is inside {store}, a provider's store, so it was not used. Keep it under $MARLOTTE_FLEET_HOME/{BINDINGS}."
             )));
         }
     }

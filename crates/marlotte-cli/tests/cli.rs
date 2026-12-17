@@ -1001,8 +1001,8 @@ mod gated {
             assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "the refused claim's file is removed");
         }
 
-        /// R9: a token file inside ~/.claude or ~/.codex is refused before any call, by its path and by where a link
-        /// leads, from --binding and from MARLOTTE_BINDING_FILE.
+        /// R9: a token file inside ~/.claude or ~/.codex, or where CLAUDE_CONFIG_DIR and CODEX_HOME move them, is
+        /// refused before any call, by its path and by where a link leads, from --binding and from MARLOTTE_BINDING_FILE.
         #[test]
         fn r9_a_token_file_in_a_provider_store_is_refused_before_anything_is_sent() {
             let running = Running::start();
@@ -1037,6 +1037,19 @@ mod gated {
                 let output = release(path, by_env);
                 assert_eq!(output.status.code(), Some(64), "{path:?}: {}", text(&output.stderr));
                 assert!(text(&output.stderr).contains("a provider's store, so it was not used"), "{}", text(&output.stderr));
+            }
+            // A store moved by CLAUDE_CONFIG_DIR or CODEX_HOME is a store too.
+            for (variable, folder) in [("CLAUDE_CONFIG_DIR", "claude-config"), ("CODEX_HOME", "codex-home")] {
+                let moved = running.dir.path().join(folder);
+                std::fs::create_dir_all(&moved).unwrap();
+                let token = moved.join("engineer.token");
+                std::fs::copy(&file, &token).unwrap();
+                let path = as_role(&token);
+                let mut command =
+                    running.command(&["crew", "release", binding.as_str(), "--reason", "test", "--binding", path.as_str()]);
+                let output = command.env("HOME", &user).env(variable, &moved).output().unwrap();
+                assert_eq!(output.status.code(), Some(64), "{variable}: {}", text(&output.stderr));
+                assert!(text(&output.stderr).contains(&format!("inside ${variable}, a provider's store")), "{}", text(&output.stderr));
             }
             let roles = json_of(&running.ok(&["--json", "crew", "roles"]));
             assert_eq!(roles["result"]["roles"][0]["holder"]["binding"], json!(binding), "nothing was released");
@@ -1164,6 +1177,14 @@ mod gated {
             assert_eq!(json_of(&text(&retry.stdout))["result"]["message"], first["result"]["message"]);
             let read = json_of(&running.ok(&["--json", "threads", "read", thread, "--binding", &path]));
             assert_eq!(read["result"]["messages"].as_array().unwrap().len(), 1, "one message: {read}");
+
+            // Said before sending: a post the Engine refuses has already printed its key, and printed it first. A key
+            // printed after the send would never appear here, because the refusal returns early.
+            let refused = running.run(&["threads", "post", "th_01MA1HYX14D52JC8R4SEWPCM93", "--body", "Hello", "--binding", &path]);
+            assert_ne!(refused.status.code(), Some(0));
+            let stderr = text(&refused.stderr);
+            let lines: Vec<&str> = stderr.lines().collect();
+            assert!(lines.len() >= 2 && lines[0].starts_with("Key cli-"), "the key comes first: {stderr}");
         }
 
         /// R16 from the CLI: when the owner gives the role to another session, a running wait ends non-zero with the

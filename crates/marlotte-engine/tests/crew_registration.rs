@@ -655,6 +655,10 @@ fn s5_an_asserted_caller_cannot_use_a_registered_roles_name_and_is_told_to_claim
     // Every kind: the role's name is what is refused, not the kind.
     let person = asserted(CallerKind::Person, "first-mate@marlotte");
     refused(&call(&engine, &person, "voyage.list", json!({}), None), ErrorCode::Forbidden, Some("role_registered"));
+    // In any case.
+    for id in ["First-Mate@marlotte", "first-mate@Marlotte"] {
+        refused(&call(&engine, &asserted(CallerKind::Agent, id), "voyage.list", json!({}), None), ErrorCode::Forbidden, Some("role_registered"));
+    }
 
     // The way in still works: list the roles, claim, and once bound, the binding speaks for the role.
     assert!(call(&engine, &impostor, "crew.roles", json!({}), None).ok);
@@ -671,7 +675,7 @@ fn s5_an_asserted_caller_cannot_use_a_registered_roles_name_and_is_told_to_claim
         assert!(post(&engine, &asserted(CallerKind::Agent, id), &format!("free-{id}")).ok, "{id}");
     }
     let rows = receipts(dir.path(), "forbidden");
-    assert_eq!(rows.len(), 4, "{rows:?}");
+    assert_eq!(rows.len(), 6, "{rows:?}");
 }
 
 #[test]
