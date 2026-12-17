@@ -178,6 +178,13 @@ function fold(voyage, brief, journal, check) {
     return { question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
       options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
   })
+  // The brief keeps open decisions only. What was decided stays in the journal.
+  const decided = journal.all.filter(x => x.kind === 'decision' && !superseded.has(x.id) && x.body.status === 'resolved')
+    .map(x => {
+      const b = x.body
+      need(text(b.question, 4096) && text(b.resolution, 4096) && maybe(b.source, 1024))
+      return { question: b.question, resolution: b.resolution, said: b.source, ...source(x) }
+    }).reverse()
   let handoff
   if (brief.handoff) {
     const h = { ...brief.handoff, ...byId.get(brief.handoff.entry)?.body }
@@ -186,7 +193,7 @@ function fold(voyage, brief, journal, check) {
   }
   const o = brief.omitted
   need(o && ['steps', 'assignments', 'decisions', 'handbacks'].every(k => Number.isSafeInteger(o[k])))
-  return { voyage, revision: plan?.revision, steps, decisions, handoff,
+  return { voyage, revision: plan?.revision, steps, decisions, decided, handoff,
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 

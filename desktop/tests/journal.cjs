@@ -220,6 +220,43 @@ test('done is only done when an independent check passed', async () => {
   assert.match(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } }), /journey-note">On hold · Read only/)
 })
 
+test('what was decided is shown from the journal, as the record says it was made', async () => {
+  const first = e('decision', { question: 'Merge R1?', status: 'resolved', resolution: 'Hold it.', source: 'owner in chat, reported by First mate' }, { level: 'external' })
+  const later = e('decision', { question: 'Merge R1?', status: 'resolved', resolution: 'Merge once ci passes.', source: 'owner in chat, reported by First mate' },
+    { level: 'external', supersedes: first.id })
+  const plain = e('decision', { question: 'Name the home?', status: 'resolved', resolution: 'Dogfood.' })
+  fixture({ entries: [...entries, first, later, plain] }); mode('')
+  const v = (await opened()).read().journal
+  assert.deepEqual(v.decided.map(d => d.resolution), ['Dogfood.', 'Merge once ci passes.'], 'Newest first; a superseded ruling is left out')
+  assert.equal(v.decisions.length, 2, 'Open decisions still come from the brief alone')
+  const html = journalHTML(v)
+  assert.match(html, /Decided<\/h2>.*<strong>Name the home\?<\/strong>\s*<p data-resolution>Dogfood\.<\/p>\s*<p data-source>Reported by First mate · \d/s)
+  assert.match(html, /<strong>Merge R1\?<\/strong>\s*<p data-resolution>Merge once ci passes\.<\/p>\s*<p data-source>Owner in chat, reported by First mate · Outside Marlotte · \d/s)
+  assert.doesNotMatch(html, /Hold it/)
+  // Decided is not waiting on anyone.
+  assert.equal(journalStatus(v), '1 waiting on you')
+  assert.doesNotMatch(journalHTML({ ...v, decided: [] }), /Decided<\/h2>/)
+  // A ruling the host could not prove whole is refused, not shown in part.
+  fixture({ entries: [...entries, e('decision', { question: 'Q?', status: 'resolved' })] })
+  assert.notEqual((await opened()).read().journal.state, 'ready')
+})
+
+test('a crew alias and a provider read as names, and a reported acceptance says who reported it', async () => {
+  fixture(); mode('')
+  const v = (await opened()).read().journal
+  const r = s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'first-mate', provider: 'anthropic' },
+    accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
+  const html = journalHTML({ ...v, steps: v.steps.map(r) })
+  assert.match(html, /data-step="r1".*data-assignment>First mate · Anthropic<\/p>/s)
+  assert.match(html, /data-verification>Awaiting verification · Accepted by Owner · reported by First mate \(Claude\)</)
+  assert.match(html, /<h3>Accepted by Owner<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
+  // A commit named both in the handback and as a ref is listed once, a full id by its first 12 characters.
+  const full = '73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee'
+  const twice = journalHTML({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
+    handback: { ...s.assignment.handback, commits: [full], refs: [{ kind: 'commit', id: full }] } } }) })
+  assert.equal(twice.match(/<li>Commit <code title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee">73a1da8b0392<\/code><\/li>/g).length, 1)
+})
+
 test('the warning and failure inks keep their contrast in both themes', () => {
   const css = fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8')
   const blocks = [...css.matchAll(/\{([^}]*--canvas:[^}]*)\}/g)].slice(0, 2).map(m => m[1])

@@ -19,6 +19,8 @@ type Assignment = Source & {
 }
 type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
 type Decision = Source & { question: string; recommendation?: string; waiting?: string; options: string[] }
+// A resolved decision. `said` is the record's own free-text claim of how it was made.
+type Ruling = Source & { question: string; resolution: string; said?: string }
 export type JournalView =
   | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined }
   | {
@@ -29,6 +31,7 @@ export type JournalView =
       revision?: number
       steps: Step[]
       decisions: Decision[]
+      decided: Ruling[]
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
       partial: boolean
@@ -46,9 +49,14 @@ const hashText = new Map([
   ['missing', 'Missing'], ['unchecked', 'Not checked'],
 ])
 
+const providers = new Map([['claude', 'Claude'], ['anthropic', 'Anthropic'], ['codex', 'Codex'], ['openai', 'OpenAI']])
+
 export function person(id: string): string {
   if (id === 'ux-principal') return 'UX Principal'
   if (id === 'architecture-principal') return 'Architecture Principal'
+  // A crew alias that ends in its provider, such as first-mate-claude, names the role and the provider.
+  const tail = /^(.+)-(claude|codex)$/.exec(id)
+  if (tail) return person(tail[1]) + ' (' + providers.get(tail[2]) + ')'
   return id.replaceAll('-', ' ').replace(/^[a-z]/, c => c.toUpperCase())
 }
 
@@ -70,7 +78,7 @@ function source(s: Source): string {
 
 // Every record the page shows, so a line said once covers all of them.
 function records(v: Extract<JournalView, { state: 'ready' }>): Source[] {
-  const all: Source[] = [...v.decisions, ...(v.handoff ? [v.handoff] : [])]
+  const all: Source[] = [...v.decisions, ...v.decided, ...(v.handoff ? [v.handoff] : [])]
   for (const s of v.steps) {
     const a = s.assignment
     if (!a) { all.push(s); continue }
@@ -89,14 +97,18 @@ function sharedSource(all: Source[]): string {
 
 function provider(h: Holder): string {
   if (!h.provider) return ''
-  return ' · ' + (h.provider === 'claude' ? 'Claude' : h.provider === 'codex' ? 'Codex' : e(h.provider))
+  return ' · ' + e(providers.get(h.provider) ?? h.provider)
 }
 
 const kindText = (kind: string) => e(kind.charAt(0).toUpperCase() + kind.slice(1))
 
+// A full commit id reads as its first 12 characters; the whole id stays in the title.
+const commit = (id: string) => id.length > 12 ? `<code title="${e(id)}">${e(id.slice(0, 12))}</code>` : `<code>${e(id)}</code>`
+
 function ref(r: Ref): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
   const hash = r.hash ? ` · <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
+  if (r.kind === 'commit' && !r.label) return `<li>${label}${commit(r.id)}${hash}</li>`
   return `<li>${label}<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>${hash}</li>`
 }
 
@@ -117,7 +129,8 @@ function verification(a: Assignment): string {
   const state = check && check.exit !== 0 ? 'Verification failed · ' + e(person(check.ranBy)) + reporter(check)
     : check ? 'Verified by ' + e(person(check.ranBy)) + ' at <code>' + e(check.candidate.slice(0, 12)) + '</code>' + reporter(check)
     : a.handback || a.accepted ? 'Awaiting verification' : ''
-  return a.accepted ? state + ' · Accepted by ' + e(person(a.accepted.acceptedBy)) : state
+  const by = a.accepted?.by && a.accepted.by !== a.accepted.acceptedBy ? ' · reported by ' + e(person(a.accepted.by)) : ''
+  return a.accepted ? state + ' · Accepted by ' + e(person(a.accepted.acceptedBy)) + by : state
 }
 
 // The plan's own word is a report. Done in the accent needs a passing independent check.
@@ -135,7 +148,8 @@ function evidence(a: Assignment): string {
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
-    ...h.commits.map(c => '<li>Commit <code>' + e(c) + '</code></li>'), ...h.refs.map(ref)] : []
+    ...h.commits.filter(c => !h.refs.some(r => r.kind === 'commit' && r.id === c)).map(c => '<li>Commit ' + commit(c) + '</li>'),
+    ...h.refs.map(ref)] : []
   return `<details data-evidence="${e(a.entry)}"><summary>${h ? 'Handback' : 'Evidence'}</summary>
     ${h ? `<p class="journey-note">From ${e(person(h.by ?? a.holder.role))} · ${when(h.at)}</p>
       <p data-outcome>${e(h.outcome)}</p>
@@ -175,6 +189,16 @@ function decision(d: Decision, shared: string): string {
       ${d.recommendation ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
       ${d.options.length ? '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' : ''}
       <p data-source>${from.filter(Boolean).join(' · ')}</p>
+    </div>
+  </article>`
+}
+
+function ruling(d: Ruling, shared: string): string {
+  const said = d.said ? e(d.said.charAt(0).toUpperCase() + d.said.slice(1)) : ''
+  return `<article data-ruling>
+    <div><strong>${e(d.question)}</strong>
+      <p data-resolution>${e(d.resolution)}</p>
+      <p data-source>${[said, shared ? '' : source(d), d.at && when(d.at)].filter(Boolean).join(' · ')}</p>
     </div>
   </article>`
 }
@@ -227,6 +251,7 @@ export function journalHTML(v: JournalView | null): string {
       ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
     </section>
     ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
+    ${v.decided.length ? '<section data-decided aria-labelledby="journal-decided"><h2 id="journal-decided">Decided</h2>' + v.decided.map(d => ruling(d, shared)).join('') + '</section>' : ''}
     ${v.handoff ? handoff(v.handoff) : ''}
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`
