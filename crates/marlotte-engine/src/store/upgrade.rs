@@ -4,15 +4,16 @@
 //! restores that copy into a scratch home, compares every table, writes a manifest and only then migrates. On any
 //! mismatch it stops and the home is left as it was.
 //!
-//! `rollback` never loses a record: it exports every row the backup does not hold, checks the export, sets the
-//! post-upgrade store aside for good, and only then puts the backup in its place. Nothing is imported back.
+//! `rollback` never loses a record: it exports every row the backup does not hold, and every backup row the store no
+//! longer holds, checks the export, stages a copy of the backup, sets the post-upgrade store aside for good, and only
+//! then puts the staged copy in its place. Nothing is imported back.
 //!
 //! The caller holds the home's lock, so no Engine runs on the home meanwhile.
 
 use std::collections::BTreeMap;
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use rusqlite::types::ValueRef;
@@ -33,6 +34,8 @@ pub const UPGRADES: &str = "upgrade";
 const BACKUP: &str = "store.backup";
 const MANIFEST: &str = "manifest.json";
 const KEPT: &str = "store.post-upgrade";
+/// A store an Engine made from nothing while a rollback was stopped in its window, kept beside the upgrade.
+const MADE: &str = "made-during-rollback";
 const STOPPED: &str = "Upgrade stopped: the backup did not verify. Nothing was changed.";
 
 /// What `upgrade` did.
@@ -47,9 +50,12 @@ pub enum Upgrade {
 /// What `rollback` did.
 #[derive(Debug)]
 pub enum Rollback {
-    /// The backup is in place, at `schema`.
-    RolledBack { schema: u32, export: PathBuf, kept: PathBuf },
-    /// An earlier run already put the backup back; its export still checks out. Nothing was done.
+    /// The backup is in place, at `schema`. `returned` backup rows had been deleted from the store since the
+    /// upgrade and are back; the export lists them. `made` is a store an Engine made while an earlier run was
+    /// stopped in its window, kept, and its export.
+    RolledBack { schema: u32, export: PathBuf, kept: PathBuf, returned: u64, made: Option<(PathBuf, PathBuf)> },
+    /// An earlier run already put the backup back: the store is still the backup, and the export still checks out.
+    /// Nothing was done.
     Already { schema: u32, export: PathBuf, kept: PathBuf },
 }
 
@@ -148,6 +154,8 @@ fn write_backup(store: &Path, backup: &Path, faults: &Faults) -> Result<(), Stri
         let conn = Connection::open_with_flags(store, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .map_err(|e| e.to_string())?;
         conn.execute("VACUUM INTO ?1", [backup.to_string_lossy()]).map_err(|e| e.to_string())?;
+        // The owner's alone, like the Engine's own copies in `backups/`.
+        fs::set_permissions(backup, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
         if faults.backup_write {
             return Err("the disk refused the write".to_owned());
         }
@@ -181,20 +189,7 @@ fn verify_in_scratch(store: &Path, backup: &Path, faults: &Faults) -> Result<BTr
             Err(e) => return Err(format!("the restored copy did not open ({e})")),
         }
         let original = read_only(store)?;
-        let (want, got) = (schema(&original).map_err(|e| e.message)?, schema(&restored).map_err(|e| e.message)?);
-        if want != got {
-            return Err(format!("the restored copy has schema {got}, the store {want}"));
-        }
-        let (want, got) = (summarize(&original)?, summarize(&restored)?);
-        if want.keys().ne(got.keys()) {
-            return Err("the restored copy holds other tables than the store".to_owned());
-        }
-        for (table, summary) in &want {
-            if got[table] != *summary {
-                return Err(format!("table {table} differs: the store has {summary}, the restored copy {}", got[table]));
-            }
-        }
-        Ok(want)
+        compare(&original, "the store", &restored, "the restored copy")
     })();
     match compared {
         Ok(tables) => {
@@ -203,6 +198,41 @@ fn verify_in_scratch(store: &Path, backup: &Path, faults: &Faults) -> Result<BTr
         }
         Err(why) => Err(format!("{why}; the scratch home {} is kept for inspection", scratch.display())),
     }
+}
+
+/// Proves `got` holds what `want` holds: the same schema number, the same schema (every table, index, trigger and
+/// view, as `sqlite_master` records it) and the same rows in every table. Returns `want`'s summary, or the first
+/// difference, in words.
+fn compare(want: &Connection, want_is: &str, got: &Connection, got_is: &str) -> Result<BTreeMap<String, Value>, String> {
+    let (w, g) = (schema(want).map_err(|e| e.message)?, schema(got).map_err(|e| e.message)?);
+    if w != g {
+        return Err(format!("{got_is} has schema {g}, {want_is} {w}"));
+    }
+    let (w, g) = (master(want)?, master(got)?);
+    if let Some(missing) = w.iter().find(|entry| !g.contains(entry)) {
+        return Err(format!("{got_is} differs from {want_is} in its schema: it lacks {} {} as {want_is} has it", missing.0, missing.1));
+    }
+    if let Some(extra) = g.iter().find(|entry| !w.contains(entry)) {
+        return Err(format!("{got_is} differs from {want_is} in its schema: it has {} {}, which {want_is} lacks", extra.0, extra.1));
+    }
+    let (w, g) = (summarize(want)?, summarize(got)?);
+    for (table, summary) in &w {
+        if g.get(table) != Some(summary) {
+            return Err(format!("table {table} differs: {want_is} has {summary}, {got_is} {}", g.get(table).unwrap_or(&Value::Null)));
+        }
+    }
+    Ok(w)
+}
+
+/// Every entry of `sqlite_master`: type, name, table and SQL, in order.
+fn master(conn: &Connection) -> Result<Vec<(String, String, String, Option<String>)>, String> {
+    let mut statement = conn
+        .prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name")
+        .map_err(|e| e.to_string())?;
+    statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))
+        .and_then(|rows| rows.collect())
+        .map_err(|e| e.to_string())
 }
 
 /// Each table's row count, largest rowid and the SHA-256 of its rows in primary-key order.
@@ -292,16 +322,45 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
 
     let store = home.join(STORE);
     let kept = dir.join(KEPT);
+    let staged = home.join(format!("{STORE}.restoring"));
+    // The backup is staged before the store is set aside and consumed when it is put back, so a staged copy beside a
+    // kept store means an earlier run stopped between the two.
+    let in_window = kept.exists() && staged.exists();
     let store_schema = if store.is_file() { Some(schema(&read_only(&store)?).map_err(|e| e.message)?) } else { None };
+    let (mut returned, mut made) = (0, None);
     match store_schema {
         // The normal case: the store is the upgraded one. 2-4. Export, then check the export.
         Some(version) if u64::from(version) == to && !kept.exists() => {
-            write_export(&store, backup, export, faults).map_err(|e| format!("Rollback stopped: {e}. The store is still at schema {version}. {unchanged}"))?;
+            returned = write_export(&store, backup, export, faults)
+                .map_err(|e| format!("Rollback stopped: {e}. The store is still at schema {version}. {unchanged}"))?;
         }
-        // U12: an earlier run finished. Its export must still check out.
+        // An earlier run stopped in its window, and an Engine then started on the home and made a store from nothing.
+        // It is not the backup and not the upgraded store. Keep it, export what it holds, then finish.
+        Some(version) if in_window => {
+            check_export(export).map_err(|e| {
+                format!("The store was set aside at {} but the export at {} does not check out ({e}). The backup was not put back. {unchanged}", kept.display(), export.display())
+            })?;
+            let at = stamp();
+            let (aside, its_export) = (dir.join(format!("store.{MADE}-{at}")), export.join(format!("{MADE}-{at}")));
+            write_export(&store, backup, &its_export, faults).map_err(|e| {
+                format!("Rollback stopped: a store at schema {version} was made in {} after an earlier run set the upgraded store aside, and it could not be exported ({e}). The backup was not put back. {unchanged}", home.display())
+            })?;
+            set_aside(home, dir, &aside)?;
+            made = Some((aside, its_export));
+        }
+        // U12: an earlier run finished. The store must still be the backup, and its export must still check out.
         Some(version) if u64::from(version) == from && kept.is_file() => {
             check_export(export).map_err(|e| {
                 format!("The store is already back at schema {version} and the post-upgrade store is kept at {}, but the export at {} does not check out ({e}). {unchanged}", kept.display(), export.display())
+            })?;
+            let conn = read_only(&store)?;
+            let same = match integrity(&conn) {
+                Ok(None) => compare(&read_only(backup)?, "the backup", &conn, "the store").map(drop),
+                Ok(Some(problem)) => Err(format!("the store failed its integrity check ({problem})")),
+                Err(e) => Err(format!("the store's integrity check could not run ({e})")),
+            };
+            same.map_err(|why| {
+                format!("The store is at schema {version} and the post-upgrade store is kept at {}, but the store is not the backup: {why}. It changed after the rollback, or another store took its place. {unchanged}", kept.display())
             })?;
             return Ok(Rollback::Already { schema: version, export: export.to_owned(), kept });
         }
@@ -321,46 +380,67 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
         None => return Err(format!("There is no store at {} and no kept store at {}. {unchanged}", store.display(), kept.display())),
     }
 
-    // 5. Set the post-upgrade store aside, with its log, for good. Renames only; resumable.
-    for suffix in std::iter::once(&"").chain(SIDE) {
-        let (at, aside) = (home.join(format!("{STORE}{suffix}")), dir.join(format!("{KEPT}{suffix}")));
-        if at.exists() {
-            if aside.exists() {
-                return Err(format!("Rollback stopped: both {} and {} exist. Neither was changed.", at.display(), aside.display()));
-            }
-            fs::rename(&at, &aside).map_err(|e| format!("Rollback stopped: {} could not be moved to {} ({e}).", at.display(), aside.display()))?;
+    // 5. Stage a copy of the backup beside the store, so setting the store aside and putting the backup in its place
+    // are two adjacent renames.
+    let _ = fs::remove_file(&staged);
+    let staging = (|| {
+        fs::copy(backup, &staged).map_err(|e| e.to_string())?;
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        File::open(&staged).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        match sha256_file(&staged).map_err(|e| e.to_string())? {
+            got if got == want => sync_dir(home),
+            got => Err(format!("the staged copy has SHA-256 {got}, not {want}")),
         }
-    }
-    sync_dir(home).and_then(|()| sync_dir(dir)).map_err(|e| format!("Rollback stopped after setting the store aside ({e}). Run it again to finish."))?;
+    })();
+    staging.map_err(|e| {
+        let _ = fs::remove_file(&staged);
+        format!("Rollback stopped: the backup could not be staged ({e}). The store was not moved.")
+    })?;
+
+    // 6. Set the post-upgrade store aside, with its log, for good. Renames only; resumable.
+    set_aside(home, dir, &kept)?;
     if faults.stop_after_set_aside {
         return Err("Rollback stopped after setting the store aside. Run it again to finish.".to_owned());
     }
 
-    // 6. Put the backup in place, then check it as an Engine at schema `from` would.
-    let staged = home.join(format!("{STORE}.restoring"));
-    let _ = fs::remove_file(&staged);
-    let restored = (|| {
-        fs::copy(backup, &staged).map_err(|e| e.to_string())?;
-        File::open(&staged).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
-        fs::rename(&staged, &store).map_err(|e| e.to_string())?;
-        sync_dir(home)
-    })();
-    restored.map_err(|e| format!("Rollback stopped: the backup could not be put in place ({e}). The post-upgrade store is kept at {}. Run it again to finish.", kept.display()))?;
+    // 7. Put the staged backup in place, then check it is the backup, as an Engine at schema `from` would open it.
+    fs::rename(&staged, &store).map_err(|e| e.to_string()).and_then(|()| sync_dir(home)).map_err(|e| {
+        format!("Rollback stopped: the backup could not be put in place ({e}). The post-upgrade store is kept at {}. Run it again to finish.", kept.display())
+    })?;
     let conn = read_only(&store)?;
     if let Some(problem) = integrity(&conn).map_err(|e| e.to_string())? {
         return Err(format!("The restored store failed its integrity check ({problem}). The post-upgrade store is kept at {}.", kept.display()));
     }
+    compare(&read_only(backup)?, "the backup", &conn, "the restored store")
+        .map_err(|why| format!("The restored store is not the backup: {why}. The post-upgrade store is kept at {}.", kept.display()))?;
     let version = schema(&conn).map_err(|e| e.message)?;
     if u64::from(version) != from {
         return Err(format!("The restored store has schema {version}, not {from}. The post-upgrade store is kept at {}.", kept.display()));
     }
-    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept })
+    Ok(Rollback::RolledBack { schema: version, export: export.to_owned(), kept, returned, made })
 }
 
-/// Every row the backup does not hold, one `<table>.jsonl` per table, and `manifest.json` with each file's rows and
-/// SHA-256. A table the backup lacks, and `settings`, go whole. Then the export is read back and checked; a failure
-/// removes what this run wrote.
-fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> Result<(), String> {
+/// Moves the home's store and its log to `aside`, never over a file. Renames only; resumable.
+fn set_aside(home: &Path, dir: &Path, aside: &Path) -> Result<(), String> {
+    for suffix in std::iter::once(&"").chain(SIDE) {
+        let at = home.join(format!("{STORE}{suffix}"));
+        let to = PathBuf::from(format!("{}{suffix}", aside.display()));
+        if at.exists() {
+            if to.exists() {
+                return Err(format!("Rollback stopped: both {} and {} exist. Neither was changed.", at.display(), to.display()));
+            }
+            fs::rename(&at, &to).map_err(|e| format!("Rollback stopped: {} could not be moved to {} ({e}).", at.display(), to.display()))?;
+        }
+    }
+    sync_dir(home).and_then(|()| sync_dir(dir)).map_err(|e| format!("Rollback stopped after setting the store aside ({e}). Run it again to finish."))
+}
+
+/// Every row the backup does not hold, one `<table>.jsonl` per table. A table the backup lacks, and `settings`, go
+/// whole. Then every row of the backup the store no longer holds, one `<table>.removed.jsonl` per table both hold:
+/// those rows come back with the backup, and the export names them. `manifest.json` records each file's rows and
+/// SHA-256. Then the export is read back and checked; a failure removes what this run wrote. Returns how many rows
+/// come back.
+fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> Result<u64, String> {
     if export.exists() && fs::read_dir(export).map_err(|e| e.to_string())?.next().is_some() {
         return Err(format!("the export folder {} is not empty, and nothing is written over", export.display()));
     }
@@ -375,7 +455,7 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             let mut s = conn.prepare("SELECT name FROM backup.sqlite_master WHERE type = 'table'").map_err(|e| e.to_string())?;
             s.query_map([], |row| row.get(0)).and_then(|rows| rows.collect()).map_err(|e| e.to_string())?
         };
-        let mut files = BTreeMap::new();
+        let (mut files, mut removed, mut returned) = (BTreeMap::new(), BTreeMap::new(), 0);
         for table in tables(&conn)? {
             let same_columns = before.contains(&table) && columns(&conn, "main", &table)? == columns(&conn, "backup", &table)?;
             let sql = if table == "settings" || !same_columns {
@@ -383,24 +463,20 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
             } else {
                 format!("SELECT * FROM main.\"{table}\" EXCEPT SELECT * FROM backup.\"{table}\"")
             };
-            let mut statement = conn.prepare(&sql).map_err(|e| e.to_string())?;
-            let names: Vec<String> = statement.column_names().into_iter().map(str::to_owned).collect();
-            let mut rows = statement.query([]).map_err(|e| e.to_string())?;
-            let (mut text, mut count) = (String::new(), 0u64);
-            while let Some(row) = rows.next().map_err(|e| e.to_string())? {
-                let mut object = serde_json::Map::new();
-                for (n, name) in names.iter().enumerate() {
-                    object.insert(name.clone(), json_value(row.get_ref(n).map_err(|e| e.to_string())?));
-                }
-                text.push_str(&Value::Object(object).to_string());
-                text.push('\n');
-                count += 1;
+            files.insert(table.clone(), export_rows(&conn, &sql, export, &format!("{table}.jsonl"))?);
+            if same_columns {
+                let sql = format!("SELECT * FROM backup.\"{table}\" EXCEPT SELECT * FROM main.\"{table}\"");
+                let entry = export_rows(&conn, &sql, export, &format!("{table}.removed.jsonl"))?;
+                returned += entry["rows"].as_u64().unwrap_or_default();
+                removed.insert(table, entry);
             }
-            let file = format!("{table}.jsonl");
-            write_file(&export.join(&file), text.as_bytes()).map_err(|e| format!("could not write {file} ({e})"))?;
-            files.insert(table, json!({ "file": file, "rows": count, "sha256": hex(&Sha256::digest(text.as_bytes())) }));
         }
-        let body = json!({ "store": store.display().to_string(), "backup": backup.display().to_string(), "tables": files });
+        let body = json!({
+            "store": store.display().to_string(),
+            "backup": backup.display().to_string(),
+            "tables": files,
+            "removed": removed,
+        });
         write_file(&export.join(MANIFEST), serde_json::to_string_pretty(&body).expect("JSON").as_bytes())
             .map_err(|e| format!("could not write the export manifest ({e})"))?;
         sync_dir(export).map_err(|e| e.to_string())?;
@@ -410,7 +486,8 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
                 OpenOptions::new().append(true).open(path).and_then(|mut f| f.write_all(b"{}\n")).map_err(|e| e.to_string())?;
             }
         }
-        check_export(export).map_err(|e| format!("the export did not check out when read back ({e})"))
+        check_export(export).map_err(|e| format!("the export did not check out when read back ({e})"))?;
+        Ok(returned)
     })();
     written.inspect_err(|_| {
         if made_dir {
@@ -421,6 +498,25 @@ fn write_export(store: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     })
 }
 
+/// Writes the rows `sql` selects to `export/<file>`, one JSON object a line. Returns its manifest entry.
+fn export_rows(conn: &Connection, sql: &str, export: &Path, file: &str) -> Result<Value, String> {
+    let mut statement = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let names: Vec<String> = statement.column_names().into_iter().map(str::to_owned).collect();
+    let mut rows = statement.query([]).map_err(|e| e.to_string())?;
+    let (mut text, mut count) = (String::new(), 0u64);
+    while let Some(row) = rows.next().map_err(|e| e.to_string())? {
+        let mut object = serde_json::Map::new();
+        for (n, name) in names.iter().enumerate() {
+            object.insert(name.clone(), json_value(row.get_ref(n).map_err(|e| e.to_string())?));
+        }
+        text.push_str(&Value::Object(object).to_string());
+        text.push('\n');
+        count += 1;
+    }
+    write_file(&export.join(file), text.as_bytes()).map_err(|e| format!("could not write {file} ({e})"))?;
+    Ok(json!({ "file": file, "rows": count, "sha256": hex(&Sha256::digest(text.as_bytes())) }))
+}
+
 /// Reads every file the export's manifest names and checks its SHA-256 and its row count.
 fn check_export(export: &Path) -> Result<(), String> {
     let manifest: Value = fs::read(export.join(MANIFEST))
@@ -429,7 +525,8 @@ fn check_export(export: &Path) -> Result<(), String> {
     let Some(tables) = manifest["tables"].as_object() else {
         return Err("manifest.json names no tables".to_owned());
     };
-    for (table, entry) in tables {
+    let removed = manifest["removed"].as_object().into_iter().flatten();
+    for (table, entry) in tables.iter().chain(removed) {
         let file = export.join(entry["file"].as_str().ok_or(format!("no file for {table}"))?);
         let mut bytes = Vec::new();
         File::open(&file).and_then(|mut f| f.read_to_end(&mut bytes)).map_err(|e| format!("{} ({e})", file.display()))?;

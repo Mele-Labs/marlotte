@@ -58,11 +58,26 @@ fn main() -> ExitCode {
         }),
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
             match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
-                Rollback::RolledBack { schema, export, kept } => Ok(format!(
-                    "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
-                    export.display(),
-                    kept.display()
-                )),
+                Rollback::RolledBack { schema, export, kept, returned, made } => {
+                    let mut said = format!(
+                        "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
+                        export.display(),
+                        kept.display()
+                    );
+                    if returned > 0 {
+                        said.push_str(&format!(
+                            "\n{returned} rows deleted since the upgrade are back with the backup; each <table>.removed.jsonl in the export lists them."
+                        ));
+                    }
+                    if let Some((store, its_export)) = made {
+                        said.push_str(&format!(
+                            "\nAn Engine made a store while an earlier rollback was unfinished. Kept: {}\nIts export: {}",
+                            store.display(),
+                            its_export.display()
+                        ));
+                    }
+                    Ok(said)
+                }
                 Rollback::Already { schema, export, kept } => Ok(format!(
                     "The store was already rolled back to schema {schema}. Nothing was changed.\nExport: {}\nUpgraded store kept: {}",
                     export.display(),
@@ -85,10 +100,24 @@ fn main() -> ExitCode {
 /// nothing, when an Engine or another upgrade holds it.
 fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> ExitCode {
     let home = Path::new(home);
-    if !home.is_dir() {
+    let lock = Instance::lock_path(home);
+    // A home holds its store or the lock an Engine took on it. Anything else is left as it was, lock and all.
+    let lock_existed = lock.is_file();
+    if !home.is_dir() || !(lock_existed || home.join("fleet.sqlite").is_file()) {
         eprintln!("{} is not a Marlotte home. Nothing was changed.", home.display());
         return ExitCode::FAILURE;
     }
+    // A refusal says "Nothing was changed." Only true if the lock was already there.
+    let unchanged = |said: String| {
+        if lock_existed {
+            said
+        } else {
+            said.replace(
+                "Nothing was changed.",
+                &format!("Nothing else was changed; {} was made to hold the home.", lock.display()),
+            )
+        }
+    };
     let _instance = match Instance::acquire(home) {
         Ok(Some(instance)) => instance,
         Ok(None) => {
@@ -100,7 +129,7 @@ fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> Ex
             return ExitCode::FAILURE;
         }
         Err(e) => {
-            eprintln!("Could not take {}: {e}. Nothing was changed.", Instance::lock_path(home).display());
+            eprintln!("{}", unchanged(format!("Could not take {}: {e}. Nothing was changed.", lock.display())));
             return ExitCode::FAILURE;
         }
     };
@@ -110,7 +139,7 @@ fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> Ex
             ExitCode::SUCCESS
         }
         Err(why) => {
-            eprintln!("{why}");
+            eprintln!("{}", unchanged(why));
             ExitCode::FAILURE
         }
     }

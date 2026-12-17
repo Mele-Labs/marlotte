@@ -141,7 +141,7 @@ fn u2_a_store_that_fails_its_integrity_check_stops_before_any_backup() {
 }
 
 #[test]
-fn u3_a_backup_that_fails_to_write_is_removed_and_the_home_is_untouched() {
+fn u3_a_backup_whose_write_fails_after_the_copy_is_removed_and_the_home_is_untouched() {
     let (_dir, home) = home_at_previous();
     let before = snapshot(&home);
     let error = upgrade_with(&home, &Faults { backup_write: true, ..Faults::default() }).unwrap_err();
@@ -152,7 +152,18 @@ fn u3_a_backup_that_fails_to_write_is_removed_and_the_home_is_untouched() {
 
 #[test]
 fn u4_a_backup_that_differs_in_any_table_stops_the_upgrade_and_keeps_the_scratch_home() {
-    for tamper in ["UPDATE settings SET value = '7'", "DELETE FROM idempotency", "INSERT INTO meta VALUES ('x', 1)"] {
+    let mut tampers = vec![
+        "UPDATE settings SET value = '7'",
+        "DELETE FROM idempotency",
+        "INSERT INTO meta VALUES ('x', 1)",
+        // The schema itself, not only the rows (review S1).
+        "DROP INDEX events_at",
+    ];
+    // The append-only guard on Voyage entries exists from schema 4, the store a crew build upgrades.
+    if previous() >= 4 {
+        tampers.push("DROP TRIGGER voyage_entries_never_change");
+    }
+    for tamper in tampers {
         let (_dir, home) = home_at_previous();
         let before = snapshot(&home);
         let error = upgrade_with(&home, &Faults { tamper: Some(tamper), ..Faults::default() }).unwrap_err();
@@ -177,7 +188,9 @@ fn u5_a_scratch_restore_that_cannot_open_stops_the_upgrade() {
 }
 
 #[test]
-fn u6_a_migration_that_fails_leaves_the_old_schema_and_a_rerun_verifies_again() {
+fn u6_a_migration_that_fails_inside_its_transaction_leaves_the_old_schema_and_a_rerun_verifies_again() {
+    // A failure, not a crash: that a crash mid-migration leaves the old schema is SQLite's atomic commit, which
+    // this test does not exercise.
     let (_dir, home) = home_at_previous();
     // A table in the way of the last migration, so it fails inside its transaction.
     let last = MIGRATIONS[MIGRATIONS.len() - 1].1;
@@ -265,7 +278,7 @@ fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
     write_after_upgrade(&home);
     let export = dir.path().join("export");
 
-    let Rollback::RolledBack { schema: restored, export: at, kept } = rollback(&home, &backup, &export).unwrap() else {
+    let Rollback::RolledBack { schema: restored, export: at, kept, .. } = rollback(&home, &backup, &export).unwrap() else {
         panic!("not rolled back")
     };
     assert_eq!((restored, at.as_path()), (previous(), export.as_path()));
@@ -406,4 +419,125 @@ fn u12_a_second_rollback_sees_it_was_done_and_changes_nothing() {
     assert!(rollback(&home, &backup, &other).unwrap_err().contains("already back at schema"));
     assert!(!other.exists());
     assert_same(&snapshot(&home), &home_before, "unchanged");
+}
+
+/// A store at [`previous`] made from nothing, as an Engine of the old build makes when it starts on a home with no
+/// store, holding one report of its own.
+fn fresh_store_at_previous(path: &Path) {
+    let conn = Connection::open(path).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    for (to, sql) in MIGRATIONS.iter().take_while(|(to, _)| *to <= previous()) {
+        conn.execute_batch(sql).unwrap();
+        conn.pragma_update(None, "user_version", to).unwrap();
+    }
+    conn.execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'made in the window')").unwrap();
+}
+
+/// This build's Engine starting on a home with no store: a fresh store at [`LATEST`], holding one report.
+fn fresh_store_at_latest(path: &Path) {
+    drop(super::super::open(path).unwrap());
+    Connection::open(path)
+        .unwrap()
+        .execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'made in the window')")
+        .unwrap();
+}
+
+/// The files in `dir` whose names start with `prefix`.
+fn named(dir: &Path, prefix: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(prefix))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Review B1: a rollback stopped in its window, then an Engine started on the home and made a store from nothing.
+/// The rerun must neither call that store the rollback, nor drop what was written into it: it keeps it, exports
+/// what it holds that the backup does not, and then puts the backup in place.
+fn an_engine_start_in_the_rollback_window(make: fn(&Path)) {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
+    make(&home.join(STORE));
+
+    let outcome = rollback(&home, &backup, &export);
+    assert!(matches!(outcome, Ok(Rollback::RolledBack { .. })), "{outcome:?}");
+    let restored = read_only(&home.join(STORE)).unwrap();
+    assert_eq!(summarize(&restored), summarize(&read_only(&backup).unwrap()), "the store is the backup");
+
+    let upgrade_dir = backup.parent().unwrap();
+    let made = named(upgrade_dir, "store.made-during-rollback");
+    let main: Vec<_> = made
+        .iter()
+        .filter(|p| !SIDE.iter().any(|side| p.to_string_lossy().ends_with(side)))
+        .collect();
+    assert_eq!(main.len(), 1, "the store made in the window is kept: {made:?}");
+    let note: String = read_only(main[0]).unwrap().query_row("SELECT note FROM reports", [], |r| r.get(0)).unwrap();
+    assert_eq!(note, "made in the window");
+    assert!(upgrade_dir.join(KEPT).is_file(), "the post-upgrade store is still kept");
+
+    let exported = named(&export, "made-during-rollback");
+    assert_eq!(exported.len(), 1, "an export of the store made in the window: {exported:?}");
+    check_export(&exported[0]).unwrap();
+    let reports = fs::read_to_string(exported[0].join("reports.jsonl")).unwrap();
+    assert!(reports.contains("made in the window"), "{reports}");
+    check_export(&export).unwrap();
+}
+
+#[test]
+fn b1_an_older_engine_start_in_the_rollback_window_is_kept_and_the_backup_put_back() {
+    an_engine_start_in_the_rollback_window(fresh_store_at_previous);
+}
+
+#[test]
+fn b1_this_builds_engine_start_in_the_rollback_window_is_kept_and_the_backup_put_back() {
+    an_engine_start_in_the_rollback_window(fresh_store_at_latest);
+}
+
+#[test]
+fn b1_a_rerun_refuses_to_call_a_store_that_is_not_the_backup_rolled_back() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    // Work written after the rollback, by the Engine that matches the backup.
+    Connection::open(home.join(STORE)).unwrap().execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'later')").unwrap();
+    let before = snapshot(&home);
+    let error = rollback(&home, &backup, &export).unwrap_err();
+    assert!(error.contains("is not the backup") && error.contains("reports") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(&home), &before, "unchanged");
+}
+
+#[test]
+fn s2_rows_deleted_after_the_upgrade_are_named_in_the_export() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    Connection::open(home.join(STORE)).unwrap().execute_batch("DELETE FROM events; DELETE FROM idempotency").unwrap();
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    for (table, id) in [("events", "ev_1"), ("idempotency", "k1")] {
+        let removed = fs::read_to_string(export.join(format!("{table}.removed.jsonl"))).unwrap();
+        assert_eq!(removed.lines().count(), 1, "{table}: {removed}");
+        assert!(removed.contains(id), "{table}: {removed}");
+    }
+    assert_eq!(fs::read_to_string(export.join("reports.removed.jsonl")).unwrap(), "", "nothing removed from reports");
+    let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+    assert_eq!(manifest["removed"]["events"]["rows"], 1);
+    check_export(&export).unwrap();
+}
+
+#[test]
+fn the_backup_and_the_restored_store_are_the_owners_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&backup), 0o600, "store.backup");
+    rollback(&home, &backup, &dir.path().join("export")).unwrap();
+    assert_eq!(mode(&home.join(STORE)), 0o600, "the restored store");
 }
