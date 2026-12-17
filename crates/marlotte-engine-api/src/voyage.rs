@@ -369,7 +369,7 @@ pub struct ListEntries {
     pub voyage: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<EntryKind>,
-    /// Only entries written with this idempotency key.
+    /// Only the entry the calling caller wrote with this idempotency key. Keys are per caller, as in `voyage.record`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
     /// Only entries after this `seq`.

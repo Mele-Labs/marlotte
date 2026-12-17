@@ -2,6 +2,7 @@
 //! appended and never changed; a later entry revises an earlier one by naming it in `supersedes`.
 
 use std::collections::HashSet;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use marlotte_engine_api::{
@@ -50,6 +51,9 @@ fn body(kind: EntryKind, value: Value) -> Result<Body, EngineError> {
     })
 }
 
+/// The longest idempotency key `voyage.record` keeps. The journal holds each key for the Voyage's life.
+const KEY_MAX: usize = 128;
+
 pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, EngineError> {
     let Some((key, call)) = ctx.key else {
         return Err(EngineError::bad_input(
@@ -57,6 +61,12 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
             "voyage.record needs an idempotency key, so a retry never records an entry twice.",
         ));
     };
+    if key.is_empty() || key.len() > KEY_MAX || !key.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err(EngineError::bad_input(
+            "idempotency_key",
+            format!("The idempotency key must be 1 to {KEY_MAX} printable ASCII characters, with no spaces."),
+        ));
+    }
     let caller = ctx.caller;
     let first: Option<(String, i64, String)> = ctx
         .db
@@ -102,6 +112,12 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
         }
     }
     check_refs(&head.refs, &Stores::from_env())?;
+    if matches!(body, Body::Verification(_)) && !head.refs.iter().any(|r| r.sha256.is_some()) {
+        return Err(EngineError::bad_input(
+            "refs",
+            "A verification entry needs a ref to the run's log with its sha256, so a reader can check the log is the one recorded.",
+        ));
+    }
     let occurred_at = match &head.occurred_at {
         None => ctx.now_unix(),
         Some(at) => OffsetDateTime::parse(at, &Rfc3339)
@@ -230,7 +246,8 @@ pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage
         .db
         .prepare_cached(&format!(
             "SELECT {COLUMNS} FROM voyage_entries
-             WHERE voyage = ?1 AND seq > ?2 AND (?3 IS NULL OR kind = ?3) AND (?4 IS NULL OR key = ?4)
+             WHERE voyage = ?1 AND seq > ?2 AND (?3 IS NULL OR kind = ?3)
+               AND (?4 IS NULL OR (key = ?4 AND caller_kind = ?6 AND caller_id = ?7))
              ORDER BY seq LIMIT ?5"
         ))
         .internal()?;
@@ -241,7 +258,9 @@ pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage
                 input.after.unwrap_or(0) as i64,
                 input.kind.map(EntryKind::as_str),
                 input.key,
-                limit + 1
+                limit + 1,
+                ctx.caller.kind.as_str(),
+                ctx.caller.id,
             ],
             read_row,
         )
@@ -404,7 +423,7 @@ pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, Engi
     let handoff = live.iter().rev().find_map(|e| match &e.body {
         Body::Handoff(h) => Some(BriefHandoff {
             entry: e.id.clone(),
-            caller: e.caller.clone(),
+            caller: cut(&e.caller, LABEL),
             recorded_at: e.recorded_at.clone(),
             body: h.clone(),
         }),
@@ -438,8 +457,9 @@ fn about<'a>(live: &'a [&'a Entry], assignment: &'a str) -> impl Iterator<Item =
     })
 }
 
-/// Leaves items out of the brief until it is at most [`BRIEF_MAX_BYTES`]. Each time, it takes the oldest item
-/// from the section furthest over its share of the budget (the proportions of the R1 brief), and counts it.
+/// Leaves items out of the brief until it is at most [`BRIEF_MAX_BYTES`]. Each time, it takes one item from the
+/// section furthest over its share of the budget (the proportions of the R1 brief), and counts it: the last plan
+/// step, or the oldest assignment, decision or handback.
 fn fit(brief: &mut Brief) -> Result<(), EngineError> {
     fn bytes(value: &impl serde::Serialize) -> Result<f64, EngineError> {
         Ok(serde_json::to_vec(value).internal()?.len() as f64)
@@ -671,14 +691,26 @@ impl Stores {
         Self { home, roots }
     }
 
-    /// The store `path` is inside, if any. Names are compared without case, as macOS does.
+    /// The store `path` is inside, if any: by its name, compared without case as macOS does, then by the identity
+    /// of each folder it is in, which also finds a store reached through a firmlink or a mount. A hard link to a
+    /// single file inside a store is not found; nothing about the link shows where else the file is.
     fn holding(&self, path: &Path) -> Option<&Path> {
-        let path = normal(path);
-        let mut seen = vec![real(&path)];
-        seen.push(path);
-        self.roots.iter().map(PathBuf::as_path).find(|root| {
+        // Symlinks are followed before `..` is worked out, as the file system does.
+        let real = normal(&real(path));
+        let seen = [normal(path), real.clone()];
+        let named = self.roots.iter().map(PathBuf::as_path).find(|root| {
             let root = normal(root);
             seen.iter().any(|path| starts_with_folded(path, &root))
+        });
+        if named.is_some() {
+            return named;
+        }
+        let identity = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+        let roots: Vec<((u64, u64), &Path)> =
+            self.roots.iter().filter_map(|r| Some((identity(r)?, r.as_path()))).collect();
+        real.ancestors().find_map(|folder| {
+            let id = identity(folder)?;
+            roots.iter().find(|(root, _)| *root == id).map(|(_, root)| *root)
         })
     }
 }
@@ -700,13 +732,13 @@ fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> 
                 ));
             }
         }
-        let path = match r.kind {
-            RefKind::File => Some(r.id.as_str()),
-            RefKind::Url => r.id.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &r.id[7..]),
-            _ => None,
-        };
-        let Some(path) = path else { continue };
-        let path = resolve(path, stores.home.as_deref()).map_err(|why| EngineError::bad_input(&field("id"), why))?;
+        if r.id.trim() != r.id || r.id.chars().any(char::is_control) {
+            return Err(EngineError::bad_input(
+                &field("id"),
+                format!("{} may not start or end with a space or hold control characters.", field("id")),
+            ));
+        }
+        let path = local_path(r.kind, &r.id, stores.home.as_deref()).map_err(|why| EngineError::bad_input(&field("id"), why))?;
         if let Some(path) = path {
             if let Some(root) = stores.holding(&path) {
                 return Err(EngineError::refused(
@@ -723,13 +755,62 @@ fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> 
     Ok(())
 }
 
+/// The absolute path on this Mac that a ref names, or `None` when it names none: a commit, a branch, a pull
+/// request, a web URL, or a file relative to the project. A file ref is a path and a `file:` URL holds one. Any
+/// other ref that starts like a path, with `/`, `~` or `$`, is read as one too, so a path cannot pass as a name.
+fn local_path(kind: RefKind, id: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let scheme = |name: &str| id.get(..name.len()).is_some_and(|s| s.eq_ignore_ascii_case(name));
+    match kind {
+        RefKind::File => resolve(id, home),
+        RefKind::Url if scheme("file:") => resolve(&file_url_path(&id[5..])?, home),
+        _ if id.starts_with(['/', '~', '$']) => resolve(id, home),
+        _ => Ok(None),
+    }
+}
+
+/// The path in a `file:` URL after its scheme: `///path`, `//localhost/path` or `/path`, percent-decoded.
+fn file_url_path(rest: &str) -> Result<String, String> {
+    let path = match rest.strip_prefix("//") {
+        Some(after) => {
+            let (host, path) = after.split_at(after.find('/').unwrap_or(after.len()));
+            if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+                return Err("A file URL must name a file on this Mac, as file:///path.".to_owned());
+            }
+            path
+        }
+        None => rest,
+    };
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    if !path.starts_with('/') {
+        return Err("A file URL needs an absolute path, as file:///path.".to_owned());
+    }
+    let bad = || "A file URL's percent-encoding must spell UTF-8 text.".to_owned();
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        if byte == b'%' {
+            let hex = after.get(..2).filter(|h| h.iter().all(u8::is_ascii_hexdigit)).ok_or_else(bad)?;
+            let hex = std::str::from_utf8(hex).map_err(|_| bad())?;
+            bytes.push(u8::from_str_radix(hex, 16).map_err(|_| bad())?);
+            rest = &after[2..];
+        } else {
+            bytes.push(byte);
+            rest = after;
+        }
+    }
+    String::from_utf8(bytes).map_err(|_| bad())
+}
+
 /// The absolute path a file ref names, or `None` for one relative to the project, which cannot climb out.
 fn resolve(path: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    if path.starts_with('$') {
+        return Err("Give the full path; the Engine does not expand variables such as $HOME.".to_owned());
+    }
     if let Some(rest) = path.strip_prefix('~') {
         let rest = match rest {
             "" => "",
             rest if rest.starts_with('/') => &rest[1..],
-            _ => return Err("A file ref may start with ~/ for your own home, never ~name.".to_owned()),
+            _ => return Err("A ref may start with ~/ for your own home, never ~name.".to_owned()),
         };
         let home = home.ok_or("The Engine cannot resolve ~/ because HOME is not set. Give the full path.")?;
         return Ok(Some(home.join(rest)));
@@ -804,6 +885,59 @@ mod tests {
         assert!(resolve("docs/../../x", Some(&home)).is_err());
         assert!(resolve("~root/x", Some(&home)).is_err());
         assert!(resolve("~/x", None).is_err());
+    }
+
+    #[test]
+    fn every_way_of_naming_a_path_in_a_ref_is_checked() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("me");
+        std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
+        std::fs::create_dir_all(home.join("work")).unwrap();
+        std::os::unix::fs::symlink(home.join(".claude/projects"), home.join("work/link")).unwrap();
+        let stores = Stores::new(Some(home.clone()), []);
+        let h = home.display();
+        let path = |kind: RefKind, id: &str| local_path(kind, id, Some(&home));
+        let held = |kind: RefKind, id: &str| {
+            let path = path(kind, id).unwrap().unwrap_or_else(|| panic!("{id} names a path"));
+            stores.holding(&path).is_some()
+        };
+        // `..` is worked out after the symlink before it, as the file system does.
+        assert!(held(RefKind::File, "~/work/link/../projects/x.jsonl"));
+        for url in [
+            format!("file://{h}/.claude/x"),
+            format!("FILE://localhost{h}/.claude/x"),
+            format!("file:{h}/.claude/x"),
+            format!("file://{h}/%2Eclaude/x"),
+            format!("file://{h}/%2eclaude/x?y#z"),
+        ] {
+            assert!(held(RefKind::Url, &url), "{url}");
+        }
+        // A path given as another kind of ref is still a path.
+        assert!(held(RefKind::Url, &format!("{h}/.claude/x")));
+        assert!(held(RefKind::Commit, "~/.claude/x"));
+        assert!(held(RefKind::Branch, &format!("{h}/.claude/x")));
+        assert!(held(RefKind::Pr, "~/.claude/x"));
+        assert_eq!(path(RefKind::Branch, "engine/r1-voyage-journal").unwrap(), None);
+        assert_eq!(path(RefKind::Commit, "e4824cf").unwrap(), None);
+        assert_eq!(path(RefKind::Url, "https://example.com/.claude/x").unwrap(), None);
+        for (kind, id) in [
+            (RefKind::File, "$HOME/.claude/x"),
+            (RefKind::Commit, "$HOME/.claude/x"),
+            (RefKind::Url, "file://example.com/x"),
+            (RefKind::Url, "file:relative/x"),
+            (RefKind::Url, "file:///x/%zz"),
+            (RefKind::Url, "file:///x/%ff"),
+        ] {
+            assert!(path(kind, id).is_err(), "{id}");
+        }
+        // The same folder reached by another name the file system gives it, such as the firmlink macOS keeps
+        // from /System/Volumes/Data. A symlink would not show this; only the folder's identity does.
+        let data = Path::new("/System/Volumes/Data");
+        let real_home = home.canonicalize().unwrap();
+        let firmlinked = data.join(real_home.strip_prefix("/").unwrap()).join(".claude/projects/a.jsonl");
+        if data.is_dir() && firmlinked.parent().unwrap().is_dir() {
+            assert!(stores.holding(&firmlinked).is_some(), "{}", firmlinked.display());
+        }
     }
 
     #[test]

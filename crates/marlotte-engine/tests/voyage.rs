@@ -59,7 +59,13 @@ impl Harness {
     }
 
     fn entries(&self, input: Value) -> EntryPage {
-        serde_json::from_value(self.read("voyage.entries", input)).unwrap()
+        self.entries_as(&owner(), input)
+    }
+
+    fn entries_as(&self, caller: &Caller, input: Value) -> EntryPage {
+        let reply = self.call_as(caller, "voyage.entries", input, None);
+        assert!(reply.ok, "voyage.entries failed: {:?}", reply.error);
+        serde_json::from_value(reply.result.unwrap()).unwrap()
     }
 
     fn brief(&self, voyage: &str) -> (Brief, usize) {
@@ -167,11 +173,25 @@ fn a_record_without_an_idempotency_key_is_refused() {
 }
 
 #[test]
+fn an_idempotency_key_is_short_printable_ascii() {
+    let h = Harness::new();
+    for key in [String::new(), "k".repeat(129), "has space".to_owned(), "clé".to_owned(), "tab\there".to_owned()] {
+        let reply = h.record(&key, voyage("r1"));
+        let (code, _, field) = error(&reply);
+        assert_eq!(code, ErrorCode::BadInput, "{key:?}");
+        assert_eq!(field, json!("idempotency_key"), "{key:?}");
+    }
+    assert!(h.record(&"k".repeat(128), voyage("r1")).ok);
+}
+
+#[test]
 fn a_repeated_record_returns_the_first_entry_even_after_the_engine_forgot_the_key() {
     let mut h = Harness::new();
-    let first = h.record("k1", voyage("r1")).result.unwrap();
+    let first_reply = h.record("k1", voyage("r1"));
+    let first = first_reply.result.clone().unwrap();
     let again = h.record("k1", voyage("r1"));
     assert!(again.ok);
+    assert_eq!(again.receipt.id, first_reply.receipt.id, "within 90 days the reply is the first one, receipt and all");
     assert_eq!(again.result.unwrap(), first);
 
     // The dispatch-level memory of keys is kept 90 days. The journal holds its own key for the Voyage's life.
@@ -179,6 +199,7 @@ fn a_repeated_record_returns_the_first_entry_even_after_the_engine_forgot_the_ke
     h.db().execute("DELETE FROM idempotency", []).unwrap();
     let later = h.record("k1", voyage("r1"));
     assert!(later.ok, "{:?}", later.error);
+    assert_ne!(later.receipt.id, first_reply.receipt.id, "after that, the same entry under a new receipt");
     assert_eq!(later.result.unwrap(), first);
     assert_eq!(h.entries(json!({ "voyage": "r1" })).entries.len(), 1);
     let announced = h.engine.read_events(None, None).unwrap().events.iter().filter(|e| e.kind == "voyage.recorded").count();
@@ -201,10 +222,12 @@ fn an_unknown_outcome_is_settled_by_reading_entries_by_key() {
     let h = Harness::new();
     h.put("k-voyage", voyage("r1"));
     let id = h.put("k-assign", assignment("r1", "engine"));
-    let page = h.entries(json!({ "voyage": "r1", "key": "k-assign" }));
+    let page = h.entries_as(&first_mate(), json!({ "voyage": "r1", "key": "k-assign" }));
     assert_eq!(page.entries.len(), 1);
     assert_eq!(page.entries[0].id, id);
-    assert!(h.entries(json!({ "voyage": "r1", "key": "k-never-sent" })).entries.is_empty());
+    assert!(h.entries_as(&first_mate(), json!({ "voyage": "r1", "key": "k-never-sent" })).entries.is_empty());
+    // A key is the caller's own: another caller's key finds nothing, as it does in voyage.record.
+    assert!(h.entries(json!({ "voyage": "r1", "key": "k-assign" })).entries.is_empty());
 }
 
 #[test]
@@ -255,12 +278,27 @@ fn refs_into_a_providers_private_store_are_refused() {
         assert_eq!(field, Value::Null);
         assert!(message.contains("private store"), "{message}");
     }
-    let mut url = assignment("r1", "engine");
-    url["refs"] = json!([{ "kind": "url", "id": format!("file://{home}/.claude/history.jsonl") }]);
-    assert_eq!(reason(&h.record("k-url", url)), json!("provider_store"));
+    for (n, (kind, id)) in [
+        ("url", format!("file://{home}/.claude/history.jsonl")),
+        ("url", format!("file://localhost{home}/.claude/history.jsonl")),
+        ("url", format!("file:{home}/.claude/history.jsonl")),
+        ("url", format!("file://{home}/%2Eclaude/history.jsonl")),
+        ("url", format!("{home}/.claude/history.jsonl")),
+        ("commit", "~/.codex/sessions/rollout.jsonl".to_owned()),
+        ("pr", format!("{home}/.claude/projects/x")),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut input = assignment("r1", "engine");
+        input["refs"] = json!([{ "kind": kind, "id": id }]);
+        assert_eq!(reason(&h.record(&format!("k-url-{n}"), input)), json!("provider_store"), "{kind} {id}");
+    }
 
     for (n, (id, sha)) in [
         ("~someone/notes.txt", None),
+        ("$HOME/.claude/x", None),
+        (" ~/.claude/x", None),
         ("../outside.txt", None),
         ("", None),
         ("docs/fleet/api.md", Some("ABC")),
@@ -275,11 +313,17 @@ fn refs_into_a_providers_private_store_are_refused() {
         assert_eq!(code, ErrorCode::BadInput, "{id}");
         assert!(field.as_str().unwrap().starts_with("refs[0]"), "{field}");
     }
+    for (n, id) in ["file://example.com/x", "file:relative/x", "file:///x/%zz"].into_iter().enumerate() {
+        let mut input = assignment("r1", "engine");
+        input["refs"] = json!([{ "kind": "url", "id": id }]);
+        assert_eq!(error(&h.record(&format!("k-bad-url-{n}"), input)).0, ErrorCode::BadInput, "{id}");
+    }
     let mut fine = assignment("r1", "engine");
     fine["refs"] = json!([
         { "kind": "file", "id": "docs/fleet/api.md", "sha256": "0".repeat(64) },
         { "kind": "file", "id": "~/Development/marlotte/.claude/agents/ux-reviewer.md" },
         { "kind": "url", "id": "https://example.com/.claude/x" },
+        { "kind": "branch", "id": "engine/r1-voyage-journal" },
     ]);
     assert!(h.record("k-fine", fine).ok, "a project's own .claude folder is not a provider's store");
 }
@@ -406,6 +450,7 @@ fn the_brief_folds_open_work_and_stays_within_eight_kilobytes() {
     }));
     h.put("check", json!({
         "voyage": "r1", "kind": "verification", "level": "recorded",
+        "refs": [{ "kind": "file", "id": "/private/tmp/r1/test.log", "sha256": "b".repeat(64) }],
         "body": { "assignment": open, "candidate": "e4824cf", "command": "cargo test", "exit_code": 0,
                   "run_by": "reviewer", "independent": true },
     }));
@@ -477,6 +522,19 @@ fn entries_cannot_be_changed_or_removed_in_the_store() {
     let db = h.db();
     assert!(db.execute("UPDATE voyage_entries SET level = 'supervised'", []).is_err());
     assert!(db.execute("DELETE FROM voyage_entries", []).is_err());
+    // INSERT OR REPLACE would remove the row it collides with, so a colliding insert is refused outright.
+    let columns = "voyage, kind, trust, caller_kind, caller_id, occurred_at, recorded_at, supersedes, refs, body, call";
+    for (n, (seq, id, key)) in [("seq", "id", "key"), ("seq", "'other'", "'other'"), ("NULL", "id", "'other'"), ("NULL", "'other'", "key")]
+        .into_iter()
+        .enumerate()
+    {
+        let sql = format!(
+            "INSERT OR REPLACE INTO voyage_entries (seq, id, key, level, {columns})
+             SELECT {seq}, {id}, {key}, 'supervised', {columns} FROM voyage_entries"
+        );
+        assert!(db.execute(&sql, []).is_err(), "case {n}: {sql}");
+    }
+    assert_eq!(h.entries(json!({ "voyage": "r1" })).entries[0].level, marlotte_engine::api::Level::Recorded);
     assert_eq!(h.entries(json!({ "voyage": "r1" })).entries.len(), 1);
 }
 
@@ -495,4 +553,39 @@ fn entries_page_in_order() {
     let kinds = h.entries(json!({ "voyage": "r1", "kind": "voyage" }));
     assert_eq!(kinds.entries.len(), 1);
     assert_eq!(error(&h.call_as(&owner(), "voyage.entries", json!({ "voyage": "r1", "limit": 0 }), None)).2, json!("limit"));
+}
+
+#[test]
+fn a_verification_names_its_log_with_a_sha256() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    let open = h.put("a", assignment("r1", "engine"));
+    let check = |refs: Value| {
+        json!({
+            "voyage": "r1", "kind": "verification", "level": "recorded", "refs": refs,
+            "body": { "assignment": open, "candidate": "e4824cf", "command": "cargo test", "exit_code": 0,
+                      "run_by": "reviewer", "independent": true },
+        })
+    };
+    for (n, refs) in [json!([]), json!([{ "kind": "file", "id": "/private/tmp/r1/test.log" }])].into_iter().enumerate() {
+        let (code, _, field) = error(&h.record(&format!("c{n}"), check(refs)));
+        assert_eq!(code, ErrorCode::BadInput);
+        assert_eq!(field, json!("refs"));
+    }
+    assert!(h.record("c-ok", check(json!([{ "kind": "file", "id": "/private/tmp/r1/test.log", "sha256": "c".repeat(64) }]))).ok);
+}
+
+#[test]
+fn a_handoff_from_a_caller_with_a_long_id_still_briefs() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    let long = Caller::socket(CallerKind::Agent, &"x".repeat(20_000), Some(501));
+    let reply = h.record_as(&long, "h", json!({
+        "voyage": "r1", "kind": "handoff", "level": "recorded",
+        "body": { "from": "first-mate", "next": "Review R1" },
+    }));
+    assert!(reply.ok, "{:?}", reply.error);
+    let (brief, size) = h.brief("r1");
+    assert!(size <= 8192, "{size} bytes");
+    assert_eq!(brief.handoff.unwrap().caller.chars().count(), 80);
 }
