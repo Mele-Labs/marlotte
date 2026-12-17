@@ -37,7 +37,7 @@ Pull request A restyles the `journal` mode. The `operator`, `buildPlan` and page
 | Order | Group | Rows |
 |---|---|---|
 | 1 | Ship places | Home, Conversations and the other places the app has today. No Ship card above them |
-| 2 | Voyages | In the Engine's list order. The open Voyage expands in place into its views: Overview for now. Conversation joins once a Voyage has a conversation of its own (today the app's places are only Home and Conversations), and Review once pull request B builds it. Every other Voyage is one line: status glyph, then title |
+| 2 | Voyages | In the Engine's list order. The open Voyage expands in place into its views: Overview for now. Conversation joins once a Voyage has a conversation of its own (today the app's places are only Home and Conversations), the Sitting, under Overview, while something waits (pull request B), and Review once pull request B builds it. When all are there the order is Overview, Sitting, Review. Every other Voyage is one line: status glyph, then title |
 | 3 | Crew | Not in pull request A: the desktop bridge has no roster call. See [Open](#open-dont-settle-these-in-code) |
 
 Opening a Voyage moves no other row.
@@ -99,7 +99,7 @@ From top to bottom:
 - In Midnight the only attention colour in the band is the small diamond glyph.
 - Recording an answer keeps today's rules in `journal.ts`. The answer is recorded as the owner's on this app's word. It starts or stops no work. A refused answer comes back to the band with the option that was sent still chosen. Keep the note that says so.
 - Mock 3.1 also drew Discuss. Add it only once the app has somewhere for it to go.
-- Every decision is answered inline until pull request B builds the Sitting. After that the band keeps answering inline as [`needs-you-top-band`](design-ledger.md#needs-you-top-band) says, and its rows open the Sitting.
+- Every decision is answered inline until pull request B builds the Sitting. After that the band keeps [`needs-you-top-band`](design-ledger.md#needs-you-top-band)'s shape: the decision blocking the most work is answered inline, and the one-line rows, a large one included, open the Sitting on that decision (a UX Principal addition in [`sitting-in-rail`](design-ledger.md#sitting-in-rail)).
 
 **Left column, the briefing.** First mate's handoff, as the journal records it. Show only what the Engine recorded. If the journal holds no handoff, the column starts with what was decided. Don't write a briefing in the app. Leave out "Since you last looked" until the app keeps when the owner last looked; where it's kept is an engineering choice inside the contracts.
 
@@ -143,25 +143,25 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ### The Sitting
 
-**In the rail.** A view of the open Voyage, under Overview: "Sitting" with the count of decisions waiting on the owner, the same ones the Needs you band shows (`journalWaiting`). It shows only while something waits. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's rows and ⌘⇧D's further decisions lead there.
+**In the rail.** A view of the open Voyage, under Overview: "Sitting" with a count. The count is the number of decisions still waiting on the owner: the decision filter `journalWaiting` uses, never its handbacks. A decision stops counting when Record answer is pressed, so the rail and the band drop together; its row stays in the list, showing its state, until the Engine confirms it (a refused answer counts again). The item shows while a decision waits or an answer is in flight. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's rows and ⌘⇧D's further decisions lead there.
 
-**Layout.** Two columns.
+**Layout.** Two columns. They stack when the card can no longer hold a readable line, and at 768 at the latest: the list sits above the card. At 360 the list folds into one disclosure row that names the chosen question and the count, and opens the list below it. No reference draws the Sitting below 1440; the narrow renders at review settle it.
 
 | Left: the open decisions | Right: the decision card |
 |---|---|
-| Every decision waiting on the owner, in journal order. One row each: status glyph, then the question. The chosen row has `aria-current`. Answered ones leave the list once the Engine confirms them | The chosen decision. Opening the Sitting chooses the first |
+| Every decision waiting on the owner, in journal order. One row each: a glyph for the row's state (waiting, Recording, held, refused), then the question. The chosen row has `aria-current="true"`. Answered ones leave the list once the Engine confirms them | The chosen decision. Opening the Sitting chooses the first |
 
 **The card**, in the anatomy of `accepted_04_action_card_collaborative_clarification` and the `action-card` states in [components.md](components.md), from top to bottom:
 
 1. The question, as the card's heading. The waiting line under it when the journal has one.
 2. The options as a radio group, each a full-width row. The one the recommendation names exactly carries "Recommended". A recommendation that names none of them reads "Recommended: …" under the question, as `journal.ts` does today.
 3. "Or in your words", or "Your answer" when there are no options.
-4. Record answer, with the ⌘↵ keycap from 768. It works once an option is chosen or words are typed. Pressed, it reads "Recording…" at its own width.
+4. Record answer, with the ⌘↵ keycap from 768. It works once an option is chosen or words are typed. Pressed, it reads "Recording…" at Record answer's width, as `development.ts` holds it today.
 5. The note that answers are recorded on this app's word.
 
-**After recording.** The card keeps the chosen option checked and shows the answer and what became of it, as `journal.ts` does. Focus moves to the next open decision's first option; with none left, to the "Nothing needs you" line. A refused answer returns the card with the sent option still chosen. Offline, Record answer is disabled and the card says why. Each answer is recorded on its own: there is no "Review and submit".
+**After recording.** The card keeps the chosen option checked and shows the answer and what became of it, as `journal.ts` does. Focus moves to the next open decision's first option; with none left, to the "Nothing needs you" line. A refused answer returns the card with the sent option still chosen. Offline, the answer is held and sent when the connection is back, as `journal.ts` does today. Each answer is recorded on its own: there is no "Review and submit".
 
-**Not in it yet**, each waiting on something real: option descriptions, pros and cons and pictures (the Engine has to record them, separate work for Architecture); "Question 1 of 3" and "Review and submit" (the Engine doesn't group decisions); the Discuss panel and each option's Discuss (a Voyage has no conversation of its own); "In practice" and the replay table (evidence isn't linked to options).
+**Not in it yet**, each waiting on something real: option descriptions, pros and cons and pictures (the Engine has to record them, separate work for Architecture); "Question 1 of 3" and "Review and submit" (the Engine doesn't group decisions); the Discuss panel and each option's Discuss (a Voyage has no conversation of its own); the list's group header, such as "Consultation, revision 2" with its author and time (the Engine doesn't group decisions); "In practice" and the replay table (evidence isn't linked to options).
 
 ## References for each surface
 
@@ -227,7 +227,8 @@ If the work needs one of these, stop and ask.
 - The Ship switcher, the crumbs and the rail rows show the shared focus ring.
 - Every glyph that carries meaning has an accessible name. Status is never carried by colour alone.
 - The options of a decision are a radio group, with the words field after it.
-- The Sitting's rail item names its count in words, such as "Sitting, 2 open decisions". The left column is a list; Up and Down move through it and Return opens a decision in the card.
+- The Sitting's rail item names its count in words, such as "Sitting, 2 open decisions", and "Sitting, nothing needs you" once the last is answered and the view stays.
+- The Sitting's list is one tab stop with a roving tabindex, as the rail is. Up and Down move through it and choose, so the card follows; Home and End go to the first and last row. Tab then enters the card.
 
 ## Review
 
