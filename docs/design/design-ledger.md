@@ -84,6 +84,11 @@ Every entry has these fields:
 | 27 | `sitting-build-now` | amendment | approved | Nothing (V-04's consultation view is a step-5 source; `desktop-target` does not cover it) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 362 |
 | 27 | `sitting-shortcut` | amendment | approved | `needs-you-shortcut` (v25), outside the Voyage overview only | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 365 |
 | 27 | `needs-you-oldest-first` | amendment | approved | `needs-you-top-band` (v25)'s "the decision blocking the most work", until the Engine records what each decision blocks | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 366 |
+| 28 | `home-briefing` | amendment | approved | `desktop-target` (v26)'s Ship study as the source for Home's content | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `voyage-overview-briefing` | amendment | approved | `needs-you-top-band` (v25)'s placement and inline answer on the overview; `desktop-overview-panels` (v26)'s left column | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `step-acceptance-page` | amendment | approved | Nothing | Owner, UX Principal session, 17 Dec 2026 |
+| 28 | `status-glyphs` | amendment | approved | Nothing approved; the rail builder's uncited "Open" glyph ruling is withdrawn | Owner, UX Principal session, 17 Dec 2026, on the UX Principal's table |
+| 28 | `desk-layout-details` | amendment | approved | Nothing approved | Owner, UX Principal session, 17 Dec 2026 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -724,6 +729,108 @@ When several decisions wait, the Needs you band answers inline the one that has 
 The UX Principal's addition: the Sitting's list follows the same order, so the band's top decision is the Sitting's first.
 
 Not built yet: the four amendments.
+
+## The briefing (version 28)
+
+The owner agreed the Inspector's direction on 17 Dec 2026 in the UX Principal session: "This is feedback from Codex acting as Inspector, and I agree with the direction." Home is First mate's briefing. A Voyage shows its objective, plan, activity and outcomes. Below Deck holds the detail. First mate owns the narrative and the Engine owns the facts. First mate accepts routine work, and consequential work asks the owner.
+
+On the first round of mocks the owner wrote: "I should know in 10 seconds of looking at home where I'm needing and what's being worked on". They also asked that content start at the same point on every page. Before recording, they asked for one more round on "the finer details around a User Experience". On that round's renders the UX Principal asked: "Can I record this Home, Voyage page and acceptance page layout, with the glyph table, as the approved direction (ledger v28)?" The owner answered "Yes, record v28".
+
+Everything below is the UX Principal's translation of that direction into the established design language, which the owner approved as a whole. The references are the `v28-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock and carry no approval of their sample data. How to build to these entries is in [desktop-composition.md](desktop-composition.md#home-and-voyage-briefing-version-28).
+
+### `home-briefing`
+
+Home is First mate's briefing. From the top:
+
+1. The eyebrow "What we're building", the mission as the title, and one line of what it is for.
+2. First mate's byline. It holds the one sentence First mate wrote at its last milestone. Under it, a quieter line gives "First mate", the time and a link to the Voyage it is about.
+3. **Needs you.** Every decision and acceptance waiting on the owner across the Ship, oldest first, with its count and the ⌘⇧D keycap. Each row has the diamond, the question, and a line with the Voyage, since when and First mate's recommendation, or "No recommendation from First mate". Each row ends with Open, which is primary on the first row. When nothing waits, one line reads "Nothing needs you. The crew will ask here when something does."
+4. **Underway.** The steps the crew is on now. Each row has the holder, the status glyph with the step, the Voyage and since when. On a phone the step goes on line 1, and the holder and Voyage on line 2.
+5. A foot with "Up next" and "Since you looked", their labels in one column.
+6. "Ask First mate anything…" at the foot of the page.
+
+The byline is First mate's recorded words. Everything else is live from the Engine.
+
+- When the state has moved on since First mate wrote, a line with the clock glyph says so and says that everything below is live.
+- A routine step that First mate accepts leaves Home. It is counted under Since you looked.
+- A Mission stays a group of Voyages.
+- Each part shows only once the Engine records what it needs. The app never writes the narrative.
+
+It supersedes `desktop-target`'s Ship study as the source for Home's content. The Ship study still governs Home's rail and top row, through [`desktop-navigation`](#desktop-navigation) and [`ship-switcher`](#ship-switcher).
+
+### `voyage-overview-briefing`
+
+The Voyage overview opens the same way as Home: the eyebrow "Voyage", the title, the objective in one line, and First mate's byline. The byline is one short sentence, such as "On track.", followed by "First mate" and the time. Then come two columns at `--desk-overview`, 1120 px. They are `minmax(0, 1.25fr) minmax(360px, 1fr)` with a 40 px gap, and they stack at 1024 and below.
+
+| Left | Right |
+|---|---|
+| Needs you for this Voyage: Home's rows, without the Voyage's name | The plan: every step, its number, title and holder, and a status glyph with its words |
+| "Outcomes so far": what each accepted step delivered, with the step | The words name how long a running step has run ("In progress · since 10:20") and who accepted a done one ("Accepted by First mate", "Accepted by you", "Done · First mate will accept") |
+| "Decided": the owner's recorded rulings, with the date | "Full history in Below Deck" closes it |
+
+- There is no separate Underway list on the Voyage page. The plan carries it, so a blocked step says what it waits on once.
+- Plan rows have no box. Only the waiting decision's words use `--attention`.
+- Open on a Needs you row opens the place where that item is answered. A finished step's acceptance opens its Review page ([`step-acceptance-page`](#step-acceptance-page)). Any other decision opens the Sitting on it ([`sitting-in-rail`](#sitting-in-rail)).
+- ⌘⇧D on the overview moves focus to the first Open.
+
+This supersedes two parts of [`needs-you-top-band`](#needs-you-top-band) on the overview: its place as a full-width band under the meta line, and its inline answer. It also supersedes [`desktop-overview-panels`](#desktop-overview-panels)' left column, which was First mate's handoff as the briefing. The full plan stands. So do [`needs-you-oldest-first`](#needs-you-oldest-first), the Sitting and [`sitting-shortcut`](#sitting-shortcut).
+
+### `step-acceptance-page`
+
+A finished step that asks the owner to accept it has its own page. It is consequential work, so it asks; routine work First mate accepts. The delegation modes are A-011's, proposed in pull request 45.
+
+The page sits in the same frame as every page, with no card. Its path is Ship / Voyage / Review. From the top:
+
+1. The eyebrow "Needs you · waiting since" and the time, with the diamond.
+2. The question as the title: Accept "step"?
+3. One line on what the step does.
+4. The byline "First mate · finished" and the time.
+5. A plain list: Why you're asked, What it allows, Main risk, Undo, If you wait, and Checked, which also says what the checks do not cover.
+6. A disclosure, "Evidence and checks".
+7. "Your answer". Accept carries "Recommended" when First mate recommends it. Send back is the other option. Each says what follows.
+8. "Or in your words".
+9. Record answer with ⌘↵. It stays visible at the foot while the page scrolls.
+
+Record answer works once Accept is chosen or words are typed. Send back needs words: until they are typed, a hint beside the button reads "Say what should change."
+
+Once the answer is recorded, the inputs lock and a line takes focus:
+
+- after Accept: "Accepted at" the time, then "First mate is merging it."
+- after Send back: "Sent back at" the time, then "First mate has your words and nothing is merged."
+
+Both carry a Receipt link. The line shows the Engine's outcome, never one the app assumes. It supersedes nothing.
+
+### `status-glyphs`
+
+One set of 12 pt status glyphs everywhere a status shows: the rail, Home, the plan and the Sitting. Each has an accessible name. Colour never carries a status alone. Glyphs top-align with the first line of text beside them.
+
+| State | Glyph | Colour |
+|---|---|---|
+| Not started | Empty ring | Muted |
+| Running | Filled dot in a faint ring. Every open Voyage shows it until the Engine records whether it has started | Ink |
+| Waiting on a decision | Diamond with a mark. The only glyph in this colour, including the Sitting's waiting rows | `--attention` |
+| Done and accepted | Ring with a check | Success |
+| Done, waiting for acceptance | Dashed ring with a check | Success |
+| Blocked | Ring with a slash | Muted |
+| On hold | Ring with two bars | Muted |
+| Failed | Ring with a cross | `--failure` |
+| Stale: First mate's words predate the live state | Ring with clock hands | Muted |
+
+It supersedes nothing approved. Mocks 1 to 3.1, V-04 and the rail builder's composition note drew glyphs, but no ruling fixed them. First mate asked for this table to be recorded here. It rests on the UX Principal's table, which the owner approved with v28, and on no owner ruling about any one glyph. The rail builder's citation of an owner ruling on an "Open" glyph has no source and is withdrawn.
+
+### `desk-layout-details`
+
+| Where | What holds |
+|---|---|
+| Every page | Content starts at the same point: `--desk-top` below the top row and `--desk-pad` from the rail, left-aligned at `--desk-width`, or `--desk-overview` on the overview. Sections step down by `--desk-top`, and every section heading has the same size and the same space above it. One type scale, nothing below 12 px |
+| Overlay rail, below 1024 pt | Opening it moves focus to the current item and makes the page behind inert. Escape, the scrim or picking an item closes it and returns focus to the toggle |
+| Rail | The resize grip takes the shared focus ring and the arrow keys. A cut-off title shows in full on hover and focus |
+| Open | Focus lands on the new page's title |
+| Phone | Every button, input, rail row and toggle is at least 44 pt. The path shortens the Voyage crumb with an ellipsis. Label and value pairs stack |
+
+It supersedes nothing approved.
+
+Not built yet: the five amendments. What each needs from the Engine is in [desktop-composition.md](desktop-composition.md#what-the-briefing-needs-from-the-engine).
 
 ## Focus validation (version 1)
 

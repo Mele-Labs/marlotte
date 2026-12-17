@@ -1,6 +1,6 @@
 # Desktop composition
 
-How to bring the desktop app's shell and Voyage overview in line with the approved target. The decisions are in the [design ledger](design-ledger.md#desktop-target-and-owner-rulings-version-26), version 26, in the version 25 entries it builds on, and, for the Sitting, in [version 27](design-ledger.md#the-sitting-version-27). This note decides nothing. Where it and the ledger differ, the ledger wins, and the difference is a defect in this note.
+How to bring the desktop app's shell and Voyage overview in line with the approved target. The decisions are in the [design ledger](design-ledger.md#desktop-target-and-owner-rulings-version-26), version 26, in the version 25 entries it builds on, for the Sitting in [version 27](design-ledger.md#the-sitting-version-27), and for Home, the Voyage overview, the acceptance page and the status glyphs in [version 28](design-ledger.md#the-briefing-version-28). Where version 28 changes what pull requests A and B say below, [its section](#home-and-voyage-briefing-version-28) wins. This note decides nothing. Where it and the ledger differ, the ledger wins, and the difference is a defect in this note.
 
 ## Where the desktop app draws today
 
@@ -72,7 +72,7 @@ A view that doesn't exist yet in the app is not shown. Don't add an empty view t
 
 ## Ship home
 
-Pull request A changes only Ship home's rail and top row. Its content stays as it is today, the Continue working entry included. Bringing its content to the Ship study (the composer to First mate, Recent, the Voyages list, New Voyage, folders and repositories) is a later step, with its own proposal.
+Pull request A changes only Ship home's rail and top row. Its content stays as it is today, the Continue working entry included. Version 28 replaces the later step to the Ship study: Home becomes First mate's briefing ([Home](#home)).
 
 ## Pull request A: the Voyage overview
 
@@ -85,7 +85,7 @@ From top to bottom:
 5. The Needs you band.
 6. Two columns.
 
-**Needs you band** ([`needs-you-top-band`](design-ledger.md#needs-you-top-band), [`needs-you-shortcut`](design-ledger.md#needs-you-shortcut)). Full width, under the meta line. It replaces today's "Waiting on you" and holds the same decisions: those waiting on the owner.
+**Needs you band** (superseded on the overview by [version 28](#the-voyage-overview); kept for what pull request A built) ([`needs-you-top-band`](design-ledger.md#needs-you-top-band), [`needs-you-shortcut`](design-ledger.md#needs-you-shortcut)). Full width, under the meta line. It replaces today's "Waiting on you" and holds the same decisions: those waiting on the owner.
 
 | What waits | The band shows |
 |---|---|
@@ -163,6 +163,132 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 **Not in it yet**, each waiting on something real: option descriptions, pros and cons and pictures (the Engine has to record them, separate work for Architecture); "Question 1 of 3" and "Review and submit" (the Engine doesn't group decisions); the Discuss panel and each option's Discuss (a Voyage has no conversation of its own); the list's group header, such as "Consultation, revision 2" with its author and time (the Engine doesn't group decisions); "In practice" and the replay table (evidence isn't linked to options).
 
+## Home and Voyage briefing (version 28)
+
+From [ledger version 28](design-ledger.md#the-briefing-version-28). First mate owns the narrative and the Engine owns the facts. The app never writes First mate's sentence, a recommendation or an outcome. Each part below shows only once the Engine records what it needs ([what the briefing needs](#what-the-briefing-needs-from-the-engine)). Until then, leave the part out or keep today's section in its place. Never fill a part from fixtures.
+
+References: the `v28-*` renders in [references/desktop/](references/desktop/), simulated captures of the UX Principal's mock. They show composition, type and states, not data.
+
+### Every page
+
+- Content starts at `--desk-top` below the top row and `--desk-pad` from the rail, on every page. Reading pages are capped at `--desk-width`. The overview is capped at a new role, `--desk-overview: 1120px`.
+- Sections step down by `--desk-top`. Every section heading has the same size and the same space above it.
+- One type scale, with nothing under 12 px.
+- After Open, focus moves to the new page's `h1`, which has `tabindex="-1"`.
+- Below 1024 the rail overlay moves focus to the current rail item when it opens. Picking an item closes it. Escape and the scrim already close it, as [Narrow window](#pull-request-a-the-shell) says.
+- Below 768:
+  - every button, input, rail row and toggle is at least 44 pt;
+  - the Voyage crumb is ellipsized;
+  - label and value pairs stack;
+  - keycaps are hidden, though the shortcuts still work.
+
+### Home
+
+[`home-briefing`](design-ledger.md#home-briefing). From the top:
+
+| Part | What it shows | Source |
+|---|---|---|
+| Header | Eyebrow "What we're building", the mission as `h1`, one line | The Ship's mission |
+| Byline | Monogram, First mate's sentence, then "First mate · time · Open Voyage" | First mate's milestone sentence and its time |
+| Stale line | Clock glyph: "First mate wrote this line before step N finished. Everything below is live." | The plan has moved since that time |
+| Needs you | Count and ⌘⇧D keycap. One row per waiting decision or acceptance, oldest first: diamond, question, then "Voyage · waiting since t · recommendation" (or "No recommendation from First mate"), then Open, primary on the first row. When nothing waits: "Nothing needs you. The crew will ask here when something does." | Every Voyage's waiting asks |
+| Underway | Count. One row per held step: holder, glyph and step, Voyage, "since t" or "waiting on step N" | Assignments with a since-time |
+| Foot | "Up next"; "Since you looked: First mate accepted N routine steps · See them" | Next step; when the owner last looked; the routine accepted count |
+| Ask | "Ask First mate anything…" and Send at the foot | The conversation with First mate |
+
+⌘⇧D on Home moves focus to the first Open, or to the calm line when nothing waits.
+
+### The Voyage overview
+
+[`voyage-overview-briefing`](design-ledger.md#voyage-overview-briefing). This replaces pull request A's band and left column. The illustration, the notices and the meta line stay as they are.
+
+- The head has the eyebrow "Voyage", the title, the objective, the byline (a short sentence such as "On track.", then "First mate · time"), and the stale line when it applies.
+- The columns are `minmax(0,1.25fr) minmax(360px,1fr)` with a 40 px gap, inside `--desk-overview`. They stack at 1024 and below, left column first.
+- The left column holds:
+  - Needs you, with Home's rows minus the Voyage name. The calm line reads "Nothing needs you in this Voyage."
+  - "Outcomes so far", one line per accepted step: a done glyph, what it delivered, then "step N".
+  - "Decided", as today.
+- The right column holds the plan.
+  - A line under the heading reads "N steps · N accepted".
+  - Each row has its number, title, holder, glyph and state words. Rows have no box.
+  - "Full history in Below Deck" closes it.
+- There is no Underway list on this page.
+- Open on a row goes to the acceptance page for a finished step, and to the Sitting for any other decision. Pull request A's inline answer gives way to these.
+
+Plan state words, with the glyph from [Status glyphs](#status-glyphs):
+
+| State | Words |
+|---|---|
+| Accepted | "Accepted by First mate" or "Accepted by you" |
+| Finished, not accepted | "Done · First mate will accept", or "Waiting on you" when it is consequential |
+| Running | "In progress · since 10:20" |
+| Blocked | "Waiting on step 4" |
+| On hold | "On hold" |
+| Failed | "Failed" |
+| Not started | "Not started" |
+
+The words come from the Engine's step status. A step the plan calls done without a passing independent check still reads "Reported done", as `status()` has it, until the Engine records acceptance.
+
+### The acceptance page
+
+[`step-acceptance-page`](design-ledger.md#step-acceptance-page). This is the Review view of pull request B, for a finished step that asks the owner. The path is Ship / Voyage / Review. It has no card.
+
+1. The eyebrow: diamond, then "Needs you · waiting since t".
+2. The question as the `h1`, one line, and the byline "First mate · finished t".
+3. A `dl`: Why you're asked, What it allows, Main risk, Undo, If you wait, Checked. Checked names what the checks don't cover; today that is "The Engine doesn't record test results yet."
+4. A disclosure, "Evidence and checks".
+5. A radio group, "Your answer":
+   - Accept, with "Recommended" when First mate recommends it: "The step is done and First mate merges it."
+   - Send back: "Tell First mate what should change. Nothing is merged."
+6. "Or in your words".
+7. Record answer with ⌘↵, in a footer that stays at the bottom while the page scrolls.
+   - It is enabled once Accept is chosen, or once words are typed.
+   - Send back without words leaves it disabled, with the hint "Say what should change."
+
+After the Engine confirms the answer, the inputs are disabled. A line with `tabindex="-1"` takes focus and links to the receipt:
+
+| Answer | Line |
+|---|---|
+| Accept | "Accepted at t. First mate is merging it." |
+| Send back | "Sent back at t. First mate has your words and nothing is merged." |
+| Words only | "Recorded at t. First mate will reply here." |
+
+A refused answer returns with the sent choice still chosen, as the Sitting does.
+
+### Status glyphs
+
+[`status-glyphs`](design-ledger.md#status-glyphs). The glyphs are 12 pt, top-aligned with the first line of text, and each has an accessible name. The same set is used in the rail, on Home, in the plan and in the Sitting.
+
+| Glyph | State | Colour |
+|---|---|---|
+| Empty ring | Not started | Muted |
+| Dot in a faint ring | Running, and every open Voyage in the rail until the Engine says it has started | Ink |
+| Diamond with "!" | Waiting on a decision ("Needs you") | `--attention`, and nothing else is |
+| Ring with check | Done and accepted | Success |
+| Dashed ring with check | Done, First mate will accept | Success |
+| Ring with slash | Waiting on another step | Muted |
+| Ring with two bars | On hold | Muted |
+| Ring with x | Failed | `--failure` |
+| Clock | Briefing older than the facts | Muted |
+
+The rail's Voyage words become In motion, Needs you, On hold, Not started and Done. "Needs you" on a row other than the open Voyage's waits for the per-Voyage waiting count, as [Rail](#pull-request-a-the-shell) says.
+
+### What the briefing needs from the Engine
+
+None of this is recorded today. Each item goes to Architecture through First mate. Until an item exists, the part that needs it stays out.
+
+| Need | Used by |
+|---|---|
+| First mate's milestone sentence and its time | Both bylines, the stale line |
+| Each ask's waiting-since time and First mate's recommendation | Needs you rows |
+| A waiting count for each Voyage in `voyage.list` | Home's Needs you across Voyages, the rail's "Needs you" |
+| A step's holder and since-time | Underway, plan "since" |
+| Who accepted a step (First mate or the owner) | Plan words, Outcomes so far |
+| Finished but not yet accepted, apart from accepted | The dashed glyph, the acceptance page |
+| What each accepted step delivered | Outcomes so far |
+| When the owner last looked, and the routine accepted count since then | Since you looked |
+| An acceptance's why, allows, risk, undo, if-you-wait and checks | The acceptance page |
+
 ## References for each surface
 
 The images in [references/desktop/](references/desktop/) are simulated captures. They show composition and type, not data or working controls.
@@ -175,6 +301,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | Narrow window | `v04-midnight-narrow1024-overview.png` | `voyage-slice-rulings-2026-12-10-round-2` |
 | Sitting | `v04-midnight-consultation.png`, for its two columns and the card only; see [The Sitting](#the-sitting) for what's left out | `sitting-in-rail`, `sitting-build-now` |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
+| Home, overview and acceptance (version 28) | `v28-midnight-1440-home.png`, `v28-midnight-1024-home-nothing.png`, `v28-fieldnotes-390-home.png`, `v28-midnight-1440-voyage.png`, `v28-fieldnotes-1200-voyage.png`, `v28-midnight-1440-acceptance.png`, `v28-midnight-1440-acceptance-recorded.png`, `v28-390-acceptance.png` | `home-briefing`, `voyage-overview-briefing`, `step-acceptance-page`, `status-glyphs` |
 
 **Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):
 
@@ -206,7 +333,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | The command palette | Not built, so no ⌘K search in the top row yet |
 | Portraits for roles without one | Monograms until each role's portrait exists |
 | Voyage illustrations | The slot resolves as it does today ([`voyage-illustrations`](design-ledger.md#voyage-illustrations)) |
-| Ship home's content | A later step, above |
+| Ship home's content | Until the Engine records what [Home](#home) needs |
 
 ## Open: don't settle these in code
 
@@ -215,7 +342,6 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 - Crew in the rail: the Engine needs to give the desktop a roster read first.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.
 - Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
-- Ship home's content, to the Ship study.
 - Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
 - The app-wide pack selection, until Architecture amends [runtime themes](../contracts/runtime-themes.md).
 
