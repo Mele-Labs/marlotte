@@ -620,6 +620,12 @@ fn catalogue_lists_every_operation_with_schemas() {
     };
     for name in ["voyage.record", "voyage.brief", "voyage.entries"] {
         let (v1, v2) = (schemas(name, 1), schemas(name, 2));
+        let ops = catalogue["operations"].as_array().unwrap();
+        let op = ops.iter().find(|op| op["name"] == name && op["v"] == 1).unwrap();
+        for schema in [&op["input_schema"], &op["result_schema"]] {
+            let object = schema.as_object().unwrap();
+            assert!(object.contains_key("properties") || object.contains_key("oneOf"), "{name} v1 is empty: {schema}");
+        }
         assert!(!v1.contains("\"return\"") && !v1.contains("ReturnBody"), "{name} v1: {v1}");
         assert!(v2.contains("\"return\""), "{name} v2 names return: {v2}");
     }

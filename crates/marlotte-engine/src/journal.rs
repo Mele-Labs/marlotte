@@ -221,6 +221,9 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
         }
     }
     if let Body::Return(r) = &body {
+        if let Some(earlier) = &head.supersedes {
+            same_return(db, earlier, r)?;
+        }
         check_return(db, voyage, r)?;
     }
 
@@ -266,6 +269,26 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
     let v = if head.kind == EntryKind::Return { 2 } else { 1 };
     ctx.emit_about(VOYAGE_RECORDED, v, Some(&about), &data)?;
     Ok(Recorded { id, seq })
+}
+
+/// A return that supersedes another changes only its reason: one that names another handback is another return.
+fn same_return(db: &Connection, earlier: &str, r: &ReturnBody) -> Result<(), EngineError> {
+    let body: String = db
+        .query_row("SELECT body FROM voyage_entries WHERE id = ?1", [earlier], |row| row.get(0))
+        .internal()?;
+    let before: ReturnBody = serde_json::from_str(&body).internal()?;
+    for (field, was, is) in [
+        ("body.assignment", &before.assignment, &r.assignment),
+        ("body.handback", &before.handback, &r.handback),
+    ] {
+        if was != is {
+            return Err(EngineError::bad_input(
+                field,
+                format!("A return that supersedes {earlier} must name the same {}: {was}.", &field[5..]),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// A return names a handback of its assignment that nothing superseded, and an assignment with no live acceptance.

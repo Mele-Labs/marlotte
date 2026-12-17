@@ -562,6 +562,18 @@ fn a_return_can_be_superseded_by_its_author() {
     let returned = brief.handbacks[0].returned.as_ref().unwrap();
     assert_eq!(returned.entry, fixed);
     assert_eq!(returned.reason, "The race test and the docs are missing.");
+
+    // Superseding changes only the reason: another handback or assignment is another return.
+    let hb2 = h.put("k-hb-2", handback("r1", &a));
+    let moved = h.record("k-return-3", superseding(returning("r1", &a, &hb2), &fixed));
+    assert_eq!(error(&moved).0, ErrorCode::BadInput);
+    assert_eq!(error(&moved).2, json!("body.handback"));
+    assert!(error(&moved).1.contains(&hb), "{}", error(&moved).1);
+    let b = h.put("k-b", assignment("r1", "ui"));
+    let hb_b = h.put("k-hb-b", handback("r1", &b));
+    let elsewhere = h.record("k-return-4", superseding(returning("r1", &b, &hb_b), &fixed));
+    assert_eq!(error(&elsewhere).2, json!("body.assignment"));
+    assert_eq!(h.brief_v(2, "r1").handbacks.iter().filter(|b| b.returned.is_some()).count(), 1);
 }
 
 #[test]

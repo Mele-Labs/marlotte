@@ -367,7 +367,7 @@ impl<T: JsonSchema> JsonSchema for WithoutReturn<T> {
         let mut inline = generator.settings().clone().with(|s| s.inline_subschemas = true).into_generator();
         let mut schema = T::json_schema(&mut inline).to_value();
         leave_out_return(&mut schema);
-        schema.try_into().unwrap_or_default()
+        schema.try_into().expect("a schema without return is still a schema")
     }
 }
 
