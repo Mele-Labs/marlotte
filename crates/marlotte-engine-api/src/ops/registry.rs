@@ -78,8 +78,10 @@ pub struct RoleHolder {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PendingClaim {
     pub claim: String,
-    /// The first 8 hex digits of the claim's token hash, as `7F3A-91C2`.
-    pub code: String,
+    /// The first 8 hex digits of the claim's token hash, as `7F3A-91C2`. Shown to the owner only, who compares it
+    /// with the code the session printed; anyone else gets none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
     pub provider: String,
     pub harness: String,
     pub label: String,

@@ -48,6 +48,10 @@ impl Audience {
     fn sees(&self, _event: &Event) -> bool {
         true
     }
+
+    fn redacted(&self, _event: &Event) -> Option<Event> {
+        None
+    }
 }
 
 /// Counts this stream as its binding listening while it is open (crew-messaging plan §3.13.4).
@@ -280,7 +284,7 @@ async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::
                 if !audience.sees(&event) {
                     continue;
                 }
-                if send(&mut socket, &event).await.is_err() {
+                if send(&mut socket, audience.redacted(&event).as_ref().unwrap_or(&event)).await.is_err() {
                     return;
                 }
             }
@@ -303,7 +307,7 @@ async fn send_page(socket: &mut WebSocket, page: &EventsPage, audience: &Audienc
                 return Err(axum::Error::new(std::io::Error::other("binding_ended")));
             }
             if audience.sees(event) {
-                send(socket, event).await?;
+                send(socket, audience.redacted(event).as_ref().unwrap_or(event)).await?;
             }
             *sent = event.cursor;
         }

@@ -16,6 +16,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 
 use crate::clock::{rfc3339, unix};
 use crate::engine::Ctx;
+use super::threads::Audience;
 use crate::ids::ulid;
 use crate::store::Internal;
 
@@ -340,6 +341,8 @@ pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, Engine
         slug("scope.ship", &scope.ship)?;
     }
     let ship = input.scope.map(|s| s.ship);
+    // A pending claim's code is the one check the owner makes by eye, so no one else is shown it (review F2).
+    let owner = Audience::of(ctx.db, ctx.caller)? == Audience::Owner;
     let found: Vec<(String, String, String, String)> = ctx
         .db
         .prepare("SELECT id, ship, name, title FROM crew_role WHERE ?1 IS NULL OR ship = ?1 ORDER BY ship, name")
@@ -375,7 +378,7 @@ pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, Engine
                 stmt.query_map([&id], |r| {
                     Ok(PendingClaim {
                         claim: r.get(0)?,
-                        code: code(&r.get::<_, String>(1)?),
+                        code: if owner { Some(code(&r.get::<_, String>(1)?)) } else { None },
                         provider: r.get(2)?,
                         harness: r.get(3)?,
                         label: r.get(4)?,

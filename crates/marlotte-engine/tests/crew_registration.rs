@@ -373,6 +373,30 @@ fn r2_a_wrong_code_is_refused_and_the_claim_stays_pending() {
     assert!(bound.get("replaced").is_none());
 }
 
+/// Review F2: a pending claim's code is the owner's check, so crew.roles shows it to the owner only. A binding, an
+/// asserted session and an unauthenticated reader see the claim without its code.
+#[test]
+fn a_pending_claims_code_is_shown_to_the_owner_only() {
+    let (dir, engine) = home();
+    register(&engine, dir.path(), "first-mate");
+    bound(&engine, dir.path(), "token-held");
+    let (claim_id, code) = claim(&engine, "first-mate", "token-pending");
+    let claims = |caller: &Caller| ok(call(&engine, caller, "crew.roles", json!({}), None))["roles"][0]["claims"].clone();
+
+    let mine = claims(&owner(dir.path()));
+    assert_eq!((&mine[0]["claim"], &mine[0]["code"]), (&json!(claim_id), &json!(code)));
+    for caller in [
+        holder("token-held"),
+        asserted(CallerKind::Agent, "session"),
+        Caller::socket(CallerKind::Service, "app:observer", Some(501)),
+    ] {
+        let theirs = claims(&caller);
+        assert_eq!(theirs.as_array().unwrap().len(), 1, "{caller:?} still sees that a claim waits");
+        assert_eq!(theirs[0]["claim"], json!(claim_id));
+        assert!(theirs[0].get("code").is_none(), "{caller:?} was shown the code: {theirs}");
+    }
+}
+
 #[test]
 fn a_session_with_no_credential_cannot_bind_and_a_token_is_claimed_once() {
     let (dir, engine) = home();

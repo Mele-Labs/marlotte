@@ -428,7 +428,8 @@ async fn roles(ctx: &Ctx, args: RolesArgs) -> Result<(), Failure> {
         };
         out::line(&format!("{}/{}  {title}  {held}", role.ship, role.name));
         for claim in &role.claims {
-            out::line(&format!("  Claim {} code {}: {} ({}, {})", claim.claim, claim.code, claim.label, claim.harness, claim.provider));
+            let code = claim.code.as_deref().map(|code| format!(" code {code}")).unwrap_or_default();
+            out::line(&format!("  Claim {}{code}: {} ({}, {})", claim.claim, claim.label, claim.harness, claim.provider));
         }
     }
     Ok(())

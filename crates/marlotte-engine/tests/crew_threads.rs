@@ -411,10 +411,16 @@ fn m10_a_reader_sees_thread_events_only_for_its_own_threads_and_an_observer_none
     assert_eq!(threads(&all), 2, "{:?}", kinds(&all));
     assert_eq!((threads(&mate), threads(&engineer)), (2, 2));
     assert_eq!((threads(&stranger), threads(&watching)), (0, 0));
-    // Claim codes go to the owner and unfiltered readers, never to a binding.
+    // crew.claimed goes to the owner and unfiltered readers, never to a binding, and its code to the owner only (F2).
     let claimed = |events: &[Value]| kinds(events).into_iter().filter(|k| *k == "crew.claimed").count();
     assert_eq!((claimed(&all), claimed(&watching)), (3, 3));
     assert_eq!((claimed(&mate), claimed(&stranger)), (0, 0));
+    let codes = |events: &[Value]| {
+        events.iter().filter(|e| e["type"] == "crew.claimed").filter(|e| e["data"].get("code").is_some()).count()
+    };
+    assert_eq!((codes(&all), codes(&watching)), (3, 0));
+    let shown = watching.iter().find(|e| e["type"] == "crew.claimed").unwrap();
+    assert!(shown["data"]["claim"].as_str().unwrap().starts_with("cl_"), "the rest of the event stays: {shown}");
     // Everything else reaches everyone.
     let bound = |events: &[Value]| kinds(events).into_iter().filter(|k| *k == "crew.bound").count();
     assert_eq!((bound(&all), bound(&stranger), bound(&watching)), (3, 3, 3));

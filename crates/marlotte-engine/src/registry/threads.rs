@@ -497,7 +497,7 @@ pub enum Audience {
     Owner,
     /// A live binding: thread events of its own threads, and no claim codes.
     Binding { binding: String, party: String },
-    /// A caller that presented no credential, such as `app:observer`: no thread events.
+    /// A caller that presented no credential, such as `app:observer`: no thread events, and no claim codes.
     Unauthenticated,
 }
 
@@ -519,6 +519,19 @@ impl Audience {
             Audience::Binding { party, .. } if thread => thread_parties(&event.data).contains(party.as_str()),
             Audience::Binding { .. } => event.kind != "crew.claimed",
         }
+    }
+
+    /// `event` as this reader is shown it, when that differs: a pending claim's code goes to the owner only
+    /// (review F2). A binding is not shown `crew.claimed` at all.
+    pub fn redacted(&self, event: &marlotte_engine_api::Event) -> Option<marlotte_engine_api::Event> {
+        if *self == Audience::Owner || event.kind != "crew.claimed" {
+            return None;
+        }
+        let mut event = event.clone();
+        if let Some(data) = event.data.as_object_mut() {
+            data.remove("code");
+        }
+        Some(event)
     }
 
     /// Whether `event` ends this reader's binding: it was replaced or released.

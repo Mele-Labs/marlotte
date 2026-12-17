@@ -712,6 +712,30 @@ mod gated {
             running.stop().await;
         }
 
+        /// Review F2 on the stream: an unauthenticated reader is told a claim waits, without its code; the owner gets
+        /// the code.
+        #[tokio::test]
+        async fn a_streamed_claim_carries_its_code_to_the_owner_only() {
+            let running = Running::start();
+            let owner = owner(&running);
+            ok(&owner, "crew.register", json!({ "scope": { "ship": "marlotte" }, "role": "engineer", "title": "Crew" }), "register").await;
+            let head = running.engine.read_events(None, Some(5000)).unwrap().next_cursor;
+            let mut owners = owner.events(Some(head.clone())).await.unwrap();
+            let mut watching = running.client().events(Some(head)).await.unwrap();
+            let claim = json!({
+                "scope": { "ship": "marlotte" }, "role": "engineer", "provider": "Anthropic", "harness": "Claude Code",
+                "label": "test session", "token_sha256": marlotte_engine::registry::sha256_hex(b"token-pending"),
+            });
+            let claimed = ok(&running.client(), "crew.claim", claim, "claim").await;
+
+            let seen = next_event(&mut owners).await;
+            assert_eq!((seen.kind.as_str(), &seen.data["code"]), ("crew.claimed", &claimed["code"]));
+            let seen = next_event(&mut watching).await;
+            assert_eq!((seen.kind.as_str(), &seen.data["claim"]), ("crew.claimed", &claimed["claim"]));
+            assert!(seen.data.get("code").is_none(), "{:?}", seen.data);
+            running.stop().await;
+        }
+
         /// R16: a stream opened with a binding closes with 1008 when the owner gives the role to another session.
         #[tokio::test]
         async fn a_binding_stream_closes_with_1008_when_its_role_is_rebound() {

@@ -135,6 +135,11 @@ pub(crate) fn since(ctx: &mut Ctx<'_>, input: EventsSince) -> Result<EventsPage,
     {
         let audience = crate::registry::Audience::of(ctx.db, ctx.caller)?;
         page.events.retain(|event| audience.sees(event));
+        for event in &mut page.events {
+            if let Some(shown) = audience.redacted(event) {
+                *event = shown;
+            }
+        }
     }
     Ok(page)
 }
