@@ -1795,7 +1795,7 @@ main-host.development {
   border:var(--pref-line) solid var(--divider); border-radius:var(--talk-space-12); padding:var(--talk-space-12);
 }
 .development .inspection::backdrop { background: var(--pref-overlay); }
-.development .inspection div { max-height:calc(var(--talk-space-24) * 4); overflow:auto; overflow-wrap:anywhere; display:flex; gap:var(--talk-space-8); justify-content:space-between; align-items:center; }
+.development .inspection div { overflow-wrap:anywhere; display:flex; gap:var(--talk-space-8); justify-content:space-between; align-items:start; }
 .development .inspection button { flex:none; white-space:nowrap; }
 @media (max-width: 540px) {
   .development .journey article { grid-template-columns:auto minmax(0,1fr); }
