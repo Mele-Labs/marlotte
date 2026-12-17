@@ -2111,7 +2111,7 @@ main-host.development {
 /* Even space around each "/": the buttons' padding counts on one side, so the plain
    place matches it, and the separator after the Ship takes back the chevron's blank edge. */
 .development header .ship + span { margin-inline-start: calc(-1 * var(--talk-space-4)); }
-.development header .current { margin-inline-start: var(--talk-space-8); }
+.development header .current { margin-inline-start: var(--talk-space-4); }
 .development [data-rail-toggle] { display: none; color: var(--ink-2); }
 .development nav [role=tree], .development nav [role=group] { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--talk-rule); }
 .development nav [role=treeitem] { cursor: default; border-radius: var(--r-sm); }
