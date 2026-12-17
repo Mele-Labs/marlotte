@@ -532,6 +532,38 @@ fn s2_rows_deleted_after_the_upgrade_are_named_in_the_export() {
 }
 
 #[test]
+fn n7_a_row_changed_after_the_upgrade_is_returned_and_counted_with_the_deleted_ones() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute_batch("UPDATE reports SET note = 'after'; DELETE FROM events")
+        .unwrap();
+    let export = dir.path().join("export");
+    let Rollback::RolledBack { returned, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("not rolled back") };
+    assert_eq!(returned, 2, "one changed row and one deleted row");
+    let removed = fs::read_to_string(export.join("reports.removed.jsonl")).unwrap();
+    assert!(removed.contains("before") && !removed.contains("after"), "the backup's row: {removed}");
+}
+
+#[test]
+fn n8_a_failed_staging_keeps_the_export_and_says_to_rerun_with_a_new_one() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    let export = dir.path().join("export");
+    let before = snapshot(&home);
+    let error = rollback_with(&home, &backup, &export, &Faults { staging_fails: true, ..Faults::default() }).unwrap_err();
+    assert!(error.contains("could not be staged") && error.contains("The store was not moved."), "{error}");
+    assert!(error.contains(&format!("The export at {} was kept", export.display())), "{error}");
+    assert!(error.contains("with a new, empty --export DIR"), "{error}");
+    assert_same(&snapshot(&home), &before, "unchanged");
+    check_export(&export).unwrap();
+    // As it says: the same folder is refused, and a new one finishes.
+    assert!(rollback(&home, &backup, &export).unwrap_err().contains("not empty"));
+    assert!(matches!(rollback(&home, &backup, &dir.path().join("export-2")).unwrap(), Rollback::RolledBack { .. }));
+}
+
+#[test]
 fn the_backup_and_the_restored_store_are_the_owners_alone() {
     use std::os::unix::fs::PermissionsExt;
     let (dir, home) = home_at_previous();

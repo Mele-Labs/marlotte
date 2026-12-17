@@ -292,6 +292,8 @@ On a store already at the build's schema it says so and backs nothing up.
 
 `marlotte-fleetd rollback --home H --to H/upgrade/<at>/store.backup --export DIR` goes back to that backup without losing what was recorded since:
 
+Before a rollback, turn off any login item that runs a build at the newer schema on `H`, such as a crew-messaging pilot build, and keep it off until the older build runs there. Stopping the Engine is not enough: launchd starts it again, and a newer Engine that starts on `H` after the rollback migrates the backup forward again. The commands for the everyday home's item are in [2. Stop the Engine](#2-stop-the-engine), under the authorization in [Whose home is it](#whose-home-is-it).
+
 1. It refuses a backup with no `manifest.json` beside it in `H/upgrade/`, or whose SHA-256 is not the one recorded.
 2. It writes to `DIR`, which must be new or empty, one `<table>.jsonl` per table with every row the backup does not hold, new or changed, as JSON objects. A table the backup lacks, and `settings`, go whole. For each table both hold, `<table>.removed.jsonl` lists every backup row the store no longer holds, such as a row retention deleted: those rows come back with the backup, and it prints how many. `DIR/manifest.json` records each file's rows and SHA-256. It reads the export back and checks every file. Any failure removes the export and leaves the store as it was.
 3. It copies the backup to `H/fleet.sqlite.restoring` and checks its SHA-256. Then it moves `fleet.sqlite`, `fleet.sqlite-wal` and `fleet.sqlite-shm` to `H/upgrade/<at>/store.post-upgrade` and its `-wal` and `-shm`. They are kept, never deleted. The backup and every copy it makes are readable by the owner alone.

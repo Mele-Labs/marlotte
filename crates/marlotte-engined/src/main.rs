@@ -66,7 +66,7 @@ fn main() -> ExitCode {
                     );
                     if returned > 0 {
                         said.push_str(&format!(
-                            "\n{returned} rows deleted since the upgrade are back with the backup; each <table>.removed.jsonl in the export lists them."
+                            "\n{returned} rows the upgraded store no longer held, deleted or changed since the upgrade, are back as they were; each <table>.removed.jsonl in the export lists them."
                         ));
                     }
                     if let Some((store, its_export)) = made {

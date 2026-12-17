@@ -50,8 +50,8 @@ pub enum Upgrade {
 /// What `rollback` did.
 #[derive(Debug)]
 pub enum Rollback {
-    /// The backup is in place, at `schema`. `returned` backup rows had been deleted from the store since the
-    /// upgrade and are back; the export lists them. `made` is a store an Engine made while an earlier run was
+    /// The backup is in place, at `schema`. `returned` backup rows the store no longer held, deleted or changed
+    /// since the upgrade, are back as they were; the export lists them. `made` is a store an Engine made while an earlier run was
     /// stopped in its window, kept, and its export.
     RolledBack { schema: u32, export: PathBuf, kept: PathBuf, returned: u64, made: Option<(PathBuf, PathBuf)> },
     /// An earlier run already put the backup back: the store is still the backup, and the export still checks out.
@@ -72,6 +72,8 @@ struct Faults {
     export_changed: bool,
     /// Stop after the store is set aside and before the backup is put back, as a crash would (U11).
     stop_after_set_aside: bool,
+    /// Fail the backup's staged copy, after the export is written and checked (N8).
+    staging_fails: bool,
 }
 
 pub fn upgrade(home: &Path) -> Result<Upgrade, String> {
@@ -327,12 +329,13 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     // kept store means an earlier run stopped between the two.
     let in_window = kept.exists() && staged.exists();
     let store_schema = if store.is_file() { Some(schema(&read_only(&store)?).map_err(|e| e.message)?) } else { None };
-    let (mut returned, mut made) = (0, None);
+    let (mut returned, mut made, mut wrote_export) = (0, None, false);
     match store_schema {
         // The normal case: the store is the upgraded one. 2-4. Export, then check the export.
         Some(version) if u64::from(version) == to && !kept.exists() => {
             returned = write_export(&store, backup, export, faults)
                 .map_err(|e| format!("Rollback stopped: {e}. The store is still at schema {version}. {unchanged}"))?;
+            wrote_export = true;
         }
         // An earlier run stopped in its window, and an Engine then started on the home and made a store from nothing.
         // It is not the backup and not the upgraded store. Keep it, export what it holds, then finish.
@@ -384,6 +387,9 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     // are two adjacent renames.
     let _ = fs::remove_file(&staged);
     let staging = (|| {
+        if faults.staging_fails {
+            return Err("injected".to_owned());
+        }
         fs::copy(backup, &staged).map_err(|e| e.to_string())?;
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
         File::open(&staged).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
@@ -394,7 +400,13 @@ fn rollback_with(home: &Path, backup: &Path, export: &Path, faults: &Faults) -> 
     })();
     staging.map_err(|e| {
         let _ = fs::remove_file(&staged);
-        format!("Rollback stopped: the backup could not be staged ({e}). The store was not moved.")
+        // N8: the export this run wrote stays, and a rerun refuses a folder that is not empty, so say which to use.
+        let next = if wrote_export {
+            format!("The export at {} was kept. Run the rollback again with a new, empty --export DIR.", export.display())
+        } else {
+            format!("The export at {} was kept. Run the rollback again with the same --export.", export.display())
+        };
+        format!("Rollback stopped: the backup could not be staged ({e}). The store was not moved. {next}")
     })?;
 
     // 6. Set the post-upgrade store aside, with its log, for good. Renames only; resumable.
