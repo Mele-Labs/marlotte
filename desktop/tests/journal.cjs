@@ -40,8 +40,8 @@ const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mod
 if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
 const argv = process.argv.slice(2), flag = f => argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined
 const op = argv[4], input = JSON.parse(flag('--input'))
-// Left unpinned, a call gets the newest version. In 'v2' the Engine answers with v2 whatever was asked.
-const v = mode === 'v2' ? 2 : Number(flag('--op-version') ?? 2)
+// Left unpinned, a call gets the newest version. In 'other' the Engine answers a version it wasn't asked.
+const v = Number(flag('--op-version') ?? 2) + (mode === 'other' ? 1 : 0)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -314,7 +314,8 @@ test('only the three reads are sent, as the observer, with a bare environment', 
   for (const { argv, env } of log) {
     assert.deepEqual(argv.slice(0, 4), ['--json', '--caller', 'app:observer', 'call'])
     assert(['voyage.list', 'voyage.brief', 'voyage.entries'].includes(argv[4]), argv[4])
-    assert.deepEqual(argv.slice(5, 8), ['--op-version', '1', '--input'], 'Pinned to v1')
+    // Entries at v2, which include returns; the list and brief at v1.
+    assert.deepEqual(argv.slice(5, 8), ['--op-version', argv[4] === 'voyage.entries' ? '2' : '1', '--input'], 'Pinned')
     assert.deepEqual(env.filter(k => !['__CF_USER_TEXT_ENCODING'].includes(k)), ['MARLOTTE_FLEET_HOME', 'PATH'])
   }
   assert(log.filter(c => c.argv[4] === 'voyage.entries').length >= 3, 'Entries are read page by page')
@@ -402,8 +403,8 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
     assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
 })
 
-test('a reply under any version but v1 is refused, and nothing from it is shown', async t => {
-  fixture(); mode('v2')
+test('a reply under a version it was not asked for is refused, and nothing from it is shown', async t => {
+  fixture(); mode('other')
   t.after(() => mode(''))
   const o = await opened()
   t.after(() => o.port.close())
@@ -411,12 +412,12 @@ test('a reply under any version but v1 is refused, and nothing from it is shown'
   assert.equal(v.state, 'unavailable')
   assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
   assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
-  // A Voyage read under v1 and then answered in v2 keeps its last good read, marked as such.
+  // A Voyage read under its pins and then answered otherwise keeps its last good read, marked as such.
   mode('')
   const p = await opened()
   t.after(() => p.port.close())
   assert.equal(p.read().journal.state, 'ready')
-  mode('v2')
+  mode('other')
   await p.port.refresh()
   assert.equal(p.read().journal.state, 'ready')
   assert.equal(p.read().journal.lost, 'unavailable')

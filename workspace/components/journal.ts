@@ -14,7 +14,8 @@ type Assignment = Source & {
   step: string
   holder: Holder
   branch?: string
-  handback?: Source & { outcome: string; claims: string[]; commits: string[]; refs: Ref[] }
+  // `returned` is the owner's send-back of this handback: no work is redone by it.
+  handback?: Source & { entry: string; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string } }
   checks: Check[]
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
@@ -23,8 +24,10 @@ type Decision = Source & { entry: string; question: string; recommendation?: str
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
 export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
-  kind: 'decision' | 'acceptance'
+  kind: 'decision' | 'acceptance' | 'return'
   said: string
+  // For a return: the handback it sends back.
+  handback?: string
   question?: string
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
@@ -171,7 +174,8 @@ function verification(a: Assignment): string {
     : [a.handback || a.accepted ? 'Awaiting verification' : '']
   const accepted = a.accepted ? ['Accepted by ' + acceptor(a.accepted.acceptedBy),
     a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : []
-  return meta([...state, ...accepted])
+  const returned = !a.accepted && a.handback?.returned ? ['Sent back'] : []
+  return meta([...state, ...accepted, ...returned])
 }
 
 // The plan's own word is a report. Done in the accent needs a passing independent check.
@@ -201,21 +205,28 @@ function evidence(a: Assignment, then = ''): string {
     ${a.accepted ? `<h3>Accepted by ${acceptor(a.accepted.acceptedBy)}</h3>
       ${a.accepted.by && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
       <p data-outcome>${e(a.accepted.judgment)}</p>` : ''}
+    ${h?.returned ? `<h3>Sent back by ${acceptor(h.returned.by ?? '')}</h3>
+      <p data-outcome>${e(h.returned.reason)}</p>` : ''}
     ${then}
   </details>`
 }
 
+// Accept and Send back share the one form: both answer the same handback.
 function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
-  const mine = sitting?.[a.entry]
-  if (!sitting || (!mine && (!a.handback || a.accepted))) return ''
+  const held = sitting?.[a.entry]
+  // A send-back of an earlier handback says nothing about a newer one.
+  const mine = held?.kind === 'return' && held.handback !== a.handback?.entry ? undefined : held
+  const waiting = !!a.handback && !a.accepted && !a.handback.returned
+  if (!sitting || (!mine && !waiting)) return ''
   const open = !mine || mine.state === 'refused'
   const id = e(a.entry)
   return `<div data-accept="${id}">
     ${mine ? outcome(mine, a.entry) : ''}
-    ${open && a.handback && !a.accepted ? `<form aria-label="Accept the handback for ${e(title)}">
-      <label for="accept-${id}-text">Why you accept it</label>
+    ${open && waiting ? `<form aria-label="Accept or send back the handback for ${e(title)}">
+      <label for="accept-${id}-text">Why you accept it or send it back</label>
       <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
       <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
+      <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
     </form>` : ''}
   </div>`
 }
@@ -254,19 +265,19 @@ const refusal = new Map([
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 function outcome(p: Sitting, key: string, quote = true): string {
   const said = '“' + e(p.said) + '”'
-  const accept = p.kind === 'acceptance'
+  const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
     sending: '<strong>Recording…</strong>',
     unknown: '<strong>Checking whether it was recorded…</strong>',
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
     unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
       : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
-    recorded: '<strong>Recorded.</strong>',
+    recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
-    stale: '<strong>Not recorded.</strong> ' + (accept ? 'This was already accepted, or is no longer open.' : 'This was already answered elsewhere.'),
+    stale: '<strong>Not recorded.</strong> ' + (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
-    ${quote ? quoted((accept ? 'Accepted: ' : '') + said, p, key) : ''}`
+    ${quote ? quoted((accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p, key) : ''}`
 }
 
 // The owner's words as recorded. A long answer shows its first lines, the rest one press away.

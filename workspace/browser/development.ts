@@ -1196,10 +1196,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled')
       if (sit && port.answer) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
-        const accepting = sit.dataset.sittingAction === 'accept'
+        // Accept and Send back share a form and its words; an answer has its own.
+        const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
+        const label = sit.textContent
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
-          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : accepting ? 'Say why you accept it.' : 'Choose an option or write an answer.')
+          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
+            : action === 'return' ? 'Say why you’re sending it back.' : 'Choose an option or write an answer.')
           explain(text)
           text.focus()
           return
@@ -1207,13 +1210,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         // The press shows at once, at the button's width, and can't be sent twice.
         sit.style.minWidth = sit.offsetWidth + 'px'
         sit.disabled = true
-        sit.textContent = accepting ? 'Accepting…' : 'Recording…'
-        const request = { action: accepting ? 'accept' : 'answer', target: sit.dataset.sitting!, [accepting ? 'judgment' : 'answer']: words }
+        sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
             sit.disabled = false
-            sit.textContent = accepting ? 'Accept' : 'Record answer'
+            sit.textContent = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)
             text.focus()

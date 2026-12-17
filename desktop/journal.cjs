@@ -4,7 +4,7 @@
 // but which listed Voyage to show: no path, op, caller or input. Only the three
 // read operations are sent from here, as an observer. The Engine grants every
 // socket caller all permissions, so this allowlist, not the Engine, is what
-// keeps these reads read only. The Sitting's two kinds of record are written by
+// keeps these reads read only. The Sitting's three kinds of record are written by
 // sitting.cjs alone, and only when the packager enrolled a place for its pending
 // actions.
 const fs = require('node:fs')
@@ -15,6 +15,9 @@ const { execFile } = require('node:child_process')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
 const CALLER = 'app:observer'
+// Each read at the one version this host was built for. voyage.entries is at 2,
+// which includes `return` entries; version 1 leaves them out.
+const VERSION = { 'voyage.list': 1, 'voyage.brief': 1, 'voyage.entries': 2 }
 const PAGE = 500, MAX_ENTRIES = 5000, HASH_LIMIT = 16 * 1024 * 1024
 const POLL = 2500
 // Every read leaves a receipt. While the Voyage's last entry is unchanged a poll
@@ -43,8 +46,8 @@ function send(binding, op, input) {
   need(READS.has(op))
   need(digest(fs.readFileSync(binding.cli)) === binding.cliHash)
   return new Promise((resolve, reject) => {
-    // Pinned to v1, so a newer brief or list never arrives unannounced.
-    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--op-version', '1', '--input', JSON.stringify(input)], {
+    // Pinned, so a newer brief, list or entry page never arrives unannounced.
+    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--op-version', String(VERSION[op]), '--input', JSON.stringify(input)], {
       env: { MARLOTTE_FLEET_HOME: binding.home, PATH: '/usr/bin:/bin' },
       timeout: 5000, maxBuffer: 4 * 1024 * 1024,
     }, (error, stdout) => {
@@ -54,7 +57,7 @@ function send(binding, op, input) {
       if (error) return reject(Error('Unavailable'))
       try {
         const reply = JSON.parse(stdout)
-        need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === 1 &&
+        need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === VERSION[op] &&
           reply.receipt.caller?.kind === 'app' && reply.receipt.caller.id === 'observer' &&
           reply.result && typeof reply.result === 'object')
         resolve(reply.result)
@@ -144,6 +147,9 @@ function fold(voyage, brief, journal, check) {
       maybe(b.holder.provider, 128) && maybe(b.holder.harness, 128) && maybe(b.branch, 256))
     const back = latest('handback', h => h.assignment === id)
     if (back) need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
+    // The newest handback, sent back without acceptance.
+    const returned = back && latest('return', r => r.handback === back.id)
+    if (returned) need(text(returned.body.reason))
     const checks = journal.all.filter(v => v.kind === 'verification' && v.body.assignment === id && !superseded.has(v.id))
       .map(v => {
         const c = v.body
@@ -156,8 +162,9 @@ function fold(voyage, brief, journal, check) {
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
     return {
       entry: id, step: b.step, holder: b.holder, branch: b.branch, ...source(x),
-      handback: back && { outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
-        refs: refs(back.refs, check), ...source(back) },
+      handback: back && { entry: back.id, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
+        refs: refs(back.refs, check), ...source(back),
+        ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
       checks,
       accepted: accepted && { acceptedBy: accepted.body.accepted_by, judgment: accepted.body.judgment, ...source(accepted) },
     }

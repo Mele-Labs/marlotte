@@ -6,7 +6,7 @@
 // journal, as the Engine's entries.
 // The host must write each action down before sending it, look an unseen
 // outcome up by its key before sending again, hold an action while the Engine
-// is away, and refuse every record but the two it may write.
+// is away, and refuse every record but the three it may write.
 const { test, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -42,37 +42,52 @@ fs.appendFileSync(join(home, 'calls.log'), JSON.stringify({ argv, op, key, calle
 const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mode'), 'utf8') : ''
 if (mode === 'down' || (mode === 'record-down' && op === 'voyage.record')) { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
 // The journal can't be read whole: an entry the host refuses.
-if (mode === 'entries-bad' && op === 'voyage.entries' && input.key === undefined) { console.log(JSON.stringify({ ok: true, result: { entries: [{ id: 'x' }] }, receipt: { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } })); process.exit(0) }
+if (mode === 'entries-bad' && op === 'voyage.entries' && input.key === undefined) { console.log(JSON.stringify({ ok: true, result: { entries: [{ id: 'x' }] }, receipt: { id: 'r', op, v: Number(flag('--op-version')), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } })); process.exit(0) }
 // A journal longer than the host reads: every page full, and always another after it.
 if (mode === 'long' && op === 'voyage.entries' && input.key === undefined) {
   const from = input.after ?? 0
   const entries = Array.from({ length: input.limit }, (_, i) => ({ id: 've_long_' + (from + i + 1), seq: from + i + 1, voyage: input.voyage,
     kind: 'note', body: {}, level: 'recorded', trust: 'asserted', caller: 'agent:first-mate', occurred_at: 'now', recorded_at: 'now' }))
   // A page is larger than a pipe holds, so it is written whole before the exit.
-  const page = Buffer.from(JSON.stringify({ ok: true, result: { entries, next_after: from + input.limit }, receipt: { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } }) + '\\n')
+  const page = Buffer.from(JSON.stringify({ ok: true, result: { entries, next_after: from + input.limit }, receipt: { id: 'r', op, v: Number(flag('--op-version')), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } }) + '\\n')
   for (let o = 0; o < page.length;) try { o += fs.writeSync(1, page, o) } catch (e) { if (e.code !== 'EAGAIN') throw e }
   process.exit(0)
 }
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 // Left unpinned, a call gets the newest version, as the Engine in review would give.
-// In 'record-v2' and 'refuse-v2' a record is answered under v2 whatever was asked.
-const receipt = { id: 'r', op, v: op === 'voyage.record' && mode.endsWith('-v2') ? 2 : Number(flag('--op-version') ?? 2), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
+// In 'record-other' and 'refuse-other' a record is answered under a version it wasn't asked for.
+const v = Number(flag('--op-version') ?? 2)
+const receipt = { id: 'r', op, v: op === 'voyage.record' && mode.endsWith('-other') ? v + 1 : v, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
+const refuse = (code, extra = {}) => { console.log(JSON.stringify({ ok: false, error: { code, message: 'no', ...extra }, receipt: { ...receipt, outcome: 'refused' } })); process.exit(1) }
+// Version 1 of voyage.entries leaves returns out, as the Engine does.
+const seen = x => v >= 2 || x.kind !== 'return'
 const save = () => fs.writeFileSync(join(home, 'fixture.json'), JSON.stringify(data))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
 else if (op === 'voyage.brief') result = data.briefs[input.voyage]
-else if (op === 'voyage.entries' && input.key !== undefined) result = { entries: data.recorded.filter(e => e.key === input.key && e.caller === caller) }
-else if (op === 'voyage.entries') result = { entries: data.entries[input.voyage].filter(x => input.after === undefined || x.seq > input.after) }
+else if (op === 'voyage.entries' && input.key !== undefined) result = { entries: data.recorded.filter(e => e.key === input.key && e.caller === caller && seen(e)) }
+else if (op === 'voyage.entries') result = { entries: data.entries[input.voyage].filter(x => (input.after === undefined || x.seq > input.after) && seen(x)) }
 else if (op === 'voyage.record') {
   if (mode === 'superseded') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'already_superseded', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
   }
-  if (mode === 'refuse' || mode === 'refuse-v2') {
+  if (mode === 'refuse-accepted') refuse('refused', { reason: 'already_accepted' })
+  if (mode === 'refuse-handback') refuse('bad_input', { field: 'body.handback' })
+  if (mode === 'refuse-field') refuse('bad_input', { field: 'body.assignment' })
+  if (mode === 'refuse' || mode === 'refuse-other') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'idempotency_key_reused', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
   }
   let found = data.recorded.find(e => e.key === key && e.caller === caller)
+  // The Engine's own checks of a new return.
+  if (!found && input.kind === 'return') {
+    const all = data.entries[input.voyage], live = x => !all.some(y => y.supersedes === x.id)
+    if (v < 2) refuse('bad_input', { field: 'kind' })
+    if (!all.some(x => x.id === input.body.handback && x.kind === 'handback' && x.body.assignment === input.body.assignment && live(x)))
+      refuse('bad_input', { field: 'body.handback' })
+    if (all.some(x => x.kind === 'acceptance' && x.body.assignment === input.body.assignment && live(x))) refuse('refused', { reason: 'already_accepted' })
+  }
   if (!found) {
     const journal = data.entries[input.voyage]
     found = { id: 've_r' + (data.recorded.length + 1), seq: Math.max(0, ...journal.map(x => x.seq)) + 1, key, caller, kind: input.kind, supersedes: input.supersedes }
@@ -151,13 +166,22 @@ async function host(s) {
     act: r => handlers['sitting-act'](null, r) }
 }
 
-test('only a resolved decision and an acceptance, field for field, are ever recorded', () => {
+test('only a resolved decision, an acceptance and a return, field for field, are ever recorded', () => {
   const decision = { voyage: 'v', kind: 'decision', level: 'recorded', supersedes: 've_1',
     body: { question: 'Q?', status: 'resolved', resolution: 'Yes', source: sitting.SOURCE } }
   const acceptance = { voyage: 'v', kind: 'acceptance', level: 'recorded', body: { assignment: 've_2', accepted_by: 'owner', judgment: 'Good.' } }
   assert.equal(sitting.permitted(decision), decision)
   assert.equal(sitting.permitted(acceptance), acceptance)
+  const back = { voyage: 'v', kind: 'return', level: 'recorded', body: { assignment: 've_2', handback: 've_3', reason: 'Tests are missing.' } }
+  assert.equal(sitting.permitted(back), back)
   const refused = [
+    { ...back, supersedes: 've_9' },
+    { ...back, level: 'trusted' },
+    { ...back, body: { ...back.body, reason: ' ' } },
+    { ...back, body: { ...back.body, reason: 'x'.repeat(5000) } },
+    { ...back, body: { ...back.body, handback: 've 3' } },
+    { ...back, body: { assignment: 've_2', reason: 'No.' } },
+    { ...back, body: { ...back.body, returned_by: 'owner' } },
     { ...decision, kind: 'handback' },
     { ...acceptance, kind: 'verification' },
     { ...decision, kind: 'plan' },
@@ -178,7 +202,10 @@ test('only a resolved decision and an acceptance, field for field, are ever reco
   for (const input of refused) assert.throws(() => sitting.permitted(JSON.parse(JSON.stringify(input))), /Refused/, JSON.stringify(input))
   // The renderer names a target and the owner's words, nothing else.
   assert.deepEqual(sitting.request({ action: 'answer', target: 've_1', answer: 'Yes' }), { action: 'answer', target: 've_1', answer: 'Yes' })
-  for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
+  assert.deepEqual(sitting.request({ action: 'return', target: 've_1', reason: 'No tests.' }), { action: 'return', target: 've_1', reason: 'No tests.' })
+  for (const r of [{ action: 'return', target: 've_1', judgment: 'no' }, { action: 'return', target: 've_1', reason: '  ' },
+    { action: 'return', target: 've_1', reason: 'x'.repeat(2001) }, { action: 'return', target: 've_1', reason: 'no', handback: 've_2' },
+    { action: 'reject', target: 've_1', reason: 'no' }, { action: 'answer', target: 've_1', answer: 'Yes', kind: 'plan' },
     { action: 'accept', target: 've 1', judgment: 'ok' }, { action: 'answer', target: 've_1', answer: '' }, null, 'answer'])
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
 })
@@ -504,12 +531,12 @@ test('every answer form and option group is named by its question, and each Acce
     { tag: 'form', name: 'Publish a Nightly tonight?' },
     { tag: 'fieldset', name: 'Publish a Nightly tonight?' },
     { tag: 'form', name: 'Which name for the home?' },
-    { tag: 'form', name: 'Accept the handback for Decide in the desktop' },
+    { tag: 'form', name: 'Accept or send back the handback for Decide in the desktop' },
   ])
   const named = forms.filter(f => f.tag === 'form').map(f => f.name)
   assert.equal(new Set(named).size, named.length, 'No two forms share a name')
   // Accept sits inside the handback, after it, and the handback is open.
-  assert.match(html, /<details data-evidence="[^"]+" open><summary>Handback<\/summary>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept".*<\/details>/s)
+  assert.match(html, /<details data-evidence="[^"]+" open><summary>Handback<\/summary>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/details>/s)
 })
 
 test('the recommended option is marked when the recommendation names it', async () => {
@@ -526,7 +553,7 @@ test('the recommended option is marked when the recommendation names it', async 
   assert.equal(html.match(/data-recommended>/g).length, 1)
 })
 
-test('every call is pinned to v1, and a second supersede refused by the Engine reads as stale', async () => {
+test('every call is pinned to the version this host knows, and a second supersede refused by the Engine reads as stale', async () => {
   const s = setup()
   const h = await host(s)
   s.mode('superseded')
@@ -538,27 +565,29 @@ test('every call is pinned to v1, and a second supersede refused by the Engine r
   s.mode('')
   const calls = s.calls()
   assert(calls.length > 3)
-  for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--op-version') + 1], '1', c.op)
+  // Records and entries at v2, which know returns; the list and brief at v1.
+  const pin = { 'voyage.record': '2', 'voyage.entries': '2', 'voyage.list': '1', 'voyage.brief': '1' }
+  for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--op-version') + 1], pin[c.op], c.op)
   assert(calls.every(c => c.argv.includes('--op-version')))
 })
 
-test('a record answered under any version but v1 is not believed: recorded stays unknown until its key is looked up', async t => {
+test('a record answered under a version it was not asked for is not believed: recorded stays unknown until its key is looked up', async t => {
   const s = setup()
   const h = await host(s)
   t.after(() => h.port.close())
-  s.mode('record-v2')
+  s.mode('record-other')
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.port.sitting.idle()
   assert.equal(s.records().length, 1, 'Sent once')
-  assert.equal(h.read().sitting[s.asked.id].state, 'unknown', 'The v2 reply is not taken as recorded')
+  assert.equal(h.read().sitting[s.asked.id].state, 'unknown', 'The reply is not taken as recorded')
   assert.doesNotMatch(journalHTML(h.read()), /<strong>Recorded\.<\/strong>/)
-  // A refusal under v2 isn't believed either: no reason from it is shown.
-  s.mode('refuse-v2')
+  // A refusal under another version isn't believed either: no reason from it is shown.
+  s.mode('refuse-other')
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.open.id].state, 'unknown')
   assert.doesNotMatch(journalHTML(h.read()), /refused|idempotency key reused/)
-  // Under v1 again, each is looked up by its key: the one the Engine kept is recorded, once.
+  // Under its own version again, each is looked up by its key: the one the Engine kept is recorded, once.
   s.mode('')
   await h.settle()
   assert.equal(s.records().length, 3, 'The refused one goes again, the recorded one does not')
@@ -670,4 +699,154 @@ test('Home says how many questions wait on the owner in the Voyage shown, and no
   await h.settle()
   assert.equal(journalWaiting(h.read()), '')
   for (const v of [null, { state: 'empty' }, { state: 'unreachable' }, { state: 'unavailable' }]) assert.equal(journalWaiting(v), '')
+})
+
+// Send back: the accept path, field for field, for the handback shown.
+const back = s => s.data.entries['build-marlotte'].find(x => x.kind === 'handback').id
+const edit = (s, fn) => {
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  fn(data, data.entries['build-marlotte'])
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+}
+
+test('a send-back is written down with its key, recorded once as the owner, and starts nothing', async () => {
+  const s = setup()
+  const h = await host(s)
+  assert.equal(h.read().steps.find(x => x.assignment)?.assignment.handback.entry, back(s), 'The view names the handback shown')
+  await Promise.all([h.act({ action: 'return', target: s.assigned.id, reason: ' Tests are missing. ' }),
+    h.act({ action: 'return', target: s.assigned.id, reason: 'Again' }), h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })])
+  await h.settle()
+  assert.equal(s.records().length, 1, 'One action per assignment: Accept and Send back share it')
+  const [record] = s.records()
+  assert.equal(record.caller, 'person:owner')
+  assert.match(record.key, /^desktop-[0-9a-f-]{36}$/)
+  assert(record.pending.includes(record.key), 'The key was on disk before the CLI ran')
+  assert.deepEqual(record.input, { voyage: 'build-marlotte', kind: 'return', level: 'recorded',
+    body: { assignment: s.assigned.id, handback: back(s), reason: 'Tests are missing.' } })
+  assert.equal(record.argv[record.argv.indexOf('--op-version') + 1], '2')
+  const v = h.read()
+  assert.equal(v.sitting[s.assigned.id].state, 'recorded')
+  const a = v.steps.find(x => x.assignment).assignment
+  assert.equal(a.handback.returned.reason, 'Tests are missing.', 'Read back from the journal at entries v2')
+  assert.equal(a.accepted, undefined)
+  const html = journalHTML(v)
+  assert.match(html, /<strong>Recorded\.<\/strong> This doesn’t start the work again\./)
+  assert.match(html, /Sent back: “Tests are missing\.”/)
+  assert.match(html, /<h3>Sent back by you<\/h3>/)
+  assert.doesNotMatch(html, /data-sitting-action="(accept|return)"/, 'Neither is offered again for this handback')
+  assert.doesNotMatch(html, /[Rr]edone|[Rr]estarted|[Ss]tarted again|[Rr]eassigned|[Vv]erified by you|ve_\d|already_|bad_input/)
+  // Once sent back, accepting that handback is stale, checked against the journal.
+  await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+})
+
+test('accepting a handback already sent back elsewhere records nothing', async () => {
+  const s = setup()
+  const h = await host(s)
+  edit(s, (_, all) => all.push(e('build-marlotte', 'return', { assignment: s.assigned.id, handback: back(s), reason: 'Elsewhere.' })))
+  await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
+  assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+})
+
+test('a send-back is stale when the work was accepted, sent back, or handed back again since it was shown', async () => {
+  for (const [why, change] of [
+    ['accepted', (s, all) => all.push(e('build-marlotte', 'acceptance', { assignment: s.assigned.id, accepted_by: 'owner', judgment: 'Elsewhere.' }))],
+    ['sent back', (s, all) => all.push(e('build-marlotte', 'return', { assignment: s.assigned.id, handback: back(s), reason: 'Elsewhere.' }))],
+    ['corrected', (s, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Fixed.', commits: [], claims: [] }, { supersedes: back(s) }))],
+    ['handed back again', (s, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Second try.', commits: [], claims: [] }))],
+  ]) {
+    const s = setup()
+    const h = await host(s)
+    edit(s, (_, all) => change(s, all))
+    await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+    await h.port.sitting.idle()
+    assert.equal(s.records().length, 0, why)
+    assert.equal(h.read().sitting[s.assigned.id].state, 'stale', why)
+  }
+})
+
+test('the Engine refusing a send-back because it was accepted or its handback is gone reads as stale', async () => {
+  // Changed between the host's check and the Engine's: only the Engine's refusal says so.
+  for (const m of ['refuse-accepted', 'refuse-handback']) {
+    const s = setup()
+    const h = await host(s)
+    s.mode(m)
+    await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[s.assigned.id].state, 'stale', m)
+    assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+    assert.doesNotMatch(journalHTML(h.read()), /already_accepted|bad_input|body\.handback/)
+  }
+  // A bad_input naming any other field is the app's own fault: refused, with no reason shown.
+  const s = setup()
+  const h = await host(s)
+  s.mode('refuse-field')
+  await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.assigned.id].state, 'refused')
+  assert.match(journalHTML(h.read()), /The Engine refused it\./)
+})
+
+test('an unknown send-back is looked up by its key at entries v2, and not sent again', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('lost')
+  await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.assigned.id].state, 'unknown')
+  s.mode('')
+  await h.settle()
+  const lookup = s.calls().find(c => c.op === 'voyage.entries' && c.input.key)
+  assert.equal(lookup.caller, 'person:owner')
+  assert.equal(lookup.input.key, s.records()[0].key)
+  assert.equal(lookup.argv[lookup.argv.indexOf('--op-version') + 1], '2', 'v1 leaves returns out, so a recorded one would be missed')
+  assert.equal(s.records().length, 1, 'Found by its key, so not sent again')
+  assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
+})
+
+test('a send-back made while the Engine is away is held, then recorded once', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('record-down')
+  await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.assigned.id].state, 'held')
+  assert.equal(s.pending().actions[0].state, 'held')
+  s.mode('')
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
+})
+
+test('a send-back with no reason is refused before anything is written', async () => {
+  const s = setup()
+  const h = await host(s)
+  for (const reason of ['', '   '])
+    await assert.rejects(async () => h.act({ action: 'return', target: s.assigned.id, reason }), /Refused/)
+  await assert.rejects(async () => h.act({ action: 'return', target: s.asked.id, reason: 'No.' }), /Refused/, 'Not an assignment')
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert(!fs.existsSync(join(s.state, 'pending.json')) || s.pending().actions.length === 0)
+})
+
+test('after a send-back, a newer handback can be accepted or sent back again', async () => {
+  const s = setup()
+  const h = await host(s)
+  await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+  await h.settle()
+  edit(s, (_, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Tests added.', commits: [], claims: [] })))
+  await h.port.refresh()
+  const html = journalHTML(h.read())
+  assert.match(html, /data-outcome>Tests added\.<\/p>/)
+  assert.match(html, /data-sitting-action="return">Send back</, 'Offered again for the newer handback')
+  assert.doesNotMatch(html, /Sent back: “Tests are missing\.”/, 'The earlier send-back is not shown as this one')
+  await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' })
+  await h.settle()
+  assert.equal(s.records().length, 2)
+  assert.equal(s.records()[1].input.kind, 'acceptance')
+  assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
 })
