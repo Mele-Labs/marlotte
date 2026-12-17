@@ -371,3 +371,145 @@ fn m21_an_unknown_voyage_is_refused_and_a_thread_keeps_its_scope() {
         assert!(error.contains("keeps the scope and subject"), "{sql}: {error}");
     }
 }
+
+// ---- Step 10: what each reader of the event log sees, and listening ----
+
+/// Every event `caller` is shown after `cursor`, paging `limit` at a time, with the cursors the pages gave.
+fn follow(engine: &Engine, caller: &Caller, cursor: Option<Value>, limit: u32) -> (Vec<Value>, Value) {
+    let mut cursor = cursor;
+    let mut seen = Vec::new();
+    loop {
+        let mut input = json!({ "limit": limit });
+        if let Some(cursor) = &cursor {
+            input["cursor"] = cursor.clone();
+        }
+        let page = ok(call(engine, caller, "events.since", input, None));
+        seen.extend(page["events"].as_array().unwrap().iter().cloned());
+        if Some(&page["next_cursor"]) == cursor.as_ref() {
+            return (seen, page["next_cursor"].clone());
+        }
+        cursor = Some(page["next_cursor"].clone());
+    }
+}
+
+fn kinds(events: &[Value]) -> Vec<&str> {
+    events.iter().map(|e| e["type"].as_str().unwrap()).collect()
+}
+
+#[test]
+fn m10_a_reader_sees_thread_events_only_for_its_own_threads_and_an_observer_none() {
+    let c = crew_with_thread();
+    ok(post(&c.engine, &c.mate, &c.thread, "For the engineer.", "m10"));
+    let observer = Caller::socket(CallerKind::Service, "app:observer", Some(501));
+    let (all, _) = follow(&c.engine, &owner(c.dir.path()), None, 500);
+    let (mate, _) = follow(&c.engine, &c.mate, None, 500);
+    let (engineer, _) = follow(&c.engine, &c.engineer, None, 500);
+    let (stranger, _) = follow(&c.engine, &c.stranger, None, 500);
+    let (watching, _) = follow(&c.engine, &observer, None, 500);
+
+    let threads = |events: &[Value]| kinds(events).into_iter().filter(|k| k.starts_with("thread.")).count();
+    assert_eq!(threads(&all), 2, "{:?}", kinds(&all));
+    assert_eq!((threads(&mate), threads(&engineer)), (2, 2));
+    assert_eq!((threads(&stranger), threads(&watching)), (0, 0));
+    // Claim codes go to the owner and unfiltered readers, never to a binding.
+    let claimed = |events: &[Value]| kinds(events).into_iter().filter(|k| *k == "crew.claimed").count();
+    assert_eq!((claimed(&all), claimed(&watching)), (3, 3));
+    assert_eq!((claimed(&mate), claimed(&stranger)), (0, 0));
+    // Everything else reaches everyone.
+    let bound = |events: &[Value]| kinds(events).into_iter().filter(|k| *k == "crew.bound").count();
+    assert_eq!((bound(&all), bound(&stranger), bound(&watching)), (3, 3, 3));
+}
+
+#[test]
+fn m7_a_filtered_reader_resumes_from_any_cursor_with_nothing_missed_or_repeated() {
+    let c = crew_with_thread();
+    let (before, cursor) = follow(&c.engine, &c.engineer, None, 500);
+    let other = ok(open(&c.engine, &c.mate, json!(["owner"]), None, "private"))["thread"].as_str().unwrap().to_owned();
+    for n in 0..4 {
+        ok(post(&c.engine, &c.mate, &c.thread, &format!("Mine {n}."), &format!("mine-{n}")));
+        ok(post(&c.engine, &c.mate, &other, &format!("Not mine {n}."), &format!("other-{n}")));
+    }
+    // One page at a time, resuming each time from the cursor the last page gave.
+    let (paged, end) = follow(&c.engine, &c.engineer, Some(cursor.clone()), 1);
+    let (whole, same_end) = follow(&c.engine, &c.engineer, Some(cursor), 500);
+    assert_eq!(paged, whole);
+    assert_eq!(end, same_end, "cursors stay global");
+    assert_eq!(kinds(&paged), vec!["thread.posted"; 4]);
+    let ids: Vec<&Value> = paged.iter().chain(&before).map(|e| &e["id"]).collect();
+    let unique: std::collections::HashSet<String> = ids.iter().map(|id| id.to_string()).collect();
+    assert_eq!(unique.len(), ids.len(), "nothing repeated");
+}
+
+#[test]
+fn m8_when_retention_sweeps_the_events_threads_list_still_finds_the_unread_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = std::sync::Arc::new(marlotte_engine::ManualClock::new(time::OffsetDateTime::now_utc()));
+    let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    let mate = crew(&engine, dir.path(), SHIP, "first-mate", "token-mate");
+    let engineer = crew(&engine, dir.path(), SHIP, "engineer", "token-engineer");
+    let (_, cursor) = follow(&engine, &engineer, None, 500);
+    let thread = ok(open(&engine, &mate, json!([role(SHIP, "engineer")]), None, "open"))["thread"].as_str().unwrap().to_owned();
+    ok(post(&engine, &mate, &thread, "While you were away.", "away"));
+    clock.advance(time::Duration::days(400));
+    assert!(engine.sweep().unwrap().events_removed > 0);
+    let page = ok(call(&engine, &engineer, "events.since", json!({ "cursor": cursor }), None));
+    assert!(page["gap"].is_object(), "the cursor fell behind: {page}");
+    assert!(kinds(page["events"].as_array().unwrap()).iter().all(|k| !k.starts_with("thread.")));
+    let unread = ok(call(&engine, &engineer, "threads.list", json!({ "unread": true }), None));
+    assert_eq!(unread["threads"][0]["thread"], json!(thread));
+    assert_eq!(unread["threads"][0]["unread"], json!(1));
+}
+
+fn listening_events(home: &Path) -> Vec<(String, bool)> {
+    db(home)
+        .prepare("SELECT json_extract(data, '$.binding'), json_extract(data, '$.listening') FROM events WHERE type = 'crew.listening' ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? == 1)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn binding_of(home: &Path, role: &str) -> String {
+    db(home)
+        .query_row("SELECT b.id FROM crew_binding b JOIN crew_role r ON r.id = b.role WHERE r.name = ?1 AND b.ended_at IS NULL", [role], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn listening_is_recorded_only_when_a_bindings_open_streams_go_from_none_to_some_and_back() {
+    let (dir, engine) = home();
+    crew(&engine, dir.path(), SHIP, "first-mate", "token-mate");
+    let binding = binding_of(dir.path(), "first-mate");
+    engine.listening(&binding, false).unwrap();
+    assert!(listening_events(dir.path()).is_empty(), "a close with nothing open records nothing");
+    engine.listening(&binding, true).unwrap();
+    engine.listening(&binding, true).unwrap();
+    engine.listening(&binding, false).unwrap();
+    assert_eq!(listening_events(dir.path()), vec![(binding.clone(), true)]);
+    engine.listening(&binding, false).unwrap();
+    assert_eq!(listening_events(dir.path()), vec![(binding.clone(), true), (binding.clone(), false)]);
+}
+
+#[test]
+fn r11_a_restart_records_one_false_for_each_binding_left_listening_and_nothing_after() {
+    let (dir, engine) = home();
+    crew(&engine, dir.path(), SHIP, "first-mate", "token-mate");
+    crew(&engine, dir.path(), SHIP, "engineer", "token-engineer");
+    crew(&engine, dir.path(), SHIP, "idle", "token-idle");
+    let (mate, engineer, idle) = (binding_of(dir.path(), "first-mate"), binding_of(dir.path(), "engineer"), binding_of(dir.path(), "idle"));
+    engine.listening(&mate, true).unwrap();
+    engine.listening(&engineer, true).unwrap();
+    engine.listening(&idle, true).unwrap();
+    engine.listening(&idle, false).unwrap();
+    drop(engine); // stopped with two streams open, as a crash leaves them
+
+    drop(Engine::open(dir.path()).unwrap());
+    let after = listening_events(dir.path());
+    assert_eq!(after[4..], [(mate.clone(), false), (engineer.clone(), false)], "{after:?}");
+    // Nothing more on later starts, and nothing while idle: no timer.
+    let engine = Engine::open(dir.path()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(listening_events(dir.path()), after);
+    drop(engine);
+}

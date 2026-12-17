@@ -273,6 +273,9 @@ pub struct Engine {
     /// Why this start replaced the owner token, if it did.
     #[cfg(crew_messaging)]
     owner_replaced: Option<&'static str>,
+    /// Open event streams per binding, for `crew.listening` (plan §3.13.4). In memory: a start opens none.
+    #[cfg(crew_messaging)]
+    streams: Mutex<std::collections::HashMap<String, u32>>,
     /// A test's seam: run once after the caller is resolved and before the write transaction begins, so a test can
     /// land another Engine's commit exactly there.
     #[cfg(all(test, crew_messaging))]
@@ -297,7 +300,10 @@ impl Engine {
         let home = home.into();
         DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
-        let (db, _owner_replaced) = store::open_reporting(&home.join("fleet.sqlite"))?;
+        #[allow(unused_mut)]
+        let (mut db, _owner_replaced) = store::open_reporting(&home.join("fleet.sqlite"))?;
+        #[cfg(crew_messaging)]
+        crate::registry::nobody_listening(&mut db, clock.now())?;
         #[cfg(voyage_offline)]
         crew::open(&db)?;
         Ok(Self {
@@ -315,6 +321,8 @@ impl Engine {
             refusals: Mutex::default(),
             #[cfg(crew_messaging)]
             owner_replaced: _owner_replaced,
+            #[cfg(crew_messaging)]
+            streams: Mutex::default(),
             #[cfg(all(test, crew_messaging))]
             before_write: Mutex::new(None),
         })
@@ -570,6 +578,41 @@ impl Engine {
             Ok(found) => Ok(found.unwrap_or_else(|| caller.clone())),
             Err(refusal) => Err(refusal.error),
         }
+    }
+
+    /// What `caller`, as [`Engine::authenticate`] returned it, may see of the event log.
+    #[cfg(crew_messaging)]
+    pub fn audience(&self, caller: &Caller) -> Result<crate::registry::Audience, EngineError> {
+        crate::registry::Audience::of(&self.lock_db(), caller)
+    }
+
+    /// Counts a binding's event stream opening (`open`) or closing. When its count goes from 0 to 1 or from 1 to 0
+    /// the Engine records `crew.listening`. Nothing else records it: no heartbeat, no timer.
+    #[cfg(crew_messaging)]
+    pub fn listening(&self, binding: &str, open: bool) -> Result<(), EngineError> {
+        let mut conn = self.lock_db();
+        let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = streams.entry(binding.to_owned()).or_insert(0);
+        let changed = match open {
+            true => {
+                *count += 1;
+                *count == 1
+            }
+            // A close with no open stream counted changes nothing.
+            false if *count == 0 => false,
+            false => {
+                *count -= 1;
+                *count == 0
+            }
+        };
+        if *count == 0 {
+            streams.remove(binding);
+        }
+        if changed {
+            let event = crate::registry::record_listening(&mut conn, self.clock.now(), binding, open)?;
+            self.notify(&[event]);
+        }
+        Ok(())
     }
 
     /// Runs the retention sweep now. The daemon calls it hourly; `dispatch` runs it after each

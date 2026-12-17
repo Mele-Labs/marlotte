@@ -489,3 +489,88 @@ pub(crate) fn thread_parties(data: &serde_json::Value) -> HashSet<&str> {
     }
     parties
 }
+
+/// Who reads the event log, for what it may see (plan §3.14.5). Cursors stay global: a filtered page skips events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Audience {
+    /// The owner: every event.
+    Owner,
+    /// A live binding: thread events of its own threads, and no claim codes.
+    Binding { binding: String, party: String },
+    /// A caller that presented no credential, such as `app:observer`: no thread events.
+    Unauthenticated,
+}
+
+impl Audience {
+    pub(crate) fn of(db: &Connection, caller: &Caller) -> Result<Self, EngineError> {
+        Ok(match (&caller.binding, party_of(db, caller)?) {
+            (Some(binding), Some(party)) => Audience::Binding { binding: binding.clone(), party },
+            (None, Some(_)) => Audience::Owner,
+            _ => Audience::Unauthenticated,
+        })
+    }
+
+    /// Whether this reader is shown `event`.
+    pub fn sees(&self, event: &marlotte_engine_api::Event) -> bool {
+        let thread = event.kind.starts_with("thread.");
+        match self {
+            Audience::Owner => true,
+            Audience::Unauthenticated => !thread,
+            Audience::Binding { party, .. } if thread => thread_parties(&event.data).contains(party.as_str()),
+            Audience::Binding { .. } => event.kind != "crew.claimed",
+        }
+    }
+
+    /// Whether `event` ends this reader's binding: it was replaced or released.
+    pub fn ended_by(&self, event: &marlotte_engine_api::Event) -> bool {
+        let Audience::Binding { binding, .. } = self else { return false };
+        let named = |field: &str| event.data.get(field).and_then(|v| v.as_str()) == Some(binding.as_str());
+        (event.kind == "crew.bound" && named("replaced")) || (event.kind == "crew.released" && named("binding"))
+    }
+
+    /// The binding this reader holds, if it is one.
+    pub fn binding(&self) -> Option<&str> {
+        match self {
+            Audience::Binding { binding, .. } => Some(binding),
+            _ => None,
+        }
+    }
+}
+
+/// Records `crew.listening` for `binding` in its own transaction.
+pub(crate) fn record_listening(
+    conn: &mut Connection,
+    now: time::OffsetDateTime,
+    binding: &str,
+    listening: bool,
+) -> Result<marlotte_engine_api::Event, EngineError> {
+    let (role, title): (String, String) = conn
+        .query_row(
+            "SELECT r.id, r.title FROM crew_binding b JOIN crew_role r ON r.id = b.role WHERE b.id = ?1",
+            [binding],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .internal()?;
+    let tx = conn.transaction().internal()?;
+    let data = marlotte_engine_api::ListeningData { role: role_ref(&role, &title), binding: binding.to_owned(), listening };
+    let event = crate::events::emit(&tx, now, marlotte_engine_api::CREW_LISTENING, 1, None, &data)?;
+    tx.commit().internal()?;
+    Ok(event)
+}
+
+/// On start, no stream is open: records `listening: false` once for each binding last recorded as listening.
+pub(crate) fn nobody_listening(conn: &mut Connection, now: time::OffsetDateTime) -> Result<(), EngineError> {
+    let listening: Vec<String> = conn
+        .prepare(
+            "SELECT json_extract(data, '$.binding') FROM events
+             WHERE seq IN (SELECT MAX(seq) FROM events WHERE type = 'crew.listening' GROUP BY json_extract(data, '$.binding'))
+               AND json_extract(data, '$.listening') = 1
+             ORDER BY seq",
+        )
+        .and_then(|mut stmt| stmt.query_map([], |r| r.get(0))?.collect())
+        .internal()?;
+    for binding in listening {
+        record_listening(conn, now, &binding, false)?;
+    }
+    Ok(())
+}

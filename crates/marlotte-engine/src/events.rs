@@ -125,6 +125,16 @@ pub(crate) fn limit(limit: Option<u32>) -> Result<u32, EngineError> {
     }
 }
 
+/// A page of what the caller may see. Under `crew_messaging` a binding sees thread events of its own threads and an
+/// unauthenticated reader none (plan §3.14.5); `next_cursor` stays the last event read, so cursors stay global.
+#[allow(unexpected_cfgs)]
 pub(crate) fn since(ctx: &mut Ctx<'_>, input: EventsSince) -> Result<EventsPage, EngineError> {
-    read(ctx.db, input.cursor, limit(input.limit)?)
+    #[allow(unused_mut)]
+    let mut page = read(ctx.db, input.cursor, limit(input.limit)?)?;
+    #[cfg(crew_messaging)]
+    {
+        let audience = crate::registry::Audience::of(ctx.db, ctx.caller)?;
+        page.events.retain(|event| audience.sees(event));
+    }
+    Ok(page)
 }

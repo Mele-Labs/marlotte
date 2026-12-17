@@ -632,5 +632,107 @@ mod gated {
             assert!(!both.contains(token.trim()), "the token is not echoed");
             running.stop().await;
         }
+
+        /// Calls as `client`, expecting success.
+        async fn ok(client: &EngineClient, op: &str, input: Value, key: &str) -> Value {
+            let reply = client.call(Call::new(op, input).with_idempotency_key(key)).await.unwrap();
+            assert!(reply.ok, "{op}: {:?}", reply.error);
+            reply.result.unwrap()
+        }
+
+        /// Registers, claims and binds `role` on Ship `marlotte`, returning a client holding its binding token.
+        async fn bound(running: &Running, owner: &EngineClient, role: &str, token: &str) -> EngineClient {
+            let scope = json!({ "ship": "marlotte" });
+            ok(owner, "crew.register", json!({ "scope": scope, "role": role, "title": "Crew" }), &format!("register-{role}")).await;
+            let claim = json!({
+                "scope": scope, "role": role, "provider": "Anthropic", "harness": "Claude Code", "label": "test session",
+                "token_sha256": marlotte_engine::registry::sha256_hex(token.as_bytes()),
+            });
+            let claimed = ok(&running.client(), "crew.claim", claim, &format!("claim-{role}-{token}")).await;
+            ok(owner, "crew.bind", json!({ "claim": claimed["claim"], "code": claimed["code"] }), &format!("bind-{role}-{token}")).await;
+            running.client().with_binding_token(token)
+        }
+
+        fn owner(running: &Running) -> EngineClient {
+            running.client().with_owner_token(std::fs::read_to_string(running.home.join("owner.token")).unwrap())
+        }
+
+        async fn listening(running: &Running) -> Vec<Value> {
+            let page = running.engine.read_events(None, Some(5000)).unwrap();
+            page.events.into_iter().filter(|e| e.kind == "crew.listening").map(|e| e.data).collect()
+        }
+
+        /// M10 and crew.listening over the socket: a binding's stream carries thread events of its own threads only,
+        /// and opening and closing it records listening.
+        #[tokio::test]
+        async fn a_binding_stream_carries_only_its_own_threads_and_records_listening() {
+            let running = Running::start();
+            let owner = owner(&running);
+            let mate = bound(&running, &owner, "first-mate", "token-mate").await;
+            let engineer = bound(&running, &owner, "engineer", "token-engineer").await;
+            let _stranger = bound(&running, &owner, "stranger", "token-stranger").await;
+            let head = running.engine.read_events(None, Some(5000)).unwrap().next_cursor;
+
+            let mut theirs = engineer.events(Some(head)).await.unwrap();
+            let mut strangers = running.client().with_binding_token("token-stranger").events(Some(head)).await.unwrap();
+            let mut watching = running.client().events(Some(head)).await.unwrap();
+            let with = json!([{ "ship": "marlotte", "role": "engineer" }]);
+            let opened = ok(&mate, "threads.open", json!({ "with": with, "subject": "Stream", "scope": { "ship": "marlotte" } }), "open").await;
+            let thread = opened["thread"].as_str().unwrap();
+            ok(&mate, "threads.post", json!({ "thread": thread, "kind": "message", "body": "Hello." }), "post").await;
+            ok(&owner, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 31 }), "marker").await;
+
+            // Each reader opened listening first; then the engineer sees both thread events, the others neither.
+            let mut kinds = Vec::new();
+            while kinds.last().map(String::as_str) != Some("settings.changed") {
+                kinds.push(next_event(&mut theirs).await.kind);
+            }
+            assert_eq!(kinds.iter().filter(|k| k.starts_with("thread.")).collect::<Vec<_>>(), ["thread.opened", "thread.posted"]);
+            for stream in [&mut strangers, &mut watching] {
+                let mut kinds = Vec::new();
+                while kinds.last().map(String::as_str) != Some("settings.changed") {
+                    kinds.push(next_event(stream).await.kind);
+                }
+                assert!(kinds.iter().all(|k| !k.starts_with("thread.")), "{kinds:?}");
+            }
+
+            let open = listening(&running).await;
+            assert_eq!(open.len(), 2, "one each for the engineer and the stranger, none for the observer: {open:?}");
+            assert!(open.iter().all(|d| d["listening"] == json!(true)));
+            drop(theirs);
+            let deadline = Instant::now() + WAIT;
+            while listening(&running).await.len() < 3 {
+                assert!(Instant::now() < deadline, "the closed stream recorded no false");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let after = listening(&running).await;
+            // The engineer's stream opened first, so its binding is the first recorded listening.
+            assert_eq!((&after[2]["binding"], &after[2]["listening"]), (&open[0]["binding"], &json!(false)));
+            assert_eq!(after[2]["role"]["title"], json!("Crew"));
+            running.stop().await;
+        }
+
+        /// R16: a stream opened with a binding closes with 1008 when the owner gives the role to another session.
+        #[tokio::test]
+        async fn a_binding_stream_closes_with_1008_when_its_role_is_rebound() {
+            let running = Running::start();
+            let owner = owner(&running);
+            let engineer = bound(&running, &owner, "engineer", "token-old").await;
+            let mut stream = engineer.events(None).await.unwrap();
+            bound(&running, &owner, "engineer", "token-new").await;
+            loop {
+                match next(&mut stream).await {
+                    Ok(_) => continue,
+                    Err(ClientError::Closed { code, reason }) => {
+                        assert_eq!((code, reason.as_str()), (1008, "binding_ended"));
+                        break;
+                    }
+                    Err(other) => panic!("expected the stream closed, got {other:?}"),
+                }
+            }
+            // The ended token opens no new stream.
+            assert!(engineer.events(None).await.is_err(), "a replaced binding cannot reconnect");
+            running.stop().await;
+        }
     }
 }

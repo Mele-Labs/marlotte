@@ -18,6 +18,9 @@ pub(crate) use crew::*;
 mod threads;
 #[cfg(crew_messaging)]
 pub(crate) use threads::*;
+/// What a reader of the event log may see, for the stream (plan §3.14.5).
+#[cfg(crew_messaging)]
+pub use threads::Audience;
 
 /// The hex sha256 of `bytes`: of a token's text, as sent in its header, or of an idempotency key. Public for the
 /// listeners, in the crew build only.

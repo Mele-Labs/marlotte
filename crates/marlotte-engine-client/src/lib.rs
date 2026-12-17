@@ -69,10 +69,22 @@ pub(crate) fn same_place(a: &Path, b: &Path) -> bool {
 }
 
 /// Talks to the Engine whose home is `home`. Each call opens its own connection to the socket.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct EngineClient {
     home: PathBuf,
-    caller: Option<String>,
+    /// Who calls: one of `Marlotte-Caller`, `Marlotte-Owner` or `Marlotte-Binding`, with its value.
+    caller: Option<(&'static str, String)>,
+}
+
+/// Names the header it sends, never a token.
+impl std::fmt::Debug for EngineClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let caller = self.caller.as_ref().map(|(name, value)| match *name {
+            CALLER_HEADER => format!("{name}: {value}"),
+            _ => format!("{name}: <token>"),
+        });
+        f.debug_struct("EngineClient").field("home", &self.home).field("caller", &caller).finish()
+    }
 }
 
 impl EngineClient {
@@ -90,14 +102,19 @@ impl EngineClient {
         let caller = std::env::var(CALLER_ENV).ok().filter(|caller| !caller.is_empty());
         Ok(Self {
             home: default_home()?,
-            caller,
+            caller: caller.map(|caller| (CALLER_HEADER, caller)),
         })
     }
 
     /// Calls as `caller`, `kind:id`, sent as the `Marlotte-Caller` header.
     pub fn with_caller(mut self, caller: impl Into<String>) -> Self {
-        self.caller = Some(caller.into());
+        self.caller = Some((CALLER_HEADER, caller.into()));
         self
+    }
+
+    /// The header and value this client sends to say who calls, if any.
+    pub(crate) fn caller_header(&self) -> Option<(&'static str, &str)> {
+        self.caller.as_ref().map(|(name, value)| (*name, value.as_str()))
     }
 
     /// [`EngineClient::from_env`], once its socket accepts a connection.
@@ -142,8 +159,8 @@ impl EngineClient {
         let mut request = Request::post("/v1/call")
             .header(HOST, "localhost")
             .header(CONTENT_TYPE, "application/json");
-        if let Some(caller) = &self.caller {
-            request = request.header(CALLER_HEADER, caller.as_str());
+        if let Some((name, value)) = self.caller_header() {
+            request = request.header(name, value);
         }
         let request = request
             .body(Full::new(Bytes::from(body)))
@@ -167,6 +184,30 @@ impl EngineClient {
             return Err(error::rejected(status.as_u16(), &body));
         }
         serde_json::from_slice(&body).map_err(|e| ClientError::Transport(format!("Engine's reply did not read: {e}.")))
+    }
+}
+
+/// The crew credentials, built only under `--cfg crew_messaging` (crew-messaging plan §3.13.3).
+#[allow(unexpected_cfgs)]
+mod credentials {
+    #[cfg(crew_messaging)]
+    mod crew {
+        use super::super::*;
+        use marlotte_engine_api::{BINDING_HEADER, OWNER_HEADER};
+
+        impl EngineClient {
+            /// Calls as the owner, presenting the owner token as `Marlotte-Owner` in place of any caller.
+            pub fn with_owner_token(mut self, token: impl Into<String>) -> Self {
+                self.caller = Some((OWNER_HEADER, token.into().trim().to_owned()));
+                self
+            }
+
+            /// Calls as a crew binding, presenting its token as `Marlotte-Binding` in place of any caller.
+            pub fn with_binding_token(mut self, token: impl Into<String>) -> Self {
+                self.caller = Some((BINDING_HEADER, token.into().trim().to_owned()));
+                self
+            }
+        }
     }
 }
 

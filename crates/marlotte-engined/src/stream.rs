@@ -32,6 +32,46 @@ pub(crate) const BUFFERED_EVENTS: usize = 256;
 /// WebSocket close codes: the server is going away, or the client should try again later.
 const GOING_AWAY: u16 = 1001;
 const TRY_AGAIN_LATER: u16 = 1013;
+/// The binding this stream was opened with ended: replaced or released (crew-messaging plan §3.13.2).
+#[cfg(crew_messaging)]
+const POLICY_VIOLATION: u16 = 1008;
+
+#[cfg(crew_messaging)]
+use marlotte_engine::registry::Audience;
+
+/// Outside the crew build every reader sees every event, and no stream ends with a binding.
+#[cfg(not(crew_messaging))]
+struct Audience;
+
+#[cfg(not(crew_messaging))]
+impl Audience {
+    fn sees(&self, _event: &Event) -> bool {
+        true
+    }
+}
+
+/// Counts this stream as its binding listening while it is open (crew-messaging plan §3.13.4).
+#[cfg(crew_messaging)]
+struct Listening {
+    engine: Arc<Engine>,
+    binding: String,
+}
+
+#[cfg(crew_messaging)]
+impl Drop for Listening {
+    fn drop(&mut self) {
+        let (engine, binding) = (self.engine.clone(), std::mem::take(&mut self.binding));
+        let close = move || {
+            if let Err(error) = engine.listening(&binding, false) {
+                log(format!("A stream's close was not recorded: {error}"));
+            }
+        };
+        match tokio::runtime::Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(close)),
+            Err(_) => close(),
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub(crate) struct EventsQuery {
@@ -58,6 +98,9 @@ struct Start {
     first: EventsPage,
     live: mpsc::Receiver<Event>,
     overflowed: Arc<AtomicBool>,
+    audience: Audience,
+    #[cfg(crew_messaging)]
+    _listening: Option<Listening>,
 }
 
 pub(crate) async fn events(
@@ -75,8 +118,9 @@ pub(crate) async fn events(
             ),
         );
     }
-    // A presented credential is checked first; a live binding follows the whole Engine until the stream can be
-    // narrowed to its threads (plan §3.14.9 step 10).
+    // A presented credential is checked first. A live binding follows only what it may see (plan §3.14.5).
+    #[cfg(crew_messaging)]
+    let presented = caller.clone();
     #[cfg(crew_messaging)]
     let caller = match state.engine.authenticate(&caller) {
         Ok(caller) => caller,
@@ -125,19 +169,37 @@ pub(crate) async fn events(
             engine: engine.clone(),
             id: subscription.id,
         };
+        // Checked again once subscribed: a replacement that committed since the first check is refused here, and
+        // one after it reaches the listener and closes the stream.
+        #[cfg(crew_messaging)]
+        let audience = engine.audience(&engine.authenticate(&presented)?)?;
+        #[cfg(not(crew_messaging))]
+        let audience = Audience;
         let first = engine.read_events(cursor, None)?;
+        #[cfg(crew_messaging)]
+        let _listening = match audience.binding() {
+            Some(binding) => {
+                engine.listening(binding, true)?;
+                Some(Listening { engine: engine.clone(), binding: binding.to_owned() })
+            }
+            None => None,
+        };
         Ok::<_, EngineError>(Start {
             subscribed,
             head: subscription.head,
             first,
             live,
             overflowed,
+            audience,
+            #[cfg(crew_messaging)]
+            _listening,
         })
     })
     .await;
     let start = match started {
         Ok(Ok(start)) => start,
         Ok(Err(error)) if error.code == ErrorCode::BadInput => return refuse(StatusCode::BAD_REQUEST, error),
+        Ok(Err(error)) if error.code == ErrorCode::Forbidden => return refuse(StatusCode::FORBIDDEN, error),
         Ok(Err(error)) => {
             log(format!("An event stream did not start: {error}"));
             return refuse(StatusCode::INTERNAL_SERVER_ERROR, error);
@@ -160,6 +222,9 @@ async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::
         first,
         mut live,
         overflowed,
+        audience,
+        #[cfg(crew_messaging)]
+        _listening,
     } = start;
     let engine = subscribed.engine.clone();
     // The newest event sent; anything at or before it is not sent again.
@@ -167,7 +232,7 @@ async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::
 
     let mut page = first;
     loop {
-        if send_page(&mut socket, &page, &mut sent).await.is_err() {
+        if send_page(&mut socket, &page, &audience, &mut sent).await.is_err() {
             return;
         }
         if page.events.is_empty() || page.next_cursor >= head {
@@ -204,7 +269,15 @@ async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::
                 if event.cursor <= sent {
                     continue;
                 }
+                #[cfg(crew_messaging)]
+                if audience.ended_by(&event) {
+                    close(&mut socket, POLICY_VIOLATION, "binding_ended").await;
+                    return;
+                }
                 sent = event.cursor;
+                if !audience.sees(&event) {
+                    continue;
+                }
                 if send(&mut socket, &event).await.is_err() {
                     return;
                 }
@@ -214,13 +287,15 @@ async fn stream(mut socket: WebSocket, start: Start, mut stopping: tokio::sync::
 }
 
 /// Sends a page's gap, if it has one, then its events.
-async fn send_page(socket: &mut WebSocket, page: &EventsPage, sent: &mut Cursor) -> Result<(), axum::Error> {
+async fn send_page(socket: &mut WebSocket, page: &EventsPage, audience: &Audience, sent: &mut Cursor) -> Result<(), axum::Error> {
     if let Some(gap) = &page.gap {
         send(socket, &ControlMessage::Gap(gap.clone())).await?;
     }
     for event in &page.events {
         if event.cursor > *sent {
-            send(socket, event).await?;
+            if audience.sees(event) {
+                send(socket, event).await?;
+            }
             *sent = event.cursor;
         }
     }
