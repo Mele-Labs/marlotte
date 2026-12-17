@@ -31,7 +31,7 @@ A-005 says "Keep the v1 migration list unchanged." That sentence sits in its iso
 
 ## Compatibility and migration
 
-Migration 4 adds the `voyage_entries` table and its triggers. No existing row changes. A store at schema 1 or 2 moves forward after its backup. There is no downgrade: an Engine older than this change refuses a schema-4 store with `internal` and exits 1, so launchd restarts it; the backup is the way back. An older client that starts an Engine on a refused store waits for its socket and times out, because it does not read `fleet.refused`.
+Migration 4 adds the `voyage_entries` table and its triggers. No existing row changes. A store at schema 1 or 2 moves forward after its backup. There is no downgrade: an Engine older than this change refuses a schema-4 store with `internal` and exits 1, so launchd restarts it; the backup is the way back. An older client that starts an Engine on a refused store waits for its socket and times out, because it does not read `fleet.refused`. [docs/fleet/recovery.md](../fleet/recovery.md) gives the steps to put a store back on its backup and what becomes of the work recorded after it.
 
 Implementation gaps: K3 is unproven; backups are never pruned and add a copy of the store per schema step and per changed store; attachments are not in the backup, and migration 4 does not touch them; `voyage.list` is not paged; the provider-store check on refs cannot see a hard link into a store.
 
