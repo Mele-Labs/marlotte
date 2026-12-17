@@ -91,7 +91,7 @@ From top to bottom:
 |---|---|
 | Nothing | One unboxed line, "Nothing needs you" |
 | One decision | The decision inline: the question, its context, the options as a radio group, the words field ("Or in your words", or "Your answer" when it has no options), then Record answer with its ⌘↵ keycap |
-| Several | The first in the journal's order inline, the others as one-line rows below it. A row opens its decision inline in the band |
+| Several | The one that has waited longest inline, the others as one-line rows below it, oldest first ([`needs-you-oldest-first`](design-ledger.md#needs-you-oldest-first)). A row opens its decision inline in the band |
 
 - A ⌘⇧D keycap sits beside the "Needs you" heading. On the overview, ⌘⇧D moves focus to the first option of the first open decision, or to its words field when it has no options, or to the "Nothing needs you" line. From other views it opens the Sitting once pull request B builds it ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
 - Record answer and ⌘↵ work once an option is chosen or words are typed. A decision with no options is answered in words.
@@ -99,7 +99,7 @@ From top to bottom:
 - In Midnight the only attention colour in the band is the small diamond glyph.
 - Recording an answer keeps today's rules in `journal.ts`. The answer is recorded as the owner's on this app's word. It starts or stops no work. A refused answer comes back to the band with the option that was sent still chosen. Keep the note that says so.
 - Mock 3.1 also drew Discuss. Add it only once the app has somewhere for it to go.
-- Every decision is answered inline until pull request B builds the Sitting. After that the band keeps [`needs-you-top-band`](design-ledger.md#needs-you-top-band)'s shape: the decision blocking the most work is answered inline, and the one-line rows, a large one included, open the Sitting on that decision (a UX Principal addition in [`sitting-in-rail`](design-ledger.md#sitting-in-rail)).
+- Every decision is answered inline until pull request B builds the Sitting. After that the band keeps [`needs-you-top-band`](design-ledger.md#needs-you-top-band)'s shape: the decision that has waited longest is answered inline, and the one-line rows, a large one included, open the Sitting on that decision (a UX Principal addition in [`sitting-in-rail`](design-ledger.md#sitting-in-rail)).
 
 **Left column, the briefing.** First mate's handoff, as the journal records it. Show only what the Engine recorded. If the journal holds no handoff, the column starts with what was decided. Don't write a briefing in the app. Leave out "Since you last looked" until the app keeps when the owner last looked; where it's kept is an engineering choice inside the contracts.
 
@@ -143,13 +143,13 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ### The Sitting
 
-**In the rail.** A view of the open Voyage, under Overview: "Sitting" with a count. The count is the number of decisions still waiting on the owner: the decision filter `journalWaiting` uses, never its handbacks. A decision stops counting when Record answer is pressed, so the rail and the band drop together; its row stays in the list, showing its state, until the Engine confirms it (a refused answer counts again). The item shows while a decision waits or an answer is in flight. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's one-line rows lead there. ⌘⇧D opens it from anywhere but the Voyage overview ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)), choosing the first open decision with focus on its first option, or its words field; with nothing waiting it opens the overview on "Nothing needs you". On the overview, ⌘⇧D still moves to the band.
+**In the rail.** A view of the open Voyage, under Overview: "Sitting" with a count. The count is the number of decisions still waiting on the owner: the decision filter `journalWaiting` uses, never its handbacks. A decision stops counting when Record answer is pressed, so the rail and the band drop together; its row stays in the list, showing its state, until the Engine confirms it (a refused answer counts again). The item shows while a decision waits or an answer is in flight. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's one-line rows lead there. ⌘⇧D opens it from anywhere but the Voyage overview ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)), choosing the first open decision with focus on its first option, or its words field; with nothing waiting it opens the overview on "Nothing needs you". With no Voyage open it opens the Sitting of the Voyage whose decision has waited longest, and with nothing waiting anywhere it does nothing. On the overview, ⌘⇧D still moves to the band.
 
 **Layout.** Two columns. They stack when the card can no longer hold a readable line, and at 768 at the latest: the list sits above the card. At 360 the list folds into one disclosure row that names the chosen question and the count, and opens the list below it. No reference draws the Sitting below 1440; the narrow renders at review settle it.
 
 | Left: the open decisions | Right: the decision card |
 |---|---|
-| Every decision waiting on the owner, in journal order. One row each: a glyph for the row's state (waiting, Recording, held, refused), then the question. The chosen row has `aria-current="true"`. Answered ones leave the list once the Engine confirms them | The chosen decision. Opening the Sitting chooses the first |
+| Every decision waiting on the owner, longest-waiting first, as the band orders them. One row each: a glyph for the row's state (waiting, Recording, held, refused), then the question. The chosen row has `aria-current="true"`. Answered ones leave the list once the Engine confirms them | The chosen decision. Opening the Sitting chooses the first |
 
 **The card**, in the anatomy of `accepted_04_action_card_collaborative_clarification` and the `action-card` states in [components.md](components.md), from top to bottom:
 
@@ -210,7 +210,6 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 
 ## Open: don't settle these in code
 
-- Which Voyage's Sitting ⌘⇧D opens when no Voyage is open ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
 - When the `final_10b` board blocks arrive.
 - Crew in the rail: the Engine needs to give the desktop a roster read first.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.

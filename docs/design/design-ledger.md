@@ -83,6 +83,7 @@ Every entry has these fields:
 | 27 | `sitting-in-rail` | amendment | approved | Nothing (V-04's "Consultation" rail view is a step-5 source) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 361 |
 | 27 | `sitting-build-now` | amendment | approved | Nothing (V-04's consultation view is a step-5 source; `desktop-target` does not cover it) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 362 |
 | 27 | `sitting-shortcut` | amendment | approved | `needs-you-shortcut` (v25), outside the Voyage overview only | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 365 |
+| 27 | `needs-you-oldest-first` | amendment | approved | `needs-you-top-band` (v25)'s "the decision blocking the most work", until the Engine records what each decision blocks | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 366 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -673,7 +674,7 @@ Not built yet: the four amendments. The app's current top row already has a Ship
 
 ## The Sitting (version 27)
 
-The owner answered these questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361, 362 and 365. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
+The owner answered these questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361, 362, 365 and 366. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
 
 ### `sitting-in-rail`
 
@@ -686,7 +687,7 @@ The UX Principal's additions:
 - The count is the number of decisions still waiting on the owner in the open Voyage's journal, the same ones the Needs you band shows. Handbacks are not counted. A decision stops counting when its answer is pressed; its row stays in the Sitting's list, showing its state, until the Engine confirms it.
 - When the owner answers the last open decision while in the Sitting, the view stays until they leave it, and says "Nothing needs you". It leaves the rail only then, so the page never vanishes under them.
 - The rail item carries the count as text in its accessible name, such as "Sitting, 2 open decisions", and "Sitting, nothing needs you" while the view stays after the last answer.
-- The Needs you band keeps [`needs-you-top-band`](#needs-you-top-band)'s shape: the decision blocking the most work is answered inline. Its one-line rows, not only a large one, open the Sitting on that decision.
+- The Needs you band keeps [`needs-you-top-band`](#needs-you-top-band)'s shape: the decision on top is answered inline, the one that has waited longest for now ([`needs-you-oldest-first`](#needs-you-oldest-first)). Its one-line rows, not only a large one, open the Sitting on that decision.
 
 ### `sitting-build-now`
 
@@ -696,7 +697,7 @@ The Sitting is built now from what the Engine records: the question, the options
 
 The UX Principal's additions:
 
-- The page has two columns. On the left, the Voyage's open decisions in journal order, one row each, with a glyph for the row's state (waiting, Recording, held, refused). On the right, the chosen decision as one card, in the anatomy of the collaborative clarification action card (`accepted_04_action_card_collaborative_clarification`) and in the action card's states in [components.md](components.md).
+- The page has two columns. On the left, the Voyage's open decisions, longest-waiting first (see [`needs-you-oldest-first`](#needs-you-oldest-first)), one row each, with a glyph for the row's state (waiting, Recording, held, refused). On the right, the chosen decision as one card, in the anatomy of the collaborative clarification action card (`accepted_04_action_card_collaborative_clarification`) and in the action card's states in [components.md](components.md).
 - Each answer is recorded on its own, as today. After one is recorded, the card shows the answer and what became of it, and focus moves to the next open decision.
 - Not adopted from V-04's consultation view until something real backs them: option descriptions, pros and cons and pictures (until the Engine records them), "Question 1 of 3" and "Review and submit" (until the Engine groups decisions; submitting several answers at once would also change what one answer's receipt means, which is for Architecture), the Discuss panel and each option's Discuss (until a Voyage has its own conversation), and "In practice" with the replay table (until evidence is linked to options).
 
@@ -710,9 +711,17 @@ The UX Principal's additions:
 
 - Opening the Sitting with ⌘⇧D chooses its first open decision and moves focus to that decision's first option, or to its words field when it has no options.
 - When nothing waits there is no Sitting, so ⌘⇧D opens the open Voyage's overview with focus on the "Nothing needs you" line.
-- Which Voyage's Sitting ⌘⇧D opens when no Voyage is open is not settled here.
+- With no Voyage open, ⌘⇧D opens the Sitting of the Voyage whose decision has waited longest, by the rule in [`needs-you-oldest-first`](#needs-you-oldest-first), on that decision. With no Voyage open and nothing waiting anywhere, ⌘⇧D does nothing.
 
-Not built yet: the three amendments.
+### `needs-you-oldest-first`
+
+The question (seq 366, `ve_01MA23FF6J4GGJ72NJMKRFH4XG`): "When several decisions are waiting, the Voyage overview shows one open at the top. The Engine doesn't yet record which decision blocks the most work. Which one should go on top?" The owner chose "Oldest first for now (Recommended)", described as "Show the decision that has waited longest. Switch to 'blocks the most work' once the Engine records what each decision blocks. I'll brief Architecture on that." The owner rejected "Newest first", described as "Show the most recent decision on top. Older ones are listed below it.", and "Wait for the Engine", described as "Hold restyle A until the Engine records what each decision blocks, so the top one is right from the start." In the description, "I'll brief Architecture" is First mate speaking.
+
+When several decisions wait, the Needs you band answers inline the one that has waited longest, and lists the others as one-line rows below it, oldest first. This supersedes "the decision blocking the most work" in [`needs-you-top-band`](#needs-you-top-band) until the Engine records what each decision blocks; then the band switches to it. The rest of `needs-you-top-band` stands. Restyle A goes ahead.
+
+The UX Principal's addition: the Sitting's list follows the same order, so the band's top decision is the Sitting's first.
+
+Not built yet: the four amendments.
 
 ## Focus validation (version 1)
 
