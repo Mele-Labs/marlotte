@@ -9,6 +9,8 @@
 
 This proposes the contract for the crew-messaging pilot as merged in pull request 37 (`782dd9f`). The pilot builds only with `--cfg crew_messaging`. The default build, every Nightly and the installed app have none of it: no `crew.*` or `threads.*` operation, no credential header, schema 4, and no `upgrade` or `rollback` command. Until the owner accepts this amendment, nothing below is a guarantee of the Engine API. It describes what the pilot build does today, so that review, the dogfood Engine and promotion have one text to check against. Where the code and an owner ruling disagree, or the code does less than a ruling asks, the [conflicts](#conflicts-and-the-owners-rulings) below say so, with the owner's ruling on each. Those rulings settle the conflicts. They do not accept this amendment, and the work they leave is listed as [promotion conditions](#promotion-conditions).
 
+**Superseded in part by [A-011](../amendments/A-011-delegated-authority.md), accepted 17 Dec 2026.** A-011 replaces this amendment's fixed permission set, `crew.admin`, the owner token's location (now `<home>/private/owner.token`, read only by the app's main process) and the crew CLI's fallback to the owner credential. Where the two differ, A-011 holds. The text below is kept as proposed.
+
 ## Change
 
 ### Callers and credentials

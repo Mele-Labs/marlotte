@@ -2,12 +2,12 @@
 
 | Field | Value |
 |---|---|
-| Status | Proposed |
-| Authorized | - |
+| Status | Accepted |
+| Authorized | Owner, 17 Dec 2026, dogfood Engine crew-messaging decision |
 | Closes | None |
 | Changes | docs/fleet/api.md, docs/amendments/A-010-crew-messaging.md, docs/SOURCES.md |
 
-This proposes how crew roles get authority to act in the Engine, in place of the fixed permission set and `crew.admin` in [A-010](A-010-crew-messaging.md). Until the owner accepts it, nothing below is a guarantee of the Engine API. It is the contract the authority-store work builds against, behind the same `crew_messaging` build as A-010. It names three decisions that are the owner's (see [Decisions for the owner](#decisions-for-the-owner)).
+This sets how crew roles get authority to act in the Engine, in place of the fixed permission set and `crew.admin` in [A-010](A-010-crew-messaging.md). It applies to the `crew_messaging` build, as A-010 does. The owner accepted it on 17 Dec 2026, together with the defaults for merge, paid sessions and release promotion below (the owner's refinement, seq 408, supersedes the merge, paid and release parts of seq 407). **Implementation gap:** none of it is built yet. The authority-store work implements it, and until that lands the pilot behaves as A-010 describes.
 
 ## Change
 
@@ -53,15 +53,64 @@ au_<ulid> {
   kind: standing | one_time,
   source: default | owner | delegated,
   granted_by: owner | <role>@<epoch>, parent: au_<ulid>?,
-  not_after?, reason, created_at, revoked_at?, revoked_by?
+  conditions?, not_after?, reason, created_at, revoked_at?, revoked_by?
 }
 ```
 
 - **Standing** lasts until it is revoked.
 - **One-time** is consumed in the transaction that commits the action it allowed. A second use is refused with `authorization_used`. An unused one-time authorization ends when its request's binding ends, when a newer request supersedes it, or at `not_after`, 24 hours after it is given, whichever comes first.
 - **Revocation** commits at once. It cascades in the same transaction to every authorization whose `parent` chain leads to it. A call that depended on a revoked authorization is refused in its write transaction with `authorization_revoked`, the same check as `binding_ended`.
-- **Defaults.** When a role is first bound, the Engine creates its default authorizations, `source: default`. The defaults are a table the Engine ships (see [Decisions for the owner](#decisions-for-the-owner)). First mate's defaults run Voyage work, assignments, crew binding and Ship settings without asking. Other roles get `voyage.*` and `threads`, and everything else `prohibited`.
-- `not_after` is stored from the start. Enforcing idle expiry and renewal is later work and needs no schema change.
+- **Conditions** are typed per capability and checked at the commit that uses the authorization. A condition the Engine doesn't know fails closed. Merges and paid sessions use them (below).
+- **Defaults.** When a role is first bound, the Engine creates its default authorizations, `source: default`, from the table below. Other roles get `voyage.*` and `threads` as `automatic`, and everything else `prohibited`.
+
+| First mate | Mode |
+|---|---|
+| `voyage.*`, `threads`, `assignments.manage` | `automatic` |
+| `voyage.close`, `crew.bind` (sessions Marlotte started), `crew.roles`, `authority.delegate`, `ship.settings` | `notify` |
+| `app.settings` | `approval_required` |
+| `external.merge`, routine changes, under the merge conditions | `notify` |
+| `external.merge`, consequential changes | `approval_required` |
+| `external.paid_runs` | None until the owner establishes one (below) |
+| `external.release` | `approval_required`. The owner may delegate it later |
+
+A claim from a session Marlotte didn't start, and any change to a role's own rules, always go to the owner.
+
+### Merges
+
+First mate merges a routine change and tells the owner afterwards. The Engine allows `external.merge` in `notify` mode only when the request records all of these for the exact head commit being merged:
+
+- **CI:** every required check passed.
+- **Reviews:** every required independent review is complete.
+- **Findings:** no blocking finding is unresolved.
+- **Classification:** routine (below).
+
+The host gathers these facts from the pull request at that head commit and records them in the request, with refs. The Engine checks that the facts are present, name the same head commit, and that none fails. It doesn't query the forge itself. The host merges only that head commit, and never with an override of a required check. A missing or failing fact makes the request `approval_required`; it is never treated as routine.
+
+**Consequential changes** are `approval_required`. A change is consequential if any of these holds:
+
+1. It touches a path on the Ship's consequential list. For this repository the defaults are `crates/marlotte-engine/src/store/` (schema and migrations), the authority and credential modules as they are added, `docs/amendments/`, `docs/contracts/`, `docs/fleet/`, `docs/DIRECTION.md`, `docs/DECISIONS.md`, `docs/design/principles.md` and `.github/workflows/`. The list is Ship data in the Engine, so the check doesn't depend on the host.
+2. The pull request has the label `consequential`.
+3. First mate declares it consequential: it touches permissions, security, stored data or previously approved product direction.
+4. A reviewer's finding marks it consequential.
+
+First mate's declaration, routine or consequential, and its one-line reason are recorded in the request and its receipt. Any of the four marks it consequential. A declaration of routine never overrides a path, a label or a finding. Shortening the consequential list, or removing a label, is an escalation and needs the owner.
+
+**The charter.** This doesn't relax it. A standing authorization that names `external.merge` is the named authorization the charter requires for merging. Required checks are never bypassed.
+
+### Paid sessions
+
+A paid session needs a standing `external.paid_runs` authorization with conditions `{ provider, account?, budget: { unit, limit, period: month | none } }`, on a Ship scope.
+
+- **Establishing** one, or raising its limit, is an escalation. Only the owner allows it.
+- **Within the budget** a session starts in the authorization's mode, `notify` by default.
+- **Usage** is append-only: `usage { authorization, session, amount, unit, source, recorded_at }`. The host records the provider's reported usage for each session as it arrives. The counted total is the sum for the current period.
+- **Exceeding:** a start is refused with `budget_exceeded` when the counted total has reached the limit. The refusal creates an `approval_required` request to raise or extend the budget. When a running session reaches the limit, the host holds new turns and raises the same request. The host doesn't stop a turn already in progress, so the counted total can pass the limit by at most that turn.
+
+### Release promotion
+
+`external.release` is `approval_required` by default. The owner can delegate it later by changing its mode. Only the owner can.
+
+**Expiry.** `not_after` is stored from the start. Enforcing idle expiry and renewal is later work and needs no schema change.
 
 ### Requests
 
@@ -109,7 +158,7 @@ A role holding `authority.delegate` may give another role an authorization withi
   - `authority.history`, `authority.requests { state? }` (oldest first), `authority.done { since? }` (notify-mode uses)
   - `crew.roster`: per role, its state, holder, `since`, listening, `last_reconnect_at`, and each capability with scope and mode.
 - Refusals:
-  - `prohibited`, `authorization_used`, `authorization_revoked`, `escalation_requires_owner`
+  - `prohibited`, `authorization_used`, `authorization_revoked`, `escalation_requires_owner`, `budget_exceeded`
   - `request_changed`, `request_closed`, `holder_changed`
 - Events: `authority.used`, `authority.requested`, `authority.decided`, `authority.request_closed { state }`.
 
@@ -121,17 +170,6 @@ Agents are kept from Engine-private paths in two ways. Hosted crew run with deny
 
 **What this doesn't stop.** A program running as the same user without those rules can still read the file. That includes a Codex session unless its sandbox is shown to deny the path. [K6](../SOURCES.md#open-conflicts) stays open. The planned replacement is signed application identity: the Engine accepts owner operations only from the signed app, and the file is retired. That replacement needs its own amendment after the signing experiment reports.
 
-## Decisions for the owner
-
-These defaults are the owner's to rule on. Every other default is Architecture's, and the owner can change any of them later.
-
-1. Accept the interim owner channel above, with its stated residual, until signed identity replaces it.
-2. Default modes for First mate:
-   - `external.paid_runs`: `approval_required`.
-   - `external.merge`: `approval_required`, one allowance per merge.
-   - `external.release`: `prohibited`, because promotion needs the owner.
-3. Accept the contract changes above: capabilities and modes in place of A-010's fixed set and `crew.admin`, escalation, delegation, attribution, and the owner channel.
-
 ## Why
 
 The owner directed, on 17 Dec 2026, that Marlotte's authorization model enable trustworthy autonomy. Authority is configurable and scoped, with four modes, standing and one-time authorizations, revocation and an audit history. No agent impersonates the owner, and no blanket restriction is permanent. Escalation needs the owner's independent approval.
@@ -141,9 +179,9 @@ A-010's fixed binding set gave a role either too little to manage work or, throu
 ## Compatibility and migration
 
 - **Schema.** Schema 6 is additive over A-010's schema 5. Each live binding's permission set becomes standing authorizations, `source: owner`, reason `migrated`. Claims become requests of kind `bind`. No record is removed.
-- **Rollback.** Rolling back to a schema-5 Engine keeps every record. The older Engine ignores the new tables and remints `<home>/owner.token` by A-010's start rule. While rolled back there are no authority operations, so the app can't answer requests. Requests are kept until the Engine is updated again.
+- **Upgrade and rollback.** Use A-010's verified `upgrade` and `rollback`. A schema-5 Engine refuses a schema-6 store as `schema_newer`. Rolling back restores the verified backup and exports every authorization, request and usage row it doesn't hold, so nothing is lost. The restored Engine remints `<home>/owner.token` by A-010's start rule. While rolled back there are no authority operations, and the app can't answer requests.
 - **Clients.**
   - The `Marlotte-Owner`, `Marlotte-Binding` and `Marlotte-Caller` headers are unchanged.
   - Callers that relied on `crew.admin` need the matching capability.
   - The CLI's fallback from a role to the owner is removed.
-- **Tests.** Every mode, one-time consumption and expiry, cascade revocation of an in-flight call, delegation limits, escalation refusal, attribution on every receipt, and migration and rollback from a schema-5 fixture that keep every record.
+- **Tests.** Every mode, one-time consumption and expiry, cascade revocation of an in-flight call, delegation limits, escalation refusal, attribution on every receipt, and merge conditions (each missing or failing fact, each of the four consequential marks, a head commit that moved), budget refusal and the hold at the limit, and migration and rollback from a schema-5 fixture that keep every record.
