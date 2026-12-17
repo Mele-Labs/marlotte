@@ -81,6 +81,18 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 
 To close a row, record the replacement revision, exact check and independent result from a clean environment without the old roots. Reproducing a historical observation and qualifying a successor are different tasks. Never relocate an active dependency to simulate its absence.
 
+### Read-only access to the Engine: asked for versus enforced
+
+| Field | Record |
+|---|---|
+| Applies to | Any caller told to only read Marlotte: an independent reviewer, the planned Inspector, a handoff test, the read-only MCP connection (OD5), the desktop journal view |
+| Observed | Read in the source: [api.md](fleet/api.md#caller-and-permissions) and [A-009](amendments/A-009-voyage-journal.md) say a same-user socket caller holds every permission and its caller id is asserted (K6). Seen at runtime on 17 Dec 2026 in the dogfood home: a session asserting `agent:codex` recorded a Voyage, a plan and a decision; the Engine accepted all three. Seen at runtime: under Codex's `read-only` sandbox, `marlotte call voyage.list` cannot reach the Engine's Unix socket and reports `unreachable`; under `workspace-write` with network on it succeeds. Seen at runtime in the cold recovery drill: `sqlite3 -readonly` reads the store with no Engine, and nothing but file modes stops a same-user process from writing it |
+| Interpretation | Inferred. "Read-only" is today an instruction to the caller, not a property the Engine enforces. The `voyage.read` and `voyage.write` split names the right grants but binds nobody until callers are authenticated. A harness sandbox strict enough to stop writes also stops reads, so the only working setups either trust the caller or detect writes afterwards: the journal is append-only with a global seq, so compare the highest seq and the callers before and after, and compare `git status`. A verification that says `independent` or "read-only" is as asserted as the caller id on it |
+| Revision and environment | main `53b21f3`, CLI and Engine built from `c5b8963` (same shipped code), codex-cli 0.174.0, macOS seatbelt |
+| Recheck when | K6 closes, per-caller grants land, the Engine runs as its own user, or a harness sandbox can allow one Unix socket without allowing writes |
+
+**What would make it enforceable.** Proposed, not authorized: (1) authenticated callers on the local socket with per-caller grants, so a reviewer's grant holds `voyage.read` and `events.read` only and a write is refused with a receipt (K5, K6); (2) a supported way for a strict sandbox to reach the socket for reads, or a signed read-only snapshot a reviewer can read without the socket; (3) protection of the store file itself, since any same-user process can write it, for example an Engine running under its own user. Until then, the Inspector's checks and any independent review are asserted evidence, and the safeguard is to give them an isolated copy of the store and to detect writes after the run. The roadmap item is the Voyage `engine-read-access` in the dogfood Engine home.
+
 ## Findings documented elsewhere
 
 | Finding | Home |
