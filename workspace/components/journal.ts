@@ -28,8 +28,6 @@ export type Sitting = {
   said: string
   // For an accept or a send-back: the handback the owner was shown.
   handback?: string
-  // When it was written down. An accept kept without its handback is judged by it.
-  made?: string
   question?: string
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
@@ -223,12 +221,13 @@ function standing(a: Assignment, sitting?: Record<string, Sitting>) {
   const mine = earlier && held?.kind === 'return' && held.state === 'recorded' ? undefined : held
   const waiting = !!a.handback && !a.accepted && !a.handback.returned
   // An accept saved before the shown handback was kept names none, so it ends stale
-  // unsent. While the handback waits, it is offered again. A handback recorded after
-  // the press is one the owner never saw, so their words aren't put back for it.
+  // unsent. While the handback waits, it is offered again. Nothing says which handback
+  // the owner saw, so their words aren't put back for one that may be newer.
   const unkept = held?.kind === 'acceptance' && !held.handback
-  const newer = earlier || (unkept && !!held?.made && !!a.handback?.at && Date.parse(a.handback.at) > Date.parse(held.made))
   const open = !!sitting && waiting && (!mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale'))
-  return { mine, waiting, unkept, newer, open }
+  // Listed under "Waiting on you" until the owner's press is recorded, with how it stands.
+  const listed = waiting && mine?.state !== 'recorded'
+  return { mine, waiting, unkept, newer: earlier, open, listed }
 }
 
 // Accept and Send back share the one form: both answer the same handback.
@@ -237,14 +236,12 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>)
   if (!sitting || (!mine && !waiting)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
   const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
-  // Put back in the field, the words aren't quoted above it as well.
-  const words = unkept && !newer && open ? e(mine!.said) : ''
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry, !shown && !words, newer, unkept && waiting) : ''}
+    ${mine ? outcome(mine, a.entry, !shown, newer, unkept && waiting) : ''}
     ${open ? `<form aria-label="Accept or send back the handback for ${e(title)}">
       <label for="accept-${id}-text">Your reason</label>
-      <textarea id="accept-${id}-text" rows="2" data-draft>${words}</textarea>
+      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
       <div data-sitting-actions>
         <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
         <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
@@ -283,6 +280,11 @@ const refusal = new Map([
   ['too_large', ', because the answer is too long. Shorten it and try again.'],
 ])
 
+// How a press not yet recorded stands, in a few words for the "Waiting on you" line.
+const pressed = (p: Sitting) => p.state === 'sending' ? 'Recording…'
+  : p.state === 'unknown' ? 'Checking whether it was recorded…'
+  : p.final || p.state === 'stale' ? 'Not recorded' : 'Not recorded yet'
+
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
@@ -300,7 +302,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
     stale: '<strong>Not recorded.</strong> ' + (newer ? 'A newer handback arrived first.'
-      : again ? 'Marlotte was updated before it was sent. Accept it again if you still mean it.'
+      : again ? 'Accept it again if you still mean it.'
       : accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
@@ -426,9 +428,12 @@ export function journalHTML(v: JournalView | null): string {
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
-  // A handback that waits on the owner is judged in its step, beside its evidence; here it is named.
-  const handbacks = v.steps.map((s, i) => [s, i] as const).filter(([s]) => s.assignment && standing(s.assignment, sitting).open)
-    .map(([s, i]) => `<p data-waiting-handback><button type="button" data-open-handback="${e(s.assignment!.entry)}">Handback for step ${i + 1}, ${e(s.title)}</button></p>`).join('')
+  // A handback that waits on the owner is judged in its step, beside its evidence; here it is
+  // named, with how the owner's press stands until it is recorded, as an answer keeps its card.
+  const handbacks = v.steps.map((s, i) => [s, i, s.assignment && standing(s.assignment, sitting)] as const).filter(([, , st]) => st && st.listed)
+    // Read only, nothing on the page is a control, so the line is named but not pressed.
+    .map(([s, i, st]) => { const name = `Handback for step ${i + 1}, ${e(s.title)}`
+      return `<p data-waiting-handback>${sitting ? `<button type="button" data-open-handback="${e(s.assignment!.entry)}">${name}</button>` : name}${st!.open || !st!.mine ? '' : `<span>· ${pressed(st!.mine)}</span>`}</p>` }).join('')
   const waiting = mine.map(d => decision(d, shared, sitting)).join('')
     + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('') + handbacks
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
@@ -463,11 +468,12 @@ export function journalRow(v: JournalView | null): string {
 
 // Home's one line for what waits on the owner in the Voyage shown, from the brief
 // already read. An answer the owner has given here no longer waits, unless it was refused.
-// A handback waits while the Voyage page offers it for Accept or Send back.
+// A handback waits while the Engine shows it waiting and the owner hasn't pressed for it,
+// read only or not, as a question does.
 export function journalWaiting(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
   const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
-  const h = v.steps.filter(s => s.assignment && standing(s.assignment, v.sitting).open).length
+  const h = v.steps.filter(s => { const st = s.assignment && standing(s.assignment, v.sitting); return st && (v.sitting ? st.open : st.waiting) }).length
   const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} handback${h === 1 ? '' : 's'}` : ''].filter(Boolean)
   if (!said.length) return ''
   return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(v.voyage.title)}`

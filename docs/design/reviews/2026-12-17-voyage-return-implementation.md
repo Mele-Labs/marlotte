@@ -281,3 +281,13 @@ Filled in by the owning Job (the desktop/return implementer). The fixes are in `
 | 9 | An unkept accept reads "Not recorded. Marlotte was updated before it was sent. Accept it again if you still mean it." The owner's words go back in the field (`958069b`) and are not quoted above it as well (`48a8adb`). R1a: each saved action now records when it was `made`, and an accept made before the waiting handback reads "A newer handback arrived first." with an empty field. A saved action from before this change uses its last `at`. `958069b` |
 | 10 | `sitting-press.cjs` proves focus in headless Chromium. After a press, focus stays on the pressed button, and after the redraw it lands on the recorded outcome. The waiting link moves focus to the Handback summary. Unverified: focus in packaged Electron, what VoiceOver announces, and an Electron capture. The tool hard-codes the local browser path and doesn't run in CI. `958069b` |
 | 11 | The label reads "Your reason". `958069b` |
+
+Focus in packaged Electron and what VoiceOver announces remain unverified, so finding 10 is resolved in headless Chromium only.
+
+The recheck at `1c12284` passed. Its follow-ups are in the commit that adds this paragraph:
+
+| Item | Resolution |
+|---|---|
+| R-1, filed as UXR-20261217-return-12 | A handback stays listed in "Waiting on you" while the owner's press is sending, held, unknown or unchecked, with its state, for example "Handback for step 1, Decide in the desktop · Not recorded yet". It drops off once the press is recorded. A held answer already stayed listed with its state, so both now follow one rule. A recorded answer still keeps its card in place until the app closes. That card is where the press happened and where focus lands, as the earlier Sitting review asked. A recorded send-back's place is its step. At 380 the state wraps under the name |
+| Code M2 | In a read-only app, a handback the Engine shows waiting is listed and counted on Home, as questions are. The line is plain text, with no Accept, no Send back and no button, since a read-only page has no controls |
+| Code M1 | An accept saved before its handback was kept records no reliable time. `at` moves with every retry. So it claims no cause: "Not recorded. Accept it again if you still mean it." The words are quoted and are not put back in the field. Every accept since `e6639b0` names its handback, so only those older saves are affected. That left `made` with no reader, so it is removed, and with it the R1a wording and "Marlotte was updated before it was sent" |

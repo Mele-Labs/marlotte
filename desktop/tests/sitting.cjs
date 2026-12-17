@@ -559,6 +559,37 @@ test('Waiting on you lists the handback waiting for an answer, pointing at its s
   assert.doesNotMatch(waiting(), /data-waiting-handback/, 'Answered, it no longer waits')
 })
 
+test('a handback the owner pressed for stays under Waiting on you with how it stands until it is recorded, as an answer does', async () => {
+  const s = setup()
+  const h = await host(s)
+  const waiting = () => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
+  s.mode('record-down')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.assigned.id].state, 'held')
+  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button><span>· Not recorded yet</span></p>`))
+  assert.match(waiting(), new RegExp(`data-decision="${s.open.id}".*Not recorded yet\\.`, 's'), 'A held answer stays listed with its state too')
+  s.mode('')
+  await h.settle()
+  assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
+  assert.doesNotMatch(waiting(), /data-waiting-handback/, 'Recorded, it no longer waits')
+})
+
+test('read only, a handback the Engine shows waiting is listed and counted, as questions are, with nothing to press', async () => {
+  const { journalWaiting } = require(join(out, 'components/journal.js'))
+  const s = setup()
+  const handlers = {}
+  const port = await journal.open({ buildPlan: { journal: { ...s.binding, state: undefined } } }, (name, fn) => { handlers[name] = fn }, () => {}, { poll: 3600e3 })
+  after(() => port.close())
+  const v = handlers['operator-read']().journal
+  assert.equal(v.sitting, undefined)
+  const html = journalHTML(v)
+  assert.match(html, /<p data-waiting-handback>Handback for step 1, Decide in the desktop<\/p>/)
+  assert.doesNotMatch(html, /<button|data-sitting=|data-asserted/)
+  assert.equal(journalWaiting(v), '2 questions and 1 handback wait on you in Build Marlotte')
+})
+
 test('the recommended option is marked when the recommendation names it', async () => {
   const s = setup()
   const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
@@ -943,10 +974,12 @@ test('an accept written down before the shown handback was kept is stale, never 
   // The handback is still waiting, so the card says so and offers it again without a restart.
   const html = journalHTML(h.read())
   assert.doesNotMatch(html, /already accepted or sent back/, 'Not claimed answered while it is still waiting')
-  assert.match(html, /<strong>Not recorded\.<\/strong> Marlotte was updated before it was sent\. Accept it again if you still mean it\.<\/p>/)
+  // Nothing it kept says which handback the owner saw, or why it wasn't sent, so it claims neither.
+  assert.match(html, /<strong>Not recorded\.<\/strong> Accept it again if you still mean it\.<\/p>/)
+  assert.doesNotMatch(html, /Marlotte was updated|newer handback/)
   assert.doesNotMatch(html, /Accepted: /)
-  assert.match(html, /<textarea id="accept-[^"]+-text" rows="2" data-draft>Fine\.<\/textarea>/, 'The owner\'s words are put back in the field')
-  assert.doesNotMatch(html, /<p data-said>/, 'and not quoted above it as well')
+  assert.match(html, /<p data-said>“Fine\.”<\/p>/, 'The owner\'s words are quoted')
+  assert.match(html, /<textarea id="accept-[^"]+-text" rows="2" data-draft><\/textarea>/, 'and not put back for a handback that may be newer')
   assert.match(html, /data-open-handback="[^"]+">Handback for step 1, Decide in the desktop</, 'and it waits on the owner')
   assert.match(html, /data-sitting-action="accept">Accept</, 'The waiting handback can be accepted')
   assert.match(html, /data-sitting-action="return">Send back</)
@@ -956,21 +989,22 @@ test('an accept written down before the shown handback was kept is stale, never 
   assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
 })
 
-test('an accept written down before the waiting handback arrived says a newer handback arrived first, and keeps the field empty', async () => {
+test('an accept written down before the shown handback was kept claims no cause, whenever it last changed', async () => {
   const s = setup()
   const input = { voyage: 'build-marlotte', kind: 'acceptance', level: 'recorded',
     body: { assignment: s.assigned.id, accepted_by: 'owner', judgment: 'Fine.' } }
-  // Held from before this version kept the shown handback, and earlier than the handback now waiting.
+  // Held from before this version kept the shown handback, last changed before the handback now waiting.
+  // `at` moves with every retry, so it says nothing about which handback the owner saw.
   fs.writeFileSync(join(s.state, 'pending.json'), JSON.stringify({ version: 1, actions: [
     { key: 'desktop-00000000-0000-4000-8000-000000000000', target: s.assigned.id, input, state: 'held', at: '2026-12-16T21:00:00Z' } ] }))
   const h = await host(s)
   await h.settle()
   assert.equal(s.records().length, 0)
   const html = journalHTML(h.read())
-  assert.match(html, /<strong>Not recorded\.<\/strong> A newer handback arrived first\.<\/p>/)
-  assert.doesNotMatch(html, /Marlotte was updated/)
+  assert.match(html, /<strong>Not recorded\.<\/strong> Accept it again if you still mean it\.<\/p>/)
+  assert.doesNotMatch(html, /Marlotte was updated|newer handback/)
   assert.match(html, /<p data-said>“Fine\.”<\/p>/)
-  assert.match(html, /<textarea id="accept-[^"]+-text" rows="2" data-draft><\/textarea>/, 'Not put back for a handback the owner never saw')
+  assert.match(html, /<textarea id="accept-[^"]+-text" rows="2" data-draft><\/textarea>/)
   assert.match(html, /data-sitting-action="accept">Accept</)
 })
 
