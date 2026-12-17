@@ -477,6 +477,9 @@ pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
 }
 
 #[cfg(test)]
+mod recovery;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

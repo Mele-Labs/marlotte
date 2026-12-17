@@ -20,6 +20,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to contribute, and what to discuss first |
 | [docs/development.md](development.md) | Building, testing and running each part |
 | [docs/engineering-notes.md](engineering-notes.md) | Consequential findings with no better home, each with its evidence, revision and when to recheck it |
+| [docs/fleet/recovery.md](fleet/recovery.md) | Putting an Engine home back on its backup by hand, with no Engine running, and what becomes of the work recorded after it |
 
 [Voyage improvement backlog](voyage-lessons.md) traces the 05-V1 pilot and 05-V2 coordination work to owners, checks and retirement under 05-V2.1. Evidence and proposals grant no authority. Keep this guide out of automatic agent context.
 
