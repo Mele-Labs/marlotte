@@ -335,6 +335,36 @@ test('a lost Engine keeps the last journal with its time, then recovers', async 
   assert.equal(changes.length, 4, 'An unchanged journal is not re-announced')
 })
 
+test('an unchanged Voyage costs one read a poll, and a new entry brings the whole record', async () => {
+  fixture(); mode('')
+  const ops = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l).argv[4])
+  const wait = ms => new Promise(r => setTimeout(r, ms))
+  let read
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { read = fn }, () => {}, { poll: 10 })
+  const start = ops().length
+  await wait(600)
+  const quiet = ops().slice(start)
+  assert(quiet.length >= 3, 'It kept polling')
+  assert(quiet.every(op => op === 'voyage.list'), quiet.join())
+  // A new entry moves `through`; the next poll reads the whole record, then goes quiet again.
+  const moved = { ...summary, through: seq + 1, entries: entries.length + 1 }
+  fixture({ voyages: [moved], brief: { ...brief, voyage: moved } })
+  const before = ops().length
+  await wait(600)
+  const after = ops().slice(before)
+  assert.equal(after.filter(op => op === 'voyage.brief').length, 1, after.join())
+  assert.equal(after.at(-1), 'voyage.list')
+  assert.equal(read().journal.voyage.through, seq + 1)
+  await port.close()
+  // With no quiet interval every poll reads the whole record, so file evidence stays checked.
+  fixture()
+  const eager = await journal.open({ buildPlan: { journal: binding() } }, () => {}, () => {}, { poll: 10, recheck: 0 })
+  const from = ops().length
+  await wait(600)
+  await eager.close()
+  assert(ops().slice(from).filter(op => op === 'voyage.brief').length >= 2)
+})
+
 test('empty, unreachable and unreadable each say so, and show nothing invented', async () => {
   fixture({ voyages: [] }); mode('')
   assert.equal((await opened()).read().journal.state, 'empty')

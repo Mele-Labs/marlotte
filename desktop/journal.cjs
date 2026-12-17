@@ -14,6 +14,10 @@ const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
 const CALLER = 'app:observer'
 const PAGE = 500, MAX_ENTRIES = 5000, HASH_LIMIT = 16 * 1024 * 1024
 const POLL = 2500
+// Every read leaves a receipt. While the Voyage's last entry is unchanged a poll
+// is one voyage.list; the whole record, and its file evidence, is read again at
+// least this often.
+const RECHECK = 60_000
 const digest = data => createHash('sha256').update(data).digest('hex')
 const need = condition => { if (!condition) throw Error('Unavailable') }
 const text = (s, max = 8192) => typeof s === 'string' && Buffer.byteLength(s) <= max
@@ -197,11 +201,21 @@ function fold(voyage, brief, journal, check) {
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 
-async function observe(binding, check) {
+async function choose(binding) {
   const { voyages } = await send(binding, 'voyage.list', {})
   need(Array.isArray(voyages) && voyages.length <= 1024)
   const all = voyages.map(summary)
-  const chosen = binding.voyage ? all.find(v => v.slug === binding.voyage) : all[0]
+  return binding.voyage ? all.find(v => v.slug === binding.voyage) : all[0]
+}
+
+// True when the shown Voyage is still the one to show and nothing was recorded on it since.
+async function unchanged(binding, shown) {
+  const chosen = await choose(binding)
+  return !!chosen && chosen.slug === shown.slug && chosen.through === shown.through
+}
+
+async function observe(binding, check) {
+  const chosen = await choose(binding)
   if (!chosen) return { state: 'empty' }
   const [brief, journal] = await Promise.all([
     send(binding, 'voyage.brief', { voyage: chosen.slug }),
@@ -221,15 +235,21 @@ function validate(cfg) {
 async function open(pkg, handle, broadcast, options = {}) {
   const cfg = validate({ ...pkg.buildPlan.journal })
   const check = checker(cfg.repo)
-  const poll = options.poll ?? POLL
-  let closed = false, timer, view = null, last, generation = 0
+  const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
+  let closed = false, timer, view = null, last, generation = 0, whole = 0
 
-  async function refresh() {
+  async function refresh(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
     let next
     try {
-      next = { ...(await observe(cfg, check)), read: new Date().toISOString() }
+      const read = new Date().toISOString()
+      if (!full && last?.state === 'ready' && Date.now() - whole < recheck && await unchanged(cfg, last.voyage)) {
+        next = { ...last, read }
+      } else {
+        next = { ...(await observe(cfg, check)), read }
+        whole = Date.now()
+      }
     } catch (error) {
       // Keep the last view, marked with when it was read. Never blank a known record.
       const reason = error instanceof Unreachable ? 'unreachable' : 'unavailable'
@@ -247,7 +267,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   await refresh()
   return {
     dismiss() {},
-    refresh,
+    refresh: () => refresh(true),
     async close() { closed = true; clearTimeout(timer) },
   }
 }
