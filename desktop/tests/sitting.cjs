@@ -734,7 +734,8 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   assert.match(html, /Sent back: “Tests are missing\.”/)
   assert.match(html, /<h3>Sent back by you<\/h3>/)
   assert.doesNotMatch(html, /data-sitting-action="(accept|return)"/, 'Neither is offered again for this handback')
-  assert.doesNotMatch(html, /[Rr]edone|[Rr]estarted|[Ss]tarted again|[Rr]eassigned|[Vv]erified by you|ve_\d|already_|bad_input/)
+  // In the words shown, never a claim the work was redone, nor an internal code.
+  assert.doesNotMatch(html.replace(/<[^>]*>/g, ''), /[Rr]edone|[Rr]estarted|[Ss]tarted again|[Rr]eassigned|[Vv]erified by you|ve_\w|already_|bad_input/)
   // Once sent back, accepting that handback is stale, checked against the journal.
   await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
   await h.settle()
@@ -818,7 +819,10 @@ test('a send-back made while the Engine is away is held, then recorded once', as
   assert.equal(s.pending().actions[0].state, 'held')
   s.mode('')
   await h.settle()
-  assert.equal(s.records().length, 1)
+  // The first send never arrived; it is looked up by its key before it goes again, with the same key.
+  assert.deepEqual(s.calls().filter(c => c.caller === 'person:owner').map(c => c.op), ['voyage.record', 'voyage.entries', 'voyage.record'])
+  assert.equal(new Set(s.records().map(r => r.key)).size, 1)
+  assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 1, 'Recorded once')
   assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
 })
 
