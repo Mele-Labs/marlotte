@@ -693,7 +693,7 @@
       "date": "2026-12-17",
       "kind": "amendment",
       "status": "approved",
-      "supersedes": "voyage-atmosphere-art, and the application-wide illustration pack selection of runtime-themes, as the art every Voyage shows. voyage-atmosphere-asset stands for each Voyage's illustration, except where its accessible description comes from, which is open in crew-and-voyage-art-generation",
+      "supersedes": "voyage-atmosphere-art as the art every Voyage shows. The application-wide illustration pack selection of runtime-themes is superseded for this slot only once Architecture amends that contract (see crew-and-voyage-art-generation, Packs); until then it stands. voyage-atmosphere-asset stands for each Voyage's illustration, except where its accessible description comes from, which is open in crew-and-voyage-art-generation",
       "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"I want custom roles to get generated portraits and animations. That would be sweet. And every voyage should get a custom illustration\"",
       "decision": "Owner direction: every Voyage gets an illustration of its own in the voyage.atmosphere slot. The asset spec of voyage-atmosphere-asset holds for it: size, safe area, cover fit, format, both appearances, collapse when missing, and static artwork. UX Principal's addition, not the owner's words: until a Voyage has its own illustration, the slot resolves as it does today. Not built."
     },

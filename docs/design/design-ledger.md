@@ -74,7 +74,7 @@ Every entry has these fields:
 | 25 | `needs-you-top-band` | amendment | approved | Nothing (the V-04 prototype, step 5, places Needs you in the right column) | Owner, UX Principal session, 2026-12-17 |
 | 25 | `needs-you-shortcut` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 25 | `crew-role-portraits` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
-| 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art` and the app-wide pack selection, as the art every Voyage shows | Owner, UX Principal session, 2026-12-17 |
+| 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art`, as the art every Voyage shows; the app-wide pack selection once Architecture amends runtime themes | Owner, UX Principal session, 2026-12-17 |
 | 25 | `crew-and-voyage-art-generation` | open-question | open | Nothing | UX Principal, from the two entries above |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
@@ -591,7 +591,7 @@ The owner: "I want custom roles to get generated portraits and animations. That 
 
 Owner direction: every Voyage gets an illustration of its own in the `voyage.atmosphere` slot. The asset spec of [`voyage-atmosphere-asset`](#voyage-atmosphere-asset) holds for it: size, safe area, cover fit, format, both appearances, collapse when missing, and static artwork. Where its accessible description comes from is open, because a pack manifest no longer supplies it. The UX Principal's addition, not the owner's words: until a Voyage has its own illustration, the slot resolves as it does today.
 
-It supersedes [`voyage-atmosphere-art`](#voyage-atmosphere-art), and the application-wide pack selection of [runtime themes](../contracts/runtime-themes.md), as the art every Voyage shows.
+It supersedes [`voyage-atmosphere-art`](#voyage-atmosphere-art) as the art every Voyage shows. The application-wide pack selection of [runtime themes](../contracts/runtime-themes.md) is superseded for this slot only once Architecture amends that contract (the Packs row below); until then it stands.
 
 ### `crew-and-voyage-art-generation`
 

@@ -8,6 +8,8 @@ Renders of mock 3.1 of the desktop shell and Voyage overview, at 1440 in both th
 | One open decision | [question-1440-midnight.jpg](question-1440-midnight.jpg) | [question-1440-fieldnotes.jpg](question-1440-fieldnotes.jpg) |
 | Several decisions | [several-1440-midnight.jpg](several-1440-midnight.jpg) | [several-1440-fieldnotes.jpg](several-1440-fieldnotes.jpg) |
 
+The bar along the bottom (State, Theme and the note on borrowed portraits) belongs to the mock, for switching what it shows. It is not part of the design, and it covers part of the briefing and plan.
+
 The ⌘⇧D keycap beside the heading was added last, and only the Midnight render of one open decision shows it.
 
 The independent recheck found the mock ready with fixes and nothing blocking. Its report stays in the crew's private evidence, outside the repository.

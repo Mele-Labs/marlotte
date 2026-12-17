@@ -139,7 +139,7 @@ Every spec's status, from the [ledger](design-ledger.md#entries) and [reference-
 | References cut with Chromium 151 | `renderer-chromium-159` |
 | The tier table as the only precedence | This file (`ux-review-capability`) |
 | "Marlotte ships no Expedition Crew art" | `expedition-crew-portraits` |
-| `voyage-atmosphere-art` and the app-wide pack selection, as the art every Voyage shows | `voyage-illustrations` |
+| `voyage-atmosphere-art`, as the art every Voyage shows (the app-wide pack selection only once Architecture amends runtime themes) | `voyage-illustrations` |
 | "The default crew stays none" (in `expedition-crew-portraits`), once a crew picker exists | `owner-rulings-2026-12-10-round-2` (ruling 4) |
 | Ruling 5 of `owner-rulings-2026-12-10` as recorded: quiz answers take text plus images and screenshots from the person | `quiz-agent-pictures` (the agent attaches pictures to its options) |
 
