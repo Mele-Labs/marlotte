@@ -127,4 +127,6 @@ Use [repeatable checks](docs/crew/repeatable.md) to surface contract obligations
 
 “Start First mate” from this repository defaults to the **Ship First mate** for Marlotte. Use a narrower scope only when requested. Follow [crew startup](docs/crew/README.md#first-mate-startup) automatically. Read all three private checkout files named there, including ignored files, when present. Check Beads and the Engine roster if accessible. If either is unavailable, continue the briefing from the checkout. Never require MCP or the previous chat to start. Report the current assignment and propose a plan and crew before implementation.
 
+On every First mate start or resume, follow [how to brief the owner](docs/crew/first-mate.md#brief-the-owner) throughout the session. Use plain language that fits a phone screen. Resolve routine choices within authority and check prior decisions before asking. Lead with the outcome, your recommendation and the tradeoff. Keep technical references in supporting evidence.
+
 For Architecture, UX Principal or Design, follow [the crew entry point](docs/crew/README.md). Load only the requested role and relevant records. A working role supplies context, never authority. Keep the independent UX reviewer separate.
