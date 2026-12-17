@@ -1275,6 +1275,19 @@ main-host.development {
   --desk-shadow: 0 16px 50px #0004, 0 4px 10px #0002;
   --desk-action: 18em;
   --desk-subtle: 0 0 0 2px var(--primary);
+  --desk-overview: 1120px;
+  --desk-columns: minmax(0, 1.25fr) minmax(360px, 1fr);
+  --desk-gap: 40px;
+  --desk-face: 18px;
+  --desk-scrim: #0004;
+  --desk-row: 32px;
+  --desk-indent: 18px;
+  --desk-label: 600 12px/16px var(--font);
+  --desk-band-radius: 10px;
+  --desk-band-title: 15px;
+  --desk-glyph: 16px;
+  --desk-keycap: 11px/16px var(--font);
+  --desk-monogram: 600 9px/1 var(--font);
   overflow: hidden;
 }
 .development header {
@@ -2088,6 +2101,77 @@ main-host.development {
 @media (max-width: 36em) {
   .development [data-crew-role] small { display: block; }
 }
+
+/* The shell: the top row's path and the rail's tree. */
+.development header .current { color: var(--ink); outline: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.development header [data-crumb] { color: var(--ink-2); font-size: inherit; min-width: 0; max-width: 42vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.development header [data-crumb]:hover { color: var(--ink); }
+.development [data-rail-toggle] { display: none; color: var(--ink-2); }
+.development nav [role=tree], .development nav [role=group] { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--talk-rule); }
+.development nav [role=treeitem] { cursor: default; border-radius: var(--r-sm); }
+.development nav [role=treeitem]:not([aria-expanded]):hover, .development nav [data-row]:hover { background: var(--elevated); color: var(--ink); }
+.development nav [role=treeitem][aria-current] { background: var(--selection); color: var(--ink); }
+.development nav [role=treeitem]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development nav [role=treeitem][aria-expanded] { display: block; padding: 0; }
+.development nav [data-row] { display: grid; grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto; gap: var(--talk-space-8); align-items: center; min-height: var(--desk-row); padding-inline: var(--talk-space-10); border-radius: var(--r-sm); }
+.development nav [role=treeitem] > span:not(.visually-hidden), .development nav [data-row] > span:not(.visually-hidden) { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.development nav [role=group] { margin-inline-start: var(--desk-indent); padding-inline-start: var(--talk-space-6); border-inline-start: var(--talk-rule) solid var(--divider); }
+.development nav [data-rail-label] { margin: var(--talk-space-16) 0 var(--talk-space-4); padding-inline: var(--talk-space-10); color: var(--ink-2); font: var(--desk-label); }
+.development nav [data-diamond] { display: contents; }
+.development nav [data-diamond] svg { color: var(--attention); }
+.development nav .visually-hidden, .development header .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.development [data-scrim] { position: fixed; inset: var(--desk-path) 0 0 0; z-index: 7; background: var(--desk-scrim); }
+@media (max-width: 63.99em) {
+  .development [data-rail-toggle] { display: inline-flex; }
+  .development nav { display: none; }
+  main-host.development[data-rail-open] nav {
+    display: flex; position: fixed; top: var(--desk-path); bottom: 0; left: 0; z-index: 8;
+    width: var(--desk-rail); box-shadow: var(--desk-shadow);
+  }
+  .development header { padding-inline-start: var(--talk-space-12); }
+  .development header [data-crumb] { max-width: 28vw; }
+}
+
+/* The Voyage overview: Needs you on top, then the briefing beside the plan. */
+.development .journey[data-journal=ready] { width: min(100%, var(--desk-overview)); container: overview / inline-size; }
+.development .journey[data-journal=ready] > :is(h1, .voyage-goal, [data-meta], [data-waiting], [data-columns="1"]) { max-width: var(--desk-width); }
+.development [data-columns="2"] { display: grid; grid-template-columns: var(--desk-columns); gap: var(--desk-gap); align-items: start; }
+.development [data-columns] > div > section:first-child > h2 { margin-top: var(--desk-top); }
+@container overview (max-width: 51.25em) {
+  .development [data-columns="2"] { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+.development [data-journal] [data-waiting][data-needs-you=none] { margin-top: var(--talk-space-16); }
+.development [data-journal] [data-nothing] { display: flex; align-items: center; gap: var(--talk-space-8); margin: 0; color: var(--ink-2); }
+.development [data-journal] [data-nothing]:focus { outline: 0; }
+.development [data-journal] [data-nothing]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-journal] [data-waiting]:not([data-needs-you=none]) {
+  margin-top: var(--talk-space-16); padding: var(--talk-space-14) var(--talk-space-16);
+  border: var(--talk-rule) solid color-mix(in srgb, var(--attention) 40%, var(--divider)); border-radius: var(--desk-band-radius);
+  background: color-mix(in srgb, var(--attention) 7%, var(--canvas));
+}
+[data-theme=midnight] .development [data-journal] [data-waiting]:not([data-needs-you=none]) { border-color: var(--divider); background: var(--elevated); }
+.development [data-journal] [data-waiting] > h2 { margin: 0 0 var(--talk-space-8); font-size: var(--desk-band-title); align-items: center; }
+.development [data-journal] [data-waiting] > h2:focus { outline: 0; }
+.development [data-journal] [data-waiting] > h2:focus-visible { outline: var(--pref-ring) solid var(--focus); }
+.development [data-journal] [data-diamond] { display: inline-flex; color: var(--attention); }
+.development [data-journal] [data-waiting] > article { border: 0; padding-inline: 0; }
+.development [data-journal] [data-needs-rows] { margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-journal] details[data-needs-row] { border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-journal] details[data-needs-row] > summary { display: grid; grid-template-columns: var(--desk-glyph) minmax(0, 1fr); gap: var(--talk-space-8); align-items: center; }
+.development [data-journal] kbd[data-keycap] {
+  margin-inline-start: auto; padding: 0 var(--talk-space-4); font: var(--desk-keycap); color: var(--muted);
+  background: var(--elevated); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm);
+}
+.development [data-journal] button kbd[data-keycap] { margin-inline-start: var(--talk-space-8); }
+@media (max-width: 47.99em) {
+  .development [data-journal] kbd[data-keycap] { display: none; }
+  /* A phone's top row keeps the place; the Voyage's title heads the page below it. */
+  .development header :is([data-crumb], [data-crumb-gap]) { display: none; }
+}
+.development [data-journal] [data-holder] { display: flex; align-items: center; gap: var(--talk-space-6); margin-top: var(--talk-space-6); }
+.development [data-journal] [data-holder] p[data-assignment] { margin: 0; }
+.development [data-journal] [data-holder] .face { flex: none; width: var(--desk-face); height: var(--desk-face); border-radius: 50%; object-fit: cover; }
+.development [data-journal] [data-monogram] { display: grid; place-content: center; background: var(--selection); color: var(--ink-2); font: var(--desk-monogram); }
 
 /* The Voyage journal, read only. Rows follow the operator's step rows. */
 .development [data-journal] summary { padding-block: var(--talk-space-8); }
