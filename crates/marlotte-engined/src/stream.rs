@@ -175,6 +175,8 @@ pub(crate) async fn events(
         let audience = engine.audience(&engine.authenticate(&presented)?)?;
         #[cfg(not(crew_messaging))]
         let audience = Audience;
+        #[cfg(all(test, crew_messaging))]
+        tests::before_first_page();
         let first = engine.read_events(cursor, None)?;
         #[cfg(crew_messaging)]
         let _listening = match audience.binding() {
@@ -293,6 +295,13 @@ async fn send_page(socket: &mut WebSocket, page: &EventsPage, audience: &Audienc
     }
     for event in &page.events {
         if event.cursor > *sent {
+            // A replacement that committed after the stream's re-check is in the catch-up pages, and the live loop
+            // skips what a page sent, so it is checked here too (R16).
+            #[cfg(crew_messaging)]
+            if audience.ended_by(event) {
+                close(socket, POLICY_VIOLATION, "binding_ended").await;
+                return Err(axum::Error::new(std::io::Error::other("binding_ended")));
+            }
             if audience.sees(event) {
                 send(socket, event).await?;
             }
@@ -313,4 +322,101 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
         reason: reason.into(),
     };
     let _ = socket.send(Message::Close(Some(frame))).await;
+}
+
+#[cfg(all(test, crew_messaging))]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::mpsc as std_mpsc;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use marlotte_engine::api::Call;
+    use marlotte_engine::Engine;
+    use marlotte_engine_client::{ClientError, EngineClient, StreamItem};
+    use serde_json::{json, Value};
+    use tokio::sync::oneshot;
+
+    use crate::{Instance, Server};
+
+    /// The seam: a stream opening calls this after its re-check and before it reads its first page.
+    type Hold = Box<dyn FnOnce() + Send>;
+    static BEFORE_FIRST_PAGE: Mutex<Option<Hold>> = Mutex::new(None);
+
+    pub(super) fn before_first_page() {
+        let hold = BEFORE_FIRST_PAGE.lock().unwrap().take();
+        if let Some(hold) = hold {
+            hold();
+        }
+    }
+
+    async fn ok(client: &EngineClient, op: &str, input: Value, key: &str) -> Value {
+        let reply = client.call(Call::new(op, input).with_idempotency_key(key)).await.unwrap();
+        assert!(reply.ok, "{op}: {:?}", reply.error);
+        reply.result.unwrap()
+    }
+
+    async fn bind(at: &EngineClient, owner: &EngineClient, token: &str) {
+        let scope = json!({ "ship": "marlotte" });
+        ok(owner, "crew.register", json!({ "scope": scope, "role": "engineer", "title": "Engineer" }), "register").await;
+        let claim = json!({
+            "scope": scope, "role": "engineer", "provider": "Anthropic", "harness": "Claude Code", "label": "test session",
+            "token_sha256": marlotte_engine::registry::sha256_hex(token.as_bytes()),
+        });
+        let claimed = ok(at, "crew.claim", claim, &format!("claim-{token}")).await;
+        ok(owner, "crew.bind", json!({ "claim": claimed["claim"], "code": claimed["code"] }), &format!("bind-{token}")).await;
+    }
+
+    /// R16 (review F1): a rebind that commits after a stream's re-check and before its first page is read reaches
+    /// the stream only through that page. The stream still closes with 1008 and sends nothing after it.
+    #[tokio::test]
+    async fn a_rebind_that_lands_before_the_first_page_closes_the_stream_with_1008() {
+        let dir = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let home: PathBuf = dir.path().join("h");
+        let instance = Instance::acquire(&home).unwrap().expect("a fresh home is unlocked");
+        let engine = Arc::new(Engine::open(&home).unwrap());
+        let server = Server::bind(engine.clone(), instance).unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let served = tokio::spawn(server.run(async {
+            let _ = stopped.await;
+        }));
+        let at = EngineClient::at(&home);
+        let owner = at.clone().with_owner_token(std::fs::read_to_string(home.join("owner.token")).unwrap());
+        bind(&at, &owner, "token-old").await;
+        let head = engine.read_events(None, Some(5000)).unwrap().next_cursor;
+
+        // Hold the opening stream inside the window until the rebind has committed.
+        let (reached, in_window) = std_mpsc::channel::<()>();
+        let (go, released) = std_mpsc::channel::<()>();
+        *BEFORE_FIRST_PAGE.lock().unwrap() = Some(Box::new(move || {
+            reached.send(()).unwrap();
+            released.recv().unwrap();
+        }));
+        let old = at.clone().with_binding_token("token-old");
+        let opening = tokio::spawn(async move { old.events(Some(head)).await });
+        tokio::task::spawn_blocking(move || in_window.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .expect("the stream reached the window");
+        bind(&at, &owner, "token-new").await;
+        go.send(()).unwrap();
+
+        let mut stream = opening.await.unwrap().expect("the stream passed its re-check before the rebind");
+        let mut seen = Vec::new();
+        loop {
+            match tokio::time::timeout(Duration::from_secs(5), stream.next()).await {
+                Err(_) => panic!("the replaced holder's stream stayed open for 5 s; it was sent {seen:?}"),
+                Ok(Some(Ok(StreamItem::Event(event)))) => seen.push(event.kind),
+                Ok(Some(Ok(other))) => seen.push(format!("{other:?}")),
+                Ok(Some(Err(ClientError::Closed { code, reason }))) => {
+                    assert_eq!((code, reason.as_str()), (1008, "binding_ended"), "{seen:?}");
+                    break;
+                }
+                Ok(other) => panic!("expected 1008, got {other:?} after {seen:?}"),
+            }
+        }
+        assert!(!seen.iter().any(|kind| kind == "crew.bound"), "the replacing bind is not sent to the old holder: {seen:?}");
+        let _ = stop.send(());
+        served.await.unwrap().unwrap();
+    }
 }
