@@ -146,13 +146,13 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(html, /journey-note">Read only · Last recorded/)
   assert.doesNotMatch(html, /journey-note">[^<]*Reported by/)
-  assert.match(html, /data-step="r1".*data-source>Reported by First mate</s)
+  assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
   assert.match(html, /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(html, /data-step="r1".*Engine implementer · Claude<\/p>/s)
   assert.match(html, /data-verification>Verified by Architecture reviewer at <code>b1407f4c0ffe<\/code> · reported by First mate · Accepted by First mate</)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase">Done<\/span>/s)
-  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code> <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code> <span data-hash="unchecked">Not checked/s)
+  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code> · <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code> · <span data-hash="unchecked">Not checked/s)
   assert.match(html, /<li>Commit <code>b1407f4<\/code><\/li>/)
   assert.equal(html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
@@ -178,6 +178,13 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(journalHTML(mixed), /journey-note">Read only · Last recorded/)
   assert.match(journalHTML(mixed), /data-step="nightly".*data-source>Outside Marlotte</s)
   assert.match(journalHTML({ ...one, steps: [{ ...one.steps[2], level: null }] }), /data-source>Source unknown</)
+  // Reading stops at the oldest entries, so the newest are what's missing: say so up top.
+  const partial = journalHTML({ ...v, partial: true })
+  assert.match(partial, /journey-note">Read only · Latest entries not read · Last recorded/)
+  assert.doesNotMatch(partial, /Some entries aren’t shown/)
+  assert.match(journalHTML({ ...v, omitted: 2 }), /Some entries aren’t shown/)
+  // A decision without a time says nothing about when.
+  assert.doesNotMatch(journalHTML({ ...v, decisions: v.decisions.map(d => ({ ...d, at: undefined })) }), /Asked/)
 })
 
 test('done is only done when an independent check passed', async () => {
@@ -194,6 +201,16 @@ test('done is only done when an independent check passed', async () => {
   const self = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
   assert.match(self, /Engine implementer \(not independent\)/)
   assert.doesNotMatch(self, /Verified by/)
+  // Nor is one the holder or the handback's author recorded, whoever it names as runner.
+  for (const by of ['engine-implementer', undefined]) {
+    const recorded = { ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
+      handback: { ...s.assignment.handback, by: by ? 'someone-else' : 'first-mate' },
+      checks: [{ ...s.assignment.checks[0], by: by ?? 'first-mate' }] } }) }
+    const html = journalHTML(recorded)
+    assert.match(html, /Architecture reviewer \(not independent\)/)
+    assert.doesNotMatch(html, /Verified by/)
+    assert.match(html, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
+  }
   const states = journalHTML({ ...v, steps: [{ ...v.steps[2], status: 'failed' }, { ...v.steps[2], id: 'h', status: 'held' }] })
   assert.match(states, /data-tone="failure">Failed</)
   assert.match(states, /data-tone="quiet">On hold</)

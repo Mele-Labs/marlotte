@@ -2102,8 +2102,16 @@ main-host.development {
 .development [data-journal] :is([data-hash=changed], [data-hash=missing]) { color: var(--attention); }
 .development [data-journal] details p[data-outcome] { color: var(--ink); font-size: 1em; }
 .development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
-.development [data-journal] [data-hash]::before { content: "· "; }
-@media (max-width: 48em) {
+/* Under a heading's rule, the row needs no rule of its own. */
+.development .home-columns [data-voyage-row] { border-top: 0; }
+/* Stacked, the status follows the title instead of the whole row. */
+@media (max-width: 40em) {
   .development [data-journal] article { grid-template-columns: auto minmax(0, 1fr); }
-  .development [data-journal] article .phase { grid-column: 2; max-width: none; }
+  .development [data-journal] article[data-step] { row-gap: 0; }
+  .development [data-journal] article[data-step] > div { display: contents; }
+  .development [data-journal] article[data-step] > div > *,
+  .development [data-journal] article[data-step] > details { grid-column: 2; order: 2; }
+  .development [data-journal] article[data-step] > div > strong { order: 0; }
+  .development [data-journal] article[data-step] .step-number { grid-row: 1; order: 0; }
+  .development [data-journal] article .phase { grid-column: 2; order: 1; max-width: none; justify-self: start; margin-top: var(--talk-space-4); }
 }

@@ -96,14 +96,14 @@ const kindText = (kind: string) => e(kind.charAt(0).toUpperCase() + kind.slice(1
 
 function ref(r: Ref): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
-  const hash = r.hash ? ` <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
+  const hash = r.hash ? ` · <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
   return `<li>${label}<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>${hash}</li>`
 }
 
-// Accepted is not verified. A check counts as independent only when it says so and
-// was not run by the holder or by whoever wrote the handback.
-const independent = (a: Assignment, c: Check) =>
-  c.independent && c.ranBy !== a.holder.role && c.ranBy !== a.handback?.by
+// Accepted is not verified. A check counts as independent only when it says so, and
+// neither ran nor was recorded by the holder or by whoever wrote the handback.
+const independent = (a: Assignment, c: Check) => c.independent &&
+  ![c.ranBy, c.by].some(x => x === a.holder.role || x === a.handback?.by)
 
 function verified(a: Assignment): Check | undefined {
   return a.checks.find(c => independent(a, c))
@@ -157,8 +157,8 @@ function row(s: Step, index: number, shared: string): string {
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><strong>${e(s.title)}</strong>
       ${a ? `<p data-assignment>${e(person(a.holder.role))}${provider(a.holder)}</p>` : ''}
+      ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
-      ${shared ? '' : `<p data-source>${from}</p>`}
     </div>
     <span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>
     ${a ? evidence(a) : ''}
@@ -169,7 +169,7 @@ function row(s: Step, index: number, shared: string): string {
 const yours = (d: Decision) => d.waiting === 'owner' || d.waiting?.startsWith('person:')
 
 function decision(d: Decision, shared: string): string {
-  const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), 'Asked ' + when(d.at)]
+  const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
   return `<article data-decision>
     <div><strong>${e(d.question)}</strong>
       ${d.recommendation ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
@@ -219,7 +219,7 @@ export function journalHTML(v: JournalView | null): string {
     <h1 id="journal-title">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p class="journey-note">${[voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, 'Last recorded ' + when(v.voyage.recorded)].filter(Boolean).join(' · ')}</p>
+    <p class="journey-note">${[voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)].filter(Boolean).join(' · ')}</p>
     <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
       ${mine.length ? mine.map(d => decision(d, shared)).join('') : '<p>Nothing.</p>'}
     </section>
@@ -228,7 +228,7 @@ export function journalHTML(v: JournalView | null): string {
     </section>
     ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
     ${v.handoff ? handoff(v.handoff) : ''}
-    ${v.omitted || v.partial ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
+    ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`
 }
 
