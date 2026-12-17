@@ -37,7 +37,7 @@ Pull request A restyles the `journal` mode. The `operator`, `buildPlan` and page
 | Order | Group | Rows |
 |---|---|---|
 | 1 | Ship places | Home, Conversations and the other places the app has today. No Ship card above them |
-| 2 | Voyages | In the Engine's list order. The open Voyage expands in place into its views (Overview and Conversation; Review once pull request B builds it). Every other Voyage is one line: status glyph, then title |
+| 2 | Voyages | In the Engine's list order. The open Voyage expands in place into its views: Overview for now. Conversation joins once a Voyage has a conversation of its own (today the app's places are only Home and Conversations), and Review once pull request B builds it. Every other Voyage is one line: status glyph, then title |
 | 3 | Crew | Not in pull request A: the desktop bridge has no roster call. See [Open](#open-dont-settle-these-in-code) |
 
 Opening a Voyage moves no other row.
@@ -63,10 +63,10 @@ A view that doesn't exist yet in the app is not shown. Don't add an empty view t
 
 **Narrow window.** From [`voyage-slice-rulings-2026-12-10-round-2`](design-ledger.md#voyage-slice-rulings-2026-12-10-round-2), ruling 1, and `accepted_07`'s drawer:
 
-- Below 1024 pt the rail becomes an overlay and keeps its saved width.
+- Below 1024 pt the rail becomes an overlay at the rail's width (`--desk-rail`). The ruling's saved width applies once the rail can be dragged, which isn't built.
 - A toggle at the left of the top row and ⌘\ open and close it.
 - While it is open, a scrim covers the content, the content is inert, and Escape closes it and returns focus to the toggle.
-- The overview's columns stack at 768.
+- The overview's columns stack when the briefing can no longer hold a readable line, and at 768 at the latest. With the rail open at 1024 the briefing would get about 310 pt, so the [narrow reference](references/desktop/v04-midnight-narrow1024-overview.png) shows them stacked there.
 
 **Tokens.** Use the `theme.css` roles. Add a size to the `--desk-*` set only where none fits, and name it for its role.
 
@@ -111,7 +111,7 @@ From top to bottom:
 
 **Artifacts.** Not in pull request A. `JournalView` has no artifacts, and the app has no other source for them. The section ships when the Engine gives the app a read for them. Never fill it from fixtures. See [Open](#open-dont-settle-these-in-code).
 
-**Layout.** Two columns below the band, the briefing wider. Mock 3.1 drew `minmax(0, 1.25fr) minmax(360px, 1fr)` with a 40 px gap. Those numbers are candidates: name them as `--desk-*` roles when built. The columns stack at 768, in the same order.
+**Layout.** Two columns below the band, the briefing wider. Mock 3.1 drew `minmax(0, 1.25fr) minmax(360px, 1fr)` with a 40 px gap. Those numbers are candidates: name them as `--desk-*` roles when built. Today `--desk-width` (744 px) caps the content at every width, even 1440. The overview needs a wider measure of its own: lift that cap for the overview, or give it its own role, and keep 744 for the reading pages that use it. The columns stack as in [Narrow window](#pull-request-a-the-shell), in the same order.
 
 **Not in this pull request:** the movable `final_10b` board blocks. They come in a later step.
 
