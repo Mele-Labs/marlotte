@@ -146,10 +146,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /Waiting on you<\/h2>.*Publish a Nightly tonight\?.*Recommended: Wait for review.*<li>Yes<\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
-  assert.match(html, /journey-note">Read only · Last recorded/)
-  assert.doesNotMatch(html, /journey-note">[^<]*Reported by/)
+  assert.match(text(html), /journey-note">Read only · Last recorded/)
+  assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
   assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
-  assert.match(html, /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
+  assert.match(text(html), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
   assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4 · reported by First mate · Accepted by First mate</)
@@ -161,7 +161,8 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<.*In progress/s)
-  assert.match(html, /Desktop implementer \(not independent\) ·\s+Exit 0 · at <code>abc1234<\/code> · reported by First mate<\/span>\s*<code data-command>node --test<\/code>/)
+  assert.match(text(html), /Desktop implementer \(not independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  assert.match(html, /<span data-check data-meta><span>Desktop implementer \(not independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet">Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
   assert.doesNotMatch(html, /Passed|Run in Marlotte|Observed|<button|<a |No handback recorded/)
@@ -171,19 +172,19 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
 
   // Agents reporting different parts read as the crew, said once.
   const crew = { ...v, steps: v.steps.map(s => s.id !== 'd1' ? s : { ...s, assignment: { ...s.assignment, handback: { ...s.assignment.handback, level: 'recorded' } } }) }
-  assert.match(journalHTML(crew), /journey-note">Read only · Reported by the crew · Last recorded/)
+  assert.match(text(journalHTML(crew)), /journey-note">Read only · Reported by the crew · Last recorded/)
   assert.doesNotMatch(journalHTML(crew), /data-source>[^<]*Reported by/)
   // One reporter for every record is named once.
   const one = { ...v, steps: v.steps.map(s => ({ ...s, assignment: undefined })), handoff: undefined }
-  assert.match(journalHTML(one), /journey-note">Read only · Reported by First mate · Last recorded/)
+  assert.match(text(journalHTML(one)), /journey-note">Read only · Reported by First mate · Last recorded/)
   // A row that came another way says so on the row.
   const mixed = { ...crew, steps: crew.steps.map(s => s.id === 'nightly' ? { ...s, level: 'external' } : s) }
-  assert.match(journalHTML(mixed), /journey-note">Read only · Last recorded/)
+  assert.match(text(journalHTML(mixed)), /journey-note">Read only · Last recorded/)
   assert.match(journalHTML(mixed), /data-step="nightly".*data-source>Outside Marlotte</s)
   assert.match(journalHTML({ ...one, steps: [{ ...one.steps[2], level: null }] }), /data-source>Source unknown</)
   // Reading stops at the oldest entries, so the newest are what's missing: say so up top.
   const partial = journalHTML({ ...v, partial: true })
-  assert.match(partial, /journey-note">Read only · Latest entries not read · Last recorded/)
+  assert.match(text(partial), /journey-note">Read only · Latest entries not read · Last recorded/)
   assert.doesNotMatch(partial, /Some entries aren’t shown/)
   assert.match(journalHTML({ ...v, omitted: 2 }), /Some entries aren’t shown/)
   // A decision without a time says nothing about when.
@@ -220,7 +221,7 @@ test('done is only done when an independent check passed', async () => {
   // Without a handback the disclosure is the evidence alone.
   const bare = journalHTML({ ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) })
   assert.match(bare, /data-step="d1"(?:(?!<article).)*<summary>Evidence<\/summary>/s)
-  assert.match(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } }), /journey-note">On hold · Read only/)
+  assert.match(text(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } })), /journey-note">On hold · Read only/)
 })
 
 test('what was decided is shown from the journal, as the record says it was made', async () => {
@@ -275,6 +276,8 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   const twice = journalHTML({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
     handback: { ...s.assignment.handback, commits: [full], refs: [{ kind: 'commit', id: full }] } } }) })
   assert.equal(twice.match(/<li>Commit <code title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee"><span aria-hidden="true">73a1da8<\/span><span class="visually-hidden">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/span><\/code><\/li>/g).length, 1)
+  // Copying a line copies the full id once: the short form is not selectable.
+  assert.match(fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8'), /\[data-journal\] code > \[aria-hidden="true"\] \{ user-select: none; \}/)
 })
 
 test('the warning and failure inks keep their contrast in both themes', () => {

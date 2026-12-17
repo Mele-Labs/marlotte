@@ -142,7 +142,6 @@ function verified(a: Assignment): Check | undefined {
 }
 
 // A record naming one person as the verifier, written by another, says both.
-const reporter = (c: Check) => c.by && c.by !== c.ranBy ? ' · reported by ' + e(person(c.by)) : ''
 
 function verification(a: Assignment): string {
   const check = verified(a)
@@ -166,8 +165,7 @@ function status(s: Step): { text: string; tone: string } {
 function evidence(a: Assignment): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
-  const checks = a.checks.map(c => `<li><span data-check>${e(person(c.ranBy))}${independent(a, c) ? '' : ' (not independent)'} ·
-    Exit ${e(String(c.exit))} · at ${commit(c.candidate)}${reporter(c)}</span>
+  const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
@@ -211,7 +209,7 @@ function decision(d: Decision, shared: string): string {
     <div><strong>${e(d.question)}</strong>
       ${d.recommendation ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
       ${d.options.length ? '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' : ''}
-      <p data-source>${from.filter(Boolean).join(' · ')}</p>
+      <p data-source>${meta(from)}</p>
     </div>
   </article>`
 }
@@ -278,7 +276,7 @@ export function journalHTML(v: JournalView | null): string {
     <h1 id="journal-title">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p class="journey-note">${[voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)].filter(Boolean).join(' · ')}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
       ${mine.length ? mine.map(d => decision(d, shared)).join('') : '<p>Nothing.</p>'}
     </section>
