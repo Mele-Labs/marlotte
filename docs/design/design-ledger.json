@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 26,
+  "version": 27,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -746,6 +746,26 @@
       "supersedes": "Nothing approved (mock 3.1's rail card is a step-5 mock)",
       "rests_on": "Owner, UX Principal session, 2026-12-17, on a screenshot of mock 3.1; the independent review of mock 2 had suggested the same",
       "decision": "There is one Ship switcher: the first crumb of the top-row path, the Ship's name. It is a button with a chevron that opens the Ship menu. The rail has no Ship card; Ship places come first in it. The owner's earlier 'Keep as is' answer on mock 2 concerned the open Voyage's views in the rail, not the card. UX Principal's addition: a visible focus ring and keyboard access."
+    },
+    {
+      "id": "sitting-in-rail",
+      "version": 27,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing (V-04's \"Consultation\" rail view is a step-5 source)",
+      "rests_on": "Owner ruling to First mate, 17 Dec 2026, seq 361 of Voyage desktop-sitting (ve_01MA1ZYRSGA3ASBY08Y81QMAV2): asked \"Where should the Sitting (the page for answering decisions) live in the desktop app?\", the owner chose \"Rail item (Recommended)\"",
+      "decision": "The Sitting is one of the open Voyage's views in the rail, under Overview, with a count of the Voyage's open decisions, shown only while something waits. The path reads Ship / Voyage / Sitting. The Needs you band and ⌘⇧D lead there too. UX Principal's additions: the count is the decisions waiting on the owner in the open Voyage's journal; after the last is answered in the Sitting, the view stays, saying \"Nothing needs you\", until the owner leaves it; the rail item's accessible name carries the count."
+    },
+    {
+      "id": "sitting-build-now",
+      "version": 27,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing (V-04's consultation view is a step-5 source; desktop-target does not cover it)",
+      "rests_on": "Owner ruling to First mate, 17 Dec 2026, seq 362 of Voyage desktop-sitting (ve_01MA1ZYRSRYMP2K6690R44ZT5V): asked \"Should the Sitting be built now with what the Engine records, or wait until the Engine records option descriptions and pictures so it looks like the prototype from day one?\", the owner chose \"Build it now (Recommended)\"",
+      "decision": "The Sitting is built now from what the Engine records: question, options, the recommended mark, the owner's own words and Record answer. Option descriptions and pictures come once the Engine records them, as separate work for Architecture. UX Principal's additions: open decisions in journal order on the left, the chosen decision as one card in accepted_04_action_card_collaborative_clarification's anatomy on the right; each answer recorded on its own, then focus moves to the next; V-04's descriptions, pros and cons, pictures, Question 1 of 3, Review and submit, Discuss and In practice are not adopted until something real backs them."
     }
   ]
 }

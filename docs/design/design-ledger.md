@@ -80,6 +80,8 @@ Every entry has these fields:
 | 26 | `desktop-navigation` | amendment | approved | Nothing (the Ship study's return row was never approved; v23 already removes it) | Owner, UX Principal session, 2026-12-17 |
 | 26 | `desktop-overview-panels` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 26 | `ship-switcher` | amendment | approved | Nothing approved (mock 3.1's rail card is a step-5 mock) | Owner, UX Principal session, 2026-12-17 |
+| 27 | `sitting-in-rail` | amendment | approved | Nothing (V-04's "Consultation" rail view is a step-5 source) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 361 |
+| 27 | `sitting-build-now` | amendment | approved | Nothing (V-04's consultation view is a step-5 source; `desktop-target` does not cover it) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 362 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -667,6 +669,36 @@ There is one Ship switcher: the first crumb of the top-row path, the Ship's name
 The UX Principal's addition: the switcher shows a visible focus ring and works from the keyboard.
 
 Not built yet: the four amendments. The app's current top row already has a Ship button; the rail and the Voyage overview do not follow this target.
+
+## The Sitting (version 27)
+
+The owner answered both questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` (`ve_01MA1B8RGDTQPQZQPDK1Y5XMYZ`) as seq 361 and 362. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
+
+### `sitting-in-rail`
+
+The question (seq 361, `ve_01MA1ZYRSGA3ASBY08Y81QMAV2`): "Where should the Sitting (the page for answering decisions) live in the desktop app?" The owner chose "Rail item (Recommended)", described as "A 'Sitting' entry in the left rail under Overview, with a count of open decisions. It shows only while something waits. The Needs you band and ⌘⇧D also lead there." The owner rejected "From the band only", described as "No rail item. You reach it only from the Needs you band at the top of the overview. Quieter, but harder to find again." First mate's question had the word Sitting in double quotes; it is shown here in single quotes.
+
+The Sitting is one of the open Voyage's views in the rail, under Overview, with a count of the Voyage's open decisions. It shows only while something waits. The path reads Ship / Voyage / Sitting. The Needs you band and ⌘⇧D lead there too. It supersedes nothing: V-04's "Consultation" rail view is a step-5 source.
+
+The UX Principal's additions:
+
+- The count is the number of decisions waiting on the owner in the open Voyage's journal, the same ones the Needs you band shows.
+- When the owner answers the last open decision while in the Sitting, the view stays until they leave it, and says "Nothing needs you". It leaves the rail only then, so the page never vanishes under them.
+- The rail item carries the count as text in its accessible name, such as "Sitting, 2 open decisions".
+
+### `sitting-build-now`
+
+The question (seq 362, `ve_01MA1ZYRSRYMP2K6690R44ZT5V`): "Should the Sitting be built now with what the Engine records, or wait until the Engine records option descriptions and pictures so it looks like the prototype from day one?" The owner chose "Build it now (Recommended)", described as "Question, options, the recommended mark, your own words, Record answer. Descriptions and pictures come later, once the Engine records them, as separate work for Architecture." The owner rejected "Wait for the full version", described as "Keep answering decisions on the overview until the Engine records option descriptions and pictures. The decision card restyle waits too."
+
+The Sitting is built now from what the Engine records: the question, the options, the recommended mark, the owner's own words and Record answer. Option descriptions and pictures come once the Engine records them, as separate work for Architecture. It supersedes nothing.
+
+The UX Principal's additions:
+
+- The page has two columns. On the left, the Voyage's open decisions in journal order, one row each, with a status glyph. On the right, the chosen decision as one card, in the anatomy of the collaborative clarification action card (`accepted_04_action_card_collaborative_clarification`) and in the action card's states in [components.md](components.md).
+- Each answer is recorded on its own, as today. After one is recorded, the card shows the answer and what became of it, and focus moves to the next open decision.
+- Not adopted from V-04's consultation view until something real backs them: option descriptions, pros and cons and pictures (until the Engine records them), "Question 1 of 3" and "Review and submit" (until the Engine groups decisions; submitting several answers at once would also change what one answer's receipt means, which is for Architecture), the Discuss panel and each option's Discuss (until a Voyage has its own conversation), and "In practice" with the replay table (until evidence is linked to options).
+
+Not built yet: both amendments.
 
 ## Focus validation (version 1)
 

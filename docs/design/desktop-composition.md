@@ -1,6 +1,6 @@
 # Desktop composition
 
-How to bring the desktop app's shell and Voyage overview in line with the approved target. The decisions are in the [design ledger](design-ledger.md#desktop-target-and-owner-rulings-version-26), version 26, and in the version 25 entries it builds on. This note decides nothing. Where it and the ledger differ, the ledger wins, and the difference is a defect in this note.
+How to bring the desktop app's shell and Voyage overview in line with the approved target. The decisions are in the [design ledger](design-ledger.md#desktop-target-and-owner-rulings-version-26), version 26, in the version 25 entries it builds on, and, for the Sitting, in [version 27](design-ledger.md#the-sitting-version-27). This note decides nothing. Where it and the ledger differ, the ledger wins, and the difference is a defect in this note.
 
 ## Where the desktop app draws today
 
@@ -99,7 +99,7 @@ From top to bottom:
 - In Midnight the only attention colour in the band is the small diamond glyph.
 - Recording an answer keeps today's rules in `journal.ts`. The answer is recorded as the owner's on this app's word. It starts or stops no work. A refused answer comes back to the band with the option that was sent still chosen. Keep the note that says so.
 - Mock 3.1 also drew Discuss. Add it only once the app has somewhere for it to go.
-- Every decision is answered inline until pull request B builds the Sitting.
+- Every decision is answered inline until pull request B builds the Sitting. After that the band keeps answering inline as [`needs-you-top-band`](design-ledger.md#needs-you-top-band) says, and its rows open the Sitting.
 
 **Left column, the briefing.** First mate's handoff, as the journal records it. Show only what the Engine recorded. If the journal holds no handoff, the column starts with what was decided. Don't write a briefing in the app. Leave out "Since you last looked" until the app keeps when the owner last looked; where it's kept is an engineering choice inside the contracts.
 
@@ -137,9 +137,31 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ## Pull request B: decisions, plan and review
 
-- The decision card in the Sitting, with `accepted_04`'s anatomy (the action card). How the Sitting is presented needs its own proposal and the owner's ruling first: `desktop-target` covers only V-04's overview and review.
+- The Sitting, below ([`sitting-in-rail`](design-ledger.md#sitting-in-rail), [`sitting-build-now`](design-ledger.md#sitting-build-now)).
 - Plan rows that open their step, where the step's evidence and Accept move.
 - The Review view: evidence and receipts, as V-04's review, 10E and `accepted_06` show them. It adds Review to the open Voyage's views in the rail.
+
+### The Sitting
+
+**In the rail.** A view of the open Voyage, under Overview: "Sitting" with the count of decisions waiting on the owner, the same ones the Needs you band shows (`journalWaiting`). It shows only while something waits. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's rows and ⌘⇧D's further decisions lead there.
+
+**Layout.** Two columns.
+
+| Left: the open decisions | Right: the decision card |
+|---|---|
+| Every decision waiting on the owner, in journal order. One row each: status glyph, then the question. The chosen row has `aria-current`. Answered ones leave the list once the Engine confirms them | The chosen decision. Opening the Sitting chooses the first |
+
+**The card**, in the anatomy of `accepted_04_action_card_collaborative_clarification` and the `action-card` states in [components.md](components.md), from top to bottom:
+
+1. The question, as the card's heading. The waiting line under it when the journal has one.
+2. The options as a radio group, each a full-width row. The one the recommendation names exactly carries "Recommended". A recommendation that names none of them reads "Recommended: …" under the question, as `journal.ts` does today.
+3. "Or in your words", or "Your answer" when there are no options.
+4. Record answer, with the ⌘↵ keycap from 768. It works once an option is chosen or words are typed. Pressed, it reads "Recording…" at its own width.
+5. The note that answers are recorded on this app's word.
+
+**After recording.** The card keeps the chosen option checked and shows the answer and what became of it, as `journal.ts` does. Focus moves to the next open decision's first option; with none left, to the "Nothing needs you" line. A refused answer returns the card with the sent option still chosen. Offline, Record answer is disabled and the card says why. Each answer is recorded on its own: there is no "Review and submit".
+
+**Not in it yet**, each waiting on something real: option descriptions, pros and cons and pictures (the Engine has to record them, separate work for Architecture); "Question 1 of 3" and "Review and submit" (the Engine doesn't group decisions); the Discuss panel and each option's Discuss (a Voyage has no conversation of its own); "In practice" and the replay table (evidence isn't linked to options).
 
 ## References for each surface
 
@@ -151,7 +173,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | Voyage overview | `v04-midnight-overview.png`, `v04-fieldnotes-overview.png`, and mock 3.1's renders in [reviews/2026-12-17-desktop-mock-3.1](reviews/2026-12-17-desktop-mock-3.1/README.md) for the band | `desktop-overview-panels`, `needs-you-top-band` |
 | New Voyage overview | `ship-midnight-1440-11-new-voyage-overview.jpg` | `desktop-overview-panels` |
 | Narrow window | `v04-midnight-narrow1024-overview.png` | `voyage-slice-rulings-2026-12-10-round-2` |
-| Sitting | `v04-midnight-consultation.png`, for context only | None: `desktop-target` doesn't cover the Sitting |
+| Sitting | `v04-midnight-consultation.png`, for its two columns and the card only; see [The Sitting](#the-sitting) for what's left out | `sitting-in-rail`, `sitting-build-now` |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
 
 **Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):
@@ -192,7 +214,6 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 - Crew in the rail: the Engine needs to give the desktop a roster read first.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.
 - Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
-- Where the Sitting sits in navigation, for pull request B's proposal.
 - Ship home's content, to the Ship study.
 - Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
 - The app-wide pack selection, until Architecture amends [runtime themes](../contracts/runtime-themes.md).
@@ -206,6 +227,7 @@ If the work needs one of these, stop and ask.
 - The Ship switcher, the crumbs and the rail rows show the shared focus ring.
 - Every glyph that carries meaning has an accessible name. Status is never carried by colour alone.
 - The options of a decision are a radio group, with the words field after it.
+- The Sitting's rail item names its count in words, such as "Sitting, 2 open decisions". The left column is a list; Up and Down move through it and Return opens a decision in the card.
 
 ## Review
 
