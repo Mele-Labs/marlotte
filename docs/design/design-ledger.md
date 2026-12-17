@@ -744,7 +744,7 @@ Home is First mate's briefing. From the top:
 
 1. The eyebrow "What we're building", the mission as the title, and one line of what it is for.
 2. First mate's byline. It holds the one sentence First mate wrote at its last milestone. Under it, a quieter line gives "First mate", the time and a link to the Voyage it is about.
-3. **Needs you.** Every decision and acceptance waiting on the owner across the Ship, oldest first, with its count. It has no keycap: on Home ⌘⇧D opens the Sitting, as [`sitting-shortcut`](#sitting-shortcut) says. Each row has the diamond, the question, and a line with the Voyage, since when and First mate's recommendation, or "No recommendation from First mate". Each row ends with Open, which is primary on the first row. When nothing waits, one line reads "Nothing needs you. The crew will ask here when something does."
+3. **Needs you.** Every decision and acceptance waiting on the owner across the Ship, oldest first, with its count. It has no keycap: on Home ⌘⇧D opens the Sitting, as [`sitting-shortcut`](#sitting-shortcut) says. If only acceptances wait, ⌘⇧D on Home opens the oldest one's Review page, since acceptances are answered there, not in the Sitting. Its count chip is neutral, as every count chip is. Each row has the diamond, the question, and a line with the Voyage, since when and First mate's recommendation, or "No recommendation from First mate". Each row ends with Open, which is primary on the first row. When nothing waits, one line reads "Nothing needs you. The crew will ask here when something does."
 4. **Underway.** The steps the crew is on now. Each row has the holder, the status glyph with the step, the Voyage and since when. Below 768 pt the step goes on line 1, and the holder and Voyage on line 2.
 5. A foot with "Up next" and "Since you looked", their labels in one column.
 6. "Ask First mate anything…" at the foot of the page.
@@ -753,7 +753,7 @@ The byline is First mate's recorded words. Everything else is live from the Engi
 
 - When the Engine records a change to the plan or to Needs you after First mate's sentence, a line with the clock glyph reads "First mate wrote this before the latest change. Everything below is live." The Voyage overview uses the same trigger and line.
 - Copy names a Voyage as the rail does, and the byline links the Voyage's name alone.
-- A routine step that First mate accepts leaves Home. It is counted under Since you looked.
+- A routine step that First mate accepts leaves Home. It is counted under Since you looked. Until A-011 is accepted this waits: see [`step-acceptance-page`](#step-acceptance-page).
 - A Mission stays a group of Voyages.
 - Each part shows only once the Engine records what it needs. The app never writes the narrative.
 
@@ -761,12 +761,12 @@ It supersedes `desktop-target`'s Ship study as the source for Home's content. Th
 
 ### `voyage-overview-briefing`
 
-The Voyage overview opens the same way as Home: the eyebrow "Voyage", the title, the objective in one line, and First mate's byline. The byline is one short sentence, such as "On track.", followed by "First mate" and the time. Then come two columns within `--desk-overview`, 1120 pt: a wider left column and a right column of at least 360 pt, 40 pt apart. They stack, left column first, in a window narrower than 1200 pt.
+The Voyage overview opens the same way as Home: the eyebrow "Voyage", the title, the objective in one line, and First mate's byline. The byline is one short sentence, such as "On track.", followed by "First mate" and the time. Then come two columns within `--desk-overview`, 1120 pt: a wider left column and a right column of at least 360 pt, 40 pt apart. In a window narrower than 1200 pt they stack as one column in this order: Needs you, the plan, Outcomes so far, Decided, so the live plan comes before the history.
 
 | Left | Right |
 |---|---|
 | Needs you for this Voyage: Home's rows, without the Voyage's name | The plan: every step, its number, title and holder, and a status glyph with its words |
-| "Outcomes so far": what each accepted step delivered, with the step | The words name how long a running step has run ("In progress · since 10:20") and who accepted a done one ("Accepted by First mate", "Accepted by you", "Done · First mate will accept") |
+| "Outcomes so far": what each accepted step delivered, with the step | The words name how long a running step has run ("In progress · since 10:20") and who accepted a done one ("Accepted by First mate", "Accepted by you", "Done · First mate will accept"; the First mate words wait for A-011) |
 | "Decided": the owner's recorded rulings, with the date, and no status glyph | "Full history in Below Deck" closes it |
 
 - There is no separate Underway list on the Voyage page. The plan carries it, so a blocked step says what it waits on once.
@@ -779,7 +779,7 @@ This supersedes two parts of [`needs-you-top-band`](#needs-you-top-band) on the 
 
 ### `step-acceptance-page`
 
-A finished step that asks the owner to accept it has its own page. It is consequential work, so it asks; routine work First mate accepts. The delegation modes are A-011's, proposed in pull request 45. Until A-011 is accepted, no step is accepted by First mate: every finished step asks the owner, and "Accepted by First mate", "Done · First mate will accept", the dashed ring and Since you looked stay out.
+A finished step that asks the owner to accept it has its own page. It is consequential work, so it asks; routine work First mate accepts. The delegation modes are A-011's, proposed in pull request 45. Until A-011 is accepted, no step is accepted by First mate: every finished step asks the owner, and "Accepted by First mate", "Done · First mate will accept", the dashed ring for it and Since you looked stay out. The dashed ring for Reported done stays. The v28 references show the state after A-011 is accepted.
 
 The page sits in the same frame as every page, with no card. Its path is Ship / Voyage / Review. From the top:
 
@@ -795,7 +795,7 @@ The page sits in the same frame as every page, with no card. Its path is Ship / 
 
 Record answer works once Accept is chosen or words are typed. Send back needs words: until they are typed, a hint beside the button reads "Say what should change."
 
-Accept's line says what accepting lets go live, from the step's recorded "What it allows". Send back's line reads "Tell First mate what should change. The step stays open." Neither names a merge: not every step is one.
+Accept's line reads "The step counts as done and what it allows goes live." Send back's line reads "Tell First mate what should change. The step stays open." Neither names a merge: not every step is one.
 
 Once the Engine confirms the answer, the inputs lock and a line takes focus (it has `tabindex="-1"`):
 
@@ -815,7 +815,7 @@ One set of 12 pt status glyphs everywhere a status shows: the rail, Home, the pl
 | Running | Filled dot in a faint ring | Ink |
 | Waiting on a decision | Diamond with a mark. The only glyph in this colour, including the Sitting's waiting rows | `--attention` |
 | Done and accepted | Ring with a check | Success |
-| Done, First mate will accept | Dashed ring with a check | Success |
+| Done, First mate will accept (once A-011 is accepted) | Dashed ring with a check | Success |
 | Reported done: the plan says done, and no acceptance or passing independent check is recorded | Dashed ring with a check | Success |
 | Blocked | Ring with a slash | Muted |
 | On hold | Ring with two bars | Muted |

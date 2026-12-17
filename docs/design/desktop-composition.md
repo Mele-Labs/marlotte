@@ -175,8 +175,8 @@ References: the `v28-*` renders in [references/desktop/](references/desktop/), s
 - Sections step down by `--desk-top`. Every section heading has the same size and the same space above it.
 - One type scale, with nothing under 12 pt.
 - After Open, focus moves to the new page's `h1`, which has `tabindex="-1"`.
-- Below 1024 the rail overlay moves focus to the current rail item when it opens. Picking an item closes it. Escape and the scrim already close it, as [Narrow window](#pull-request-a-the-shell) says.
-- Below 768:
+- Below 1024 pt the rail overlay moves focus to the current rail item when it opens. Picking an item closes it. Escape and the scrim already close it, as [Narrow window](#pull-request-a-the-shell) says.
+- Below 768 pt:
   - every button, input, rail row and toggle is at least 44 pt;
   - the Voyage crumb is ellipsized;
   - label and value pairs stack;
@@ -196,14 +196,14 @@ References: the `v28-*` renders in [references/desktop/](references/desktop/), s
 | Foot | "Up next"; "Since you looked: First mate accepted N routine steps · See them", with "· See them" kept on the line it ends | Next step; when the owner last looked; the routine accepted count; A-011 accepted |
 | Ask | "Ask First mate anything…" and Send at the foot | The conversation with First mate |
 
-On Home ⌘⇧D opens the Sitting, as [`sitting-shortcut`](design-ledger.md#sitting-shortcut) says, so Needs you here has no keycap.
+On Home ⌘⇧D opens the Sitting, as [`sitting-shortcut`](design-ledger.md#sitting-shortcut) says, so Needs you here has no keycap. If only acceptances wait, ⌘⇧D on Home opens the oldest one's Review page, since acceptances are answered there, not in the Sitting.
 
 ### The Voyage overview
 
 [`voyage-overview-briefing`](design-ledger.md#voyage-overview-briefing). This replaces pull request A's band and left column. The illustration, the notices and the meta line stay as they are.
 
 - The head has the eyebrow "Voyage", the title, the objective, the byline (a short sentence such as "On track.", then "First mate · time"), and Home's stale line when it applies.
-- The columns sit inside `--desk-overview`: a wider left column and a right column of at least 360 pt, 40 pt apart. They stack, left column first, in a window narrower than 1200 pt.
+- The columns sit inside `--desk-overview`: a wider left column and a right column of at least 360 pt, 40 pt apart. In a window narrower than 1200 pt they stack as one column in this order: Needs you, the plan, Outcomes so far, Decided, so the live plan comes before the history.
 - Needs you keeps the ⌘⇧D keycap here, and ⌘⇧D moves focus to its first Open, or to the calm line when nothing waits.
 - The left column holds:
   - Needs you, with Home's rows minus the Voyage name. The calm line reads "Nothing needs you in this Voyage."
@@ -240,7 +240,7 @@ The words come from the Engine's step status. A step the plan calls done without
 3. A `dl`: Why you're asked, What it allows, Main risk, Undo, If you wait, Checked. Checked names what the checks don't cover; today that is "The Engine doesn't record test results yet."
 4. A disclosure, "Evidence and checks".
 5. A radio group, "Your answer":
-   - Accept, with "Recommended" when First mate recommends it. Its line says what accepting lets go live, from the step's recorded "What it allows".
+   - Accept, with "Recommended" when First mate recommends it: "The step counts as done and what it allows goes live."
    - Send back: "Tell First mate what should change. The step stays open."
 6. "Or in your words".
 7. Record answer with ⌘↵, in a footer that stays at the bottom while the page scrolls.
@@ -265,7 +265,7 @@ A follow-up such as a merge joins the line only when the Engine records it. A re
 |---|---|---|
 | Empty ring | Not started | Muted |
 | Dot in a faint ring | Running | Ink |
-| Diamond with "!" | Waiting on a decision ("Needs you") | `--attention`, and nothing else is |
+| Diamond with a mark | Waiting on a decision ("Needs you") | `--attention`, and nothing else is |
 | Ring with check | Done and accepted | Success |
 | Dashed ring with check | Done, First mate will accept; Reported done | Success |
 | Ring with slash | Waiting on another step | Muted |
@@ -309,7 +309,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | Narrow window | `v04-midnight-narrow1024-overview.png` | `voyage-slice-rulings-2026-12-10-round-2` |
 | Sitting | `v04-midnight-consultation.png`, for its two columns and the card only; see [The Sitting](#the-sitting) for what's left out | `sitting-in-rail`, `sitting-build-now` |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
-| Home, overview and acceptance (version 28) | `v28-midnight-1440-home.png`, `v28-midnight-1024-home-nothing.png`, `v28-fieldnotes-390-home.png`, `v28-midnight-1440-voyage.png`, `v28-fieldnotes-1200-voyage.png`, `v28-midnight-1440-acceptance.png`, `v28-midnight-1440-acceptance-recorded.png`, `v28-midnight-390-acceptance.png` | `home-briefing`, `voyage-overview-briefing`, `step-acceptance-page`, `status-glyphs` |
+| Home, overview and acceptance (version 28) | `v28-midnight-1440-home.png`, `v28-midnight-1024-home-nothing.png`, `v28-fieldnotes-390-home.png`, `v28-midnight-1440-voyage.png`, `v28-fieldnotes-1200-voyage.png`, `v28-midnight-1024-voyage.png` (stacked), `v28-midnight-1440-acceptance.png`, `v28-midnight-1440-acceptance-recorded.png`, `v28-midnight-390-acceptance.png` | `home-briefing`, `voyage-overview-briefing`, `step-acceptance-page`, `status-glyphs`. They show the state after A-011 is accepted. `v28-midnight-1024-home-nothing.png` shows the stale line |
 
 **Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):
 
