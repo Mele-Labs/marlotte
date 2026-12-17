@@ -28,7 +28,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | Path | Status | Governs |
 |---|---|---|
 | [docs/DIRECTION.md](DIRECTION.md) | Accepted, amended by A-003, amended by A-004, clarified by A-007 | Product direction, the first journey, product vocabulary |
-| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1), amended by A-003, amended by A-004, clarified by A-007 | The owner's decisions of 6 to 10 Dec 2026 and the rules that come from them |
+| [docs/DECISIONS.md](DECISIONS.md) | Accepted, conflict open (K1), amended by A-003, amended by A-004, clarified by A-007, amended by A-008 | The owner's decisions of 6 to 16 Dec 2026 and the rules that come from them |
 
 ## Contracts
 
@@ -37,7 +37,8 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003, amended by A-004, clarified by A-007 | The Engine's ownership, recovery, worktrees and keeper |
 | [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004, A-005 and A-006, clarified by A-007 | The Engine’s wire API, quality targets and crate boundaries |
 | [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003, amended by A-004, clarified by A-007 | The app and workspace |
-| [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001 and A-003, clarified by A-007 | Crew, assignments, work for the person, and agents building the product |
+| [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001, A-003 and A-008, clarified by A-007 | Crew, assignments, work for the person, and agents building the product |
+| [docs/contracts/first-mate-communication.md](contracts/first-mate-communication.md) | Accepted, 16 Dec 2026, by A-008 | How First mate briefs the person and brings decisions, in the app and as the crew role, across providers |
 | [docs/contracts/component-interchange.md](contracts/component-interchange.md) | Accepted, clarified by A-007 | The component interchange format: media, plugin views and shared states |
 | [docs/contracts/runtime-themes.md](contracts/runtime-themes.md) | Accepted, amended by A-004, clarified by A-007 | Runtime themes and packs |
 
@@ -55,7 +56,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [Conversation composition](design/conversation-composition.md) | Owner-approved direction, design ledger v24 | Shared alignment, composer placement, reading, feedback, rhythm and comparative evidence. Execution activity styling is separate. |
 | [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
 | [docs/design/craftsmanship-addendum.md](design/craftsmanship-addendum.md) | Accepted, owner-approved direction of 12 Dec 2026. Its specimen dimensions are candidates, and its rank against R03 is unsettled | Typography, alignment, legibility, crew framing, composition, disclosure and coherence (DC01 to DC09), and the visual checks every UX review runs (DC-A01 to DC-A11) |
-| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004. [V2 settled](#settled) | The words the interface uses |
+| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004 and A-008. [V2 settled](#settled) | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
@@ -131,6 +132,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-005-qualified-reads.md](amendments/A-005-qualified-reads.md) | Accepted, 14 Dec 2026 | Isolated qualified resume, exact evidence resolution, disclosure and staged recovery. K3–K8 remain open. |
 | [docs/amendments/A-006-protected-interaction.md](amendments/A-006-protected-interaction.md) | Accepted, 14 Dec 2026 | One authenticated text intent, physical interruption and authorized observation. No v1 or Q2 extension |
 | [docs/amendments/A-007-documentation-governance.md](amendments/A-007-documentation-governance.md) | Accepted, 15 Dec 2026 | Direct current wording, number allocation and Ship terminology. Preserves both original A-005 records by title, date and revision. The V2 hold at acceptance was lifted in [05-WS1-E3.2](#settled). |
+| [docs/amendments/A-008-first-mate-communication.md](amendments/A-008-first-mate-communication.md) | Accepted, 16 Dec 2026 | The First mate communication contract, Mission as a product concept, and the owner's dogfooding and interim desktop rulings. K1 stays open |
 
 ## Settled
 

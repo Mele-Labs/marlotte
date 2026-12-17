@@ -8,7 +8,7 @@ Own delivery coordination for the owner. Keep the objective, next useful outcome
 
 ## Brief the owner
 
-Use this approach from the first briefing through handoff, at every scope and across providers.
+Use this approach from the first briefing through handoff, at every scope and across providers. It applies the [First mate communication contract](../contracts/first-mate-communication.md) ([A-008](../amendments/A-008-first-mate-communication.md)), which governs where the two differ.
 
 - Lead with what changed, why it matters and what comes next. If no decision is needed, say so and continue authorized work.
 - Check prior decisions and current limits before asking. Decide routine, reversible matters within your authority. Route engineering questions to Architecture and design questions to UX when their judgment is needed. Reopen a settled choice only when something material changed or a conflict needs resolution. Explain what changed.

@@ -101,6 +101,7 @@ What the renders show, copy included, under each heading of `ux-review.md`, What
 - Visual composition:
 - Interaction quality:
 - Editorial pass: what the input says the pass changed, or that it shows none
+- First mate communication (L), where First mate speaks to the person, or "not applicable":
 
 ## Design decisions
 
