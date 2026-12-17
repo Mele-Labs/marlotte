@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 24,
+  "version": 25,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -656,6 +656,56 @@
       "supersedes": "Study 08 and mounted C2 examples only where their conversation layout or reading behavior conflicts with this ruling",
       "rests_on": "Owner approval after UX comparison of Study 08, mounted C2 and Marlotte-Alignment.html",
       "decision": "Apply shared anchors, a bottom-anchored composer, independent history, reading continuity, integrated feedback and vertical rhythm under DC09. Require comparative geometry and independent visual review. Exact measurements remain provisional. The rejected execution activity grouping is excluded and awaits separate UX refinement."
+    },
+    {
+      "id": "needs-you-top-band",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The approved V-04 prototype's Voyage overview (marlotte-prototype app.js, buildOverview), where \"Needs you\" heads the right column of the overview grid, above Artifacts and beside the briefing",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"Keep the top band (Recommended)\", picked after mock 3.1 and its independent recheck",
+      "decision": "\"Needs you\" is a full-width band at the top of the Voyage overview, under the Voyage title and above First mate's briefing, the plan and the artifacts. It holds the open decisions with their options and Record answer. When nothing waits on the person, the band is absent. In Midnight its only attention colour is the small diamond glyph. Everything else in the V-04 overview stands."
+    },
+    {
+      "id": "needs-you-shortcut",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: no shortcut reached Needs you, and nothing else in the repository binds ⌘⇧D",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"Yes, show it (Recommended)\"",
+      "decision": "⌘⇧D moves focus to the Needs you band, or to the first open decision in it. A ⌘⇧D keycap sits beside the \"Needs you\" heading, and the command menu lists the same action with the same shortcut. Not built yet."
+    },
+    {
+      "id": "crew-role-portraits",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Mock 3.1, where UX Principal and Desktop builder borrowed the Quartermaster and Carpenter portraits. It names no part of expedition-crew-portraits, crew-art-fit or the crew motion ruling of owner-rulings-2026-12-10, which stand",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"Each role gets its own (Recommended)\" (option text: \"New portraits drawn in the same style. Until they exist, a role shows its initials.\"), then in the owner's words: \"I want custom roles to get generated portraits and animations. That would be sweet.\"",
+      "decision": "Every crew role has a portrait of its own; no role borrows another's. A role outside the seven built-in roles (a custom role, such as UX Principal or Desktop builder) gets a generated portrait and animation in the style of the crew pack in use. Until its portrait exists, a role shows its initials. Open questions are in crew-and-voyage-art-generation. Not built yet."
+    },
+    {
+      "id": "voyage-illustrations",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "voyage-atmosphere-asset and the illustration pack's single voyage.atmosphere asset, as the art every Voyage shows. The asset spec of voyage-atmosphere-asset (size, safe area, fit, format, both appearances, collapse) stands for each Voyage's illustration",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"And every voyage should get a custom illustration\"",
+      "decision": "Every Voyage gets an illustration of its own in the voyage.atmosphere slot. Until it exists, the slot draws what it draws today. Open questions are in crew-and-voyage-art-generation. Not built yet."
+    },
+    {
+      "id": "crew-and-voyage-art-generation",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "UX Principal, from crew-role-portraits and voyage-illustrations",
+      "decision": "Owed before any of it is built: what generates the art and whether that is a paid provider call, which needs an authorization that names it; when it runs and what it costs; where the Engine keeps each image, with its own identity and revisions; how it is held to the pack's style under AD01 to AD04 and AD07; whether a person can regenerate, replace or keep it; its accessible description; and what \"animations\" covers beyond the bounded working loop the crew motion ruling allows. Animation follows the Reduce Motion override and never shows activity the Engine has not reported. Custom roles are not yet defined in any contract: the roster is seven roles, so Architecture needs to give them an identity."
     }
   ]
 }
