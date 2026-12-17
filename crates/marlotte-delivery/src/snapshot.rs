@@ -9,8 +9,11 @@ use crate::log::stamp;
 
 /// A snapshot still being copied carries this suffix, so a copy cut short is never counted as one.
 const PARTIAL: &str = ".partial";
+/// The Engine's lock: it means only that a running Engine holds it, so a copy of it means nothing.
+const ENGINE_LOCK: &str = "fleet.lock";
 
-/// Copies everything in `data` except `leave_out` into `into/<stamp>-<label>`, then keeps only the newest `keep`
+/// Copies everything in `data` except `leave_out`, the Engine's lock and anything that is not a folder, a regular file or
+/// a link (such as the Engine's socket) into `into/<stamp>-<label>`, then keeps only the newest `keep`
 /// snapshots. Returns the new snapshot's path.
 pub(crate) fn take(data: &Path, leave_out: &Path, into: &Path, label: &str, keep: usize, now: SystemTime) -> io::Result<PathBuf> {
     fs::create_dir_all(into)?;
@@ -77,7 +80,8 @@ fn copy_dir(from: &Path, to: &Path, leave_out: &Path) -> io::Result<()> {
             copy_dir(&source, &target, leave_out)?;
         } else if kind.is_symlink() {
             std::os::unix::fs::symlink(fs::read_link(&source)?, &target)?;
-        } else {
+        } else if kind.is_file() && entry.file_name() != ENGINE_LOCK {
+            // Only a regular file: a socket, FIFO or device holds no data, and `fs::copy` fails on a socket.
             fs::copy(&source, &target)?;
         }
     }
@@ -125,6 +129,24 @@ mod tests {
         let contents: Vec<String> = kept.iter().map(|path| fs::read_to_string(path.join("n")).unwrap()).collect();
         assert_eq!(contents, ["2", "3", "4"]);
         assert_eq!(fs::read_dir(&snapshots).unwrap().count(), 3, "the partial copy is cleared too");
+    }
+
+    #[test]
+    fn a_running_engines_socket_and_lock_are_left_out_and_its_files_copied() {
+        // A short folder under /tmp: a socket path must fit in 104 bytes.
+        let dir = tempfile::Builder::new().prefix("ms-").tempdir_in("/tmp").unwrap();
+        let data = dir.path().join("M");
+        let fleet = data.join("Fleet");
+        fs::create_dir_all(&fleet).unwrap();
+        fs::write(fleet.join("fleet.sqlite"), "store").unwrap();
+        fs::write(fleet.join("fleet.lock"), "").unwrap();
+        let _bound = std::os::unix::net::UnixListener::bind(fleet.join("fleet.sock")).unwrap();
+        assert!(fs::symlink_metadata(fleet.join("fleet.sock")).is_ok(), "the socket is bound");
+
+        let snapshot = take(&data, &data.join("Updates"), &dir.path().join("s"), "dev", 5, SystemTime::now()).unwrap();
+        assert_eq!(fs::read_to_string(snapshot.join("Fleet/fleet.sqlite")).unwrap(), "store");
+        assert!(fs::symlink_metadata(snapshot.join("Fleet/fleet.sock")).is_err(), "no socket in the copy");
+        assert!(fs::symlink_metadata(snapshot.join("Fleet/fleet.lock")).is_err(), "no lock in the copy");
     }
 
     #[test]
