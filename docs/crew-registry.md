@@ -66,6 +66,8 @@ Automatic wake reaches an already running local adapter. It launches no Codex se
 
 Both request and consumption require a pending note, a fresh First mate and the original recipient alias, scope, role and epoch. Only available or expired available qualifies. A deferred listing can also mean expired busy. Busy, holds, clock rollback or a changed target binding or revision prevent delivery of the signal. Even a recipient check-in changes the epoch.
 
+**Sender check** — Read `crew.delivery` by the original message ID. While the note is pending, `wake: requested` means the request is recorded and unclaimed. It can be held or lack a listener. `wake: taken` means the recipient committed a claim. The listener can still lose its output. Neither state proves that a thread resumed. After acknowledgment the Engine removes the signal and omits the field. An older host may omit it throughout. Preserve the original receipts and verify a separate reply.
+
 **Recovery** — Treat an error or lost reply as uncertain. Inspect receipts, bindings and the recipient’s inbox before proceeding. A signal may already have been consumed. A cached receipt records the original result and cannot trigger another wake. Never automatically replay effects or resend the note. If the adapter is absent or the host lacks wake support, arrange manual resume with the authorized operator.
 
 **Review** — In a disposable Ship, race two waits for one request and confirm at most one consumes it, even across different keys. Verify the note remains pending and presence unchanged. Test timeout, acknowledgment before consumption, stale sender and changed target epoch. A signal proves only that the adapter received an ID. Verify acknowledgment and work separately.

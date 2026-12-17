@@ -212,9 +212,19 @@ assert original["body"] == missing["body"]
 # after consumption. Recovery must leave the original note readable exactly once.
 assert call("successor", "wake", id=pending["id"], idempotency_key="wake-late")["ok"]
 assert mcp("build", "wakes")["result"] == {"pending": True}
+
+
+def pending_delivery():
+    return mcp("successor", "delivery", id=pending["id"])["result"]
+
+
+assert pending_delivery() == dict(id=pending["id"], status="pending", wake="requested")
+assert not call("build", "delivery", id=pending["id"])["ok"]
 subprocess.run([exe, "wait", ship, ticket("build"), "2"], stdin=subprocess.DEVNULL,
                stdout=subprocess.DEVNULL, env={}, check=True, timeout=6)
 assert json.loads(run("wait", ship, ticket("build"), "1")) == {"status": "timeout"}
+assert pending_delivery() == dict(id=pending["id"], status="pending", wake="taken")
+assert not call("design", "delivery", id=pending["id"])["ok"]
 assert mcp("build", "inbox")["result"] == received
 assert not mcp("build", "wakes")["result"]["pending"]
 print("PASS queued signal, missing adapter output, restart without a repeated signal")
@@ -224,7 +234,8 @@ assert not mcp("design", "inbox")["result"]["outgoing"]
 assert call("build", "ack", id=pending["id"], idempotency_key="reconciled")["ok"]
 empty = dict(messages=[], outgoing=[], incoming_count=0, outgoing_count=0)
 assert mcp("successor", "inbox")["result"] == call("build", "inbox")["result"] == empty
-assert mcp("successor", "delivery", id=pending["id"])["result"]["status"] == "acknowledged"
+assert pending_delivery() == dict(id=pending["id"], status="acknowledged")
+print("PASS original sender sees requested then taken even after lost output, distinct from acknowledgment")
 print("PASS missing send response reconciled across CLI and MCP without a second send")
 
 # A different Ship, a symlink or a changed ticket cannot select this actor.

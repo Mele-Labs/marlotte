@@ -196,7 +196,7 @@ mod host {
             }
             "crew.send" => "Queue a note for a recently present scoped role. No work starts.",
             "crew.leave" => "Queue a note for an exact role epoch even after its presence times out. No wake or grant.",
-            "crew.delivery" => "Read whether the recipient acknowledged your note. No completion is implied.",
+            "crew.delivery" => "Read acknowledgment and any pending signal claim. A taken signal does not prove a resumed session.",
             "crew.wake" => "First mate requests one offline signal for its pending note to an available Codex peer. No provider starts.",
             "crew.wakes" => "Check your own pending offline signals without consuming one.",
             "crew.take_wake" => "Consume one offline signal. A cached receipt never authorizes a second wake or any work.",
