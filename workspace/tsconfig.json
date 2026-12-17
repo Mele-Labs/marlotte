@@ -1,0 +1,18 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "target": "es2022",
+    "module": "commonjs",
+    "lib": ["dom", "dom.iterable", "es2022"],
+    "types": [],
+    "rootDir": ".",
+    "noEmitOnError": true,
+    "skipLibCheck": true,
+    "singleThreaded": true,
+    "noUncheckedSideEffectImports": true
+  },
+  "include": [
+    "model/**/*.ts", "application/**/*.ts", "components/**/*.ts",
+    "design/**/*.ts", "fixtures/**/*.ts", "browser/**/*.ts"
+  ]
+}

@@ -9,8 +9,12 @@
 //! The crate is synchronous: one SQLite connection behind a mutex. The daemon runs calls on a
 //! blocking thread and forwards events from [`Engine::subscribe`] into its own channels.
 
+// Private until the protected submission path is authorized.
+#[allow(dead_code)]
+mod agent_turn;
 mod clock;
 mod events;
+#[allow(unexpected_cfgs)]
 mod engine;
 mod ids;
 mod reports;
@@ -23,3 +27,9 @@ pub use marlotte_engine_api as api;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{default_home, Engine, Listener, Subscription, SubscriptionId, HOME_ENV};
 pub use retention::Swept;
+
+mod witness;
+pub mod qualified;
+
+#[doc(hidden)]
+pub mod interaction;

@@ -454,6 +454,61 @@ async fn a_second_engine_on_the_same_home_exits_because_of_the_lock() {
     running.stop().await;
 }
 
+#[tokio::test]
+async fn two_starts_at_once_on_an_empty_home_leave_one_engine_and_the_loser_exits_0() {
+    // Two clients, each starting the Engine.
+    let (_dir, home) = short_home();
+    let (first, second) = (EngineClient::at(&home), EngineClient::at(&home));
+    let (a, b) = tokio::join!(
+        first.start_if_missing(Some(Path::new(ENGINED))),
+        second.start_if_missing(Some(Path::new(ENGINED)))
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    let pid_of = |reply: Reply| reply.result.unwrap()["pid"].as_u64().unwrap() as u32;
+    let first_pid = pid_of(first.call(Call::new("fleet.status", json!({}))).await.unwrap());
+    let second_pid = pid_of(second.call(Call::new("fleet.status", json!({}))).await.unwrap());
+    let _daemon = Daemon(first_pid);
+    assert_eq!(first_pid, second_pid, "both clients reach one Engine");
+    let spawned: Vec<u32> = [a, b].into_iter().filter_map(|started| match started {
+        Started::Spawned { pid } => Some(pid),
+        Started::AlreadyRunning => None,
+    }).collect();
+    assert_eq!(spawned, vec![first_pid], "only the start whose Engine answers says it spawned it");
+
+    // Two Engines started at once on another empty home: one serves, the other exits 0.
+    let (_dir, home) = short_home();
+    let spawn = || {
+        Command::new(ENGINED)
+            .env("MARLOTTE_FLEET_HOME", &home)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let mut engines = vec![spawn(), spawn()];
+    let client = EngineClient::at(&home);
+    let deadline = Instant::now() + WAIT;
+    let loser = loop {
+        if let Some(index) = engines.iter_mut().position(|engine| engine.try_wait().unwrap().is_some()) {
+            break engines.remove(index);
+        }
+        assert!(Instant::now() < deadline, "neither Engine exited");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let (status, stderr) = exit_of(loser);
+    assert!(status.success(), "{status}: {stderr}");
+    assert!(stderr.contains("fleet.lock, so this one exits."), "{stderr}");
+    let mut winner = engines.remove(0);
+    while !client.is_running().await {
+        assert!(Instant::now() < deadline, "the winner's socket did not appear");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(pid_of(client.call(Call::new("fleet.status", json!({}))).await.unwrap()), winner.id());
+    let _ = winner.kill();
+    let _ = winner.wait();
+}
+
 /// Kills an Engine the test started, however the test ends.
 struct Daemon(u32);
 

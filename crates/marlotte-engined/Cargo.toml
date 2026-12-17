@@ -12,13 +12,16 @@ workspace = true
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 marlotte-engine = { path = "../marlotte-engine" }
+# The bundle and build rules, the restart rule and the injected launchctl, shared with the clients that start the Engine.
+marlotte-engine-client = { path = "../marlotte-engine-client" }
 serde = { version = "1", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1", default-features = false, features = ["std"] }
 time = { version = "0.3", default-features = false, features = ["std", "formatting"] }
 tokio = { version = "1", default-features = false, features = ["macros", "net", "rt", "signal", "sync", "time"] }
 
 [dev-dependencies]
-marlotte-engine-client = { path = "../marlotte-engine-client" }
+# A store with a newer schema, written as a later Engine would.
+rusqlite = { version = "0.32", features = ["bundled"] }
 tempfile = { version = "3", default-features = false }
 time = { version = "0.3", default-features = false, features = ["macros"] }
 tokio = { version = "1", default-features = false, features = ["io-util"] }

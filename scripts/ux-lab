@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+const fs = require('node:fs')
+const path = require('node:path')
+const os = require('node:os')
+const { parseArgs } = require('node:util')
+
+const help = `Usage: scripts/ux-lab INPUT [options]
+Review a local PNG, static HTML, measured JSON, MP4, MOV, WebM or the journey fixture.
+  --json             Show the first three review items and the full actions.json path
+  --baseline PNG     Compare with an earlier screenshot of the same size
+  --map JSON         Use a PNG's matching DOM measurements or region map
+  --library JSON     Use another Ship's design contract
+  --out DIR          Save in a new directory instead of private temporary storage
+  --help             Show this guide
+Exit 0: no measured failures (review still required). 1: findings. 2: incomplete.
+See workspace/tools/ux-lab/README.md for coverage, dependencies and limits.`
+
+async function main() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      help: { type: 'boolean', short: 'h' },
+      json: { type: 'boolean' },
+      baseline: { type: 'string' },
+      map: { type: 'string' },
+      library: { type: 'string' },
+      out: { type: 'string' },
+    },
+  })
+  if (values.help) return console.log(help)
+  if (positionals.length !== 1) throw Error('Provide one specimen. See scripts/ux-lab --help')
+  for (const [key, value] of Object.entries(values))
+    if (value === '') throw Error('Missing value for --' + key)
+  if (values.baseline && values.map) throw Error('Choose either --baseline or --map')
+  if (values.library) process.env.UX_LIBRARY = path.resolve(values.library)
+  const { run } = require('../workspace/tools/ux-lab/run.cjs')
+  const dir = values.out ? path.resolve(values.out) :
+    path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ux-lab-')), 'review')
+  process.exitCode = await run(dir, positionals[0], values.baseline, values.map, (summary, report, packet) => {
+    const boards = report.cases.filter(c => c.board).map(c => path.join(dir, c.board))
+    const failures = report.groups.filter(g => g.level === 'failure').length
+    const result = {
+      status: failures ? 'findings' : 'review',
+      ship: report.ship, kind: report.kind, cases: report.cases.length,
+      failures, review: report.groups.length - failures,
+      annotations: report.cases.reduce((sum, c) => sum + (c.annotations?.length || 0), 0),
+      rules: [...new Set(report.groups.map(g => g.rule))],
+      actions: path.join(dir, 'actions.json'),
+      input: positionals[0],
+      authority: packet.authority,
+      totalItems: packet.items.length,
+      firstPass: require('../workspace/tools/ux-lab/actions.cjs').firstPass(packet),
+      board: boards[0] || null, boards: boards.length,
+      report: path.join(dir, 'report.md'), data: path.join(dir, 'report.json'),
+      limits: report.limits,
+    }
+    if (values.json) return console.log(JSON.stringify(result))
+    console.log(report.ship + ' · ' + summary + ' · ' + result.annotations + ' annotations')
+    console.log('Actions  ' + result.actions)
+    if (result.board) console.log((boards.length > 1 ? 'First board' : 'Board') + '  ' + result.board)
+    console.log('Report  ' + result.report)
+    console.log('Review required. See report for coverage and limits.')
+  })
+}
+main().catch(error => {
+  process.exitCode = 2
+  if (process.argv.slice(2).includes('--json'))
+    console.log(JSON.stringify({ status: 'incomplete', error: error.message }))
+  else console.error(error.message)
+})

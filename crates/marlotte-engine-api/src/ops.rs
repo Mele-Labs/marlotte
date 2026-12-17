@@ -73,6 +73,9 @@ operation!(
     SettingsSet, "settings.set", 1, Some(Permission::SettingsWrite), true, SetSetting, SettingChanged
 );
 
+#[cfg(voyage_offline)]
+pub mod crew;
+
 /// The input of an operation that takes none: `{}`, or left out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -124,6 +127,28 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<EventsSinceOp>(),
             OpInfo::of::<SettingsGet>(),
             OpInfo::of::<SettingsSet>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::List>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Set>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Send>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Read>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Ack>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Presence>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Leave>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::DeliveryStatus>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Wake>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Wakes>(),
+            #[cfg(voyage_offline)]
+            OpInfo::of::<crew::TakeWake>(),
         ],
     }
 }
@@ -146,4 +171,26 @@ pub struct EngineStatus {
     pub database_bytes: u64,
     /// The cursor of the newest event.
     pub cursor: Cursor,
+    /// Which build of `marlotte-fleetd` answers. Identifies the build, not this Engine: two Engines of one build share
+    /// it. Absent from an Engine older than this field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<EngineBuild>,
+    /// The sha256 of the running `marlotte-fleetd`, in hex, so a client can tell whether the binary it would start is
+    /// the one that runs. Absent from an older Engine, or when the Engine could not read its own binary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fleetd_sha256: Option<String>,
+    /// The store's schema version, `fleet.sqlite`'s `user_version`. Absent from an older Engine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<u32>,
+}
+
+/// The build a running `marlotte-fleetd` came from: its bundle's `build.json`, else the commit it was compiled at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct EngineBuild {
+    /// The build number, such as `142`; `dev` outside an app bundle.
+    pub build: String,
+    /// The release channel, such as `nightly`; `dev` outside an app bundle.
+    pub channel: String,
+    /// The commit it was built from; `dev` when that is not known.
+    pub commit: String,
 }

@@ -119,6 +119,12 @@ For engineering and design agents alike. The standard is the owner's [editorial 
 
 No prompt guarantees judgment. When you find a rule that matters and nothing enforces it, propose the check.
 
+## Repeatable evidence
+
+Use [repeatable checks](docs/crew/repeatable.md) to surface contract obligations the crew might overlook. A passing check establishes only its assertions. Before accepting work, inspect the outcome independently against the applicable contract and the owner's goal. Explain the judgment, evidence and remaining gaps. First mate keeps check results separate from acceptance.
+
 ## Starting a crew role
 
-When the owner asks to start or resume First mate, Architecture, UX Principal or Design, follow [the crew entry point](docs/crew/README.md). Load only the requested role and its checkpoint. A role supplies context, never authority. Keep the independent UX reviewer separate.
+“Start First mate” from this repository defaults to the **Ship First mate** for Marlotte. Use a narrower scope only when requested. Follow [crew startup](docs/crew/README.md#first-mate-startup) automatically. Read all three private checkout files named there, including ignored files, when present. Check Beads and the Engine roster if accessible. If either is unavailable, continue the briefing from the checkout. Never require MCP or the previous chat to start. Report the current assignment and propose a plan and crew before implementation.
+
+For Architecture, UX Principal or Design, follow [the crew entry point](docs/crew/README.md). Load only the requested role and relevant records. A working role supplies context, never authority. Keep the independent UX reviewer separate.

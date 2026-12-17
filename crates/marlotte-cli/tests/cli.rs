@@ -653,6 +653,19 @@ fn engine_status_of_a_stopped_engine_is_an_unreachable_failure_under_json() {
 }
 
 #[test]
+fn engine_stop_with_no_engine_running_stops_nothing_and_says_so() {
+    let dir = short_dir();
+    let home = dir.path().join("h");
+    let plain = marlotte(&home, &["engine", "stop"]).output().unwrap();
+    assert_eq!(plain.status.code(), Some(0), "{}", text(&plain.stderr));
+    assert_eq!(text(&plain.stdout), "The Engine isn't running.\n");
+    let json = marlotte(&home, &["--json", "engine", "stop"]).output().unwrap();
+    assert_eq!(json.status.code(), Some(0));
+    assert_eq!(text(&json.stdout), "{\"ok\":true,\"result\":{\"stopped\":null}}\n");
+    assert!(!home.join("fleet.sock").exists(), "nothing was started");
+}
+
+#[test]
 fn engine_status_says_where_and_how_full() {
     let engine = Running::start();
     engine.ok(&["reports", "send", "--note", "Status"]);

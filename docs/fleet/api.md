@@ -65,6 +65,7 @@ The app may reach the Engine only through `marlotte-engine-api` and `marlotte-en
 | `fleet.sock` | The socket file, mode 0600 |
 | `fleet.lock` | Held by the running Engine to exclude a second instance |
 | `fleet.log` | The Engine's own log |
+| `fleet.refused` | Why the Engine last refused to start: its socket path is too long, its store is from a newer Engine, or it could not listen. Written before it exits with a failure, removed once it listens |
 | `~/Library/LaunchAgents/com.marlotte.fleet.plist` | The login item, written by `marlotte-fleetd install` |
 
 ## The operation catalogue
@@ -74,7 +75,7 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | Operation | Version | Permission | Does |
 |---|---|---|---|
 | `catalogue.list` | 1 | none | Every operation with its schemas |
-| `fleet.status` | 1 | none | Version, home, uptime, report count, store sizes, current cursor |
+| `fleet.status` | 1 | none | Version, build, home, uptime, report count, store sizes, current cursor |
 | `reports.create` | 1 | `reports.write` | Saves a report and returns its number |
 | `reports.list` | 1 | `reports.read` | Reports newest first, one line each |
 | `reports.show` | 1 | `reports.read` | One report in full, or the note left when it was removed |
@@ -96,6 +97,11 @@ Names are a plural noun and a verb. A change that would break a client adds a ve
 | `attachment_bytes` | Screenshots and logs kept, not counting removed ones |
 | `database_bytes` | `fleet.sqlite` and its write-ahead log |
 | `cursor` | The cursor of the newest event |
+| `build` | `{ build, channel, commit }` from the bundle's `Contents/Resources/build.json`; `dev` for a binary outside an installed `Marlotte.app` |
+| `fleetd_sha256` | The sha256 of the running `marlotte-fleetd` |
+| `schema` | The store's schema version |
+
+`build`, `fleetd_sha256` and `schema` identify the build that is running, not the Engine: a new build on the same home is the same Engine, and two homes can run the same build. They are optional, and an older Engine leaves them out. A client that finds a build other than the one it would start says so and goes on calling; a mismatch never refuses a call. The Engine's own identity is not settled (K8), so `fleet.status` carries no Engine id.
 
 ### Calling an operation
 
@@ -334,14 +340,27 @@ Design goal for future review is operation compatibility.
 |---|---|
 | `marlotte-fleetd` | Runs the Engine in the foreground |
 | `marlotte-fleetd install` | Writes the login item and starts it through launchd |
-| `marlotte-fleetd uninstall` | Stops it and removes the login item |
-| `marlotte engine status` | Says whether the Engine runs, where, and how full it is |
+| `marlotte-fleetd uninstall` | Stops it, and any Engine a client started on the same home, and removes the login item |
+| `marlotte engine status` | Says whether the Engine runs, where, which build, and how full it is |
+| `marlotte engine stop` | Stops the Engine on this Mac |
+| `marlotte engine restart` | Stops the Engine and starts it again the way it had been started |
 
-A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits.
+A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits 0, and only the start whose Engine answers reports that it started one. If the Engine exits with a failure, the client reports the reason from `fleet.refused` rather than waiting out the 5 seconds. A home whose socket path would pass the 103 bytes macOS allows is refused before anything runs.
+
+**Only an installed app runs on this Mac's own home.** On `~/Library/Application Support/Marlotte/Fleet/`, a client starts, and `install` installs, only a `marlotte-fleetd` inside an installed `Marlotte.app`: `Contents/MacOS/` with `Contents/Resources/build.json` beside it. `install` also refuses while `MARLOTTE_FLEET_HOME` is set, because the login item runs only that home. Both say to set `MARLOTTE_FLEET_HOME` to a disposable folder. This keeps a client from starting a binary `cargo` built on the daily home and its data. Running `marlotte-fleetd` directly, in the foreground, is not guarded. Connecting to an Engine that already runs is never refused.
+
+`engine stop` and `engine restart` are local process control, not operations: no catalogue entry, no MCP tool and no socket call carries them, so they go through no dispatch, permission or receipt. They act as the macOS user who runs them, on the home that user's `MARLOTTE_FLEET_HOME` names. Stop sends `SIGTERM` to the `pid` that `fleet.status` returns and waits up to 10 seconds for `fleet.lock` to be free; an Engine that keeps the lock is an error, never a reason to start a second one.
 
 The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts the Engine only after it fails. A second instance exits successfully when the lock is held. This avoids repeated launches. A clean stop lasts until login or the next client start.
 
-**After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch reads `fleet.status` and sends `SIGTERM` to the returned `pid` and then starts the Engine again the way any client does, from beside its own binary. This works whether launchd or a client started the old Engine; `launchctl kickstart` would miss one a client started. Event streams close with 1001, and subscribers resume from their cursor. If the Engine can't be reached, nothing is stopped. Keeper isolation is a [future requirement](../contracts/fleet.md#keeper-and-recovery). Update recovery remains under investigation.
+**After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
+
+1. Read the `pid` from `fleet.status`, and the pid launchd runs `gui/<uid>/com.marlotte.fleet` as, from `launchctl print`.
+2. If launchd's pid is not the status `pid`, check that a client could start the new binary on this home, as below. If it could not, refuse and stop nothing. This check cannot foresee a refusal the new Engine makes only once it runs, such as a newer schema; that Engine is left stopped and its reason is reported from `fleet.refused`. Otherwise send `SIGTERM` to the status `pid` and wait, bounded, for `fleet.lock` to be free.
+3. If launchd's pid was the status `pid`, start it again with `launchctl kickstart`, and report the reason in `fleet.refused` if that Engine refuses to start. Otherwise start it the way any client does, from beside the new binary.
+4. Check that the Engine now answering has the pid this restart started and that its `fleetd_sha256` is the new binary's. A mismatch is reported, not hidden.
+
+The rule follows who started the old Engine, because only that keeps it supervised. Kickstarting just because the job is loaded would start launchd's copy while a client-started Engine still answered, or leave a client-started one unsupervised; spawning one launchd ran would put the new Engine outside launchd's `KeepAlive`. launchd is asked only about this Mac's own home. Event streams close with 1001, and subscribers resume from their cursor. If the Engine can't be reached, nothing is stopped. Keeper isolation is a [future requirement](../contracts/fleet.md#keeper-and-recovery). Update recovery remains under investigation.
 
 `GET /v1/health` answers `{ "ok": true }` while the Engine runs. It writes no receipt and needs no permission.
 

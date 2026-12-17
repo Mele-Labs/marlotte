@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 23,
+  "version": 24,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -646,6 +646,16 @@
       "supersedes": "Nothing",
       "rests_on": "UX proposal for a dedicated Ship library study",
       "decision": "Whether to associate a read-only design library with a Ship across Voyages remains open. The integrated Design Lab direction stands."
+    },
+    {
+      "id": "conversation-composition",
+      "version": 24,
+      "date": "2026-12-15",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Study 08 and mounted C2 examples only where their conversation layout or reading behavior conflicts with this ruling",
+      "rests_on": "Owner approval after UX comparison of Study 08, mounted C2 and Marlotte-Alignment.html",
+      "decision": "Apply shared anchors, a bottom-anchored composer, independent history, reading continuity, integrated feedback and vertical rhythm under DC09. Require comparative geometry and independent visual review. Exact measurements remain provisional. The rejected execution activity grouping is excluded and awaits separate UX refinement."
     }
   ]
 }

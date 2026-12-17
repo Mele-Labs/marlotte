@@ -130,6 +130,11 @@ fn migrate(conn: &mut Connection) -> Result<(), EngineError> {
     Ok(())
 }
 
+/// The store's schema version, its `user_version`.
+pub(crate) fn schema(conn: &Connection) -> Result<u32, EngineError> {
+    conn.pragma_query_value(None, "user_version", |row| row.get(0)).internal()
+}
+
 pub(crate) fn meta(conn: &Connection, key: &str) -> Result<i64, EngineError> {
     conn.prepare_cached("SELECT value FROM meta WHERE key = ?1")
         .and_then(|mut stmt| stmt.query_row([key], |row| row.get(0)).optional())
@@ -326,4 +331,20 @@ mod tests {
         let call: Option<String> = conn.query_row("SELECT call FROM idempotency", [], |row| row.get(0)).unwrap();
         assert_eq!(call, None);
     }
+}
+
+// The disposable interaction profile has no access to open(), legacy migration
+// or Q2. A single bounded canonical value keeps decision, reservation, ordered
+// facts and private audit together under the same SQLite transaction.
+pub(crate) fn interaction_db(path: &Path, fresh: bool) -> rusqlite::Result<Connection> {
+    use rusqlite::OpenFlags;
+    if fresh {
+        std::fs::File::create_new(path).map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
+    }
+    let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    db.pragma_update(None, "synchronous", "FULL")?;
+    if fresh {
+        db.execute_batch("CREATE TABLE interaction(singleton INTEGER PRIMARY KEY CHECK(singleton=1), body BLOB NOT NULL); INSERT INTO interaction VALUES(1,x'');")?;
+    }
+    Ok(db)
 }

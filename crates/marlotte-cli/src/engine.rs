@@ -1,9 +1,12 @@
-//! `marlotte engine status`: `fleet.status`, and the retention limits from `settings.get`.
+//! `marlotte engine status`: `fleet.status`, and the retention limits from `settings.get`. `marlotte engine stop` and
+//! `restart`: local process control of the Engine on this Mac, for the person at it. They are no operation, so they
+//! pass no permission check and write no receipt, and no MCP tool or socket call reaches them.
 
 use marlotte_engine_api::{
     Call, EngineStatus, EngineStatusOp, NoInput, SettingsGet, ATTACHMENTS_MAX_BYTES, REPORT_MAX_AGE_DAYS,
 };
-use marlotte_engine_client::{find_engined, ENGINED, ENGINED_NOT_FOUND};
+use marlotte_engine_client::{build_mismatch, find_engined, SystemLaunchctl, ENGINED, ENGINED_NOT_FOUND, STOP_WAIT};
+use serde::Serialize;
 
 use crate::out::{self, Style};
 use crate::{Ctx, Failure};
@@ -44,7 +47,72 @@ pub async fn status(ctx: &Ctx) -> Result<(), Failure> {
     for line in lines(&status, client.socket_path().display().to_string(), setting(ATTACHMENTS_MAX_BYTES), setting(REPORT_MAX_AGE_DAYS), ctx.style) {
         out::line(&line);
     }
+    // Shown, never refused: the calls above already worked.
+    if let Some(mismatch) = find_engined().and_then(|engined| build_mismatch(&status, &engined)) {
+        out::line("");
+        out::line(&mismatch);
+    }
     Ok(())
+}
+
+/// What `stop` and `restart` did, under `--json`.
+#[derive(Serialize)]
+struct Done<T> {
+    ok: bool,
+    result: T,
+}
+
+#[derive(Serialize)]
+struct StopResult {
+    /// The Engine stopped, or `null` when none was running.
+    stopped: Option<u32>,
+}
+
+#[derive(Serialize)]
+struct RestartResult {
+    stopped: Option<u32>,
+    pid: u32,
+    by_launchd: bool,
+}
+
+/// `marlotte engine stop`: `SIGTERM` to the Engine on this home, then waits for it to let go of `fleet.lock`.
+pub async fn stop(ctx: &Ctx) -> Result<(), Failure> {
+    let client = ctx.client()?;
+    let stopped = client.stop(&SystemLaunchctl, STOP_WAIT).await?;
+    if ctx.json {
+        out::line(&serde_json::to_string(&Done { ok: true, result: StopResult { stopped: stopped.as_ref().map(|s| s.pid) } }).unwrap_or_default());
+        return Ok(());
+    }
+    out::line(&match stopped {
+        Some(stopped) => format!("Stopped the Engine (pid {}).", stopped.pid),
+        None => "The Engine isn't running.".to_owned(),
+    });
+    Ok(())
+}
+
+/// `marlotte engine restart`: stops the Engine, then starts it the way it had been started: through launchd when
+/// launchd ran it, else from beside this program. Starts it when none was running. Stops nothing it could not start
+/// again. A new Engine that is not the one started, or not the bytes of the `marlotte-fleetd` beside this program, is a
+/// failure, said plainly.
+pub async fn restart(ctx: &Ctx) -> Result<(), Failure> {
+    let client = ctx.client()?;
+    let (stopped, restarted) = client.restart(&SystemLaunchctl, find_engined().as_deref(), STOP_WAIT).await?;
+    if ctx.json {
+        if restarted.mismatch.is_none() {
+            let result = RestartResult { stopped: stopped.as_ref().map(|s| s.pid), pid: restarted.pid, by_launchd: restarted.by_launchd };
+            out::line(&serde_json::to_string(&Done { ok: true, result }).unwrap_or_default());
+        }
+    } else {
+        let how = if restarted.by_launchd { ", through launchd" } else { "" };
+        out::line(&match &stopped {
+            Some(stopped) => format!("Restarted the Engine{how}: pid {} is now {}.", stopped.pid, restarted.pid),
+            None => format!("The Engine wasn't running, so it was started: pid {}.", restarted.pid),
+        });
+    }
+    match restarted.mismatch {
+        None => Ok(()),
+        Some(mismatch) => Err(Failure::Failed(mismatch)),
+    }
 }
 
 fn lines(status: &EngineStatus, socket: String, max_bytes: Option<u64>, max_days: Option<u64>, style: Style) -> Vec<String> {
@@ -58,12 +126,18 @@ fn lines(status: &EngineStatus, socket: String, max_bytes: Option<u64>, max_days
     };
     let mut lines = vec![
         style.field("Engine", &format!("running for {}, version {}", out::duration(status.uptime_ms), status.version)),
+    ];
+    if let Some(build) = &status.build {
+        let schema = status.schema.map(|schema| format!(", schema {schema}")).unwrap_or_default();
+        lines.push(style.field("Build", &format!("{} {}, commit {}{schema}", build.channel, build.build, build.commit)));
+    }
+    lines.extend([
         style.field("Home", &status.home),
         style.field("Socket", &socket),
         style.field("Database", &out::bytes(status.database_bytes)),
         style.field("Reports", &reports),
         style.field("Attachments", &attachments),
-    ];
+    ]);
     if let Some(days) = max_days {
         let unit = if days == 1 { "day" } else { "days" };
         lines.push(style.field("Retention", &format!("reports are removed after {days} {unit}")));

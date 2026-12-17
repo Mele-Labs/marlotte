@@ -21,6 +21,8 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [docs/development.md](development.md) | Building, testing and running each part |
 | [docs/engineering-notes.md](engineering-notes.md) | Consequential findings with no better home, each with its evidence, revision and when to recheck it |
 
+[Voyage improvement backlog](voyage-lessons.md) traces the 05-V1 pilot and 05-V2 coordination work to owners, checks and retirement under 05-V2.1. Evidence and proposals grant no authority. Keep this guide out of automatic agent context.
+
 ## Product and decisions
 
 | Path | Status | Governs |
@@ -47,12 +49,13 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 |---|---|---|
 | [docs/design/authority.md](design/authority.md) | Accepted | Design precedence, and the status index of every spec |
 | [docs/design/design-ledger.md](design/design-ledger.md) | Accepted, the record | Every design amendment, ruling and open question |
-| [docs/design/principles.md](design/principles.md) | Accepted, owner direction | The owner's design principles, with the disagreements still to settle |
+| [docs/design/principles.md](design/principles.md) | Accepted owner direction. [V2 settled](#settled) | The owner's design principles, with the disagreements still to settle |
 | [docs/design/editorial-restraint-amendment.md](design/editorial-restraint-amendment.md) | Accepted, permanent amendment of 10 Dec 2026 | Product language, interface copy and composition, and engineering autonomy (§27) |
 | [Workspace refinements](design/workspace-refinements.md) | Owner directions and regression cases, design ledger v23 | PR05 and Study 06. Presentation treatments remain candidates. Ship Design Library awaits a dedicated study. |
+| [Conversation composition](design/conversation-composition.md) | Owner-approved direction, design ledger v24 | Shared alignment, composer placement, reading, feedback, rhythm and comparative evidence. Execution activity styling is separate. |
 | [Art direction and visual coherence](design/art-direction/Marlotte-Art-Direction.md) | Accepted direction, 14 Dec 2026, design ledger v22 | AD01–AD08 govern curated artwork and freedom to mix packs. Six comparison images are evidence only. |
 | [docs/design/craftsmanship-addendum.md](design/craftsmanship-addendum.md) | Accepted, owner-approved direction of 12 Dec 2026. Its specimen dimensions are candidates, and its rank against R03 is unsettled | Typography, alignment, legibility, crew framing, composition, disclosure and coherence (DC01 to DC09), and the visual checks every UX review runs (DC-A01 to DC-A11) |
-| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004 | The words the interface uses |
+| [docs/design/product-terminology.md](design/product-terminology.md) | Accepted, amended by A-004. [V2 settled](#settled) | The words the interface uses |
 | [docs/design/components.md](design/components.md) | Accepted | Which shared components exist, are planned or are only specified |
 | [docs/design/ux-review-workflow.md](design/ux-review-workflow.md) | Accepted | When a change needs a UX review, and how to get one |
 | [docs/design/reviews/](design/reviews/) | Evidence | Past UX review records |
@@ -98,6 +101,8 @@ They also pointed at archive code under crates/armada-mac at the tag, which nobo
 
 ## Open conflicts
 
+For historical links to V2, see [Settled](#settled).
+
 Each row names an unresolved decision, missing source or implementation gap. Clarifying the current requirement does not close a finding. See the [amendment rules](amendments/README.md). A change that touches the behaviour in a row says so in its change note. An accepted amendment moves its row to Settled below, and each maintained specification it changes states the rule and links the decision.
 
 | ID | Where | What disagrees | Until it is settled |
@@ -112,7 +117,6 @@ Each row names an unresolved decision, missing source or implementation gap. Cla
 | K8 | Joint baseline, WS1 PROP-3: the Engine's identity | Not decided: `engine_id` with an epoch, or a lineage record. | Don't freeze the Engine's identity on the wire. Work that needs it stops and asks. |
 | K9 | Joint baseline, gap G12: missing sources | The formal ADRs (ADR-001 to ADR-066), the DOM, DT, A01 and A02 records, the INV reports and the stage 4 to 6 sources are in no archive this map can cite. A recovery search on 12 Dec 2026 covered the local archives, every branch of the related repositories and the local session stores, and found none of them. They are cited only, in the baseline's own documents. | Formal ADRs govern until amended, but their text is missing. If a change depends on one, say so in the change note and ask. Don't reconstruct it. |
 | K10 | [Specification](contracts/fleet.md#worktrees) | [A-003](amendments/A-003-working-environment.md), WE-F09: a Ship may bind selected directories of a repository, and a selected directory implies no access to its parent, its siblings, Git metadata or history. A worktree of the whole repository for each Voyage gives the holder all of them. | Unchanged for a Ship that binds whole repositories. For selected directories, settle it by amendment at slice planning, with the root binding, containment and Git access decisions the addendum leaves open. Until then a whole-repository worktree must not stand in for containment of a selected-directory root. |
-| V2 | design/product-terminology.md:11, Project; also :10, "a project workspace", and :15, "A subproject" | [A-003](amendments/A-003-working-environment.md): the product-level place is a Ship. The glossary and several design specs still call it a project, and the glossary has no Ship row. | UX owns the glossary and the design specs, and integrates Ship after prototype evaluation. Until then, read a product-level project in them as Ship, and keep the technical uses of project. |
 
 ## Amendments
 
@@ -126,7 +130,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-004-engine-terminology.md](amendments/A-004-engine-terminology.md) | Accepted, 13 Dec 2026 | Engine in engineering and product language. Compatibility identifiers stay literal |
 | [docs/amendments/A-005-qualified-reads.md](amendments/A-005-qualified-reads.md) | Accepted, 14 Dec 2026 | Isolated qualified resume, exact evidence resolution, disclosure and staged recovery. K3–K8 remain open. |
 | [docs/amendments/A-006-protected-interaction.md](amendments/A-006-protected-interaction.md) | Accepted, 14 Dec 2026 | One authenticated text intent, physical interruption and authorized observation. No v1 or Q2 extension |
-| [docs/amendments/A-007-documentation-governance.md](amendments/A-007-documentation-governance.md) | Accepted, 15 Dec 2026 | Direct current wording, number allocation and Ship terminology. Preserves both original A-005 records by title, date and revision. V2 remains open. |
+| [docs/amendments/A-007-documentation-governance.md](amendments/A-007-documentation-governance.md) | Accepted, 15 Dec 2026 | Direct current wording, number allocation and Ship terminology. Preserves both original A-005 records by title, date and revision. The V2 hold at acceptance was lifted in [05-WS1-E3.2](#settled). |
 
 ## Settled
 
@@ -135,6 +139,7 @@ Conflicts closed by an accepted amendment.
 | ID | Closed by |
 |---|---|
 | V1 | [A-004](amendments/A-004-engine-terminology.md) supersedes Fleet as the engineering name |
+| V2 | Study 04-C’s A-005, *Current documentation and Ship vocabulary* (13 Dec 2026, `2e5d410`), recorded closure of the glossary conflict. [A-007](amendments/A-007-documentation-governance.md#why) preserved that decision pending independent UX reconciliation. With [UX review complete](design/authority.md#ship-vocabulary-review), Architecture and the owner confirmed closure on 15 Dec 2026 under 05-WS1-E3.2. The [glossary](design/product-terminology.md#product-vocabulary) uses Ship for the persistent environment and Voyage for optional work within it. |
 
 ## Architecture specification
 

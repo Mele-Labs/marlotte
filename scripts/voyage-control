@@ -1,0 +1,134 @@
+#!/usr/bin/env -S python3 -I -B
+"""One trusted desktop action for a pinned offline operator plan."""
+import argparse
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+WORK = HERE / "marlotte-work"
+# Share private-file, lock and witnessed-copy checks with the read-only command.
+reader = runpy.run_path(str(HERE / "voyage-view"))
+from protocol import encode, env, pins, require, sha
+from roles import CHECKS, plan
+
+
+def binding(args):
+    root, folder = args.directory, args.bin
+    for path in (root, folder):
+        require(path.is_absolute() and reader["directory"](path).resolve(strict=True) == path,
+                "Private absolute paths required")
+    raw = reader["read"](root / "plan.json")
+    require(sha(raw) == args.plan_sha, "Wrong approval target")
+    config = json.loads(raw)
+    require(raw == (encode(config) + "\n").encode() and config["session"] == args.session
+            and re.fullmatch("[0-9a-f]{32}", args.session), "Wrong session")
+    checks = config["checks"]
+    require(isinstance(checks, list) and checks and len(set(checks)) == len(checks)
+            and set(checks) <= CHECKS.keys() and config["steps"] == plan(config), "Wrong plan")
+    actual = pins(folder)
+    require(config["bin"] == str(folder) and actual == config["pins"]
+            and actual["voyage"] == sha((HERE / "voyage-offline").read_bytes())
+            and "engine.sha256" in actual and actual["engine"] ==
+            (folder / "engine.sha256").read_text().strip(), "Wrong Engine")
+    host = {name: sha((HERE / "crewlib" / name).read_bytes())
+            for name in ("protocol.py", "roles.py", "supervise.py") +
+            (("permit.py", "turn.py") if config.get("simulation") else ())}
+    require(config["host"] == host and config["launcher"] == sha(WORK.read_bytes()),
+            "Operator changed")
+    require(not os.path.lexists(root / "result.json"), "Already finished")
+    return config
+
+
+def proposal(root, config):
+    with ExitStack() as stack:
+        reader["lock"](stack, root)
+        reader["lock"](stack, root / "store")
+        require(not os.path.lexists(root / "STOP"), "Stop latched")
+        for name in ("receipts", "evidence", "source"):
+            reader["directory"](root / name)
+        require(set(os.listdir(root / "receipts")) == {"1", "1.intent", "2", "2.intent"}
+                and not os.listdir(root / "evidence"), "Used proposal")
+        state = reader["sealed"](root, Path(config["bin"]), config["session"])
+        snapshot = reader["project"](root, config, state)
+        require(state == json.loads(reader["read"](root / "proposed.json"))
+                and snapshot["head"] == 2 and not snapshot["approved"]
+                and snapshot["mode"] == "running" and not state["view"]["attempts"],
+                "Stale proposal")
+    # The operator acquires its own lock and repeats the exact state, source,
+    # approval and one-use checks before issuing any mutation.
+    return ["--approve", sha(encode(config).encode())]
+
+
+def live(root, config):
+    with ExitStack() as stack:
+        try:
+            reader["lock"](stack, root)
+        except BlockingIOError:
+            require(not os.path.lexists(root / "closure.json"), "Not live")
+            # Stop must remain available while an attachment awaits inspection.
+            # Only bind the live writer and approved plan. No evidence decision.
+            store = reader["directory"](root / "store")
+            reply, = reader["invoke"](Path(config["bin"]), root, [
+                "call", store, "assignment.read", "{}", "--ticket", store / "cli.ticket"])
+            state = reply["result"]
+            view = state["view"]
+            tasks = [{k: s[k] for k in ("id", "worker", "task", "needs")} for s in view["steps"]]
+            require(state["session"] == config["session"] and view["goal"] == config["goal"]
+                    and view["plan"] == 1 and tasks == config["steps"]
+                    and view["approved"] and view["mode"] == "running", "No active approval")
+            return
+    raise ValueError("No writer")
+
+
+def main():
+    p = argparse.ArgumentParser(allow_abbrev=False)
+    p.add_argument("directory", type=Path)
+    p.add_argument("--bin", type=Path, required=True)
+    p.add_argument("--session", required=True)
+    p.add_argument("--plan-sha", required=True)
+    p.add_argument("action", choices=("run", "stop"))
+    args = p.parse_args()
+    config = binding(args)
+    root = args.directory
+    if args.action == "stop":
+        live(root, config)
+        extra = []
+    else:
+        extra = proposal(root, config)
+    # Keep control output separate from worker logs. The operator owns all
+    # execution deadlines and drain. Never kill it on a desktop refresh timer.
+    result = subprocess.run([sys.executable, "-IB", WORK, args.action, root, *extra],
+                            cwd=root, env=env(root), stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if args.action == "stop":
+        require(result.returncode == 0 and os.path.lexists(root / "STOP"), "Stop uncertain")
+        return "stop_requested", 0
+    require(not result.stderr and not os.path.lexists(root / "pending.json"), "Held")
+    close = json.loads(reader["read"](root / "closure.json"))
+    state = json.loads(reader["read"](root / "result.json"))
+    require(close["closed"] and close["session"] == args.session, "Unclosed")
+    snapshot = reader["project"](root, config, state)
+    require(snapshot["approved"], "Missing approval")
+    if result.returncode == 2 and snapshot["mode"] == "paused" and os.path.lexists(root / "STOP"):
+        return "stopped", 2
+    phases = {step["phase"] for step in snapshot["steps"]}
+    if result.returncode == 1 and "failed" in phases and phases <= {"passed", "failed"}:
+        return "failed", 1
+    require(result.returncode == 0 and phases == {"passed"}, "Inspect outcome")
+    return "completed", 0
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        status, code = main()
+    except Exception:
+        status, code = "held", 2
+    print(encode({"status": status}))
+    sys.exit(code)

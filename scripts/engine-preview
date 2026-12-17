@@ -1,0 +1,151 @@
+#!/usr/bin/env -S python3 -I -B
+"""One offline update rehearsal with two trusted build_marlotte helpers.
+
+Usage: scripts/engine-preview OLD OLD_SHA256 NEW NEW_SHA256
+Use independently reviewed binary pins. No existing store or resume argument.
+Each invocation retains a new private lab. On interruption leave it held.
+The slots are trusted local code with ordinary user rights. This exercises
+planning compatibility only, without installation or a production updater.
+"""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def snapshot(store):
+    # Refuse a busy writer, pending recovery or an unexpected store layout.
+    fd = os.open(store, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        require(set(p.name for p in store.iterdir()) == {"build.sqlite", "seal"}, "custody")
+        result = {}
+        for path in sorted(store.iterdir()):
+            require(not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1, "file")
+            result[path.name] = path.read_bytes()
+        return result
+    finally:
+        os.close(fd)
+
+
+def clone(store, target):
+    data = snapshot(store)
+    target.mkdir(mode=0o700)
+    for name, body in data.items():
+        (target / name).write_bytes(body)
+    require(snapshot(target) == data, "copy")
+
+
+def run(old, old_pin, new, new_pin):
+    os.umask(0o077)
+    root = Path(tempfile.mkdtemp(prefix="engine-preview-", dir="/private/tmp"))
+    print("Lab", root, flush=True)
+    scope = secrets.token_hex(16)
+    store = root / "store"
+    active = root / "active"
+    pins = {"A": old_pin, "B": new_pin}
+    require(old_pin != new_pin, "identical builds")
+    for slot, source in (("A", Path(old)), ("B", Path(new))):
+        require(source.name == "build_marlotte" and source.is_file() and not source.is_symlink(), "helper")
+        binary = root / slot
+        shutil.copyfile(source, binary)
+        require(digest(binary) == pins[slot], "wrong binary pin")
+        binary.chmod(0o500)
+
+    # Single controller. No background jobs. communicate closes stdin and
+    # waits for process exit before another request or switch can begin.
+    def call(slot, directory, request, create=False):
+        binary = root / slot
+        require(digest(binary) == pins[slot], "binary changed")
+        result = subprocess.run(
+            [binary, "create" if create else "open", directory, scope],
+            input=json.dumps(request).encode() + b"\n", capture_output=True, timeout=10,
+            cwd=root, env={"HOME": str(root), "TMPDIR": str(root), "PATH": "/usr/bin:/bin"},
+            check=True,
+        )
+        value = json.loads(result.stdout)
+        require(value["ok"] is True and value["replayed"] is False, "reply")
+        state = value["state"]
+        require(state["scope"] == scope and state["head"] == len(state["receipts"]), "scope/head")
+        return value
+
+    def health(slot, directory, expected):
+        before = snapshot(directory)
+        require(call(slot, directory, {"op": "read"}) == expected, "incompatible read")
+        require(snapshot(directory) == before, "read changed store")
+
+    def publish(slot, expected, phase):
+        # Record intent first. No automatic recovery or restart on a failed check.
+        record = {"phase": phase, "slot": slot, "sha256": pins[slot],
+                  "scope": scope, "head": expected["state"]["head"]}
+        (root / (phase + ".intent")).write_text(json.dumps(record))
+        health(slot, store, expected)
+        staged = root / (phase + ".next")
+        staged.write_text(slot)
+        os.replace(staged, active)
+        require(active.read_text() == slot, "selection")
+        health(active.read_text(), store, expected)
+        record["store"] = {k: hashlib.sha256(v).hexdigest() for k, v in snapshot(store).items()}
+        (root / (phase + ".ok")).write_text(json.dumps(record))
+        print("PASS", phase, slot, record["head"], record["sha256"], flush=True)
+
+    def command(op, head):
+        req = {"op": op, "scope": scope, "head": head, "id": secrets.token_hex(16)}
+        if op == "approve":
+            req["plan"] = 1
+        return req
+
+    def advance(slot, directory, req):
+        value = call(slot, directory, req)
+        require(value["state"]["receipts"][-1] ==
+                {"op": req["op"], "id": req["id"], "head": req["head"] + 1}, "receipt")
+        health(slot, directory, value)
+        return value
+
+    empty = call("A", store, {"op": "read"}, create=True)
+    require(empty["state"]["head"] == 0, "initial head")
+    publish("A", empty, "baseline")
+    planned = advance(active.read_text(), store, command("start", 0))
+    before = snapshot(store)
+    preview = root / "preview"
+    clone(store, preview)
+    health("B", preview, planned)
+    simulated = advance("B", preview, command("approve", 1))
+    health("A", preview, simulated)
+    require(snapshot(store) == before and active.read_text() == "A", "preview leaked")
+    print("PASS isolated candidate and previous reader on simulated approval", flush=True)
+    publish("B", planned, "activate")
+    approved = advance(active.read_text(), store, command("approve", 1))
+    require(approved != simulated, "preview receipt reused")
+    current = snapshot(store)
+    rollback = root / "rollback-check"
+    clone(store, rollback)
+    health("A", rollback, approved)
+    require(snapshot(store) == current and active.read_text() == "B", "rollback basis")
+    publish("A", approved, "rollback")
+    require(snapshot(store) == current, "approval lost")
+    print("PASS current SQLite and seal preserved byte for byte")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 5:
+        sys.exit(__doc__)
+    try:
+        run(*sys.argv[1:])
+    except Exception as error:
+        sys.exit(f"HELD ({error}). Retain this lab. Do not resume it.")

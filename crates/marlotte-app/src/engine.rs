@@ -1,15 +1,18 @@
 //! The real [`Engine`] the updater restarts: `fleet.status` over the Engine's socket, `SIGTERM` through `/bin/kill`, and a
-//! start the way any client starts the Engine, from beside this program. Never `launchctl kickstart`, which would miss an
-//! Engine a client started.
+//! start that keeps the Engine supervised the way it was. An Engine launchd ran (its pid is the login item's) comes back
+//! through `launchctl kickstart`; any other is started from beside this program, as a client starts one. A loaded login
+//! item alone does not mean launchd ran the Engine that answers, so it is never kickstarted on that alone.
 
+use std::cell::RefCell;
 use std::future::Future;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use marlotte_delivery::{Engine, EngineRestart, UpdateError, Updater};
 use marlotte_engine_api::{Call, EngineStatusOp, NoInput};
-use marlotte_engine_client::{find_engined, EngineClient};
+use marlotte_engine_client::{find_engined, EngineClient, Stopped, SystemLaunchctl};
 
 /// How long a stop waits for the old Engine to exit. It holds `fleet.lock` until it does, and an Engine started before
 /// then finds the lock held and exits.
@@ -20,16 +23,30 @@ const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// otherwise does nothing. The launch path calls it once `Updater::confirm_healthy` has returned, off the main thread:
 /// it can wait up to 15 seconds, for the old Engine to exit and the new one's socket to appear.
 pub fn restart_engine_after_update(updater: &Updater) -> Result<EngineRestart, UpdateError> {
-    updater.restart_engine(&SocketEngine)
+    match EngineClient::from_env() {
+        Ok(client) => updater.restart_engine(&SocketEngine::at(client)),
+        Err(e) => updater.restart_engine(&Unreachable(e.to_string())),
+    }
 }
 
 /// The Engine in its default home, reached over its socket.
-struct SocketEngine;
+struct SocketEngine {
+    client: EngineClient,
+    /// The `marlotte-fleetd` a client start runs: the one beside this app.
+    engined: Option<PathBuf>,
+    /// The Engine [`Engine::stop`] stopped, and how it had been started, for [`Engine::start`].
+    stopped: RefCell<Option<Stopped>>,
+}
+
+impl SocketEngine {
+    fn at(client: EngineClient) -> Self {
+        Self { client, engined: find_engined(), stopped: RefCell::new(None) }
+    }
+}
 
 impl Engine for SocketEngine {
     fn pid(&self) -> Result<u32, String> {
-        let client = EngineClient::from_env().map_err(|e| e.to_string())?;
-        let reply = block_on(client.call(Call::of::<EngineStatusOp>(&NoInput {})))?.map_err(|e| e.to_string())?;
+        let reply = block_on(self.client.call(Call::of::<EngineStatusOp>(&NoInput {})))?.map_err(|e| e.to_string())?;
         let status = reply.into_result::<EngineStatusOp>().map_err(|e| format!("fleet.status: {e}"))?;
         // `kill` reads 0 as this process group.
         match status.pid {
@@ -39,9 +56,12 @@ impl Engine for SocketEngine {
     }
 
     fn stop(&self, pid: u32) -> Result<(), String> {
-        // An Engine that exited since `fleet.status` is as good as stopped; the wait finds out either way.
-        kill("-TERM", pid)?;
-        let deadline = Instant::now() + STOP_WAIT;
+        let started = Instant::now();
+        let stopped = block_on(self.client.stop_to_restart(pid, &SystemLaunchctl, self.engined.as_deref(), STOP_WAIT))?
+            .map_err(|e| e.to_string())?;
+        *self.stopped.borrow_mut() = Some(stopped);
+        // `fleet.lock` is free; the process may still be on its way out.
+        let deadline = started + STOP_WAIT;
         while kill("-0", pid)? {
             if Instant::now() >= deadline {
                 return Err(format!("it was still running {} seconds after SIGTERM", STOP_WAIT.as_secs()));
@@ -52,8 +72,30 @@ impl Engine for SocketEngine {
     }
 
     fn start(&self) -> Result<(), String> {
-        let client = EngineClient::from_env().map_err(|e| e.to_string())?;
-        block_on(client.start_if_missing(find_engined().as_deref()))?.map(drop).map_err(|e| e.to_string())
+        let stopped = self.stopped.borrow().clone().ok_or("no Engine was stopped to start again")?;
+        let restarted = block_on(self.client.restart_after(Some(&stopped), &SystemLaunchctl, self.engined.as_deref()))?
+            .map_err(|e| e.to_string())?;
+        match restarted.mismatch {
+            None => Ok(()),
+            Some(mismatch) => Err(mismatch),
+        }
+    }
+}
+
+/// No Engine to ask, as no home could be found: [`Updater::restart_engine`] records why and stops nothing.
+struct Unreachable(String);
+
+impl Engine for Unreachable {
+    fn pid(&self) -> Result<u32, String> {
+        Err(self.0.clone())
+    }
+
+    fn stop(&self, _pid: u32) -> Result<(), String> {
+        Err(self.0.clone())
+    }
+
+    fn start(&self) -> Result<(), String> {
+        Err(self.0.clone())
     }
 }
 
@@ -83,21 +125,38 @@ mod tests {
     fn a_stop_returns_once_the_process_has_exited() {
         let pid = orphan();
         assert!(kill("-0", pid).unwrap(), "running before the stop");
-        SocketEngine.stop(pid).unwrap();
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        // Any file stands in for the `marlotte-fleetd` a restart would start; the stop runs none.
+        let engine = SocketEngine { engined: Some(std::env::current_exe().unwrap()), ..SocketEngine::at(EngineClient::at(home.path())) };
+        engine.stop(pid).unwrap();
         assert!(!kill("-0", pid).unwrap(), "gone once the stop returns");
+    }
+
+    #[test]
+    fn an_engine_that_could_not_be_started_again_is_not_stopped() {
+        let pid = orphan();
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let engine = SocketEngine { engined: None, ..SocketEngine::at(EngineClient::at(home.path())) };
+        let error = engine.stop(pid).unwrap_err();
+        assert!(kill("-0", pid).unwrap(), "still running after the refusal");
+        let _ = kill("-KILL", pid);
+        assert_eq!(
+            error,
+            "The Engine was not stopped, because it could not be started again: marlotte-fleetd is neither beside marlotte nor on PATH."
+        );
     }
 
     #[test]
     fn with_no_engine_there_is_no_pid_to_stop() {
         let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
-        let saved = std::env::var_os(marlotte_engine_client::HOME_ENV);
-        std::env::set_var(marlotte_engine_client::HOME_ENV, home.path());
-        let pid = SocketEngine.pid();
-        match saved {
-            Some(saved) => std::env::set_var(marlotte_engine_client::HOME_ENV, saved),
-            None => std::env::remove_var(marlotte_engine_client::HOME_ENV),
-        }
-        let error = pid.unwrap_err();
+        let error = SocketEngine::at(EngineClient::at(home.path())).pid().unwrap_err();
         assert!(error.starts_with("The Engine isn't running: nothing answers on "), "{error}");
+    }
+
+    #[test]
+    fn with_nothing_stopped_there_is_nothing_to_start() {
+        let home = tempfile::Builder::new().prefix("mf-").tempdir_in("/tmp").unwrap();
+        let error = SocketEngine::at(EngineClient::at(home.path())).start().unwrap_err();
+        assert_eq!(error, "no Engine was stopped to start again");
     }
 }

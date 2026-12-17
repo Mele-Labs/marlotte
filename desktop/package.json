@@ -1,0 +1,9 @@
+{
+  "name": "marlotte-development",
+  "version": "0.0.0",
+  "devDependencies": {
+    "electron": "45.7.0"
+  },
+  "private": true,
+  "main": "main.cjs"
+}

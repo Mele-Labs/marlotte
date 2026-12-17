@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
-    EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
+    EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
     ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet,
 };
 use rusqlite::{Connection, TransactionBehavior};
@@ -22,6 +22,11 @@ use crate::ids::ulid;
 use crate::retention::{self, Swept};
 use crate::store::{self, Internal};
 use crate::{events, reports, settings};
+
+#[cfg(voyage_offline)]
+mod crew;
+#[cfg(voyage_offline)]
+use marlotte_engine_api::crew as registry;
 
 /// The environment variable that moves the Engine's home, as tests do.
 pub const HOME_ENV: &str = "MARLOTTE_FLEET_HOME";
@@ -96,6 +101,28 @@ fn operations() -> Vec<Op> {
         op::<EventsSinceOp>(events::since),
         op::<SettingsGet>(settings::get),
         op::<SettingsSet>(settings::set),
+        #[cfg(voyage_offline)]
+        op::<registry::List>(crew::list),
+        #[cfg(voyage_offline)]
+        op::<registry::Set>(crew::set),
+        #[cfg(voyage_offline)]
+        op::<registry::Send>(crew::send),
+        #[cfg(voyage_offline)]
+        op::<registry::Read>(crew::inbox),
+        #[cfg(voyage_offline)]
+        op::<registry::Ack>(crew::ack),
+        #[cfg(voyage_offline)]
+        op::<registry::Presence>(crew::presence),
+        #[cfg(voyage_offline)]
+        op::<registry::Leave>(crew::leave),
+        #[cfg(voyage_offline)]
+        op::<registry::DeliveryStatus>(crew::delivery),
+        #[cfg(voyage_offline)]
+        op::<registry::Wake>(crew::wake),
+        #[cfg(voyage_offline)]
+        op::<registry::Wakes>(crew::wakes),
+        #[cfg(voyage_offline)]
+        op::<registry::TakeWake>(crew::take_wake),
     ]
 }
 
@@ -186,6 +213,8 @@ pub struct Engine {
     catalogue: OnceLock<Catalogue>,
     listeners: Mutex<Vec<(SubscriptionId, Listener)>>,
     next_listener: AtomicU64,
+    build: Option<EngineBuild>,
+    fleetd_sha256: Option<String>,
 }
 
 impl Engine {
@@ -200,6 +229,8 @@ impl Engine {
         DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
         let db = store::open(&home.join("fleet.sqlite"))?;
+        #[cfg(voyage_offline)]
+        crew::open(&db)?;
         Ok(Self {
             opened_at: clock.now(),
             home,
@@ -209,7 +240,17 @@ impl Engine {
             catalogue: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
             next_listener: AtomicU64::new(1),
+            build: None,
+            fleetd_sha256: None,
         })
+    }
+
+    /// Names the build of `marlotte-fleetd` that runs this Engine, and its binary's sha256, for `fleet.status`. The
+    /// service sets them once, before it serves; an Engine run in-process names none.
+    pub fn with_build(mut self, build: EngineBuild, fleetd_sha256: Option<String>) -> Self {
+        self.build = Some(build);
+        self.fleetd_sha256 = fleetd_sha256;
+        self
     }
 
     pub fn home(&self) -> &Path {
@@ -261,8 +302,14 @@ impl Engine {
             return refuse(&conn, receipt, EngineError::forbidden(op.name, permission.as_str()), now);
         }
         let key = call.idempotency_key.as_deref().filter(|_| op.mutating);
+        // Crew callers may enter through separate local connections. Resolve
+        // their cached replies only after acquiring the writer transaction.
+        #[cfg(voyage_offline)]
+        let early_key = key.filter(|_| !op.name.starts_with("crew."));
+        #[cfg(not(voyage_offline))]
+        let early_key = key;
         let canonical = key.map(|_| store::canonical(op.name, op.v, &call.input));
-        if let (Some(key), Some(canonical)) = (key, &canonical) {
+        if let (Some(key), Some(canonical)) = (early_key, &canonical) {
             match store::remembered(&conn, caller, key) {
                 Ok(None) => {}
                 Ok(Some(first)) if first.op != op.name || first.v != op.v => {
@@ -314,10 +361,32 @@ impl Engine {
         key: Option<(&str, &str)>,
     ) -> Result<(Reply, Vec<Event>), EngineError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
+        #[cfg(voyage_offline)]
+        if op.name.starts_with("crew.") {
+            crew::authorize(&tx, caller, op.name, op.mutating, key.map(|(id, _)| id))?;
+            if !input.is_object() {
+                return Err(EngineError::bad_input("", "Expected a crew object."));
+            }
+            if let Some((id, canonical)) = key {
+                if let Some(first) = store::remembered(&tx, caller, id)? {
+                    if first.op != op.name || first.v != op.v || first.call.as_deref() != Some(canonical) {
+                        return Err(EngineError::refused("idempotency_key_reused", "This key names a different call."));
+                    }
+                    return Ok((first.reply, Vec::new()));
+                }
+            }
+        }
+        // Receipt time records arrival. Crew eligibility must use the time
+        // after acquiring the writer, even when another connection delayed us.
+        #[cfg(voyage_offline)]
+        let eligibility_time = if op.name.starts_with("crew.") { self.clock.now() } else { now };
         let mut ctx = Ctx {
             engine: self,
             db: &tx,
             caller,
+            #[cfg(voyage_offline)]
+            now: eligibility_time,
+            #[cfg(not(voyage_offline))]
             now,
             events: Vec::new(),
             cleanup: Vec::new(),
@@ -413,6 +482,9 @@ impl Engine {
             attachment_bytes: store::attachment_bytes(conn)?,
             database_bytes: file_len("fleet.sqlite") + file_len("fleet.sqlite-wal"),
             cursor: events::head(conn)?,
+            build: self.build.clone(),
+            fleetd_sha256: self.fleetd_sha256.clone(),
+            schema: Some(store::schema(conn)?),
         })
     }
 }

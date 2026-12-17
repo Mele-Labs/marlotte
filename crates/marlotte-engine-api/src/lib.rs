@@ -5,6 +5,7 @@
 
 mod caller;
 mod events;
+#[allow(unexpected_cfgs)]
 mod ops;
 mod protocol;
 mod reports;
@@ -18,10 +19,7 @@ pub use events::{
     ReportCreatedData, ReportExpiredData, ReportPrunedData, REPORT_CREATED, REPORT_EXPIRED,
     REPORT_PRUNED, SETTINGS_CHANGED,
 };
-pub use ops::{
-    catalogue, Catalogue, CatalogueList, EventsSinceOp, EngineStatus, EngineStatusOp, NoInput, OpInfo,
-    Operation, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet,
-};
+pub use ops::*;
 pub use protocol::{Call, ErrorCode, EngineError, Receipt, Reply};
 pub use reports::{
     Attachment, AttachmentKind, Build, CreateReport, Created, ExpiredReport, ImageType, ListReports,
@@ -32,3 +30,7 @@ pub use settings::{
     SetSetting, Setting, SettingChanged, SettingSpec, Settings, ATTACHMENTS_MAX_BYTES,
     REPORT_MAX_AGE_DAYS, SETTINGS,
 };
+pub mod qualified;
+
+#[doc(hidden)]
+pub mod interaction;

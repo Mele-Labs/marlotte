@@ -1,0 +1,1505 @@
+import { messageBody } from '../components/presentation'
+import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
+import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
+import type { WorkView } from '../application/assignment'
+import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
+import { frame } from '../components/desktop'
+import { conversation, type Conversation } from '../application/turn'
+import type { Question, Snapshot, ComposerDraft } from '../application/turn'
+import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
+import { scale, notices, preferences, type PreferenceHost } from '../application/preferences'
+import { settings } from '../components/settings'
+
+type Place = 'home' | 'conversations'
+type Draft = {
+  text: string
+  start: number
+  end: number
+  direction: 'forward' | 'backward' | 'none'
+}
+type State = { schema: 1; revision: number; place: Place; outgoing?: { revision: number; source: Draft } } & Record<Place, Draft>
+type Reply = { profile: State; problem?: string; superseded?: boolean }
+declare global {
+  interface Window {
+    development: PreferenceHost & {
+      draft(): Promise<Reply>
+      save(data: State, source?: string): Promise<Reply>
+      follow(fn: (s: State) => void): () => void
+      menu(fn: (id: string) => void): () => void
+      displayed(): Promise<void>
+      history(): Promise<{ work?: WorkView; connection?: { account:string; plan:string; model:string; connection:string; failed?:boolean; fixture:boolean }; history: string; ship?: { id: string; name: string; history: string; destinations: Place[] } }>
+      readTurn(): Promise<Snapshot | null>
+      submit(text: string, revision: number): Promise<Question | false>
+      interrupt(attempt: string): Promise<string>
+      observe(fn: () => void): () => void
+      ready(): void
+    }
+    prepareClose(): Promise<boolean>
+  }
+}
+let journey: ReturnType<typeof attachJourney>
+const port = window.development
+const root = document.querySelector<HTMLElement>('main-host')!
+// A hidden frame can keep playing. Destroy its browsing context on close
+// or departure without granting the host access to the isolated player.
+new MutationObserver(changes => {
+  for (const change of changes) {
+    const el = change.target as HTMLElement
+    const closed = change.attributeName === 'open'
+      ? change.oldValue !== null && el.matches('details:not([open])')
+      : change.oldValue === null && el.hidden
+    if (!closed) continue
+    for (const frame of el.querySelectorAll<HTMLIFrameElement>('iframe[data-rich-evidence]')) {
+      if (/<(?:audio|video) controls/.test(frame.srcdoc)) frame.replaceWith(frame.cloneNode(false))
+    }
+  }
+}).observe(root, {subtree:true, attributeOldValue:true, attributeFilter:['open','hidden']})
+
+const editor = root.querySelector('textarea')!
+const status = root.querySelector('output')!
+const dialog = root.querySelector<HTMLDialogElement>('dialog')!
+let committing: Promise<unknown> | undefined
+const p = preferences({
+  read: port.read,
+  subscribe: port.subscribe,
+  commit(n, e) {
+    const task = port.commit(n, e)
+    committing = task
+    return task.finally(() => {
+      committing = undefined
+    })
+  },
+})
+function focusEditor() {
+  if (journey?.visible()) return journey.focus()
+  const collapsed = editor.closest('details:not([open])')
+  if (collapsed) collapsed.querySelector('summary')?.focus()
+  else editor.focus()
+}
+const panel = settings(root, p, 'Marlotte Development', focusEditor)
+let data: State, incoming: State | undefined, saving: Promise<void> | undefined
+let dirty = false,
+  blocked = false,
+  composing = false,
+  frozen = false
+const page = root.querySelector<HTMLElement>('.page')!
+const home = root.querySelector<HTMLElement>('.private')!
+const scope = root.querySelector<HTMLDialogElement>('dialog.scope')!
+const draft: ComposerDraft = { text: '', start: 0, end: 0, to: 'Codex', refs: [], participants: [] }
+let turn: Conversation
+let publishing: Promise<Question | false> | undefined
+let rotation: ReturnType<typeof publish>
+let staging: Draft | undefined
+let unsavedSource: string | undefined
+let reported = false
+let markup = ''
+let returned: { title: string; html: string } | undefined
+
+// Append new updates without replacing earlier disclosures or scroll positions.
+function syncUpdates(target: HTMLElement, html: string) {
+  const next = document.createElement('div')
+  next.innerHTML = html
+  const keep = new Set<string>()
+  for (const item of next.querySelectorAll<HTMLElement>('[data-returned]')) {
+    const key = item.dataset.returned!
+    keep.add(key)
+    const old = target.querySelector<HTMLElement>('[data-returned="' + key + '"]')
+    if (old) old.querySelector('p')!.textContent = item.querySelector('p')!.textContent
+    else target.append(item)
+  }
+  for (const item of target.querySelectorAll<HTMLElement>('[data-returned]'))
+    if (!keep.has(item.dataset.returned!)) item.remove()
+}
+let following = true
+// Visible for this send only. A local capture carries no execution evidence.
+let localSend: {text: string; count: number} | undefined
+let work: WorkView | undefined
+let stopping = false
+let workPosition: number | undefined
+let workProblem = ''
+function canAssign() {
+  return work && !workProblem && !work.prerequisite &&
+    (!work.exampleBody || work.exampleBody===editor.value) && ((work.snapshot.state==='idle' && !data.outgoing) || work.followUp) &&
+     !!editor.value.trim() && new TextEncoder().encode(editor.value).length<=4096
+}
+function displayWork(current:WorkView) {
+  const s=current.snapshot
+  const list=page.querySelector<HTMLElement>('.thread')!
+  const html=assignmentHTML(current,p.word)
+  if (html===markup) return
+  list.querySelector('.local-assignment')?.remove()
+  const prior=list.querySelector<HTMLDetailsElement>('.activity-line details')
+  const top=list.scrollTop
+  const focused=list.contains(document.activeElement) ? document.activeElement : null
+  const selection=getSelection()
+  const reading=selection && !selection.isCollapsed && list.contains(selection.anchorNode)
+  const next=list.cloneNode(false) as HTMLElement
+  next.innerHTML=html
+  const activity=next.querySelector<HTMLDetailsElement>('.activity-line details')
+  if (activity) activity.open=prior?.open ?? !!p.get('evidence')
+  const human=list.querySelector('.human'), incoming=next.querySelector('.human')
+  if (human && incoming && human.isEqualNode(incoming)) {
+    const old=list.querySelector('.response')!, response=next.querySelector('.response')!
+    const earlier=list.querySelector('.previous'), result=next.querySelector('.previous')
+    if (result && !earlier) human.after(result)
+    else if (!result) earlier?.remove()
+    else if (earlier) {
+      const expanded=earlier.querySelectorAll('details')
+      result.querySelectorAll('details').forEach((row,i)=>{row.open=!!expanded[i]?.open})
+      if (result.innerHTML!==earlier.innerHTML) earlier.replaceWith(result)
+    }
+    const retained=list.querySelector('.human ~ .human'), added=next.querySelector('.human ~ .human')
+    if (added && !retained) old.before(added)
+    else if (retained && !added) retained.remove()
+    else if (added && retained && !added.isEqualNode(retained)) retained.replaceWith(added)
+    // Append-only evidence keeps the original DOM ranges while the current
+    // status and available actions change. Never reuse across instructions.
+    const history=prior?.querySelector('ol'), updates=activity?.querySelector('ol')
+    if (prior && activity && history && updates && !!added===!!retained &&
+        [...history.children].every((el,i)=>el.isEqualNode(updates.children[i]))) {
+      old.setAttribute('data-activity',response.getAttribute('data-activity')!)
+      prior.querySelector('summary')!.replaceChildren(...activity.querySelector('summary')!.childNodes)
+      history.append(...[...updates.children].slice(history.children.length))
+      prior.querySelector('small')!.textContent=activity.querySelector('small')!.textContent
+      const line=prior.parentElement!, incomingLine=activity.parentElement!
+      const action=line.querySelector('button'), incomingAction=incomingLine.querySelector('button')
+      if (!incomingAction) action?.remove()
+      else if (!action) line.append(incomingAction)
+      else if (!action.isEqualNode(incomingAction)) action.replaceWith(incomingAction)
+      const before=[...line.parentElement!.children].slice(2)
+      const after=[...incomingLine.parentElement!.children].slice(2)
+      if (before.length!==after.length || before.some((el,i)=>!el.isEqualNode(after[i]))) {
+        for (const el of before) el.remove()
+        line.after(...after)
+      }
+    } else old.replaceWith(response)
+  } else list.replaceChildren(...next.childNodes)
+  markup=html
+  if (focused && !focused.isConnected) {
+    const stop=focused.matches('[data-do=stop-turn]') && list.querySelector<HTMLElement>('[data-do=stop-turn]')
+    ;(stop || list.querySelector<HTMLElement>('.activity-line summary') || list).focus({preventScroll:true})
+  }
+  if (reading || !running(s.state) || s.state==='blocked') following=false
+  list.scrollTop=following ? list.scrollHeight : top
+  page.querySelector<HTMLElement>('.announce')!.textContent=headline(current)
+  page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+1
+}
+function bound(view:WorkView) {
+  const s=view.snapshot
+  return Number.isSafeInteger(s.usage.attempts) && s.usage.attempts>=0 &&
+    (s.usage.tokens===null || (Number.isSafeInteger(s.usage.tokens) && s.usage.tokens>=0)) &&
+    Number.isSafeInteger(s.sequence) && s.sequence>=0 && s.instructions.length<=2 &&
+    (s.instructions[0]?.body ?? '')===s.objective &&
+    s.instructions.every((item,i)=>item.ship===s.ship && item.assignment===s.assignment &&
+      Number.isSafeInteger(item.revision) && item.revision>0 && item.intent==='desktop-'+item.revision &&
+      (!i || item.revision>s.instructions[i-1].revision) &&
+      s.events.some(event=>event.intent===item.intent && event.kind==='accepted'))
+}
+async function reconcileWork() {
+  const previous=work!
+  try {
+    const {work:next,ship}=await port.history()
+    if (!next || !ship || !bound(next)) throw Error()
+    const s=next.snapshot, prior=work!.snapshot
+    if (next.fixture!==work!.fixture || JSON.stringify(s.requirements)!==JSON.stringify(prior.requirements) ||
+        s.assignment!==prior.assignment || s.ship!==ship.id || prior.ship!==s.ship ||
+        s.repository!==prior.repository || s.base!==prior.base || s.environment!==prior.environment ||
+        s.destination!==prior.destination || s.agent!==prior.agent ||
+        s.connection!==prior.connection || (prior.objective && prior.objective!==s.objective) ||
+        prior.instructions.some((x,i)=>x.intent!==s.instructions[i]?.intent || x.body!==s.instructions[i]?.body)) throw Error()
+    if (s.sequence<prior.sequence) {
+      if (previous===work) throw Error()
+      return
+    }
+    const invalidated = s.state==='blocked' || s.state==='uncertain' || s.verification==='unknown'
+    if ((!invalidated && s.sequence===prior.sequence && JSON.stringify(s)!==JSON.stringify(prior)) ||
+      prior.events.some((x,i)=>JSON.stringify(x)!==JSON.stringify(s.events[i]))) throw Error()
+    work=next
+    workProblem=''
+  } catch {
+    if (previous===work) {
+      workProblem='Could not confirm the latest state. No request was repeated.'
+      // Keep the confirmed snapshot for comparison on reconnect.
+    }
+  }
+  refresh()
+}
+
+function unmatched() {
+  const prior = data.outgoing
+  if (work) return prior && !work.snapshot.instructions.some(item=>
+    item.revision===prior.revision && item.body===prior.source.text)
+  const q = turn.state.request
+  return prior && (q?.revision !== prior.revision || q.text !== prior.source.text)
+}
+function refreshBar() {
+  if (!turn || !data || page.hidden) return
+  const note = page.querySelector<HTMLElement>('#send-note')!
+  const retained = !work && turn.hidden() ? undefined : unsavedSource ??
+    (!publishing && unmatched() ? data.outgoing?.source.text : undefined)
+  if (retained) {
+    // Preserve exact whitespace and selection for copying during a hold.
+    const label = unsavedSource
+      ? 'Not sent. Copy this message before discarding local changes.'
+      : 'Submission unconfirmed. Retained message'
+    if (note.firstChild?.textContent !== label || note.lastElementChild?.textContent !== retained) {
+      const source = document.createElement('div')
+      source.className = 'prose'
+      source.style.maxHeight = '5em'
+      source.style.overflow = 'auto'
+      source.style.userSelect = 'all'
+      source.textContent = retained
+      note.replaceChildren(label, source)
+    }
+  } else if (work) {
+    const mismatch=work.exampleBody && editor.value && work.exampleBody!==editor.value
+    note.textContent = workProblem || work.prerequisite || (stopping?'Stop requested':
+      mismatch?'Use the exact instruction in Scope for this assignment.':
+      (work.snapshot.state==='idle' || work.followUp) ? (new TextEncoder().encode(editor.value).length>4096 ? 'Use up to 4,096 bytes.' : work.followUp?'One follow-up available. Only your new instruction is sent.':'') :
+      '')
+  } else {
+    note.textContent = journey ? 'Offline. Conversation drafts stay on this Mac.' : turn.historyNotice() ? '' : turn.problem() ||
+      (!turn.single && turn.active() && draft.text ? p.word('wait') : '')
+  }
+  note.classList.toggle('routine-wait', !work && !retained && !turn.problem())
+  note.classList.toggle('draft-hint', !retained && !workProblem && !work?.prerequisite && (!!work || !turn.problem()))
+  page.querySelector<HTMLButtonElement>('[data-do=send-turn]')!.disabled =
+    (work ? !canAssign() : !turn.canSend()) || unmatched() || !!publishing || blocked || frozen || composing
+  page.querySelector<HTMLButtonElement>('[data-do=scope-turn],[data-do=scope-work]')!.disabled = !work && !turn.canInspect()
+  const revise = page.querySelector<HTMLButtonElement>('[data-do=revise-turn]')
+  if (revise) revise.disabled = !!draft.text || blocked || frozen
+}
+function refresh() {
+  if (!turn || !data) return
+  // A withheld transcript is neither an empty Ship nor a source for a preview.
+  if (work) {
+    const link=home.querySelector<HTMLElement>('[data-return]')!
+    home.querySelector<HTMLElement>('[data-home-heading]')!.textContent = work.snapshot.objective ? 'Continue working' : 'Get started'
+    link.querySelector('strong')!.textContent=work.snapshot.objective || 'Development assignment'
+    link.querySelector('small')!.textContent=(work.fixture?'Offline example · ':'')+(workProblem || headline(work))
+    if (!page.hidden) {
+      displayWork(workProblem ? {fixture:work.fixture,snapshot:{...work.snapshot,
+        preview:null,state:'uncertain',verification:'unknown'}} : work)
+      refreshBar()
+    }
+    return
+  }
+  const last = turn.hidden() ? undefined : turn.rows().at(-1)
+  const link = home.querySelector<HTMLButtonElement>('[data-return]')!
+  home.querySelector('[data-home-heading]')!.textContent =
+    home.classList.contains('build-home') ? 'Marlotte' : last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
+  link.querySelector('strong')!.textContent =
+    last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
+  link.querySelector('small')!.textContent = journey ? 'Drafts only while offline' : turn.hidden() ? turn.historyNotice() || turn.problem() :
+    (last?.route ?? turn.route) + (data.conversations.text ? ' · Draft in progress' : '')
+  if (returned && !last && journey && turn.state.hold !== 'access' && turn.state.hold !== 'history') {
+    link.querySelector('strong')!.textContent = 'Crew updates'
+    link.querySelector('small')!.textContent = returned.title
+  }
+  if (page.hidden) return
+  const list = page.querySelector<HTMLElement>('.thread')!
+  if (returned && !last && journey && turn.state.hold !== 'access' && turn.state.hold !== 'history') {
+    let updates = list.querySelector<HTMLElement>('.rich-thread')
+    if (!updates) {
+      updates = document.createElement('section')
+      updates.className = 'rich-thread'
+      updates.append(document.createElement('h2'))
+      list.replaceChildren(updates)
+      list.scrollTop = 0
+      markup = ''
+    }
+    const title = page.querySelector<HTMLElement>('.talk > h1')!
+    title.textContent = 'Crew updates'
+    updates.querySelector('h2')!.textContent = returned.title
+    syncUpdates(updates, returned.html)
+    refreshBar()
+    return
+  }
+  const top = list.scrollTop
+  const selected = getSelection()
+  const reading = (!following && list.scrollHeight - list.scrollTop - list.clientHeight > 1) ||
+    (selected && !selected.isCollapsed && list.contains(selected.anchorNode))
+  // A reply is inserted above the live history. Preserve even a partially
+  // clipped event at the top, without pulling readers away from older text.
+  const viewport = list.getBoundingClientRect()
+  const evidence = reading && (selected && !selected.isCollapsed
+    ? selected.anchorNode?.parentElement?.closest('.activity-line ol li')
+    : [...list.querySelectorAll('article:last-child .activity-line details[open] li')].find(item => {
+        const box = item.getBoundingClientRect()
+        return box.top <= viewport.top + 1 && box.bottom > viewport.top
+      }))
+  const bounds = evidence && list.contains(evidence) ? evidence.getBoundingClientRect() : undefined
+  const previous = markup
+  if (previous && following && !reading) list.scrollTop = list.scrollHeight
+  markup = renderThread(page, turn, p.word, p, () => {}, markup, false,
+    localSend?.count === turn.rows().length ? localSend.text : undefined)
+  // The shared renderer follows the tail. On desktop a committed answer
+  // may span many screens. Reveal its beginning once, without taking focus.
+  if (previous && previous !== markup && !turn.hidden()) {
+    const answer = list.querySelector<HTMLElement>('article:last-child .answer.arrived')
+    if (reading) {
+      if (evidence && evidence.isConnected && bounds && bounds.bottom > viewport.top && bounds.top < viewport.bottom)
+        list.scrollTop += evidence.getBoundingClientRect().top - bounds.top
+      else list.scrollTop = top
+    } else if (answer) {
+      const response = answer.closest('.response')!
+      const start = list.getBoundingClientRect().top
+      const first = answer.firstElementChild ?? answer
+      const opening = first.getBoundingClientRect()
+      const speaker = response.getBoundingClientRect().top
+      const bottom = answer.getBoundingClientRect().bottom
+      if (opening.top < start || bottom > start + list.clientHeight) {
+        const required = answer.offsetHeight <= list.clientHeight ? bottom : opening.bottom
+        list.scrollTop += (required - speaker <= list.clientHeight ? speaker : opening.top) - start
+      }
+    }
+    following = list.scrollHeight - list.scrollTop - list.clientHeight <= 1
+    page.querySelector<HTMLElement>('.jump')!.hidden = following
+  }
+  if (turn.single && !reported && last?.reply) requestAnimationFrame(() => {
+    if (!reported && page.querySelector('.answer')?.getClientRects().length) {
+      reported = true
+      void port.displayed()
+    }
+  })
+  refreshBar()
+}
+async function publish(text: string) {
+  // Rotate before yielding to Chromium. drain() still owns the source
+  // until its last write finishes. Subsequent input belongs to staging.
+  staging = { text: '', start: 0, end: 0, direction: 'none' }
+  turn.state.revision++
+  Object.assign(draft, staging)
+  panel.forgetSelection()
+  editor.value = ''
+  editor.setSelectionRange(0, 0)
+  const fail = (problem?: string) => {
+    // A failed source save may have no durable copy. Keep both texts
+    // available under the existing hold until deliberate discard.
+    unsavedSource = text
+    data.conversations = staging!
+    staging = undefined
+    dirty = true
+    if (blocked) refreshBar()
+    else hold(problem === 'stale' ? notices.draftConflict : notices.draftHold)
+    return false as const
+  }
+  if (saving) await saving
+  if (blocked) return fail()
+  if (dirty || saving || data.place !== 'conversations' ||
+      text !== data.conversations.text) return fail()
+  status.textContent = notices.savingDraft
+  const revision = data.revision
+  const next = staging
+  let reply: Reply
+  try {
+    reply = await port.save({ ...data, conversations: next }, text)
+  } catch {
+    return fail()
+  }
+  if (reply.problem) return fail(reply.problem)
+  data = reply.profile
+  data.conversations = staging
+  staging = undefined
+  const result = port.submit(text, revision)
+  if (data.conversations !== next) save(true)
+  else if (next.text) saved()
+  else status.textContent = ''
+  applyIncoming()
+  // Navigation depends on the saved rotation and dispatch order, not
+  // the Engine receipt. Keep the receipt pending for Send and shutdown.
+  return { result }
+}
+async function connect() {
+  const { history, ship, connection, work:enrolled } = await port.history()
+  if (enrolled && (connection || !bound(enrolled) || !ship || ship.id!==enrolled.snapshot.ship)) throw Error('Unbound assignment')
+  work=enrolled
+  if (ship && (history !== ship.history || ship.destinations.join() !== 'home,conversations'))
+    throw Error('Unbound workspace')
+  frame(root, ship?.name ?? 'Marlotte Development')
+  turn = conversation({revision: 0, sequence: 0, grant: 0}, {
+    route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : (window as Window & {offlineVoyage?: Port}).offlineVoyage?.operator ? 'Crew · Draft only' : 'Fictional Codex · workspace',
+    capacity: connection ? 1 : 12,
+    read: port.readTurn,
+    capture(text) {
+      localSend = {text, count: turn.rows().length}
+      rotation = publish(text)
+      publishing = rotation.then(sent => sent && sent.result).finally(() => {
+        localSend = undefined
+        publishing = undefined
+        refreshBar()
+      })
+      refresh()
+      return publishing
+    },
+    stopAttempt: port.interrupt,
+    changed() {},
+  }, { authority: 'owner', engine: 'studio', history, stream: 'ship' }, () => draft, () => {})
+  page.innerHTML = thread(turn, p.word)
+  const subject = page.querySelector('h1')!
+  subject.replaceChildren(subject.firstElementChild!)
+  if (work) {
+    page.querySelector<HTMLElement>('.recipient small')!.textContent=work.snapshot.connection
+    subject.removeAttribute('data-word')
+    subject.textContent='Development · '+work.snapshot.repository
+    const inspectScope=page.querySelector<HTMLElement>('[data-do=scope-turn]')!
+    inspectScope.dataset.do='scope-work'
+    inspectScope.textContent='Scope'
+  }
+  if (connection) {
+    const details = document.createElement('small')
+    details.textContent = connection.failed ? 'Temporary connection unavailable. Check the session before sending anything else.' :
+      [connection.fixture ? 'Simulation' : connection.connection, connection.account,
+        connection.plan, connection.model, connection.fixture ? 'Offline' : 'Existing credits may be used.'].join(' · ')
+    details.style.whiteSpace = 'normal'
+    details.style.overflowWrap = 'anywhere'
+    subject.append(details)
+  }
+  const feedback = document.createElement('div')
+  feedback.className = 'feedback'
+  const note = page.querySelector<HTMLElement>('#send-note')!
+  note.before(feedback)
+  feedback.append(note)
+  const context = document.createElement('div')
+  context.className = 'writing-context'
+  feedback.before(context)
+  context.append(feedback, page.querySelector('.jump')!)
+  const placeholder = page.querySelector('textarea')!
+  placeholder.remove()
+  const list = page.querySelector<HTMLElement>('.thread')!
+  const jump = page.querySelector<HTMLElement>('.jump')!
+  let mark: {target: Range | Element; offset: number; width: number; scale: string} | undefined
+  const gap = () => list.scrollHeight - list.scrollTop - list.clientHeight
+  const selected = () => {
+    const s = getSelection()
+    return s && !s.isCollapsed && list.contains(s.anchorNode) ? s : undefined
+  }
+  function remember() {
+    mark = undefined
+    if (following || !list.scrollTop || page.hidden) return
+    const box = list.getBoundingClientRect()
+    const selection = selected()
+    const block = selection?.anchorNode?.parentElement?.closest('pre')
+    // Remember the visible text, not a proportion of a changing transcript.
+    // A code scroller owns its horizontal position independently.
+    let target: Range | Element | undefined
+    if (block && block.getBoundingClientRect().bottom > box.top &&
+        block.getBoundingClientRect().top < box.bottom) target = block
+    else {
+      const text = document.caretRangeFromPoint(box.left + list.clientWidth / 2, box.top + 2)
+      if (text && list.contains(text.startContainer) && text.startContainer.nodeType === Node.TEXT_NODE)
+        target = text.startContainer.parentElement?.closest('pre') ?? text
+    }
+    if (target) mark = {target, offset: target.getBoundingClientRect().top - box.top,
+      width: list.clientWidth, scale: getComputedStyle(list).fontSize}
+  }
+  function updateReturn() {
+    if (page.hidden) return
+    jump.hidden = gap() <= 1
+    following = jump.hidden && !selected()
+    remember()
+  }
+  let disclosed: {details: HTMLDetailsElement; top: number} | undefined
+  list.addEventListener('click', ev => {
+    const summary = (ev.target as Element).closest('.activity-line summary, .review summary')
+    const details = summary?.closest('details')
+    if (!details) return
+    if (!details.open && following) disclosed = {details, top: list.scrollTop}
+    following = false
+    requestAnimationFrame(() => {
+      if (!details.open && disclosed?.details === details) {
+        if (Math.abs(list.scrollTop - disclosed.top) <= 1 && !selected()) list.scrollTop = list.scrollHeight
+        disclosed = undefined
+      }
+      updateReturn()
+    })
+  })
+  list.onscroll = () => {
+    if (mark && mark.width !== list.clientWidth) return
+    updateReturn()
+  }
+  new ResizeObserver(() => {
+    if (page.hidden) return
+    if (following && !selected()) list.scrollTop = list.scrollHeight
+    else if (mark && (mark.width !== list.clientWidth || mark.scale !== getComputedStyle(list).fontSize)) {
+      const {target, offset} = mark
+      if (list.contains(target instanceof Range ? target.startContainer : target))
+        list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - offset
+    }
+    // Keep the return action in flow, away from the text and focus rings.
+    requestAnimationFrame(updateReturn)
+  }).observe(list)
+  // An input can resize the scrollport before the next paint. Follow
+  // synchronously so even the first frame keeps the current action visible.
+  editor.addEventListener('input', () => {
+    if (page.hidden || composing) return
+    if (following && !selected()) list.scrollTop = list.scrollHeight
+    updateReturn()
+  })
+  const send = () => {
+    if (blocked || composing || publishing || frozen || page.hidden || unmatched()) return
+    capture()
+    if (work) {
+      if (!canAssign()) return
+      following=true
+      // This echo has no work identity or evidence. Discard it on the
+      // first changed projection, or on settlement if nothing was admitted.
+      const opening = list.querySelector<HTMLElement>('.opening')
+      if (opening) opening.hidden = true
+      list.insertAdjacentHTML('beforeend', pendingTurn(turn, p.word, editor.value))
+      const echo = list.lastElementChild!
+      echo.classList.add('local-assignment')
+      list.scrollTop = list.scrollHeight
+      rotation=publish(editor.value)
+      publishing=rotation.then(r=>r && r.result).catch(()=>false as const).finally(async()=>{
+        await reconcileWork()
+        echo.remove()
+        if (opening) opening.hidden = false
+        updateReturn()
+        publishing=undefined
+        refreshBar()
+      })
+      refreshBar()
+      editor.focus()
+      return
+    }
+    if (turn.canSend()) {
+      following = true
+      list.scrollTop = list.scrollHeight
+    }
+    turn.send()
+    refreshBar()
+    editor.focus()
+  }
+  editor.onkeydown = (ev) => {
+    if (!page.hidden && ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing &&
+        ev.keyCode !== 229 && !composing) {
+      ev.preventDefault()
+      if (!ev.repeat && (!(connection || (work && !work.fixture)) || ev.isTrusted)) send()
+    }
+  }
+  page.onclick = (ev) => {
+    const control = (ev.target as Element).closest<HTMLButtonElement>('button[data-do]')
+    if (!control || frozen || ((connection || (work && !work.fixture)) && !ev.isTrusted && ['send-turn','stop-turn'].includes(control.dataset.do ?? ''))) return
+    switch (control.dataset.do) {
+      case 'send-turn': send(); break
+      case 'observe-work': if(work) void reconcileWork(); break
+      case 'stop-turn':
+        if (!work) turn.stop()
+        else if (!stopping && work.snapshot.attempt && running(work.snapshot.state)) {
+          stopping=true
+          refreshBar()
+          void port.interrupt(work.snapshot.attempt).then(reconcileWork,()=>{
+            workProblem='Stop unconfirmed. Work may still be running.'
+          }).finally(()=>{stopping=false;refresh()})
+        }
+        break
+      case 'scope-work':
+      case 'scope-turn': {
+        if (work) {
+          const s=work.snapshot
+          if (work.disposable) scope.innerHTML=disposableScope(work)
+          else scope.textContent=s.repository+' · '+s.base+' · '+s.agent+' · '+s.connection+' · '+s.destination+' · '+s.requirements.join(' · ')+
+            (work.fixture?' · Offline simulation. No repository access.':'')+
+            (work.exampleBody?' · Example instruction · '+work.exampleBody:'')
+        } else {
+          if (!turn.canInspect()) return
+          scope.innerHTML = inspect(turn, editor.value)
+        }
+        scope.setAttribute('aria-label', p.word('scope'))
+        const close = document.createElement('button')
+        close.textContent = p.word('close')
+        close.onclick = () => scope.close()
+        scope.append(close)
+        scope.showModal()
+        break
+      }
+      case 'revise-turn': {
+        const last = turn.rows().at(-1)
+        if (!blocked && !editor.value && last) {
+          editor.value = last.text
+          capture()
+          editor.focus()
+        }
+        break
+      }
+      case 'jump-turn':
+        following = true
+        list.scrollTop = list.scrollHeight
+        list.focus({preventScroll:true})
+    }
+  }
+  if (work) {
+    port.observe(()=>void reconcileWork())
+    // Close the gap between initial history and subscription, without dispatch.
+    await reconcileWork()
+    return
+  }
+  turn.listen(refresh)
+  port.observe(() => void turn.check())
+  await turn.check()
+}
+const saveLine = status.parentElement!
+let confirmation: number | undefined
+function saved() {
+  clearTimeout(confirmation)
+  status.textContent = p.word('saved')
+  confirmation = window.setTimeout(() => {
+    if (!blocked && status.textContent === p.word('saved')) status.textContent = ''
+  }, 1600)
+}
+function placeFeedback() {
+  const notes = home.querySelector('details')
+  if (page.hidden && notes) notes.after(saveLine)
+  else if (page.hidden) home.after(saveLine)
+  else if (blocked) page.querySelector('.feedback')!.append(saveLine)
+  else page.querySelector('.composer .grow')!.before(saveLine)
+}
+function placeEditor() {
+  const talking = data.place === 'conversations'
+  if (work && !page.hidden && !talking)
+    workPosition=page.querySelector<HTMLElement>('.thread')!.scrollTop
+  home.hidden = talking
+  page.hidden = !talking
+  placeFeedback()
+  if (talking) {
+    const bar = page.querySelector<HTMLElement>('.composer')!
+    if (!bar.contains(editor)) {
+      bar.prepend(editor)
+      editor.rows = 2
+      editor.dataset.aria = 'draft'
+      editor.dataset.recipient = ''
+      editor.setAttribute('aria-describedby', 'send-note')
+      panel.apply()
+    }
+    Object.assign(draft, data.conversations)
+    refresh()
+  } else if (!home.contains(editor)) {
+    home.querySelector('.privacy')!.before(editor)
+    delete editor.dataset.aria
+    delete editor.dataset.recipient
+    if (home.classList.contains('build-home')) editor.setAttribute('aria-describedby', 'personal-privacy')
+    else editor.removeAttribute('aria-describedby')
+    editor.removeAttribute('aria-label')
+    editor.placeholder = 'Write a note for yourself'
+    refresh()
+  } else refresh()
+}
+function show() {
+  placeEditor()
+  // A newly hydrated draft owns its selection, even if the text is identical.
+  panel.forgetSelection()
+  const d = data[data.place]
+  editor.value = d.text
+  const preview = home.querySelector<HTMLDetailsElement>('.rich-notes')
+  if (preview?.open) preview.open = false
+  editor.setSelectionRange(d.start, d.end, d.direction)
+  if (work) {
+    refreshBar()
+    if (!page.hidden && workPosition!==undefined) {
+      const list=page.querySelector<HTMLElement>('.thread')!
+      following=false
+      list.scrollTop=workPosition
+      workPosition=undefined
+      page.querySelector<HTMLElement>('.jump')!.hidden=list.scrollHeight<=list.clientHeight+list.scrollTop+1
+    }
+  }
+  root.querySelector<HTMLElement>('.current')!.dataset.word = data.place
+  root.querySelector('.current')!.textContent = p.word(data.place)
+  for (const btn of root.querySelectorAll<HTMLElement>('[data-place],[data-link]')) {
+    if ((btn.dataset.place ?? btn.dataset.link) === data.place) btn.setAttribute('aria-current', 'page')
+    else btn.removeAttribute('aria-current')
+  }
+  journey?.select()
+}
+function paint() {
+  document.documentElement.dataset.theme = String(p.get('theme'))
+  root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
+  panel.apply()
+  refresh()
+  root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
+    ? notices.profileHold
+    : ''
+}
+function hold(message: string) {
+  blocked = true
+  refreshBar()
+  editor.readOnly = true
+  status.textContent = message
+  status.dataset.hold = 'true'
+  placeFeedback()
+  root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = false
+  root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = !dirty
+}
+function hydrate(state: State) {
+  if (!data) {
+    incoming = state
+    return
+  }
+  if (state.revision <= data.revision || blocked) return
+  if (dirty || saving || composing || staging) {
+    incoming = state
+    return
+  }
+  data = state
+  status.textContent = ''
+  show()
+}
+function applyIncoming() {
+  if (incoming) {
+    const next = incoming
+    incoming = undefined
+    hydrate(next)
+  }
+}
+function save(flush = false, announce = true) {
+  if (blocked || (frozen && !flush)) return
+  dirty = true
+  status.textContent = announce ? notices.savingDraft : ''
+  if (saving) return
+  saving = drain().finally(() => {
+    saving = undefined
+    applyIncoming()
+  })
+}
+async function drain() {
+  try {
+    while (dirty && !blocked) {
+      dirty = false
+      const savingDraft = structuredClone(data)
+      const reply = await port.save(savingDraft)
+      if (reply.superseded) {
+        // Another view consumed this selection's source. Its authoritative
+        // cleared draft arrives through follow. Never acknowledge a stale save.
+        if (!incoming || reply.profile.revision > incoming.revision) incoming = reply.profile
+        if (data.place === savingDraft.place && data.home.text === savingDraft.home.text &&
+            data.conversations.text === savingDraft.conversations.text) {
+          dirty = false
+          status.textContent = ''
+          return
+        }
+        // Preserve any edits that arrived while waiting for the other view.
+        dirty = true
+        hold(notices.draftConflict)
+        return
+      }
+      if (reply.problem) {
+        dirty = true
+        hold(reply.problem === 'stale' ? notices.draftConflict : notices.draftHold)
+        return
+      }
+      data.revision = reply.profile.revision
+    }
+    if (status.textContent && !blocked) saved()
+  } catch {
+    dirty = true
+    hold(notices.draftHold)
+  }
+}
+function capture() {
+  if (blocked || composing || frozen) return
+  const d = staging ?? data[data.place]
+  const next = {
+    text: editor.value,
+    start: editor.selectionStart,
+    end: editor.selectionEnd,
+    direction: editor.selectionDirection,
+  }
+  if (JSON.stringify(d) === JSON.stringify(next)) return
+  if (data.place === 'conversations') {
+    if (d.text !== next.text) {
+      // A multiline insertion can outrun Chromium's content-sized layout.
+      // Reveal only a newly edited tail, never a selection or restored draft.
+      if (next.start === next.end && next.end === next.text.length && next.text)
+        editor.scrollTop = editor.scrollHeight
+      turn.state.revision++
+      turn.edit()
+    }
+    Object.assign(draft, next)
+    refreshBar()
+  }
+  if (staging) {
+    staging = next
+    return
+  }
+  data[data.place] = next
+  save()
+}
+window.prepareClose = async () => {
+  if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
+  capture()
+  frozen = true
+  editor.readOnly = true
+  await Promise.allSettled([saving, committing, publishing])
+  if (saving) await saving
+  return !dirty
+}
+async function start() {
+  const stop = port.follow(hydrate)
+  const [r] = await Promise.all([port.draft(), p.reload()])
+  await connect()
+  data = r.profile
+  if (incoming) {
+    hydrate(incoming)
+    incoming = undefined
+  }
+  panel.attach()
+  p.listen(paint)
+  paint()
+  show()
+  if (r.problem) hold(notices.draftHold)
+  editor.oninput = capture
+  editor.onselect = capture
+  editor.onblur = capture
+  editor.addEventListener('compositionstart', () => {
+    composing = true
+    refreshBar()
+  })
+  editor.addEventListener('compositionend', () => {
+    composing = false
+    capture()
+    refreshBar()
+  })
+  for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-place]'))
+    btn.onclick = async () => {
+      if (blocked || frozen || composing) return
+      capture()
+      if (staging) await rotation
+      // A failed write must leave the affected draft visible for copying.
+      // A second click or a new edit can start a different write while waiting.
+      if (saving) await saving
+      if (saving || dirty || blocked || frozen || composing || staging) return
+      journey?.leave()
+      data.place = btn.dataset.place as Place
+      show()
+      save(false, false)
+      focusEditor()
+    }
+  root.querySelector<HTMLButtonElement>('[data-discard]')!.onclick = async () => {
+    const r = await port.draft()
+    dirty = false
+    unsavedSource = undefined
+    data = r.profile
+    show()
+    root.querySelector<HTMLButtonElement>('[data-discard]')!.hidden = true
+    if (!r.problem) {
+      blocked = false
+      delete status.dataset.hold
+      editor.readOnly = false
+      refreshBar()
+      root.querySelector<HTMLButtonElement>('[data-copy]')!.hidden = true
+      status.textContent = ''
+    }
+  }
+  root.querySelector<HTMLButtonElement>('[data-copy]')!.onclick = () => {
+    const notes = editor.closest('details')
+    if (notes) notes.open = true
+    editor.focus()
+    editor.select()
+  }
+  journey = attachJourney(root, async () => {
+    if (blocked || frozen || composing) return false
+    capture()
+    if (staging) await rotation
+    if (saving) await saving
+    return !(saving || dirty || blocked || frozen || composing || staging)
+  })
+  if (journey) refresh()
+  const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
+  toolbar.onclick = () => panel.open(undefined, toolbar)
+  const trigger = root.querySelector<HTMLButtonElement>('header .ship')!
+  const menu = root.querySelector<HTMLElement>('#destinations')!
+  const items = [...menu.querySelectorAll<HTMLButtonElement>('button')]
+  const dismiss = (back = true) => {
+    menu.hidden = true
+    trigger.setAttribute('aria-expanded', 'false')
+    if (back) trigger.focus()
+  }
+  const reveal = (last = false) => {
+    menu.hidden = false
+    trigger.setAttribute('aria-expanded', 'true')
+    const visible=items.filter(item=>!item.hidden)
+    visible[last ? visible.length - 1 : 0].focus()
+  }
+  trigger.onclick = () => menu.hidden ? reveal() : dismiss()
+  trigger.onkeydown = ev => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault()
+      reveal(ev.key === 'ArrowUp')
+    }
+  }
+  menu.onkeydown = ev => {
+    const step = ev.key === 'ArrowDown' ? 1 : ev.key === 'ArrowUp' ? -1 : 0
+    if (ev.key === 'Escape') dismiss()
+    else if (step) {
+      const visible=items.filter(item=>!item.hidden)
+      visible[(visible.indexOf(document.activeElement as HTMLButtonElement)+step+visible.length)%visible.length].focus()
+    }
+    else return
+    ev.preventDefault()
+  }
+  for (const type of ['pointerdown', 'focusin'])
+    document.addEventListener(type, ev => {
+      const node = ev.target as Node
+      if (!menu.hidden && !menu.contains(node) && !trigger.contains(node)) dismiss(false)
+    })
+  const visit = (id: string) => root.querySelector<HTMLButtonElement>('[data-place=' + id + ']')!.click()
+  for (const item of items) if (item !== journey?.menu) item.onclick = () => {
+    dismiss()
+    if (item.dataset.link === 'settings') panel.open(undefined, trigger)
+    else visit(item.dataset.link!)
+  }
+  root.querySelector<HTMLButtonElement>('[data-return]')!.onclick = () => visit('conversations')
+  port.menu((id) => {
+    if (id === 'resume') {
+      frozen = false
+      editor.readOnly = blocked
+      refreshBar()
+      return
+    }
+    if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
+    if (id === 'settings' || id === 'search') {
+      const origin = document.activeElement
+      panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
+      if (id === 'search') dialog.querySelector<HTMLInputElement>('[data-filter]')?.focus()
+    } else {
+      const v = Number(p.get('scale'))
+      const value =
+        id === 'normal' ? scale.initial : v + (id === 'larger' ? scale.step : -scale.step)
+      if (value >= scale.min && value <= scale.max)
+        void panel.update({ id: 'scale', scope: 'device', value })
+    }
+  })
+  window.addEventListener('pagehide', () => {
+    stop()
+    p.stop()
+  })
+  window.addEventListener('focus', () => {
+    void p.reload().then(paint)
+  })
+  focusEditor()
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+  port.ready()
+}
+void start()
+
+type Port = {
+  operator?: boolean
+  act?(action: string, head: number, goal?: string): Promise<boolean>
+  observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | null>
+  buildPlan: boolean
+  account(action: string, head: number): Promise<boolean>
+  read(): Promise<Journey | BuildJourney | null>
+  command(op: string, head: number): Promise<boolean | 'cancelled'>
+  file(op: string, attempt: string, manifest: string, index: number): Promise<string | boolean>
+  close(): Promise<void>
+  changed(fn: () => void): () => void
+  dismissed(fn: (reason: string) => void): () => void
+}
+function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
+  const port = (window as Window & { offlineVoyage?: Port }).offlineVoyage
+  if (!port) return
+  const get = (s: string) => root.querySelector<HTMLElement>(s)!
+  const home = get('.private'),
+    page = get('.page'),
+    main = get('main'),
+    path = get('.current')
+  const pane = document.createElement('section')
+  pane.className = 'journey'
+  pane.hidden = true
+  pane.tabIndex = -1
+  main.append(pane)
+  const heading = document.createElement('h2')
+  heading.textContent = 'Voyages'
+  const entry = document.createElement('button')
+  entry.className = 'nav'
+  entry.innerHTML = port.buildPlan ? buildRoute : route
+  const rail = entry.cloneNode(true) as HTMLButtonElement
+  const menu = entry.cloneNode(true) as HTMLButtonElement
+  menu.setAttribute('role', 'menuitem')
+  menu.dataset.journeyLink = 'true'
+  home.querySelector('h2')!.before(heading, entry)
+  const context = document.createElement('p')
+  const goal = document.createElement('p')
+  const crewPage = document.createElement('details')
+  crewPage.className = 'rich-page'
+  crewPage.hidden = true
+  crewPage.innerHTML = '<summary>Voyage report · Read only</summary><h3></h3>'
+  if (port.buildPlan) {
+    home.classList.add('build-home')
+    const title = get('[data-home-heading]')
+    title.textContent = 'Marlotte'
+    const voyages = document.createElement('section')
+    const pages = document.createElement('section')
+    const notes = document.createElement('details')
+    const summary = document.createElement('summary')
+    const label = home.querySelector('label[for=private]')!
+    label.removeAttribute('data-word')
+    label.textContent = 'Personal notes'
+    label.setAttribute('hidden', '')
+    summary.textContent = 'Personal notes · Only me'
+    const pageHeading = label.closest('h2')!
+    const privacy = get('.privacy')
+    privacy.id = 'personal-privacy'
+    privacy.textContent = 'This test profile is temporary. Keep a copy of anything important.'
+    notes.append(summary, label)
+    if (home.contains(editor)) {
+      editor.setAttribute('aria-describedby', privacy.id)
+      notes.append(editor)
+    }
+    notes.append(privacy)
+    pageHeading.textContent = 'Pages'
+    pages.append(pageHeading, notes)
+    if (port.operator) {
+      const preview = document.createElement('details')
+      preview.className = 'rich-notes'
+      preview.innerHTML = '<summary>Preview personal notes</summary><div class="rich-body"></div>'
+      const paintNote = () => {
+        const area = preview.querySelector<HTMLElement>('.rich-body')!
+        area.innerHTML = preview.open && notes.contains(editor) && home.hidden === false
+          ? messageBody(editor.value) || '<p>No notes yet.</p>' : ''
+      }
+      preview.ontoggle = paintNote
+      editor.addEventListener('input', paintNote)
+      notes.append(preview)
+      pages.append(crewPage)
+    }
+    goal.id = 'build-goal'
+    voyages.append(heading, goal, entry)
+    const columns = document.createElement('div')
+    columns.className = 'home-columns'
+    columns.append(pages, voyages)
+    home.append(columns)
+    placeFeedback()
+    context.id = 'build-status'
+    entry.setAttribute('aria-describedby', goal.id + ' ' + context.id)
+    entry.after(context)
+    context.setAttribute('role', 'status')
+    entry.disabled = true
+    rail.hidden = menu.hidden = true
+  }
+  get('nav').append(rail)
+  get('[data-link=settings]').before(menu)
+  const layer = document.createElement('dialog')
+  layer.className = 'inspection'
+  layer.setAttribute('aria-label', 'Evidence preview')
+  layer.innerHTML = '<div><b>Agent presentation · Offline</b><button>Close</button></div>'
+  root.append(layer)
+  const note = document.createElement('p')
+  note.setAttribute('role', 'status')
+  let state: Journey | BuildJourney | null = null,
+    revision = 0,
+    pending = false,
+    opener: HTMLButtonElement | undefined
+  function dismiss(reason: string) {
+    if (!layer.open) return
+    layer.close()
+    note.textContent =
+      reason === 'closed'
+        ? ''
+        : reason === 'expired'
+          ? 'Preview expired. Open again to restart.'
+          : 'Preview unavailable. Check the evidence before retrying.'
+    if (opener?.isConnected) opener.focus({ preventScroll: true })
+    else pane.focus({ preventScroll: true })
+    opener = undefined
+  }
+  layer.querySelector('button')!.onclick = () => void port.close()
+  layer.oncancel = (e) => {
+    e.preventDefault()
+    void port.close()
+  }
+  function select() {
+    if (pane.hidden) return
+    if (!blocked && status.textContent === p.word('saved')) status.textContent = ''
+    home.hidden = true
+    page.hidden = true
+    path.removeAttribute('data-word')
+    path.textContent = port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
+    for (const el of root.querySelectorAll('[data-place],[data-link]'))
+      el.removeAttribute('aria-current')
+    for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
+  }
+  let scroll = 0
+  function leave() {
+    if (!pane.hidden) scroll = main.scrollTop
+    pane.hidden = true
+    for (const el of [rail, menu]) el.removeAttribute('aria-current')
+  }
+  const visit = async () => {
+    get('#destinations').hidden = true
+    get('.ship').setAttribute('aria-expanded', 'false')
+    if (!(await canLeave())) return
+    pane.hidden = false
+    select()
+    pane.focus({ preventScroll: true })
+    main.scrollTop = scroll
+  }
+  entry.onclick = rail.onclick = menu.onclick = visit
+  if (port.operator) {
+    pane.onclick = event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
+      if (button?.dataset.operatorAction === 'plan' && port.act) {
+        const input = pane.querySelector<HTMLTextAreaElement>('#operator-goal')!
+        const value = input.value.trim()
+        if (!value || /[\p{C}\p{Zl}\p{Zp}]/u.test(value) || new TextEncoder().encode(value).length > 512) {
+          input.setCustomValidity('Enter a one-line goal of up to 512 bytes.')
+          input.oninput = () => input.setCustomValidity('')
+          input.reportValidity()
+          return
+        }
+        button.disabled = input.disabled = true
+        button.textContent = 'Preparing plan…'
+        void port.act('plan', 0, value).then(ok => {
+          if (!ok && button.isConnected) void observe()
+        }).catch(() => void observe())
+        return
+      }
+      const head = button?.closest<HTMLElement>('[data-operator]')?.dataset.head
+      if (!button || !head || !port.act) return
+      void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
+    }
+    let generation = 0
+    const observe = async () => {
+      const current = ++generation
+      const data = await port.observe().catch(() => null)
+      if (generation !== current) return
+      const html = data && 'steps' in data ? crewUpdates(data) : ''
+      returned = html && data && 'goal' in data ? { title: data.goal, html } : undefined
+      crewPage.hidden = !returned
+      crewPage.querySelector('h3')!.textContent = returned?.title ?? ''
+      syncUpdates(crewPage, html)
+      if (!returned) page.querySelector('.rich-thread')?.remove()
+      refresh()
+      const focused = pane.querySelector<HTMLButtonElement>('[data-operator-action]:focus')?.dataset.operatorAction
+      if (data && 'compose' in data) {
+        goal.textContent = 'Build Marlotte'
+        context.textContent = 'Offline · Simulated crew'
+        entry.disabled = false
+        entry.querySelector('span')!.textContent = 'Start Voyage'
+        rail.hidden = menu.hidden = false
+        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        pane.innerHTML = composeHTML()
+        return
+      }
+      if (data && 'recovery' in data) {
+        goal.textContent = 'Voyage supervision lost'
+        context.textContent = 'Current progress unknown · Read only'
+        entry.disabled = false
+        entry.querySelector('span')!.textContent = 'Review records'
+        rail.hidden = menu.hidden = false
+        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        const wasInside = pane.contains(document.activeElement)
+        pane.innerHTML = recoveryHTML(data)
+        if (!pane.hidden) {
+          if (wasInside) pane.focus({ preventScroll: true })
+          main.scrollTop = 0
+        }
+        return
+      }
+      const expanded = Array.from(pane.querySelectorAll('details'), el => el.open)
+      const active = Array.from(pane.querySelectorAll('summary')).findIndex(el => el === document.activeElement)
+      const top = main.scrollTop
+      goal.textContent = data?.goal || 'Waiting for the Voyage record'
+      entry.querySelector('span')!.textContent = 'Open Voyage'
+      entry.disabled = false
+      context.textContent = data ? (data.control ? 'Offline · Engine record ' : 'Read only · Engine record ') + data.head : 'The Engine record could not be verified.'
+      rail.hidden = menu.hidden = false
+      for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+      const currentView = pane.querySelector<HTMLElement>('[data-operator]')
+      if (data && currentView) {
+        // Keep verified rows mounted when other assignments advance. Replacing
+        // them would erase selection, scroll offsets and iframe disclosures.
+        const staging = document.createElement('div')
+        staging.innerHTML = operatorHTML(data)
+        const next = staging.firstElementChild as HTMLElement
+        currentView.dataset.head = next.dataset.head
+        let cursor = currentView.firstElementChild
+        for (const item of Array.from(next.children)) {
+          const step = item.getAttribute('data-step')
+          if (step) {
+            while (cursor && !cursor.hasAttribute('data-step')) {
+              const obsolete = cursor
+              cursor = cursor.nextElementSibling
+              obsolete.remove()
+            }
+          }
+          if (cursor?.hasAttribute('data-step') && !step) {
+            currentView.insertBefore(item, cursor)
+            continue
+          }
+          const old = cursor
+          cursor = cursor?.nextElementSibling ?? null
+          if (!old) currentView.append(item)
+          else if (step && old.getAttribute('data-step') === step &&
+                   old.getAttribute('data-phase') === item.getAttribute('data-phase') &&
+                   old.getAttribute('data-record') && old.getAttribute('data-record') === item.getAttribute('data-record')) continue
+          else if (!old.isEqualNode(item)) old.replaceWith(item)
+        }
+        while (cursor) {
+          const obsolete = cursor
+          cursor = cursor.nextElementSibling
+          obsolete.remove()
+        }
+      } else pane.innerHTML = data ? operatorHTML(data) :
+        '<h1>Voyage unavailable</h1><p>Work may still be running. Check the original receipts before continuing.</p>'
+      pane.querySelectorAll('details').forEach((el, i) => { el.open = expanded[i] ?? false })
+      if (active >= 0) pane.querySelectorAll('summary')[active]?.focus({ preventScroll: true })
+      if (focused) {
+        const button = pane.querySelector<HTMLButtonElement>('[data-operator-action]')
+        if (button?.dataset.operatorAction === focused) button.focus({ preventScroll: true })
+        else pane.focus({ preventScroll: true })
+      }
+      if (!pane.hidden) main.scrollTop = top
+    }
+    const unsubscribe = port.changed(() => void observe())
+    window.addEventListener('pagehide', unsubscribe, { once: true })
+    void observe()
+    return { select, leave, menu, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
+  }
+  const accountAction = async (event: Event) => {
+    const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
+    if (!btn || !state || pending || btn.disabled) return
+    const action = btn.dataset.account!
+    btn.disabled = true
+    try { await port.account(action, state.head) }
+    finally { if (btn.isConnected) btn.disabled = false }
+  }
+  if (port.buildPlan) {
+    home.addEventListener('click', accountAction)
+    pane.addEventListener('click', accountAction)
+  }
+  function accounts(s: Journey | BuildJourney | null) {
+    return s && 'build' in s ? s.build.accounts : undefined
+  }
+  let expiryTimer: number | undefined
+  function phase(s: Journey | BuildJourney | null) {
+    return s && 'build' in s ? s.build.followup?.phase : undefined
+  }
+  const update = async () => {
+    const ticket = ++revision
+    const s = await port.read().catch(() => null)
+    if (ticket !== revision) return
+    if (state && s && s.head < state.head) return
+    if (
+      s &&
+      state &&
+      s.head === state.head && phase(s) === phase(state) &&
+      JSON.stringify(accounts(s)) === JSON.stringify(accounts(state)) &&
+      s.busy === state.busy &&
+      s.continueStep === state.continueStep
+    )
+      return
+    const prior = state
+    const details = Array.from(
+      pane.querySelectorAll<HTMLDetailsElement>('details[data-proof][open]'),
+    )
+    const focus = document.activeElement
+    const focused = pane.contains(focus)
+    const top = main.scrollTop
+    state = s
+    if (port.buildPlan) {
+      const data = s && 'build' in s ? s : null
+      const html = data?.build.accounts ? accountHTML(data.build.accounts, data.head) : ''
+      const old = home.querySelector('[data-accounts]')
+      if (old) old.outerHTML = html
+      else if (html) home.insertAdjacentHTML('beforeend', html)
+      if (prior && data && prior.head === data.head && phase(prior) === phase(data) &&
+          JSON.stringify(accounts(prior)) !== JSON.stringify(accounts(data))) {
+        const section = pane.querySelector('[data-accounts]')
+        if (section) section.outerHTML = html
+        return
+      }
+      const f = data?.build.followup
+      clearTimeout(expiryTimer)
+      if (f?.phase === 'granted' && f.expiresAt) {
+        expiryTimer = window.setTimeout(() => void update(), Math.max(1, f.expiresAt - Date.now() + 20))
+      }
+      const started = !!data?.build.revision
+      rail.hidden = menu.hidden = !started
+      entry.disabled = !data
+      entry.classList.toggle('primary', !!data && !started)
+      if (data && !started) {
+        entry.textContent = 'Start Build Marlotte'
+        entry.dataset.journey = 'start'
+        entry.dataset.head = String(data.head)
+      } else {
+        delete entry.dataset.journey
+        delete entry.dataset.head
+        entry.innerHTML = buildRoute
+      }
+      goal.textContent = data ? 'Goal · ' + data.goal : ''
+      context.textContent = !data
+        ? 'Couldn’t confirm the Voyage. Reopen once to check the record. If this persists, keep the profile for recovery. Don’t repeat the action.'
+        : !started
+          ? 'Create a local Voyage and review its prepared plan. No crew will start.'
+          : f ? {
+              choose: 'Architecture review received · Assign a follow-up',
+              assigned: 'Follow-up assigned · Needs permission',
+              granted: 'Allowed once · Ready to run or revoke',
+              expired: 'Permission expired · Check not run',
+              revoked: 'Permission revoked · Check not run',
+              unknown: 'Outcome unknown · Do not repeat',
+              returned: 'Follow-up returned · Unverified',
+            }[f.phase]
+          : data.build.receipt
+            ? 'Architecture review received · Unverified'
+            : data.build.available
+              ? 'Architecture review available to add'
+              : data.build.approved
+            ? 'Approved · Waiting for crew. Work hasn’t started.'
+            : 'Review the proposed plan and decide whether to approve it.'
+      pane.innerHTML = data
+        ? buildHTML(data)
+        : '<h1>Build Marlotte</h1><p>Couldn’t confirm the plan. Reopen once to check the record. If this persists, keep the profile for recovery. Nothing will be repeated.</p>'
+      const actions = pane.querySelector('[data-followup] .journey-actions')
+      if (actions) actions.before(note)
+      else pane.append(note)
+      if (f && prior && prior.head >= 3 && !pane.hidden) {
+        const target = pane.querySelector<HTMLElement>('[data-followup]')
+        if (focused) target?.focus({ preventScroll: true })
+        if (prior.head !== data?.head) target?.scrollIntoView({ block: 'start' })
+        else main.scrollTop = top
+      } else {
+        if (focused) pane.focus({ preventScroll: true })
+        if (!pane.hidden) main.scrollTop = 0
+      }
+      return
+    }
+    pane.innerHTML =
+      s && !('build' in s)
+        ? journeyHTML(s)
+        : '<h1>Voyage unavailable</h1><p>The connection or evidence could not be verified. Nothing will be repeated. Check the last recorded action before continuing.</p>'
+    for (const el of pane.querySelectorAll<HTMLDetailsElement>('details[data-proof]')) {
+      const old = details.find((d) => d.dataset.proof === el.dataset.proof)
+      const matches = (a: Journey['artifacts'][number]) => a.step === el.dataset.proof
+      // Keep the same controls only when their bound references and positions still match.
+      if (
+        old &&
+        prior &&
+        s &&
+        s.artifacts.some(matches) &&
+        JSON.stringify(s.artifacts.filter(matches)) ===
+          JSON.stringify(prior.artifacts.filter(matches)) &&
+        s.artifacts.every((a, i) => !matches(a) || prior.artifacts[i]?.attempt === a.attempt)
+      )
+        el.replaceWith(old)
+    }
+    pane.append(note)
+    if (focused)
+      (focus instanceof HTMLElement && focus.isConnected ? focus : pane).focus({
+        preventScroll: true,
+      })
+    if (!pane.hidden) main.scrollTop = top
+  }
+  if (port.buildPlan)
+    entry.onclick = async () => {
+      if (pending) return
+      if (!state) {
+        await update()
+        return
+      }
+      if (state.head) return visit()
+      if (blocked || frozen || composing || saving || dirty || staging) {
+        context.textContent = 'Wait for your changes to save, then try again.'
+        return
+      }
+      pending = true
+      entry.disabled = true
+      try {
+        const started = await port.command('start', state.head)
+        await update()
+        if (started && state?.head && !home.hidden) await visit()
+      } catch {
+        await update()
+        context.textContent = 'Couldn’t confirm the Voyage. Check its status before continuing.'
+      } finally {
+        pending = false
+        entry.disabled = !state
+      }
+    }
+  pane.onclick = async (e) => {
+    const btn = (e.target as Element).closest<HTMLButtonElement>('button')
+    const s = state
+    if (!btn || !s || pending) return
+    note.textContent = ''
+    const op = btn.dataset.journey
+    if (op) {
+      pending = true
+      const actions = Array.from(pane.querySelectorAll<HTMLButtonElement>('[data-followup] button[data-journey]:enabled'))
+      const origin = btn.closest<HTMLElement>('[data-followup]')
+      // Keep a stable focus target while disabling and replacing the clicked control.
+      origin?.focus({ preventScroll: true })
+      for (const other of actions) other.disabled = true
+      btn.disabled = true
+      try {
+        const answer = await port.command(op, s.head)
+        if (answer === 'cancelled') note.textContent = 'Permission cancelled. No check was started.'
+        else if (!answer && phase(s))
+          note.textContent = 'Check the recorded state before continuing. Nothing will be repeated automatically.'
+        else if (!answer)
+          note.textContent = port.buildPlan
+            ? op === 'import' ? 'Couldn’t confirm the return. Check the saved receipt before continuing.'
+              : 'Couldn’t confirm approval. Quit and reopen this app to check the saved decision.'
+            : 'Check the current plan before continuing.'
+      } catch {
+        note.textContent = 'Reply unconfirmed. Check the last recorded action.'
+      } finally {
+        pending = false
+        await update()
+        for (const other of actions) other.disabled = false
+        btn.disabled = false
+        if (origin && document.activeElement === origin && btn.isConnected) {
+          btn.focus({ preventScroll: true })
+          if (note.textContent) note.scrollIntoView({ block: 'nearest' })
+        }
+      }
+      return
+    }
+    const action = btn.dataset.file
+    const item = s.artifacts[Number(btn.dataset.index)]
+    if (!action || !item) return
+    const section = btn.closest('section')!
+    const status = section.querySelector('output')!
+    try {
+      if (action === 'open') {
+        const agent = item.worker === 'architecture' ? 'Architecture' : item.worker === 'mcp' ? 'Navigator' : 'Surveyor'
+        layer.querySelector('b')!.textContent =
+          item.title + ' · ' + agent + ' · ' + item.revision + ' · Offline'
+        opener = btn
+        layer.showModal()
+      }
+      const value = await port.file(action, item.attempt, item.manifest, item.index)
+      if (!value) throw Error()
+      if (action === 'read') {
+        const pre = section.querySelector('pre')!
+        pre.textContent = String(value)
+        pre.hidden = !pre.hidden
+      }
+      if (action === 'copy') status.textContent = 'Saved in the private test folder · ' + value
+    } catch {
+      if (action === 'open') dismiss('failed')
+      status.textContent = 'Evidence unavailable.'
+    }
+  }
+  const off = port.changed(() => void update()),
+    closed = port.dismissed(dismiss)
+  window.addEventListener(
+    'pagehide',
+    () => {
+      clearTimeout(expiryTimer)
+      off()
+      closed()
+    },
+    { once: true },
+  )
+  void update()
+  return {
+    select,
+    leave,
+    menu,
+    visible: () => !pane.hidden,
+    focus: () => pane.focus(),
+    inspecting: () => layer.open,
+  }
+}

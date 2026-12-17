@@ -1,0 +1,270 @@
+import { english, type Word } from './words'
+export type Scope = 'application' | 'device'
+export const scopes: Scope[] = ['application', 'device']
+export type Scalar = string | number | boolean
+type Section = 'appearance' | 'motion' | 'keys' | 'behavior' | 'labels'
+export type Definition = {
+  label: Word
+  section: Section
+  allowed: readonly Scope[]
+} & (
+  | { kind: 'text'; initial: string }
+  | { kind: 'choice'; initial: Scalar; options: readonly (readonly [Scalar, Word])[] }
+  | { kind: 'scale'; initial: number; min: number; max: number; step: number }
+  | { kind: 'binding'; initial: string; chords: readonly string[] }
+)
+const personal: Scope[] = ['application']
+const local: Scope[] = ['device']
+const toggle = (label: Word, section: Section, initial = true): Definition => ({
+  label,
+  section,
+  kind: 'choice',
+  allowed: scopes,
+  initial,
+  options: [
+    [true, 'on'],
+    [false, 'off'],
+  ],
+})
+const shortcut = (label: Word, initial: string): Definition => ({
+  label,
+  section: 'keys',
+  kind: 'binding',
+  allowed: local,
+  initial,
+  chords: ['K', 'J', 'U', 'Y', 'I', 'L', '+', '-', '0', '1', '2', '3', '4'],
+})
+export const scale = {
+  label: 'scale',
+  section: 'appearance',
+  kind: 'scale',
+  allowed: scopes,
+  min: 90,
+  max: 150,
+  step: 10,
+  initial: 100,
+} as const
+const fixed = {
+  theme: {
+    section: 'appearance',
+    label: 'theme',
+    kind: 'choice',
+    allowed: personal,
+    initial: 'midnight',
+    options: [
+      ['midnight', 'midnight'],
+      ['fieldnotes', 'fieldnotes'],
+    ],
+  },
+  art: {
+    section: 'appearance',
+    label: 'art',
+    kind: 'choice',
+    allowed: personal,
+    initial: true,
+    options: [
+      [true, 'portraits'],
+      [false, 'initials'],
+    ],
+  },
+  scale,
+  focus: {
+    section: 'appearance',
+    label: 'focus',
+    kind: 'choice',
+    allowed: scopes,
+    initial: 'standard',
+    options: [
+      ['standard', 'standard'],
+      ['strong', 'strong'],
+    ],
+  },
+  reduce: {
+    section: 'motion',
+    label: 'reduce',
+    kind: 'choice',
+    allowed: scopes,
+    initial: 'system',
+    options: [
+      ['system', 'system'],
+      ['on', 'on'],
+      ['off', 'off'],
+    ],
+  },
+  feedback: toggle('feedback', 'motion'),
+  press: toggle('press', 'motion'),
+  answer: toggle('answer', 'motion'),
+  identity: toggle('identity', 'motion'),
+  evidence: toggle('evidence', 'behavior', false),
+  search: shortcut('open', 'K'),
+  larger: shortcut('larger', '+'),
+  smaller: shortcut('smaller', '-'),
+  normal: shortcut('normal', '0'),
+} satisfies Record<string, Definition>
+export type Id = keyof typeof fixed | `word.${Word}`
+type LabelId = `word.${Word}`
+function languageDefinitions(): Record<LabelId, Definition> {
+  const labels = Object.keys(english) as Word[]
+  const key = (label: Word): LabelId => `word.${label}`
+  const entries: Partial<Record<LabelId, Definition>> = {}
+  for (const label of labels) {
+    entries[key(label)] = {
+      kind: 'text',
+      label,
+      initial: english[label],
+      allowed: personal,
+      section: 'labels',
+    }
+  }
+  function complete(value: Partial<Record<LabelId, Definition>>): value is Record<LabelId, Definition> {
+    return labels.every((label) => value[key(label)]?.label === label)
+  }
+  if (!complete(entries)) throw Error('Incomplete language catalog')
+  return entries
+}
+export const catalog: Record<Id, Definition> = { ...fixed, ...languageDefinitions() }
+export const ids = Object.keys(catalog) as Id[]
+export const operations = {
+  inspect,
+  change,
+  reset: (scope: Scope, id: Id): Edit => ({ scope, id }),
+  pin: (scope: Scope, id: Id): Edit => ({ scope, id, value: catalog[id].initial }),
+  rename: (id: `word.${Word}`, value: string): Edit => ({ scope: 'application', id, value }),
+} as const
+export const commands = ['search', 'larger', 'smaller', 'normal'] as const
+export function chord(key: string) {
+  return key === '=' ? '+' : key.toUpperCase()
+}
+export const retention = [
+  ['retention.attachments_max_bytes', 'attachments', '2147483648'],
+  ['retention.report_max_age_days', 'age', '90'],
+] as const
+// The example is a projection. No host edit is dispatched to the Engine.
+export type Layer = Partial<Record<Id, Scalar>>
+export type Profile = { schema: 1; revision: number; application: Layer; device: Layer }
+export const fresh = (): Profile => ({ schema: 1, revision: 0, application: {}, device: {} })
+export type Edit = { scope: Scope; id: Id; value?: Scalar }
+export type Problem = 'invalid' | 'stale' | 'uncertain' | 'recovery'
+export type Response = { profile: Profile; problem?: Problem }
+export interface PreferenceHost {
+  read(): Promise<Response>
+  commit(base: number, edit: Edit): Promise<Response>
+  subscribe(fn: (profile: Profile) => void): () => void
+}
+export function valid(d: Definition, v: unknown) {
+  switch (d.kind) {
+    case 'choice':
+      return d.options.some(([option]) => option === v)
+    case 'binding':
+      return typeof v === 'string' && d.chords.includes(v)
+    case 'scale':
+      return typeof v === 'number' && v >= d.min && v <= d.max && (v - d.min) % d.step === 0
+    case 'text':
+      return (
+        typeof v === 'string' &&
+        v.trim() === v &&
+        v.length <= 120 &&
+        /[\p{L}\p{N}\p{S}]/u.test(v) &&
+        !/[<>\p{Cc}\p{Cf}\p{Cs}]/u.test(v)
+      )
+  }
+}
+export function inspect(
+  p: Profile,
+  id: Id,
+  scope: Scope,
+): {
+  source: Scope | 'factory'
+  effective: Scalar
+  inherited: Scalar
+  explicit: Scalar | undefined
+  selected: Scalar
+} {
+  const base = catalog[id].initial
+  const inherited = scope === 'device' ? (p.application[id] ?? base) : base
+  const source: Scope | 'factory' =
+    p.device[id] !== undefined
+      ? 'device'
+      : p.application[id] !== undefined
+        ? 'application'
+        : 'factory'
+  return {
+    source,
+    effective: p.device[id] ?? p.application[id] ?? base,
+    inherited,
+    explicit: p[scope][id],
+    selected: p[scope][id] ?? inherited,
+  }
+}
+function plain(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
+}
+export function parse(v: unknown): Profile {
+  if (
+    !plain(v) ||
+    v.schema !== 1 ||
+    Object.keys(v).length !== 4 ||
+    typeof v.revision !== 'number' ||
+    !Number.isSafeInteger(v.revision) ||
+    v.revision < 0
+  )
+    throw Error('schema')
+  const p = fresh()
+  p.revision = v.revision
+  for (const scope of scopes) {
+    const layer = v[scope]
+    if (!plain(layer)) throw Error('layer')
+    for (const [key, value] of Object.entries(layer)) {
+      const id = key as Id
+      if (
+        !Object.hasOwn(catalog, id) ||
+        !catalog[id].allowed.includes(scope) ||
+        !valid(catalog[id], value)
+      )
+        throw Error('value')
+      p[scope][id] = value as Scalar
+    }
+  }
+  if (new Set(commands.map((id) => inspect(p, id, 'device').effective)).size !== commands.length)
+    throw Error('collision')
+  return p
+}
+export function change(p: Profile, base: number, edit: Edit): Response {
+  if (base !== p.revision) return { profile: p, problem: 'stale' }
+  try {
+    const { id, scope, value } = edit
+    if (
+      !plain(edit) ||
+      typeof id !== 'string' ||
+      typeof scope !== 'string' ||
+      Object.keys(edit).some((k) => !['id', 'scope', 'value'].includes(k)) ||
+      !Object.hasOwn(catalog, id) ||
+      !catalog[id].allowed.includes(scope)
+    )
+      throw Error('scope')
+    const next = parse(p)
+    if (value === undefined) delete next[scope][id]
+    else next[scope][id] = value
+    if (p[scope][id] === value) return { profile: p }
+    next.revision++
+    return { profile: parse(next) }
+  } catch {
+    return { profile: p, problem: 'invalid' }
+  }
+}
+// Synthetic preference ordering only. An unavailable selection cannot silently fall through.
+export function sampleRoute(
+  ship: string,
+  crew: string | undefined,
+  request: string | undefined,
+  available: string[],
+  locked = false,
+) {
+  const selected = request ?? crew ?? ship
+  return {
+    selected,
+    source: request !== undefined ? 'request' : crew !== undefined ? 'crew' : 'ship',
+    reason: locked ? 'policy' : !available.includes(selected) ? 'unavailable' : undefined,
+    held: locked || !available.includes(selected),
+  }
+}

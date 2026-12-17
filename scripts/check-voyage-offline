@@ -1,0 +1,193 @@
+#!/usr/bin/env -S python3 -I -B
+"""Exercise both adapters. Argument is the staged directory containing voyage."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import select
+import socket
+import subprocess as sp
+import sys
+import tempfile
+
+app = str(Path(sys.argv[1]).resolve() / "voyage")
+scope = {"ship": "sample", "voyage": "design"}
+
+
+def read(child):
+    assert select.select([child.stdout], [], [], 8)[0]
+    data = json.loads(child.stdout.readline())
+    print(json.dumps(data), flush=True)
+    return data
+
+
+def send(child, line):
+    child.stdin.write((line + "\n").encode())
+    child.stdin.flush()
+
+
+@contextmanager
+def process(mode, path):
+    with sp.Popen([app, mode, path], stdin=sp.PIPE, stdout=sp.PIPE) as child:
+        try:
+            yield child
+        finally:
+            child.stdin.close()
+            try:
+                assert child.wait(8) == 0
+            except sp.TimeoutExpired:
+                child.kill()
+                raise
+
+
+def owner(op, **args):
+    send(host, "call voyage." + op + " " + json.dumps(args))
+    return read(host)
+
+
+def cli(op, args, code=0):
+    out = sp.run([app, "call", run, "voyage." + op, json.dumps(args)],
+                 capture_output=True, timeout=8)
+    assert out.returncode == code and not out.stderr
+    print(out.stdout.decode().strip())
+    return json.loads(out.stdout)
+
+
+def rpc(client, method, params, ident=1):
+    msg = {"jsonrpc": "2.0", "method": method, "params": params}
+    if ident is not None:
+        msg["id"] = ident
+    send(client, json.dumps(msg))
+    if ident is None:
+        return
+    result = read(client)
+    assert result["jsonrpc"] == "2.0" and result["id"] == ident
+    return result
+
+
+def connect(client):
+    send(client, '{"jsonrpc":"2.0","method":"ping","id":1,"id":2}')
+    assert read(client)["error"]["code"] == -32700
+    assert rpc(client, "tools/list", {})["error"]["code"] == -32002
+    init = rpc(client, "initialize", {"protocolVersion": "2025-11-25",
+               "capabilities": {}, "clientInfo": {"name": "offline", "version": "1"}})
+    assert init["result"]["protocolVersion"] == "2025-06-18"
+    rpc(client, "notifications/initialized", {}, None)
+    assert rpc(client, "ping", {}, "ping")["result"] == {}
+    tools = rpc(client, "tools/list", {})["result"]["tools"]
+    assert sorted(t["name"].split(".")[1] for t in tools) == [
+        "evidence", "propose", "read", "receipt", "run", "work"]
+    for name in ["grant", "approve", "answer", "create"]:
+        assert rpc(client, "tools/call", {"name": "voyage." + name})["error"]["code"] == -32602
+        assert cli(name, {}, 1)["error"]["code"] == "forbidden"
+
+
+def tool(client, name, args, number=5):
+    reply = rpc(client, "tools/call", {"name": "voyage." + name, "arguments": args}, number)
+    assert not reply["result"]["isError"]
+    return reply["result"]["structuredContent"]
+
+
+def submit(args, wait=True):
+    with socket.socket(socket.AF_UNIX) as peer:
+        peer.connect("agent.sock")
+        peer.sendall(args + b"\n")
+        if wait:
+            return json.loads(peer.makefile("rb").readline())
+
+
+def job(key, head):
+    return dict(scope, id=key, head=head)
+
+
+def frame(args):
+    return json.dumps({"op": "voyage.run", "input": args}).encode()
+
+
+def check(choice):
+    os.chdir(run)
+    for raw in [b'{"op":"voyage.run","input":{},"owner":true}',
+                b'{"op":"voyage.read","op":"voyage.run","input":{}}', b"\xff", b"x"*4096]:
+        assert not submit(raw)["ok"]
+    assert owner("create", **job("start", 0))["result"]["head"] == 1
+    proposal = job("p", 1)
+    with process("mcp", run) as first:
+        connect(first)
+        rpc(first, "tools/call", {"name": "voyage.propose", "arguments": proposal}, None)
+        for extra in [{"owner": True}, {"attempt": "forged"}, {"head": True}, {"finished": {}}]:
+            spoof = dict(proposal, **extra)
+            assert rpc(first, "tools/call", {"name": "voyage.propose", "arguments": spoof})["error"]["code"] == -32602
+        assert tool(first, "read", {})["head"] == 1
+        plan = tool(first, "propose", proposal)
+        assert owner("read")["result"]["view"] == plan["view"]
+        assert cli("propose", proposal)["result"] == plan
+        assert cli("propose", job("p", 2), 1)["error"]["code"] == "conflict"
+        assert cli("propose", dict(proposal, actor="owner"), 1)["error"]["code"] == "bad_input"
+        assert owner("approve", **job("bad", 1), plan=7)["error"]["code"] == "stale_revision"
+        ok = owner("approve", **job("yes", 2), plan=7)["result"]
+        assert tool(first, "read", {})["view"] == ok["view"]
+        idle = tool(first, "run", job("idle", 3))
+        assert not idle["eligible"] and not idle["view"]["reserved"]
+        assert owner("grant", **job("g", 3))["result"]["head"] == 7
+        assert tool(first, "run", job("idle", 3), 6) == idle
+        assert owner("read")["result"]["head"] == 7
+        assert cli("receipt", dict(scope, id="unknown"), 1)["error"]["code"] == "unknown"
+        held = cli("run", job("wake", 7))["result"]
+        assert held["head"] == 14 and held["phases"]["labels"] == "held"
+        assert held["phases"]["navigation"] == "done"
+    with process("mcp", run) as second:
+        connect(second)
+        assert tool(second, "run", job("wake", 7), "retry") == held
+        assert tool(second, "propose", proposal) == plan
+        assert cli("receipt", dict(scope, id="yes"), 1)["error"]["code"] == "unknown"
+        assert cli("receipt", dict(scope, voyage="alien", id="p"), 1)["error"]["code"] == "bad_input"
+        answer = dict(job("decision", 14), choice=choice, plan=7, proposal=8,
+                      decision="source", attempt="offline-8")
+        assert not owner("answer", **dict(answer, id="wrong", attempt="alien"))["ok"]
+        recorded = owner("answer", **answer)
+        assert recorded["result"]["head"] == 15
+        assert owner("receipt", **scope, id="decision") == recorded
+        assert not owner("answer", **dict(answer, id="another", head=15))["ok"]
+        assert not owner("answer", **dict(answer, choice="keep" if choice == "apply" else "apply"))["ok"]
+        head = 15
+        if choice == "apply":
+            head = owner("grant", **job("again", head))["result"]["head"]
+            assert head == 17
+        # Drop both replies. The writer serializes two contenders even when
+        # their connections disappear before the worker returns.
+        for name in ("race1", "race2"):
+            submit(frame(job(name, head)), False)
+        replies = [cli("receipt", dict(scope, id=name), code) for name, code in
+                   [("race1", 0), ("race2", 1)]]
+        assert replies[1]["error"]["code"] == "stale_revision"
+        final = replies[0]["result"]
+        assert final["head"] == head + 6 and set(final["phases"].values()) == {"done"}
+        assert final["view"]["approved"]["revision"] == (8 if choice == "apply" else 7)
+        evidence = tool(second, "evidence", {})
+        assert evidence == cli("evidence", {})["result"]
+        assert evidence["evidence"] == final["view"]["finished"]
+        assert len({f["run"]["attempt"] for f in evidence["evidence"].values()}) == 4
+        assert all(f["passed"] for f in evidence["evidence"].values())
+        assert json.loads(evidence["evidence"]["labels"]["evidence"])[1] == (
+            "Navigation notes (Marlotte)" if choice == "apply" else "Navigation notes")
+        assert tool(second, "read", {}) == owner("read")["result"]
+        assert owner("answer", **answer) == recorded
+        assert tool(second, "work", {})["head"] == head + 6
+    with process("mcp", run) as oversized:
+        send(oversized, "x" * 4096)
+        assert read(oversized)["error"]["code"] == -32700
+    assert owner("read")["result"]["head"] == head + 6
+
+
+original = Path.cwd()
+for variant in ("apply", "keep"):
+    with tempfile.TemporaryDirectory() as base:
+        run = str(Path(base).resolve() / "session")
+        with process("session", run) as host:
+            assert read(host) == {"ok": True, "ready": True}
+            check(variant)
+        os.chdir(original)
+        assert not list(Path(run).iterdir())
+        assert sp.run([app, "session", run], capture_output=True).returncode == 2
+        assert sp.run([app, "status", run], capture_output=True).returncode == 2
+        print("PASS", variant)

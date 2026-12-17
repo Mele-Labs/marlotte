@@ -100,3 +100,51 @@ async fn no_route(method: Method, uri: Uri) -> Response {
 async fn health() -> Json<serde_json::Value> {
     Json(json!({ "ok": true }))
 }
+
+/// A-005 host-owned, authenticated, one-request socket pair only. This
+/// deliberately has no binding path, discovery, upgrade or v1 fallback.
+/// Strict HTTP/1.1 subset: canonical headers and write EOF on every request.
+pub fn serve_qualified_once(
+    port: &marlotte_engine::qualified::Port<'_>,
+    mut peer: std::os::unix::net::UnixStream,
+) -> marlotte_engine::api::qualified::Check<()> {
+    use marlotte_engine::api::qualified::{Failure::*, *};
+    use std::io::{Read, Write};
+    let timeout = Some(std::time::Duration::from_secs(3));
+    peer.set_read_timeout(timeout).map_err(|_| Interrupted)?;
+    peer.set_write_timeout(timeout).map_err(|_| Interrupted)?;
+    let mut bytes = Vec::new();
+    (&mut peer)
+        .take(8193)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Interrupted)?;
+    let mut reply = |status: &str, body: &[u8]| {
+        write!(
+            peer,
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .and_then(|_| peer.write_all(body))
+        .map_err(|_| Interrupted)
+    };
+    if bytes == b"GET /q2/profile HTTP/1.1\r\nHost: localhost\r\n\r\n" {
+        return reply("200 OK", b"Q2");
+    }
+    let body = bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .and_then(|i| {
+            let (header, body) = bytes.split_at(i + 4);
+            let expected = format!(
+                "POST /q2/call HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            (header == expected.as_bytes() && bytes.len() <= 8192).then_some(body)
+        })
+        .unwrap_or_default();
+    port.dispatch(body, |outcome| match outcome {
+        Ok(a) => reply("200 OK", &encode(&a)?),
+        Err(Denied) => reply("403 Forbidden", br#"{"error":"Denied"}"#),
+        Err(error) => reply("409 Conflict", &encode(&ErrorBody { error })?),
+    })
+}

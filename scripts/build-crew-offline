@@ -1,0 +1,17 @@
+#!/bin/sh
+# Stage one pinned local Engine host in a fresh private directory.
+set -eu
+umask 077
+[ "$#" = 1 ] || exit 64
+case "$1" in /*) out=$1 ;; *) exit 64 ;; esac
+cd "$(dirname "$0")/.."
+mkdir "$out"
+export CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2
+export RUSTFLAGS='--cfg d22_desktop --cfg voyage_offline'
+unset CARGO_ENCODED_RUSTFLAGS
+target=${CARGO_TARGET_DIR:-target/voyage-offline}
+scripts/heavy cargo build --offline --frozen --target-dir "$target" -p marlotte-engine --example crew
+cp "$target/debug/examples/crew" "$out/crew"
+chmod 700 "$out/crew"
+git rev-parse HEAD > "$out/revision"
+(cd "$out" && shasum -a 256 crew > SHA256SUMS)

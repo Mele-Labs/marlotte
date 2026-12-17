@@ -4,6 +4,10 @@ How to build, test and run each part of Marlotte as it exists today. For what is
 
 Each command below has a mark. **Verified** means it was run from a clean checkout ([how](#how-this-page-was-verified)). **CI** means a workflow runs it today. **Read** means it was taken from the source and not run. **Unverified** means nobody has checked it.
 
+For a local Voyage without Electron, see [Run the Engine without a window](headless.md).
+
+For local discovery across sessions, see [the offline crew registry](crew-registry.md). Check reported presence, ownership and the original receipts separately. The [offline wake exercise](crew-registry.md#signal-a-waiting-adapter-offline) lets a waiting local process receive a note ID from First mate. Verify the recipient, the pending note and the separate acknowledgment. Live provider resume remains disabled.
+
 ## Start an assignment
 
 Identify the revision you will change and the behaviour you can demonstrate there. The commands on this page describe the checkout that supplied their evidence. A design specimen, a passing example and a shipping capability answer different questions.
@@ -11,9 +15,17 @@ Identify the revision you will change and the behaviour you can demonstrate ther
 | Question | Read first |
 |---|---|
 | What is binding? | [Sources](SOURCES.md), especially [open conflicts](SOURCES.md#open-conflicts), then the named contract and its amendments. Use the [architecture specification](architecture/README.md) for package responsibilities, [findings](architecture/findings.md) and [readiness](architecture/readiness.md). An experiment cannot close a finding. |
-| Who owns the work? | [Working environment](architecture/working-environment.md#canonical-model) and [A-004](amendments/A-004-engine-terminology.md). A Ship can span repositories or have none. A Voyage focuses work within it. The Engine coordinates. Keep stored keys, wire names, executable names and historical citations stable. Follow V2 for older product uses of Project. |
+| Who owns the work? | [Working environment](architecture/working-environment.md#canonical-model) and [A-004](amendments/A-004-engine-terminology.md). A Ship can span repositories or have none. A Voyage focuses work within it. The Engine coordinates. Keep stored keys, wire names, executable names and historical citations stable. Read older product-level uses of Project as Ship. Keep technical uses of project ([V2](SOURCES.md#settled)). |
 | What should people see? | [Design precedence](design/authority.md#precedence), [components](design/components.md), [workspace refinements](design/workspace-refinements.md) and the [UX review workflow](design/ux-review-workflow.md). Check the [missing decisions](design/authority.md#missing) before choosing a value. |
 | Can I run it? | Check the assignment's authorization, this revision's entry points, [trial limits](engineering-notes.md#conversation-and-desktop-evidence) and [remaining dependencies](engineering-notes.md#historical-dependencies). A previous run conveys no permission. |
+
+### Apply Voyage lessons
+
+Start with current contracts, settings and applicable tests. Record the revision, outcome, inputs, integrator, destination, receiver, limits and reviews in the brief or PR. Refer to the [improvement backlog](voyage-lessons.md) only to investigate a specific gap. Never load it as routine assignment context. Link evidence in its permitted location.
+
+Plan routine fixes and rechecks through acceptance within the authorized budget. Protect independent review time. A failed build does not require a new decision while correction authority and capacity remain. A closed assignment or spent grant stays closed. If a review blocks one step, preserve its revision and continue unrelated authorized work. Coordinate ownership of shared files before integration. Request the next UX criteria early enough to test the assembled experience before extending it.
+
+Keep automation in the background through startup, helpers and relaunch. Reserve foreground checks for an attended window with purpose, operator, expected disruption and duration. A hidden render cannot prove physical input, visible focus or assistive interaction.
 
 ### Developing Marlotte with Marlotte
 
@@ -50,6 +62,17 @@ Apply [Everything is a setting](DECISIONS.md#everything-is-a-setting) as each fe
 | `python3` | Needed by one test in `crates/marlotte`. Also runs `scripts/check-guidance` and `scripts/check-engine-deps` | Verified with 3.14 |
 | Network | The first build downloads crates from crates.io | Verified |
 
+### Linux
+
+Linux can run the guidance and crate-boundary checks and the [portable D3-C2 controls](../scripts/d3-c2/README.md#portable-controls). It cannot build or run the app, package, sign or check installed providers; those stay on the Mac. Verified on x86_64 Linux with Rust 1.97.0 (rustup), Git 2.43 and Python 3.13:
+
+| Need | Value | Mark |
+|---|---|---|
+| `flock` | For `scripts/heavy` | Verified |
+| `ps`, `lsof` | For the D3-C2 supervisor and its release | Verified |
+| Offline Cargo home | `cargo fetch --locked` once into a private `CARGO_HOME` outside every worktree, about 1.6 GiB; see [Offline Cargo home](../scripts/d3-c2/README.md#offline-cargo-home). Then `CARGO_HOME=… CARGO_NET_OFFLINE=true scripts/check-engine-deps` | Verified |
+| Building `marlotte` or `marlotte-app` | gpui on Linux needs system libraries nobody has listed | Unverified |
+
 Optional: `gh` and `jq` are used only by the release workflows and the maintainers' `marlotte build offer`. Nothing else needs installing, and there is no configuration step after cloning.
 
 ## Build and test
@@ -66,7 +89,7 @@ While you work, test only the crate you touch. A full build or test run is heavy
 scripts/heavy cargo test     # Verified
 ```
 
-`scripts/heavy` runs one heavy command at a time across every worktree of this repository on the Mac. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. It needs `/usr/bin/lockf`, so it works on macOS only.
+`scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
 
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
@@ -171,7 +194,7 @@ Parse codes and fields for automation. Human-readable sentences may vary. A repl
 Use throwaway data. Set `MARLOTTE_FLEET_HOME` in every terminal you use:
 
 ```sh
-export MARLOTTE_FLEET_HOME="$TMPDIR/marlotte-try"
+export MARLOTTE_FLEET_HOME=/tmp/marlotte-try                  # Short: $TMPDIR can pass the socket's 103 bytes
 cargo run -p marlotte-engined                                  # Read. Foreground; Ctrl-C stops it (Read)
 cargo run -p marlotte-cli -- engine status                     # Read
 cargo run -p marlotte-cli -- reports send --note "hello"      # Verified
@@ -182,9 +205,9 @@ cargo run -p marlotte-cli -- events follow                    # CI tests only
 
 `--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, exit statuses and failures.
 
-If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, send `SIGTERM` to the `pid` that `marlotte engine status --json` reports.
+If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, run `marlotte engine stop`.
 
-Don't run `marlotte-fleetd install` while you develop. It writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
+Without `MARLOTTE_FLEET_HOME`, a client refuses to start a `marlotte-fleetd` that is not inside an installed `Marlotte.app`, so a client never starts a development build on the daily home. Running `marlotte-fleetd` directly is not guarded, so always set `MARLOTTE_FLEET_HOME` first. `marlotte-fleetd install` refuses a development build, and refuses whenever `MARLOTTE_FLEET_HOME` is set. Don't run it while you develop: from an installed app it writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
 
 ### Where data lives
 
@@ -214,6 +237,56 @@ The Design Lab, Motion Lab and Engine Room are approved direction ([Engine Room]
 
 Signing, bundling and publishing a build (`scripts/bundle-app`, the Nightly and promotion workflows, `marlotte build offer`) need the project's private signing identity. They are for maintainers only.
 
+### The development desktop
+
+Marlotte Development is the Electron development application in `desktop/`, presenting the conversation built from `workspace/`. It is a development tool. It does not settle the production UI stack (K1).
+
+Each profile's location is resolved at run time by `desktop/location.cjs`, independently of packaging. Read in the source:
+
+| Kind | Root | Override |
+|---|---|---|
+| `development` | `~/Library/Application Support/Marlotte Development/`, persistent | None |
+| `preview`, `test` | `<base>/preview`, `<base>/test`, disposable | The caller's absolute base |
+
+A disposable root never equals, contains or sits inside the development root, Marlotte's production data in `~/Library/Application Support/Marlotte/`, or an Engine home named by `MARLOTTE_FLEET_HOME`. Those locations are derived from the user's home as well as from the application data folder the caller passes, because the Engine finds its default home from `HOME`. Paths are compared after resolving links and without regard to case or Unicode normalization. A dangling link is refused. The application data folder must be a real path: called directly, `identify` reports the development root inside a linked one as `unsafe`; at startup the host refuses it earlier as `location`.
+
+`identify` in `desktop/profile.cjs` assesses a root before writing anything. It creates a write-once `profile` identity, canonical JSON with the profile's kind and data schema, only in an empty root or one holding nothing but its own abandoned `profile.pending-<hex>` scratch, which it removes. A refusal (`wrong-kind`, `refuse-newer-data`, `migration-required`, `unknown-format`, `unreadable`, `unrecognized`, `unsafe`) leaves an existing root exactly as found. A root with no identity that holds anything else, a Finder `.DS_Store` included, is `unrecognized`: it is never adopted, and nothing in it is deleted. A compatible identity beside a `profile.pending-<hex>` entry that is neither one of its links nor this module's own scratch is `unsafe`, for `assess` and `identify` alike. `unavailable` means the root could not be created; at startup it also covers any file system error, such as a full disk. `interrupted` means concurrent calls repeatedly removed this call's record before it was published: call again. A damage verdict is reported only when two consecutive reads agree, so a concurrent initialization is not mistaken for damage. An interrupted initialization recovers on the next call. Publication uses a hard link, so it never replaces an identity that already exists. The identity must stay a private, single-link file, so a restore has to keep mode 0600. This decides only whether a build may use the data. Binary rollback, schema migration and data restoration stay separate, and F-ENG-04 remains open.
+
+The host uses this at startup through `desktop/startup.cjs`. Read in the source; not yet run on a Mac:
+
+| Build | Profile it opens |
+|---|---|
+| A plain `dev` build | The persistent development profile, only when `identify` returns `compatible` |
+| A `dev` build with a trial, and every `preview` or `test` build | A disposable root in the slot's folder under its `/private/tmp/d21-*` base. Harnesses seed control files there before launch, so a root with no identity is allowed and gets none. When an identity is present, `assess` must return `compatible` for the build's kind and schema: a development identity, a linked or malformed identity, an unsafe pending entry or a mismatch is refused. The location, the parent folder and the private-folder check apply as for development |
+
+Startup order, in `launch` in `desktop/startup.cjs`, which `desktop/main.cjs` carries out:
+
+1. Point Chromium's paths at a private holding folder outside protected data, even when `TMPDIR` points there. Electron's default data folder for this app is the development profile itself, so it is never left in place. If no holding folder can be made, print `{"refused":"unavailable","certainty":"uncertain","stage":"initial"}` on standard error and exit 4 before anything opens.
+2. Decide. Refuse a root whose parent folder is a link. For development, resolve the location again immediately before creating the root, then `identify`. A changed location creates nothing. A file system error such as a full disk is a refusal, never a crash. On a refusal here, the notice reuses the holding folder only while it is the same folder; otherwise a new one, or with none, exit 4 with `"stage":"before-lock"`.
+3. Only when the decision is to open, move Chromium's paths to the profile and take the single-instance lock. A second instance moves its paths back to its holding folder and exits 0.
+4. Check again, read only, before any application records open: the same identity, or for a disposable root the same absence of one. If this check refuses, the person's data is not opened. Chromium's single-instance lock files were created in the root when the lock was taken; releasing the lock in step 5 removes them.
+5. After the recheck refuses, release the single-instance lock, then move Chromium's paths back to the holding folder, reused only while it is still the same folder this process created (same device and inode), private and outside protected data, or else a new one. If neither is possible, print the same diagnostic with `"stage":"after-lock"` and exit 4.
+6. On any refusal, open nothing. Show a warning with Quit as the only action, and exit with 3 for a confirmed mismatch or 4 when the profile could not be checked. Silent builds print the outcome as JSON on standard error instead. On every exit path, cleanup removes only holding folders this process created and can still verify: the same device and inode, a private real folder outside protected data. It renames the folder aside and checks it again before removing it. Anything swapped in meanwhile is preserved: put back where possible, otherwise left under its `.release-<hex>` name, which cleanup reports. A folder that cannot be verified, such as a replacement directory or a link at the holding path, is preserved. Known limits, which need a racing process of the same user and Node offers no file-descriptor-relative removal to close: a swap between the second check and the removal, or between creating the folder and recording its identity, is not detected; and putting a folder back replaces an empty directory that took its place.
+
+The notice states only what the verdict establishes and offers no remedy. Every variant ends with "Startup stopped before your workspace opened." followed by the folder's path when it is known. A diagnostic on standard error names the verdict, certainty and stage, never a path.
+
+Open limitation: when no holding folder can be made, startup exits 4 with no notice, so a person who opened the app from Finder sees it quit silently. A notice would itself need a safe folder for Chromium. This is recorded in the UX findings.
+
+A plain `dev` build opens the persistent development profile on this Mac, from any worktree. While you iterate, run `test` or `preview` builds, which use disposable roots. Launching a plain `dev` build is a deliberate use of that profile.
+
+`desktop/recover.mjs` keeps its manifest, digest and signature checks, and selects a development build only when the profile is absent, empty or compatible, under the same parent-folder and pending-entry rules as startup. It reads the profile and never creates, repairs, migrates or restores it. Profiles under `/private/tmp` are never imported. Installation, update, rollback and restoration remain separate steps on a Mac.
+
+These checks run on Linux and macOS without Electron or packaging. Set `TMPDIR` to a private directory first.
+
+| Command | Needs | Mark |
+|---|---|---|
+| `node desktop/tests/location.cjs` | Node | Verified on Linux with Node 24.21.0 |
+| `node desktop/tests/startup.cjs` | Node | Verified on Linux with Node 24.21.0 |
+| `node desktop/tests/profile.cjs` | Node and the compiled workspace | Verified on Linux with Node 24.21.0 and TypeScript 7.0.2 |
+| `node desktop/tests/markdown.cjs` | Node and the compiled workspace | Verified on Linux, same versions |
+
+Compile the workspace with `tsc --outDir out` in `workspace/`. Git does not ignore that `out` folder, so delete it afterwards and never commit it. The other tests in `desktop/tests/` run inside a packaged build, which `desktop/package.mjs` makes on macOS only.
+
 ## Speeds
 
 [AGENTS.md](../AGENTS.md#development-discipline) defines three speeds. Each runs only its own checks.
@@ -238,6 +311,8 @@ Keep short-lived work in managed assignment storage. Distinguish immutable depen
 
 Record who owns each checkout, process group, temporary profile and output. Reserve capacity for cleanup and external recovery. Stop at the authorized limit. Use background checks that leave the desktop undisturbed. The heavy lock coordinates expensive commands across worktrees. It cannot establish ownership or reclaim a crashed worker.
 
+At handoff distinguish implementation, verification, acceptance and closure. If testing an improvement, report its ID, observed result, uncertainty and next owner. For recurring friction, [check the existing mechanism first](voyage-lessons.md#using-a-lesson). Preserve open obligations across handoffs. Count only observed interruptions, waits and repeated work. Leave missing measurements unknown.
+
 At closeout, record the following in the handback.
 
 - Exact revision, outstanding edits, required ignored files, drafts, evidence location and reproduction inputs. Preserve independent review findings and distinguish what ran from what was inferred.
@@ -259,8 +334,12 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 | `Can't find a home folder: set MARLOTTE_FLEET_HOME.` Exit 2 (CLI), or `Neither MARLOTTE_FLEET_HOME nor HOME is set.` Exit 1 (Engine) | `HOME` is unset and so is `MARLOTTE_FLEET_HOME` | Set `MARLOTTE_FLEET_HOME` |
 | `Another Engine holds …/fleet.lock, so this one exits.` Exit 0 | An Engine is already running on that home | Use it, or pick another home |
 | `Unknown command …` Exit 64 | A mistyped command | `cargo run -p marlotte-cli -- --help` |
-| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock | Wait, or set `HEAVY_WAIT` to wait less |
-| The Engine fails to start on a long home path | macOS limits a socket path to about 100 bytes | Use a shorter `MARLOTTE_FLEET_HOME` |
+| `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy` |
+| `heavy: needs /usr/bin/lockf or flock` Exit 69 | Neither lock tool is installed | On Linux, install util-linux |
+| `no matching package named … found` from `scripts/check-engine-deps` offline | The Cargo home has no downloaded crates | Provision an offline Cargo home |
+| `… its socket … would be N bytes, longer than the 103 macOS allows.` Exit 2 | The home path is too long for a socket | Use a shorter `MARLOTTE_FLEET_HOME`, such as `/tmp/mf-try` |
+| `… is not inside an installed Marlotte.app, so it does not run on this Mac's own Engine home …` Exit 2 | `MARLOTTE_FLEET_HOME` is unset, so the client would start a development build on the daily home | Set `MARLOTTE_FLEET_HOME` to a disposable folder |
+| `fleet.sqlite has schema N, newer than this Engine knows (M).` | A newer Engine wrote the store | Run that newer build, or use another home |
 | The interchange test in `marlotte` fails | `python3` is missing | Install Python 3 |
 
 ## How this page was verified
@@ -288,3 +367,20 @@ From a clean clone of `main` at `23ee2f9`, on 12 Dec 2026. The Mac was on a macO
 The commands marked Verified in [Navigating the code](#navigating-the-code) were run later, at `1706a07`, in a worktree with no `target/`. None of them compiled anything.
 
 Not run: `cargo run -p marlotte-app` without `--smoke` (it shows a window), Ctrl-C on a foreground Engine, `marlotte-fleetd install`, `events follow`, a build with Rust 1.90, a build on macOS 14 or on an Intel Mac, and the first launch of a Nightly. When you change a command on this page, update its mark in the same change.
+
+## Development resource checks
+
+**Engineering evidence and proposed regression obligations.** The offline D3-C2 example at `96ab511d3d620030f87308e39f28016685c3f610` exercised the Marlotte desktop baseline `ec1b41f54a38176673ab06744ee2e05e3cd37469`. C-A4.0 made the baseline an [enrolled revision](../scripts/d3-c2/README.md#enroll-one-revision), removed its fixed path fence, added explicit repair attempts and whole-source recovery, and separated [portable controls](../scripts/d3-c2/README.md#portable-controls) from macOS packaging. These references describe local candidate history. No harness execution, installation or publication is enabled here. The [agent contract](contracts/agents.md#harness-capabilities-and-voyage-continuity) describes the proposed application to assignments.
+
+- Give each active assignment an exclusive writable root, target, preview profile and recovery record. Track owner, machine, identity, capacity floor, lease, retention purpose and dependents. Keep working state while a review, repair or handoff needs it. Protect checkpoints outside disposable roots. Reuse compatible private intermediates across edits. Share only verified immutable inputs by default. Independent verification starts with fresh writable resources.
+- Resolve packaging archives and tools from maintained manifests, lockfiles and digest checks in configurable local storage. Recheck inputs and signed outputs. Bind the preview to the candidate, profile and slot. Changes to toolchain, flags, target, dependencies, trust or location require compatibility checks. Keep an external last-known-good recovery path. Never treat a disposable preview as adoption.
+- Label live disk and memory observations as estimates. Count hard links once, avoid following links and count disappearing descendants during active samples. Stop on loss of root identity, hard errors or capacity violations. Require strict settled measurements of the owned root, evidence and input seed separately after exit and drainage. Count shared inputs only once across assignments. Report allocated and available bytes separately.
+- Before retirement, prove exclusive ownership, filesystem identity, inactivity, descendant reclamation and recovery availability. Preserve staged, unstaged and other unique material separately. A committed candidate bundle and its prerequisite base do not recover separate working edits. Compare exact bytes including trailing whitespace. Stop and reconcile partial cleanup before any further removal. Hold unknown outcomes without repeating effects. Record explicit release, measured result and retained assets.
+
+**Regression scenarios.** Compare cold, unchanged, Rust-only and presentation-only builds including fresh product counts. Expect compatible UI edits to reuse verified Rust helpers. Recheck repeat packaging and a tampered input. Force concurrent creation and deletion between enumeration and stat, deny a read and replace a root. Cancel during compilation, test and unpack. Kill an editor after a partial change. Recover without the application, verify both diffs and refuse a stale preview. Exercise an active clean checkout, linked resources and an independent fresh run. For harness updates, replay old and new events, check partial discovery and safe fallback, then require separate evidence for new executable effects.
+
+### Trusted repository qualification
+
+For an enrolled whole repository, verify ordinary multi-file navigation, edits, native formatting, checks, local Git inspection and continuation on the managed branch. Inspect all changes, including new, staged, unstaged and relevant ignored files. Preserve prior user work and retain unexplained changes for review. Check native restrictions on Git metadata, dependency caches, network and approvals on the chosen version. Keep independent verification with a fresh writable target and a pinned candidate. A harness's build result is evidence of its run only.
+
+Exercise the same operation through a shell, a hook, a delegated worker and an integration where applicable. Confirm an authorized local operation works, a consequential effect without authority is held, native refusal is honored and an unknown outcome is reconciled without replay. Use controlled substitutes for consequential effects. Test unaffected personal capabilities alongside Classic exclusions and show the actual reason if they cannot coexist. Keep protected text, selected-root, offline and untrusted cases distinct. No greeting-specific path, command string, profile serialization or preview format defines ordinary development eligibility.

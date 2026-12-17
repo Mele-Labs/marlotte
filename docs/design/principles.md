@@ -16,7 +16,7 @@ Each disagreement is numbered under [Disagreements to settle](#disagreements-to-
 >
 > Illustrations and crew characters are intentional moments of personality, not substitutes for functional interface design.
 
-Agrees with [DIRECTION.md](../DIRECTION.md) (Midnight is the flagship; Voyage, Skiff, Sitting and First mate stay as product terms; it kept Fleet too, which the [editorial restraint amendment](editorial-restraint-amendment.md#6-armada-classic-terminology-boundary) replaces with Engine in the interface) and with the illustration slots, which hold art in named places and collapse when it is absent ([`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)).
+Agrees with [DIRECTION.md](../DIRECTION.md) (Midnight is the flagship; Voyage, Skiff, Sitting and First mate remain product terms and the First mate role is optional) and with the illustration slots, which hold art in named places and collapse when it is absent ([`voyage-atmosphere-asset`](design-ledger.md#voyage-atmosphere-asset), [`voyage-atmosphere-art`](design-ledger.md#voyage-atmosphere-art)).
 See disagreements 1 and 5.
 
 ## Above Deck and Below Deck
@@ -33,7 +33,7 @@ See disagreements 1 and 5.
 >
 > Technical depth should be available through contextual inspection without overwhelming the everyday workspace.
 
-Agrees with the [Fleet contract](../contracts/fleet.md#observation-and-delivery), which exposes a Voyage's processes, sessions, logs and diagnostic records to clients. Above Deck, Below Deck and Engine Room are new terms; no earlier doc uses them.
+Agrees with the [Engine contract](../contracts/fleet.md#observation-and-delivery), which exposes a Voyage's processes, sessions, logs and diagnostic records to clients. Above Deck, Below Deck and Engine Room are new terms; no earlier doc uses them.
 See disagreement 2. Engine Room is also the Debug place from Debugging from day one in `docs/DECISIONS.md`: one place, named Engine Room (owner, 10 Dec 2026).
 
 ## Native craftsmanship
@@ -94,7 +94,7 @@ Agrees with the [app contract](../contracts/app.md#components-and-extensions) ("
 >
 > Do not fabricate progress percentages, activity or success.
 
-Agrees with the [Fleet contract](../contracts/fleet.md#observation-and-delivery) (resume from a cursor; surface an unresolved outcome rather than guess) and with the tier-2 streaming study, where live progress goes to interrupted or reconnecting and then to a durable receipt ([reference-index.md](reference-index.md#live-and-streaming)).
+Agrees with the [Engine contract](../contracts/fleet.md#observation-and-delivery) (resume from a cursor; surface an unresolved outcome rather than guess) and with the tier-2 streaming study, where live progress goes to interrupted or reconnecting and then to a durable receipt ([reference-index.md](reference-index.md#live-and-streaming)).
 
 ## Living threads
 
@@ -199,7 +199,7 @@ The owner's permanent amendment of 10 Dec 2026 is [editorial-restraint-amendment
 - **Truthful, compact receipts** ([§17](editorial-restraint-amendment.md#17-operational-feedback-and-receipts)): one acknowledgment, not toast plus badge plus line; errors give problem, impact and recovery.
 - **Short display names over technical identities** ([§18](editorial-restraint-amendment.md#18-display-names-and-technical-identities)), with the original titles, ids and provenance kept within reach.
 
-Agrees with Human-centered agent activity above and adds to it. Where a quote in this file says Fleet ("Confirmed Fleet acceptance"), the interface says Engine; the quote stays as the owner wrote it. The pass every agent makes before a review is in [ux-review-workflow.md](ux-review-workflow.md#the-editorial-pass), and what the reviewer judges in [ux-review.md](ux-review.md#i-words-and-composition).
+Agrees with Human-centered agent activity above and adds to it. Confirm Engine acceptance only when supported by evidence. Owner quotations retain their original words. The pass every agent makes before a review is in [ux-review-workflow.md](ux-review-workflow.md#the-editorial-pass), and what the reviewer judges in [ux-review.md](ux-review.md#i-words-and-composition).
 
 ## Disagreements to settle
 

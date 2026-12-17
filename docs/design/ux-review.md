@@ -17,6 +17,8 @@ When to review and how you are dispatched is in [ux-review-workflow.md](ux-revie
 
 ## Evidence
 
+For a trusted local specimen, run `scripts/ux-lab screen.png --json` from the repository root with the actual file path. Add `--map screen.json` for matching measurements when available. Triage from `firstPass` and `limits` without loading images. Follow `actions` for all cases, source references and board pins. Verify proposed changes against the implementation and Ship contract. Inspect the board and original renders for visual judgment and final review. See [UX Lab](../../workspace/tools/ux-lab/README.md#first-pass-for-agents).
+
 Inspect real evidence. Don't approve from an engineering description when visual or interaction evidence is required: return "Insufficient evidence" and name what is missing.
 Read every visible string in your renders. Code inspection and token checks can't show editorial quality or composition.
 Judge the assembled surface as a person sees it, not each component alone: both themes, long content, selected, hovered and focused states, and narrow layouts ([craftsmanship addendum](craftsmanship-addendum.md), DC09). Component compliance is necessary, not sufficient.
@@ -108,6 +110,8 @@ If the input shows no [editorial pass](ux-review-workflow.md#the-editorial-pass)
 Run the [craftsmanship checks](craftsmanship-addendum.md#craftsmanship-regression-checks) DC-A01 to DC-A11 that bear on the surface, on native renders of the assembled composition at 1440×900 and the narrower widths above, in Midnight and Fieldnotes, with long content and in selected, hovered and focused states. Record each in the record's Craftsmanship checks table as pass, fail or not tested, with the fields the checks list. Where a check names the prototype, run it on the native equivalent and say so. Browser prototype evidence is never native acceptance.
 
 For affected surfaces include the [workspace regression cases](workspace-refinements.md#acceptance-and-regression-register) in the corresponding DC-A rows. Follow shared failures into other consumers.
+
+For desktop conversations, inspect the actual packaged application under [CC01–CC06](conversation-composition.md#comparative-acceptance). Use the supported desktop controls for text scaling and motion. The Design Lab command and unavailable scaling note above concern that harness. Compare transition geometry with visible reading and writing continuity. A pending replacement for the rejected activity grouping neither approves that grouping nor prevents a verdict on the surrounding composition.
 
 - **Typography (DC01).** Any decorative uppercase, tracking or monospace outside code and technical data? Do aligned numbers use tabular numerals?
 - **Alignment (DC02).** Do icons, labels and trailing metadata share their slots, and does selection, hover or a changed or missing count move anything else? Is crew status aligned to the portrait, not the text?

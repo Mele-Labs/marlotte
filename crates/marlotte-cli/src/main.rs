@@ -101,6 +101,10 @@ enum EventsVerb {
 enum EngineVerb {
     /// Show whether the Engine is running, where it keeps its files, and how full they are.
     Status,
+    /// Stop the Engine on this Mac.
+    Stop,
+    /// Stop the Engine and start it again, the way it had been started.
+    Restart,
 }
 
 #[derive(Args)]
@@ -304,6 +308,8 @@ async fn run(ctx: &Ctx, command: Command) -> Result<(), Failure> {
         Command::Reports { verb: ReportsVerb::Show(args) } => reports::show(ctx, args).await,
         Command::Events { verb: EventsVerb::Follow(args) } => events::follow(ctx, args).await,
         Command::Engine { verb: EngineVerb::Status } => engine::status(ctx).await,
+        Command::Engine { verb: EngineVerb::Stop } => engine::stop(ctx).await,
+        Command::Engine { verb: EngineVerb::Restart } => engine::restart(ctx).await,
         Command::Call(args) => call(ctx, args).await,
         Command::Build { verb: BuildVerb::Offer(args) } => build::offer(ctx, args).await,
     }
