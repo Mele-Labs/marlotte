@@ -67,7 +67,7 @@ const scenarios = {
     const file = process.env.MARLOTTE_BINDING_FILE
     const token = fs.readFileSync(file, 'utf8').trim()
     const hash = require('node:crypto').createHash('sha256').update(token).digest('hex')
-    process.stderr.write(`binding ${file} token ${token} sha256 ${hash}\n`, () => process.exit(3))
+    process.stderr.write(`binding ${file} real ${fs.realpathSync(file)} token ${token} sha256 ${hash}\n`, () => process.exit(3))
   },
   // Ignores interrupt and the end of stdin; SIGTERM ends it.
   term() { init(); onInterrupt = () => {}; onEnd = () => {}; alive() },

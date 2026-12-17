@@ -15,19 +15,26 @@ const { createHash } = require('node:crypto')
 const sup = require('../first-mate-supervisor.cjs')
 
 // T5: every fs call in this process that names a path ending in owner.token,
+// and every open or read of owner.token's file by any name (its dev and ino),
 // across the whole file. Recording starts once before() has planted one.
 const ownerTouches = []
-let spying = false, tokenSeen = 0
+let spying = false, tokenSeen = 0, ownerId
+const OPENS = new Set(['open', 'openSync', 'readFile', 'readFileSync', 'createReadStream', 'copyFile', 'copyFileSync', 'cp', 'cpSync'])
+const { statSync: realStat, fstatSync: realFstat } = fs
+const isOwner = st => ownerId && st && st.dev === ownerId.dev && st.ino === ownerId.ino
 function spy(target, name, label) {
   const f = target[name]
   if (typeof f !== 'function') return
   const wrapped = function (...args) {
+    const p = typeof args[0] === 'string' || Buffer.isBuffer(args[0]) || args[0] instanceof URL ? String(args[0]) : ''
     if (spying) {
-      const p = typeof args[0] === 'string' || Buffer.isBuffer(args[0]) || args[0] instanceof URL ? String(args[0]) : ''
       if (p.endsWith('owner.token')) ownerTouches.push(label + name)
       if (p.endsWith('.token')) tokenSeen++
+      if (p && OPENS.has(name)) { try { if (isOwner(realStat(p))) ownerTouches.push(label + name + ' by inode') } catch { /* absent */ } }
     }
-    return f.apply(this, args)
+    const out = f.apply(this, args)
+    if (spying && name === 'openSync' && Number.isInteger(out) && isOwner(realFstat(out))) ownerTouches.push(label + name + ' fd by inode')
+    return out
   }
   if (f.native) wrapped.native = f.native
   target[name] = wrapped
@@ -64,7 +71,9 @@ before(() => {
   fs.mkdirSync(join(t.fleet, 'bindings'), { mode: 0o700 })
   t.binding = join(t.fleet, 'bindings', 'cl-fm7c1.token')
   fs.writeFileSync(t.binding, TOKEN + '\n', { mode: 0o600 })
-  fs.writeFileSync(join(t.fleet, 'owner.token'), `${CANARY}-owner\n`, { mode: 0o600 })
+  t.owner = join(t.fleet, 'owner.token')
+  fs.writeFileSync(t.owner, `${CANARY}-owner\n`, { mode: 0o600 })
+  ownerId = fs.statSync(t.owner)
   git(t.main, 'init', '-q', '-b', 'main')
   git(t.main, '-c', 'user.name=fm', '-c', 'user.email=fm', 'commit', '-q', '--allow-empty', '-m', 'empty')
   git(t.main, 'worktree', 'add', '-q', '-b', 'first-mate', t.fm)
@@ -88,6 +97,7 @@ afterEach(() => {
   for (const pid of live.splice(0)) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ }
   // A failed test must not leave its lock to refuse the next one.
   fs.rmSync(t.lock, { force: true })
+  for (const n of fs.readdirSync(root)) if (n.startsWith('profile.lock.')) fs.rmSync(join(root, n), { force: true })
 })
 after(() => fs.rmSync(root, { recursive: true, force: true }))
 
@@ -303,7 +313,7 @@ test('an adapter refusal kills the child at once', async () => {
     assert.equal(h.s.state, 'refused')
     assert.ok(gone(pid), scenario)
     assert.equal(h.events.some(e => e.kind === 'assistant'), false, scenario)
-    assert.deepEqual(h.s.answer('req-example-3', 'allow'), { refused: 'session' })
+    assert.deepEqual(await h.s.answer('req-example-3', 'allow'), { refused: 'session' })
     assert.deepEqual(await h.s.send('more'), { refused: 'state' })
   }
 })
@@ -315,11 +325,11 @@ test('a permission goes out as a card and its one answer goes back', async () =>
   assert.equal(card.id, 'req-example-1')
   assert.equal(h.s.state, 'waiting-for-you')
   assert.deepEqual(h.s.pending, ['req-example-1'])
-  assert.deepEqual(h.s.answer('req-example-1', 'always'), { refused: 'behavior' })
-  assert.deepEqual(h.s.answer('req-never-asked', 'allow'), { refused: 'unknown' })
-  assert.deepEqual(h.s.answer('req-example-1', 'allow'), { ok: true })
+  assert.deepEqual(await h.s.answer('req-example-1', 'always'), { refused: 'behavior' })
+  assert.deepEqual(await h.s.answer('req-never-asked', 'allow'), { refused: 'unknown' })
+  assert.deepEqual(await h.s.answer('req-example-1', 'allow'), { ok: true })
   assert.equal(h.s.state, 'working')
-  assert.deepEqual(h.s.answer('req-example-1', 'allow'), { refused: 'answered' })
+  assert.deepEqual(await h.s.answer('req-example-1', 'allow'), { refused: 'answered' })
   await h.wait(e => e.kind === 'result')
   assert.equal(h.s.state, 'ready')
   assert.deepEqual(h.states(), ['starting', 'ready', 'working', 'waiting-for-you', 'working', 'ready'])
@@ -343,8 +353,8 @@ test('an interrupt makes pending requests stale', async () => {
   assert.deepEqual(h.events.find(e => e.kind === 'stale'), { kind: 'stale', ids: ['req-fake-1', 'req-fake-2'] })
   assert.equal(h.s.state, 'working')
   assert.deepEqual(h.s.pending, [])
-  assert.deepEqual(h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
-  assert.deepEqual(h.s.answer('req-fake-2', 'deny'), { refused: 'stale' })
+  assert.deepEqual(await h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
+  assert.deepEqual(await h.s.answer('req-fake-2', 'deny'), { refused: 'stale' })
   await h.wait(e => e.kind === 'result')
   assert.equal(h.s.state, 'ready')
   assert.deepEqual(h.s.interrupt(), { refused: 'state' })
@@ -361,7 +371,7 @@ test('the child dying makes pending requests stale and the turn unknown', async 
   assert.deepEqual(h.events.find(e => e.kind === 'stale'), { kind: 'stale', ids: ['req-fake-1', 'req-fake-2'] })
   assert.equal(h.s.state, 'failed')
   assert.equal(h.s.reason, 'mid-turn')
-  assert.deepEqual(h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
+  assert.deepEqual(await h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
   assert.deepEqual(await h.s.send('hello'), { refused: 'state' })
 })
 
@@ -371,7 +381,7 @@ test('stopping with a request pending makes it stale', async () => {
   await h.wait(e => e.kind === 'permission' && e.id === 'req-fake-2')
   const stopping = h.s.stop()
   assert.equal(h.s.state, 'stopping')
-  assert.deepEqual(h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
+  assert.deepEqual(await h.s.answer('req-fake-1', 'allow'), { refused: 'stale' })
   const end = await stopping
   assert.equal(end.how, 'interrupt')
   assert.equal(h.s.state, 'stopped')
@@ -463,15 +473,16 @@ test('only the lock is written, it is gone at the end, and no secret reaches an 
   const writes = []
   const names = ['writeFile', 'writeFileSync', 'appendFile', 'appendFileSync', 'createWriteStream', 'mkdir', 'mkdirSync',
     'mkdtemp', 'mkdtempSync', 'rename', 'renameSync', 'copyFile', 'copyFileSync', 'symlink', 'symlinkSync', 'truncate', 'truncateSync',
-    'openSync', 'open', 'unlink', 'unlinkSync', 'rm', 'rmSync']
+    'openSync', 'open', 'unlink', 'unlinkSync', 'rm', 'rmSync', 'link', 'linkSync']
   const saved = names.map(n => [n, fs[n]])
   const before = snapshot()
   for (const n of names) {
     const f = fs[n]
     fs[n] = (...a) => {
-      // A plain read-only open is not a write.
-      const flags = a[1]
-      if (!(n.startsWith('open') && (flags === undefined || flags === 'r' || flags === 0 || typeof flags === 'function'))) writes.push([n, String(a[0])])
+      // A read-only open is not a write.
+      const flags = a[1], { O_WRONLY, O_RDWR, O_CREAT } = fs.constants
+      const reads = flags === undefined || flags === 'r' || typeof flags === 'function' || (Number.isInteger(flags) && !(flags & (O_WRONLY | O_RDWR | O_CREAT)))
+      if (!(n.startsWith('open') && reads)) writes.push([n, String(a[0])])
       return f(...a)
     }
   }
@@ -480,7 +491,7 @@ test('only the lock is written, it is gone at the end, and no secret reaches an 
     h = harness()
     await started(h, 'turn')
     await h.wait(e => e.kind === 'permission')
-    h.s.answer('req-example-1', 'allow')
+    await h.s.answer('req-example-1', 'allow')
     await h.wait(e => e.kind === 'result')
     await h.s.stop()
     const c = harness()
@@ -488,17 +499,22 @@ test('only the lock is written, it is gone at the end, and no secret reaches an 
     await ended(c)
     h.events.push(...c.events)
   } finally { for (const [n, f] of saved) fs[n] = f }
-  // The lock beside the profile, made and removed once per child.
-  assert.deepEqual(writes, [['openSync', t.lock], ['unlinkSync', t.lock], ['openSync', t.lock], ['unlinkSync', t.lock]])
+  // Only the lock beside the profile and its temporary names, and the lock
+  // itself is only ever linked, renamed or unlinked, never opened to write.
+  assert.ok(writes.length > 0)
+  for (const [n, path] of writes) assert.ok(path === t.lock || (path.startsWith(t.lock + '.') && path.endsWith('.tmp')), `${n} ${path}`)
+  assert.equal(writes.some(([n, path]) => n.startsWith('open') && path === t.lock), false)
   assert.deepEqual(snapshot(), before)
   // The canary reaches the host only inside projected tool previews.
   const outside = JSON.stringify(h.events, (k, v) => k === 'preview' ? undefined : v)
   assert.equal(outside.includes(CANARY), false)
   for (const secret of Object.values(t.env).filter(v => v.includes(CANARY))) assert.equal(JSON.stringify(h.events).includes(secret), false)
-  // The module itself has no other write call in it: one exclusive open, for the lock.
+  // The module itself has no other write call in it: exclusive opens of a
+  // temporary lock name, and read-only opens that follow no link.
   const source = fs.readFileSync(join(__dirname, '..', 'first-mate-supervisor.cjs'), 'utf8')
-  assert.equal(/\b(writeFile|appendFile|createWriteStream|mkdir|rename|copyFile|symlink|fs\.open\b)/.test(source), false)
-  assert.deepEqual(source.match(/openSync\([^)]*\)/g), ["openSync(file, 'wx', 0o600)"])
+  assert.equal(/\b(writeFile|appendFile|createWriteStream|mkdir|copyFile|symlink|fs\.open\b)/.test(source), false)
+  assert.deepEqual(source.match(/openSync\([^)]*\)/g), ["openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)",
+    "openSync(tmp, 'wx', 0o600)", "openSync(tmp, 'wx', 0o600)"])
 })
 
 test('redact keeps one short line without secrets', () => {
@@ -555,7 +571,9 @@ test('T2 a reply that is not this role\'s binding is never Bound', async () => {
   const owner = bound(); delete owner.receipt.caller.binding; delete owner.receipt.caller.epoch; owner.receipt.caller.authenticated = true
   const otherShip = bound(); otherShip.result.roles[0].ship = 'elsewhere'
   const cases = [
-    [owner, { identity: 'not-bound', why: 'no-binding' }],
+    [owner, { identity: 'not-bound', why: 'owner' }],
+    [Object.assign(bound(), { receipt: { ...bound().receipt, owner_channel: 'file' } }), { identity: 'not-bound', why: 'owner' }],
+    [(() => { const r = bound(); delete r.receipt.caller.binding; return r })(), { identity: 'not-bound', why: 'no-binding' }],
     [bound({ holder: null }), { identity: 'not-bound', why: 'no-holder' }],
     [otherShip, { identity: 'not-bound', why: 'no-holder' }],
     [bound({ holder: 'bd_other', label: `other host ${t.binding}` }), { identity: 'held', label: 'other host [redacted]' }],
@@ -672,8 +690,10 @@ test('T6 a stale lock is reclaimed only once its process is gone', async () => {
   assert.deepEqual(h.s.start(), { refused: 'locked' })
   assert.equal(fs.readFileSync(t.lock, 'utf8'), body)
   // A lock that can't be read is never taken as stale.
-  fs.writeFileSync(t.lock, 'not json')
-  assert.deepEqual(h.s.start(), { refused: 'locked' })
+  for (const junk of ['not json', '', '{}', JSON.stringify({ pid: 'x', nonce: 'n' })]) {
+    fs.writeFileSync(t.lock, junk)
+    assert.deepEqual(h.s.start(), { refused: 'lock-unreadable' }, junk)
+  }
   fs.writeFileSync(t.lock, body)
   await new Promise(r => { other.on('exit', r); other.kill('SIGKILL') })
   assert.deepEqual(h.s.start(), { ok: true })
@@ -740,6 +760,260 @@ test('the role token path must be <fleet home>/bindings/<name>.token and never o
   await refused({ ship: undefined }, 'ship')
   await refused({ ship: 'Marlotte' }, 'ship')
   await refused({ verify: undefined }, 'verify')
+})
+
+// ---- Review of 3147965: B1-B3, S1-S4, S6, N1, N2, N4 ----
+
+const lockBody = () => JSON.parse(fs.readFileSync(t.lock, 'utf8'))
+const sleeper = () => {
+  // Its own group, so afterEach's group kill reaches it if an assertion fails first.
+  const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', detached: true })
+  live.push(c.pid)
+  return c
+}
+const kill = c => new Promise(r => { c.on('exit', r); process.kill(-c.pid, 'SIGKILL') })
+const allows = (h, child = 1) => h.written.filter(w => w.child === child).map(w => JSON.parse(w.line))
+  .filter(x => x.type === 'control_response' && x.response?.response?.behavior === 'allow')
+
+test('B1 another holder after Bound is Given to another session and stops the turn, not Held', async () => {
+  // The last: another binding of the caller's, which holds the role itself.
+  for (const reply of [bound({ holder: 'bd_other', label: 'other host' }), bound({ holder: null }), refusal('unknown_binding'), bound({ binding: 'bd_other' })]) {
+    const h = harness()
+    await started(h, 'hold')
+    await h.wait(e => e.kind === 'permission' && e.id === 'req-fake-2')
+    const pid = h.s.pid
+    h.reply = reply
+    assert.equal(await h.s.check(), 'given-away')
+    assert.deepEqual(identities(h), [{ identity: 'bound' }, { identity: 'given-away', why: 'moved' }])
+    assert.equal((await ended(h)).how, 'interrupt')
+    assert.ok(gone(pid))
+  }
+  // Never verified, another holder is Held, and nothing stops.
+  const g = harness()
+  g.reply = bound({ holder: 'bd_other', label: 'other host' })
+  await started(g, 'hold')
+  assert.equal(g.s.identity, 'held')
+  await g.wait(e => e.kind === 'permission' && e.id === 'req-fake-2')
+  assert.equal(await g.s.check(), 'held')
+  assert.equal(g.events.some(e => e.kind === 'ended'), false)
+  await g.s.stop()
+})
+
+test('B2 nothing but the timer re-verifies during a turn, and losing the role stops it', async () => {
+  const h = harness({ recheck: 40 })
+  await started(h, 'hold')
+  await h.wait(e => e.kind === 'permission' && e.id === 'req-fake-2')
+  const pid = h.s.pid, before = h.calls.length
+  await idle(150)
+  assert.ok(h.calls.length >= before + 2, `${h.calls.length} calls`)
+  h.reply = refusal('binding_ended')
+  // No check() from the test: the turn's own timer finds it.
+  assert.equal((await ended(h)).how, 'interrupt')
+  assert.ok(gone(pid))
+  assert.deepEqual(identities(h).at(-1), { identity: 'given-away', why: 'binding_ended' })
+  // Between turns the timer is off.
+  const g = harness({ recheck: 40 })
+  await started(g, 'quiet')
+  await g.wait(e => e.kind === 'result')
+  const idleCalls = g.calls.length
+  await idle(150)
+  assert.equal(g.calls.length, idleCalls)
+  await g.s.stop()
+})
+
+test('B2 an allow is verified first and not sent unless Bound; a deny always goes', async () => {
+  const h = harness()
+  await started(h, 'hold')
+  await h.wait(e => e.kind === 'permission' && e.id === 'req-fake-2')
+  const before = h.calls.length
+  h.reply = refusal('binding_ended')
+  assert.deepEqual(await h.s.answer('req-fake-1', 'allow'), { refused: 'identity', identity: 'given-away' })
+  assert.equal(h.calls.length, before + 1)
+  assert.deepEqual(allows(h), [])
+  await ended(h)
+  // Never bound: the allow is refused, the request stays, a deny goes out.
+  const g = harness()
+  g.reply = refusal('unknown_binding')
+  await started(g, 'turn')
+  await g.wait(e => e.kind === 'permission')
+  assert.deepEqual(await g.s.answer('req-example-1', 'allow'), { refused: 'identity', identity: 'not-bound' })
+  assert.deepEqual(g.s.pending, ['req-example-1'])
+  assert.deepEqual(allows(g), [])
+  const calls = g.calls.length
+  assert.deepEqual(await g.s.answer('req-example-1', 'deny'), { ok: true })
+  assert.equal(g.calls.length, calls)
+  await g.s.stop()
+  // Two allows for one request while verifying: one goes out.
+  const k = harness()
+  await started(k, 'turn')
+  await k.wait(e => e.kind === 'permission')
+  const both = await Promise.all([k.s.answer('req-example-1', 'allow'), k.s.answer('req-example-1', 'allow')])
+  assert.deepEqual(both, [{ ok: true }, { refused: 'answered' }])
+  assert.equal(allows(k).length, 1)
+  await k.s.stop()
+})
+
+test('B3 the lock names the child group, and a lock whose host died but whose group lives is held', async () => {
+  const h = harness()
+  await started(h, 'term')
+  assert.equal(lockBody().pgid, h.s.pid)
+  assert.equal(lockBody().pid, process.pid)
+  assert.equal(typeof lockBody().start, 'string')
+  await h.s.stop()
+  // A dead host with a live group.
+  const dead = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+  await new Promise(r => dead.on('exit', r))
+  const group = sleeper()
+  fs.writeFileSync(t.lock, JSON.stringify({ pid: dead.pid, nonce: 'n-dead', bindingFile: t.binding, pgid: group.pid }) + '\n', { mode: 0o600 })
+  const g = harness()
+  assert.deepEqual(g.s.start(), { refused: 'locked' })
+  await kill(group)
+  assert.deepEqual(g.s.start(), { ok: true })
+  await g.s.stop()
+})
+
+test('B3 a host that exits takes its child group with it, and its lock is then reclaimed', async () => {
+  const opts = { binary: FAKE, path: t.path, profile: t.profile, worktree: t.fm, fleetHome: t.fleet, mac: t.mac, env: t.env,
+    bindingFile: t.binding, ship: SHIP }
+  const script = `const s = require(${JSON.stringify(join(__dirname, '..', 'first-mate-supervisor.cjs'))}).supervisor({
+    ...${JSON.stringify(opts)}, verify: async () => ({ ok: false, error: { reason: 'unknown_binding' } }),
+    onEvent: e => { if (e.kind === 'state' && e.state === 'ready') { console.log(s.pid); s.send('scenario term').then(() => setTimeout(() => process.exit(0), 100)) } } })
+  s.start()`
+  const out = execFileSync(process.execPath, ['-e', script], { encoding: 'utf8', env: { PATH: t.path }, timeout: 10000 })
+  const pid = Number(out.trim())
+  assert.ok(pid > 0)
+  live.push(pid)
+  for (let i = 0; i < 50 && !gone(pid); i++) await idle(20)
+  assert.ok(gone(pid), 'the child group outlived its host')
+  // Its lock was left behind, and both its host and group are gone.
+  assert.equal(lockBody().pgid, pid)
+  const h = harness()
+  assert.deepEqual(h.s.start(), { ok: true })
+  await h.s.stop()
+})
+
+test('S1 a reclaim never removes a lock another host placed after the stale check', async () => {
+  const dead = spawn(process.execPath, ['-e', ''], { stdio: 'ignore' })
+  await new Promise(r => dead.on('exit', r))
+  fs.writeFileSync(t.lock, JSON.stringify({ pid: dead.pid, nonce: 'n-dead', bindingFile: t.binding }) + '\n', { mode: 0o600 })
+  const fresh = JSON.stringify({ pid: process.pid, nonce: 'n-fresh', bindingFile: t.binding }) + '\n'
+  const { renameSync, unlinkSync } = fs
+  // Another host reclaims and places its own lock just before this one moves it.
+  let raced = false
+  const swap = () => { if (!raced) { raced = true; unlinkSync(t.lock); fs.writeFileSync(t.lock, fresh, { mode: 0o600 }) } }
+  fs.renameSync = (a, b) => { if (a === t.lock && String(b).endsWith('.stale')) swap(); return renameSync(a, b) }
+  fs.unlinkSync = a => { if (a === t.lock) swap(); return unlinkSync(a) }
+  const h = harness()
+  let r
+  try { r = h.s.start() } finally { fs.renameSync = renameSync; fs.unlinkSync = unlinkSync }
+  assert.ok(raced)
+  assert.deepEqual(r, { refused: 'locked' })
+  assert.equal(fs.readFileSync(t.lock, 'utf8'), fresh)
+  assert.deepEqual(fs.readdirSync(root).filter(n => n.startsWith('profile.lock.')), [])
+})
+
+test('S2 the lock is never opened to write, and a reused pid does not hold it', async () => {
+  const { openSync } = fs
+  const opened = []
+  fs.openSync = (p, ...rest) => { opened.push([String(p), rest[0]]); return openSync(p, ...rest) }
+  const h = harness()
+  try { assert.deepEqual(h.s.start(), { ok: true }) } finally { fs.openSync = openSync }
+  // Visible only once complete: created under another name and linked.
+  assert.equal(opened.some(([p, flags]) => p === t.lock && typeof flags === 'string'), false)
+  assert.ok(opened.some(([p, flags]) => p.startsWith(t.lock + '.') && flags === 'wx'))
+  await h.s.stop()
+  // A live pid that started after the lock was written is not its holder.
+  const other = sleeper()
+  fs.writeFileSync(t.lock, JSON.stringify({ pid: other.pid, start: 'Thu Jan  1 00:00:00 1970', nonce: 'n-old', bindingFile: t.binding }) + '\n', { mode: 0o600 })
+  const g = harness()
+  assert.deepEqual(g.s.start(), { ok: true })
+  await g.s.stop()
+})
+
+test('S3 a settings file or lock that is a link or has another name is refused unopened', async () => {
+  const dir = join(t.fm, '.claude')
+  fs.mkdirSync(dir)
+  try {
+    for (const make of [fs.symlinkSync, fs.linkSync]) {
+      make(t.owner, join(dir, 'settings.json'))
+      await refused({}, 'settings')
+      fs.rmSync(join(dir, 'settings.json'))
+      make(t.owner, join(t.profile, 'settings.json'))
+      await refused({}, 'settings')
+      fs.rmSync(join(t.profile, 'settings.json'))
+    }
+  } finally { fs.rmSync(dir, { recursive: true }) }
+  for (const make of [fs.symlinkSync, fs.linkSync]) {
+    make(t.owner, t.lock)
+    assert.deepEqual(harness().s.start(), { refused: 'lock-unreadable' })
+    fs.rmSync(t.lock)
+  }
+  // The owner token is untouched.
+  spying = false
+  try { assert.equal(fs.readFileSync(t.owner, 'utf8'), `${CANARY}-owner\n`) } finally { spying = true }
+})
+
+test('S4 a verify that never answers is Engine not reached after the timeout', async () => {
+  const h = harness({ verifyTimeout: 50 })
+  h.reply = () => new Promise(() => {})
+  await started(h, 'quiet')
+  assert.equal(h.s.identity, 'engine-not-reached')
+  assert.deepEqual(identities(h), [{ identity: 'engine-not-reached', why: 'timeout' }])
+  assert.deepEqual(h.turns(), [sup.BRIEFING + 'scenario quiet'])
+  await h.s.stop()
+})
+
+test('S6 allow rules in the worktree or the profile settings are refused', async () => {
+  const dir = join(t.fm, '.claude')
+  fs.mkdirSync(dir)
+  try {
+    for (const [folder, name, body, reason] of [
+      [dir, 'settings.json', { permissions: { allow: ['Bash'] } }, 'allow-rules'],
+      [dir, 'settings.local.json', { permissions: { allow: ['Bash(marlotte:*)'] } }, 'allow-rules'],
+      [t.profile, 'settings.json', { permissions: { allow: ['Edit'] } }, 'allow-rules'],
+      [t.profile, 'settings.local.json', { permissions: { allow: ['Read'] } }, 'allow-rules'],
+      [t.profile, 'settings.json', { permissions: { defaultMode: 'bypassPermissions' } }, 'settings'],
+      [dir, 'settings.json', { permissions: { allow: 'Bash' } }, 'settings'],
+    ]) {
+      fs.writeFileSync(join(folder, name), JSON.stringify(body))
+      await refused({}, reason)
+      fs.rmSync(join(folder, name))
+    }
+  } finally { fs.rmSync(dir, { recursive: true }) }
+})
+
+test('N2 a token path that is not a plain file of one name is reported as such', async () => {
+  for (const make of [p => fs.mkdirSync(p), p => fs.symlinkSync(t.binding, p), p => fs.linkSync(t.binding, p)]) {
+    const odd = join(t.fleet, 'bindings', 'cl-odd.token')
+    make(odd)
+    const h = harness({ bindingFile: odd })
+    assert.deepEqual(h.s.start(), { ok: true })
+    assert.equal(await h.s.check(), 'not-bound')
+    assert.deepEqual(identities(h), [{ identity: 'not-bound', why: 'not-a-file' }])
+    assert.deepEqual(h.calls, [])
+    await h.s.stop()
+    fs.rmSync(odd, { recursive: true })
+  }
+})
+
+test('N4 the token path is hidden by every spelling, and a short value after a key word is redacted', async () => {
+  // A path through a link, to a file of another name in another folder. The
+  // dots keep its name from reading as one long run, which is hidden anyway.
+  const dir = join(root, 'x.y')
+  fs.mkdirSync(dir, { mode: 0o700 })
+  const realDir = fs.realpathSync(dir)
+  const real = join(dir, 'cl.real.token')
+  fs.copyFileSync(t.binding, real)
+  const link = join(t.fleet, 'bindings', 'cl-alias.token')
+  fs.symlinkSync(real, link)
+  let end
+  try {
+    const h = harness({ bindingFile: link })
+    await started(h, 'leak')
+    end = await ended(h)
+  } finally { fs.rmSync(link); fs.rmSync(dir, { recursive: true }) }
+  for (const s of [TOKEN, HASH, link, realDir, 'cl-alias', 'cl.real', 'x.y']) assert.equal(end.detail.includes(s), false, `${s} in ${end.detail}`)
+  assert.equal(sup.redact('token ab12cd failed', '/x'), 'token [redacted] failed')
 })
 
 // Last, so it covers every test above.
