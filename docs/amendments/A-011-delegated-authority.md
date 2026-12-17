@@ -89,7 +89,7 @@ A claim from a session Marlotte didn't start, and any change to a role's own rul
 
 ### Merges
 
-First mate merges a routine change and tells the owner afterwards. The Engine allows `external.merge` in `notify` mode only when the use records all of these facts for the exact head commit being merged:
+First mate merges a routine change and tells the owner afterwards. The Engine allows `external.merge` in `notify` mode only when the use records all of these facts for the exact head commit being merged and the base commit it was checked against:
 
 1. **CI:** every required check passed.
 2. **Reviews:** every required independent review is complete.
@@ -97,9 +97,9 @@ First mate merges a routine change and tells the owner afterwards. The Engine al
 4. **Scope:** the change belongs to an authorized assignment or Voyage, named by a ref.
 5. **Classification:** routine (below).
 
-**Who gathers the facts.** The host gathers the facts from the forge at that head commit and records them with refs. The requesting role never supplies them. The Engine checks that every fact is present, that each names the same head commit, and that none fails. It doesn't query the forge itself. A missing or failing fact makes the use `approval_required`; it is never treated as routine. The facts and refs are carried on `authority.used`.
+**Who gathers the facts.** The host gathers the facts from the forge at that head commit and records them with refs. The requesting role never supplies them. The Engine checks that every fact is present, that each names the same head and base commit, and that none fails. It doesn't query the forge itself. A missing or failing fact makes the use `approval_required`; it is never treated as routine. The facts and refs are carried on `authority.used`.
 
-**How the host merges.** The host merges only that head commit, with the forge's head-commit match (`gh pr merge --match-head-commit <head>`), and never with an override of a required check. The forge credential that merges should be held outside agent sessions. **Gap:** today agents use the owner's own `gh` and SSH credentials, so a session could merge without the Engine. Nothing in this amendment stops that. It stays open beside [K6](../SOURCES.md#open-conflicts) until the merge credential moves to the host.
+**How the host merges.** The host merges only that head commit, with the forge's head-commit match (`gh pr merge --match-head-commit <head>`), and never with an override of a required check. Before merging, the host checks that the base branch is still at the recorded base commit. If it has moved, the facts are stale: the host gathers them again for the new base, and a one-time authorization for the old pair is refused with `request_changed`. Marlotte doesn't rely on the forge's strict up-to-date setting for this. The forge credential that merges should be held outside agent sessions. **Gap:** today agents use the owner's own `gh` and SSH credentials, so a session could merge without the Engine. Nothing in this amendment stops that. It stays open beside [K6](../SOURCES.md#open-conflicts) until the merge credential moves to the host.
 
 **Consequential changes** are `approval_required`. A change is consequential if any of these holds:
 
@@ -118,7 +118,7 @@ A paid session needs a standing `external.paid_runs` authorization with conditio
 
 - **Establishing** one, or raising its limit, is an escalation. Only the owner allows it.
 - **Within the budget** a session starts in the authorization's mode, `notify` by default.
-- **Usage** is append-only: `usage { authorization, session, amount, unit, source, recorded_at }`. The host records each session's usage from the provider's reports, never the session's own role. The counted total is the sum for the current period, against the root authorization of any delegated chain.
+- **Usage** rows are never deleted or changed: `usage { authorization, session, amount, unit, source, recorded_at }`. The host records each session's usage from the provider's reports, never the session's own role. The counted total is the sum for the current period, against the root authorization of any delegated chain.
 - **Exceeding:** a start is refused with `budget_exceeded` when the counted total has reached the limit. The refusal raises an `approval_required` request to raise or extend the budget. When a running session reaches the limit, the host holds its new turns and raises the same request. The host doesn't stop a turn already in progress, so the counted total can pass the limit by at most one in-flight turn per concurrent session.
 - **Fails closed.** Usage that is unknown, late past the provider's reporting window, or in a unit that isn't the budget's holds the session and raises a request. It is never counted as zero.
 
@@ -198,7 +198,7 @@ A role holding `authority.delegate` may give another role an authorization withi
 - The owner is named as actor only when the owner acted. Owner receipts also carry `owner_channel` (`file` now, `signed` later), so changing the owner channel adds a value and migrates no record.
 - No operation acts on behalf of the owner, and no agent is ever given an owner credential.
 - A reversal is a new idempotent operation whose receipt names `reverses: <receipt>`. It is refused with `stale` if the target changed since. Nothing is rolled back or deleted.
-- Receipts, authorizations, requests, uses, outcomes and usage are append-only. `authority.history { role?, capability?, since?, cursor? }` reads them by cursor.
+- Receipts, authorizations, requests, uses, outcomes and usage are never deleted. A receipt, use, outcome or usage row never changes. An authorization's `revoked_at` and `revoked_by`, and a request's `state`, `decided_by` and `receipt`, are each set once, when it leaves `pending` or is revoked, and never changed again. `authority.history { role?, capability?, since?, cursor? }` reads them by cursor.
 
 ### Operations, refusals and events
 
@@ -220,6 +220,8 @@ A role holding `authority.delegate` may give another role an authorization withi
 | `request_changed` | The use's subject or facts differ from what the owner allowed, or a decision names a request revision that is no longer current |
 | `request_closed` | A decision or withdrawal names a request that is no longer `pending` |
 | `holder_changed` | The request's role is now held by a different binding or epoch than the one that raised it |
+| `stale` | A reversal names a target that changed since the receipt it reverses |
+| `bad_input` | A write names a value not in the Engine's registry, or is malformed |
 
 - Events: `authority.used` (with facts and refs for external uses), `authority.requested`, `authority.decided`, `authority.request_closed { state }`, `authority.outcome`.
 
@@ -306,7 +308,7 @@ A-010's fixed binding set gave a role either too little to manage work or, throu
 - **Tests.**
   - Modes and authorizations: every mode and the mode order; one-time consumption, subject mismatch and expiry; cascade revocation of an in-flight call; clamping children when a parent narrows.
   - Escalation and delegation: every delegation limit, each escalation refusal, binding refused when the role exceeds the binder, and `forbidden` with no authorization.
-  - Merges: each missing or failing fact, each of the four consequential marks, a renamed path, and a head commit that moved.
+  - Merges: each missing or failing fact, each of the four consequential marks, a renamed path, a head commit that moved, and a base branch that moved.
   - External uses: use before action, each outcome, and reconciling `unknown` without a new request.
   - Paid sessions: budget refusal, the hold at the limit, and failing closed on unknown usage or a unit mismatch.
   - Attribution on every receipt.
