@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 28,
+  "version": 29,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -853,6 +853,46 @@
       "supersedes": "Nothing approved. It settles details desktop-composition left to the build",
       "rests_on": "Owner, UX Principal session, 2026-12-17. The owner agreed the Inspector's direction (\"This is feedback from Codex acting as Inspector, and I agree with the direction ... use your judgment as UX Principal to translate it into our established design language and approved prototypes\"), asked for a briefing they can read in 10 seconds (\"I should know in 10 seconds of looking at home where I'm needing and what's being worked on\"), asked for a further round on \"the finer details around a User Experience\", then, asked whether to record this Home, Voyage page and acceptance page layout with the glyph table as ledger v28, answered \"Yes, record v28\"",
       "decision": "Below 1024pt the rail is an overlay: opening it moves focus to the current item, makes the page behind inert, and Escape, the scrim or picking an item closes it and returns focus to the toggle. The rail's resize grip takes the shared focus ring and arrow keys. A truncated rail title shows in full on hover and focus. After Open, focus lands on the new page's h1. Below 768pt every button, input, rail row and toggle is at least 44pt; the path ellipsizes the Voyage crumb; label and value pairs stack. One type scale; nothing below 12pt. Copy names the Voyage as the rail does."
+    },
+    {
+      "id": "crew-in-rail",
+      "version": 29,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "open",
+      "supersedes": "Nothing. It adds the idle and unknown glyphs to status-glyphs, and settles desktop-composition's open item \"Crew in the rail\" for roles the desktop hosts, once the Engine gives the desktop a roster read",
+      "rests_on": "First mate relayed the owner's direction to the UX Principal on 2026-12-17: \"I should be able to interact and talk with any of the crew in the dogfood\", and the hosting ruling the same day: one hosted session per role with its own session, worktree and identity, one shared provider login, slice 1 the live session only. The UX Principal designed the surface from that, First mate's D3 host plan, DP-6 and the enrollment record. An independent UX review shaped it (reviews/2026-12-17-crew-conversation-v29.md). The owner has not approved this design; it binds nothing until they do",
+      "decision": "The rail gains a Crew group under Voyages: one row per role in roster order, with the role's portrait (initials until it exists), name and a status-glyphs glyph in the shared slot, named by the state's words. Nobody holds this or Stopped: empty ring. Starting, Working or Stopping: running. Waiting for your message: idle (added). Waiting on you (a permission or role claim): diamond in --attention. Didn't start: failed. Lost or May still be running: unknown (added). Doesn't hold the role, Held by another session, Given to another session, Engine not reached, Interrupted: blocked. With no roster the group reads \"No crew yet\"; without sign-in, \"Not signed in\". The selected row keeps its glyph's own colour. Adds two glyphs to status-glyphs: idle (faint ring around a hollow ring, Ink 2) and unknown (ring with a question mark, Ink)."
+    },
+    {
+      "id": "crew-conversation",
+      "version": 29,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "First mate relayed the owner's direction to the UX Principal on 2026-12-17: \"I should be able to interact and talk with any of the crew in the dogfood\", and the hosting ruling the same day: one hosted session per role with its own session, worktree and identity, one shared provider login, slice 1 the live session only; and the owner's choice of their own Claude login for the crew. The UX Principal designed the surface from that, First mate's D3 host plan, DP-6 and the enrollment record. An independent UX review shaped it (reviews/2026-12-17-crew-conversation-v29.md). The owner has not approved this design; it binds nothing until they do",
+      "decision": "One page per role, path Ship / Crew / role, at the shared content start. One state drives header, rail and cards. Header: 40pt portrait with Stop at its right while working, the role as h1, a duty line, and a state line (glyph, bold words, muted time). Source line \"Hosted on this Mac\" with what the session holds discloses Runs (Claude Code on this Mac, started by Marlotte, using your Claude login, as the owner chose), Kept (Claude Code keeps the conversation on this Mac; the Engine only what the role records), Asks you and Role (checked at start, resume and before each message). At most one role notice above the thread, and never an approval: claims are approved in Needs you (record §8.10). Notices: claim waiting (Go to Needs you), doesn't hold the role (Ask to hold), held by or given to another session (Move here, approved in Needs you), Engine not reached (nothing saved to send later, Try again), didn't start (Try again), may still be running (Try stopping again), lost (outcome unknown, nothing resent, Start from the brief), interrupted after reopen (Resume, Start from the brief). Nobody holds this offers Start; Stop goes Stopping, then Stopped with Resume, or May still be running. The composer is disabled with its reason whenever the session can't take a message. Two edges: 0 for header, source, notice and composer; 28 for names, messages, tool lines and cards. No roster: \"No crew yet\", Start First mate. No sign-in: \"Sign in to talk to the crew\"."
+    },
+    {
+      "id": "crew-permission-in-conversation",
+      "version": 29,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "First mate relayed the owner's direction to the UX Principal on 2026-12-17: \"I should be able to interact and talk with any of the crew in the dogfood\", and the hosting ruling the same day: one hosted session per role with its own session, worktree and identity, one shared provider login, slice 1 the live session only. The UX Principal designed the surface from that, First mate's D3 host plan, DP-6 and the enrollment record. An independent UX review shaped it (reviews/2026-12-17-crew-conversation-v29.md). The owner has not approved this design; it binds nothing until they do",
+      "decision": "A tool request the session's settings don't allow (DP-6) appears in the thread as the action card's authority variant: the question, time, the command in mono and the role's own reason quoted. Deny and Allow once, equal weight, nothing pre-selected, no ⌘↵. While waiting it has the --attention border and the role reads Waiting on you. Pressing disables both and shows progress; then \"Allowed once at 11:35 · sent, waiting for Architecture\", then \"Allowed once at\" or \"Denied at\", with focus on that line. The host keeps the answer; the Engine records nothing, so there is no receipt. Stopped asking, changed after it reached you, and ended after an Allow each say nothing was granted or resent. No always-allow, and copy never claims the owner approved every tool use."
+    },
+    {
+      "id": "quit-with-crew-working",
+      "version": 29,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "First mate relayed the owner's direction to the UX Principal on 2026-12-17: \"I should be able to interact and talk with any of the crew in the dogfood\", and the hosting ruling the same day: one hosted session per role with its own session, worktree and identity, one shared provider login, slice 1 the live session only. The UX Principal designed the surface from that, First mate's D3 host plan, DP-6 and the enrollment record. An independent UX review shaped it (reviews/2026-12-17-crew-conversation-v29.md). The owner has not approved this design; it binds nothing until they do",
+      "decision": "Quitting asks first in a sheet whenever a role is starting, working, waiting on you or has an answer in flight: \"Quit Marlotte?\", how many are busy, that quitting stops them now and each can be resumed on reopen, then each role with its state words and time (a waiting role adds \"Its request closes unanswered.\"). Cancel is the default, Escape cancels and focus stays in the sheet; the other button is \"Stop crew and quit\". With none busy, Marlotte quits without asking. On reopen those roles read Interrupted."
     }
   ]
 }

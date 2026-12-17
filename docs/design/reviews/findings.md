@@ -240,3 +240,25 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-briefing-v28-14 | Minor | Narrow-window cross-reference and v28 index entries | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-15 | Minor | Mock nothing-waiting overview after the step 4 fix | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
 | UXR-20261217-briefing-v28-16 | Minor | sitting-shortcut acceptance-only rule | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-crew-v29-1 | Blocking | Crew source disclosure and state copy overclaim the host | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-2 | Blocking | Role claim approval on the crew conversation page | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-3 | Blocking | Crew permission card outcome credited to the Engine; no unknown state | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-4 | Major | Crew header, rail and card state disagree | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-5 | Major | "Briefing only" restriction and briefing term collision | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-6 | Major | Message to a role not running looks sent | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-7 | Major | Empty crew roster invents behaviour, no action | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-8 | Major | Quit sheet with crew: missing states, focus, Escape | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-9 | Major | Hold it here instead and Take back consequences | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-10 | Major | Permission card description voice and focus after answer | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-11 | Major | Crew portraits clipped to a circle | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-12 | Minor | Crew conversation left edges and 390 hang | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-13 | Minor | Crew glyph meanings drift from v28 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-14 | Minor | Crew state copy repetition and jargon | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-15 | Minor | 390 permission answers under the composer | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-16 | Minor | Quit and reopen references disagree | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-17 | Major | Crew thread says "Stopped by you" when the stop is unconfirmed | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-18 | Minor | Crew ask-then-lost repeats unknown and nothing resent | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-19 | Minor | Crew role standing stated three times with a notice | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-20 | Minor | "Start from the brief" names an undefined thing | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-21 | Minor | Quit sheet: answer-in-flight row and focus after Cancel | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |
+| UXR-20261217-crew-v29-22 | Suggestion | Crew Idle and Working glyphs alike at 12 pt | open | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-conversation-v29.md) |

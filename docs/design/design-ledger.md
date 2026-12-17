@@ -89,6 +89,10 @@ Every entry has these fields:
 | 28 | `step-acceptance-page` | amendment | approved | Nothing | Owner, UX Principal session, 17 Dec 2026 |
 | 28 | `status-glyphs` | amendment | approved | Nothing approved; the rail builder's uncited "Open" glyph ruling is withdrawn | Owner, UX Principal session, 17 Dec 2026, on the UX Principal's table |
 | 28 | `desk-layout-details` | amendment | approved | Nothing approved | Owner, UX Principal session, 17 Dec 2026 |
+| 29 | `crew-in-rail` | amendment | open | Nothing (settles the open item "Crew in the rail" for hosted roles) | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `crew-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `crew-permission-in-conversation` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
+| 29 | `quit-with-crew-working` | amendment | open | Nothing | Owner's direction relayed by First mate, 17 Dec 2026; UX Principal design, not yet approved by the owner |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -843,6 +847,102 @@ It supersedes nothing approved. Mocks 1 to 3.1, V-04 and the rail builder's comp
 It supersedes nothing approved.
 
 Not built yet: the five amendments. What each needs from the Engine is in [desktop-composition.md](desktop-composition.md#what-the-briefing-needs-from-the-engine).
+
+## Crew conversations (version 29)
+
+On 17 Dec 2026 First mate relayed the owner's direction to the UX Principal: "I should be able to interact and talk with any of the crew in the dogfood". The host behind it is in First mate's D3 plan: each role runs as Claude Code, started by Marlotte on this Mac. First mate relayed the hosting ruling the same day: one hosted session per role, each with its own session, worktree and identity, all sharing one provider login. Slice 1 is the live hosted session only, so these entries show nothing beyond what the session itself shows; threads recorded in the Engine come later. Paid sessions have no cap and no usage display for now.
+
+The entries below are the UX Principal's design for that direction. The owner has not approved them yet, so their status is `open`: nothing binds to them until the owner does ([Nothing is promoted silently](authority.md#nothing-is-promoted-silently)). The references are the `v29-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock, and their sample data carries no approval. How to build to these entries is in [desktop-composition.md](desktop-composition.md#crew-conversations-version-29). The independent review that shaped them is [reviews/2026-12-17-crew-conversation-v29.md](reviews/2026-12-17-crew-conversation-v29.md).
+
+Every entry here holds to five rules:
+
+- The page shows the true state. A lost session or an unknown outcome never reads as success.
+- One state drives the header, the rail row and any card. They never disagree.
+- Every permission is answered Allow once or Deny. There is no always-allow.
+- No approval of authority appears in a conversation. Role claims are approved in Needs you (enrollment record §8.10); the conversation only points there.
+- No line of copy claims more than the host enforces.
+
+### `crew-in-rail`
+
+The rail gains a Crew group under Voyages. It has one row per role in the Ship's roster, in roster order. Each row shows the role's portrait, or its initials until the portrait exists ([`crew-and-voyage-art-generation`](#crew-and-voyage-art-generation)), then the name, then a status glyph ([`status-glyphs`](#status-glyphs)) at the right edge, in the same place on every Crew row. The portrait takes the place where a Voyage row has its glyph, so the names line up. The glyph has an accessible name that is the state's words.
+
+| Role state | Glyph | Words |
+|---|---|---|
+| Nobody holds the role, or the session stopped | Empty ring, Muted | Nobody holds this, Stopped |
+| Starting, working or stopping | Running | Starting, Working, Stopping |
+| Live and idle | Idle (v29 addition), Ink 2 | Waiting for your message |
+| A permission or a role claim waits for the owner | Diamond, `--attention` | Waiting on you |
+| Didn't start | Failed, `--failure` | Didn't start |
+| Lost mid-turn, or a stop Marlotte couldn't confirm | Unknown (v29 addition), Ink | Lost, May still be running |
+| Can talk but not act as the role, or interrupted by quit | Blocked, Muted | Doesn't hold the role, Held by another session, Given to another session, Engine not reached, Interrupted |
+
+- With no roster, the group reads "No crew yet". When the crew's sign-in is missing, it reads "Not signed in".
+- The selected row keeps its glyph's own colour. Only the diamond uses `--attention`.
+- After the app reopens, every role the quit sheet listed reads Interrupted until it is resumed or restarted.
+
+**Two glyphs are added to [`status-glyphs`](#status-glyphs)**, open with this entry. Idle is a faint ring around a hollow inner ring: live, and doing nothing until you write. Unknown is a ring with a question mark, in Ink: the outcome is unknown. Lost uses Unknown, not Failed, because Marlotte doesn't know the turn failed; Failed stays for what is known to have failed, such as a session that didn't start.
+
+It settles the open item "Crew in the rail" in [desktop-composition.md](desktop-composition.md#open-dont-settle-these-in-code) for roles that the desktop hosts. It needs a roster read from the Engine.
+
+### `crew-conversation`
+
+One page per role. Its path is Ship / Crew / role. It opens the way every page does, with content at the shared start ([`desk-layout-details`](#desk-layout-details)). From the top:
+
+1. A header: the 40 pt portrait, with Stop at the right while the role works; the role's name as the title below it; one line on what the role does.
+2. The state line: glyph, the state in bold, and a muted time ("since 11:20", "at 11:32").
+3. The source line, "Hosted on this Mac" and, when it holds the role, "Architecture since 09:12"; otherwise the role's standing ("Claim waiting for you", "Held by Codex · Terminal"). It discloses four rows. Runs: Claude Code on this Mac, started by Marlotte, using your Claude login. Kept: Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there. Asks you: when it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking. Role: checked when the session starts, when it resumes, and before each message you send.
+4. A role notice when there is one. It is a single box above the thread. Nothing else on the page is boxed but a permission card.
+5. The thread: messages from You and the role, each with its name and time, and quieter tool lines with their times. A running tool line has a spinner and "since".
+6. The composer, "Message" and the role's name, docked at the foot.
+
+The page has two edges. The header, source line, notice and composer start at 0; the role's 20 pt avatar sits there too. Names, message bodies, tool lines and permission cards start at 28. They keep both edges at every width.
+
+The state words are those in the rail table. "Supervised", "online" and "bound" are never used.
+
+| Notice | Says | Action |
+|---|---|---|
+| Claim waiting for you | The session asked to hold the role; until the owner approves, the Engine won't take its work as the role. The code is compared in Needs you | Go to Needs you |
+| Doesn't hold the role | You can still talk to it; the Engine won't take its work as the role | Ask to hold Architecture |
+| Held by another session | The holder; you can still talk to this one | Move Architecture here |
+| Given to another session | Marlotte stopped this session's turn when the role moved | Move Architecture here |
+| Engine not reached | It can talk but can't record anything, and nothing is saved to send later | Try again |
+| Didn't start | Claude Code stopped before it was ready. Nothing was sent | Try again |
+| May still be running | Marlotte couldn't confirm Claude Code stopped. It sends it nothing more | Try stopping again |
+| Lost | What that turn did is unknown. Nothing was resent. Anything it already wrote stays | Start from the brief |
+| Interrupted, after the app reopens | What the role was doing is unknown. Anything it already wrote stays | Resume (primary), Start from the brief |
+
+- Messages still send in every state where the session runs. Only the role's work in the Engine is refused.
+- "Ask to hold" and "Move here" each say under the button that the owner confirms in Needs you, and Move here says that the other session stops working as the role. The host claims the role by itself when it starts or resumes unbound; it never claims again after the role moved, until the owner presses Move here.
+- Nobody holds this shows "Nobody holds Architecture." and a primary "Start Architecture". Nothing is queued.
+- Stop reads Stopping, with a live "Stopping Architecture" line, until the process is gone. Then the state is Stopped, the thread ends "Stopped by you", and Resume (primary) and Start from the brief sit under it. A stop that can't confirm the process is gone reads "May still be running", never Stopped.
+- The composer is disabled, with the reason as its placeholder, while nobody holds the role, while starting or stopping, after it stopped or may still be running, after didn't start, after lost and after reopen.
+- With no roster the page reads "No crew yet" and offers "Start First mate". With no sign-in it reads "Sign in to talk to the crew" and offers "Sign in to Claude". Neither has an eyebrow.
+
+It supersedes nothing.
+
+### `crew-permission-in-conversation`
+
+When the session wants a tool its settings don't already allow (DP-6), the request appears in the thread as the authority variant of the [action card](components.md#action-card). The card has the role's question ("Architecture asks to run a command"), the time, the exact command or path in mono, and the role's own reason, quoted.
+
+- Its answers are Deny and Allow once, of equal weight. Neither is pre-selected and there is no ⌘↵ default.
+- While it is waiting, the card takes the `--attention` border, and the role is Waiting on you in the rail and the header.
+- Pressing an answer disables both and shows "Allowing…" or "Denying…". Marlotte's host sends the answer and keeps it; the Engine records nothing for it, so there is no Receipt.
+- Then it reads "Allowed once at 11:35 · sent, waiting for Architecture" until the session takes it, then "Allowed once at" or "Denied at" the time. Focus moves to that line.
+- If the session stops asking first: "Architecture stopped asking. Nothing was granted." If the request changed after it reached the owner: "This request changed after it reached you. Nothing was granted." If the session ended after an Allow: "Allowed once at 11:35. The session ended before it said what happened. Nothing was resent."
+- Copy never says the owner approved every tool use. The source line says rules the session already has may allow tools without asking.
+- On a phone the waiting card scrolls into view above the composer.
+
+It supersedes nothing.
+
+### `quit-with-crew-working`
+
+Quitting Marlotte asks first, in a sheet, whenever a role is starting, working, waiting on you or has an answer in flight (as the enrollment plan's quit sheet does; enrollment item 20 for what Quit now does). Its title is "Quit Marlotte?". One line says how many of the crew are busy, that quitting stops them now, and that each can be resumed on reopen. It lists each such role with its portrait, name and state words: "Working · since 11:28", or "Waiting on you · since 11:34. Its request closes unanswered." Cancel is the default and Escape cancels. Focus stays in the sheet. The other button is "Stop crew and quit". When no role is busy, Marlotte quits without asking.
+
+It supersedes nothing.
+
+Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Claude login, a deliberate host option labelled "Using your Claude login", never a silent fallback. The Runs row and the sign-in page say so.
+
+Still open, and not for code to settle: whether the role-less Conversations route stays in the rail; portraits for roles that have none; "Hosted on this Mac" against the D3 plan's "Hosted in this desktop".
 
 ## Focus validation (version 1)
 

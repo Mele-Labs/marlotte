@@ -297,6 +297,34 @@ None of this is recorded today. Each item goes to Architecture through First mat
 | A follow-up the Engine records after an answer, such as a merge | The outcome line's follow-up |
 | A-011 accepted (First mate may accept routine steps) | "Accepted by First mate", "Done · First mate will accept", the dashed ring for it, Since you looked |
 
+## Crew conversations (version 29)
+
+Ledger entries [`crew-in-rail`](design-ledger.md#crew-in-rail), [`crew-conversation`](design-ledger.md#crew-conversation), [`crew-permission-in-conversation`](design-ledger.md#crew-permission-in-conversation) and [`quit-with-crew-working`](design-ledger.md#quit-with-crew-working). They are `open` until the owner approves them: don't build to them before then.
+
+References: the `v29-*` renders in [references/desktop/](references/desktop/), simulated captures of the UX Principal's mock. They show composition, type and states, not data.
+
+| Part | Build from |
+|---|---|
+| Rail Crew group | The rail's row: portrait or initials where a Voyage row has its glyph, then the name, then the status glyph at the right edge, in the same place on every Crew row |
+| Header and state line | The page opening every page uses, with the 40 pt portrait above the title and Stop at its right |
+| Source disclosure | A text button and a two-column label list; it opens in place |
+| Role notice | One box above the thread. It points to Needs you for any approval and never holds one |
+| Permission request | [action card](components.md#action-card), authority variant: equal buttons, no default, no ⌘↵ |
+| Quit sheet | The plan's confirmation sheet, Cancel as default, focus contained, Escape cancels |
+
+What the page needs from the host and the Engine:
+
+| Fact | Used by |
+|---|---|
+| The roster, in order, with each role's portrait key | Rail Crew group |
+| One state per role, used by the header, the rail and any card alike | Everything that shows a state |
+| Each role's supervisor state and since-time (idle, starting, working, waiting-on-owner, stopping, stopped, lost), and whether a stop confirmed the process is gone | State line, rail glyph |
+| The role's identity state (bound, claim waiting, not bound, held by, given to another session, Engine not reached) | Role notice |
+| The time a role was lost or interrupted | Lost and reopen notices |
+| A pending permission: id, tool, its exact input and the role's own reason | Permission card |
+| The host's record of the answer: sent, taken by the session, superseded, or unknown when the session ended | Permission outcome line. The Engine records nothing for it, so there is no receipt |
+| The provider session id, to resume after reopen | Resume |
+
 ## References for each surface
 
 The images in [references/desktop/](references/desktop/) are simulated captures. They show composition and type, not data or working controls.
@@ -310,6 +338,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | Sitting | `v04-midnight-consultation.png`, for its two columns and the card only; see [The Sitting](#the-sitting) for what's left out | `sitting-in-rail`, `sitting-build-now` |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
 | Home, overview and acceptance (version 28) | `v28-midnight-1440-home.png`, `v28-midnight-1024-home-nothing.png`, `v28-fieldnotes-390-home.png`, `v28-midnight-1440-voyage.png`, `v28-fieldnotes-1200-voyage.png`, `v28-midnight-1024-voyage.png` (stacked), `v28-midnight-1440-acceptance.png`, `v28-midnight-1440-acceptance-recorded.png`, `v28-midnight-390-acceptance.png` | `home-briefing`, `voyage-overview-briefing`, `step-acceptance-page`, `status-glyphs`. They show the state after A-011 is accepted. `v28-midnight-1024-home-nothing.png` shows the stale line |
+| Crew conversations (version 29) | `v29-midnight-1440-allowed.png`, `v29-midnight-1440-ask.png`, `v29-midnight-1440-changed.png`, `v29-midnight-1440-claim.png`, `v29-midnight-1440-empty.png`, `v29-midnight-1440-engine.png`, `v29-midnight-1440-given.png`, `v29-midnight-1440-held.png`, `v29-midnight-1440-lost.png`, `v29-midnight-1440-none.png`, `v29-midnight-1440-quit.png`, `v29-midnight-1440-quitask.png`, `v29-midnight-1440-ready.png`, `v29-midnight-1440-reopen.png`, `v29-midnight-1440-sent.png`, `v29-midnight-1440-signin.png`, `v29-midnight-1440-source-open.png`, `v29-midnight-1440-startfail.png`, `v29-midnight-1440-starting.png`, `v29-midnight-1440-stopped.png`, `v29-midnight-1440-stopping.png`, `v29-midnight-1440-stopunsure.png`, `v29-midnight-1440-unbound.png`, `v29-midnight-1440-unknown.png`, `v29-midnight-1440-working.png`, `v29-midnight-1024-ask.png`, `v29-midnight-390-ask.png`, `v29-midnight-390-claim.png`, `v29-fieldnotes-1024-claim.png`, `v29-fieldnotes-1440-ask.png`, `v29-fieldnotes-1440-empty.png`, `v29-fieldnotes-1440-given.png`, `v29-fieldnotes-1440-lost.png`, `v29-fieldnotes-1440-quit.png`, `v29-fieldnotes-1440-reopen.png` | `crew-in-rail`, `crew-conversation`, `crew-permission-in-conversation`, `quit-with-crew-working`. All `open` |
 
 **Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):
 
@@ -348,6 +377,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 - ⌘⇧D with no Voyage open: the Voyage whose decision has waited longest, once the Engine lists what waits in each Voyage ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
 - When the `final_10b` board blocks arrive.
 - Crew in the rail: the Engine needs to give the desktop a roster read first.
+- Everything in [Crew conversations](#crew-conversations-version-29) until the owner approves it. The owner chose their own Claude login for the crew ("Using your Claude login").
 - Artifacts on the overview: the Engine needs to give the app a read for them first.
 - Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
 - Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
