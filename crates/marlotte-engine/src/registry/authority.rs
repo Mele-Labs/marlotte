@@ -1351,7 +1351,8 @@ fn decline_claim(conn: &Connection, claim: &str, now: i64) -> Result<(), EngineE
 /// Schema 7, inside its migration transaction: each live binding's schema-5 permissions become migrated rows, each
 /// bound role gets defaults for capabilities none of them covers, and each claim becomes a `bind` request. Every
 /// migrated row and every default made here is held until the owner releases the role (Architecture's ruling on
-/// the first upgrade). Nothing is removed.
+/// the first upgrade). Nothing is removed. A role has at most one live binding (schema 5's `crew_binding_one_live`
+/// index), so each role gets one set of rows.
 pub(crate) fn migrate_authority(tx: &Connection) -> rusqlite::Result<()> {
     let now = OffsetDateTime::now_utc();
     let bound: Vec<(String, String, String, String)> = tx

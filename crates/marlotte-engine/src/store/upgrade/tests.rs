@@ -1,6 +1,6 @@
 //! U2-U12 of the crew-messaging plan (§5, U table), against disposable homes. U1, the lock, is held by
-//! `marlotte-fleetd` and tested there. The tests move a store across the last migration this build has: 2 to 4
-//! in a default build, 5 to 7 under `crew_messaging`.
+//! `marlotte-fleetd` and tested there. The tests move a store from 6, the dogfood store's schema, to 7, and
+//! `every_schema_upgrade_starts_from_reaches_7_and_rolls_back` moves stores at 4 and 5 there too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,24 +11,37 @@ use serde_json::Value;
 use super::super::{LATEST, MIGRATIONS};
 use super::*;
 
-/// The schema the last migration starts from.
-/// The newest schema `upgrade` is the way forward from: an Engine's start refuses a store below 5 that holds
-/// anything, and moves one at 5 on to 6 itself.
+/// The schema the U-tests upgrade from: 6, where the dogfood store is. An Engine's start refuses a store below 7
+/// that holds anything, so `upgrade` is the way forward from each of 4, 5 and 6.
 fn previous() -> u32 {
-    4
+    6
 }
 
-/// A home with a store at [`previous`], as an Engine left it: WAL mode, a record in every table.
+/// Applies this build's migrations up to `to`, with the ledger rows each writes from 6 on.
+fn migrate_to(conn: &Connection, to: u32) {
+    for (at, sql) in MIGRATIONS.iter().take_while(|(at, _)| *at <= to) {
+        conn.execute_batch(sql).unwrap();
+        if *at >= super::super::LEDGER {
+            super::super::record_migration(conn, *at).unwrap();
+        }
+        conn.pragma_update(None, "user_version", at).unwrap();
+    }
+}
+
+/// A home with a store at [`previous`].
 fn home_at_previous() -> (tempfile::TempDir, PathBuf) {
+    home_at(previous())
+}
+
+/// A home with a store at `from`, as an Engine left it: WAL mode, a record in every table, and from 5 the owner
+/// row with its token beside the store.
+fn home_at(from: u32) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let home = dir.path().join("home");
     fs::create_dir(&home).unwrap();
     let conn = Connection::open(home.join(STORE)).unwrap();
     conn.pragma_update(None, "journal_mode", "WAL").unwrap();
-    for (to, sql) in MIGRATIONS.iter().take_while(|(to, _)| *to <= previous()) {
-        conn.execute_batch(sql).unwrap();
-        conn.pragma_update(None, "user_version", to).unwrap();
-    }
+    migrate_to(&conn, from);
     conn.execute_batch(
         "INSERT INTO reports (created_at, note) VALUES (1, 'before');
          INSERT INTO attachments (report, kind, media_type, bytes, path) VALUES (1, 'log', 'text/plain', 3, 'a/log');
@@ -39,12 +52,11 @@ fn home_at_previous() -> (tempfile::TempDir, PathBuf) {
          INSERT INTO meta (key, value) VALUES ('report_counter', 1);",
     )
     .unwrap();
-    if previous() >= 4 {
+    if from >= 4 {
         conn.execute_batch(&entry("ve_1", "k1")).unwrap();
     }
     // A crew store at 5 has its owner row and the token beside it, as the Engine's start settled them.
-    #[cfg(crew_messaging)]
-    if previous() >= 5 {
+    if from >= 5 {
         let token = crate::registry::new_token().unwrap();
         crate::registry::insert_owner(&conn, &token).unwrap();
         fs::write(home.join(crate::registry::OWNER_TOKEN), &token).unwrap();
@@ -455,10 +467,7 @@ fn u12_a_second_rollback_sees_it_was_done_and_changes_nothing() {
 fn fresh_store_at_previous(path: &Path) {
     let conn = Connection::open(path).unwrap();
     conn.pragma_update(None, "journal_mode", "WAL").unwrap();
-    for (to, sql) in MIGRATIONS.iter().take_while(|(to, _)| *to <= previous()) {
-        conn.execute_batch(sql).unwrap();
-        conn.pragma_update(None, "user_version", to).unwrap();
-    }
+    migrate_to(&conn, previous());
     conn.execute_batch("INSERT INTO reports (created_at, note) VALUES (9, 'made in the window')").unwrap();
 }
 
@@ -644,4 +653,56 @@ fn an_engine_refuses_the_old_store_until_upgrade_runs_and_then_starts() {
     let engine = crate::Engine::open(&home).expect("starts after the upgrade");
     drop(engine);
     assert_eq!(version(&home.join(STORE)), LATEST);
+}
+
+/// A-011: migration, rollback and upgrading again from 4, 5 and 6. At 6 a First mate is bound, as on the dogfood
+/// store: its authorizations come up held, and the rollback puts the store back at 6 without them.
+#[test]
+fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
+    for from in [4, 5, 6] {
+        let (dir, home) = home_at(from);
+        if from == 6 {
+            Connection::open(home.join(STORE))
+                .unwrap()
+                .execute_batch(&format!(
+                    "INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
+                         VALUES ('cr_fm', 'marlotte', 'first-mate', 'First mate', 'person:owner', 1);
+                     INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)
+                         VALUES ('cl_fm', 'cr_fm', 'claude', 'claude-code', 'fm', '{h}', 'agent:s', 1, 'bound', 2);
+                     INSERT INTO crew_binding (id, role, epoch, claim, token_sha256, provider, harness, label, bound_at)
+                         VALUES ('bd_fm', 'cr_fm', 1, 'cl_fm', '{h}', 'claude', 'claude-code', 'fm', 2);",
+                    h = "d".repeat(64)
+                ))
+                .unwrap();
+        }
+        let Upgrade::Upgraded { from: was, to, backup, manifest } = upgrade(&home).unwrap() else { panic!("{from}: not upgraded") };
+        assert_eq!((was, to), (from, LATEST));
+        let manifest: Value = serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap();
+        assert_eq!(manifest["from"], from);
+        let conn = Connection::open(home.join(STORE)).unwrap();
+        let ledger: Vec<u32> =
+            conn.prepare("SELECT id FROM schema_migrations ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(ledger, [1, 2, 4, 5, 6, 7], "{from}");
+        let (held, live): (i64, i64) = conn
+            .query_row("SELECT count(*) FILTER (WHERE held = 1), count(*) FILTER (WHERE held = 0) FROM authority_authorization", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(live, 0, "{from}: nothing the migration made is released");
+        assert_eq!(held > 0, from == 6, "{from}: only a bound role gets authorizations");
+        drop(conn);
+
+        let export = dir.path().join("export");
+        let Rollback::RolledBack { schema: restored, .. } = rollback(&home, &backup, &export).unwrap() else {
+            panic!("{from}: not rolled back")
+        };
+        assert_eq!(restored, from);
+        assert_eq!(version(&home.join(STORE)), from);
+        let tables = super::tables(&read_only(&home.join(STORE)).unwrap()).unwrap();
+        assert!(!tables.iter().any(|t| t.starts_with("authority_")), "{from}: {tables:?}");
+
+        // And upgrading again takes it back to 7.
+        assert!(matches!(upgrade(&home).unwrap(), Upgrade::Upgraded { from: f, to: LATEST, .. } if f == from), "{from}");
+        assert_eq!(version(&home.join(STORE)), LATEST);
+    }
 }

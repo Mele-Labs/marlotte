@@ -765,3 +765,36 @@ fn after_the_upgrade_first_mates_calls_are_refused_as_held_until_the_owner_relea
     let reply = record("after");
     assert!(reply.ok, "{:?}", reply.error);
 }
+
+/// Review N3: the authority migration makes one set of rows per role. A second live binding on a role is refused by
+/// the store itself, so the migration never sees one, and each role's rows name each capability and scope once.
+#[test]
+fn a_role_has_one_live_binding_so_the_migration_makes_one_set_of_rows_per_role() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = schema_5_fixture(dir.path());
+    let conn = Connection::open(&path).unwrap();
+    let error = conn
+        .execute_batch(&format!(
+            "INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)
+                 VALUES ('cl_two', 'cr_fm', 'claude', 'claude-code', 'two', '{h}', 'agent:s', 8, 'bound', 9);
+             INSERT INTO crew_binding (id, role, epoch, claim, token_sha256, provider, harness, label, bound_at)
+                 VALUES ('bd_two', 'cr_fm', 3, 'cl_two', '{h}', 'claude', 'claude-code', 'two', 9);",
+            h = "9".repeat(64)
+        ))
+        .expect_err("a second live binding")
+        .to_string();
+    // The insert trigger refuses it first; the `crew_binding_one_live` index stands behind it.
+    assert!(error.contains("Crew bindings are never replaced or deleted."), "{error}");
+    drop(conn);
+
+    let conn = open_upgrading(&path).unwrap();
+    let twice: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM (SELECT role, capability, scope FROM authority_authorization
+             GROUP BY role, capability, scope HAVING count(*) > 1)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(twice, 0, "one row per role, capability and scope");
+}
