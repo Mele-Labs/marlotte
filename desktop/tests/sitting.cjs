@@ -899,7 +899,7 @@ test('an accept held while a newer handback arrives ends stale, not recorded aga
   assert.match(html, /data-sitting-action="accept">Accept</, 'The newer handback can be accepted')
 })
 
-test('an accept written down before the shown handback was kept is stale, never sent', async () => {
+test('an accept written down before the shown handback was kept is stale, never sent, and the waiting handback is offered again', async () => {
   const s = setup()
   const input = { voyage: 'build-marlotte', kind: 'acceptance', level: 'recorded',
     body: { assignment: s.assigned.id, accepted_by: 'owner', judgment: 'Fine.' } }
@@ -909,6 +909,17 @@ test('an accept written down before the shown handback was kept is stale, never 
   await h.settle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
+  // The handback is still waiting, so the card says so and offers it again without a restart.
+  const html = journalHTML(h.read())
+  assert.doesNotMatch(html, /already accepted or sent back/, 'Not claimed answered while it is still waiting')
+  assert.match(html, /<strong>Not recorded\.<\/strong> Accept it again if you still mean it\./)
+  assert.match(html, /Accepted: “Fine\.”/)
+  assert.match(html, /data-sitting-action="accept">Accept</, 'The waiting handback can be accepted')
+  assert.match(html, /data-sitting-action="return">Send back</)
+  await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Fine.' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[s.assigned.id].state, 'recorded')
 })
 
 test('an acceptance that was superseded no longer counts: the handback can still be sent back', async () => {

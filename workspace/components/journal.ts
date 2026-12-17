@@ -220,10 +220,13 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>)
   const mine = earlier && held?.kind === 'return' && held.state === 'recorded' ? undefined : held
   const waiting = !!a.handback && !a.accepted && !a.handback.returned
   if (!sitting || (!mine && !waiting)) return ''
-  const open = !mine || mine.state === 'refused' || (earlier && mine.state === 'stale')
+  // An accept saved before the shown handback was kept names none, so it ends stale
+  // unsent. While the handback waits, it is offered again.
+  const unkept = held?.kind === 'acceptance' && !held.handback
+  const open = !mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale')
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry, true, earlier) : ''}
+    ${mine ? outcome(mine, a.entry, true, earlier, unkept && waiting) : ''}
     ${open && waiting ? `<form aria-label="Accept or send back the handback for ${e(title)}">
       <label for="accept-${id}-text">Why you accept it or send it back</label>
       <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
@@ -266,7 +269,8 @@ const refusal = new Map([
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
-function outcome(p: Sitting, key: string, quote = true, newer = false): string {
+// `again` is an accept never sent whose handback still waits on the owner.
+function outcome(p: Sitting, key: string, quote = true, newer = false, again = false): string {
   const said = '“' + e(p.said) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
@@ -278,6 +282,7 @@ function outcome(p: Sitting, key: string, quote = true, newer = false): string {
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
     stale: '<strong>Not recorded.</strong> ' + (newer ? `A newer handback arrived, so this ${back ? 'send-back' : 'acceptance'} wasn’t recorded.`
+      : again ? 'Accept it again if you still mean it.'
       : accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
