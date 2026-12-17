@@ -1169,7 +1169,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     p.id = text.id + '-invalid'
     p.dataset.invalid = ''
     p.textContent = said
-    if (!note) text.after(p)
+    // Under the buttons, so it never moves one under the pointer.
+    if (!note) (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
     text.setAttribute('aria-invalid', 'true')
     text.setAttribute('aria-describedby', p.id)
   }
@@ -1193,27 +1194,48 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (ok) await visit()
     }
     pane.onclick = event => {
-      const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled')
+      // A handback named under "Waiting on you" opens in its step, where it is judged.
+      const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
+      if (named) {
+        const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(named.dataset.openHandback!)}"]`)
+        if (!shown) return
+        shown.open = true
+        shown.scrollIntoView({ block: 'start' })
+        shown.querySelector<HTMLElement>(':scope > summary')!.focus({ preventScroll: true })
+        return
+      }
+      const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
       if (sit && port.answer) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
-        const accepting = sit.dataset.sittingAction === 'accept'
+        // Accept and Send back share a form and its words; an answer has its own.
+        const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
+        const label = sit.textContent
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
-          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : accepting ? 'Say why you accept it.' : 'Choose an option or write an answer.')
+          invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
+            : action === 'return' ? 'Say why you’re sending it back.' : 'Choose an option or write an answer.')
           explain(text)
           text.focus()
           return
         }
-        // The press shows at once, at the button's width, and can't be sent twice.
+        // The press shows at once, at the button's width, and can't be sent twice. Accept and
+        // Send back share the form, so neither can be pressed while one is in flight. The
+        // pressed one keeps focus, so the redraw can put it on what became of the press;
+        // a disabled button would drop it to the page.
+        const others = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting]')].filter(b => b !== sit)
         sit.style.minWidth = sit.offsetWidth + 'px'
-        sit.disabled = true
-        sit.textContent = accepting ? 'Accepting…' : 'Recording…'
-        const request = { action: accepting ? 'accept' : 'answer', target: sit.dataset.sitting!, [accepting ? 'judgment' : 'answer']: words }
+        for (const b of others) b.disabled = true
+        sit.setAttribute('aria-disabled', 'true')
+        text.readOnly = true
+        sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
+        const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
-            sit.disabled = false
-            sit.textContent = accepting ? 'Accept' : 'Record answer'
+            for (const b of others) b.disabled = false
+            sit.removeAttribute('aria-disabled')
+            text.readOnly = false
+            sit.textContent = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)
             text.focus()

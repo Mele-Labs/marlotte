@@ -1,10 +1,11 @@
 'use strict'
-// The Sitting's one write path: the owner answers a requested decision or
-// accepts a handback, recorded in the Voyage journal through the pinned CLI.
+// The Sitting's one write path: the owner answers a requested decision, or
+// accepts a handback or sends it back, recorded in the Voyage journal through
+// the pinned CLI.
 //
 // The renderer names only what it answers and the owner's words. This host
 // builds the whole input from the record it read, and refuses anything that is
-// not one of the two shapes below, whatever asks for it. The caller is
+// not one of the three shapes below, whatever asks for it. The caller is
 // person:owner, asserted: the Engine takes this app's word for who it is (K6).
 //
 // Commit before acknowledging. Each action gets its idempotency key and is
@@ -14,6 +15,10 @@
 //
 // Whether an answer is still wanted is checked against the whole journal, not
 // the brief: the brief keeps only the newest handbacks and decisions.
+//
+// A return is a kind only version 2 of voyage.record and voyage.entries knows,
+// and version 1 of voyage.entries leaves returns out. Both are pinned to 2, so
+// a return is seen when it is checked for and when its key is looked up.
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
@@ -33,7 +38,7 @@ const id = s => typeof s === 'string' && /^[\x21-\x7e]{1,128}$/.test(s)
 const exactly = (o, keys) => o && typeof o === 'object' && !Array.isArray(o) &&
   Object.keys(o).sort().join() === [...keys].sort().join()
 
-// The only two records this app may write, field for field.
+// The only three records this app may write, field for field.
 function permitted(input) {
   need(exactly(input, input?.kind === 'decision' ? ['voyage', 'kind', 'level', 'supersedes', 'body'] : ['voyage', 'kind', 'level', 'body']))
   need(/^[a-z0-9-]{1,64}$/.test(input.voyage) && input.level === 'recorded')
@@ -41,6 +46,8 @@ function permitted(input) {
   if (input.kind === 'decision') {
     need(id(input.supersedes) && exactly(b, ['question', 'status', 'resolution', 'source']) &&
       text(b.question) && b.status === 'resolved' && text(b.resolution) && b.source === SOURCE)
+  } else if (input.kind === 'return') {
+    need(exactly(b, ['assignment', 'handback', 'reason']) && id(b.assignment) && id(b.handback) && text(b.reason))
   } else {
     need(input.kind === 'acceptance' && exactly(b, ['assignment', 'accepted_by', 'judgment']) &&
       id(b.assignment) && b.accepted_by === 'owner' && text(b.judgment))
@@ -77,7 +84,10 @@ function fit(input) {
 }
 // Decisions name who they wait on in free text. The owner, or a person caller, is the owner.
 const owner = w => w === 'owner' || (typeof w === 'string' && w.startsWith('person:'))
-class Refusal extends Error { constructor(code, message) { super(message); this.code = code } }
+// `field` is the input field a bad_input names.
+class Refusal extends Error { constructor(code, message, field) { super(message); this.code = code; this.field = field } }
+// Each op at the one version this host was built for. A reply under any other is not believed.
+const VERSION = { 'voyage.record': 2, 'voyage.entries': 2 }
 
 // One CLI call as the owner. Exit 2 is the CLI's "no Engine answered": it never
 // connected, so nothing was sent. A reply the host can't read, a timeout or a
@@ -85,8 +95,8 @@ class Refusal extends Error { constructor(code, message) { super(message); this.
 function call(binding, op, input, key) {
   need(op === 'voyage.record' ? !!key : op === 'voyage.entries')
   need(digest(fs.readFileSync(binding.cli)) === binding.cliHash)
-  // Pinned to v1: a newer version of any of these is a change the desktop hasn't been built for.
-  const args = ['--json', '--caller', CALLER, 'call', op, '--op-version', '1', ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
+  // Pinned: a newer version of either is a change the desktop hasn't been built for.
+  const args = ['--json', '--caller', CALLER, 'call', op, '--op-version', String(VERSION[op]), ...(key ? ['--idempotency-key', key] : []), '--input', JSON.stringify(input)]
   return new Promise((resolve, reject) => {
     execFile(binding.cli, args, {
       env: { MARLOTTE_FLEET_HOME: binding.home, PATH: '/usr/bin:/bin' },
@@ -95,22 +105,21 @@ function call(binding, op, input, key) {
       if (error && error.code === 2) return reject(new Offline())
       let reply
       try { reply = JSON.parse(stdout) } catch { return reject(new Unknown()) }
-      const mine = reply?.receipt?.op === op && reply.receipt.v === 1 && reply.receipt.caller?.kind === 'person' && reply.receipt.caller.id === 'owner'
+      const mine = reply?.receipt?.op === op && reply.receipt.v === VERSION[op] && reply.receipt.caller?.kind === 'person' && reply.receipt.caller.id === 'owner'
       if (!error && reply?.ok === true && mine && reply.result && typeof reply.result === 'object') return resolve(reply.result)
       // The Engine answered and said no; nothing was recorded.
       if (error?.code === 1 && reply?.ok === false && mine && typeof reply.error?.code === 'string')
-        return reject(new Refusal(reply.error.reason ?? reply.error.code, String(reply.error.message ?? '')))
+        return reject(new Refusal(reply.error.reason ?? reply.error.code, String(reply.error.message ?? ''), reply.error.field))
       reject(new Unknown())
     })
   })
 }
 
 // What the owner may say. Everything else about the record comes from the host.
+const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
-  need(exactly(r, r?.action === 'answer' ? ['action', 'target', 'answer'] : ['action', 'target', 'judgment']))
-  need(id(r.target))
-  if (r.action === 'answer') need(text(r.answer, WORDS))
-  else need(r.action === 'accept' && text(r.judgment, WORDS))
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action]]))
+  need(id(r.target) && text(r[WORD[r.action]], WORDS))
   return r
 }
 
@@ -134,7 +143,9 @@ function open(binding, { read, changed }) {
     const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
     need(stored.version === 1 && Array.isArray(stored.actions))
     actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
-      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state }))
+      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
+        // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
+        ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   save(actions)
   let busy = Promise.resolve()
@@ -147,6 +158,10 @@ function open(binding, { read, changed }) {
 
   // Whether the target still waits on the owner, from a fresh read of the whole
   // journal. A journal too long to read whole can't be checked.
+  // A handback waits on the owner while it is its assignment's newest, nothing
+  // live accepted the assignment and nothing sent that handback back. An accept or
+  // a send-back applies only to the handback the owner was shown: a newer one,
+  // which they never saw, makes it stale.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
     need(Array.isArray(all))
@@ -154,10 +169,13 @@ function open(binding, { read, changed }) {
     const t = action.target
     const x = all.find(y => y.id === t)
     if (!x || all.some(y => y.supersedes === t)) return false
-    return action.input.kind === 'decision'
-      ? x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on)
-      : x.kind === 'assignment' && all.some(y => y.kind === 'handback' && y.body?.assignment === t) &&
-        !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t)
+    if (action.input.kind === 'decision') return x.kind === 'decision' && x.body?.status === 'requested' && owner(x.body.waiting_on)
+    const live = y => !all.some(z => z.supersedes === y.id)
+    const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
+    const waiting = x.kind === 'assignment' && back &&
+      !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y)) &&
+      !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
+    return !!waiting && back.id === action.handback
   }
 
   async function reconcile(action) {
@@ -192,7 +210,9 @@ function open(binding, { read, changed }) {
         : { state: 'unchecked', ...(e instanceof Unreadable ? { final: true } : {}) })
       if (e instanceof Offline) update(action, { state: 'held' })
       // Answered elsewhere between the check and the send: the Engine's own check says so.
-      else if (e instanceof Refusal && e.code === 'already_superseded') update(action, { state: 'stale' })
+      // A return also meets an acceptance, or a corrected handback, recorded in between.
+      else if (e instanceof Refusal && (e.code === 'already_superseded' || (action.input.kind === 'return' &&
+        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) update(action, { state: 'stale' })
       else if (e instanceof Refusal) update(action, { state: 'refused', reason: e.code })
       else update(action, { state: 'unknown' })
     }
@@ -203,13 +223,17 @@ function open(binding, { read, changed }) {
   return {
     // The owner's request. One action per target at a time: a second press while
     // one is sending, held or unknown sends nothing and returns the first.
+    // Accepting and sending back share their target, the assignment. A return
+    // recorded for an earlier handback no longer holds it once a newer one is shown.
     act(raw, view) {
       const r = request(raw)
-      const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state))
+      const shownBack = view?.steps?.map(s => s.assignment).find(x => x?.entry === r.target)?.handback?.entry
+      const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
+        !(a.state === 'recorded' && a.input.kind === 'return' && a.handback !== shownBack))
       if (first) return first.key
       need(view?.state === 'ready')
       // The decision as it was shown, so its card keeps its shape once answered.
-      let input, shown
+      let input, shown, handback
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
@@ -218,15 +242,20 @@ function open(binding, { read, changed }) {
           body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
       } else {
         const a = view.steps.map(s => s.assignment).find(x => x?.entry === r.target)
-        need(a?.handback && !a.accepted)
-        input = fit({ voyage: view.voyage.slug, kind: 'acceptance', level: 'recorded',
-          body: { assignment: a.entry, accepted_by: 'owner', judgment: r.judgment.trim() } })
+        need(a?.handback && !a.accepted && !a.handback.returned)
+        // The handback shown, kept here for an accept too, though its record names only the assignment.
+        handback = a.handback.entry
+        input = fit(r.action === 'accept'
+          ? { voyage: view.voyage.slug, kind: 'acceptance', level: 'recorded',
+              body: { assignment: a.entry, accepted_by: 'owner', judgment: r.judgment.trim() } }
+          : { voyage: view.voyage.slug, kind: 'return', level: 'recorded',
+              body: { assignment: a.entry, handback: a.handback.entry, reason: r.reason.trim() } })
       }
       permitted(input)
       // Written down, with its key, before anything is sent.
       actions = actions.filter(a => a.target !== r.target)
       const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
-        ...(shown ? { shown } : {}) }
+        ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       actions.push(action)
       save(actions)
       changed()
@@ -245,7 +274,8 @@ function open(binding, { read, changed }) {
     view(voyage) {
       return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
         state: a.state, kind: a.input.kind,
-        said: a.input.kind === 'decision' ? a.input.body.resolution : a.input.body.judgment,
+        said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
+        ...(a.handback ? { handback: a.handback } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

@@ -38,10 +38,14 @@ const home = process.env.MARLOTTE_FLEET_HOME
 fs.appendFileSync(join(home, 'calls.log'), JSON.stringify({ argv: process.argv.slice(2), env: Object.keys(process.env).sort() }) + '\\n')
 const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mode'), 'utf8') : ''
 if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
+// An Engine from before voyage.entries version 2, which has only version 1.
+if (mode === 'old' && process.argv[6] === 'voyage.entries' && process.argv.includes('2')) {
+  console.log('{"ok":false,"error":{"code":"unknown_op","message":"voyage.entries v2 is not an operation this Engine runs; it runs v1."}}'); process.exit(1)
+}
 const argv = process.argv.slice(2), flag = f => argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined
 const op = argv[4], input = JSON.parse(flag('--input'))
-// Left unpinned, a call gets the newest version. In 'v2' the Engine answers with v2 whatever was asked.
-const v = mode === 'v2' ? 2 : Number(flag('--op-version') ?? 2)
+// Left unpinned, a call gets the newest version. In 'other' the Engine answers a version it wasn't asked.
+const v = Number(flag('--op-version') ?? 2) + (mode === 'other' ? 1 : 0)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -314,7 +318,8 @@ test('only the three reads are sent, as the observer, with a bare environment', 
   for (const { argv, env } of log) {
     assert.deepEqual(argv.slice(0, 4), ['--json', '--caller', 'app:observer', 'call'])
     assert(['voyage.list', 'voyage.brief', 'voyage.entries'].includes(argv[4]), argv[4])
-    assert.deepEqual(argv.slice(5, 8), ['--op-version', '1', '--input'], 'Pinned to v1')
+    // Entries at v2, which include returns; the list and brief at v1.
+    assert.deepEqual(argv.slice(5, 8), ['--op-version', argv[4] === 'voyage.entries' ? '2' : '1', '--input'], 'Pinned')
     assert.deepEqual(env.filter(k => !['__CF_USER_TEXT_ENCODING'].includes(k)), ['MARLOTTE_FLEET_HOME', 'PATH'])
   }
   assert(log.filter(c => c.argv[4] === 'voyage.entries').length >= 3, 'Entries are read page by page')
@@ -402,8 +407,8 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
     assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
 })
 
-test('a reply under any version but v1 is refused, and nothing from it is shown', async t => {
-  fixture(); mode('v2')
+test('a reply under a version it was not asked for is refused, and nothing from it is shown', async t => {
+  fixture(); mode('other')
   t.after(() => mode(''))
   const o = await opened()
   t.after(() => o.port.close())
@@ -411,12 +416,12 @@ test('a reply under any version but v1 is refused, and nothing from it is shown'
   assert.equal(v.state, 'unavailable')
   assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
   assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
-  // A Voyage read under v1 and then answered in v2 keeps its last good read, marked as such.
+  // A Voyage read under its pins and then answered otherwise keeps its last good read, marked as such.
   mode('')
   const p = await opened()
   t.after(() => p.port.close())
   assert.equal(p.read().journal.state, 'ready')
-  mode('v2')
+  mode('other')
   await p.port.refresh()
   assert.equal(p.read().journal.state, 'ready')
   assert.equal(p.read().journal.lost, 'unavailable')
@@ -425,6 +430,43 @@ test('a reply under any version but v1 is refused, and nothing from it is shown'
 test('a malformed entry is refused, not partly shown', async () => {
   fixture({ entries: [...entries, { ...handoff, id: 've_x', seq: 99, level: 'trusted' }] }); mode('')
   assert.equal((await opened()).read().journal.state, 'unavailable')
+})
+
+test('a handback sent back reads as sent back, with the newest reason and who sent it', async () => {
+  const first = e('return', { assignment: d1.id, handback: d1back.id, reason: 'Screens missing.' }, { caller: 'person:owner' })
+  const second = e('return', { assignment: d1.id, handback: d1back.id, reason: 'Screens and tests missing.' }, { caller: 'person:owner', supersedes: first.id })
+  fixture({ entries: [...entries, first, second] }); mode('')
+  const { read } = await opened()
+  const v = read().journal
+  const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
+  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
+  assert.equal(a.accepted, undefined, 'Sent back is not accepted')
+  const html = journalHTML(v)
+  assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Screens and tests missing\.<\/p>/)
+  assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
+  assert.match(text(html.match(/<article data-step="d1".*?<p data-verification>.*?<\/p>/s)[0]), /Sent back/)
+  // An accepted assignment's handback isn't called sent back, and a return of an older handback says nothing of the newest.
+  const later = e('handback', { assignment: d1.id, outcome: 'Screens added.', commits: [], claims: [] }, { caller: 'agent:desktop-implementer' })
+  fixture({ entries: [...entries, first, second, later] })
+  const b = (await opened()).read().journal.steps.find(s => s.assignment?.entry === d1.id).assignment
+  assert.equal(b.handback.entry, later.id)
+  assert.equal(b.handback.returned, undefined)
+})
+
+test('an Engine without voyage.entries version 2 is named as needing an update, not as unreadable', async () => {
+  fixture(); mode('old')
+  const v = (await opened()).read().journal
+  assert.deepEqual(Object.keys(v), ['state'])
+  assert.equal(v.state, 'outdated')
+  // In plain words, with what to do, and no method or version from inside the Engine.
+  const html = journalHTML(v)
+  assert.match(html, /role="status">The Engine is older than this version of Marlotte, so it can’t show the journal\. Update the Engine and the journal appears here\.</)
+  assert.doesNotMatch(html, /voyage\.entries|version 2|desktop/)
+  assert.equal(journalStatus(v), 'Engine needs updating')
+  // Any other refusal is still just unreadable.
+  mode('other')
+  assert.equal((await opened()).read().journal.state, 'unavailable')
+  mode('')
 })
 
 test('a time from before midnight reads with its date once the day has turned', () => {

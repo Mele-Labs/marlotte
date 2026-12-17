@@ -2138,6 +2138,17 @@ main-host.development {
   border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical;
 }
 .development [data-journal] button[data-sitting] { justify-self: start; border: var(--talk-rule) solid var(--control-border); }
+/* Accept and Send back are one choice: a row of peers, wrapping only when there is no room. */
+.development [data-journal] [data-sitting-actions] { display: flex; flex-wrap: wrap; gap: var(--talk-space-8); justify-self: start; }
+/* In flight: the pressed button keeps its ink and says what it's doing; the others give way, as .prefs button:disabled does. */
+.development [data-journal] button[data-sitting]:is(:disabled, [aria-disabled=true]) { cursor: default; background: transparent; }
+.development [data-journal] button[data-sitting]:disabled { color: var(--muted); border-color: var(--divider); }
+.development [data-journal] :is([data-answer], [data-accept]) textarea:read-only { color: var(--ink-2); }
+/* A handback named under "Waiting on you" opens in its step. */
+/* Buttons are flex boxes, so the line is one too: the press's state sits beside the name and wraps after it. */
+.development [data-journal] [data-waiting-handback] { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; }
+.development [data-journal] [data-waiting-handback] button { padding: 0; color: var(--primary); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
 .development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }

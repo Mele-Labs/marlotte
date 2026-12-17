@@ -212,3 +212,15 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-desktop-d2-17 | Blocking | Sitting refusal shows a raw Engine code | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |
 | UXR-20261217-desktop-d2-18 | Minor | Sitting too-long-to-check dead end | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |
 | UXR-20261217-desktop-d2-19 | Suggestion | Sitting radio alignment | resolved | Desktop | [Implementation, check of 688f246](2026-12-17-desktop-sitting-implementation.md#check-of-688f246) |
+| UXR-20261217-return-1 | Major | Voyage Waiting on you with a handback | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-2 | Major | Sitting disabled buttons in flight | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-3 | Major | Voyage outdated Engine message | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-4 | Minor | Sitting outcome prefixes | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-5 | Minor | Sitting recorded send-back reason | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-6 | Minor | Sitting button row | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-7 | Minor | Step verification after a send-back | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-8 | Minor | Sitting stale wording | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-9 | Minor | Sitting unkept accept | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
