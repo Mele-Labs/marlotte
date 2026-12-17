@@ -176,4 +176,13 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-desktop-journal-17 | Suggestion | Journal decision time | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
 | UXR-20261216-desktop-journal-18 | Suggestion | Journal hash separator ink | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
 | UXR-20261216-desktop-journal-19 | Minor | Journal and operator evidence gaps | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
-| UXR-20261216-desktop-journal-20 | Suggestion | Journey summary hover state (shared) | open | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-20 | Suggestion | Journey summary hover state (shared) | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-21 | Major | Decided source line | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-22 | Minor | Journal holder names | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-23 | Minor | Accepted by you | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-24 | Minor | Journal meta wrapping at compact width | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-25 | Minor | Commit id length | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-26 | Minor | Decided order and length | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-27 | Minor | Codes in recorded decisions | open | First mate | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-28 | Minor | Decided and shared hover evidence | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-29 | Minor | Commit copy runs short and full ids together | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
