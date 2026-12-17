@@ -234,7 +234,8 @@ fn a_store_from_a_newer_engine_or_no_store_is_refused_untouched() {
     assert!(snapshot(empty.path()).is_empty());
 }
 
-/// Writes a record in every table the upgrade left, and changes a setting and an old report.
+/// Writes a record in every table the upgrade left, and changes a setting and an old report. The crew build's
+/// owner row is written by the migration itself, so it is changed rather than added.
 fn write_after_upgrade(home: &Path) {
     let conn = Connection::open(home.join(STORE)).unwrap();
     conn.execute_batch(&format!(
@@ -252,7 +253,7 @@ fn write_after_upgrade(home: &Path) {
     .unwrap();
     #[cfg(crew_messaging)]
     conn.execute_batch(&format!(
-        "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, '{h}', 2);
+        "UPDATE crew_owner SET token_sha256 = '{h}', made_at = 2;
          INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
              VALUES ('cr_1', 'marlotte', 'first-mate', 'First mate', 'person:owner', 2);
          INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)

@@ -7,10 +7,12 @@
 
 mod instance;
 mod launchd;
+#[allow(unexpected_cfgs)]
 mod listeners;
 mod log;
 mod routes;
 mod server;
+#[allow(unexpected_cfgs)]
 mod stream;
 
 pub use instance::Instance;

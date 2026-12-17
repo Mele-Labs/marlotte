@@ -385,7 +385,11 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     conn.pragma_update(None, "checkpoint_fullfsync", true).internal()?;
     conn.pragma_update(None, "foreign_keys", true).internal()?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).internal()?;
-    migrate(&mut conn, path, version)?;
+    let _made = migrate(&mut conn, path, version)?;
+    // Schema 5's owner token: written after the migration commits, or remade when a start stopped before it was,
+    // or when the store was upgraded before the owner row existed (plan §3.13.6).
+    #[cfg(crew_messaging)]
+    crate::registry::settle_owner(&conn, path.parent().unwrap_or(Path::new(".")), _made)?;
     Ok(conn)
 }
 
@@ -409,11 +413,16 @@ fn known(conn: &Connection) -> Result<u32, EngineError> {
 
 /// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
 /// into [`BACKUPS`]; if either fails, the store is left as it was and the Engine refuses to open it.
-fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), EngineError> {
+/// Returns the owner token schema 5's migration made, for [`open`] to write once it commits.
+fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<String>, EngineError> {
     let pending: Vec<&(u32, &str)> = MIGRATIONS.iter().filter(|(to, _)| *to > version).collect();
     if pending.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
+    #[cfg(crew_messaging)]
+    let owner = if pending.iter().any(|(to, _)| *to == 5) { Some(crate::registry::new_token()?) } else { None };
+    #[cfg(not(crew_messaging))]
+    let owner: Option<String> = None;
     let tables: i64 = conn
         .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
         .internal()?;
@@ -423,6 +432,11 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), Engin
         let tx = conn.transaction()?;
         for (to, sql) in pending {
             tx.execute_batch(sql)?;
+            // The owner's row is written in the commit that makes its table (plan §3.13.6).
+            #[cfg(crew_messaging)]
+            if let (5, Some(token)) = (*to, &owner) {
+                crate::registry::insert_owner(&tx, token)?;
+            }
             tx.pragma_update(None, "user_version", to)?;
         }
         tx.commit()
@@ -430,7 +444,8 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), Engin
     applied.map_err(|e| {
         let kept = backup.map(|b| format!(" The backup {} is kept.", b.display())).unwrap_or_default();
         not_moved(version, format!("its migration failed ({}).{kept}", sqlite_message(&e)))
-    })
+    })?;
+    Ok(owner)
 }
 
 /// The Engine's refusal to migrate. It changed nothing, so it stays down until a person acts, rather than retrying.
@@ -593,6 +608,17 @@ pub(crate) fn write_receipt(conn: &Connection, receipt: &Receipt, at: i64) -> Re
     .internal()
 }
 
+/// Whose keys a caller's key is among, as `(caller_kind, caller_id)`: a crew binding's own, under the kind
+/// `binding` that no asserted caller can name, so neither the holder that replaces it nor anyone asserting its id
+/// gets its replies; otherwise the caller's kind and id.
+fn idempotency_id(caller: &Caller) -> (&str, &str) {
+    #[cfg(crew_messaging)]
+    if let Some(binding) = &caller.binding {
+        return ("binding", binding);
+    }
+    (caller.kind.as_str(), &caller.id)
+}
+
 /// A call a key was first used for, and its reply.
 pub(crate) struct Remembered {
     pub op: String,
@@ -614,7 +640,8 @@ pub(crate) fn remembered(
              WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
         )
         .and_then(|mut stmt| {
-            stmt.query_row(params![caller.kind.as_str(), caller.id, key], |row| {
+            let (kind, id) = idempotency_id(caller);
+            stmt.query_row(params![kind, id, key], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, u32>(1)?,
@@ -650,9 +677,10 @@ pub(crate) fn remember(
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
     )
     .and_then(|mut stmt| {
+        let (kind, id) = idempotency_id(caller);
         stmt.execute(params![
-            caller.kind.as_str(),
-            caller.id,
+            kind,
+            id,
             key,
             reply.receipt.op,
             reply.receipt.v,

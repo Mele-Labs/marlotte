@@ -14,13 +14,20 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
     let home = tempfile::tempdir().unwrap();
     let db = Engine::open(home.path()).unwrap();
     let caller = Caller::socket(CallerKind::Service, "owner", None);
-    assert!(db
+    let crew: Vec<String> = db
         .dispatch(Call::new("catalogue.list", json!({})), &caller)
         .into_result::<marlotte_engine::api::CatalogueList>()
         .unwrap()
         .operations
-        .iter()
-        .all(|op| !op.name.starts_with("crew.")));
+        .into_iter()
+        .map(|op| op.name)
+        .filter(|name| name.starts_with("crew."))
+        .collect();
+    #[cfg(not(crew_messaging))]
+    assert!(crew.is_empty(), "{crew:?}");
+    // A `crew_messaging` build serves crew registration, and none of the offline host's operations.
+    #[cfg(crew_messaging)]
+    assert_eq!(crew, ["crew.roles", "crew.register", "crew.claim", "crew.bind", "crew.release"]);
     for op in [
         "list",
         "set",

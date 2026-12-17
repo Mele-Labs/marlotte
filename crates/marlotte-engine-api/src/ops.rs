@@ -108,6 +108,14 @@ operation!(
 
 #[cfg(voyage_offline)]
 pub mod crew;
+/// Crew registration, built only under `--cfg crew_messaging` (crew-messaging plan §3.13).
+#[cfg(crew_messaging)]
+mod registry;
+#[cfg(crew_messaging)]
+pub use registry::*;
+/// The credential headers, re-exported here so their `cfg` sits where unknown cfgs are allowed.
+#[cfg(crew_messaging)]
+pub use crate::caller::{Credential, BINDING_HEADER, OWNER_HEADER};
 
 /// The input of an operation that takes none: `{}`, or left out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -189,6 +197,16 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<crew::Wakes>(),
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::TakeWake>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewRoles>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewRegister>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewClaim>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewBind>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewRelease>(),
         ],
     }
 }

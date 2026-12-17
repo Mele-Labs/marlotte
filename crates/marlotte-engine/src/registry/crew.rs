@@ -1,0 +1,502 @@
+//! Crew registration's owner token, credential checks and operations; see [`super`].
+
+use std::collections::HashMap;
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+use marlotte_engine_api::{
+    BindClaim, Bound, BoundData, Caller, CallerKind, ClaimRole, Claimed, ClaimedData, Credential, EngineError,
+    ErrorCode, Grants, ListRoles, PendingClaim, Permission, Preset, Ref, RegisterRole, Registered, ReleaseBinding,
+    Released, ReleasedData, RoleHolder, RoleShown, Roles, CREW_BOUND, CREW_CLAIMED, CREW_RELEASED, PRESETS,
+};
+use rusqlite::{params, Connection, OptionalExtension};
+
+use crate::clock::rfc3339;
+use crate::engine::Ctx;
+use crate::ids::ulid;
+use crate::store::Internal;
+
+use super::sha256_hex;
+
+/// The owner token's file in the home.
+pub(crate) const OWNER_TOKEN: &str = "owner.token";
+
+/// At most this many refusal receipts a minute for one presented token, and for all of them together (K5). Past
+/// either, the call is still refused, without a receipt.
+const RECEIPTS_PER_TOKEN_PER_MINUTE: u32 = 5;
+const RECEIPTS_PER_MINUTE: u32 = 60;
+
+/// A new owner token: 32 random bytes, as 64 hex digits.
+pub(crate) fn new_token() -> Result<String, EngineError> {
+    let mut bytes = [0u8; 32];
+    getrandom::getrandom(&mut bytes).map_err(|e| EngineError::internal(format!("The system random source failed: {e}.")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn now_unix() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+/// Writes the owner row for `token`, inside schema 5's migration transaction.
+pub(crate) fn insert_owner(tx: &Connection, token: &str) -> rusqlite::Result<()> {
+    tx.execute(
+        "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, ?1, ?2)",
+        params![sha256_hex(token.as_bytes()), now_unix()],
+    )
+    .map(drop)
+}
+
+/// After the store is open at schema 5: writes the token the migration made, or, when the owner row is missing
+/// (a store upgraded before it existed) or does not match `owner.token` (a start that stopped between the commit
+/// and the file), makes a new token, replaces the row and writes the file. The old hash is gone from that commit
+/// on. Without a matching row and file the Engine does not open, so a store is never left without an owner.
+pub(crate) fn settle_owner(conn: &Connection, home: &Path, made: Option<String>) -> Result<(), EngineError> {
+    if let Some(token) = made {
+        return write_token(home, &token);
+    }
+    let row: Option<String> = conn
+        .query_row("SELECT token_sha256 FROM crew_owner WHERE singleton = 1", [], |r| r.get(0))
+        .optional()
+        .internal()?;
+    if let (Some(row), Ok(file)) = (&row, fs::read(home.join(OWNER_TOKEN))) {
+        if sha256_hex(&file) == *row {
+            return Ok(());
+        }
+    }
+    let token = new_token()?;
+    conn.execute(
+        "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, ?1, ?2)
+         ON CONFLICT (singleton) DO UPDATE SET token_sha256 = excluded.token_sha256, made_at = excluded.made_at",
+        params![sha256_hex(token.as_bytes()), now_unix()],
+    )
+    .internal()?;
+    write_token(home, &token)
+}
+
+/// Writes `owner.token`, readable by the owner alone, through a new file renamed into place, then syncs the home.
+fn write_token(home: &Path, token: &str) -> Result<(), EngineError> {
+    let fail = |e: std::io::Error| EngineError::internal(format!("The Engine could not write {}: {e}.", home.join(OWNER_TOKEN).display()));
+    let staged = home.join(format!("{OWNER_TOKEN}.{}", ulid(time::OffsetDateTime::now_utc())));
+    let written = (|| {
+        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staged)?;
+        file.write_all(token.as_bytes())?;
+        file.sync_all()?;
+        fs::rename(&staged, home.join(OWNER_TOKEN))?;
+        File::open(home)?.sync_all()
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    written.map_err(fail)
+}
+
+/// A presented credential that proves nothing, and the receipt's caller.
+pub(crate) struct Refusal {
+    pub error: EngineError,
+    pub caller: Caller,
+    /// The presented token's hash, for the receipt bound.
+    pub token_sha256: String,
+}
+
+fn refused(reason: &str, message: String, caller: Caller, token_sha256: &str) -> Refusal {
+    Refusal {
+        error: EngineError::new(ErrorCode::Forbidden, message).with("reason", reason),
+        caller: Caller { credential: None, ..caller },
+        token_sha256: token_sha256.to_owned(),
+    }
+}
+
+/// The caller a presented credential proves, checked against the store: the owner with every grant and
+/// `crew.admin`, or a live binding as `<role>@<ship>` with a binding's grants. `None` when nothing was presented.
+pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Caller>, Refusal> {
+    let Some(credential) = &caller.credential else { return Ok(None) };
+    let internal = |e: EngineError, hash: &str| Refusal { error: e, caller: Caller { credential: None, ..caller.clone() }, token_sha256: hash.to_owned() };
+    match credential {
+        Credential::Owner { token_sha256 } => {
+            let row: Option<String> = conn
+                .query_row("SELECT token_sha256 FROM crew_owner WHERE singleton = 1", [], |r| r.get(0))
+                .optional()
+                .internal()
+                .map_err(|e| internal(e, token_sha256))?;
+            if row.as_ref() != Some(token_sha256) {
+                return Err(refused(
+                    "unknown_owner_token",
+                    "That owner token is not this Engine's. Read it again from owner.token in the Engine's home.".to_owned(),
+                    caller.clone(),
+                    token_sha256,
+                ));
+            }
+            Ok(Some(Caller {
+                kind: CallerKind::Person,
+                id: "owner".to_owned(),
+                authenticated: true,
+                grants: Grants::owner(),
+                credential: None,
+                ..caller.clone()
+            }))
+        }
+        Credential::Binding { token_sha256 } => {
+            let row: Option<(String, u32, Option<i64>, String, String)> = conn
+                .query_row(
+                    "SELECT b.id, b.epoch, b.ended_at, r.name, r.ship FROM crew_binding b JOIN crew_role r ON r.id = b.role
+                     WHERE b.token_sha256 = ?1",
+                    [token_sha256],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                )
+                .optional()
+                .internal()
+                .map_err(|e| internal(e, token_sha256))?;
+            let Some((binding, epoch, ended_at, name, ship)) = row else {
+                return Err(refused(
+                    "unknown_binding",
+                    "That binding token matches no binding. Claim the role with crew.claim and ask the owner to bind it.".to_owned(),
+                    caller.clone(),
+                    token_sha256,
+                ));
+            };
+            let bound = Caller {
+                kind: CallerKind::Agent,
+                id: format!("{name}@{ship}"),
+                binding: Some(binding),
+                epoch: Some(epoch),
+                grants: Grants::binding(),
+                credential: None,
+                ..caller.clone()
+            };
+            if ended_at.is_some() {
+                return Err(refused("binding_ended", ended_message(&bound), Caller { grants: Grants::none(), ..bound }, token_sha256));
+            }
+            Ok(Some(bound))
+        }
+    }
+}
+
+fn ended_message(caller: &Caller) -> String {
+    format!(
+        "The binding {} for {} has ended, so its token no longer works. Claim the role again with crew.claim.",
+        caller.binding.as_deref().unwrap_or_default(),
+        caller.id
+    )
+}
+
+/// Inside every call's write transaction: a binding caller's binding must still be live, so a call that commits
+/// after a replacing bind is refused, and one that commits before it is not (plan §3.13.2).
+pub(crate) fn still_live(tx: &Connection, caller: &Caller) -> Result<(), EngineError> {
+    let Some(binding) = &caller.binding else { return Ok(()) };
+    let live: bool = tx
+        .query_row("SELECT ended_at IS NULL FROM crew_binding WHERE id = ?1 AND epoch = ?2", params![binding, caller.epoch], |r| r.get(0))
+        .optional()
+        .internal()?
+        .unwrap_or(false);
+    if live {
+        Ok(())
+    } else {
+        Err(EngineError::new(ErrorCode::Forbidden, ended_message(caller)).with("reason", "binding_ended"))
+    }
+}
+
+/// Counts refusal receipts per minute, so a flood of bad tokens cannot fill the store (K5).
+#[derive(Default)]
+pub(crate) struct RefusalBound {
+    minute: i64,
+    total: u32,
+    per_token: HashMap<String, u32>,
+}
+
+impl RefusalBound {
+    /// Whether a refusal for `token_sha256` at `now` (unix seconds) may leave a receipt, counting it if so.
+    pub(crate) fn admit(&mut self, token_sha256: &str, now: i64) -> bool {
+        let minute = now.div_euclid(60);
+        if minute != self.minute {
+            *self = Self { minute, ..Self::default() };
+        }
+        let count = self.per_token.entry(token_sha256.to_owned()).or_default();
+        if *count >= RECEIPTS_PER_TOKEN_PER_MINUTE || self.total >= RECEIPTS_PER_MINUTE {
+            return false;
+        }
+        *count += 1;
+        self.total += 1;
+        true
+    }
+}
+
+// ---- Operations ----
+
+const TEXT_MAX: usize = 200;
+
+/// A Ship or role name: a lowercase slug of letters, digits and hyphens, at most 64, not starting or ending with
+/// a hyphen. The store holds the same rule.
+fn slug(field: &str, value: &str) -> Result<(), EngineError> {
+    let ok = (1..=64).contains(&value.len())
+        && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !value.starts_with('-')
+        && !value.ends_with('-');
+    if ok {
+        Ok(())
+    } else {
+        Err(EngineError::bad_input(
+            field,
+            format!("{field} must be a lowercase name of letters, digits and hyphens, at most 64, such as first-mate."),
+        ))
+    }
+}
+
+fn text(field: &str, value: &str) -> Result<(), EngineError> {
+    if value.trim().is_empty() || value.chars().count() > TEXT_MAX || value.chars().any(char::is_control) {
+        return Err(EngineError::bad_input(field, format!("{field} must be text of 1 to {TEXT_MAX} characters on one line.")));
+    }
+    Ok(())
+}
+
+fn token_hash(field: &str, value: &str) -> Result<(), EngineError> {
+    if value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+        Ok(())
+    } else {
+        Err(EngineError::bad_input(field, format!("{field} must be the sha256 of your token, as 64 lowercase hex digits.")))
+    }
+}
+
+/// The code a person compares: the first 8 hex digits of the token's hash, as `7F3A-91C2`.
+pub(crate) fn code(token_sha256: &str) -> String {
+    let upper = token_sha256[..8].to_ascii_uppercase();
+    format!("{}-{}", &upper[..4], &upper[4..])
+}
+
+fn caller_name(caller: &Caller) -> String {
+    format!("{}:{}", caller.kind.as_str(), caller.id)
+}
+
+fn role_ref(id: &str, title: &str) -> Ref {
+    Ref { kind: "role".to_owned(), id: id.to_owned(), title: Some(title.to_owned()) }
+}
+
+pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, EngineError> {
+    if let Some(scope) = &input.scope {
+        slug("scope.ship", &scope.ship)?;
+    }
+    let ship = input.scope.map(|s| s.ship);
+    let found: Vec<(String, String, String, String)> = ctx
+        .db
+        .prepare("SELECT id, ship, name, title FROM crew_role WHERE ?1 IS NULL OR ship = ?1 ORDER BY ship, name")
+        .and_then(|mut stmt| stmt.query_map([&ship], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect())
+        .internal()?;
+    let mut roles = Vec::with_capacity(found.len());
+    for (id, ship, name, title) in found {
+        let holder = ctx
+            .db
+            .query_row(
+                "SELECT id, epoch, provider, harness, label, bound_at FROM crew_binding WHERE role = ?1 AND ended_at IS NULL",
+                [&id],
+                |r| {
+                    Ok(RoleHolder {
+                        binding: r.get(0)?,
+                        epoch: r.get(1)?,
+                        provider: r.get(2)?,
+                        harness: r.get(3)?,
+                        label: r.get(4)?,
+                        since: rfc3339(r.get(5)?),
+                    })
+                },
+            )
+            .optional()
+            .internal()?;
+        let claims = ctx
+            .db
+            .prepare(
+                "SELECT id, token_sha256, provider, harness, label, claimed_at FROM crew_claim
+                 WHERE role = ?1 AND state = 'pending' ORDER BY claimed_at, id",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([&id], |r| {
+                    Ok(PendingClaim {
+                        claim: r.get(0)?,
+                        code: code(&r.get::<_, String>(1)?),
+                        provider: r.get(2)?,
+                        harness: r.get(3)?,
+                        label: r.get(4)?,
+                        claimed_at: rfc3339(r.get(5)?),
+                    })
+                })?
+                .collect()
+            })
+            .internal()?;
+        roles.push(RoleShown { role: role_ref(&id, &title), ship, name, holder, claims });
+    }
+    let presets = input.presets.filter(|p| *p).map(|_| {
+        PRESETS.iter().map(|(name, title)| Preset { name: (*name).to_owned(), title: (*title).to_owned() }).collect()
+    });
+    Ok(Roles { roles, presets })
+}
+
+pub(crate) fn register(ctx: &mut Ctx<'_>, input: RegisterRole) -> Result<Registered, EngineError> {
+    slug("scope.ship", &input.scope.ship)?;
+    slug("role", &input.role)?;
+    text("title", &input.title)?;
+    let exists: bool = ctx
+        .db
+        .query_row("SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 AND name = ?2)", [&input.scope.ship, &input.role], |r| r.get(0))
+        .internal()?;
+    if exists {
+        return Err(EngineError::refused(
+            "role_exists",
+            format!("{} already has a role called {}. Roles are kept for the Ship's life.", input.scope.ship, input.role),
+        ));
+    }
+    let id = format!("cr_{}", ulid(ctx.now));
+    ctx.db
+        .execute(
+            "INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![id, input.scope.ship, input.role, input.title, caller_name(ctx.caller), ctx.now_unix()],
+        )
+        .internal()?;
+    Ok(Registered { role: id })
+}
+
+pub(crate) fn claim(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claimed, EngineError> {
+    slug("scope.ship", &input.scope.ship)?;
+    slug("role", &input.role)?;
+    text("provider", &input.provider)?;
+    text("harness", &input.harness)?;
+    text("label", &input.label)?;
+    token_hash("token_sha256", &input.token_sha256)?;
+    let role: Option<(String, String)> = ctx
+        .db
+        .query_row("SELECT id, title FROM crew_role WHERE ship = ?1 AND name = ?2", [&input.scope.ship, &input.role], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .internal()?;
+    let Some((role, title)) = role else {
+        return Err(EngineError::not_found(format!(
+            "{} has no role called {}. The owner registers roles with crew.register.",
+            input.scope.ship, input.role
+        )));
+    };
+    let used: bool = ctx
+        .db
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM crew_claim WHERE token_sha256 = ?1)
+                 OR EXISTS (SELECT 1 FROM crew_binding WHERE token_sha256 = ?1)",
+            [&input.token_sha256],
+            |r| r.get(0),
+        )
+        .internal()?;
+    if used {
+        return Err(EngineError::refused("token_used", "That token was already used. Make a new token for each claim."));
+    }
+    let now = ctx.now_unix();
+    // A pending claim expires at the next claim for the same role (plan §3.13.2).
+    ctx.db
+        .execute("UPDATE crew_claim SET state = 'expired', decided_at = ?2 WHERE role = ?1 AND state = 'pending'", params![role, now])
+        .internal()?;
+    let id = format!("cl_{}", ulid(ctx.now));
+    ctx.db
+        .execute(
+            "INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![id, role, input.provider, input.harness, input.label, input.token_sha256, caller_name(ctx.caller), now],
+        )
+        .internal()?;
+    let code = code(&input.token_sha256);
+    ctx.emit(
+        CREW_CLAIMED,
+        &ClaimedData { claim: id.clone(), role: role_ref(&role, &title), code: code.clone(), provider: input.provider, label: input.label },
+    )?;
+    Ok(Claimed { claim: id, code })
+}
+
+pub(crate) fn bind(ctx: &mut Ctx<'_>, input: BindClaim) -> Result<Bound, EngineError> {
+    let found: Option<(String, String, String, String, String, String, String)> = ctx
+        .db
+        .query_row(
+            "SELECT c.role, c.provider, c.harness, c.label, c.token_sha256, c.state, r.title
+             FROM crew_claim c JOIN crew_role r ON r.id = c.role WHERE c.id = ?1",
+            [&input.claim],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+        )
+        .optional()
+        .internal()?;
+    let Some((role, provider, harness, label, token_sha256, state, title)) = found else {
+        return Err(EngineError::not_found(format!("There is no claim {}.", input.claim)));
+    };
+    match state.as_str() {
+        "pending" => {}
+        "declined" => return Err(EngineError::refused("claim_declined", format!("The claim {} was declined.", input.claim))),
+        _ => {
+            return Err(EngineError::refused(
+                "stale_epoch",
+                format!("The claim {} was already {state}, so the role has moved on. Ask the session to claim again.", input.claim),
+            ))
+        }
+    }
+    let given: String = input.code.chars().filter(|c| *c != '-').collect::<String>().to_ascii_uppercase();
+    if given != token_sha256[..8].to_ascii_uppercase() {
+        return Err(EngineError::refused(
+            "code_mismatch",
+            format!("That code does not match the claim {}. Compare it with the code the session shows.", input.claim),
+        ));
+    }
+    let now = ctx.now_unix();
+    let live: Option<String> = ctx
+        .db
+        .query_row("SELECT id FROM crew_binding WHERE role = ?1 AND ended_at IS NULL", [&role], |r| r.get(0))
+        .optional()
+        .internal()?;
+    // The old binding ends, and its token stops working, in the commit that makes the new one.
+    if let Some(old) = &live {
+        ctx.db
+            .execute("UPDATE crew_binding SET ended_at = ?2, end_reason = 'replaced' WHERE id = ?1", params![old, now])
+            .internal()?;
+    }
+    let epoch: u32 = ctx
+        .db
+        .query_row("SELECT COALESCE(MAX(epoch), 0) + 1 FROM crew_binding WHERE role = ?1", [&role], |r| r.get(0))
+        .internal()?;
+    let id = format!("bd_{}", ulid(ctx.now));
+    ctx.db
+        .execute(
+            "INSERT INTO crew_binding (id, role, epoch, claim, token_sha256, provider, harness, label, bound_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![id, role, epoch, input.claim, token_sha256, provider, harness, label, now],
+        )
+        .internal()?;
+    ctx.db
+        .execute("UPDATE crew_claim SET state = 'bound', decided_at = ?2 WHERE id = ?1", params![input.claim, now])
+        .internal()?;
+    ctx.emit(CREW_BOUND, &BoundData { role: role_ref(&role, &title), binding: id.clone(), epoch, replaced: live.clone() })?;
+    Ok(Bound { binding: id, epoch, replaced: live })
+}
+
+pub(crate) fn release(ctx: &mut Ctx<'_>, input: ReleaseBinding) -> Result<Released, EngineError> {
+    text("reason", &input.reason)?;
+    if !ctx.caller.grants.allows(Permission::CrewAdmin) && ctx.caller.binding.as_deref() != Some(input.binding.as_str()) {
+        return Err(EngineError::new(
+            ErrorCode::Forbidden,
+            "Only the binding's holder or the owner can release it.",
+        )
+        .with("permission", Permission::CrewAdmin.as_str()));
+    }
+    let found: Option<(String, String, Option<i64>)> = ctx
+        .db
+        .query_row(
+            "SELECT b.role, r.title, b.ended_at FROM crew_binding b JOIN crew_role r ON r.id = b.role WHERE b.id = ?1",
+            [&input.binding],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .internal()?;
+    let Some((role, title, ended_at)) = found else {
+        return Err(EngineError::not_found(format!("There is no binding {}.", input.binding)));
+    };
+    if ended_at.is_some() {
+        return Err(EngineError::refused("binding_ended", format!("The binding {} has already ended.", input.binding)));
+    }
+    let now = ctx.now_unix();
+    ctx.db
+        .execute("UPDATE crew_binding SET ended_at = ?2, end_reason = 'released' WHERE id = ?1", params![input.binding, now])
+        .internal()?;
+    ctx.emit(CREW_RELEASED, &ReleasedData { role: role_ref(&role, &title), binding: input.binding.clone(), reason: input.reason })?;
+    Ok(Released { binding: input.binding, ended_at: rfc3339(now) })
+}

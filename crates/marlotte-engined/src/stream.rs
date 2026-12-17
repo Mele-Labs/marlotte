@@ -75,6 +75,13 @@ pub(crate) async fn events(
             ),
         );
     }
+    // A presented credential is checked first; a live binding follows the whole Engine until the stream can be
+    // narrowed to its threads (plan §3.14.9 step 10).
+    #[cfg(crew_messaging)]
+    let caller = match state.engine.authenticate(&caller) {
+        Ok(caller) => caller,
+        Err(error) => return refuse(StatusCode::FORBIDDEN, error),
+    };
     if !caller.grants.allows(Permission::EventsRead) {
         return refuse(StatusCode::FORBIDDEN, EngineError::forbidden("The event stream", Permission::EventsRead.as_str()));
     }

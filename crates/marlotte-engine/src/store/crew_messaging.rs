@@ -115,7 +115,15 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
     let new_tables = tables(&conn);
     for table in CREW_TABLES {
         assert!(new_tables.contains(&table.to_string()), "{table} made");
-        assert!(dump(&conn, table).is_empty(), "{table} starts empty");
+        if *table == "crew_owner" {
+            // The owner's row is written in the migration's commit, and its token beside the store after it.
+            let token = std::fs::read(dir.path().join(crate::registry::OWNER_TOKEN)).unwrap();
+            let hash: String = conn.query_row("SELECT token_sha256 FROM crew_owner", [], |r| r.get(0)).unwrap();
+            assert_eq!(dump(&conn, table).len(), 1, "one owner");
+            assert_eq!(hash, crate::registry::sha256_hex(&token), "the row is the file's token");
+        } else {
+            assert!(dump(&conn, table).is_empty(), "{table} starts empty");
+        }
     }
     assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len(), "nothing else added: {new_tables:?}");
     let backups: Vec<_> = std::fs::read_dir(dir.path().join(BACKUPS)).unwrap().collect();

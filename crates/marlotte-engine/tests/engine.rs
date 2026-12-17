@@ -602,6 +602,16 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("crew.wakes".into(), 1, Value::Null),
             #[cfg(voyage_offline)]
             ("crew.take_wake".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("crew.roles".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("crew.register".into(), 1, json!("crew.admin")),
+            #[cfg(crew_messaging)]
+            ("crew.claim".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("crew.bind".into(), 1, json!("crew.admin")),
+            #[cfg(crew_messaging)]
+            ("crew.release".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];

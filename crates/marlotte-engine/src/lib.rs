@@ -18,6 +18,10 @@ mod events;
 mod engine;
 mod ids;
 mod journal;
+/// Crew registration, built only under `--cfg crew_messaging` (crew-messaging plan §3.13). Listeners hash a
+/// presented token with [`registry::sha256_hex`].
+#[allow(unexpected_cfgs)]
+pub mod registry;
 mod reports;
 mod retention;
 mod settings;

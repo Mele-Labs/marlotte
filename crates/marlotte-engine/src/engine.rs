@@ -149,6 +149,16 @@ fn operations() -> Vec<Op> {
         op::<registry::Wakes>(crew::wakes),
         #[cfg(voyage_offline)]
         op::<registry::TakeWake>(crew::take_wake),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRoles>(crate::registry::roles),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRegister>(crate::registry::register),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewClaim>(crate::registry::claim),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewBind>(crate::registry::bind),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRelease>(crate::registry::release),
     ]
 }
 
@@ -247,6 +257,9 @@ pub struct Engine {
     next_listener: AtomicU64,
     build: Option<EngineBuild>,
     fleetd_sha256: Option<String>,
+    /// Refusal receipts for bad credentials this minute (crew-messaging plan K5).
+    #[cfg(crew_messaging)]
+    refusals: Mutex<crate::registry::RefusalBound>,
 }
 
 impl Engine {
@@ -274,6 +287,8 @@ impl Engine {
             next_listener: AtomicU64::new(1),
             build: None,
             fleetd_sha256: None,
+            #[cfg(crew_messaging)]
+            refusals: Mutex::default(),
         })
     }
 
@@ -319,7 +334,21 @@ impl Engine {
         let now = self.clock.now();
         let mut conn = self.lock_db();
         let op = self.find(&call.op, call.v);
-        let receipt = Receipt {
+        // A presented credential is checked before anything else: the caller is who it proves, or the call is
+        // refused (crew-messaging plan §3.13.3).
+        #[cfg(crew_messaging)]
+        let proved;
+        #[cfg(crew_messaging)]
+        let caller = match crate::registry::resolve(&conn, caller) {
+            Ok(None) => caller,
+            Ok(Some(found)) => {
+                proved = found;
+                &proved
+            }
+            Err(refusal) => return self.refuse_credential(&conn, &call, op, refusal, now),
+        };
+        #[allow(unused_mut)]
+        let mut receipt = Receipt {
             id: format!("rc_{}", ulid(now)),
             op: call.op.clone(),
             v: op.map(|op| op.v).or(call.v),
@@ -327,6 +356,12 @@ impl Engine {
             at: rfc3339(unix(now)),
             outcome: String::new(),
         };
+        // A binding caller's refusal receipt names the call's key by its hash, so whoever holds the role next can
+        // tell what was refused when the reply was lost (plan §3.13.2).
+        #[cfg(crew_messaging)]
+        if caller.binding.is_some() {
+            receipt.caller.key_sha256 = call.idempotency_key.as_deref().map(|key| crate::registry::sha256_hex(key.as_bytes()));
+        }
         let Some(op) = op else {
             return refuse(&conn, receipt, EngineError::unknown_op(&call.op, call.v, &self.versions(&call.op)), now);
         };
@@ -393,6 +428,9 @@ impl Engine {
         key: Option<(&str, &str)>,
     ) -> Result<(Reply, Vec<Event>), EngineError> {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).internal()?;
+        // A binding replaced while this call waited is refused here, in the transaction that would commit it.
+        #[cfg(crew_messaging)]
+        crate::registry::still_live(&tx, caller)?;
         #[cfg(voyage_offline)]
         if op.name.starts_with("crew.") {
             crew::authorize(&tx, caller, op.name, op.mutating, key.map(|(id, _)| id))?;
@@ -425,10 +463,15 @@ impl Engine {
             cleanup: Vec::new(),
         };
         let outcome = (op.run)(&mut ctx, input).and_then(|result| {
-            let receipt = Receipt {
+            #[allow(unused_mut)]
+            let mut receipt = Receipt {
                 outcome: "ok".to_owned(),
                 ..receipt.clone()
             };
+            #[cfg(crew_messaging)]
+            {
+                receipt.caller.key_sha256 = None;
+            }
             let reply = Reply::success(result, receipt);
             store::write_receipt(&tx, &reply.receipt, unix(now))?;
             if let Some((key, call)) = key {
@@ -445,6 +488,48 @@ impl Engine {
                 }
                 Err(error)
             }
+        }
+    }
+
+    /// Refuses a call whose credential proved nothing. Its receipt is written while the bound allows (plan K5);
+    /// past it the call is refused all the same, and the reply says no receipt was kept.
+    #[cfg(crew_messaging)]
+    fn refuse_credential(
+        &self,
+        conn: &Connection,
+        call: &Call,
+        op: Option<&Op>,
+        refusal: crate::registry::Refusal,
+        now: OffsetDateTime,
+    ) -> Reply {
+        let mut caller = refusal.caller;
+        if caller.binding.is_some() {
+            caller.key_sha256 = call.idempotency_key.as_deref().map(|key| crate::registry::sha256_hex(key.as_bytes()));
+        }
+        let receipt = Receipt {
+            id: format!("rc_{}", ulid(now)),
+            op: call.op.clone(),
+            v: op.map(|op| op.v).or(call.v),
+            caller,
+            at: rfc3339(unix(now)),
+            outcome: String::new(),
+        };
+        let admitted = self.refusals.lock().unwrap_or_else(PoisonError::into_inner).admit(&refusal.token_sha256, unix(now));
+        if admitted {
+            return refuse(conn, receipt, refusal.error, now);
+        }
+        let error = refusal.error.with("receipt", "not kept: too many refusals for this token this minute");
+        let receipt = Receipt { outcome: error.code.as_str().to_owned(), ..receipt };
+        Reply::failure(error, receipt)
+    }
+
+    /// The caller a presented credential proves, for a route that is not an operation, such as the event stream.
+    /// A caller that presented none comes back as it was.
+    #[cfg(crew_messaging)]
+    pub fn authenticate(&self, caller: &Caller) -> Result<Caller, EngineError> {
+        match crate::registry::resolve(&self.lock_db(), caller) {
+            Ok(found) => Ok(found.unwrap_or_else(|| caller.clone())),
+            Err(refusal) => Err(refusal.error),
         }
     }
 
