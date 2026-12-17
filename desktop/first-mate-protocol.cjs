@@ -9,10 +9,16 @@
 // Wire shapes are from the public Claude Code and Agent SDK stream-json docs as
 // read before A0. Each field below is [unconfirmed until A0]; A0 checks them
 // against the pinned binary and any mismatch becomes a fixture here.
+//   Spawn (PR 2): `--permission-prompt-tool stdio` is the flag value that
+//   routes can_use_tool over this stdio channel, with no listener
+//   [unconfirmed until A0]
+//   - whether the host must send an `initialize` control_request before the
+//     first user message [unconfirmed until A0]
 //   Out of claude (stdout, one JSON object per line):
 //   - system init: type "system", subtype "init", session_id, model,
-//     permissionMode (camelCase, values "default" | "acceptEdits" | "plan" |
-//     "bypassPermissions" | "dontAsk") [unconfirmed until A0]
+//     permissionMode (camelCase). Only "default" is accepted; every other
+//     value, including "bypassPermissions" and the classifier mode "auto"
+//     that approves without asking, refuses the session [unconfirmed until A0]
 //   - whether init repeats for every turn of a stream-json input session
 //     [unconfirmed until A0]
 //   - partial text: type "stream_event", event.type "content_block_delta",
@@ -34,6 +40,9 @@
 //     required, that is a design change, not a patch [unconfirmed until A0]
 //   - interrupt: { type "control_request", request_id, request: { subtype
 //     "interrupt" } } [unconfirmed until A0]
+//   - whether allow requires updatedInput (see above) [unconfirmed until A0]
+//   - whether the CLI cancels a pending can_use_tool request on interrupt, or
+//     still expects its answer [unconfirmed until A0]
 
 // A line past this is refused and the stream is not read further. An assistant
 // message carrying a large Write is the biggest line expected.
@@ -41,7 +50,7 @@ const MAX_LINE = 4 * 1024 * 1024
 const PREVIEW = 160
 const ID = /^[\x21-\x7e]{1,128}$/
 const NAME = /^[A-Za-z0-9_.:-]{1,128}$/
-const MODES = new Set(['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk'])
+const MODE = /^[A-Za-z]{1,32}$/
 const LABEL = /^[a-z_]{1,32}$/
 
 const object = v => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -94,7 +103,7 @@ function splitter(max = MAX_LINE) {
 function init(x) {
   const session = id(x.session_id)
   const model = typeof x.model === 'string' && x.model.length <= 128 ? preview(x.model) : undefined
-  const mode = MODES.has(x.permissionMode) ? x.permissionMode : undefined
+  const mode = typeof x.permissionMode === 'string' && MODE.test(x.permissionMode) ? x.permissionMode : undefined
   if (!session || !model || !mode) return unsupported('init-shape', 'system')
   return { kind: 'init', session, model, mode }
 }
@@ -172,8 +181,12 @@ function encodeInterrupt(request) {
 }
 
 // One child's stream, with the rules that need memory:
-// - init in any mode but `default` refuses the session, bypassPermissions
-//   included, since every permission must reach the owner as a card;
+// - init fails closed: a malformed init, a missing session id, or a mode that
+//   is missing or anything but `default` (bypassPermissions and auto
+//   included) refuses the session, since every permission must reach the
+//   owner as a card;
+// - text, an assistant message or a permission request before a valid init
+//   refuses the session;
 // - an oversized line refuses the session;
 // - a refused session yields nothing more and answers nothing;
 // - a permission id seen before is refused, and its first card stands;
@@ -185,6 +198,8 @@ function session(max = MAX_LINE) {
   let started = false, refused, interrupts = 0
   const refuse = reason => { refused = reason; pending.clear(); return { kind: 'refused', reason } }
   function accept(e) {
+    if (e.kind === 'unsupported' && e.reason === 'init-shape') return [refuse('init')]
+    if (!started && ['delta', 'assistant', 'permission'].includes(e.kind)) return [refuse('before-init')]
     if (e.kind === 'init') {
       if (e.mode !== 'default') return [e, refuse(e.mode === 'bypassPermissions' ? 'bypass' : 'mode')]
       started = true

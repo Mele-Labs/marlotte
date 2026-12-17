@@ -1,0 +1,2 @@
+{"type":"assistant","message":{"id":"msg_example_6","role":"assistant","content":[{"type":"text","text":"This must never be shown."}]},"parent_tool_use_id":null,"session_id":"00000000-0000-4000-8000-000000000006","uuid":"u-0502"}
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000006","model":"example-model","permissionMode":"default","cwd":"/work/example","tools":["Bash"],"uuid":"u-0501"}

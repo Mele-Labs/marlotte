@@ -76,7 +76,7 @@ test('events hold only their projected fields, never input objects', () => {
     permission: ['kind', 'id', 'tool', 'preview'], result: ['kind', 'session', 'error', 'duration', 'beforeInit'],
     unsupported: ['kind', 'reason', 'type'], refused: ['kind', 'reason', 'id'],
   }
-  const names = ['turn', 'bypass', 'duplicate-permission', 'result-before-init', 'unknown']
+  const names = fs.readdirSync(join(__dirname, 'fixtures', 'first-mate')).map(f => f.replace(/\.jsonl$/, ''))
   for (const name of names) {
     for (const e of run(fixture(name)).events) {
       assert.ok(Object.keys(e).every(k => allowed[e.kind].includes(k)), `${name}: ${JSON.stringify(e)}`)
@@ -102,14 +102,53 @@ test('init in bypassPermissions refuses the session and nothing after it is read
 })
 
 test('init in any other mode but default is refused too', () => {
-  for (const mode of ['acceptEdits', 'plan', 'dontAsk']) {
+  for (const mode of ['acceptEdits', 'plan', 'dontAsk', 'auto', 'yolo']) {
     const s = fm.session()
     const out = s.push(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', model: 'm', permissionMode: mode }) + '\n')
     assert.deepEqual(out.at(-1), { kind: 'refused', reason: 'mode' }, mode)
   }
-  // A mode this adapter does not know is not an init at all.
-  const odd = fm.project(JSON.stringify({ type: 'system', subtype: 'init', session_id: 's1', model: 'm', permissionMode: 'yolo' }))
-  assert.deepEqual(odd, { kind: 'unsupported', reason: 'init-shape', type: 'system' })
+})
+
+test('init fails closed: auto, no mode, an unknown mode', () => {
+  const cases = { 'init-auto': ['init', 'refused'], 'init-unknown-mode': ['init', 'refused'], 'init-no-mode': ['refused'] }
+  for (const [name, expected] of Object.entries(cases)) {
+    const { s, events } = run(fixture(name))
+    assert.deepEqual(kinds(events), expected, name)
+    assert.deepEqual(events.at(-1), { kind: 'refused', reason: name === 'init-no-mode' ? 'init' : 'mode' }, name)
+    assert.deepEqual(s.pending, [], name)
+    assert.deepEqual(s.answer('req-example-6', 'allow'), { refused: 'session' }, name)
+  }
+  assert.equal(run(fixture('init-auto')).events[0].mode, 'auto')
+})
+
+test('a malformed init or one with no session id refuses the session', () => {
+  const inits = [
+    { type: 'system', subtype: 'init', model: 'm', permissionMode: 'default' },
+    { type: 'system', subtype: 'init', session_id: 'has space', model: 'm', permissionMode: 'default' },
+    { type: 'system', subtype: 'init', session_id: 's1', permissionMode: 'default' },
+    { type: 'system', subtype: 'init', session_id: 's1', model: 'm', permissionMode: 7 },
+    { type: 'system', subtype: 'init', session_id: 's1', model: 'm', permissionMode: 'default mode' },
+  ]
+  for (const x of inits) {
+    const s = fm.session()
+    assert.deepEqual(s.push(JSON.stringify(x) + '\n'), [{ kind: 'refused', reason: 'init' }], JSON.stringify(x))
+    assert.equal(s.refused, 'init')
+  }
+  // A later init that is malformed refuses a running session too.
+  const s = fm.session()
+  s.push(fixture('turn'))
+  assert.deepEqual(s.push('{"type":"system","subtype":"init","session_id":"s1"}\n'), [{ kind: 'refused', reason: 'init' }])
+})
+
+test('a permission request, assistant message or text before init refuses the session', () => {
+  for (const name of ['permission-before-init', 'assistant-before-init']) {
+    const { s, events } = run(fixture(name))
+    assert.deepEqual(events, [{ kind: 'refused', reason: 'before-init' }], name)
+    assert.deepEqual(s.pending, [], name)
+    assert.deepEqual(s.answer('req-example-6', 'allow'), { refused: 'session' }, name)
+  }
+  const delta = lines(fixture('turn'))[3]
+  assert.deepEqual(fm.session().push(delta + '\n'), [{ kind: 'refused', reason: 'before-init' }])
 })
 
 test('a duplicate permission id is refused and the first card stands', () => {
