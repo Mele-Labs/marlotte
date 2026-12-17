@@ -278,11 +278,11 @@ Filled in by the owning Job (the desktop/return implementer). The fixes are in `
 | 6 | Accept and Send back share one wrapping row (`[data-sitting-actions]`). The error line comes after that row, so it never moves a button. This was checked at 380 and 1180. `958069b` |
 | 7 | Once the owner has returned a handback, the step reads "Sent back" in place of "Awaiting verification". `958069b` |
 | 8 | "Not recorded. A newer handback arrived first." `958069b` |
-| 9 | An unkept accept reads "Not recorded. Marlotte was updated before it was sent. Accept it again if you still mean it." The owner's words go back in the field (`958069b`) and are not quoted above it as well (`48a8adb`). R1a: each saved action now records when it was `made`, and an accept made before the waiting handback reads "A newer handback arrived first." with an empty field. A saved action from before this change uses its last `at`. `958069b` |
+| 9 | (superseded below) An unkept accept reads "Not recorded. Marlotte was updated before it was sent. Accept it again if you still mean it." The owner's words go back in the field (`958069b`) and are not quoted above it as well (`48a8adb`). R1a: each saved action now records when it was `made`, and an accept made before the waiting handback reads "A newer handback arrived first." with an empty field. A saved action from before this change uses its last `at`. `958069b` |
 | 10 | `sitting-press.cjs` proves focus in headless Chromium. After a press, focus stays on the pressed button, and after the redraw it lands on the recorded outcome. The waiting link moves focus to the Handback summary. Unverified: focus in packaged Electron, what VoiceOver announces, and an Electron capture. The tool hard-codes the local browser path and doesn't run in CI. `958069b` |
 | 11 | The label reads "Your reason". `958069b` |
 
-Focus in packaged Electron and what VoiceOver announces remain unverified, so finding 10 is resolved in headless Chromium only.
+Focus in packaged Electron and what VoiceOver announces remain unverified, so finding 10 is resolved in headless Chromium only. Its status in the findings log is resolved, and this record carries the caveat.
 
 The recheck at `1c12284` passed. Its follow-ups are in the commit that adds this paragraph:
 

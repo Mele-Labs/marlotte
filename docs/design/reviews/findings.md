@@ -221,6 +221,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-return-7 | Minor | Step verification after a send-back | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-8 | Minor | Sitting stale wording | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-9 | Minor | Sitting unkept accept | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
-| UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved (headless only) | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |

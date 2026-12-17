@@ -576,6 +576,33 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
   assert.doesNotMatch(waiting(), /data-waiting-handback/, 'Recorded, it no longer waits')
 })
 
+test('the handback under Waiting on you says how a pending accept, an unknown or an unchecked press stands', async t => {
+  const line = (h, s) => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
+    .match(new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
+  { // An accept held for the connection is not recorded yet.
+    const s = setup(), h = await host(s)
+    s.mode('record-down'); t.after(() => s.mode(''))
+    await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[s.assigned.id].state, 'held')
+    assert.equal(line(h, s), '<span>· Not recorded yet</span>') }
+  { // Sent with no reply, it is being checked.
+    const s = setup(), h = await host(s)
+    s.mode('lost'); t.after(() => s.mode(''))
+    await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
+    await h.port.sitting.idle()
+    assert.equal(h.read().sitting[s.assigned.id].state, 'unknown')
+    assert.equal(line(h, s), '<span>· Checking whether it was recorded…</span>') }
+  { // Left unchecked for good, it is not recorded, with no "yet".
+    const s = setup(), h = await host(s)
+    s.mode('long'); t.after(() => s.mode(''))
+    await h.act({ action: 'accept', target: s.assigned.id, judgment: 'Meets the brief.' })
+    await h.port.sitting.idle()
+    const p = h.read().sitting[s.assigned.id]
+    assert.equal(p.state, 'unchecked'); assert.equal(p.final, true)
+    assert.equal(line(h, s), '<span>· Not recorded</span>') }
+})
+
 test('read only, a handback the Engine shows waiting is listed and counted, as questions are, with nothing to press', async () => {
   const { journalWaiting } = require(join(out, 'components/journal.js'))
   const s = setup()
