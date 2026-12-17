@@ -1118,6 +1118,40 @@ fn brief_3_reads_a_failed_step_and_resets_since_when_a_run_breaks_and_resumes() 
     assert_eq!((row["state"].clone(), row["since"].clone()), (json!("held"), json!(t7)), "the break reset since");
 }
 
+/// Review 2: blocked, then met, then blocked again when a later plan takes the need back out of done. The second
+/// blocked run starts its own since, at the plan that broke the need, never the first blocked run's.
+#[test]
+fn brief_3_resets_since_when_a_met_need_is_reopened() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    at(&h, 1);
+    h.put("p1", staged(1, "running", "waiting"));
+    at(&h, 2);
+    let engine = h.put("a-engine", assignment("r1", "engine"));
+    let t3 = at(&h, 3);
+    let mut ui = assignment("r1", "ui");
+    ui["body"]["holder"]["role"] = json!("desktop");
+    let ui = h.put("a-ui", ui);
+    let row = |h: &Harness| underway(h, "r1").into_iter().find(|r| r["assignment"] == json!(ui)).unwrap();
+    assert_eq!((row(&h)["state"].clone(), row(&h)["since"].clone()), (json!("blocked"), json!(t3)));
+
+    // Met: engine done and accepted, so ui runs.
+    at(&h, 4);
+    h.put("p2", staged(2, "done", "waiting"));
+    at(&h, 5);
+    h.put("acc", acceptance("r1", &engine));
+    assert_eq!(row(&h)["state"], json!("running"));
+
+    // Reopened: a later plan puts engine back to running, so ui is blocked again, since that plan.
+    let t6 = at(&h, 6);
+    h.put("p3", staged(3, "running", "waiting"));
+    at(&h, 7);
+    h.put("p4", staged(4, "running", "waiting"));
+    let row = row(&h);
+    assert_eq!((row["state"].clone(), row["since"].clone()), (json!("blocked"), json!(t6)), "the met run reset since");
+    assert_eq!(row["waiting_on"], json!(["engine"]));
+}
+
 #[test]
 fn brief_2_has_no_underway() {
     let h = Harness::new();

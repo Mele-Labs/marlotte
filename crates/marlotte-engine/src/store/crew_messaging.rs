@@ -431,27 +431,53 @@ fn the_crew_path_from_1_to_6_keeps_every_row_and_records_each_migration() {
     }
 }
 
-/// B of the ledger ruling: a store holding a migration this build does not have is refused by name, before
-/// `schema_newer`, and left as it was.
-#[test]
-fn a_store_holding_a_migration_this_build_lacks_is_refused_by_name() {
+/// A store at 6 as this build makes it, its ledger changed by `change`, refused with `reason` and left as it was.
+fn refused_ledger(change: &str, reason: &str) -> marlotte_engine_api::EngineError {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fleet.sqlite");
     drop(open(&path).unwrap());
-    let conn = Connection::open(&path).unwrap();
-    conn.execute(
-        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (7, 'authority', 'x', '2026-12-17T00:00:00Z')",
-        [],
-    )
-    .unwrap();
-    conn.pragma_update(None, "user_version", 7).unwrap();
-    drop(conn);
+    Connection::open(&path).unwrap().execute_batch(change).unwrap();
     let before = std::fs::read(&path).unwrap();
     let error = open(&path).unwrap_err();
-    assert_eq!(error.details["reason"], "schema_unknown_migration", "{}", error.message);
-    assert_eq!(error.details["migrations"], serde_json::json!([7]));
-    assert!(error.message.contains("holds migration 7, which this Engine does not have"), "{}", error.message);
+    assert_eq!(error.details["reason"], reason, "{}", error.message);
     assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
+    error
+}
+
+/// Architecture's check order: a store above this build's newest schema is a descendant, refused `schema_newer`
+/// before its ledger is read, even when the ledger holds a migration this build lacks.
+#[test]
+fn a_store_past_this_build_is_newer_whatever_its_ledger_holds() {
+    let error = refused_ledger(
+        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (7, 'authority', 'x', '2026-12-17T00:00:00Z');
+         PRAGMA user_version = 7;",
+        "schema_newer",
+    );
+    assert!(error.message.contains("schema 7, newer than this Engine knows (6)"), "{}", error.message);
+}
+
+/// At or below this build's newest schema, a ledger holding a migration this build does not have came from
+/// another branch: refused by name.
+#[test]
+fn a_store_holding_a_migration_this_build_lacks_is_refused_by_name() {
+    let error = refused_ledger(
+        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (3, 'qualified_reads', 'x', '2026-12-17T00:00:00Z')",
+        "schema_unknown_migration",
+    );
+    assert_eq!(error.details["migrations"], serde_json::json!([3]));
+    assert!(error.message.contains("holds migration 3, which this Engine does not have"), "{}", error.message);
+}
+
+/// Review 2: the ledger must record every migration up to the store's schema. A missing row is a mismatch naming
+/// the migration. (A known row past the schema needs a migration above 6 to reach; P1 brings one.)
+#[test]
+fn a_ledger_missing_a_migration_or_past_the_schema_is_a_mismatch() {
+    let error = refused_ledger("DELETE FROM schema_migrations WHERE id = 5", "schema_mismatch");
+    assert_eq!(error.details["migration"], 5);
+    assert!(error.message.contains("migration 5 is not this Engine's: the ledger has no row for it"), "{}", error.message);
+
+    let error = refused_ledger("DELETE FROM schema_migrations WHERE id = 6", "schema_mismatch");
+    assert_eq!(error.details["migration"], 6);
 }
 
 /// B of the ledger ruling: a migration this build has, applied with other SQL, as a diverging branch would leave

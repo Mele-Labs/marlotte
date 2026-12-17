@@ -79,8 +79,8 @@ pub enum Permission {
     VoyageRead,
     #[serde(rename = "voyage.write")]
     VoyageWrite,
-    /// Writing the owner-facing narrative. A socket caller holds it; in the crew build, of the crew bindings only
-    /// the First mate's does (`Grants::binding`).
+    /// Writing the owner-facing narrative. Never an asserted caller's: only the owner, proved by the owner token,
+    /// and a binding of the First mate role, whose role the Engine read from the binding (`Grants::binding`).
     #[serde(rename = "narrative.write")]
     NarrativeWrite,
     /// Registering roles and binding claims. Only the owner, proved by the owner token, holds it; an asserted
@@ -99,7 +99,8 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Permission; 8] = [
+    /// Every permission an asserted socket caller holds. `narrative.write` and the crew permissions are not here.
+    pub const ALL: [Permission; 7] = [
         Permission::ReportsRead,
         Permission::ReportsWrite,
         Permission::EventsRead,
@@ -107,7 +108,6 @@ impl Permission {
         Permission::SettingsWrite,
         Permission::VoyageRead,
         Permission::VoyageWrite,
-        Permission::NarrativeWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -148,18 +148,20 @@ impl Grants {
         Self::default()
     }
 
-    /// The owner's, proved by the owner token: every permission, `crew.admin` and `threads.*` included.
+    /// The owner's, proved by the owner token: every permission, `narrative.write`, `crew.admin` and `threads.*`
+    /// included.
     #[cfg(crew_messaging)]
     pub fn owner() -> Self {
         Permission::ALL
             .into_iter()
-            .chain([Permission::CrewAdmin, Permission::ThreadsRead, Permission::ThreadsWrite])
+            .chain([Permission::NarrativeWrite, Permission::CrewAdmin, Permission::ThreadsRead, Permission::ThreadsWrite])
             .collect()
     }
 
     /// A live crew binding's: its Voyage work, its own threads and the event stream filtered to what it may see,
     /// nothing of the owner's (plan §3.13.3). Only the First mate's binding also writes the owner-facing
-    /// narrative (`narrative.write`); every other role reads it with `voyage.read`.
+    /// narrative (`narrative.write`); every other role reads it with `voyage.read`. `role` is the name the Engine
+    /// read from the binding's registration, never one the caller supplied.
     #[cfg(crew_messaging)]
     pub fn binding(role: &str) -> Self {
         let narrates = (role == FIRST_MATE).then_some(Permission::NarrativeWrite);

@@ -75,6 +75,24 @@ pub struct Holder {
     binding: Option<PathBuf>,
 }
 
+/// Whose token `marlotte call` sends.
+#[derive(Args)]
+pub struct CallHolder {
+    /// The token file of the role you hold, as crew claim made it. Else MARLOTTE_BINDING_FILE; else the call is
+    /// asserted, as MARLOTTE_CALLER.
+    #[arg(long, value_name = "FILE")]
+    binding: Option<PathBuf>,
+}
+
+/// The client `marlotte call` sends with: the role's token, when a binding file is named, or else an asserted
+/// caller as before.
+pub async fn for_call(ctx: &Ctx, holder: CallHolder) -> Result<EngineClient, Failure> {
+    match binding_file(Holder { binding: holder.binding }) {
+        Some(path) => as_binding(ctx, &path).await,
+        None => ctx.connect().await,
+    }
+}
+
 #[derive(Args)]
 pub struct RegisterArgs {
     #[arg(long)]

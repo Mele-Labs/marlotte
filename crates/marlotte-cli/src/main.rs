@@ -139,6 +139,9 @@ struct CallArgs {
     /// Names this attempt, so sending it again does it once. Reuse the key to retry after an unknown outcome.
     #[arg(long = "idempotency-key", value_name = "KEY")]
     idempotency_key: Option<String>,
+    #[cfg(crew_messaging)]
+    #[command(flatten)]
+    holder: crew::CallHolder,
 }
 
 fn main() -> ExitCode {
@@ -358,6 +361,9 @@ async fn call(ctx: &Ctx, args: CallArgs) -> Result<(), Failure> {
     let mut call = Call::new(op.clone(), input);
     call.v = args.op_version;
     call.idempotency_key = args.idempotency_key;
+    #[cfg(crew_messaging)]
+    let client = crew::for_call(ctx, args.holder).await?;
+    #[cfg(not(crew_messaging))]
     let client = ctx.connect().await?;
     let reply = ctx.send(&client, call).await?;
     if !ctx.json {

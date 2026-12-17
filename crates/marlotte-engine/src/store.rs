@@ -24,7 +24,9 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 }
 
 /// Each entry moves the schema up to its `user_version`, in order. Add to the end; never edit one that shipped.
-/// The numbers only go up, and skip [`RESERVED`].
+/// The numbers only go up, and skip [`RESERVED`]. Each migration's SQL is byte-frozen once shipped: the crew
+/// build's ledger records the SHA-256 of these exact bytes, so even a whitespace edit refuses every store that ran
+/// it as `schema_mismatch`.
 #[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
@@ -479,18 +481,19 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     Ok((conn, replaced))
 }
 
-/// The store's schema, if this Engine may open it: its ledger, if it has one, holds only migrations this build
-/// knows, unchanged; and the schema is not [`RESERVED`] and not newer than [`LATEST`].
+/// The store's schema, if this Engine may open it: not newer than [`LATEST`], not [`RESERVED`], and, from
+/// [`LEDGER`], with a ledger that records exactly this build's migrations up to it, unchanged.
 fn known(conn: &Connection) -> Result<u32, EngineError> {
     let version = schema(conn)?;
-    #[cfg(crew_messaging)]
-    ledger(conn, version)?;
-    // Newer first: a store at a reserved number above LATEST was written by a newer Engine.
+    // Newer first: a store at a reserved number above LATEST was written by a newer Engine, and one whose ledger
+    // runs past this build is a descendant, so the advice is to update this Engine.
     if version > LATEST {
         return Err(EngineError::refused("schema_newer", format!(
             "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
         )));
     }
+    #[cfg(crew_messaging)]
+    ledger(conn, version)?;
     if RESERVED.contains(&version) {
         return Err(EngineError::refused("schema_reserved", format!(
             "fleet.sqlite has schema {version}, the number Marlotte keeps for {}, so this Engine does not open it.",
@@ -520,9 +523,10 @@ fn migration_digest(sql: &str) -> String {
     Sha256::digest(sql.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Refuses a store whose ledger holds a migration this build does not have, or one it has with other SQL: a store
-/// made by a newer Engine or by a diverging branch. A store from [`LEDGER`] to [`LATEST`] without a ledger is the
-/// second. Below [`LEDGER`] there is no ledger to read; above [`LATEST`] without one, `schema_newer` says enough.
+/// Refuses a store at or below [`LATEST`] whose ledger does not record exactly this build's migrations up to its
+/// schema: one it does not have is `schema_unknown_migration`, a store from another branch; one missing, one past
+/// the schema, one with other SQL, or no ledger at all from [`LEDGER`], is `schema_mismatch`. Below [`LEDGER`]
+/// there is no ledger to read.
 #[cfg(crew_messaging)]
 fn ledger(conn: &Connection, version: u32) -> Result<(), EngineError> {
     if version < LEDGER {
@@ -532,7 +536,7 @@ fn ledger(conn: &Connection, version: u32) -> Result<(), EngineError> {
         .query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')", [], |r| r.get(0))
         .internal()?;
     if !has {
-        return if version <= LATEST { Err(mismatch(LEDGER, "it has no ledger")) } else { Ok(()) };
+        return Err(mismatch(LEDGER, "it has no ledger"));
     }
     let rows: Vec<(u32, String)> = conn
         .prepare("SELECT id, digest FROM schema_migrations ORDER BY id")
@@ -546,11 +550,17 @@ fn ledger(conn: &Connection, version: u32) -> Result<(), EngineError> {
         ))
         .with("migrations", unknown));
     }
-    for (id, digest) in &rows {
-        let sql = MIGRATIONS.iter().find(|(to, _)| to == id).map(|(_, sql)| *sql).unwrap_or_default();
-        if migration_digest(sql) != *digest {
-            return Err(mismatch(*id, "its SQL differs from this Engine's"));
+    for (id, sql) in MIGRATIONS.iter().filter(|(id, _)| *id <= version) {
+        match rows.iter().find(|(row, _)| row == id) {
+            None => return Err(mismatch(*id, "the ledger has no row for it")),
+            Some((_, digest)) if migration_digest(sql) != *digest => {
+                return Err(mismatch(*id, "its SQL differs from this Engine's"));
+            }
+            Some(_) => {}
         }
+    }
+    if let Some((id, _)) = rows.iter().find(|(id, _)| *id > version) {
+        return Err(mismatch(*id, &format!("the ledger records it, but the store is at schema {version}")));
     }
     Ok(())
 }

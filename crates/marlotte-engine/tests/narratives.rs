@@ -5,7 +5,8 @@
 
 use std::sync::Arc;
 
-use marlotte_engine::api::{Call, Caller, CallerKind, ErrorCode, Reply};
+use marlotte_engine::api::{Call, Caller, CallerKind, Credential, ErrorCode, Reply};
+use marlotte_engine::registry::sha256_hex;
 use marlotte_engine::{Engine, ManualClock};
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -14,6 +15,7 @@ use time::macros::datetime;
 struct Harness {
     _dir: TempDir,
     engine: Engine,
+    first_mate: Caller,
 }
 
 impl Harness {
@@ -21,7 +23,8 @@ impl Harness {
         let dir = tempfile::tempdir().unwrap();
         let clock = Arc::new(ManualClock::new(datetime!(2026-12-17 09:00:00 UTC)));
         let engine = Engine::open_with_clock(dir.path().join("Engine"), clock).unwrap();
-        Self { _dir: dir, engine }
+        let first_mate = first_mate(&engine, &dir.path().join("Engine"));
+        Self { _dir: dir, engine, first_mate }
     }
 
     fn call(&self, op: &str, input: Value, key: Option<&str>) -> Reply {
@@ -29,7 +32,7 @@ impl Harness {
         if let Some(key) = key {
             call = call.with_idempotency_key(key);
         }
-        self.engine.dispatch(call, &first_mate())
+        self.engine.dispatch(call, &self.first_mate)
     }
 
     /// Records a journal entry and returns its id and seq.
@@ -57,8 +60,25 @@ impl Harness {
     }
 }
 
-fn first_mate() -> Caller {
-    Caller::socket(CallerKind::Agent, "first-mate", Some(501))
+/// First mate's role registered in the Ship and bound to a session: the caller presents the binding token, and the
+/// Engine resolves it to `first-mate@marlotte` with the role's grants. An asserted caller holds no
+/// `narrative.write`.
+fn first_mate(engine: &Engine, home: &std::path::Path) -> Caller {
+    let token = std::fs::read_to_string(home.join("owner.token")).unwrap();
+    let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.trim().as_bytes()) }, Some(501));
+    let ok = |caller: &Caller, op: &str, input: Value, key: &str| {
+        let reply = engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller);
+        assert!(reply.ok, "{op}: {:?}", reply.error);
+        reply.result.unwrap()
+    };
+    ok(&owner, "crew.register", json!({ "scope": { "ship": "marlotte" }, "role": "first-mate", "title": "First mate" }), "register");
+    let claim = json!({
+        "scope": { "ship": "marlotte" }, "role": "first-mate", "provider": "Anthropic", "harness": "Claude Code",
+        "label": "test session", "token_sha256": sha256_hex(b"token-mate"),
+    });
+    let claimed = ok(&Caller::socket(CallerKind::Agent, "session", Some(501)), "crew.claim", claim, "claim");
+    ok(&owner, "crew.bind", json!({ "claim": claimed["claim"], "code": claimed["code"] }), "bind");
+    Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"token-mate") }, Some(501))
 }
 
 /// The code, the `field` or `reason` detail, and `current_revision`.
@@ -122,7 +142,7 @@ fn a_ship_narrative_is_recorded_read_back_and_announced() {
     assert_eq!(latest["narrative"]["id"], recorded["id"]);
     assert_eq!(latest["narrative"]["title"], json!("Owner-facing narrative"));
     assert_eq!(latest["narrative"]["line"], json!("Engine is adding narratives."));
-    assert_eq!(latest["narrative"]["caller"], json!("agent:first-mate"));
+    assert_eq!(latest["narrative"]["caller"], json!("agent:first-mate@marlotte"));
     assert_eq!(latest["narrative"]["basis_seq"], json!(through));
     assert_eq!(latest["stale"], Value::Null, "nothing happened after it");
     assert_eq!(latest["next"], Value::Null);
@@ -131,7 +151,7 @@ fn a_ship_narrative_is_recorded_read_back_and_announced() {
     assert_eq!(announced.len(), 1);
     assert_eq!(announced[0].data["narrative"], recorded["id"]);
     assert_eq!(announced[0].data["subject"], json!("ship"));
-    assert_eq!(announced[0].data["caller"], json!("agent:first-mate"));
+    assert_eq!(announced[0].data["caller"], json!("agent:first-mate@marlotte"));
     assert!(announced[0].voyage.is_none(), "the Ship's narrative is about no one Voyage");
 }
 

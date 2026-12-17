@@ -664,53 +664,6 @@ fn call_sends_an_idempotency_key_so_a_retried_voyage_entry_is_recorded_once() {
     assert_eq!(page["result"]["entries"][0]["key"], json!("r1-start"));
 }
 
-/// Narratives are the crew-messaging pilot's; the gate's lint is allowed here, where `cfg` on a test is read.
-#[allow(unexpected_cfgs)]
-mod narratives {
-    use super::*;
-
-    /// A default Engine has no narratives until the crew-messaging pilot is promoted: it answers `unknown_op`.
-    #[cfg(not(crew_messaging))]
-    #[test]
-    fn a_default_engine_answers_narratives_with_unknown_op() {
-        let engine = Running::start();
-        for (op, input) in [("narratives.latest", r#"{"subject":"ship"}"#), ("narratives.record", r#"{"subject":"ship","line":"x","basis_seq":1}"#)] {
-            let out = engine.run(&["--json", "call", op, "--input", input, "--idempotency-key", "n1"]);
-            assert_eq!(out.status.code(), Some(1), "{op}");
-            let refused: Value = serde_json::from_str(&text(&out.stdout)).unwrap();
-            assert_eq!(refused["error"]["code"], json!("unknown_op"), "{op}: {refused}");
-        }
-    }
-
-    #[cfg(crew_messaging)]
-    #[test]
-    fn a_narrative_is_written_and_read_back_through_call_the_way_a_voyage_entry_is() {
-        let engine = Running::start();
-        let entry = r#"{"voyage":"r1","kind":"voyage","level":"recorded","body":{"title":"Voyage journal","status":"open"}}"#;
-        engine.ok(&["call", "voyage.record", "--input", entry, "--idempotency-key", "r1-start"]);
-        let narrative = r#"{"subject":"ship","title":"Narratives","line":"The Engine keeps the story.","basis_seq":1}"#;
-        let record = |key: &str| -> Value {
-            serde_json::from_str(&engine.ok(&["--json", "call", "narratives.record", "--input", narrative, "--idempotency-key", key]))
-                .unwrap()
-        };
-        let first = record("n1");
-        assert_eq!(first["ok"], json!(true), "{first}");
-        assert_eq!(record("n1")["result"], first["result"], "a retry returns the first narrative");
-
-        let latest: Value =
-            serde_json::from_str(&engine.ok(&["--json", "call", "narratives.latest", "--input", r#"{"subject":"ship"}"#])).unwrap();
-        assert_eq!(latest["result"]["narrative"]["line"], json!("The Engine keeps the story."));
-        assert_eq!(latest["result"]["stale"], Value::Null);
-
-        // A basis past the journal is refused with exit 1.
-        let ahead = r#"{"subject":"ship","line":"Ahead of the journal.","basis_seq":99}"#;
-        let refused = engine.run(&["--json", "call", "narratives.record", "--input", ahead, "--idempotency-key", "n2"]);
-        assert_eq!(refused.status.code(), Some(1));
-        let refused: Value = serde_json::from_str(&text(&refused.stdout)).unwrap();
-        assert_eq!(refused["error"]["code"], json!("stale_revision"), "{refused}");
-    }
-}
-
 #[test]
 fn a_screenshot_without_a_note_lists_as_that() {
     let engine = Running::start();
@@ -938,6 +891,20 @@ fn a_note_loses_its_blank_lines_at_both_ends() {
 
 #[allow(unexpected_cfgs)]
 mod gated {
+    /// A default Engine has no narratives until the crew-messaging pilot is promoted: it answers `unknown_op`.
+    #[cfg(not(crew_messaging))]
+    #[test]
+    fn a_default_engine_answers_narratives_with_unknown_op() {
+        use super::*;
+        let engine = Running::start();
+        for (op, input) in [("narratives.latest", r#"{"subject":"ship"}"#), ("narratives.record", r#"{"subject":"ship","line":"x","basis_seq":1}"#)] {
+            let out = engine.run(&["--json", "call", op, "--input", input, "--idempotency-key", "n1"]);
+            assert_eq!(out.status.code(), Some(1), "{op}");
+            let refused: Value = serde_json::from_str(&text(&out.stdout)).unwrap();
+            assert_eq!(refused["error"]["code"], json!("unknown_op"), "{op}: {refused}");
+        }
+    }
+
     #[cfg(crew_messaging)]
     mod crew {
         use super::super::*;
@@ -963,6 +930,41 @@ mod gated {
 
         fn as_role(file: &Path) -> String {
             file.to_str().unwrap().to_owned()
+        }
+
+        /// First mate writes the narrative through `marlotte call --binding`, the way it records a Voyage entry. An
+        /// asserted caller, which names no role the Engine identified, is refused.
+        #[test]
+        fn a_narrative_is_written_and_read_back_through_call_the_way_a_voyage_entry_is() {
+            let running = Running::start();
+            let file = bound(&running, "first-mate");
+            let first_mate = as_role(&file);
+            let entry = r#"{"voyage":"r1","kind":"voyage","level":"recorded","body":{"title":"Voyage journal","status":"open"}}"#;
+            running.ok(&["call", "voyage.record", "--binding", &first_mate, "--input", entry, "--idempotency-key", "r1-start"]);
+            let narrative = r#"{"subject":"ship","title":"Narratives","line":"The Engine keeps the story.","basis_seq":1}"#;
+            let record = |key: &str| -> Value {
+                json_of(&running.ok(&[
+                    "--json", "call", "narratives.record", "--binding", &first_mate, "--input", narrative, "--idempotency-key", key,
+                ]))
+            };
+            let first = record("n1");
+            assert_eq!(first["ok"], json!(true), "{first}");
+            assert_eq!(record("n1")["result"], first["result"], "a retry returns the first narrative");
+
+            let asserted = running.run(&["--json", "call", "narratives.record", "--input", narrative, "--idempotency-key", "n3"]);
+            assert_eq!(asserted.status.code(), Some(1));
+            assert_eq!(json_of(&text(&asserted.stdout))["error"]["code"], json!("forbidden"));
+
+            let latest = json_of(&running.ok(&["--json", "call", "narratives.latest", "--input", r#"{"subject":"ship"}"#]));
+            assert_eq!(latest["result"]["narrative"]["line"], json!("The Engine keeps the story."));
+            assert_eq!(latest["result"]["narrative"]["caller"], json!("agent:first-mate@marlotte"));
+            assert_eq!(latest["result"]["stale"], Value::Null);
+
+            // A basis past the journal is refused with exit 1.
+            let ahead = r#"{"subject":"ship","line":"Ahead of the journal.","basis_seq":99}"#;
+            let refused = running.run(&["--json", "call", "narratives.record", "--binding", &first_mate, "--input", ahead, "--idempotency-key", "n2"]);
+            assert_eq!(refused.status.code(), Some(1));
+            assert_eq!(json_of(&text(&refused.stdout))["error"]["code"], json!("stale_revision"));
         }
 
         /// The role id a token file's binding holds, from `crew roles`.

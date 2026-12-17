@@ -828,10 +828,28 @@ mod tests {
         let refused = call(&navigator, "narratives.record", narrative.clone(), "navigator");
         let error = refused.error.unwrap_or_else(|| panic!("a navigator's narrative committed: {:?}", refused.result));
         assert_eq!(error.code, ErrorCode::Forbidden, "{}", error.message);
+
+        // The role is the one the Engine read from the binding, never one the caller names. An asserted caller holds
+        // no narrative.write, whatever id it gives, and a navigator's token that asserts first-mate stays a navigator.
+        let navigator_as_first_mate = Caller { id: "first-mate@marlotte".into(), ..navigator.clone() };
+        for (asserted, key) in [
+            (session.clone(), "session"),
+            (Caller::socket(marlotte_engine_api::CallerKind::Agent, "first-mate@elsewhere", Some(501)), "elsewhere"),
+            (Caller::socket(marlotte_engine_api::CallerKind::Agent, "first-mate@marlotte", Some(501)), "named"),
+            (navigator_as_first_mate, "navigator-named"),
+        ] {
+            let refused = call(&asserted, "narratives.record", narrative.clone(), key);
+            let error = refused.error.unwrap_or_else(|| panic!("{key}: a narrative committed: {:?}", refused.result));
+            assert_eq!(error.code, ErrorCode::Forbidden, "{key}: {}", error.message);
+        }
         let written = call(&first_mate, "narratives.record", narrative, "first-mate");
         assert!(written.ok, "{:?}", written.error);
         let read = engine.dispatch(Call::new("narratives.latest", json!({ "subject": "ship" })), &navigator);
-        assert_eq!(read.result.unwrap()["narrative"]["line"], "Engine is adding narratives.");
+        let read = read.result.unwrap();
+        assert_eq!(read["narrative"]["line"], "Engine is adding narratives.");
+        assert_eq!(read["narrative"]["caller"], "agent:first-mate@marlotte", "only the First mate's line was recorded");
+        let owner_writes = call(&owner, "narratives.record", json!({ "subject": "ship", "line": "Owner.", "basis_seq": seq }), "owner");
+        assert!(owner_writes.ok, "the owner holds narrative.write: {:?}", owner_writes.error);
     }
 
     /// C of Architecture's addendum: the narrative grant follows the First mate role, not a session. A handoff
