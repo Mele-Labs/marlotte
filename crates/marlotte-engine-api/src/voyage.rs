@@ -70,6 +70,8 @@ pub enum EntryKind {
     Verification,
     Acceptance,
     Handoff,
+    /// Added in `voyage.record` version 2.
+    Return,
 }
 
 impl EntryKind {
@@ -83,6 +85,7 @@ impl EntryKind {
             EntryKind::Verification => "verification",
             EntryKind::Acceptance => "acceptance",
             EntryKind::Handoff => "handoff",
+            EntryKind::Return => "return",
         }
     }
 }
@@ -99,6 +102,7 @@ pub enum Body {
     Verification(VerificationBody),
     Acceptance(AcceptanceBody),
     Handoff(HandoffBody),
+    Return(ReturnBody),
 }
 
 impl Body {
@@ -112,6 +116,7 @@ impl Body {
             Body::Verification(_) => EntryKind::Verification,
             Body::Acceptance(_) => EntryKind::Acceptance,
             Body::Handoff(_) => EntryKind::Handoff,
+            Body::Return(_) => EntryKind::Return,
         }
     }
 }
@@ -268,6 +273,18 @@ pub struct AcceptanceBody {
     pub residual: Vec<String>,
 }
 
+/// A handback sent back to its holder without acceptance. The assignment stays open until a later handback
+/// is accepted. Only `voyage.record` version 2 records one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReturnBody {
+    /// The assignment entry's id.
+    pub assignment: String,
+    /// The id of a handback of that assignment that nothing superseded.
+    pub handback: String,
+    pub reason: String,
+}
+
 /// What the next session needs to carry on. At most [`HANDOFF_MAX_BYTES`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -291,7 +308,8 @@ pub struct RecordEntry {
     /// When it happened, RFC 3339; default now. A backfill keeps the original time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occurred_at: Option<String>,
-    /// The id of an earlier entry of the same Voyage and kind that this one revises.
+    /// The id of an earlier entry of the same Voyage and kind that this one replaces. An entry is replaced at
+    /// most once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -327,6 +345,27 @@ impl<'de> Deserialize<'de> for RecordEntry {
             supersedes: wire.supersedes,
             refs: wire.refs,
         })
+    }
+}
+
+/// `voyage.record` version 1 input: a [`RecordEntry`] of any kind but `return`, which its schema leaves out and
+/// the Engine refuses at version 1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RecordEntryV1(pub RecordEntry);
+
+impl JsonSchema for RecordEntryV1 {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "RecordEntryV1".into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let mut schema = RecordEntry::json_schema(generator);
+        let is_return = |variant: &serde_json::Value| variant["properties"]["kind"]["const"] == "return";
+        if let Some(variants) = schema.get_mut("oneOf").and_then(serde_json::Value::as_array_mut) {
+            variants.retain(|variant| !is_return(variant));
+        }
+        schema
     }
 }
 
@@ -469,7 +508,8 @@ pub struct BriefAssignment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<String>,
     pub level: Level,
-    /// The newest entry about it: the assignment itself, a handback or a verification.
+    /// The newest entry about it: the assignment itself, a handback, a verification, or, from `voyage.brief`
+    /// version 2, a return.
     pub last_kind: EntryKind,
     pub last_recorded_at: String,
 }
@@ -494,6 +534,15 @@ pub struct BriefHandback {
     /// Checks recorded against the assignment, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<BriefCheck>,
+    /// The newest return of this handback that nothing superseded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<BriefReturn>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BriefReturn {
+    pub entry: String,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

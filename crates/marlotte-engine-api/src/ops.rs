@@ -9,7 +9,9 @@ use crate::caller::Permission;
 use crate::events::{Cursor, EventsPage, EventsSince, ReportCounts};
 use crate::reports::{Created, CreateReport, ListReports, ReportList, ReportShown, ShowReport};
 use crate::settings::{SetSetting, SettingChanged, Settings};
-use crate::voyage::{Brief, BriefVoyage, EntryPage, ListEntries, ListVoyages, RecordEntry, Recorded, VoyageList};
+use crate::voyage::{
+    Brief, BriefVoyage, EntryPage, ListEntries, ListVoyages, RecordEntry, RecordEntryV1, Recorded, VoyageList,
+};
 
 /// One operation at one version. Engine's `dispatch` serves each, and the CLI and agent tools are
 /// built from [`catalogue`].
@@ -74,12 +76,20 @@ operation!(
     SettingsSet, "settings.set", 1, Some(Permission::SettingsWrite), true, SetSetting, SettingChanged
 );
 operation!(
-    /// Appends one entry to a Voyage's journal. Needs an idempotency key.
-    VoyageRecord, "voyage.record", 1, Some(Permission::VoyageWrite), true, RecordEntry, Recorded
+    /// Appends one entry to a Voyage's journal. Needs an idempotency key. Version 1 refuses a `return`.
+    VoyageRecord, "voyage.record", 1, Some(Permission::VoyageWrite), true, RecordEntryV1, Recorded
 );
 operation!(
-    /// What a session starting on a Voyage needs, at most 8 KB.
+    /// Appends one entry to a Voyage's journal, `return` included. Needs an idempotency key.
+    VoyageRecordV2, "voyage.record", 2, Some(Permission::VoyageWrite), true, RecordEntry, Recorded
+);
+operation!(
+    /// What a session starting on a Voyage needs, at most 8 KB. Its `last_kind` is never `return`.
     VoyageBrief, "voyage.brief", 1, Some(Permission::VoyageRead), false, BriefVoyage, Brief
+);
+operation!(
+    /// What a session starting on a Voyage needs, at most 8 KB. Its `last_kind` may be `return`.
+    VoyageBriefV2, "voyage.brief", 2, Some(Permission::VoyageRead), false, BriefVoyage, Brief
 );
 operation!(
     /// Voyages with their title, status and lowest level.
@@ -145,7 +155,9 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<SettingsGet>(),
             OpInfo::of::<SettingsSet>(),
             OpInfo::of::<VoyageRecord>(),
+            OpInfo::of::<VoyageRecordV2>(),
             OpInfo::of::<VoyageBrief>(),
+            OpInfo::of::<VoyageBriefV2>(),
             OpInfo::of::<VoyageListOp>(),
             OpInfo::of::<VoyageEntries>(),
             #[cfg(voyage_offline)]

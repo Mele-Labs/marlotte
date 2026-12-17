@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
     EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
-    Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageEntries,
-    VoyageListOp, VoyageRecord,
+    Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageBriefV2,
+    VoyageEntries, VoyageListOp, VoyageRecord, VoyageRecordV2,
 };
 use rusqlite::{Connection, TransactionBehavior};
 use serde::de::DeserializeOwned;
@@ -63,12 +63,12 @@ impl Ctx<'_> {
     }
 
     pub fn emit(&mut self, kind: &str, data: &impl Serialize) -> Result<(), EngineError> {
-        self.emit_about(kind, None, data)
+        self.emit_about(kind, 1, None, data)
     }
 
-    /// Emits an event whose envelope names the Voyage it is about.
-    pub fn emit_about(&mut self, kind: &str, voyage: Option<&Ref>, data: &impl Serialize) -> Result<(), EngineError> {
-        let event = events::emit(self.db, self.now, kind, voyage, data)?;
+    /// Emits an event at version `v` of its type, whose envelope names the Voyage it is about.
+    pub fn emit_about(&mut self, kind: &str, v: u32, voyage: Option<&Ref>, data: &impl Serialize) -> Result<(), EngineError> {
+        let event = events::emit(self.db, self.now, kind, v, voyage, data)?;
         self.events.push(event);
         Ok(())
     }
@@ -120,8 +120,10 @@ fn operations() -> Vec<Op> {
         op::<EventsSinceOp>(events::since),
         op::<SettingsGet>(settings::get),
         op::<SettingsSet>(settings::set),
-        op_reading::<VoyageRecord>(journal::record),
-        op::<VoyageBrief>(journal::brief),
+        op_reading::<VoyageRecord>(journal::record_v1),
+        op_reading::<VoyageRecordV2>(journal::record),
+        op::<VoyageBrief>(journal::brief_v1),
+        op::<VoyageBriefV2>(journal::brief),
         op::<VoyageListOp>(journal::list),
         op::<VoyageEntries>(journal::entries),
         #[cfg(voyage_offline)]

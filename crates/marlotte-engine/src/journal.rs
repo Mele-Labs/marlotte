@@ -6,9 +6,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use marlotte_engine_api::{
-    Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan, BriefVoyage,
-    DecisionStatus, Entry, EntryKind, EntryPage, EngineError, EvidenceRef, Level, ListEntries, ListVoyages, Omitted,
-    Recorded, Ref, RefKind, Trust, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
+    AcceptanceBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan,
+    BriefReturn, BriefVoyage, DecisionStatus, Entry, EntryKind, EntryPage, EngineError, EvidenceRef, HandbackBody,
+    Level, ListEntries, ListVoyages, Omitted, Recorded, Ref, RefKind, ReturnBody, Trust, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
     ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES, VOYAGE_RECORDED,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
@@ -48,13 +48,24 @@ fn body(kind: EntryKind, value: Value) -> Result<Body, EngineError> {
         EntryKind::Verification => Body::Verification(decode_at(at, value)?),
         EntryKind::Acceptance => Body::Acceptance(decode_at(at, value)?),
         EntryKind::Handoff => Body::Handoff(decode_at(at, value)?),
+        EntryKind::Return => Body::Return(decode_at(at, value)?),
     })
 }
 
 /// The longest idempotency key `voyage.record` keeps. The journal holds each key for the Voyage's life.
 const KEY_MAX: usize = 128;
 
-pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, EngineError> {
+/// `voyage.record` version 1: every kind but `return`, which came with version 2.
+pub(crate) fn record_v1(ctx: &mut Ctx<'_>, input: Value) -> Result<Recorded, EngineError> {
+    record_at(ctx, input, 1)
+}
+
+/// `voyage.record` version 2.
+pub(crate) fn record(ctx: &mut Ctx<'_>, input: Value) -> Result<Recorded, EngineError> {
+    record_at(ctx, input, 2)
+}
+
+fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, EngineError> {
     let Some((key, call)) = ctx.key else {
         return Err(EngineError::bad_input(
             "idempotency_key",
@@ -95,6 +106,9 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
     }
     let raw = input.as_object_mut().and_then(|object| object.remove("body"));
     let head: Head = decode_at("", input)?;
+    if v < 2 && head.kind == EntryKind::Return {
+        return Err(EngineError::bad_input("kind", "voyage.record version 1 has no kind return. Use version 2."));
+    }
     let body = body(head.kind, raw.ok_or_else(|| EngineError::bad_input("body", "The input needs body."))?)?;
     if head.level == Level::Supervised {
         return Err(EngineError::refused(
@@ -165,11 +179,29 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
                 format!("supersedes must name an earlier {} entry of {voyage}.", head.kind.as_str()),
             ));
         }
+        // One successor per entry, so a reader never has to pick between two. This runs in the call's
+        // BEGIN IMMEDIATE transaction, so of two writers racing, the second sees the first's entry.
+        let successor: Option<String> = db
+            .query_row(
+                "SELECT id FROM voyage_entries WHERE voyage = ?1 AND supersedes = ?2 ORDER BY seq LIMIT 1",
+                params![voyage, earlier],
+                |row| row.get(0),
+            )
+            .optional()
+            .internal()?;
+        if let Some(successor) = successor {
+            return Err(EngineError::refused(
+                "already_superseded",
+                format!("{earlier} is already superseded by {successor}. Supersede {successor} instead."),
+            )
+            .with("successor", successor));
+        }
     }
     let assignment = match &body {
         Body::Handback(b) => Some(&b.assignment),
         Body::Verification(b) => Some(&b.assignment),
         Body::Acceptance(b) => b.assignment.as_ref(),
+        Body::Return(b) => Some(&b.assignment),
         _ => None,
     };
     if let Some(assignment) = assignment {
@@ -187,6 +219,9 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
                 format!("body.assignment must name an assignment entry of {voyage}."),
             ));
         }
+    }
+    if let Body::Return(r) = &body {
+        check_return(db, voyage, r)?;
     }
 
     let id = format!("ve_{}", ulid(ctx.now));
@@ -227,8 +262,46 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, En
         id: voyage.clone(),
         title: None,
     };
-    ctx.emit_about(VOYAGE_RECORDED, Some(&about), &data)?;
+    // `kind` is a closed list, so the event for the kind version 2 added is version 2 of `voyage.recorded`.
+    let v = if head.kind == EntryKind::Return { 2 } else { 1 };
+    ctx.emit_about(VOYAGE_RECORDED, v, Some(&about), &data)?;
     Ok(Recorded { id, seq })
+}
+
+/// A return names a handback of its assignment that nothing superseded, and an assignment with no live acceptance.
+fn check_return(db: &Connection, voyage: &str, r: &ReturnBody) -> Result<(), EngineError> {
+    let live = |kind: &str| -> Result<Vec<(String, String)>, EngineError> {
+        db.prepare_cached(
+            "SELECT id, body FROM voyage_entries AS e WHERE voyage = ?1 AND kind = ?2
+               AND NOT EXISTS (SELECT 1 FROM voyage_entries AS s WHERE s.voyage = ?1 AND s.supersedes = e.id)",
+        )
+        .internal()?
+        .query_map(params![voyage, kind], |row| Ok((row.get(0)?, row.get(1)?)))
+        .internal()?
+        .collect::<Result<_, _>>()
+        .internal()
+    };
+    let handback = live("handback")?.into_iter().find(|(id, _)| *id == r.handback);
+    let of_assignment = match handback {
+        Some((_, body)) => serde_json::from_str::<HandbackBody>(&body).internal()?.assignment == r.assignment,
+        None => false,
+    };
+    if !of_assignment {
+        return Err(EngineError::bad_input(
+            "body.handback",
+            format!("body.handback must name a handback of {} that nothing superseded.", r.assignment),
+        ));
+    }
+    for (id, body) in live("acceptance")? {
+        if serde_json::from_str::<AcceptanceBody>(&body).internal()?.assignment.as_deref() == Some(&r.assignment) {
+            return Err(EngineError::refused(
+                "already_accepted",
+                format!("{} is already accepted by {id}, so it cannot be returned.", r.assignment),
+            )
+            .with("acceptance", id));
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage, EngineError> {
@@ -305,7 +378,17 @@ const DECISIONS: usize = 8;
 const HANDBACKS: usize = 5;
 const CHECKS: usize = 3;
 
+/// `voyage.brief` version 1: `last_kind` is never `return`, a kind version 1 does not know.
+pub(crate) fn brief_v1(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, EngineError> {
+    fold(ctx, input, false)
+}
+
+/// `voyage.brief` version 2.
 pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, EngineError> {
+    fold(ctx, input, true)
+}
+
+fn fold(ctx: &mut Ctx<'_>, input: BriefVoyage, returns: bool) -> Result<Brief, EngineError> {
     let voyage = summary(ctx.db, &input.voyage)?;
     let all = all_entries(ctx.db, &input.voyage)?;
     let superseded: HashSet<&str> = all.iter().filter_map(|e| e.supersedes.as_deref()).collect();
@@ -349,7 +432,10 @@ pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, Engi
         .take(ASSIGNMENTS)
         .filter_map(|e| {
             let Body::Assignment(a) = &e.body else { return None };
-            let last = about(&e.id).next().copied().unwrap_or(e);
+            let last = about(&e.id)
+                .find(|a| returns || !matches!(a.body, Body::Return(_)))
+                .copied()
+                .unwrap_or(e);
             let mut holder = a.holder.clone();
             holder.role = cut(&holder.role, LABEL);
             holder.alias = holder.alias.map(|s| cut(&s, LABEL));
@@ -407,6 +493,13 @@ pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, Engi
                 })
                 .take(CHECKS)
                 .collect();
+            let returned = about(&h.assignment).find_map(|r| match &r.body {
+                Body::Return(back) if back.handback == e.id => Some(BriefReturn {
+                    entry: r.id.clone(),
+                    reason: cut(&back.reason, TEXT),
+                }),
+                _ => None,
+            });
             Some(BriefHandback {
                 entry: e.id.clone(),
                 assignment: h.assignment.clone(),
@@ -416,6 +509,7 @@ pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, Engi
                     r
                 }).collect(),
                 checks,
+                returned,
             })
         })
         .collect();
@@ -453,6 +547,7 @@ fn about<'a>(live: &'a [&'a Entry], assignment: &'a str) -> impl Iterator<Item =
         Body::Handback(b) => b.assignment == assignment,
         Body::Verification(b) => b.assignment == assignment,
         Body::Acceptance(b) => b.assignment.as_deref() == Some(assignment),
+        Body::Return(b) => b.assignment == assignment,
         _ => false,
     })
 }

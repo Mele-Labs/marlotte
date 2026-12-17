@@ -574,7 +574,9 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("settings.get".into(), 1, json!("settings.read")),
             ("settings.set".into(), 1, json!("settings.write")),
             ("voyage.record".into(), 1, json!("voyage.write")),
+            ("voyage.record".into(), 2, json!("voyage.write")),
             ("voyage.brief".into(), 1, json!("voyage.read")),
+            ("voyage.brief".into(), 2, json!("voyage.read")),
             ("voyage.list".into(), 1, json!("voyage.read")),
             ("voyage.entries".into(), 1, json!("voyage.read")),
             #[cfg(voyage_offline)]
@@ -609,6 +611,20 @@ fn catalogue_lists_every_operation_with_schemas() {
     assert!(create["properties"].get("engine_log").is_none());
     assert!(create.get("required").is_none(), "a report needs nothing: {create}");
     assert_eq!(create["$defs"]["Build"]["required"], json!(["version", "channel"]));
+    // Version 1 of voyage.record does not offer the kind version 2 added.
+    let kinds = |v: u64| -> Vec<String> {
+        let op = catalogue["operations"].as_array().unwrap().iter();
+        let record = op.into_iter().find(|op| op["name"] == "voyage.record" && op["v"] == v).unwrap();
+        record["input_schema"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|variant| variant["properties"]["kind"]["const"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(!kinds(1).contains(&"return".to_owned()), "{:?}", kinds(1));
+    assert!(kinds(2).contains(&"return".to_owned()), "{:?}", kinds(2));
+    assert_eq!(kinds(2).len(), kinds(1).len() + 1);
 }
 
 #[test]

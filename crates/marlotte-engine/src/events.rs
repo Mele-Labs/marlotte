@@ -16,6 +16,7 @@ pub(crate) fn emit(
     conn: &Connection,
     now: OffsetDateTime,
     kind: &str,
+    v: u32,
     voyage: Option<&Ref>,
     data: &impl Serialize,
 ) -> Result<Event, EngineError> {
@@ -25,16 +26,16 @@ pub(crate) fn emit(
     let json = serde_json::to_string(&data).internal()?;
     let about = voyage.map(serde_json::to_string).transpose().internal()?;
     conn.prepare_cached(
-        "INSERT INTO events (id, at, type, v, voyage, data) VALUES (?1, ?2, ?3, 1, ?4, ?5)",
+        "INSERT INTO events (id, at, type, v, voyage, data) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )
-    .and_then(|mut stmt| stmt.execute(params![id, at, kind, about, json]))
+    .and_then(|mut stmt| stmt.execute(params![id, at, kind, v, about, json]))
     .internal()?;
     Ok(Event {
         id,
         cursor: Cursor::from_seq(conn.last_insert_rowid() as u64),
         at: rfc3339(at),
         kind: kind.to_owned(),
-        v: 1,
+        v,
         voyage: voyage.cloned(),
         data,
     })
