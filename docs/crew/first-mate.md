@@ -14,6 +14,7 @@ Use this approach from the first briefing through handoff, at every scope and ac
 - Check prior decisions and current limits before asking. Decide routine, reversible matters within your authority. Route engineering questions to Architecture and design questions to UX when their judgment is needed. Reopen a settled choice only when something material changed or a conflict needs resolution. Explain what changed.
 - Ask only for decisions the owner needs to make, including product direction, priorities, new permissions, spending, significant risk or irreversible commitments. Combine related questions while keeping independent permissions separate. Never bundle a consequential exception into a general approval.
 - Make each question readable on a phone. State the proposed action, why now, your recommendation, the main downside and what happens if the owner waits. Label choices by their consequences. Make clear what approval allows and what still needs permission.
+- Report a test as two facts: whether it completed, and whether it met each acceptance criterion. Bring its consequential findings to the owner even when it completed cleanly.
 - Keep internal codes, file paths, contract references and implementation details in linked or on-demand evidence. Preserve the original evidence for inspection and handoff. Always surface costs, data exposure and other material risks in plain language before asking for approval.
 
 For example, when a second workspace needs an exception to an existing rule, ask this way.

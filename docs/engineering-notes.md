@@ -93,6 +93,18 @@ To close a row, record the replacement revision, exact check and independent res
 
 **What would make it enforceable.** Proposed, not authorized: (1) authenticated callers on the local socket with per-caller grants, so a reviewer's grant holds `voyage.read` and `events.read` only and a write is refused with a receipt (K5, K6); (2) a supported way for a strict sandbox to reach the socket for reads, or a signed read-only snapshot a reviewer can read without the socket; (3) protection of the store file itself, since any same-user process can write it, for example an Engine running under its own user. Until then, the Inspector's checks and any independent review are asserted evidence, and the safeguard is to give them an isolated copy of the store and to detect writes after the run. The roadmap item is the Voyage `engine-read-access` in the dogfood Engine home.
 
+### First mate handoff test: completed versus accepted
+
+| Field | Record |
+|---|---|
+| Applies to | Any test of a fresh session picking up the crew's work from the Engine, and any test whose report goes to the owner |
+| Observed | Seen at runtime on 17 Dec 2026: one fresh Codex session, told only to start First mate, read the crew's dogfood Engine with no chat history, ran once, exited 0, wrote nothing and touched no everyday data. Scored against the owner's six criteria and the record as it stood at the run's snapshot: the Inspector Voyage and its sequencing, and the open decisions, were found; the Voyages, assignments and holders, evidence and next steps only in part. It called the Engine as `agent:first-mate-claude`, and it found the Engine only through an ignored private file. It used 245,084 input tokens (219,254 cached) and 1,388 output over seven commands, mostly on stale handoff files, the whole crew docs and full entry dumps |
+| Interpretation | Inferred. The run completed; its acceptance criteria were not met. A report that says only "it passed" hides that. Two misses were the record's fault: the owner's desktop-first priority was recorded after the snapshot, and running steps had no assignment naming their holder. Discovery depended on a file the repository does not ship |
+| Revision and environment | main `53b21f3`, CLI and Engine built from `c5b8963`, codex-cli 0.174.0 |
+| Recheck when | The `first-mate-handoff` Voyage's `rerun` step runs, which needs the owner's authorization for another paid session |
+
+What went where. Borrowed caller identity: [the crew's Voyage record](crew/voyage-record.md#who-you-are), and enforcement under [read-only access](#read-only-access-to-the-engine-asked-for-versus-enforced). Engine discovery: [find the crew's Engine](crew/voyage-record.md#find-the-crews-engine), and the `discovery` step of the Voyage `first-mate-handoff`. Missing assignment owners and incomplete context (Missions, a finished Voyage, an unpushed branch): its `ownership` and `context` steps, and checks in the Voyage `ship-inspector`. Token use: its `tokens` step, after `context`. The verdict is recorded in the Voyage `shared-voyage-record`. Owner handbacks report a test's consequential findings even when it completed ([brief the owner](crew/first-mate.md#brief-the-owner)).
+
 ## Findings documented elsewhere
 
 | Finding | Home |
