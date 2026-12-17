@@ -101,6 +101,33 @@ CREATE TABLE meta (
 -- The call a key was first used for, as canonical JSON, so a repeat with other input is refused.
 -- Keys remembered before this have none and are matched on op and v alone.
 ALTER TABLE idempotency ADD COLUMN call TEXT;
+"#), (4, r#"
+-- The Voyage journal (R1). Append-only: kept for the life of the Voyage, never swept. Each row keeps the
+-- writer's idempotency key and the canonical call, so a retry is recognised long after the 90-day memory of
+-- keys in `idempotency` forgets it.
+CREATE TABLE voyage_entries (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    voyage TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level TEXT NOT NULL,
+    trust TEXT NOT NULL,
+    caller_kind TEXT NOT NULL,
+    caller_id TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    supersedes TEXT REFERENCES voyage_entries (id),
+    refs TEXT NOT NULL,
+    body TEXT NOT NULL,
+    key TEXT NOT NULL,
+    call TEXT NOT NULL,
+    UNIQUE (caller_kind, caller_id, key)
+);
+CREATE INDEX voyage_entries_by_voyage ON voyage_entries (voyage, seq);
+CREATE TRIGGER voyage_entries_never_change BEFORE UPDATE ON voyage_entries
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
+CREATE TRIGGER voyage_entries_never_go BEFORE DELETE ON voyage_entries
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 "#)];
 
 /// The schema this Engine writes.

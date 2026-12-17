@@ -9,7 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
     EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
-    ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet,
+    Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageEntries,
+    VoyageListOp, VoyageRecord,
 };
 use rusqlite::{Connection, TransactionBehavior};
 use serde::de::DeserializeOwned;
@@ -21,7 +22,7 @@ use crate::clock::{rfc3339, unix, Clock, SystemClock};
 use crate::ids::ulid;
 use crate::retention::{self, Swept};
 use crate::store::{self, Internal};
-use crate::{events, reports, settings};
+use crate::{events, journal, reports, settings};
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -48,6 +49,8 @@ pub(crate) struct Ctx<'a> {
     pub db: &'a Connection,
     pub caller: &'a Caller,
     pub now: OffsetDateTime,
+    /// The call's idempotency key and its canonical call, when it is a mutating call that has one.
+    pub key: Option<(&'a str, &'a str)>,
     /// Events written in this transaction, told to listeners once it commits.
     pub events: Vec<Event>,
     /// Folders written in this transaction, removed if it does not commit.
@@ -60,7 +63,12 @@ impl Ctx<'_> {
     }
 
     pub fn emit(&mut self, kind: &str, data: &impl Serialize) -> Result<(), EngineError> {
-        let event = events::emit(self.db, self.now, kind, data)?;
+        self.emit_about(kind, None, data)
+    }
+
+    /// Emits an event whose envelope names the Voyage it is about.
+    pub fn emit_about(&mut self, kind: &str, voyage: Option<&Ref>, data: &impl Serialize) -> Result<(), EngineError> {
+        let event = events::emit(self.db, self.now, kind, voyage, data)?;
         self.events.push(event);
         Ok(())
     }
@@ -90,6 +98,17 @@ fn op<O: Operation>(handler: fn(&mut Ctx<'_>, O::Input) -> Result<O::Output, Eng
     }
 }
 
+/// An operation whose handler reads its own input, for one whose failures `decode` alone cannot name.
+fn op_reading<O: Operation>(handler: fn(&mut Ctx<'_>, Value) -> Result<O::Output, EngineError>) -> Op {
+    Op {
+        name: O::NAME,
+        v: O::V,
+        permission: O::PERMISSION,
+        mutating: O::MUTATING,
+        run: Box::new(move |ctx, input| serde_json::to_value(handler(ctx, input)?).internal()),
+    }
+}
+
 /// Every operation `dispatch` serves. A test holds it to the API crate's catalogue.
 fn operations() -> Vec<Op> {
     vec![
@@ -101,6 +120,10 @@ fn operations() -> Vec<Op> {
         op::<EventsSinceOp>(events::since),
         op::<SettingsGet>(settings::get),
         op::<SettingsSet>(settings::set),
+        op_reading::<VoyageRecord>(journal::record),
+        op::<VoyageBrief>(journal::brief),
+        op::<VoyageListOp>(journal::list),
+        op::<VoyageEntries>(journal::entries),
         #[cfg(voyage_offline)]
         op::<registry::List>(crew::list),
         #[cfg(voyage_offline)]
@@ -128,11 +151,17 @@ fn operations() -> Vec<Op> {
 
 /// Reads an operation's input. A failure names the field, such as `part.line`, in plain words.
 fn decode<I: DeserializeOwned>(input: Value) -> Result<I, EngineError> {
+    decode_at("", input)
+}
+
+/// Reads part of an operation's input found at `at`, such as `body`, naming failures from there.
+pub(crate) fn decode_at<I: DeserializeOwned>(at: &str, input: Value) -> Result<I, EngineError> {
     let input = if input.is_null() { Value::Object(Default::default()) } else { input };
     serde_path_to_error::deserialize(input).map_err(|e| {
-        let path = match e.path().to_string() {
-            path if path == "." => String::new(),
-            path => path,
+        let path = match (at, e.path().to_string()) {
+            (at, path) if path == "." => at.to_owned(),
+            ("", path) => path,
+            (at, path) => format!("{at}.{path}"),
         };
         let inner = e.into_inner().to_string();
         let quoted = |prefix: &str| {
@@ -384,6 +413,7 @@ impl Engine {
             engine: self,
             db: &tx,
             caller,
+            key,
             #[cfg(voyage_offline)]
             now: eligibility_time,
             #[cfg(not(voyage_offline))]

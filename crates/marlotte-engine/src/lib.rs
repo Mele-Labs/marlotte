@@ -17,6 +17,7 @@ mod events;
 #[allow(unexpected_cfgs)]
 mod engine;
 mod ids;
+mod journal;
 mod reports;
 mod retention;
 mod settings;

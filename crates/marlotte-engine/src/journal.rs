@@ -1,0 +1,815 @@
+//! The Voyage journal (R1): `voyage.record`, `voyage.entries`, `voyage.list` and `voyage.brief`. Entries are
+//! appended and never changed; a later entry revises an earlier one by naming it in `supersedes`.
+
+use std::collections::HashSet;
+use std::path::{Component, Path, PathBuf};
+
+use marlotte_engine_api::{
+    Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan, BriefVoyage,
+    DecisionStatus, Entry, EntryKind, EntryPage, EngineError, EvidenceRef, Level, ListEntries, ListVoyages, Omitted,
+    Recorded, Ref, RefKind, Trust, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
+    ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES, VOYAGE_RECORDED,
+};
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::Deserialize;
+use serde_json::Value;
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
+
+use crate::clock::rfc3339;
+use crate::engine::{decode_at, Ctx};
+use crate::ids::ulid;
+use crate::store::Internal;
+
+/// `voyage.record`'s input without its body, read first so the body can be read by its kind.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Head {
+    voyage: String,
+    kind: EntryKind,
+    level: Level,
+    #[serde(default)]
+    occurred_at: Option<String>,
+    #[serde(default)]
+    supersedes: Option<String>,
+    #[serde(default)]
+    refs: Vec<EvidenceRef>,
+}
+
+fn body(kind: EntryKind, value: Value) -> Result<Body, EngineError> {
+    let at = "body";
+    Ok(match kind {
+        EntryKind::Voyage => Body::Voyage(decode_at(at, value)?),
+        EntryKind::Plan => Body::Plan(decode_at(at, value)?),
+        EntryKind::Assignment => Body::Assignment(decode_at(at, value)?),
+        EntryKind::Decision => Body::Decision(decode_at(at, value)?),
+        EntryKind::Handback => Body::Handback(decode_at(at, value)?),
+        EntryKind::Verification => Body::Verification(decode_at(at, value)?),
+        EntryKind::Acceptance => Body::Acceptance(decode_at(at, value)?),
+        EntryKind::Handoff => Body::Handoff(decode_at(at, value)?),
+    })
+}
+
+pub(crate) fn record(ctx: &mut Ctx<'_>, mut input: Value) -> Result<Recorded, EngineError> {
+    let Some((key, call)) = ctx.key else {
+        return Err(EngineError::bad_input(
+            "idempotency_key",
+            "voyage.record needs an idempotency key, so a retry never records an entry twice.",
+        ));
+    };
+    let caller = ctx.caller;
+    let first: Option<(String, i64, String)> = ctx
+        .db
+        .query_row(
+            "SELECT id, seq, call FROM voyage_entries WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
+            params![caller.kind.as_str(), caller.id, key],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .internal()?;
+    if let Some((id, seq, first)) = first {
+        if first != call {
+            return Err(EngineError::refused(
+                "idempotency_key_reused",
+                format!("The idempotency key {key} was already used for another entry, {id}."),
+            ));
+        }
+        return Ok(Recorded { id, seq: seq as u64 });
+    }
+
+    let size = serde_json::to_vec(&input).internal()?.len();
+    if size > ENTRY_MAX_BYTES {
+        return Err(EngineError::too_large(format!(
+            "An entry may be at most {ENTRY_MAX_BYTES} bytes; this one is {size}. Refer to longer evidence with refs."
+        )));
+    }
+    let raw = input.as_object_mut().and_then(|object| object.remove("body"));
+    let head: Head = decode_at("", input)?;
+    let body = body(head.kind, raw.ok_or_else(|| EngineError::bad_input("body", "The input needs body."))?)?;
+    if head.level == Level::Supervised {
+        return Err(EngineError::refused(
+            "supervised_is_engine_only",
+            "Only the Engine records supervised entries. Record this one as recorded or external.",
+        ));
+    }
+    slug(&head.voyage)?;
+    if let Body::Handoff(handoff) = &body {
+        let size = serde_json::to_vec(handoff).internal()?.len();
+        if size > HANDOFF_MAX_BYTES {
+            return Err(EngineError::too_large(format!(
+                "A handoff may be at most {HANDOFF_MAX_BYTES} bytes; this one is {size}."
+            )));
+        }
+    }
+    check_refs(&head.refs, &Stores::from_env())?;
+    let occurred_at = match &head.occurred_at {
+        None => ctx.now_unix(),
+        Some(at) => OffsetDateTime::parse(at, &Rfc3339)
+            .map_err(|_| EngineError::bad_input("occurred_at", "occurred_at must be an RFC 3339 time, such as 2026-12-16T09:00:00Z."))?
+            .unix_timestamp(),
+    };
+
+    let db = ctx.db;
+    let voyage = &head.voyage;
+    let scope = scope_of(db, voyage)?;
+    match (&body, &scope) {
+        (Body::Voyage(v), None) => {
+            check_scope(v.scope.as_deref().unwrap_or("ship"))?;
+            if v.title.trim().is_empty() {
+                return Err(EngineError::bad_input("body.title", "A Voyage needs a title."));
+            }
+        }
+        (Body::Voyage(v), Some(scope)) => {
+            if v.scope.as_deref().is_some_and(|s| s != scope) {
+                return Err(EngineError::bad_input(
+                    "body.scope",
+                    format!("The Voyage {voyage} is in {scope}; its first entry fixed that."),
+                ));
+            }
+        }
+        (_, None) => {
+            return Err(EngineError::not_found(format!(
+                "No Voyage named {voyage}. Record a voyage entry first."
+            )))
+        }
+        _ => {}
+    }
+    if let Some(earlier) = &head.supersedes {
+        let kind: Option<(String, String)> = db
+            .query_row(
+                "SELECT voyage, kind FROM voyage_entries WHERE id = ?1",
+                [earlier],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .internal()?;
+        if kind.as_ref().map(|(v, k)| (v.as_str(), k.as_str())) != Some((voyage, head.kind.as_str())) {
+            return Err(EngineError::bad_input(
+                "supersedes",
+                format!("supersedes must name an earlier {} entry of {voyage}.", head.kind.as_str()),
+            ));
+        }
+    }
+    let assignment = match &body {
+        Body::Handback(b) => Some(&b.assignment),
+        Body::Verification(b) => Some(&b.assignment),
+        Body::Acceptance(b) => b.assignment.as_ref(),
+        _ => None,
+    };
+    if let Some(assignment) = assignment {
+        let found: Option<i64> = db
+            .query_row(
+                "SELECT 1 FROM voyage_entries WHERE id = ?1 AND voyage = ?2 AND kind = 'assignment'",
+                params![assignment, voyage],
+                |row| row.get(0),
+            )
+            .optional()
+            .internal()?;
+        if found.is_none() {
+            return Err(EngineError::bad_input(
+                "body.assignment",
+                format!("body.assignment must name an assignment entry of {voyage}."),
+            ));
+        }
+    }
+
+    let id = format!("ve_{}", ulid(ctx.now));
+    let (_, content) = split(&body)?;
+    db.execute(
+        "INSERT INTO voyage_entries
+             (id, voyage, kind, level, trust, caller_kind, caller_id, occurred_at, recorded_at, supersedes,
+              refs, body, key, call)
+         VALUES (?1, ?2, ?3, ?4, 'asserted', ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            id,
+            voyage,
+            head.kind.as_str(),
+            level_str(head.level),
+            caller.kind.as_str(),
+            caller.id,
+            occurred_at,
+            ctx.now_unix(),
+            head.supersedes,
+            serde_json::to_string(&head.refs).internal()?,
+            content,
+            key,
+            call,
+        ],
+    )
+    .internal()?;
+    let seq = db.last_insert_rowid() as u64;
+    let data = VoyageRecordedData {
+        entry: id.clone(),
+        seq,
+        voyage: voyage.clone(),
+        kind: head.kind,
+        level: head.level,
+        caller: caller_label(caller.kind.as_str(), &caller.id),
+    };
+    let about = Ref {
+        kind: "voyage".to_owned(),
+        id: voyage.clone(),
+        title: None,
+    };
+    ctx.emit_about(VOYAGE_RECORDED, Some(&about), &data)?;
+    Ok(Recorded { id, seq })
+}
+
+pub(crate) fn entries(ctx: &mut Ctx<'_>, input: ListEntries) -> Result<EntryPage, EngineError> {
+    let limit = match input.limit.unwrap_or(ListEntries::DEFAULT_LIMIT) {
+        limit @ 1..=ListEntries::MAX_LIMIT => limit,
+        _ => {
+            return Err(EngineError::bad_input(
+                "limit",
+                format!("limit must be from 1 to {}.", ListEntries::MAX_LIMIT),
+            ))
+        }
+    };
+    exists(ctx.db, &input.voyage)?;
+    let mut stmt = ctx
+        .db
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM voyage_entries
+             WHERE voyage = ?1 AND seq > ?2 AND (?3 IS NULL OR kind = ?3) AND (?4 IS NULL OR key = ?4)
+             ORDER BY seq LIMIT ?5"
+        ))
+        .internal()?;
+    let mut entries = stmt
+        .query_map(
+            params![
+                input.voyage,
+                input.after.unwrap_or(0) as i64,
+                input.kind.map(EntryKind::as_str),
+                input.key,
+                limit + 1
+            ],
+            read_row,
+        )
+        .internal()?
+        .collect::<Result<Vec<_>, _>>()
+        .internal()?
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
+    let next_after = (entries.len() > limit as usize).then(|| {
+        entries.truncate(limit as usize);
+        entries.last().map_or(0, |entry| entry.seq)
+    });
+    Ok(EntryPage { entries, next_after })
+}
+
+pub(crate) fn list(ctx: &mut Ctx<'_>, input: ListVoyages) -> Result<VoyageList, EngineError> {
+    let slugs: Vec<String> = ctx
+        .db
+        .prepare_cached("SELECT voyage FROM voyage_entries GROUP BY voyage ORDER BY max(seq) DESC")
+        .internal()?
+        .query_map([], |row| row.get(0))
+        .internal()?
+        .collect::<Result<_, _>>()
+        .internal()?;
+    let mut voyages = Vec::new();
+    for slug in slugs {
+        let summary = summary(ctx.db, &slug)?;
+        if input.scope.as_ref().is_none_or(|scope| *scope == summary.scope) {
+            voyages.push(summary);
+        }
+    }
+    Ok(VoyageList { voyages })
+}
+
+/// Text in a brief is cut to these many characters.
+const TITLE: usize = 120;
+const TEXT: usize = 280;
+const LABEL: usize = 80;
+/// How many of each a brief starts with, before the cap cuts more.
+const ASSIGNMENTS: usize = 8;
+const DECISIONS: usize = 8;
+const HANDBACKS: usize = 5;
+const CHECKS: usize = 3;
+
+pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, EngineError> {
+    let voyage = summary(ctx.db, &input.voyage)?;
+    let all = all_entries(ctx.db, &input.voyage)?;
+    let superseded: HashSet<&str> = all.iter().filter_map(|e| e.supersedes.as_deref()).collect();
+    let live: Vec<&Entry> = all.iter().filter(|e| !superseded.contains(e.id.as_str())).collect();
+    let mut omitted = Omitted::default();
+
+    let plan = live
+        .iter()
+        .filter_map(|e| match &e.body {
+            Body::Plan(plan) => Some((plan.revision, e.seq, e, plan)),
+            _ => None,
+        })
+        .max_by_key(|(revision, seq, _, _)| (*revision, *seq))
+        .map(|(_, _, e, plan)| BriefPlan {
+            entry: e.id.clone(),
+            revision: plan.revision,
+            steps: plan
+                .steps
+                .iter()
+                .cloned()
+                .map(|mut step| {
+                    step.title = cut(&step.title, TITLE);
+                    step.outcome = step.outcome.map(|o| cut(&o, TEXT));
+                    step.role = step.role.map(|r| cut(&r, LABEL));
+                    step
+                })
+                .collect(),
+        });
+
+    // Newest first throughout.
+    let about = |assignment| about(&live, assignment);
+    let open: Vec<&&Entry> = live
+        .iter()
+        .rev()
+        .filter(|e| matches!(e.body, Body::Assignment(_)))
+        .filter(|e| !about(&e.id).any(|a| matches!(a.body, Body::Acceptance(_))))
+        .collect();
+    omitted.assignments += open.len().saturating_sub(ASSIGNMENTS) as u32;
+    let assignments = open
+        .into_iter()
+        .take(ASSIGNMENTS)
+        .filter_map(|e| {
+            let Body::Assignment(a) = &e.body else { return None };
+            let last = about(&e.id).next().copied().unwrap_or(e);
+            let mut holder = a.holder.clone();
+            holder.role = cut(&holder.role, LABEL);
+            holder.alias = holder.alias.map(|s| cut(&s, LABEL));
+            holder.provider = holder.provider.map(|s| cut(&s, LABEL));
+            holder.harness = holder.harness.map(|s| cut(&s, LABEL));
+            Some(BriefAssignment {
+                entry: e.id.clone(),
+                step: cut(&a.step, LABEL),
+                holder,
+                branch: a.branch.as_ref().map(|s| cut(s, TITLE)),
+                baseline: a.baseline.as_ref().map(|s| cut(s, LABEL)),
+                level: e.level,
+                last_kind: last.body.kind(),
+                last_recorded_at: last.recorded_at.clone(),
+            })
+        })
+        .collect();
+
+    let requested: Vec<&&Entry> = live
+        .iter()
+        .rev()
+        .filter(|e| matches!(&e.body, Body::Decision(d) if d.status == DecisionStatus::Requested))
+        .collect();
+    omitted.decisions += requested.len().saturating_sub(DECISIONS) as u32;
+    let decisions = requested
+        .into_iter()
+        .take(DECISIONS)
+        .filter_map(|e| {
+            let Body::Decision(d) = &e.body else { return None };
+            Some(BriefDecision {
+                entry: e.id.clone(),
+                question: cut(&d.question, TEXT),
+                recommendation: d.recommendation.as_ref().map(|s| cut(s, TEXT)),
+                waiting_on: d.waiting_on.as_ref().map(|s| cut(s, LABEL)),
+            })
+        })
+        .collect();
+
+    let returned: Vec<&&Entry> = live.iter().rev().filter(|e| matches!(e.body, Body::Handback(_))).collect();
+    omitted.handbacks += returned.len().saturating_sub(HANDBACKS) as u32;
+    let handbacks = returned
+        .into_iter()
+        .take(HANDBACKS)
+        .filter_map(|e| {
+            let Body::Handback(h) = &e.body else { return None };
+            let checks = about(&h.assignment)
+                .filter_map(|v| match &v.body {
+                    Body::Verification(check) => Some(BriefCheck {
+                        entry: v.id.clone(),
+                        run_by: cut(&check.run_by, LABEL),
+                        exit_code: check.exit_code,
+                        independent: check.independent,
+                    }),
+                    _ => None,
+                })
+                .take(CHECKS)
+                .collect();
+            Some(BriefHandback {
+                entry: e.id.clone(),
+                assignment: h.assignment.clone(),
+                outcome: cut(&h.outcome, TEXT),
+                refs: e.refs.iter().take(4).cloned().map(|mut r| {
+                    r.id = cut(&r.id, TITLE);
+                    r
+                }).collect(),
+                checks,
+            })
+        })
+        .collect();
+
+    let handoff = live.iter().rev().find_map(|e| match &e.body {
+        Body::Handoff(h) => Some(BriefHandoff {
+            entry: e.id.clone(),
+            caller: e.caller.clone(),
+            recorded_at: e.recorded_at.clone(),
+            body: h.clone(),
+        }),
+        _ => None,
+    });
+
+    let mut brief = Brief {
+        voyage: VoyageSummary {
+            title: cut(&voyage.title, TITLE),
+            goal: voyage.goal.as_ref().map(|g| cut(g, TEXT)),
+            ..voyage
+        },
+        plan,
+        assignments,
+        decisions,
+        handbacks,
+        handoff,
+        omitted,
+    };
+    fit(&mut brief)?;
+    Ok(brief)
+}
+
+/// The entries about an assignment, newest first.
+fn about<'a>(live: &'a [&'a Entry], assignment: &'a str) -> impl Iterator<Item = &'a &'a Entry> {
+    live.iter().rev().filter(move |e| match &e.body {
+        Body::Handback(b) => b.assignment == assignment,
+        Body::Verification(b) => b.assignment == assignment,
+        Body::Acceptance(b) => b.assignment.as_deref() == Some(assignment),
+        _ => false,
+    })
+}
+
+/// Leaves items out of the brief until it is at most [`BRIEF_MAX_BYTES`]. Each time, it takes the oldest item
+/// from the section furthest over its share of the budget (the proportions of the R1 brief), and counts it.
+fn fit(brief: &mut Brief) -> Result<(), EngineError> {
+    fn bytes(value: &impl serde::Serialize) -> Result<f64, EngineError> {
+        Ok(serde_json::to_vec(value).internal()?.len() as f64)
+    }
+    while bytes(&*brief)? > BRIEF_MAX_BYTES as f64 {
+        let steps = brief.plan.as_ref().map_or(0, |p| p.steps.len());
+        let over = [
+            (steps, bytes(&brief.plan)? / 400.0),
+            (brief.assignments.len(), bytes(&brief.assignments)? / 300.0),
+            (brief.decisions.len(), bytes(&brief.decisions)? / 250.0),
+            (brief.handbacks.len(), bytes(&brief.handbacks)? / 450.0),
+        ];
+        let section = over
+            .iter()
+            .enumerate()
+            .filter(|(_, (items, _))| *items > 0)
+            .max_by(|(_, (_, a)), (_, (_, b))| a.total_cmp(b))
+            .map(|(section, _)| section);
+        match section {
+            Some(0) => {
+                brief.plan.as_mut().map(|p| p.steps.pop());
+                brief.omitted.steps += 1;
+            }
+            Some(1) => {
+                brief.assignments.pop();
+                brief.omitted.assignments += 1;
+            }
+            Some(2) => {
+                brief.decisions.pop();
+                brief.omitted.decisions += 1;
+            }
+            Some(_) => {
+                brief.handbacks.pop();
+                brief.omitted.handbacks += 1;
+            }
+            // Only the header and the handoff are left, which the per-field cuts keep well under the cap.
+            None => return Err(EngineError::internal("The Engine could not fit the brief within its cap.")),
+        }
+    }
+    Ok(())
+}
+
+/// At most `n` characters, ending in `…` when cut.
+fn cut(text: &str, n: usize) -> String {
+    match text.char_indices().nth(n) {
+        None => text.to_owned(),
+        Some(_) => {
+            let mut short: String = text.chars().take(n - 1).collect();
+            short.push('…');
+            short
+        }
+    }
+}
+
+fn summary(db: &Connection, slug: &str) -> Result<VoyageSummary, EngineError> {
+    let (count, through, last, external, recorded): (i64, i64, i64, bool, bool) = db
+        .query_row(
+            "SELECT count(*), coalesce(max(seq), 0), coalesce(max(recorded_at), 0),
+                    coalesce(max(level = 'external'), 0), coalesce(max(level = 'recorded'), 0)
+             FROM voyage_entries WHERE voyage = ?1",
+            [slug],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        )
+        .internal()?;
+    if count == 0 {
+        return Err(EngineError::not_found(format!("No Voyage named {slug}.")));
+    }
+    let latest: String = db
+        .query_row(
+            "SELECT body FROM voyage_entries WHERE voyage = ?1 AND kind = 'voyage' ORDER BY seq DESC LIMIT 1",
+            [slug],
+            |row| row.get(0),
+        )
+        .internal()?;
+    let latest: marlotte_engine_api::VoyageBody = serde_json::from_str(&latest).internal()?;
+    let scope = scope_of(db, slug)?.unwrap_or_else(|| "ship".to_owned());
+    Ok(VoyageSummary {
+        voyage: slug.to_owned(),
+        scope,
+        title: latest.title,
+        goal: latest.goal,
+        status: latest.status,
+        level: match (external, recorded) {
+            (true, _) => Level::External,
+            (false, true) => Level::Recorded,
+            (false, false) => Level::Supervised,
+        },
+        entries: count as u64,
+        through: through as u64,
+        last_recorded_at: rfc3339(last),
+    })
+}
+
+/// The scope the Voyage's first entry fixed, or `None` when there is no such Voyage.
+fn scope_of(db: &Connection, slug: &str) -> Result<Option<String>, EngineError> {
+    let first: Option<String> = db
+        .query_row(
+            "SELECT body FROM voyage_entries WHERE voyage = ?1 AND kind = 'voyage' ORDER BY seq LIMIT 1",
+            [slug],
+            |row| row.get(0),
+        )
+        .optional()
+        .internal()?;
+    first
+        .map(|body| {
+            let body: marlotte_engine_api::VoyageBody = serde_json::from_str(&body).internal()?;
+            Ok(body.scope.unwrap_or_else(|| "ship".to_owned()))
+        })
+        .transpose()
+}
+
+fn exists(db: &Connection, slug: &str) -> Result<(), EngineError> {
+    scope_of(db, slug)?
+        .map(|_| ())
+        .ok_or_else(|| EngineError::not_found(format!("No Voyage named {slug}.")))
+}
+
+const COLUMNS: &str =
+    "id, seq, voyage, kind, level, trust, caller_kind, caller_id, occurred_at, recorded_at, supersedes, refs, body, key";
+
+fn all_entries(db: &Connection, slug: &str) -> Result<Vec<Entry>, EngineError> {
+    db.prepare_cached(&format!("SELECT {COLUMNS} FROM voyage_entries WHERE voyage = ?1 ORDER BY seq"))
+        .internal()?
+        .query_map([slug], read_row)
+        .internal()?
+        .collect::<Result<Vec<_>, _>>()
+        .internal()?
+        .into_iter()
+        .collect()
+}
+
+/// One row as an entry. The outer result is SQLite's; the inner one is the stored JSON's.
+fn read_row(row: &Row<'_>) -> rusqlite::Result<Result<Entry, EngineError>> {
+    let kind: String = row.get(3)?;
+    let level: String = row.get(4)?;
+    let trust: String = row.get(5)?;
+    let caller_kind: String = row.get(6)?;
+    let caller_id: String = row.get(7)?;
+    let refs: String = row.get(11)?;
+    let body: String = row.get(12)?;
+    let (id, seq, voyage, occurred_at, recorded_at, supersedes, key) = (
+        row.get::<_, String>(0)?,
+        row.get::<_, i64>(1)?,
+        row.get::<_, String>(2)?,
+        row.get::<_, i64>(8)?,
+        row.get::<_, i64>(9)?,
+        row.get::<_, Option<String>>(10)?,
+        row.get::<_, String>(13)?,
+    );
+    Ok((|| {
+        let body: Value = serde_json::from_str(&body).internal()?;
+        Ok(Entry {
+            id,
+            seq: seq as u64,
+            voyage,
+            body: serde_json::from_value(serde_json::json!({ "kind": kind, "body": body })).internal()?,
+            level: serde_json::from_value(Value::String(level)).internal()?,
+            trust: serde_json::from_value::<Trust>(Value::String(trust)).internal()?,
+            caller: caller_label(&caller_kind, &caller_id),
+            occurred_at: rfc3339(occurred_at),
+            recorded_at: rfc3339(recorded_at),
+            supersedes,
+            refs: serde_json::from_str(&refs).internal()?,
+            key,
+        })
+    })())
+}
+
+/// The kind and the body's own JSON, as the store keeps them apart.
+fn split(body: &Body) -> Result<(EntryKind, String), EngineError> {
+    let tagged = serde_json::to_value(body).internal()?;
+    Ok((body.kind(), serde_json::to_string(&tagged["body"]).internal()?))
+}
+
+fn level_str(level: Level) -> &'static str {
+    match level {
+        Level::External => "external",
+        Level::Recorded => "recorded",
+        Level::Supervised => "supervised",
+    }
+}
+
+fn caller_label(kind: &str, id: &str) -> String {
+    format!("{kind}:{id}")
+}
+
+/// A Voyage's slug: lowercase letters, digits and hyphens, at most 64, starting with a letter or digit.
+fn slug(slug: &str) -> Result<(), EngineError> {
+    let ok = (1..=64).contains(&slug.len())
+        && slug.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+    if ok {
+        Ok(())
+    } else {
+        Err(EngineError::bad_input(
+            "voyage",
+            "voyage must be lowercase letters, digits and hyphens, at most 64, such as r1-voyage-journal.",
+        ))
+    }
+}
+
+fn check_scope(scope: &str) -> Result<(), EngineError> {
+    let ok = scope == "ship" || scope.strip_prefix("mission:").is_some_and(|m| slug(m).is_ok());
+    if ok {
+        Ok(())
+    } else {
+        Err(EngineError::bad_input("body.scope", "scope must be ship or mission:<slug>, such as mission:dogfood."))
+    }
+}
+
+/// Where providers keep their private stores: their transcripts, sessions and settings.
+struct Stores {
+    home: Option<PathBuf>,
+    roots: Vec<PathBuf>,
+}
+
+impl Stores {
+    fn from_env() -> Self {
+        let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+        Self::new(var("HOME"), [var("CLAUDE_CONFIG_DIR"), var("CODEX_HOME")].into_iter().flatten())
+    }
+
+    fn new(home: Option<PathBuf>, more: impl IntoIterator<Item = PathBuf>) -> Self {
+        let mut roots: Vec<PathBuf> = home.iter().flat_map(|h| [h.join(".claude"), h.join(".codex")]).collect();
+        roots.extend(more);
+        // Also as the file system resolves them, so a symlinked store is still found.
+        let resolved: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+        roots.extend(resolved);
+        Self { home, roots }
+    }
+
+    /// The store `path` is inside, if any. Names are compared without case, as macOS does.
+    fn holding(&self, path: &Path) -> Option<&Path> {
+        let path = normal(path);
+        let mut seen = vec![real(&path)];
+        seen.push(path);
+        self.roots.iter().map(PathBuf::as_path).find(|root| {
+            let root = normal(root);
+            seen.iter().any(|path| starts_with_folded(path, &root))
+        })
+    }
+}
+
+fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> {
+    if refs.len() > 32 {
+        return Err(EngineError::bad_input("refs", "An entry may carry at most 32 refs."));
+    }
+    for (n, r) in refs.iter().enumerate() {
+        let field = |name: &str| format!("refs[{n}].{name}");
+        if r.id.trim().is_empty() || r.id.len() > 1024 {
+            return Err(EngineError::bad_input(&field("id"), format!("{} must be 1 to 1024 characters.", field("id"))));
+        }
+        if let Some(sha) = &r.sha256 {
+            if sha.len() != 64 || !sha.chars().all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)) {
+                return Err(EngineError::bad_input(
+                    &field("sha256"),
+                    format!("{} must be 64 lowercase hexadecimal digits.", field("sha256")),
+                ));
+            }
+        }
+        let path = match r.kind {
+            RefKind::File => Some(r.id.as_str()),
+            RefKind::Url => r.id.get(..7).filter(|s| s.eq_ignore_ascii_case("file://")).map(|_| &r.id[7..]),
+            _ => None,
+        };
+        let Some(path) = path else { continue };
+        let path = resolve(path, stores.home.as_deref()).map_err(|why| EngineError::bad_input(&field("id"), why))?;
+        if let Some(path) = path {
+            if let Some(root) = stores.holding(&path) {
+                return Err(EngineError::refused(
+                    "provider_store",
+                    format!(
+                        "{} points into a provider's private store, {}. Refer to evidence in the checkout or an evidence folder instead.",
+                        r.id,
+                        root.display()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The absolute path a file ref names, or `None` for one relative to the project, which cannot climb out.
+fn resolve(path: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    if let Some(rest) = path.strip_prefix('~') {
+        let rest = match rest {
+            "" => "",
+            rest if rest.starts_with('/') => &rest[1..],
+            _ => return Err("A file ref may start with ~/ for your own home, never ~name.".to_owned()),
+        };
+        let home = home.ok_or("The Engine cannot resolve ~/ because HOME is not set. Give the full path.")?;
+        return Ok(Some(home.join(rest)));
+    }
+    let path = Path::new(path);
+    if path.is_absolute() {
+        return Ok(Some(path.to_owned()));
+    }
+    if path.components().any(|c| c == Component::ParentDir) {
+        return Err("A relative file ref is inside the project and may not use ..".to_owned());
+    }
+    Ok(None)
+}
+
+/// `path` as the file system resolves it: its longest part that exists, with symlinks followed, then the rest.
+fn real(path: &Path) -> PathBuf {
+    for base in path.ancestors() {
+        if let Ok(resolved) = base.canonicalize() {
+            return resolved.join(path.strip_prefix(base).unwrap_or(Path::new("")));
+        }
+    }
+    path.to_owned()
+}
+
+/// `path` with `.` and `..` worked out, without touching the file system.
+fn normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn starts_with_folded(path: &Path, root: &Path) -> bool {
+    let mut path = path.components();
+    root.components().all(|r| {
+        path.next()
+            .is_some_and(|p| p.as_os_str().to_string_lossy().to_lowercase() == r.as_os_str().to_string_lossy().to_lowercase())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_stores_are_found_however_the_path_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("me");
+        std::fs::create_dir_all(home.join(".claude/projects")).unwrap();
+        std::fs::create_dir_all(home.join("work")).unwrap();
+        std::os::unix::fs::symlink(home.join(".claude/projects"), home.join("work/link")).unwrap();
+        let stores = Stores::new(Some(home.clone()), [dir.path().join("codex-elsewhere")]);
+        let held = |p: &str| {
+            let path = resolve(p, Some(&home)).unwrap().unwrap();
+            stores.holding(&path).is_some()
+        };
+        assert!(held("~/.claude/projects/a.jsonl"));
+        assert!(held("~/.Claude/x"));
+        assert!(held("~/work/../.codex/sessions/x"));
+        assert!(held(&format!("{}/work/link/a.jsonl", home.display())), "a symlink into the store");
+        assert!(held(&format!("{}/codex-elsewhere/s.jsonl", dir.path().display())), "CODEX_HOME moved");
+        assert!(!held("~/work/.claude/agents/x.md"));
+        assert!(!held("~/.claude-notes/x"));
+        assert!(resolve("docs/x.md", Some(&home)).unwrap().is_none());
+        assert!(resolve("docs/../../x", Some(&home)).is_err());
+        assert!(resolve("~root/x", Some(&home)).is_err());
+        assert!(resolve("~/x", None).is_err());
+    }
+
+    #[test]
+    fn cut_text_ends_with_an_ellipsis_and_counts_characters() {
+        assert_eq!(cut("short", 10), "short");
+        assert_eq!(cut("ééééé", 3), "éé…");
+        assert_eq!(cut("abc", 3), "abc");
+    }
+}

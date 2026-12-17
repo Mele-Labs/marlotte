@@ -573,6 +573,10 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("events.since".into(), 1, json!("events.read")),
             ("settings.get".into(), 1, json!("settings.read")),
             ("settings.set".into(), 1, json!("settings.write")),
+            ("voyage.record".into(), 1, json!("voyage.write")),
+            ("voyage.brief".into(), 1, json!("voyage.read")),
+            ("voyage.list".into(), 1, json!("voyage.read")),
+            ("voyage.entries".into(), 1, json!("voyage.read")),
             #[cfg(voyage_offline)]
             ("crew.list".into(), 1, Value::Null),
             #[cfg(voyage_offline)]

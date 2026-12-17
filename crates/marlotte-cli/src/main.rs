@@ -117,6 +117,9 @@ struct CallArgs {
     /// What to give the operation, as JSON, or - to read it from stdin.
     #[arg(long, value_name = "JSON", default_value = "{}")]
     input: String,
+    /// Names this attempt, so sending it again does it once. Reuse the key to retry after an unknown outcome.
+    #[arg(long = "idempotency-key", value_name = "KEY")]
+    idempotency_key: Option<String>,
 }
 
 fn main() -> ExitCode {
@@ -331,6 +334,7 @@ async fn call(ctx: &Ctx, args: CallArgs) -> Result<(), Failure> {
     let op = args.op;
     let mut call = Call::new(op.clone(), input);
     call.v = args.op_version;
+    call.idempotency_key = args.idempotency_key;
     let client = ctx.connect().await?;
     let reply = ctx.send(&client, call).await?;
     if !ctx.json {

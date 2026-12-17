@@ -109,7 +109,7 @@ async fn the_status_names_the_build_the_binary_and_the_schema() {
     let build = status.build.expect("a build");
     assert_eq!((build.build.as_str(), build.channel.as_str()), ("dev", "dev"), "a binary outside Marlotte.app is a dev build");
     assert_eq!(status.fleetd_sha256.as_deref(), Some(sha256_hex(Path::new(ENGINED)).unwrap().as_str()));
-    assert_eq!(status.schema, Some(2));
+    assert_eq!(status.schema, Some(4));
 }
 
 #[tokio::test]
