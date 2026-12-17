@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 24,
+  "version": 25,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -656,6 +656,56 @@
       "supersedes": "Study 08 and mounted C2 examples only where their conversation layout or reading behavior conflicts with this ruling",
       "rests_on": "Owner approval after UX comparison of Study 08, mounted C2 and Marlotte-Alignment.html",
       "decision": "Apply shared anchors, a bottom-anchored composer, independent history, reading continuity, integrated feedback and vertical rhythm under DC09. Require comparative geometry and independent visual review. Exact measurements remain provisional. The rejected execution activity grouping is excluded and awaits separate UX refinement."
+    },
+    {
+      "id": "needs-you-top-band",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing. No approved source places Needs you. The V-04 prototype (step 5, marlotte-prototype app.js, renderOverview) puts it at the head of the overview's right column, above Artifacts",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026. Asked \"In mock 3.1, 'Needs you' is a band at the top of the Voyage overview, above First mate's briefing. The approved V-04 prototype has nothing in that spot. Should the band become part of the design, recorded as a change from V-04?\", the owner chose \"Keep the top band (Recommended)\", described as \"It's the first thing you see. In Midnight, the only orange is a small diamond. It's recorded as a change from V-04 that you approved.\" Rejected: \"Show it side by side first\", \"Back to V-04's placement\". Earlier, on mock 2: \"The needs you feels like its tucked away. I didn't even notice it at first.\" Renders of mock 3.1: docs/design/reviews/2026-12-17-desktop-mock-3.1/",
+      "decision": "Needs you is a full-width band at the top of the Voyage overview, under the Voyage title and above First mate's briefing, the plan and the artifacts, as mock 3.1 draws it. With one open decision, the band shows it inline with its options and Record answer. With several, the decision blocking the most work is inline and the others are one-line rows, and a large one opens in the Sitting. When nothing waits, the slot keeps one unboxed line, \"Nothing needs you\". In Midnight the band's only attention colour is the small diamond glyph. The question called V-04 \"approved\"; this entry approves no other part of the V-04 prototype. Not built."
+    },
+    {
+      "id": "needs-you-shortcut",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing: no shortcut reached Needs you, and nothing else in the repository binds ⌘⇧D",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026. Asked \"Should a ⌘⇧D shortcut jump straight to 'Needs you'? Nothing on screen shows it yet, so it would also appear as a keycap next to the label and in the command menu.\", the owner chose \"Yes, show it (Recommended)\", described as \"⌘⇧D, shown in both places.\" Rejected: \"Pick another key\", \"No shortcut\"",
+      "decision": "⌘⇧D moves focus to the Needs you band: to its first open decision, or to the \"Nothing needs you\" line when nothing waits. A ⌘⇧D keycap sits beside the \"Needs you\" heading. The command palette lists the same action with the same shortcut once the palette exists (the question called it the command menu; the palette is not built). Not built."
+    },
+    {
+      "id": "crew-role-portraits",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing. Mock 3.1, a step-5 mock, borrowed the Quartermaster and Carpenter portraits for UX Principal and Desktop builder. expedition-crew-portraits, crew-art-fit and the crew motion ruling of owner-rulings-2026-12-10 stand",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026. Asked \"How should a crew role like UX Principal or Desktop builder get its portrait? In the mock they borrow the Quartermaster and Carpenter portraits.\", the owner chose \"Each role gets its own (Recommended)\", described as \"New portraits drawn in the same style. Until they exist, a role shows its initials.\" Rejected: \"Map roles to existing ones\", \"Decide later\". Then the owner added: \"I want custom roles to get generated portraits and animations. That would be sweet. And every voyage should get a custom illustration\"",
+      "decision": "Approved: no crew role borrows another role's portrait. A role without a portrait of its own shows its monogram. Owner direction, which takes effect only once custom roles are defined: a role outside the seven crew roles gets a generated portrait and animation in the style of the crew pack in use. The glossary (product-terminology.md, Crew member) and joint decision D-03 fix seven roles, while the Engine crew registry (docs/crew-registry.md) names free-form role slots such as ux-principal; that conflict is open in crew-and-voyage-art-generation. Not built."
+    },
+    {
+      "id": "voyage-illustrations",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "voyage-atmosphere-art as the art every Voyage shows. The application-wide illustration pack selection of runtime-themes is superseded for this slot only once Architecture amends that contract (see crew-and-voyage-art-generation, Packs); until then it stands. voyage-atmosphere-asset stands for each Voyage's illustration, except where its accessible description comes from, which is open in crew-and-voyage-art-generation",
+      "rests_on": "Owner, UX Principal session, 17 Dec 2026: \"I want custom roles to get generated portraits and animations. That would be sweet. And every voyage should get a custom illustration\"",
+      "decision": "Owner direction: every Voyage gets an illustration of its own in the voyage.atmosphere slot. The asset spec of voyage-atmosphere-asset holds for it: size, safe area, cover fit, format, both appearances, collapse when missing, and static artwork. UX Principal's addition, not the owner's words: until a Voyage has its own illustration, the slot resolves as it does today. Not built."
+    },
+    {
+      "id": "crew-and-voyage-art-generation",
+      "version": 25,
+      "date": "2026-12-17",
+      "kind": "open-question",
+      "status": "open",
+      "supersedes": "Nothing",
+      "rests_on": "UX Principal, from crew-role-portraits and voyage-illustrations",
+      "decision": "Owed before any generated art is built. Source: what generates it, and whether that is a paid provider call, which needs an authorization that names it. When and cost: when it runs, what it costs, what it waits on. Record: where the Engine keeps each image, with its own identity and revisions. Style: how it is held to the pack's style under AD01 to AD04, AD07 and AD08. Packs: how generated or per-Voyage art enters the runtime-themes resolver, and what a pick of none or a crew-pack switch does to it; this changes the runtime-themes contract and goes to Architecture. Control: whether a person can regenerate, replace or keep it. Access: its accessible description, which a pack manifest no longer supplies. Motion: what \"animations\" covers beyond the bounded working loop the crew motion ruling allows. Custom roles: the glossary and D-03 fix seven crew roles, and the Engine crew registry names free-form role slots; an amendment, through Architecture and the owner, decides how a registry role maps to a crew role. Meanwhile animation follows Reduce Motion: the macOS setting now, the in-app override once built, and never shows activity the Engine has not reported."
     }
   ]
 }

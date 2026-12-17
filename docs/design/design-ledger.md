@@ -71,6 +71,11 @@ Every entry has these fields:
 | 23 | `workspace-refinements` | amendment | approved | Earlier Ship return row as a layout prescription only | Owner directions consolidated by UX from PR05 and Study 06 |
 | 23 | `ship-design-library` | open-question | open | Nothing | UX proposal for a dedicated Ship library study |
 | 24 | `conversation-composition` | amendment | approved | Study 08 and mounted C2 examples only where their conversation layout or reading behavior conflicts with this ruling | Owner approval after UX comparison of Study 08, mounted C2 and Marlotte-Alignment.html |
+| 25 | `needs-you-top-band` | amendment | approved | Nothing (the V-04 prototype, step 5, places Needs you in the right column) | Owner, UX Principal session, 2026-12-17 |
+| 25 | `needs-you-shortcut` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
+| 25 | `crew-role-portraits` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
+| 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art`, as the art every Voyage shows; the app-wide pack selection once Architecture amends runtime themes | Owner, UX Principal session, 2026-12-17 |
+| 25 | `crew-and-voyage-art-generation` | open-question | open | Nothing | UX Principal, from the two entries above |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -543,6 +548,70 @@ See the [owner directions](workspace-refinements.md), [acceptance supplement](wo
 - `conversation-composition` — Apply shared anchors, a bottom-anchored composer, independent history, reading continuity, integrated feedback and vertical rhythm under DC09. Require comparative geometry and independent visual review. Exact measurements remain provisional. The rejected execution activity grouping is excluded and awaits separate UX refinement.
 
 Approved 15 December 2026. See the [contract](conversation-composition.md), [comparison cases CC01–CC06](conversation-composition.md#comparative-acceptance) and [scope of the exclusion](conversation-composition.md#execution-activity-is-a-separate-decision).
+
+## Owner rulings (version 25)
+
+The owner gave these in the UX Principal session on 17 Dec 2026, reviewing mock 3.1 of the desktop shell and Voyage overview after its independent recheck. Each question and option description below is what the owner saw. Additions of the UX Principal's own are marked as such. Renders of mock 3.1 in the states the owner reviewed are kept in [docs/design/reviews/2026-12-17-desktop-mock-3.1/](reviews/2026-12-17-desktop-mock-3.1/README.md); the mock's source is not kept.
+
+### `needs-you-top-band`
+
+The question: "In mock 3.1, 'Needs you' is a band at the top of the Voyage overview, above First mate's briefing. The approved V-04 prototype has nothing in that spot. Should the band become part of the design, recorded as a change from V-04?" The owner chose "Keep the top band (Recommended)", described as "It's the first thing you see. In Midnight, the only orange is a small diamond. It's recorded as a change from V-04 that you approved." He rejected "Show it side by side first" and "Back to V-04's placement". On mock 2 he had said "The needs you feels like its tucked away. I didn't even notice it at first."
+
+Needs you is a full-width band at the top of the Voyage overview, under the Voyage title and above First mate's briefing, the plan and the artifacts, as mock 3.1 draws it:
+
+| State | The band |
+|---|---|
+| One open decision | The decision inline, with its options and Record answer |
+| Several | The decision blocking the most work inline; the others as one-line rows; a large one opens in the Sitting |
+| Nothing waits | The slot keeps one unboxed line, "Nothing needs you" |
+
+In Midnight the band's only attention colour is the small diamond glyph.
+
+It supersedes nothing: no approved source places Needs you. The V-04 prototype, a step-5 source (`marlotte-prototype`, `app.js`, `renderOverview`), puts it at the head of the overview's right column, above Artifacts. The question called V-04 "approved"; this entry approves no other part of it.
+
+### `needs-you-shortcut`
+
+The question: "Should a ⌘⇧D shortcut jump straight to 'Needs you'? Nothing on screen shows it yet, so it would also appear as a keycap next to the label and in the command menu." The owner chose "Yes, show it (Recommended)", described as "⌘⇧D, shown in both places." He rejected "Pick another key" and "No shortcut".
+
+⌘⇧D moves focus to the Needs you band: to its first open decision, or to the "Nothing needs you" line when nothing waits. A ⌘⇧D keycap sits beside the "Needs you" heading. The command palette lists the same action with the same shortcut once the palette exists; the question called it the command menu, and the palette is not built. It supersedes nothing: no shortcut reached Needs you, and nothing else in the repository binds ⌘⇧D.
+
+### `crew-role-portraits`
+
+The question: "How should a crew role like UX Principal or Desktop builder get its portrait? In the mock they borrow the Quartermaster and Carpenter portraits." The owner chose "Each role gets its own (Recommended)", described as "New portraits drawn in the same style. Until they exist, a role shows its initials." He rejected "Map roles to existing ones" and "Decide later". He then added: "I want custom roles to get generated portraits and animations. That would be sweet. And every voyage should get a custom illustration"
+
+Approved: no crew role borrows another role's portrait. A role without a portrait of its own shows its monogram.
+
+Owner direction, which takes effect only once custom roles are defined: a role outside the seven crew roles gets a generated portrait and animation in the style of the crew pack in use. The [glossary](product-terminology.md) (Crew member) and joint decision D-03 fix seven roles, while the Engine's [crew registry](../crew-registry.md) names free-form role slots such as `ux-principal`. That conflict is open in [`crew-and-voyage-art-generation`](#crew-and-voyage-art-generation).
+
+It supersedes nothing. Mock 3.1 borrowed the Quartermaster and Carpenter portraits, which a step-5 mock needs no entry to undo. `expedition-crew-portraits`, `crew-art-fit` and the crew motion ruling of [`owner-rulings-2026-12-10`](#owner-rulings-2026-12-10) stand.
+
+### `voyage-illustrations`
+
+The owner: "I want custom roles to get generated portraits and animations. That would be sweet. And every voyage should get a custom illustration"
+
+Owner direction: every Voyage gets an illustration of its own in the `voyage.atmosphere` slot. The asset spec of [`voyage-atmosphere-asset`](#voyage-atmosphere-asset) holds for it: size, safe area, cover fit, format, both appearances, collapse when missing, and static artwork. Where its accessible description comes from is open, because a pack manifest no longer supplies it. The UX Principal's addition, not the owner's words: until a Voyage has its own illustration, the slot resolves as it does today.
+
+It supersedes [`voyage-atmosphere-art`](#voyage-atmosphere-art) as the art every Voyage shows. The application-wide pack selection of [runtime themes](../contracts/runtime-themes.md) is superseded for this slot only once Architecture amends that contract (the Packs row below); until then it stands.
+
+### `crew-and-voyage-art-generation`
+
+Owed before any generated art is built:
+
+| Item | Question |
+|---|---|
+| Source | What generates the art, and whether it is a paid provider call, which needs an authorization that names it |
+| When and cost | When it runs, what it costs, and what it waits on |
+| Record | Where the Engine keeps each image, with its own identity and revisions |
+| Style | How it is held to the pack's style under AD01 to AD04, AD07 and AD08 |
+| Packs | How generated or per-Voyage art enters the [runtime themes](../contracts/runtime-themes.md) resolver, and what a pick of none or a crew-pack switch does to it. This changes that contract and goes to Architecture |
+| Control | Whether a person can regenerate, replace or keep it |
+| Access | Its accessible description |
+| Motion | What "animations" covers beyond the bounded working loop the crew motion ruling allows |
+| Custom roles | The glossary and D-03 fix seven crew roles, and the Engine crew registry names free-form role slots. An amendment, through Architecture and the owner, decides how a registry role maps to a crew role |
+
+What holds meanwhile: animation follows Reduce Motion (the macOS setting now, the in-app override once built), and never shows activity the Engine has not reported.
+
+Not built yet: the four amendments.
 
 ## Focus validation (version 1)
 
