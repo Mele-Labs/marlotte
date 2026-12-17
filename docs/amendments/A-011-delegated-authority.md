@@ -1,0 +1,149 @@
+# A-011: Delegated authority for crew roles
+
+| Field | Value |
+|---|---|
+| Status | Proposed |
+| Authorized | - |
+| Closes | None |
+| Changes | docs/fleet/api.md, docs/amendments/A-010-crew-messaging.md, docs/SOURCES.md |
+
+This proposes how crew roles get authority to act in the Engine, in place of the fixed permission set and `crew.admin` in [A-010](A-010-crew-messaging.md). Until the owner accepts it, nothing below is a guarantee of the Engine API. It is the contract the authority-store work builds against, behind the same `crew_messaging` build as A-010. It names three decisions that are the owner's (see [Decisions for the owner](#decisions-for-the-owner)).
+
+## Change
+
+### Capabilities and scopes
+
+A capability is an action on a scope. A scope is `ship:<id>`, `voyage:<id>`, `role:<id>` or `app`. Capability names are open strings, `<area>.<verb>`. The Engine refuses an unknown capability, scope or mode with `bad_input`. It never treats one as granted.
+
+A role holds a capability only through an authorization. A role's name grants nothing.
+
+`crew.admin` is replaced by these capabilities:
+
+| Capability | Covers |
+|---|---|
+| `voyage.read`, `voyage.write` | As [A-009](A-009-voyage-journal.md) |
+| `threads` | `threads.*` |
+| `assignments.manage` | Dispatch, hold and reassign work; start and stop sessions |
+| `voyage.close` | Close a Voyage |
+| `crew.bind` | Give a role to a session Marlotte started; replace or remove a holder |
+| `crew.roles` | Register a role |
+| `authority.delegate` | Give another role a capability the giver holds (see [Delegation](#delegation)) |
+| `ship.settings` | Ship configuration |
+| `app.settings` | Global application settings, scope `app` |
+| `external.merge`, `external.paid_runs`, `external.release` | Actions outside the Engine that need a named authorization. The Engine records the authorization; the host performs the action |
+
+### Modes
+
+Every authorization has one mode.
+
+| Mode | Interface name | Behaviour |
+|---|---|---|
+| `automatic` | Do it | Runs and is recorded |
+| `notify` | Tell me after | Runs, is recorded, and emits `authority.used` for the owner |
+| `approval_required` | Ask me first | Creates a request and waits. The owner allows it once or declines it |
+| `prohibited` | Never | Refused with `prohibited`. The refusal has a receipt. No request is created |
+
+A mode is a setting, never a fixed rule. The owner can change any mode, including `prohibited`.
+
+### Authorizations
+
+```
+au_<ulid> {
+  grantee: <role>, capability, scope, mode,
+  kind: standing | one_time,
+  source: default | owner | delegated,
+  granted_by: owner | <role>@<epoch>, parent: au_<ulid>?,
+  not_after?, reason, created_at, revoked_at?, revoked_by?
+}
+```
+
+- **Standing** lasts until it is revoked.
+- **One-time** is consumed in the transaction that commits the action it allowed. A second use is refused with `authorization_used`. An unused one-time authorization ends when its request's binding ends, when a newer request supersedes it, or at `not_after`, 24 hours after it is given, whichever comes first.
+- **Revocation** commits at once. It cascades in the same transaction to every authorization whose `parent` chain leads to it. A call that depended on a revoked authorization is refused in its write transaction with `authorization_revoked`, the same check as `binding_ended`.
+- **Defaults.** When a role is first bound, the Engine creates its default authorizations, `source: default`. The defaults are a table the Engine ships (see [Decisions for the owner](#decisions-for-the-owner)). First mate's defaults run Voyage work, assignments, crew binding and Ship settings without asking. Other roles get `voyage.*` and `threads`, and everything else `prohibited`.
+- `not_after` is stored from the start. Enforcing idle expiry and renewal is later work and needs no schema change.
+
+### Requests
+
+Claims and escalations share one record:
+
+```
+rq_<ulid> {
+  kind: bind | grant | mode | external,
+  role, capability?, scope?, mode?, rule, session facts, code?,
+  state: pending | allowed | declined | withdrawn | superseded | expired,
+  decided_by?, receipt?
+}
+```
+
+`rule` names the authorization and mode that sent the request. A claim is a request of kind `bind`. A request is `withdrawn` when its session's binding ends or the session exits, and `superseded` when a newer claim arrives for the same role. A claim from a session Marlotte didn't start always goes to the owner with its code.
+
+### Escalation
+
+Escalation is a role gaining a capability or scope it doesn't hold, or any mode moving toward `automatic`. Only the owner can allow it. No role can allow its own escalation. The owner can't delegate the allowing of First mate's escalations to First mate. Any other attempt is refused with `escalation_requires_owner`.
+
+### Delegation
+
+A role holding `authority.delegate` may give another role an authorization within these limits. Breaking any of them is refused with `escalation_requires_owner`.
+
+| Limit | Rule |
+|---|---|
+| Subset | Only a capability the giver holds, at a scope no wider than its own |
+| Mode | No more automatic than the giver's own mode for that capability |
+| Depth | A delegated authorization can't be delegated again unless the owner allows it |
+| Rules | The giver sets the mode only on authorizations it gave. It can't change an owner-set rule or any role's own modes |
+| Revocation | Revoking the giver's authorization revokes what it delegated, in the same commit |
+
+### Attribution and audit
+
+- Every receipt names the acting caller (`agent:<role>@<ship>`), its `binding` and `epoch`, the `authorization` it used, and the `rule` it ran under (mode and source).
+- The owner is named as actor only when the owner acted. Owner receipts also carry `owner_channel` (`file` now, `signed` later), so changing the owner channel adds a value and migrates no record.
+- No operation acts on behalf of the owner, and no agent is ever given an owner credential.
+- A reversal is a new idempotent operation whose receipt names `reverses: <receipt>`. It is refused with `stale` if the target changed since. Nothing is rolled back or deleted.
+- Receipts, authorizations and requests are append-only. `authority.history { role?, capability?, since?, cursor? }` reads them by cursor.
+
+### Operations, refusals and events
+
+- Operations, all version 1:
+  - `authority.grant`, `authority.set_mode`, `authority.revoke`, `authority.request`, `authority.decide`
+  - `authority.history`, `authority.requests { state? }` (oldest first), `authority.done { since? }` (notify-mode uses)
+  - `crew.roster`: per role, its state, holder, `since`, listening, `last_reconnect_at`, and each capability with scope and mode.
+- Refusals:
+  - `prohibited`, `authorization_used`, `authorization_revoked`, `escalation_requires_owner`
+  - `request_changed`, `request_closed`, `holder_changed`
+- Events: `authority.used`, `authority.requested`, `authority.decided`, `authority.request_closed { state }`.
+
+### The interim owner channel
+
+The owner token moves from `<home>/owner.token` to `<home>/private/owner.token`. The `private/` folder is 0700 and the file is 0600. Only the app's main process reads it; the renderer never does. The crew CLI never falls back to the owner credential: a crew command without a binding is an error, and `marlotte call` sends the caller's binding.
+
+Agents are kept from Engine-private paths in two ways. Hosted crew run with deny rules on `private/`, on other roles' binding files and on `fleet.sqlite*`. Outside Claude Code sessions get the same rules from the project settings.
+
+**What this doesn't stop.** A program running as the same user without those rules can still read the file. That includes a Codex session unless its sandbox is shown to deny the path. [K6](../SOURCES.md#open-conflicts) stays open. The planned replacement is signed application identity: the Engine accepts owner operations only from the signed app, and the file is retired. That replacement needs its own amendment after the signing experiment reports.
+
+## Decisions for the owner
+
+These defaults are the owner's to rule on. Every other default is Architecture's, and the owner can change any of them later.
+
+1. Accept the interim owner channel above, with its stated residual, until signed identity replaces it.
+2. Default modes for First mate:
+   - `external.paid_runs`: `approval_required`.
+   - `external.merge`: `approval_required`, one allowance per merge.
+   - `external.release`: `prohibited`, because promotion needs the owner.
+3. Accept the contract changes above: capabilities and modes in place of A-010's fixed set and `crew.admin`, escalation, delegation, attribution, and the owner channel.
+
+## Why
+
+The owner directed, on 17 Dec 2026, that Marlotte's authorization model enable trustworthy autonomy. Authority is configurable and scoped, with four modes, standing and one-time authorizations, revocation and an audit history. No agent impersonates the owner, and no blanket restriction is permanent. Escalation needs the owner's independent approval.
+
+A-010's fixed binding set gave a role either too little to manage work or, through `crew.admin`, everything. It also had no record of which authority an action ran under. This amendment removes A-010's provisional ideas of a "never grantable" set, a declared-scope check, token rotation on every start and hidden provisional roles. Each cost the owner approvals and mitigated little.
+
+## Compatibility and migration
+
+- **Schema.** Schema 6 is additive over A-010's schema 5. Each live binding's permission set becomes standing authorizations, `source: owner`, reason `migrated`. Claims become requests of kind `bind`. No record is removed.
+- **Rollback.** Rolling back to a schema-5 Engine keeps every record. The older Engine ignores the new tables and remints `<home>/owner.token` by A-010's start rule. While rolled back there are no authority operations, so the app can't answer requests. Requests are kept until the Engine is updated again.
+- **Clients.**
+  - The `Marlotte-Owner`, `Marlotte-Binding` and `Marlotte-Caller` headers are unchanged.
+  - Callers that relied on `crew.admin` need the matching capability.
+  - The CLI's fallback from a role to the owner is removed.
+- **Tests.** Every mode, one-time consumption and expiry, cascade revocation of an in-flight call, delegation limits, escalation refusal, attribution on every receipt, and migration and rollback from a schema-5 fixture that keep every record.
