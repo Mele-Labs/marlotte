@@ -103,7 +103,7 @@ test('⌘⇧D from anywhere, until the Sitting is built: the open Voyage\'s over
   for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }]) assert.deepEqual(needsYouShortcut(v), { open: true, focus: null })
 })
 
-test('Record answer carries ⌘↵ as its shortcut, from the one label the refusal path redraws', () => {
+test('Record answer carries ⌘↵ as its shortcut', () => {
   const html = journalHTML(view({ sitting: {}, decisions: [decision('d1', 'A?')] }))
   assert.match(html, /aria-keyshortcuts="Meta\+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵<\/kbd><\/button>/)
   assert.ok(html.includes('>' + recordLabel + '</button>'))
@@ -153,6 +153,50 @@ test('answered: Needs you only while something is open; answers stay below, quie
   // An answer whose decision left the open list is quiet too, and nothing else is open.
   const gone = view({ sitting: { d9: { ...recorded, question: 'Gone?' } }, decisions: [] })
   assert.match(band(journalHTML(gone)), /data-needs-you="none"[\s\S]*<div data-settled><article data-decision="d9"><div><strong>Gone\?/)
+})
+
+// A step whose assignment has a handback waiting on the owner, recorded at `seq`.
+const handback = (id, title, hseq, extra = {}) => ({ level: 'recorded', at, id, title, status: 'in_progress',
+  assignment: { level: 'recorded', at, entry: 'as-' + id, step: id, holder: { role: 'desktop-implementer' }, checks: [],
+    handback: { level: 'recorded', at, entry: 'hb-' + id, seq: hseq, outcome: 'Done.', claims: [], commits: [], refs: [] }, ...extra } })
+
+test('handbacks: open ones need you beside the decisions, oldest first; a pressed one stays below until recorded', () => {
+  const d = decision('d1', 'A?') // seq above every handback here, so newer than both
+  const [s1, s2] = [handback('s1', 'Build the rail', 10), handback('s2', 'Lay out the overview', 5)]
+  // Open: the older handback goes inline, as a line naming its step with a button to it there.
+  const v = view({ sitting: {}, decisions: [d], steps: [s1, s2] })
+  const b = band(journalHTML(v))
+  assert.match(b, /data-needs-you="several"/)
+  const inline = b.indexOf('<p data-waiting-handback><button type="button" id="open-as-s2" data-open-handback="as-s2">Handback for step 2, Lay out the overview</button></p>')
+  const rows = b.indexOf('data-needs-rows')
+  assert.ok(inline > 0 && inline < rows, 'the oldest, a handback, is inline')
+  // A handback's row is its line, not a disclosure of the same words.
+  assert.ok(b.indexOf('id="open-as-s1"') > rows && b.indexOf('id="open-as-s1"') < b.indexOf('needs-d1'))
+  assert.doesNotMatch(b, /needs-as-/)
+  assert.equal(needsYouFocus(v), 'open-as-s2')
+  assert.equal(journalWaiting(v), '1 question and 2 handbacks wait on you in Desktop restyle')
+  // Pressed and not yet recorded: below, quiet, with how it stands; nothing open says "Nothing needs you".
+  const held = { kind: 'acceptance', state: 'held', handback: 'hb-s2', said: 'Meets the brief.' }
+  const p = view({ sitting: { 'as-s2': held }, steps: [s2] })
+  const q = band(journalHTML(p))
+  assert.match(q, /data-needs-you="none"[\s\S]*<div data-settled><p data-waiting-handback><button[^>]*>Handback for step 1, Lay out the overview<\/button><span>· Not recorded yet<\/span><\/p>/)
+  assert.doesNotMatch(q, /<h2|data-asserted/)
+  assert.equal(journalWaiting(p), '')
+  assert.equal(needsYouFocus(p), 'journal-waiting')
+  // Refused is open again.
+  const r = view({ sitting: { 'as-s2': { ...held, state: 'refused' } }, steps: [s2] })
+  assert.match(band(journalHTML(r)), /data-needs-you="one"[\s\S]*id="open-as-s2"/)
+  // Recorded, accepted or sent back: it no longer waits and isn't listed.
+  for (const over of [{ sitting: { 'as-s2': { ...held, state: 'recorded' } }, steps: [s2] },
+    { sitting: {}, steps: [handback('s2', 'Lay out the overview', 5, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Good.' } })] }]) {
+    const b2 = band(journalHTML(view(over)))
+    assert.match(b2, /data-needs-you="none"/)
+    assert.doesNotMatch(b2, /data-waiting-handback/)
+  }
+  // Read only: listed and open, named with no button, and ⌘⇧D goes to the heading.
+  const ro = view({ steps: [s2] })
+  assert.match(band(journalHTML(ro)), /data-needs-you="one"[\s\S]*<p data-waiting-handback>Handback for step 1, Lay out the overview<\/p>/)
+  assert.equal(needsYouFocus(ro), 'journal-waiting')
 })
 
 test('briefing beside the plan when there is one; the plan alone otherwise', () => {

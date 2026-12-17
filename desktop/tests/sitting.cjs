@@ -549,7 +549,7 @@ test('Waiting on you lists the handback waiting for an answer, pointing at its s
   const s = setup()
   const h = await host(s)
   const waiting = () => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
-  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button></p>`))
+  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button></p>`))
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.settle()
@@ -568,7 +568,7 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
   await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.assigned.id].state, 'held')
-  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button><span>· Not recorded yet</span></p>`))
+  assert.match(waiting(), new RegExp(`<p data-waiting-handback><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button><span>· Not recorded yet</span></p>`))
   assert.match(waiting(), new RegExp(`data-decision="${s.open.id}".*Not recorded yet\\.`, 's'), 'A held answer stays listed with its state too')
   s.mode('')
   await h.settle()
@@ -578,7 +578,7 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
 
 test('the handback under Waiting on you says how a pending accept, an unknown or an unchecked press stands', async t => {
   const line = (h, s) => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
-    .match(new RegExp(`<p data-waiting-handback><button type="button" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
+    .match(new RegExp(`<p data-waiting-handback><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
   { // An accept held for the connection is not recorded yet.
     const s = setup(), h = await host(s)
     s.mode('record-down'); t.after(() => s.mode(''))

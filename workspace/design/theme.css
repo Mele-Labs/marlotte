@@ -2216,6 +2216,17 @@ main-host.development {
 .development [data-voyage-waiting] { margin: 0; padding: var(--talk-space-8); color: var(--attention); font-size: calc(var(--talk-space-15) * var(--scale)); }
 [data-theme] .development [data-voyage-row][aria-current] { background: transparent; outline: 0; box-shadow: inset var(--talk-space-2) 0 0 var(--primary); }
 [data-theme] .development [data-voyage-row][aria-current]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+/* Beside the briefing, the status keeps the title's row only: the lines under the title
+   run the column's full width, so "Awaiting verification · Accepted by you" stays whole. */
+@media (min-width: 40.01em) {
+  .development [data-journal] article[data-step] { row-gap: 0; }
+  .development [data-journal] article[data-step] > div { display: contents; }
+  .development [data-journal] article[data-step] > div > *,
+  .development [data-journal] article[data-step] > details { grid-column: 2 / -1; }
+  .development [data-journal] article[data-step] > div > strong { grid-column: 2; grid-row: 1; }
+  .development [data-journal] article[data-step] .phase { grid-column: 3; grid-row: 1; }
+  .development [data-journal] article[data-step] .step-number { grid-row: 1; }
+}
 /* Stacked, the status follows the title instead of the whole row. */
 @media (max-width: 40em) {
   .development [data-journal] article { grid-template-columns: auto minmax(0, 1fr); }

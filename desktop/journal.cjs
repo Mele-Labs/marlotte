@@ -169,7 +169,7 @@ function fold(voyage, brief, journal, check) {
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
     return {
       entry: id, step: b.step, holder: b.holder, branch: b.branch, ...source(x),
-      handback: back && { entry: back.id, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
+      handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
         refs: refs(back.refs, check), ...source(back),
         ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
       checks,

@@ -15,7 +15,7 @@ type Assignment = Source & {
   holder: Holder
   branch?: string
   // `returned` is the owner's send-back of this handback: no work is redone by it.
-  handback?: Source & { entry: string; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string } }
+  handback?: Source & { entry: string; seq?: number; outcome: string; claims: string[]; commits: string[]; refs: Ref[]; returned?: Source & { reason: string } }
   checks: Check[]
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
@@ -414,7 +414,8 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
 // waited longest inline, the other open ones one line each. Answers already given stay below,
 // quiet, so their outcome isn't lost.
 const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
-type Card = { entry: string; question: string; html: string }
+// `row` is how an open one lists when it isn't first; without it, a disclosure of its question.
+type Card = { entry: string; question: string; html: string; row?: string }
 function band(open: Card[], settled: Card[], note: string): string {
   const quiet = settled.length ? '<div data-settled>' + settled.map(c => c.html).join('') + '</div>' : ''
   if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
@@ -425,7 +426,7 @@ function band(open: Card[], settled: Card[], note: string): string {
   return `<section data-waiting data-needs-you="${rest.length ? 'several' : 'one'}" aria-labelledby="journal-waiting">
     <h2 id="journal-waiting" tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${diamond}<span>Needs you</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
     ${first.html}
-    ${rest.length ? '<div data-needs-rows>' + rest.map(c => `<details data-evidence="needs-${e(c.entry)}" data-needs-row>
+    ${rest.length ? '<div data-needs-rows>' + rest.map(c => c.row ?? `<details data-evidence="needs-${e(c.entry)}" data-needs-row>
       <summary>${e(c.question)}</summary>${c.html}</details>`).join('') + '</div>' : ''}
     ${quiet}
     ${note}
@@ -444,22 +445,37 @@ export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]):
   return ranked.sort((a, b) => (by && by(a) !== by(b) ? by(a) - by(b) : b.i - a.i)).map(r => r.d)
 }
 
-// The owner's decisions, oldest first, split into those still open and those answered here.
-// An answer refused by the Engine is open again. Read only, every one of them is open.
-function yoursSplit(v: Extract<JournalView, { state: 'ready' }>): { open: Decision[]; settled: Decision[] } {
-  const mine = oldestFirst(v.decisions.filter(yours))
+// What needs the owner, oldest first, split into what is still open and what they answered
+// here. A decision is open until the owner's answer is recorded or held; refused, it is open
+// again. A handback is open while the Engine shows it waiting and its form is offered; once
+// pressed, it stays listed with how its press stands until that is recorded, as an answer does.
+// Read only, everything waiting is open.
+type Ready = Extract<JournalView, { state: 'ready' }>
+type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: Step; n: number; a: Assignment; mine?: Sitting })
+function needs(v: Ready): { open: Need[]; settled: Need[] } {
   const isOpen = (d: Decision) => !v.sitting || !v.sitting[d.entry] || v.sitting[d.entry].state === 'refused'
-  return { open: mine.filter(isOpen), settled: mine.filter(d => !isOpen(d)) }
+  const open: Need[] = [], settled: Need[] = []
+  for (const d of v.decisions.filter(yours)) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
+  v.steps.forEach((step, n) => {
+    const a = step.assignment, st = a && standing(a, v.sitting)
+    if (!a || !st || !st.listed) return
+    const need = { seq: a.handback!.seq, at: a.handback!.at, step, n, a, mine: st.mine }
+    ;((v.sitting ? st.open : st.waiting) ? open : settled).push(need)
+  })
+  return { open: oldestFirst(open), settled: oldestFirst(settled) }
 }
 
 // Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
-// no options. Read only, its question; with none open, "Nothing needs you".
+// no options; read only, its question. A handback first: the button that opens it in its
+// step. With none open, or nothing to press, "Nothing needs you" or the band's heading.
 export function needsYouFocus(v: JournalView | null): string | null {
   if (v?.state !== 'ready') return null
-  const [first] = yoursSplit(v).open
+  const [first] = needs(v).open
   if (!first) return 'journal-waiting'
-  if (!v.sitting) return `q-${first.entry}`
-  return first.options.length ? `answer-${first.entry}-0` : `answer-${first.entry}-text`
+  if (!('decision' in first)) return v.sitting ? `open-${first.a.entry}` : 'journal-waiting'
+  const d = first.decision
+  if (!v.sitting) return `q-${d.entry}`
+  return d.options.length ? `answer-${d.entry}-0` : `answer-${d.entry}-text`
 }
 
 // Where ⌘⇧D goes from anywhere, until pull request B builds the Sitting (sitting-shortcut).
@@ -499,7 +515,7 @@ export function journalHTML(v: JournalView | null): string {
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
   }
   const others = v.decisions.filter(d => !yours(d))
-  const { open, settled } = yoursSplit(v)
+  const { open, settled } = needs(v)
   const sitting = v.sitting
   // Answers given here whose decision has left the open list.
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
@@ -507,7 +523,14 @@ export function journalHTML(v: JournalView | null): string {
   const shared = sharedSource(records(v))
   // The briefing is the crew's own handoff and what was decided; the app writes none of it.
   const briefing = (v.handoff ? handoff(v.handoff) : '') + decided(v.decided, shared)
-  const card = (d: Decision): Card => ({ entry: d.entry, question: d.question, html: decision(d, shared, sitting) })
+  // A handback is judged in its step, beside its evidence; here it is named, with a button
+  // to it there, and how the owner's press stands until it is recorded.
+  const card = (x: Need): Card => {
+    if ('decision' in x) return { entry: x.decision.entry, question: x.decision.question, html: decision(x.decision, shared, sitting) }
+    const name = `Handback for step ${x.n + 1}, ${e(x.step.title)}`
+    const html = `<p data-waiting-handback>${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled.includes(x) ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
+    return { entry: x.a.entry, question: name, html, row: html }
+  }
   const done: Card[] = [...settled.map(card), ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
       html: p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p) }))]
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
@@ -546,8 +569,8 @@ export function journalRow(v: JournalView | null): string {
 // read only or not, as a question does.
 export function journalWaiting(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
-  const n = yoursSplit(v).open.length
-  const h = v.steps.filter(s => { const st = s.assignment && standing(s.assignment, v.sitting); return st && (v.sitting ? st.open : st.waiting) }).length
+  const { open } = needs(v)
+  const n = open.filter(x => 'decision' in x).length, h = open.length - n
   const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} handback${h === 1 ? '' : 's'}` : ''].filter(Boolean)
   if (!said.length) return ''
   return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(v.voyage.title)}`
