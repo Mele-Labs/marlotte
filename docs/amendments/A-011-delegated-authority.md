@@ -45,7 +45,7 @@ Every authorization has one mode. The modes are ordered, from least to most auto
 | `automatic` | Do it | Runs and is recorded |
 | `notify` | Tell me after | Runs, is recorded, and emits `authority.used` for the owner |
 | `approval_required` | Ask me first | Creates a request and waits. The owner allows it once or declines it |
-| `prohibited` | Never | Refused with `prohibited`. The refusal has a receipt. No request is created |
+| `prohibited` | Never | Refused with `prohibited`. The refusal has a receipt, within CM7's rate bound (below). No request is created |
 
 A mode is a setting, never a fixed rule. The owner can change any mode, including `prohibited`.
 
@@ -58,15 +58,20 @@ au_<ulid> {
   source: default | owner | delegated | migrated,
   granted_by: owner | <role>@<epoch>, parent: au_<ulid>?,
   conditions?, request?: rq_<ulid>, subject_digest?,
-  not_after?, held?, reason, created_at, revoked_at?, revoked_by?
+  not_after?, held?, replaces?: au_<ulid>,
+  reason, created_at, revoked_at?, revoked_by?
 }
 ```
 
 - **Standing** lasts until it is revoked.
-- **One-time** comes from an allowed request. It carries that `request` and the `subject_digest` of what was allowed: for a merge the repository, base and head commit; for a paid session the provider, account and amount; for a release the artifact's digest. A use whose subject differs is refused with `request_changed`. It is consumed in the transaction that commits the use it allowed. A second use is refused with `authorization_used`. An unused one-time authorization ends when its request's binding ends, when a newer request supersedes it, or at `not_after`, 24 hours after it is given, whichever comes first.
+- **One-time** comes from an allowed request. It carries that `request` and the `subject_digest` of what was allowed: for a merge the repository, pull request and head commit; for a paid session the provider, account, amount and session id; for a release the artifact's digest. A use whose subject differs is refused with `request_changed`. It is consumed in the transaction that commits the use it allowed. A second use is refused with `authorization_used`. An unused one-time authorization ends at the first of these:
+  - its request's binding ends: it is revoked with `revoked_by: binding_ended`;
+  - a newer request for the same role, capability, scope and subject is raised: it is revoked with `revoked_by: superseded`;
+  - `not_after`, 24 hours after it is given: a use after that is refused with `authorization_expired`.
+- **Replacement.** An authorization row is never edited, apart from setting `revoked_at` and `revoked_by` once. A mode change, a clamp or a release from hold revokes the row, with `revoked_by` naming that operation, and creates a successor in the same commit whose `replaces` names it. Replacement isn't a revocation for the cascade: the parent's children are replaced in the same commit by successors whose `parent` is the new row.
 - **Revocation** commits at once. It cascades in the same transaction to every authorization whose `parent` chain leads to it. A call that depended on a revoked authorization is refused in its write transaction with `authorization_revoked`, the same check as `binding_ended`.
 - **Conditions** are typed per capability and checked at the commit that uses the authorization. A condition kind that isn't in the registry fails closed. Merges and paid sessions use them (below).
-- **Held** authorizations exist but grant nothing until the owner reviews them (see [Compatibility and migration](#compatibility-and-migration)).
+- **Held** authorizations exist but grant nothing until the owner reviews them (see [Compatibility and migration](#compatibility-and-migration)). A use is refused with `authorization_held`. The owner releases one by replacing it with a successor that isn't held.
 - **Expiry.** `not_after` is stored from the start. Enforcing idle expiry and renewal is later work and needs no schema change.
 
 ### Defaults
@@ -85,7 +90,7 @@ When a role is first bound, the Engine creates its default authorizations, `sour
 
 Every other role gets `voyage.*` and `threads` as `automatic`, and `external.release` as `approval_required`, so that it can ask. Everything else is `prohibited`.
 
-A claim from a session Marlotte didn't start, and any change to a role's own rules, always go to the owner.
+A claim from a session Marlotte didn't start, and any change that moves a role's own rules toward `automatic`, always go to the owner.
 
 ### Merges
 
@@ -99,7 +104,7 @@ First mate merges a routine change and tells the owner afterwards. The Engine al
 
 **Who gathers the facts.** The host gathers the facts from the forge at that head commit and records them with refs. The requesting role never supplies them. The Engine checks that every fact is present, that each names the same head and base commit, and that none fails. It doesn't query the forge itself. A missing or failing fact makes the use `approval_required`; it is never treated as routine. The facts and refs are carried on `authority.used`.
 
-**How the host merges.** The host merges only that head commit, with the forge's head-commit match (`gh pr merge --match-head-commit <head>`), and never with an override of a required check. Before merging, the host checks that the base branch is still at the recorded base commit. If it has moved, the facts are stale: the host gathers them again for the new base, and a one-time authorization for the old pair is refused with `request_changed`. Marlotte doesn't rely on the forge's strict up-to-date setting for this. The forge credential that merges should be held outside agent sessions. **Gap:** today agents use the owner's own `gh` and SSH credentials, so a session could merge without the Engine. Nothing in this amendment stops that. It stays open beside [K6](../SOURCES.md#open-conflicts) until the merge credential moves to the host.
+**How the host merges.** The host merges only that head commit, with the forge's head-commit match (`gh pr merge --match-head-commit <head>`), and never with an override of a required check. Before merging, the host checks that the base branch is still at the recorded base commit. If it has moved, the facts are stale and the host gathers them again for the new base. If they still pass and the pull request's diff is unchanged, the use goes ahead, and an owner's one-time allowance for that head still stands: the base is in the recorded facts, not in the one-time subject. Otherwise the use is `approval_required` again. Marlotte doesn't rely on the forge's strict up-to-date setting for this. The forge credential that merges should be held outside agent sessions. **Gap:** today agents use the owner's own `gh` and SSH credentials, so a session could merge without the Engine. Nothing in this amendment stops that. It stays open beside [K6](../SOURCES.md#open-conflicts) until the merge credential moves to the host. **Gap:** A-010 gives the host no caller identity of its own, so the Engine can't yet tell the host from a role, and "the requesting role never supplies the facts" can't be enforced. `authority.use`, `authority.outcome` and `authority.usage` become host-only once that identity exists.
 
 **Consequential changes** are `approval_required`. A change is consequential if any of these holds:
 
@@ -108,7 +113,7 @@ First mate merges a routine change and tells the owner afterwards. The Engine al
 3. First mate declares it consequential: it touches permissions, security, stored data or previously approved product direction.
 4. A reviewer's finding marks it consequential.
 
-First mate's declaration, routine or consequential, and its one-line reason are recorded in the use and its receipt. Any of the four marks it consequential. A declaration of routine never overrides a path, a label or a finding. Shortening the consequential list, or removing a label, is an escalation and needs the owner.
+First mate's declaration, routine or consequential, and its one-line reason are recorded in the use and its receipt. Any of the four marks it consequential. A declaration of routine never overrides a path, a label or a finding. Narrowing the consequential list is an escalation (below). The label counts when it is on the pull request as the host gathers the facts. Removing it isn't controlled: while agents use the owner's forge account, the forge can't say who removed it.
 
 **The charter.** This doesn't relax it. A standing authorization that names `external.merge` is the named authorization the charter requires for merging. Required checks are never bypassed.
 
@@ -120,7 +125,7 @@ A paid session needs a standing `external.paid_runs` authorization with conditio
 - **Within the budget** a session starts in the authorization's mode, `notify` by default.
 - **Usage** rows are never deleted or changed: `usage { authorization, session, amount, unit, source, recorded_at }`. The host records each session's usage from the provider's reports, never the session's own role. The counted total is the sum for the current period, against the root authorization of any delegated chain.
 - **Exceeding:** a start is refused with `budget_exceeded` when the counted total has reached the limit. The refusal raises an `approval_required` request to raise or extend the budget. When a running session reaches the limit, the host holds its new turns and raises the same request. The host doesn't stop a turn already in progress, so the counted total can pass the limit by at most one in-flight turn per concurrent session.
-- **Fails closed.** Usage that is unknown, late past the provider's reporting window, or in a unit that isn't the budget's holds the session and raises a request. It is never counted as zero.
+- **Fails closed.** Usage that is unknown, still missing when the host's usage poll for that turn completes, or in a unit that isn't the budget's holds the session and raises a request. It is never counted as zero.
 
 ### Release promotion
 
@@ -131,7 +136,7 @@ A paid session needs a standing `external.paid_runs` authorization with conditio
 The Engine never performs an external action. For `external.*`:
 
 1. The host records the use with `authority.use { capability, scope, subject, facts }`. The Engine checks the authorization, consumes a one-time authorization in the same commit, and returns a use receipt. This happens before the host acts.
-2. The host acts, then records the outcome with `authority.outcome { use, outcome: succeeded | failed | unknown, refs }`.
+2. The host acts, then records the outcome with `authority.outcome { use, outcome: succeeded | failed | unknown, refs }`. A use with no outcome 15 minutes after it was recorded is `unknown`.
 3. An `unknown` outcome is reconciled, never requested again. For a merge, the host checks whether the head commit is on the base branch. For a paid session, it reads the provider's usage. For a release, it reads the release channel. The reconciled outcome is recorded as a new outcome naming the earlier one.
 
 ### Requests
@@ -151,7 +156,7 @@ rq_<ulid> {
 - `rule` names the authorization and mode that sent the request. `subject` and `facts` are what the owner is asked about, such as a merge's head commit and its recorded facts. `conditions` are those proposed for the authorization, such as a budget.
 - A claim is a request of kind `bind`.
 - **Withdrawn:** its session's binding ends or the session exits.
-- **Superseded:** a newer request arrives for the same role, capability, scope and subject.
+- **Superseded:** while it is pending, a newer request arrives for the same role, capability, scope and subject. A request that is no longer pending is never superseded.
 - **Expired:** still pending at `not_after`, 24 hours after it was raised.
 - A claim from a session Marlotte didn't start always goes to the owner with its code.
 
@@ -162,7 +167,8 @@ Escalation is any of these, for any role:
 - gaining a capability or scope it doesn't hold;
 - a mode of its own authorizations moving toward `automatic`;
 - loosening a condition (budget, period, provider, account or `not_after`);
-- a one-time authorization becoming standing.
+- a one-time authorization becoming standing;
+- narrowing the Ship's consequential list.
 
 Only the owner can allow an escalation. No role can allow its own. Any other attempt is refused with `escalation_requires_owner`.
 
@@ -171,7 +177,7 @@ Not escalation:
 - **Delegation within the limits** below. The receiving role gains only what the giver already holds.
 - **Lowering one's own mode** toward `prohibited`, which any role may do.
 
-**Binding is checked as escalation.** Anyone but the owner who binds a session to role R is refused with `escalation_requires_owner` if any of R's authorizations exceed the caller's own: by capability, scope, mode or conditions. `crew.bind` can't be delegated without the owner.
+**Binding is checked as escalation.** Anyone but the owner who binds a session to role R is refused with `escalation_requires_owner` if any of R's authorizations, counting the defaults that binding would create, exceed the caller's own: by capability, scope, mode or conditions. `crew.bind` can't be delegated without the owner.
 
 ### Delegation
 
@@ -182,14 +188,14 @@ A role holding `authority.delegate` may give another role an authorization withi
 | Subset | Only a capability the giver holds, at a scope no wider than its own |
 | Mode | No more automatic than the giver's own mode for that capability |
 | Conditions | Never looser than the parent's: same provider and account, a limit no higher, a period no longer, `not_after` no later. Usage under a delegated paid authorization counts against the root budget |
-| Kind | Standing only from a standing parent |
+| Kind | Standing only, from a standing parent. One-time authorizations can't be delegated |
 | External | `external.*` is delegated only at `approval_required`. Release is never delegated by a role |
 | Depth | A delegated authorization can't be delegated again unless the owner allows it |
-| Rules | The giver sets the mode only on authorizations it gave. It can't change an owner-set rule or any role's own modes |
+| Rules | The giver sets the mode only on authorizations it gave. It can't move an owner-set rule, or any role's own modes, toward `automatic` |
 
 - `parent` is the giver's authorization for the same capability that the delegation was checked against.
 - **Revoking** a parent revokes its children in the same commit.
-- **Narrowing** a parent's mode or scope clamps its children in the same commit. A child's mode drops to no more than the parent's new mode. A child whose scope falls outside the parent's new scope is revoked.
+- **Narrowing** a parent's mode or scope clamps its children in the same commit, by replacement. A child's successor has a mode no more automatic than the parent's new mode. A child whose scope falls outside the parent's new scope is revoked.
 - **Revoking `authority.delegate`** stops further delegation but doesn't cascade. What was delegated hangs from the capability authorizations, not from `authority.delegate`. The owner revokes those directly, or revokes the parent.
 
 ### Attribution and audit
@@ -198,13 +204,13 @@ A role holding `authority.delegate` may give another role an authorization withi
 - The owner is named as actor only when the owner acted. Owner receipts also carry `owner_channel` (`file` now, `signed` later), so changing the owner channel adds a value and migrates no record.
 - No operation acts on behalf of the owner, and no agent is ever given an owner credential.
 - A reversal is a new idempotent operation whose receipt names `reverses: <receipt>`. It is refused with `stale` if the target changed since. Nothing is rolled back or deleted.
-- Receipts, authorizations, requests, uses, outcomes and usage are never deleted. A receipt, use, outcome or usage row never changes. An authorization's `revoked_at` and `revoked_by`, and a request's `state`, `decided_by` and `receipt`, are each set once, when it leaves `pending` or is revoked, and never changed again. `authority.history { role?, capability?, since?, cursor? }` reads them by cursor.
+- Receipts, authorizations, requests, uses, outcomes and usage are never deleted. A receipt, use, outcome or usage row never changes. An authorization's only change is setting `revoked_at` and `revoked_by` once; every other change is a successor row (see Replacement). A request's `state`, `decided_by` and `receipt` are set once, when it leaves `pending`, and never changed again. `authority.history { role?, capability?, since?, cursor? }` reads them by cursor.
 
 ### Operations, refusals and events
 
 - Operations, all version 1:
-  - `authority.grant`, `authority.set_mode`, `authority.revoke`, `authority.request`, `authority.decide`
-  - `authority.use`, `authority.outcome`, `authority.usage` (host only)
+  - `authority.grant`, `authority.set_mode` (by replacement), `authority.revoke`, `authority.request`, `authority.decide`
+  - `authority.use`, `authority.outcome`, `authority.usage`: the host's, and host-only once the host has a caller identity (see the gap under Merges)
   - `authority.history`, `authority.requests { state? }` (oldest first), `authority.done { since? }` (notify-mode uses)
   - `crew.roster`: per role, its state, holder, `since`, listening, `last_reconnect_at`, and each capability with scope and mode.
 - Refusals:
@@ -214,20 +220,23 @@ A role holding `authority.delegate` may give another role an authorization withi
 | `forbidden`, `reason` `no_authorization` | No authorization for the capability and scope |
 | `prohibited` | The authorization's mode is `prohibited` |
 | `authorization_used` | A one-time authorization was already consumed |
-| `authorization_revoked` | The authorization was revoked before the use committed |
+| `authorization_revoked` | The authorization was revoked before the use committed, including by its binding ending or by supersession |
 | `escalation_requires_owner` | A non-owner attempted an escalation, or broke a delegation limit |
 | `budget_exceeded` | A paid start when the counted total has reached the limit |
-| `request_changed` | The use's subject or facts differ from what the owner allowed, or a decision names a request revision that is no longer current |
+| `request_changed` | The use's subject differs from what the owner allowed |
 | `request_closed` | A decision or withdrawal names a request that is no longer `pending` |
-| `holder_changed` | The request's role is now held by a different binding or epoch than the one that raised it |
+| `holder_changed` | A decision allows a `bind` request for a role whose holder changed after the request was raised. (A request whose own session's binding ended is withdrawn, and a decision on it gets `request_closed`.) |
+| `authorization_held` | The authorization is held for the owner's review |
+| `authorization_expired` | A one-time authorization was used after its `not_after` |
 | `stale` | A reversal names a target that changed since the receipt it reverses |
 | `bad_input` | A write names a value not in the Engine's registry, or is malformed |
 
+- Refusal receipts are rate-bounded as in [A-010](A-010-crew-messaging.md)'s CM7: up to 5 a minute per token and 60 a minute per reason. Past that, the reply carries a receipt with no id and nothing is stored.
 - Events: `authority.used` (with facts and refs for external uses), `authority.requested`, `authority.decided`, `authority.request_closed { state }`, `authority.outcome`.
 
 ### The interim owner channel
 
-The owner token moves from `<home>/owner.token` to `<home>/private/owner.token`. The `private/` folder is 0700 and the file is 0600. Only the app's main process reads it; the renderer never does. The schema-6 migration removes the old-location file once the new one is written and flushed. The crew CLI never falls back to the owner credential: a crew command without a binding is an error, and `marlotte call` sends the caller's binding.
+The owner token moves from `<home>/owner.token` to `<home>/private/owner.token`. The `private/` folder is 0700 and the file is 0600. Only the app's main process reads it; the renderer never does. The schema-6 migration removes the old-location file once the new one is written and flushed. If a crash leaves both files, the next start removes the old one before it serves. The crew CLI never falls back to the owner credential: a crew command without a binding is an error, and `marlotte call` sends the caller's binding.
 
 **Protected paths.** `<home>/private/`, `<home>/owner.token`, other roles' binding files and `fleet.sqlite*`. Agents are kept from them in two layers, and both are required:
 
@@ -236,7 +245,7 @@ The owner token moves from `<home>/owner.token` to `<home>/private/owner.token`.
 
 **Who may roll back.** A rollback restores A-010's broader authority, `crew.admin` included. Only the owner may run `upgrade` or `rollback`, from the app or from outside any agent session.
 
-**What this doesn't stop.** A program running as the same user without both layers can still read the file. That includes a hosted session whose sandbox is off or bypassed, and a Codex session unless its sandbox is shown to deny the path. [K6](../SOURCES.md#open-conflicts) stays open. The planned replacement is signed application identity: the Engine accepts owner operations only from the signed app, and the file is retired. That replacement needs its own amendment after the signing experiment reports.
+**What this doesn't stop.** A program running as the same user without both layers can still read the file. That includes a hosted session whose sandbox is off or bypassed, and a Codex session unless its sandbox is shown to deny the path. **Gap:** for sessions the crew host doesn't run, both layers come from project settings, which an agent can edit in its own worktree. `.claude/settings*.json` is on the consequential list, but a local edit takes effect without a merge. The interim mitigation is managed settings, or protecting writes to those files. [K6](../SOURCES.md#open-conflicts) stays open. The planned replacement is signed application identity: the Engine accepts owner operations only from the signed app, and the file is retired. That replacement needs its own amendment after the signing experiment reports.
 
 ## Why
 
@@ -298,7 +307,8 @@ A-010's fixed binding set gave a role either too little to manage work or, throu
   - The restored Engine mints an owner token at `<home>/owner.token` by A-010's start rule. That happens only because the old file is gone. It never reads the `private/` file.
   - While rolled back there are no authority operations, and the app can't answer requests.
 - **Upgrading again after a rollback.** Nothing from the export is restored silently.
-  - The schema-5 rows migrate afresh, and their authorizations are `held` until the owner reviews them.
+  - The Engine knows it is upgrading again when `H/upgrade/` holds an earlier `store.post-upgrade` whose manifest records an upgrade to schema 6.
+  - The schema-5 rows migrate afresh. Their authorizations, and any defaults created for roles already bound, are `held` until the owner reviews them.
   - No paid session starts until the owner establishes its budget again.
   - Importing the export is a separate, owner-run step.
 - **Clients.**
@@ -306,9 +316,9 @@ A-010's fixed binding set gave a role either too little to manage work or, throu
   - Callers that relied on `crew.admin` need the matching capability.
   - The CLI's fallback from a role to the owner is removed.
 - **Tests.**
-  - Modes and authorizations: every mode and the mode order; one-time consumption, subject mismatch and expiry; cascade revocation of an in-flight call; clamping children when a parent narrows.
-  - Escalation and delegation: every delegation limit, each escalation refusal, binding refused when the role exceeds the binder, and `forbidden` with no authorization.
-  - Merges: each missing or failing fact, each of the four consequential marks, a renamed path, a head commit that moved, and a base branch that moved.
+  - Modes and authorizations: every mode and the mode order; one-time consumption, subject mismatch, supersession and expiry; replacement on mode change, clamp and release from hold; cascade revocation of an in-flight call; clamping children when a parent narrows.
+  - Escalation and delegation: every delegation limit, each escalation refusal, binding refused when the role, with its defaults, exceeds the binder; one-time delegation refused; and `forbidden` with no authorization.
+  - Merges: each missing or failing fact, each of the four consequential marks, a renamed path, a head commit that moved, and a base branch that moved with the facts still passing and with them failing.
   - External uses: use before action, each outcome, and reconciling `unknown` without a new request.
   - Paid sessions: budget refusal, the hold at the limit, and failing closed on unknown usage or a unit mismatch.
   - Attribution on every receipt.
