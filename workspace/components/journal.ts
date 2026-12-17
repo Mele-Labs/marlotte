@@ -244,7 +244,7 @@ const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 // (bad_input, supervised_is_engine_only, provider_store, internal) means the app sent
 // something it never should, so no reason is shown. already_superseded is shown as stale.
 const refusal = new Map([
-  ['idempotency_key_reused', ', because an earlier answer from this app used the same key. Try again.'],
+  ['idempotency_key_reused', ', because it matched an earlier answer from this app. Try again.'],
   ['not_found', ', because this Voyage or question is no longer in the journal.'],
   ['forbidden', ', because this app isn’t allowed to record answers here.'],
   ['too_large', ', because the answer is too long. Shorten it and try again.'],

@@ -322,7 +322,7 @@ test('a refusal says so and gives the form back', async () => {
   const v = h.read()
   assert.equal(v.sitting[s.asked.id].state, 'refused')
   const html = journalHTML(v)
-  assert.match(html, /The Engine refused it, because an earlier answer from this app used the same key\. Try again\./)
+  assert.match(html, /The Engine refused it, because it matched an earlier answer from this app\. Try again\./)
   assert.match(html, new RegExp(`data-sitting="${s.asked.id}"`), 'The answer can be given again')
   // A new press is a new action with a new key.
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
@@ -618,7 +618,7 @@ test('a refused answer shows its choice once, still chosen, with the Engine\'s r
   const html = journalHTML(h.read())
   const card = html.match(new RegExp(`<article data-decision="${s.asked.id}">[\\s\\S]*?</article>`))[0]
   assert.match(card, /value="Wait for review" data-draft checked>/)
-  assert.match(card, /The Engine refused it, because an earlier answer from this app used the same key\. Try again\./)
+  assert.match(card, /The Engine refused it, because it matched an earlier answer from this app\. Try again\./)
   assert.doesNotMatch(card, /data-said/, 'Not quoted again under the checked option')
   assert.equal(card.match(/Wait for review/g).length, 2, 'The option, by its value and its label, and nowhere else')
 })
@@ -629,7 +629,7 @@ test('a refusal shows a reason only for a code this screen can meet, in plain wo
     sitting: { ve_x: { state: 'refused', kind: 'decision', question: 'Ship it?', said: 'Fine', ...(reason ? { reason } : {}) } } })
   const line = reason => journalHTML(view(reason)).match(/<p data-sitting-state="refused"[^>]*>([\s\S]*?)<\/p>/)[1]
   for (const [code, words] of [
-    ['idempotency_key_reused', 'because an earlier answer from this app used the same key. Try again.'],
+    ['idempotency_key_reused', 'because it matched an earlier answer from this app. Try again.'],
     ['not_found', 'because this Voyage or question is no longer in the journal.'],
     ['forbidden', 'because this app isn’t allowed to record answers here.'],
     ['too_large', 'because the answer is too long. Shorten it and try again.'],
