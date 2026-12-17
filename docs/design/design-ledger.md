@@ -77,7 +77,7 @@ Every entry has these fields:
 | 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art`, as the art every Voyage shows; the app-wide pack selection once Architecture amends runtime themes | Owner, UX Principal session, 2026-12-17 |
 | 25 | `crew-and-voyage-art-generation` | open-question | open | Nothing | UX Principal, from the two entries above |
 | 26 | `desktop-target` | amendment | approved | The desktop app's current Voyage view and Sitting presentation, which followed no reference | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage `desktop-sitting` |
-| 26 | `desktop-navigation` | amendment | approved | Nothing (the Ship study's return row was never approved) | Owner, UX Principal session, 2026-12-17 |
+| 26 | `desktop-navigation` | amendment | approved | Nothing (the Ship study's return row was never approved; v23 already removes it) | Owner, UX Principal session, 2026-12-17 |
 | 26 | `desktop-overview-panels` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 26 | `ship-switcher` | amendment | approved | Nothing approved (mock 3.1's rail card is a step-5 mock) | Owner, UX Principal session, 2026-12-17 |
 
@@ -619,17 +619,26 @@ Not built yet: the four amendments.
 
 ## Desktop target and owner rulings (version 26)
 
-The owner ruled the target to First mate on 17 Dec 2026, and answered the rest in the UX Principal session the same day while reviewing mocks 1 to 3.1 of the desktop shell and Voyage overview. Each question and option description below is what the owner saw. The reference screens are in [references/desktop/](references/desktop/); they are simulated captures and carry no approval of their data or controls. How to build to these entries is in [desktop-composition.md](desktop-composition.md).
+The owner ruled the target to First mate on 17 Dec 2026, and answered the rest in the UX Principal session the same day while reviewing mocks 1 to 3.1 of the desktop shell and Voyage overview. Each question and option description below is what the owner saw. Additions of the UX Principal's own are marked as such. The reference screens are in [references/desktop/](references/desktop/); they are simulated captures and carry no approval of their data or controls. How to build to these entries is in [desktop-composition.md](desktop-composition.md).
 
 ### `desktop-target`
 
-The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview and review, and the Ship study for Ship home. Both restate approved work in sentence case: `final_10a`, `final_10b` and 10E for the compositions, and `accepted_04`, `accepted_06` and `accepted_07` for the action card, the receipt and the navigation shell. Where a prototype detail disagrees with a step 1 entry, the entry wins:
+Earlier that day the owner had written to First mate: "The UX in the app is terrible though and doesn't match any of the prototypes that we put together previously". First mate then asked, in entry 144 of Voyage `desktop-sitting` (`ve_01MA1B8RGDTQPQZQPDK1Y5XMYZ`): "Which design should the desktop app follow from now on?" The owner chose "Your prototypes (Recommended)". The Engine holds the decision as resolved.
+
+The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview, the Sitting and review, and the Ship study for Ship home. The UX Principal's reading, not the owner's words: "your prototypes" means these two, and covers V-04's consultation view, which is the Sitting.
+
+The UX Principal's additions:
+
+- Both prototypes restate approved work in sentence case: `final_10a`, `final_10b` and 10E for the compositions, and `accepted_04`, `accepted_06` and `accepted_07` for the action card, the receipt and the navigation shell.
+- Where a prototype detail disagrees with a step 1 entry, the entry wins:
 
 | Prototype detail | Step 1 entry that wins |
 |---|---|
 | The Ship study's return row inside a Voyage | The v23 top-row path, and [`desktop-navigation`](#desktop-navigation) |
 | V-04's Needs you at the head of the right column | [`needs-you-top-band`](#needs-you-top-band) |
 | A Ship card at the top of the rail (mock 3.1) | [`ship-switcher`](#ship-switcher) |
+
+- Simulated controls and data in the prototypes carry no approval. [desktop-composition.md](desktop-composition.md#references-for-each-surface) lists what is not adopted from them.
 
 It supersedes the desktop app's current Voyage view and Sitting presentation, which followed no reference. It approves no other part of either prototype.
 
@@ -651,9 +660,11 @@ The first restyled overview has the Needs you band, First mate's briefing, the f
 
 ### `ship-switcher`
 
-On a screenshot of mock 3.1's rail card ("Marlotte", "Ship", a chevron), the owner wrote: "Just FYI: The "Marlotte" dropdown here was supposed to be moved to the top row where it says "Marlotte"". The independent review of mock 2 had asked for the same: make the Ship crumb the switcher and drop the card.
+On a screenshot of mock 3.1's rail card ("Marlotte", "Ship", a chevron), the owner wrote: "Just FYI: The ‘Marlotte’ dropdown here was supposed to be moved to the top row where it says ‘Marlotte’". The owner's words had double quotes around Marlotte; they are shown here as single quotes. The independent review of mock 2 had suggested the same.
 
-There is one Ship switcher: the first crumb of the top-row path, the Ship's name, a button with a chevron that opens the Ship menu, with a visible focus ring and keyboard access. The rail has no Ship card, and Ship places come first in it. The owner's "Keep as is" answer on mock 2, under [`desktop-navigation`](#desktop-navigation), concerned the open Voyage's views in the rail, not the card. It supersedes nothing approved: mock 3.1 is a step-5 mock.
+There is one Ship switcher: the first crumb of the top-row path, the Ship's name, a button with a chevron that opens the Ship menu. The rail has no Ship card, and Ship places come first in it. The owner's "Keep as is" answer on mock 2, under [`desktop-navigation`](#desktop-navigation), concerned the open Voyage's views in the rail, not the card. It supersedes nothing approved: mock 3.1 is a step-5 mock.
+
+The UX Principal's addition: the switcher shows a visible focus ring and works from the keyboard.
 
 Not built yet: the four amendments. The app's current top row already has a Ship button; the rail and the Voyage overview do not follow this target.
 

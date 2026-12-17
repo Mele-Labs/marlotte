@@ -8,71 +8,137 @@ Read in the source on 17 Dec 2026, at `d2ccd65`.
 
 | Part | Where | What it does now |
 |---|---|---|
-| Page skeleton | `desktop/package.mjs`, the `index.html` it emits | `header`, then `.shell` with `nav` and `main`; Home has a return button (`data-return`) |
-| Top row and rail | `workspace/components/desktop.ts`, `frame` | A Ship button with a chevron and the Ship menu, then `/` and the current place. The rail lists Home and Conversations |
-| Page logic | `workspace/browser/development.ts` | Places, the Voyage rows, the return button and the journal view |
-| Voyage view | `workspace/components/journal.ts`, `journalHTML` | Title, goal, a meta line, "Waiting on you", the plan, other open decisions, the handoff and what was decided |
+| Page skeleton | `desktop/package.mjs`, the `index.html` it emits | `header`, then `.shell` with `nav` and `main`. Home has a "Continue working" entry (`data-return`) |
+| Top row and rail | `workspace/components/desktop.ts`, `frame` | A Ship button with the emblem, a chevron and the Ship menu, then `/` and the current place. The rail lists Home and Conversations |
+| Page logic | `workspace/browser/development.ts` | Places, the Voyage rows, the Continue working entry and the Voyage view. `attachJourney` has four modes: `journal`, `operator`, `buildPlan` and the page labels fallback |
+| Voyage view | `workspace/components/journal.ts`, `journalHTML` | See [today's sections](#todays-sections-and-where-they-go) |
 | Voyage rows | `journal.ts`, `journalRow` and `voyageRow` | A row per Voyage with a status line and a chevron |
+| Desktop bridge | `desktop/preload.cjs` | Preferences, the draft, the turn and the menu. No roster or artifact call |
 | Tokens | `workspace/design/theme.css` | Both themes; the `--desk-*` sizes are the desktop's |
 | Helpers | `workspace/design/ui.ts` | `button`, `icon`, `portrait`, `emblem`, `escape` |
 
 `workspace/components/workspace.ts` draws the browser fixture page, not the desktop app. Don't restyle it for this work.
+
+Pull request A restyles the `journal` mode. The `operator`, `buildPlan` and page labels modes take the new top row and rail, with their path as Ship / place, and keep their content as it is.
 
 ## Pull request A: the shell
 
 **Top row** ([`desktop-navigation`](design-ledger.md#desktop-navigation), [`ship-switcher`](design-ledger.md#ship-switcher)).
 
 - One path: Ship / Voyage / view, for example "Marlotte / Desktop restyle / Overview". Outside a Voyage it is Ship / place.
-- The first crumb is the Ship switcher: the Ship's name and a chevron, a button that opens the Ship menu. `frame` already draws this button; keep it and its menu, and make the path follow it.
+- The first crumb is the Ship switcher. `frame` already draws it: keep the button, its emblem (inside the switcher, not a crumb of its own), its chevron and its menu, and make the path follow it.
+- Keep the menu's keyboard behaviour in `development.ts`: Down or Up opens it on the first or last item, the arrows cycle, Escape closes it and returns focus to the switcher, and a press outside closes it.
+- Keep the menu's items as they are. A list of Ships waits until there is more than one Ship.
 - The Voyage crumb is a button that opens the Voyage's overview. The last crumb is plain text with `aria-current="page"`.
-- The references show search with ⌘K at the right. It opens the command palette, which is not built, so leave it out of the desktop's top row until the palette exists.
+- Search with ⌘K opens the command palette, which is not built. Leave it out of the top row until the palette exists.
 
 **Rail.**
 
 | Order | Group | Rows |
 |---|---|---|
 | 1 | Ship places | Home, Conversations and the other places the app has today. No Ship card above them |
-| 2 | Voyages | The open Voyage first, expanded into its views: Overview, Conversation, Review. Every other Voyage is one line: status glyph, then title |
-| 3 | Crew | At the foot: portrait, name and role for each crew member the Engine lists |
+| 2 | Voyages | In the Engine's list order. The open Voyage expands in place into its views (Overview and Conversation; Review once pull request B builds it). Every other Voyage is one line: status glyph, then title |
+| 3 | Crew | Not in pull request A: the desktop bridge has no roster call. See [Open](#open-dont-settle-these-in-code) |
 
-- There is no return row. Remove `data-return` from Home once the rail and path reach the same places.
-- A Voyage's status glyph comes from the status the Engine records for it, never from the app's guess. Each glyph has an accessible name, the status word ("Running", "Waiting on you", "Done", "Not started", "Held").
-- A view that doesn't exist yet in the app (Review, until pull request B) is not shown. Don't add an empty view to fill the rail.
+Opening a Voyage moves no other row.
 
-**Narrow window**, below 1024 pt. The rail collapses behind a toggle at the left of the top row and opens over the content with a scrim. While it is open, the content behind is inert and Escape closes it, returning focus to the toggle.
+A Voyage row shows only the status the Engine records, in the app's existing words (`voyageText` in `journal.ts`):
+
+| Engine status | Word and glyph |
+|---|---|
+| `open` | None, as today |
+| `held` | "On hold" |
+| `done` | "Done" |
+| `archived` | "Archived" |
+
+`voyage.list` carries no waiting count, so no row in the list claims that a Voyage waits on the owner. The open Voyage's row may show the waiting glyph, from its own journal (`journalWaiting`), named "Waits on you". Other rows show it only once the Engine lists a waiting count.
+
+A view that doesn't exist yet in the app is not shown. Don't add an empty view to fill the rail.
+
+**Remembered place.** The [v23 location direction](workspace-refinements.md) removes the return row but keeps its remembered-place behaviour. So:
+
+- There is no return row inside a Voyage.
+- Home in the rail opens Ship home. Its "Continue working" entry is how the app returns to remembered Ship work, so it stays, with what it restores today.
+- A Voyage row reopens that Voyage on the view it was last on.
+
+**Narrow window.** From [`voyage-slice-rulings-2026-12-10-round-2`](design-ledger.md#voyage-slice-rulings-2026-12-10-round-2), ruling 1, and `accepted_07`'s drawer:
+
+- Below 1024 pt the rail becomes an overlay and keeps its saved width.
+- A toggle at the left of the top row and ⌘\ open and close it.
+- While it is open, a scrim covers the content, the content is inert, and Escape closes it and returns focus to the toggle.
+- The overview's columns stack at 768.
 
 **Tokens.** Use the `theme.css` roles. Add a size to the `--desk-*` set only where none fits, and name it for its role.
 
+## Ship home
+
+Pull request A changes only Ship home's rail and top row. Its content stays as it is today, the Continue working entry included. Bringing its content to the Ship study (the composer to First mate, Recent, the Voyages list, New Voyage, folders and repositories) is a later step, with its own proposal.
+
 ## Pull request A: the Voyage overview
 
-From top to bottom: the Voyage title, the Needs you band, then two columns.
+From top to bottom:
 
-**Needs you band** ([`needs-you-top-band`](design-ledger.md#needs-you-top-band), [`needs-you-shortcut`](design-ledger.md#needs-you-shortcut)). Full width, under the title. It replaces today's "Waiting on you" section.
+1. The Voyage's illustration, above the title when the `voyage.atmosphere` slot resolves. It collapses when the slot doesn't resolve.
+2. The title, with the goal under it.
+3. The connection-lost or partial-read notice.
+4. The meta line.
+5. The Needs you band.
+6. Two columns.
+
+**Needs you band** ([`needs-you-top-band`](design-ledger.md#needs-you-top-band), [`needs-you-shortcut`](design-ledger.md#needs-you-shortcut)). Full width, under the meta line. It replaces today's "Waiting on you" and holds the same decisions: those waiting on the owner.
 
 | What waits | The band shows |
 |---|---|
 | Nothing | One unboxed line, "Nothing needs you" |
-| One decision | The decision inline: the question, its context, the options as a radio group, then Record answer with its ⌘↵ keycap. Mock 3.1 also drew Discuss; add it only once the app has somewhere for it to go |
-| Several | The decision blocking the most work inline, the others as one-line rows below it. A large decision opens in the Sitting |
+| One decision | The decision inline: the question, its context, the options as a radio group, the words field ("Or in your words", or "Your answer" when it has no options), then Record answer with its ⌘↵ keycap |
+| Several | The first in the journal's order inline, the others as one-line rows below it. A row opens its decision inline in the band |
 
-- A ⌘⇧D keycap sits beside the "Needs you" heading. ⌘⇧D moves focus to the first option of the first open decision, or to the "Nothing needs you" line.
+- A ⌘⇧D keycap sits beside the "Needs you" heading. ⌘⇧D moves focus to the first option of the first open decision, or to its words field when it has no options, or to the "Nothing needs you" line.
+- Record answer and ⌘↵ work once an option is chosen or words are typed. A decision with no options is answered in words.
+- Keycaps are left out below 768. The shortcuts still work.
 - In Midnight the only attention colour in the band is the small diamond glyph.
-- Recording an answer keeps today's rules in `journal.ts`: the answer is recorded as the owner's on this app's word, it starts or stops no work, and a refused answer comes back to the band. Keep the note that says so.
+- Recording an answer keeps today's rules in `journal.ts`. The answer is recorded as the owner's on this app's word. It starts or stops no work. A refused answer comes back to the band with the option that was sent still chosen. Keep the note that says so.
+- Mock 3.1 also drew Discuss. Add it only once the app has somewhere for it to go.
+- Every decision is answered inline until pull request B builds the Sitting.
 
-**Left column, the briefing.** First mate's briefing as the journal records it: the handoff and what changed since the owner last looked. Show only what the Engine recorded. If the journal holds no briefing, the column starts with the plan; don't write one in the app. Where "last looked" is kept is an engineering choice inside the contracts; until it is kept, leave out "Since you last looked" rather than guess.
+**Left column, the briefing.** First mate's handoff, as the journal records it. Show only what the Engine recorded. If the journal holds no handoff, the column starts with what was decided. Don't write a briefing in the app. Leave out "Since you last looked" until the app keeps when the owner last looked; where it's kept is an engineering choice inside the contracts.
 
-**Right column, the plan** ([`desktop-overview-panels`](design-ledger.md#desktop-overview-panels)). Every step, never only the current one. Each row: number, title, the holder's portrait and name, and the status word. A role without its own portrait shows its monogram ([`crew-role-portraits`](design-ledger.md#crew-role-portraits)); never borrow another role's portrait.
+**Right column, the plan** ([`desktop-overview-panels`](design-ledger.md#desktop-overview-panels)). Every step, never only the current one.
 
-**Right column, artifacts.** What the Voyage produced, one row each, as the Engine records it. If the journal lists none, leave the section out.
+- Each row has the number, the title, the holder's portrait and name, and the status word.
+- The status word and its tone come from `status()` in `journal.ts`, unchanged. A step the plan calls done without a passing independent check reads "Reported done", in the quiet tone.
+- A role without its own portrait shows its monogram ([`crew-role-portraits`](design-ledger.md#crew-role-portraits)). Never borrow another role's portrait.
 
-**Layout.** Two columns below the band, the briefing wider: `minmax(0, 1.25fr) minmax(360px, 1fr)` with a 40 px gap, as mock 3.1 drew it. Below the width where both columns fit, they stack in the same order.
+**Artifacts.** Not in pull request A. `JournalView` has no artifacts, and the app has no other source for them. The section ships when the Engine gives the app a read for them. Never fill it from fixtures. See [Open](#open-dont-settle-these-in-code).
+
+**Layout.** Two columns below the band, the briefing wider. Mock 3.1 drew `minmax(0, 1.25fr) minmax(360px, 1fr)` with a 40 px gap. Those numbers are candidates: name them as `--desk-*` roles when built. The columns stack at 768, in the same order.
 
 **Not in this pull request:** the movable `final_10b` board blocks. They come in a later step.
+
+### Today's sections and where they go
+
+Every section `journalHTML` draws today keeps a place. Nothing that reports state or records the owner's word is dropped.
+
+| Today | Pull request A | Pull request B |
+|---|---|---|
+| Title | Under the illustration | |
+| Goal | Under the title | |
+| Connection lost, or couldn't read the latest journal (`data-lost`, `role="status"`) | Above the meta line, unchanged | |
+| Meta line: status, "Read only", the shared source, "Latest entries not read", "Last recorded" | Under the notice, unchanged | |
+| "Waiting on you" and its answer forms | The Needs you band | The decision card in the Sitting |
+| The note that answers are recorded on this app's word | In the band, under the decisions | |
+| Plan, with its revision | Right column, the revision beside the heading | |
+| Evidence and the handback disclosure in a plan row, and its Accept form | Stay in the row | Move to the step that the row opens |
+| Other open decisions, waiting on the crew | Right column, under the plan | |
+| Handoff | Left column, as the briefing | |
+| Decided, with its disclosure | Left column, under the briefing | |
+| "Some entries aren't shown here" | At the foot | |
+| Loading, empty, unreachable and unavailable states | Unchanged, under the new shell | |
 
 ## Pull request B: decisions, plan and review
 
 - The decision card in the Sitting, with `accepted_04`'s anatomy (the action card).
-- Plan rows that open their step.
+- Plan rows that open their step, where the step's evidence and Accept move.
 - The Review view: evidence and receipts, as V-04's review, 10E and `accepted_06` show them. It adds Review to the open Voyage's views in the rail.
 
 ## References for each surface
@@ -81,14 +147,30 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 
 | Surface | Reference | Rule |
 |---|---|---|
-| Ship home | `ship-midnight-1440-01-ship-home.jpg`, `ship-fieldnotes-1440-01-ship-home.jpg` | `desktop-navigation` |
+| Ship home (rail and top row only, for now) | `ship-midnight-1440-01-ship-home.jpg`, `ship-fieldnotes-1440-01-ship-home.jpg` | `desktop-navigation` |
 | Voyage overview | `v04-midnight-overview.png`, `v04-fieldnotes-overview.png`, and mock 3.1's renders in [reviews/2026-12-17-desktop-mock-3.1](reviews/2026-12-17-desktop-mock-3.1/README.md) for the band | `desktop-overview-panels`, `needs-you-top-band` |
 | New Voyage overview | `ship-midnight-1440-11-new-voyage-overview.jpg` | `desktop-overview-panels` |
-| Narrow window | `v04-midnight-narrow1024-overview.png` | `desktop-navigation` |
+| Narrow window | `v04-midnight-narrow1024-overview.png` | `voyage-slice-rulings-2026-12-10-round-2` |
 | Sitting | `v04-midnight-consultation.png` | `desktop-target` |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
 
-Where a reference shows a return row, a Ship card in the rail or Needs you in the right column, the ledger overrules it ([`desktop-target`](design-ledger.md#desktop-target)).
+**Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):
+
+| In the references | Instead |
+|---|---|
+| A return row inside a Voyage | The top-row path |
+| A Ship card in the rail | The Ship switcher crumb |
+| Needs you at the head of the right column | The band under the title |
+| The rail view "Consultation" | It is the Sitting |
+| A wordmark crumb before the Ship | The path starts at the Ship |
+| "Above Deck" and "Below Deck" rail groups, and the Workspace and Engine Room views | Not part of this work |
+| "Inspect execution" | Not part of this work |
+| "Search & commands" and ⌘K | Waits for the command palette |
+| The eyebrow "Voyage V-04" | No eyebrow |
+| "Open conversation" and "Open workspace" buttons | The rail's views |
+| "Material" | Artifacts |
+| Status words such as "Paused since Tuesday" and "Waiting on your decision" | The Engine's statuses, in the app's words |
+| The prototype harness bar | Not part of the app |
 
 ## Reuse
 
@@ -102,10 +184,16 @@ Where a reference shows a return row, a Ship card in the rail or Needs you in th
 | The command palette | Not built, so no ⌘K search in the top row yet |
 | Portraits for roles without one | Monograms until each role's portrait exists |
 | Voyage illustrations | The slot resolves as it does today ([`voyage-illustrations`](design-ledger.md#voyage-illustrations)) |
+| Ship home's content | A later step, above |
 
 ## Open: don't settle these in code
 
 - When the `final_10b` board blocks arrive.
+- Crew in the rail: the Engine needs to give the desktop a roster read first.
+- Artifacts on the overview: the Engine needs to give the app a read for them first.
+- Ordering several decisions by the work they block: the Engine records nothing about what a decision blocks.
+- Where the Sitting sits in navigation, for pull request B's proposal.
+- Ship home's content, to the Ship study.
 - Generated portraits and animation for custom roles, and illustrations for each Voyage: [`crew-and-voyage-art-generation`](design-ledger.md#crew-and-voyage-art-generation).
 - The app-wide pack selection, until Architecture amends [runtime themes](../contracts/runtime-themes.md).
 
@@ -113,11 +201,12 @@ If the work needs one of these, stop and ask.
 
 ## Accessibility
 
-- The rail is one tab stop. The arrow keys move between rows, Home and End go to the first and last, and Return opens the row.
+- The rail is a `nav` holding a tree. Ship places and Voyages are `treeitem`s. The open Voyage has `aria-expanded="true"` and its views are its children. The current row has `aria-current="page"`.
+- The tree is one tab stop with a roving tabindex. Up and Down move between rows, Left and Right collapse and expand the open Voyage, Home and End go to the first and last row, and Return or Space opens the row.
 - The Ship switcher, the crumbs and the rail rows show the shared focus ring.
 - Every glyph that carries meaning has an accessible name. Status is never carried by colour alone.
-- The options of a decision are a radio group. ⌘↵ records the answer only when an option is chosen.
+- The options of a decision are a radio group, with the words field after it.
 
 ## Review
 
-Each pull request changes what the owner sees, so it needs the editorial pass and an independent UX review before it lands ([workflow](ux-review-workflow.md)). Give the reviewer renders of the app at 1440 and 1024 in both themes, in each state of the Needs you band.
+Each pull request changes what the owner sees, so it needs the editorial pass and an independent UX review before it lands ([workflow](ux-review-workflow.md)). Give the reviewer renders of the app at 1440 and 1024 in both themes, in each state of the Needs you band, and with the connection-lost notice.

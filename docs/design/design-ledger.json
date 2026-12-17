@@ -714,8 +714,8 @@
       "kind": "amendment",
       "status": "approved",
       "supersedes": "The desktop app's current Voyage view and Sitting presentation, which followed no reference",
-      "rests_on": "Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage desktop-sitting",
-      "decision": "The desktop app follows the corrected Voyage prototype (V-04 overview and review) and the Ship study home. Both restate final_10a, final_10b, 10E, accepted_04, accepted_06 and accepted_07 in sentence case. Step 1 entries win over prototype details: location is one top-row path under v23, so the Ship study's return row is not adopted, and Needs you is the top band of needs-you-top-band, not V-04's right column. Simulated controls and data carry no approval. Reference screens are in docs/design/references/desktop/; the composition is in desktop-composition.md."
+      "rests_on": "Owner ruling to First mate, 17 Dec 2026: \"Your prototypes (Recommended)\" to \"Which design should the desktop app follow from now on?\", entry 144 of Voyage desktop-sitting (ve_01MA1B8RGDTQPQZQPDK1Y5XMYZ), resolved in the Engine",
+      "decision": "The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview, the Sitting and review, and the Ship study for Ship home. UX Principal's reading: \"your prototypes\" means these two and covers V-04's consultation view, which is the Sitting. UX Principal's additions: both restate final_10a, final_10b, 10E, accepted_04, accepted_06 and accepted_07 in sentence case; step 1 entries win over prototype details (location is one top-row path under v23, so the Ship study's return row is not adopted; Needs you is the top band of needs-you-top-band, not V-04's right column; there is no Ship card, under ship-switcher); simulated controls and data carry no approval. Reference screens are in docs/design/references/desktop/; the composition, with what is not adopted, is in desktop-composition.md."
     },
     {
       "id": "desktop-navigation",
@@ -744,8 +744,8 @@
       "kind": "amendment",
       "status": "approved",
       "supersedes": "Nothing approved (mock 3.1's rail card is a step-5 mock)",
-      "rests_on": "Owner, UX Principal session, 2026-12-17, on a screenshot of mock 3.1; mock 2 review finding 'One Ship switcher'",
-      "decision": "There is one Ship switcher: the first crumb of the top-row path, the Ship's name. It is a button with a chevron that opens the Ship menu, with a visible focus ring and keyboard access. The rail has no Ship card; Ship places come first in it. The owner's earlier 'Keep as is' answer on mock 2 concerned the open Voyage's views in the rail, not the card."
+      "rests_on": "Owner, UX Principal session, 2026-12-17, on a screenshot of mock 3.1; the independent review of mock 2 had suggested the same",
+      "decision": "There is one Ship switcher: the first crumb of the top-row path, the Ship's name. It is a button with a chevron that opens the Ship menu. The rail has no Ship card; Ship places come first in it. The owner's earlier 'Keep as is' answer on mock 2 concerned the open Voyage's views in the rail, not the card. UX Principal's addition: a visible focus ring and keyboard access."
     }
   ]
 }
