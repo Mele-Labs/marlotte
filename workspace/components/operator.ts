@@ -34,6 +34,12 @@ const phases = new Map([
   ['failed', 'Failed'], ['stopped', 'Stopped'], ['unknown', 'Unconfirmed'],
 ])
 
+// Accent only for a step that is moving or passed; the shared .phase rule reads the tone.
+const tones = new Map([
+  ['waiting', 'quiet'], ['ungranted', 'quiet'], ['eligible', 'quiet'], ['held', 'quiet'], ['claimed', 'quiet'],
+  ['reported', 'quiet'], ['returned', 'quiet'], ['failed', 'failure'], ['stopped', 'failure'], ['unknown', 'attention'],
+])
+
 function status(s: OperatorView): string {
   const count = s.steps.length
   const passed = s.steps.filter(step => step.phase === 'passed').length
@@ -138,7 +144,7 @@ function row(step: OperatorView['steps'][number], index: number, ended: boolean,
     <div><strong>${e(step.task)}</strong>
       ${simulation ? '<p data-assignment>Simulated ' + (step.id === 'accounts' ? 'Claude' : 'Codex') + '</p>' : ''}
     </div>
-    <span class="phase">${ended && step.phase === 'ungranted' ? 'Not started' : phases.get(step.phase) ?? 'Unconfirmed'}</span>
+    <span class="phase" data-tone="${tones.get(step.phase) ?? (phases.has(step.phase) ? '' : 'attention')}">${ended && step.phase === 'ungranted' ? 'Not started' : phases.get(step.phase) ?? 'Unconfirmed'}</span>
     ${proposal(step)}
     ${evidence}
   </article>`

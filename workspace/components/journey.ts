@@ -264,7 +264,22 @@ export type BuildJourney = {
     revision: number | null
     approved: boolean
     steps: { id: string; title: string; owner: string; dependsOn: string[] }[]
+    // A decision saved on this Mac that the Engine has not recorded, or one the Engine refused.
+    unmatched?: { op: 'start' | 'approve' | 'import'; id: string }
+    hold?: { op: 'start' | 'approve' | 'import'; id: string }
   }
+}
+
+const savedDecision = { start: 'start', approve: 'approval', import: 'added review' }
+
+export function unmatchedText(op: 'start' | 'approve' | 'import') {
+  return 'The app closed before the Engine recorded your ' + savedDecision[op] +
+    '. It’s saved on this Mac and can be recorded once, with no new decision.'
+}
+
+export function holdText(op: 'start' | 'approve' | 'import') {
+  return 'The Engine refused your saved ' + savedDecision[op] +
+    '. Both records are kept. Nothing more can be done in this profile until they’re inspected.'
 }
 export const buildRoute = icon('voyage') + '<span>Build Marlotte</span>'
 
@@ -391,13 +406,17 @@ function followupHTML(s: BuildJourney, f: Followup) {
 }
 
 export function buildHTML(s: BuildJourney) {
-  const { approved, revision, steps, available, receipt } = s.build
+  const { approved, revision, steps, available, receipt, unmatched, hold } = s.build
   if (!revision) return ''
-  const status = receipt ? 'Plan approved · Review received'
+  const status = hold ? 'On hold'
+    : unmatched ? (unmatched.op === 'approve' ? 'Approval not recorded' : 'Review not recorded')
+    : receipt ? 'Plan approved · Review received'
     : available ? 'Plan approved · Review available'
     : approved ? 'Approved · Waiting for crew' : 'Needs review'
   const followup = approved && receipt && s.head >= 3 ? s.build.followup : undefined
-  const message = followup
+  const message = hold ? holdText(hold.op)
+    : unmatched ? unmatchedText(unmatched.op)
+    : followup
     ? 'Architecture’s review was added manually. The finding remains unverified.'
     : receipt
     ? 'Architecture’s review was added manually. It hasn’t been independently verified. No further work has been authorized.'
@@ -441,8 +460,9 @@ export function buildHTML(s: BuildJourney) {
         (review ? 'Returned · Unverified' : approved ? 'Not started' : 'Proposed') +
         '</span></article>' + review +
         (review && followup ? followupHTML(s, followup) : '') +
-        (linked && available && !receipt
-          ? buildAction(s, 'import', 'Add Architecture review')
+        (linked && available && !receipt && !hold
+          ? unmatched?.op === 'import' ? buildAction(s, 'reconcile', 'Record review')
+            : buildAction(s, 'import', 'Add Architecture review')
           : '')
       )
     })
@@ -461,7 +481,8 @@ export function buildHTML(s: BuildJourney) {
     message +
     '</p>' +
     rows +
-    (approved ? '' : buildAction(s, 'approve', 'Approve plan')) +
+    (approved || hold ? '' : unmatched?.op === 'approve' ? buildAction(s, 'reconcile', 'Record approval')
+      : buildAction(s, 'approve', 'Approve plan')) +
     accountHTML(s.build.accounts ?? [], s.head)
   )
 }

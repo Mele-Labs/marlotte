@@ -106,9 +106,24 @@ function project(dir, scope, s, objective, review, result, controls, view, autom
     return { id, title, owner, dependsOn }
   })
   assert(Array.isArray(s.receipts) && s.receipts.length === head)
+  // A decision saved before transmission that the Engine never recorded stays visible
+  // and can be recorded once with the same ID. Anything else unmatched is held.
+  let unmatched, hold
+  if (fs.existsSync(path.join(dir, 'hold'))) {
+    hold = load(dir, 'hold')
+    assert(['start', 'approve', 'import'].includes(hold.op) && /^[0-9a-f]{32}$/.test(hold.id) &&
+      ['conflict', 'stale'].includes(hold.error))
+  }
   for (const [i, op] of ['start', 'approve', 'import'].entries()) {
     if (i >= head) {
-      assert(!fs.existsSync(path.join(dir, op)))
+      if (i === head && fs.existsSync(path.join(dir, op))) {
+        const saved = load(dir, op)
+        assert(/^[0-9a-f]{32}$/.test(saved.id))
+        const intent = { op, id: saved.id, scope, head: i, ...(i ? { plan: 1 } : {}) }
+        assert(op !== 'import' || review)
+        assert.deepEqual(saved, op === 'import' ? { ...intent, digest: review.digest } : intent)
+        unmatched = intent
+      } else assert(!fs.existsSync(path.join(dir, op)))
       continue
     }
     const { id } = s.receipts[i]
@@ -144,8 +159,10 @@ function project(dir, scope, s, objective, review, result, controls, view, autom
       ...(receipt ? { receipt } : {}),
       ...(followup ? { followup } : {}),
       ...(automatic ? { automatic } : {}),
+      ...(hold ? { hold: { op: hold.op, id: hold.id } }
+        : unmatched ? { unmatched: { op: unmatched.op, id: unmatched.id } } : {}),
     },
-  } }
+  }, unmatched, hold }
 }
 async function connect(pkg, changed) {
   const {
@@ -213,7 +230,12 @@ async function connect(pkg, changed) {
       assert(buffer.indexOf('\n') === buffer.length - 1)
       const reply = JSON.parse(buffer)
       buffer = ''
-      assert(reply.ok === true && reply.replayed === false)
+      if (pending.reconcile && reply.ok === false && ['conflict', 'stale'].includes(reply.error)) {
+        // The Engine refused the saved decision. Keep both records and hold every reopen.
+        save(dir, 'hold', { op: pending.reconcile.op, id: pending.reconcile.id, error: reply.error })
+        return lose()
+      }
+      assert(reply.ok === true && (reply.replayed === false || (pending.reconcile && reply.replayed === true)))
       const value = project(dir, scope, reply.state, reply.objective, review, reply.assignmentReturn, controls, reply.followup, automatic)
       if (pending.expected !== undefined) assert.equal(value.state.head, pending.expected)
       pending.finish(value)
@@ -221,12 +243,13 @@ async function connect(pkg, changed) {
       lose()
     }
   })
-  function ask(input, expected) {
+  function ask(input, expected, reconcile) {
     assert(!pending && !held && !closing)
     return new Promise((resolve) => {
       const timer = setTimeout(lose, 8000)
       pending = {
         expected,
+        reconcile,
         finish(value) {
           clearTimeout(timer)
           pending = undefined
@@ -274,7 +297,26 @@ async function connect(pkg, changed) {
           deciding = false
         }
       }
+      if (state?.hold) return false
+      if (op === 'reconcile') {
+        // Send the saved decision with its saved ID. The Engine records it once,
+        // or replays the record it already holds. No new decision is made.
+        const intent = state?.unmatched
+        if (held || closing || pending || !intent || state.state.head !== head || intent.head !== head) return false
+        try {
+          const importing = intent.op === 'import'
+          const next = await ask(importing ? { ...intent, ...review.body } : intent,
+            importing && automatic ? 4 : head + 1, intent)
+          if (!next || held) return false
+          state = next
+          return true
+        } catch {
+          lose()
+          return false
+        }
+      }
       if (
+        state?.unmatched ||
         held ||
         closing ||
         pending ||

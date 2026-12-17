@@ -157,3 +157,39 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261216-workspace-18 | Minor | Comparison discovery and result attribution | open | Desktop | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-18--comparison-discovery-and-result-attribution) |
 | UXR-20261216-workspace-19 | Minor | Private rich viewer metadata and Close | open | Evidence UX | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-19--private-rich-viewer-metadata-and-close) |
 | UXR-20261216-workspace-20 | Major | UX Lab independent validation | open | Design system | [Reconciliation](2026-12-16-workspace-implementation.md#uxr-20261216-workspace-20--ux-lab-independent-validation) |
+| UXR-20261216-desktop-journal-1 | Blocking | Journal verification and source provenance | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-2 | Major | Journal step status: reported done | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-3 | Major | Journal lost and unavailable copy | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-4 | Major | Conversation route in journal mode | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-5 | Major | Home Voyage entry | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-6 | Minor | Journal header and row qualifiers | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-7 | Minor | Handback checks and refs lines | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-8 | Minor | Handback outcome and hash status ink | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-9 | Minor | Step status colours (shared .phase) | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-10 | Minor | Journal breadcrumb | resolved | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-11 | Minor | Journal evidence coverage | open | Desktop | [Implementation](2026-12-16-desktop-journal-implementation.md) |
+| UXR-20261216-desktop-journal-12 | Major | Journal check independence: recorder | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-13 | Minor | Journal row source line | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-14 | Minor | Journal step status at 768 | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-15 | Minor | Journal partial-read notice | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-16 | Minor | Home Voyages double rule | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-17 | Suggestion | Journal decision time | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-18 | Suggestion | Journal hash separator ink | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-19 | Minor | Journal and operator evidence gaps | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-20 | Suggestion | Journey summary hover state (shared) | resolved | Desktop | [Implementation, re-review](2026-12-16-desktop-journal-implementation-2.md) |
+| UXR-20261216-desktop-journal-21 | Major | Decided source line | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-22 | Minor | Journal holder names | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-23 | Minor | Accepted by you | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-24 | Minor | Journal meta wrapping at compact width | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-25 | Minor | Commit id length | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-26 | Minor | Decided order and length | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-27 | Minor | Codes in recorded decisions | open | First mate | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-28 | Minor | Decided and shared hover evidence | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-29 | Minor | Commit copy runs short and full ids together | resolved | Desktop | [Implementation, third review](2026-12-16-desktop-journal-implementation-3.md) |
+| UXR-20261216-desktop-journal-30 | Major | Meta segment overflows and clips "(not independent)" at 360 px | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-31 | Minor | Short commit unselectable: highlight gap, double-click empty | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-32 | Minor | Evidence lines start with "·" and split the hash status | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-33 | Suggestion | Handback "From" and holder lines bypass meta() | open | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-34 | Suggestion | "Matches the record" repeated per file | open | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-35 | Minor | Short commit sits 2 px below the baseline | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |
+| UXR-20261216-desktop-journal-36 | Suggestion | "(not independent)" splits across lines | resolved | Desktop | [Implementation, fourth review](2026-12-16-desktop-journal-implementation-4.md) |

@@ -38,6 +38,14 @@ function policy(origin, item) {
   }
   return map
 }
+// Content box of the open preview dialog below its header, in CSS pixels.
+const MEASURE = `(() => {
+  const d = document.querySelector('dialog.inspection[open]'), t = d && d.querySelector(':scope > div')
+  if (!t) return null
+  const a = d.getBoundingClientRect(), b = t.getBoundingClientRect(), s = getComputedStyle(d)
+  const p = parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth), g = parseFloat(s.paddingTop)
+  return [a.left + p, b.bottom + g, a.width - 2 * p, a.bottom - p - b.bottom - g]
+})()`
 async function mount(item, notify, parent) {
   const id = randomUUID(),
     origin = 'artifact://a' + id,
@@ -111,13 +119,33 @@ async function mount(item, notify, parent) {
   }
   assert(parent && !parent.isDestroyed())
   const win = new WebContentsView({ webPreferences: prefs })
-  function resize() {
+  // The player sits inside the host's open preview dialog, below its header,
+  // so a wrapped title, larger text or zoom never puts the native view over
+  // the header or Close. Measure the host rather than assume its layout.
+  let bounds
+  async function resize() {
+    const r = await parent.webContents.executeJavaScript(MEASURE).catch(() => null)
+    if (dead || parent.isDestroyed()) return
+    const z = parent.webContents.getZoomFactor()
     const [w, h] = parent.getContentSize()
-    win.setBounds({ x: 30, y: 144, width: w - 60, height: h - 174 })
+    if (!Array.isArray(r) || r.length !== 4 || !r.every(Number.isFinite)) return
+    const x = Math.ceil(r[0] * z), y = Math.ceil(r[1] * z)
+    const next = { x, y, width: Math.max(0, Math.min(w - x, Math.floor(r[2] * z))), height: Math.max(0, Math.min(h - y, Math.floor(r[3] * z))) }
+    if (bounds && ['x', 'y', 'width', 'height'].every((k) => bounds[k] === next[k])) return
+    bounds = next
+    win.setBounds(next)
+  }
+  await resize()
+  if (!bounds) {
+    dead = true
+    ses.protocol.unhandle('artifact')
+    win.webContents.close()
+    throw Error('preview dialog is not open')
   }
   parent.contentView.addChildView(win)
-  resize()
   parent.on('resize', resize)
+  // Title wrap and text size change without a window resize.
+  const watch = setInterval(resize, 250)
   const wc = win.webContents
   wc.setAudioMuted(true)
   wc.setWindowOpenHandler(() => {
@@ -138,6 +166,7 @@ async function mount(item, notify, parent) {
     if (dead) return
     dead = true
     clearTimeout(timer)
+    clearInterval(watch)
     map.clear()
     ses.protocol.unhandle('artifact')
     ses.webRequest.onBeforeRequest((r, cb) => cb({ cancel: true }))
