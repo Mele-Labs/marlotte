@@ -2131,7 +2131,7 @@ main-host.development {
 .development [data-journal] [data-recommended] { margin-inline-start: var(--talk-space-4); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
 .development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
-.development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }
+.development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: flex-start; }
 .development [data-journal] :is([data-answer], [data-accept]) label:not(fieldset label) { color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept]) textarea {
   min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--elevated);
@@ -2140,6 +2140,7 @@ main-host.development {
 .development [data-journal] button[data-sitting] { justify-self: start; border: var(--talk-rule) solid var(--control-border); }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
+.development [data-journal] [data-sitting-state][data-final] strong { color: var(--failure); }
 .development [data-journal] [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }
 /* A long answer shows four lines; the rest is one press away. */
 .development [data-journal] details[data-said] { grid-column: auto; }
@@ -2153,7 +2154,7 @@ main-host.development {
 .development [data-journal] details[data-said]:not([open]) [data-less] { display: none; }
 /* Options drawn from tokens: an empty ring, a filled dot when chosen, and the chosen one at full ink once sent. */
 .development [data-journal] [data-answer] input[type=radio] {
-  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: 0; translate: 0 .15em;
+  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2) 0 0;
   border: var(--talk-rule) solid var(--control-border); border-radius: 50%; background: transparent;
 }
 .development [data-journal] [data-answer] input[type=radio]::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: var(--primary); scale: 0; }

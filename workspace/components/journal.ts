@@ -240,6 +240,16 @@ function row(s: Step, index: number, shared: string, sitting?: Record<string, Si
 // Decisions name who they wait on in free text. Owner and person callers are the owner.
 const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 
+// The refusals voyage.record can give this screen, in the owner's words. Any other code
+// (bad_input, supervised_is_engine_only, provider_store, internal) means the app sent
+// something it never should, so no reason is shown. already_superseded is shown as stale.
+const refusal = new Map([
+  ['idempotency_key_reused', ', because an earlier answer from this app used the same key. Try again.'],
+  ['not_found', ', because this Voyage or question is no longer in the journal.'],
+  ['forbidden', ', because this app isn’t allowed to record answers here.'],
+  ['too_large', ', because the answer is too long. Shorten it and try again.'],
+])
+
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 function outcome(p: Sitting, key: string, quote = true): string {
@@ -249,13 +259,13 @@ function outcome(p: Sitting, key: string, quote = true): string {
     sending: '<strong>Recording…</strong>',
     unknown: '<strong>Checking whether it was recorded…</strong>',
     held: '<strong>Not recorded yet.</strong> It will be sent when the connection is back.',
-    unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open.'
+    unchecked: p.final ? '<strong>Not recorded.</strong> The journal is too long to check that it’s still open. Copy your answer and give it to the crew another way.'
       : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
     recorded: '<strong>Recorded.</strong>',
-    refused: '<strong>Not recorded.</strong> The Engine refused it' + (p.reason ? ': ' + e(p.reason.replaceAll('_', ' ')) : '') + '.',
+    refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
     stale: '<strong>Not recorded.</strong> ' + (accept ? 'This was already accepted, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
-  return `<p data-sitting-state="${p.state}" role="status" tabindex="-1">${text}</p>
+  return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
     ${quote ? quoted((accept ? 'Accepted: ' : '') + said, p, key) : ''}`
 }
 
