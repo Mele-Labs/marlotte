@@ -93,7 +93,7 @@ From top to bottom:
 | One decision | The decision inline: the question, its context, the options as a radio group, the words field ("Or in your words", or "Your answer" when it has no options), then Record answer with its ⌘↵ keycap |
 | Several | The first in the journal's order inline, the others as one-line rows below it. A row opens its decision inline in the band |
 
-- A ⌘⇧D keycap sits beside the "Needs you" heading. ⌘⇧D moves focus to the first option of the first open decision, or to its words field when it has no options, or to the "Nothing needs you" line.
+- A ⌘⇧D keycap sits beside the "Needs you" heading. On the overview, ⌘⇧D moves focus to the first option of the first open decision, or to its words field when it has no options, or to the "Nothing needs you" line. From other views it opens the Sitting once pull request B builds it ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
 - Record answer and ⌘↵ work once an option is chosen or words are typed. A decision with no options is answered in words.
 - Keycaps are left out below 768. The shortcuts still work.
 - In Midnight the only attention colour in the band is the small diamond glyph.
@@ -143,7 +143,7 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ### The Sitting
 
-**In the rail.** A view of the open Voyage, under Overview: "Sitting" with a count. The count is the number of decisions still waiting on the owner: the decision filter `journalWaiting` uses, never its handbacks. A decision stops counting when Record answer is pressed, so the rail and the band drop together; its row stays in the list, showing its state, until the Engine confirms it (a refused answer counts again). The item shows while a decision waits or an answer is in flight. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's rows and ⌘⇧D's further decisions lead there.
+**In the rail.** A view of the open Voyage, under Overview: "Sitting" with a count. The count is the number of decisions still waiting on the owner: the decision filter `journalWaiting` uses, never its handbacks. A decision stops counting when Record answer is pressed, so the rail and the band drop together; its row stays in the list, showing its state, until the Engine confirms it (a refused answer counts again). The item shows while a decision waits or an answer is in flight. Answering the last one inside the Sitting leaves the view in place, reading "Nothing needs you", until the owner goes elsewhere; then it leaves the rail. The path reads Ship / Voyage / Sitting. The band's one-line rows lead there. ⌘⇧D opens it from anywhere but the Voyage overview ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)), choosing the first open decision with focus on its first option, or its words field; with nothing waiting it opens the overview on "Nothing needs you". On the overview, ⌘⇧D still moves to the band.
 
 **Layout.** Two columns. They stack when the card can no longer hold a readable line, and at 768 at the latest: the list sits above the card. At 360 the list folds into one disclosure row that names the chosen question and the count, and opens the list below it. No reference draws the Sitting below 1440; the narrow renders at review settle it.
 
@@ -210,6 +210,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 
 ## Open: don't settle these in code
 
+- Which Voyage's Sitting ⌘⇧D opens when no Voyage is open ([`sitting-shortcut`](design-ledger.md#sitting-shortcut)).
 - When the `final_10b` board blocks arrive.
 - Crew in the rail: the Engine needs to give the desktop a roster read first.
 - Artifacts on the overview: the Engine needs to give the app a read for them first.

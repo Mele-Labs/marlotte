@@ -82,6 +82,7 @@ Every entry has these fields:
 | 26 | `ship-switcher` | amendment | approved | Nothing approved (mock 3.1's rail card is a step-5 mock) | Owner, UX Principal session, 2026-12-17 |
 | 27 | `sitting-in-rail` | amendment | approved | Nothing (V-04's "Consultation" rail view is a step-5 source) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 361 |
 | 27 | `sitting-build-now` | amendment | approved | Nothing (V-04's consultation view is a step-5 source; `desktop-target` does not cover it) | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 362 |
+| 27 | `sitting-shortcut` | amendment | approved | `needs-you-shortcut` (v25), outside the Voyage overview only | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine on Voyage `desktop-sitting`, seq 365 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -672,13 +673,13 @@ Not built yet: the four amendments. The app's current top row already has a Ship
 
 ## The Sitting (version 27)
 
-The owner answered both questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361 and 362. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
+The owner answered these questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361, 362 and 365. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
 
 ### `sitting-in-rail`
 
 The question (seq 361, `ve_01MA1ZYRSGA3ASBY08Y81QMAV2`): "Where should the Sitting (the page for answering decisions) live in the desktop app?" The owner chose "Rail item (Recommended)", described as "A 'Sitting' entry in the left rail under Overview, with a count of open decisions. It shows only while something waits. The Needs you band and ⌘⇧D also lead there." The owner rejected "From the band only", described as "No rail item. You reach it only from the Needs you band at the top of the overview. Quieter, but harder to find again." The option description had the word Sitting in double quotes; it is shown here in single quotes.
 
-The Sitting is one of the open Voyage's views in the rail, under Overview, with a count of the Voyage's open decisions. It shows only while something waits. The path reads Ship / Voyage / Sitting. The Needs you band and ⌘⇧D lead there too. It supersedes nothing: V-04's "Consultation" rail view is a step-5 source.
+The Sitting is one of the open Voyage's views in the rail, under Overview, with a count of the Voyage's open decisions. It shows only while something waits. The path reads Ship / Voyage / Sitting. The Needs you band and ⌘⇧D lead there too; where ⌘⇧D goes is settled in [`sitting-shortcut`](#sitting-shortcut). It supersedes nothing: V-04's "Consultation" rail view is a step-5 source.
 
 The UX Principal's additions:
 
@@ -699,7 +700,19 @@ The UX Principal's additions:
 - Each answer is recorded on its own, as today. After one is recorded, the card shows the answer and what became of it, and focus moves to the next open decision.
 - Not adopted from V-04's consultation view until something real backs them: option descriptions, pros and cons and pictures (until the Engine records them), "Question 1 of 3" and "Review and submit" (until the Engine groups decisions; submitting several answers at once would also change what one answer's receipt means, which is for Architecture), the Discuss panel and each option's Discuss (until a Voyage has its own conversation), and "In practice" with the replay table (until evidence is linked to options).
 
-Not built yet: both amendments.
+### `sitting-shortcut`
+
+The question (seq 365, `ve_01MA22J112PYKKY8WHXXYS8MH0`): "Two of your answers point the ⌘⇧D shortcut at different places: earlier you approved it jumping to the Needs you band, and today's Sitting answer says it also leads to the Sitting. Which should it do?" The owner chose "Depends where you are (Recommended)", described as "On the Voyage overview it jumps to the Needs you band, as approved. Anywhere else it opens the Sitting." The owner rejected "Always the band", described as "⌘⇧D always goes to the Needs you band on the overview. The Sitting is reached from the rail or the band.", and "Always the Sitting", described as "⌘⇧D always opens the Sitting while something waits, and the band when nothing does."
+
+On the Voyage overview, ⌘⇧D moves focus to the Needs you band, as [`needs-you-shortcut`](#needs-you-shortcut) says. Anywhere else it opens the Sitting. This supersedes `needs-you-shortcut` outside the Voyage overview only; on the overview it stands, keycap included.
+
+The UX Principal's additions:
+
+- Opening the Sitting with ⌘⇧D chooses its first open decision and moves focus to that decision's first option, or to its words field when it has no options.
+- When nothing waits there is no Sitting, so ⌘⇧D opens the open Voyage's overview with focus on the "Nothing needs you" line.
+- Which Voyage's Sitting ⌘⇧D opens when no Voyage is open is not settled here.
+
+Not built yet: the three amendments.
 
 ## Focus validation (version 1)
 
