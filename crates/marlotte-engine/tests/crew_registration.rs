@@ -508,6 +508,9 @@ fn r13_a_replaced_holders_call_commits_before_the_bind_or_is_refused_after_it() 
     assert!(ok_callers.iter().all(|c| c.get("key_sha256").is_none()), "{ok_callers:?}");
 }
 
+/// The race left to the store: either may take the writer first. Whichever did, the outcome matches the order the
+/// two commits landed in. The order where the bind lands between this call's resolve and its write is forced in
+/// `engine::tests::r13_a_bind_that_lands_between_resolve_and_the_write_is_caught_in_the_transaction`.
 #[test]
 fn r13_a_call_racing_the_bind_that_replaces_it_lands_whole_or_not_at_all() {
     for round in 0..4 {
@@ -530,13 +533,24 @@ fn r13_a_call_racing_the_bind_that_replaces_it_lands_whole_or_not_at_all() {
         thread::sleep(Duration::from_millis(150 + 50 * round));
         gate.execute_batch("COMMIT").unwrap();
         let posted = poster.join().unwrap();
-        assert!(binder.join().unwrap().ok);
+        let bound = binder.join().unwrap();
+        assert!(bound.ok);
 
+        // The two receipts in the order their commits landed.
+        let mut stmt = gate.prepare("SELECT op, outcome FROM receipts WHERE id IN (?1, ?2) ORDER BY rowid").unwrap();
+        let order: Vec<(String, String)> = stmt
+            .query_map([&posted.receipt.id, &bound.receipt.id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let order: Vec<(&str, &str)> = order.iter().map(|(op, outcome)| (op.as_str(), outcome.as_str())).collect();
         let entries: i64 = gate.query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get(0)).unwrap();
         if posted.ok {
+            assert_eq!(order, [("voyage.record", "ok"), ("crew.bind", "ok")], "round {round}: committed before the bind");
             assert_eq!(entries, 1, "round {round}");
         } else {
             refused(&posted, ErrorCode::Forbidden, Some("binding_ended"));
+            assert_eq!(order, [("crew.bind", "ok"), ("voyage.record", "forbidden")], "round {round}: refused after the bind");
             assert_eq!(entries, 0, "round {round}");
             let caller = serde_json::to_value(&posted.receipt.caller).unwrap();
             assert_eq!((&caller["epoch"], &caller["key_sha256"]), (&json!(1), &json!(sha256_hex(b"racing"))));

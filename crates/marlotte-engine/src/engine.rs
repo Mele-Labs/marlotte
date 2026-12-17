@@ -260,6 +260,10 @@ pub struct Engine {
     /// Refusal receipts for bad credentials this minute (crew-messaging plan K5).
     #[cfg(crew_messaging)]
     refusals: Mutex<crate::registry::RefusalBound>,
+    /// A test's seam: run once after the caller is resolved and before the write transaction begins, so a test can
+    /// land another Engine's commit exactly there.
+    #[cfg(all(test, crew_messaging))]
+    before_write: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Engine {
@@ -289,6 +293,8 @@ impl Engine {
             fleetd_sha256: None,
             #[cfg(crew_messaging)]
             refusals: Mutex::default(),
+            #[cfg(all(test, crew_messaging))]
+            before_write: Mutex::new(None),
         })
     }
 
@@ -401,6 +407,10 @@ impl Engine {
             }
         }
         let key = key.zip(canonical.as_deref());
+        #[cfg(all(test, crew_messaging))]
+        if let Some(hook) = self.before_write.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            hook();
+        }
         match self.run(&mut conn, op, call.input, caller, now, &receipt, key) {
             Ok((reply, mut events)) => {
                 if op.name == ReportsCreate::NAME {
@@ -630,5 +640,62 @@ mod tests {
             served,
             listed.iter().map(|(name, v)| (name.as_str(), *v)).collect::<Vec<_>>()
         );
+    }
+
+    /// R13, with the order forced: a bind from another Engine on the same store commits after this call resolved
+    /// its binding and before its write transaction began. Only the check inside that transaction can refuse it.
+    #[cfg(crew_messaging)]
+    #[test]
+    fn r13_a_bind_that_lands_between_resolve_and_the_write_is_caught_in_the_transaction() {
+        use marlotte_engine_api::{Credential, ErrorCode};
+        use serde_json::json;
+
+        use crate::registry::sha256_hex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+        let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
+        let call = |engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str| {
+            engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller)
+        };
+        let claim = |engine: &Engine, token: &str| {
+            let input = json!({
+                "scope": { "ship": "marlotte" }, "role": "first-mate", "provider": "Anthropic", "harness": "Claude Code",
+                "label": "test", "token_sha256": sha256_hex(token.as_bytes()),
+            });
+            let reply = call(engine, &session, "crew.claim", input, &format!("claim-{token}"));
+            let result = reply.result.unwrap();
+            json!({ "claim": result["claim"], "code": result["code"] })
+        };
+        let register = json!({ "scope": { "ship": "marlotte" }, "role": "first-mate", "title": "First mate" });
+        assert!(call(&engine, &owner, "crew.register", register, "register").ok);
+        assert!(call(&engine, &owner, "crew.bind", claim(&engine, "token-a"), "bind-a").ok);
+        let replacing = claim(&engine, "token-b");
+
+        let ran = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (home, hook_owner, flag) = (dir.path().to_owned(), owner.clone(), ran.clone());
+        *engine.before_write.lock().unwrap() = Some(Box::new(move || {
+            let other = Engine::open(&home).unwrap();
+            assert!(other.dispatch(Call::new("crew.bind", replacing).with_idempotency_key("bind-b"), &hook_owner).ok);
+            flag.store(true, Ordering::SeqCst);
+        }));
+        let holder = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"token-a") }, Some(501));
+        let record = json!({
+            "voyage": "crew-test", "kind": "voyage", "level": "recorded",
+            "body": { "title": "Crew test", "goal": "Prove the live check", "status": "open" },
+        });
+        let reply = call(&engine, &holder, "voyage.record", record, "between");
+        assert!(ran.load(Ordering::SeqCst), "the bind landed between resolve and the write");
+
+        let error = reply.error.unwrap_or_else(|| panic!("a replaced holder's call committed: {:?}", reply.result));
+        assert_eq!((error.code, &error.details["reason"]), (ErrorCode::Forbidden, &json!("binding_ended")));
+        assert_eq!((reply.receipt.caller.epoch, reply.receipt.outcome.as_str()), (Some(1), "forbidden"));
+        let conn = engine.lock_db();
+        let entries: i64 = conn.query_row("SELECT count(*) FROM voyage_entries", [], |r| r.get(0)).unwrap();
+        assert_eq!(entries, 0, "nothing written");
+        let kept: i64 = conn.query_row("SELECT count(*) FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0)).unwrap();
+        assert_eq!(kept, 1, "the refusal's receipt is kept");
     }
 }
