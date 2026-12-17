@@ -761,8 +761,8 @@ fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> 
 fn local_path(kind: RefKind, id: &str, home: Option<&Path>) -> Result<Option<PathBuf>, String> {
     let scheme = |name: &str| id.get(..name.len()).is_some_and(|s| s.eq_ignore_ascii_case(name));
     match kind {
+        _ if scheme("file:") => resolve(&file_url_path(&id[5..])?, home),
         RefKind::File => resolve(id, home),
-        RefKind::Url if scheme("file:") => resolve(&file_url_path(&id[5..])?, home),
         _ if id.starts_with(['/', '~', '$']) => resolve(id, home),
         _ => Ok(None),
     }

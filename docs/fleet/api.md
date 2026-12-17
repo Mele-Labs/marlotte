@@ -232,7 +232,7 @@ A sweep can get under the size limit partway through a report. A later sweep may
 
 ## Voyage journal
 
-A Voyage's journal is an append-only list of entries: the record of what was planned, assigned, decided, handed back, checked and accepted. The Engine keeps it in `fleet.sqlite` (schema 4) for the Voyage's life. No operation, retention sweep or setting changes or removes an entry; the store refuses an update or a delete. A correction is a new entry that `supersedes` the old one.
+A Voyage's journal is an append-only list of entries: the record of what was planned, assigned, decided, handed back, checked and accepted. The Engine keeps it in `fleet.sqlite` (schema 4) for the Voyage's life. No operation, retention sweep or setting changes or removes an entry; the store refuses an update, a delete or an insert that would replace one. A correction is a new entry that `supersedes` the old one.
 
 The Engine does not yet supervise this work. Every entry carries `trust: "asserted"`: the caller said it, and the caller's identity is asserted too (K6). Each entry also says how closely the Engine was involved, in `level`:
 
@@ -269,7 +269,7 @@ Entry kinds and their bodies (`?` marks an optional field; an optional list may 
 | `assignment` | `{ step, holder: { role, alias?, provider?, harness? }, worktree?, branch?, baseline? }` |
 | `decision` | `{ question, options?, recommendation?, status, resolution?, source?, waiting_on? }`. `status` is `requested` or `resolved` |
 | `handback` | `{ assignment, outcome, commits?, claims? }` |
-| `verification` | `{ assignment, candidate, command, exit_code, run_by, independent }`. Its `refs` must include the run's log with its `sha256`, else `bad_input` with `field` `refs` |
+| `verification` | `{ assignment, candidate, command, exit_code, run_by, independent }`. At least one of its `refs` must carry a `sha256`, which should be the run's log; else `bad_input` with `field` `refs`. The Engine checks only that one is there |
 | `acceptance` | `{ assignment?, accepted_by, judgment, residual? }` |
 | `handoff` | `{ from, in_flight?, next, questions? }`, at most 1 KB |
 
@@ -279,8 +279,8 @@ Rules:
 - `assignment` in a `handback`, `verification` or `acceptance` must be the id of an `assignment` entry of the same Voyage, else `bad_input` with `field` `body.assignment`.
 - The whole input may be at most 4096 bytes, and a `handoff` body at most 1024: `too_large`. Refer to longer evidence with `refs`.
 - A ref's `id` is 1 to 1024 characters, with no space at either end and no control characters. `sha256`, when given, is 64 lowercase hex digits; the Engine stores it and does not read the file.
-- A ref that names a path on this Mac may not point into a provider's private store: `~/.claude`, `~/.codex`, `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`. That is `refused` with `reason` `provider_store`. A `file` ref is a path. So is a `file:` URL (`file:///path`, `file://localhost/path` or `file:/path`, percent-decoded), and any other ref whose `id` starts with `/` or `~`. The Engine follows symlinks before it works out `..`, compares names without case, and also compares each folder's identity with the stores', which finds a store reached through a firmlink such as `/System/Volumes/Data`.
-- An `id` starting with `$`, a path with `~user`, a relative path with `..`, a `file:` URL for another host or without an absolute path, and bad percent-encoding are `bad_input`.
+- A ref that names a path on this Mac may not point into a provider's private store: `~/.claude`, `~/.codex`, `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`. That is `refused` with `reason` `provider_store`. A `file` ref is a path. So is a `file:` URL in a ref of any kind (`file:///path`, `file://localhost/path` or `file:/path`, percent-decoded), and any other ref whose `id` starts with `/` or `~`. The Engine follows symlinks before it works out `..`, compares names without case, and also compares each folder's identity with the stores', which finds a store reached through a firmlink such as `/System/Volumes/Data`.
+- An `id` starting with `$`, in a ref of any kind, a path with `~user`, a relative path with `..`, a `file:` URL for another host or without an absolute path, and bad percent-encoding are `bad_input`.
 - Two things the check cannot see. A hard link to a single file inside a store looks like any other file. And `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` are read from the Engine's own environment, so a store a provider was pointed at only in a shell's environment is known by its default place alone.
 
 Each recorded entry emits `voyage.recorded`.

@@ -286,6 +286,9 @@ fn refs_into_a_providers_private_store_are_refused() {
         ("url", format!("{home}/.claude/history.jsonl")),
         ("commit", "~/.codex/sessions/rollout.jsonl".to_owned()),
         ("pr", format!("{home}/.claude/projects/x")),
+        ("commit", format!("file://{home}/.claude/projects/secret.jsonl")),
+        ("branch", format!("FILE:{home}/.codex/sessions/x.jsonl")),
+        ("file", format!("file://localhost{home}/.claude/projects/secret.jsonl")),
     ]
     .into_iter()
     .enumerate()
