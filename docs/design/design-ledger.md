@@ -852,7 +852,7 @@ Not built yet: the five amendments. What each needs from the Engine is in [deskt
 
 On 17 Dec 2026 First mate relayed the owner's direction to the UX Principal: "I should be able to interact and talk with any of the crew in the dogfood". The host behind it is in First mate's D3 plan: each role runs as Claude Code, started by Marlotte on this Mac. First mate relayed the hosting ruling the same day: one hosted session per role, each with its own session, worktree and identity, all sharing one provider login. Slice 1 is the live hosted session only, so these entries show nothing beyond what the session itself shows; threads recorded in the Engine come later. Paid sessions have no cap and no usage display for now.
 
-The entries below are the UX Principal's design for that direction. The owner has not approved them yet, so their status is `open`: nothing binds to them until the owner does ([Nothing is promoted silently](authority.md#nothing-is-promoted-silently)). The references are the `v29-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock, and their sample data carries no approval. How to build to these entries is in [desktop-composition.md](desktop-composition.md#crew-conversations-version-29). The independent review that shaped them is [reviews/2026-12-17-crew-conversation-v29.md](reviews/2026-12-17-crew-conversation-v29.md).
+The entries below are the UX Principal's design for that direction. The owner approved them on 17 December 2026, with Always allow as their change, so their status is `accepted`. Always allow waits for Architecture to settle where rules are kept ([UXR-20261217-crew-always-2](reviews/findings.md)); Deny and Allow once can be built now. The references are the `v29-*` renders in [references/desktop/](references/desktop/). They are simulated captures of the mock, and their sample data carries no approval. How to build to these entries is in [desktop-composition.md](desktop-composition.md#crew-conversations-version-29). The independent review that shaped them is [reviews/2026-12-17-crew-conversation-v29.md](reviews/2026-12-17-crew-conversation-v29.md).
 
 Every entry here holds to five rules:
 
@@ -948,7 +948,7 @@ Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Cla
 
 Settled on 17 Dec 2026 by the owner: the source line reads "Hosted on this Mac", not the D3 plan's "Hosted in this desktop". The same day First mate accepted the five places this entry departs from the D3 plan: that label; claims approved in Needs you behind "Go to Needs you"; Interrupted drawn with the Blocked slash; Resume offered after Stop; Lost drawn with the new Unknown glyph. The owner asked for the review's refinements before approving; they are folded in, and the four entries stay open until the owner approves them.
 
-Still open, and not for code to settle: whether the role-less Conversations route stays in the rail; portraits for roles that have none.
+Still open, and not for code to settle: where Always allow rules are kept (Architecture); whether the role-less Conversations route stays in the rail; portraits for roles that have none.
 
 ## Focus validation (version 1)
 

@@ -299,7 +299,7 @@ None of this is recorded today. Each item goes to Architecture through First mat
 
 ## Crew conversations (version 29)
 
-Ledger entries [`crew-in-rail`](design-ledger.md#crew-in-rail), [`crew-conversation`](design-ledger.md#crew-conversation), [`crew-permission-in-conversation`](design-ledger.md#crew-permission-in-conversation) and [`quit-with-crew-working`](design-ledger.md#quit-with-crew-working). They are `open` until the owner approves them: don't build to them before then.
+Ledger entries [`crew-in-rail`](design-ledger.md#crew-in-rail), [`crew-conversation`](design-ledger.md#crew-conversation), [`crew-permission-in-conversation`](design-ledger.md#crew-permission-in-conversation) and [`quit-with-crew-working`](design-ledger.md#quit-with-crew-working). The owner approved them on 17 December 2026. Build Always allow only once Architecture settles where its rules are kept.
 
 References: the `v29-*` renders in [references/desktop/](references/desktop/), simulated captures of the UX Principal's mock. They show composition, type and states, not data.
 
