@@ -135,13 +135,14 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, input: RecordNarrative) -> Result<Record
     let stored = Stored { title: input.title, line: input.line, next: input.next };
     db.execute(
         "INSERT INTO narratives
-             (id, subject, caller_kind, caller_id, recorded_at, basis_seq, plan_revision, body, key, call)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+             (id, subject, caller_kind, caller_id, binding, recorded_at, basis_seq, plan_revision, body, key, call)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
             input.subject,
             caller.kind.as_str(),
             caller.id,
+            caller.binding,
             ctx.now_unix(),
             input.basis_seq as i64,
             input.plan_revision,
@@ -264,8 +265,12 @@ fn stale(db: &Connection, subject: &Subject, narrative: &Narrative) -> Result<Op
             Body::Plan(plan) if narrative.plan_revision.is_none_or(|read| plan.revision > read) => None,
             Body::Acceptance(a) => a.assignment.as_deref().and_then(|id| step_of(&all, id)),
             Body::Return(r) => step_of(&all, &r.assignment),
+            // A decision put to the owner, or any decision resolved; one requested of anyone else is not news.
             Body::Decision(d)
-                if d.status == DecisionStatus::Resolved || d.waiting_on.as_deref() == Some("owner") =>
+                if matches!(
+                    (&d.status, d.waiting_on.as_deref()),
+                    (DecisionStatus::Requested, Some("owner")) | (DecisionStatus::Resolved, _)
+                ) =>
             {
                 None
             }

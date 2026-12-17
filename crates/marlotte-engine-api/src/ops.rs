@@ -194,7 +194,10 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<VoyageListOp>(),
             OpInfo::of::<VoyageEntries>(),
             OpInfo::of::<VoyageEntriesV2>(),
+            // First mate's narratives: crew build only until the pilot is promoted (schema 6).
+            #[cfg(crew_messaging)]
             OpInfo::of::<NarrativesRecord>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<NarrativesLatest>(),
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::List>(),

@@ -28,10 +28,12 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 #[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
-/// The shipped migrations, with the crew-messaging pilot's schema 5 in its place. Only a `crew_messaging` build, for
-/// the dogfood Engine and disposable homes, takes a store through 5; a default build skips 5 and refuses a store at 5.
+/// The shipped migrations, then the crew-messaging pilot's schema 5 and its narratives and ledger at 6. Only a
+/// `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a default build stays
+/// at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when
+/// the pilot is promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
-const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), SHIPPED[3]];
+const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES)];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -142,18 +144,33 @@ CREATE TRIGGER voyage_entries_never_replaced BEFORE INSERT ON voyage_entries
 WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
              OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
-"#), (6, NARRATIVES)];
+"#)];
 
-/// Schema 6: First mate's narratives about the Ship or a Voyage. Additive and self-contained, so its number is
-/// the one place that changes if another schema 6 lands first. Append-only like `voyage_entries`: the newest per
-/// subject wins, and each keeps the writer's key and canonical call so a retry is recognised for as long as it exists.
+/// The migration that makes `schema_migrations`, the ledger of what a store holds. From it on, each migration
+/// writes its own row in the commit that applies it, and a store's ledger is checked against this build's
+/// [`MIGRATIONS`] before anything else (see [`ledger`]). It records what a store holds, never which build made it.
+#[cfg(crew_messaging)]
+const LEDGER: u32 = 6;
+
+/// Schema 6: the migration ledger, and First mate's narratives about the Ship or a Voyage. Additive; the authority
+/// store follows at 7. Narratives are append-only like `voyage_entries`: the newest per subject wins, and each
+/// keeps the writer's key and canonical call so a retry is recognised for as long as it exists, and the binding it
+/// was written under. The writer is the role (`caller_id`), so a handoff to a new binding changes no lookup.
+#[cfg(crew_messaging)]
 const NARRATIVES: &str = r#"
+CREATE TABLE schema_migrations (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    applied_at TEXT NOT NULL
+);
 CREATE TABLE narratives (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
     subject TEXT NOT NULL,
     caller_kind TEXT NOT NULL,
     caller_id TEXT NOT NULL,
+    binding TEXT,
     recorded_at INTEGER NOT NULL,
     basis_seq INTEGER NOT NULL,
     plan_revision INTEGER,
@@ -390,8 +407,8 @@ BEGIN SELECT RAISE(ABORT, 'Agreements are append-only.'); END;
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
-/// number alone never mixes the two up. 5 belongs to the crew-messaging pilot: a default build never migrates to
-/// it, so a store at 5 always holds the pilot's tables, and a default build refuses it.
+/// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
+/// past 4, so a store at 5, 6 or 7 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
 const RESERVED: &[u32] = &[3, 5];
 #[cfg(crew_messaging)]
@@ -433,9 +450,10 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
     // A crew Engine never moves a store that holds anything to schema 5 by itself: that takes `upgrade`, which
-    // proves its backup restores first. A new, empty store is made at schema 5 directly; there is nothing to back up.
+    // proves its backup restores first. A new, empty store is made at its latest directly; there is nothing to back
+    // up. From 5 on, the additive migrations run at start, after the usual backup.
     #[cfg(crew_messaging)]
-    if !_upgrading && version < LATEST && holds_anything(&conn)? {
+    if !_upgrading && version < 5 && holds_anything(&conn)? {
         let home = path.parent().unwrap_or(Path::new("."));
         return Err(EngineError::refused("upgrade_required", format!(
             "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
@@ -461,9 +479,12 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     Ok((conn, replaced))
 }
 
-/// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].
+/// The store's schema, if this Engine may open it: its ledger, if it has one, holds only migrations this build
+/// knows, unchanged; and the schema is not [`RESERVED`] and not newer than [`LATEST`].
 fn known(conn: &Connection) -> Result<u32, EngineError> {
     let version = schema(conn)?;
+    #[cfg(crew_messaging)]
+    ledger(conn, version)?;
     // Newer first: a store at a reserved number above LATEST was written by a newer Engine.
     if version > LATEST {
         return Err(EngineError::refused("schema_newer", format!(
@@ -477,6 +498,82 @@ fn known(conn: &Connection) -> Result<u32, EngineError> {
         )));
     }
     Ok(version)
+}
+
+/// The name of a migration in the ledger.
+#[cfg(crew_messaging)]
+fn migration_name(id: u32) -> &'static str {
+    match id {
+        1 => "reports",
+        2 => "idempotency_call",
+        4 => "voyage_journal",
+        5 => "crew_messaging",
+        6 => "narratives",
+        _ => "unnamed",
+    }
+}
+
+/// The SHA-256 of a migration's SQL, in hex.
+#[cfg(crew_messaging)]
+fn migration_digest(sql: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(sql.as_bytes()).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Refuses a store whose ledger holds a migration this build does not have, or one it has with other SQL: a store
+/// made by a newer Engine or by a diverging branch. A store from [`LEDGER`] to [`LATEST`] without a ledger is the
+/// second. Below [`LEDGER`] there is no ledger to read; above [`LATEST`] without one, `schema_newer` says enough.
+#[cfg(crew_messaging)]
+fn ledger(conn: &Connection, version: u32) -> Result<(), EngineError> {
+    if version < LEDGER {
+        return Ok(());
+    }
+    let has: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')", [], |r| r.get(0))
+        .internal()?;
+    if !has {
+        return if version <= LATEST { Err(mismatch(LEDGER, "it has no ledger")) } else { Ok(()) };
+    }
+    let rows: Vec<(u32, String)> = conn
+        .prepare("SELECT id, digest FROM schema_migrations ORDER BY id")
+        .and_then(|mut q| q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .internal()?;
+    let unknown: Vec<u32> = rows.iter().map(|(id, _)| *id).filter(|id| MIGRATIONS.iter().all(|(to, _)| to != id)).collect();
+    if !unknown.is_empty() {
+        let ids = unknown.iter().map(u32::to_string).collect::<Vec<_>>().join(", ");
+        return Err(EngineError::refused("schema_unknown_migration", format!(
+            "fleet.sqlite holds migration {ids}, which this Engine does not have, so it does not open it."
+        ))
+        .with("migrations", unknown));
+    }
+    for (id, digest) in &rows {
+        let sql = MIGRATIONS.iter().find(|(to, _)| to == id).map(|(_, sql)| *sql).unwrap_or_default();
+        if migration_digest(sql) != *digest {
+            return Err(mismatch(*id, "its SQL differs from this Engine's"));
+        }
+    }
+    Ok(())
+}
+
+#[cfg(crew_messaging)]
+fn mismatch(id: u32, why: &str) -> EngineError {
+    EngineError::refused("schema_mismatch", format!(
+        "fleet.sqlite's migration {id} is not this Engine's: {why}. It was made by another branch, so this Engine does not open it."
+    ))
+    .with("migration", id)
+}
+
+/// Writes the ledger rows for migration `to` in its commit: at [`LEDGER`], a row for every migration up to it,
+/// which one lineage makes unambiguous; after it, its own row.
+#[cfg(crew_messaging)]
+fn record_migration(tx: &Connection, to: u32) -> rusqlite::Result<()> {
+    for (id, sql) in MIGRATIONS.iter().filter(|(id, _)| (to == LEDGER && *id <= to) || (to > LEDGER && *id == to)) {
+        tx.execute(
+            "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (?1, ?2, ?3, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
+            rusqlite::params![id, migration_name(*id), migration_digest(sql)],
+        )?;
+    }
+    Ok(())
 }
 
 /// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
@@ -502,6 +599,8 @@ fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<Option<St
             if let (5, Some(token)) = (*to, &owner) {
                 crate::registry::insert_owner(&tx, token)?;
             }
+            #[cfg(crew_messaging)]
+            record_migration(&tx, *to)?;
             tx.pragma_update(None, "user_version", to)?;
         }
         tx.commit()
@@ -1018,81 +1117,26 @@ mod tests {
 
     #[test]
     fn no_shipped_migration_takes_a_reserved_number() {
-        assert!(SHIPPED.iter().all(|(to, _)| *to != 3 && *to != 5), "3 is A-005's, 5 the crew-messaging pilot's");
-        let mut shipped = SHIPPED.iter();
-        let mut next = shipped.next();
-        for migration in MIGRATIONS {
-            if next == Some(migration) {
-                next = shipped.next();
-            }
-        }
-        assert_eq!(next, None, "every build runs every shipped migration, unchanged and in order");
+        assert!(SHIPPED.iter().all(|(to, _)| ![3, 5, 6, 7].contains(to)), "3 is A-005's; 5, 6 and 7 the crew build's");
+        assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
     }
 
-    /// R12: a default build skips 5 and refuses a store the crew-messaging build moved to 5, before it changes
-    /// anything in it, and says why. Since schema 6 that store is below LATEST, so it is refused as reserved.
+    /// R12: until the pilot is promoted, a default build stays at 4 and refuses a store the crew build moved to 5,
+    /// 6 or 7 as newer, before it changes anything in it.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_refuses_a_crew_messaging_store_at_5() {
-        assert_eq!(LATEST, 6);
-        let dir = tempfile::tempdir().unwrap();
-        let path = store_at(dir.path(), 4);
-        Connection::open(&path).unwrap().pragma_update(None, "user_version", 5).unwrap();
-        let before = std::fs::read(&path).unwrap();
-        let error = open(&path).unwrap_err();
-        assert_eq!(error.details["reason"], "schema_reserved", "{}", error.message);
-        assert!(error.message.contains("schema 5, the number Marlotte keeps for the crew-messaging pilot"), "{}", error.message);
-        assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
-        assert!(backups(dir.path()).is_empty());
-    }
-
-    /// A store at 4 moves to 6 with its journal intact, after a checked backup at 4 that a person can put back
-    /// (recovery.md). The new table is append-only from the start.
-    #[cfg(not(crew_messaging))]
-    #[test]
-    fn schema_4_moves_to_6_adding_an_append_only_narratives_table_after_a_backup_at_4() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = store_at(dir.path(), 4);
-        Connection::open(&path)
-            .unwrap()
-            .execute_batch(
-                "INSERT INTO voyage_entries (id, voyage, kind, level, trust, caller_kind, caller_id, occurred_at,
-                     recorded_at, refs, body, key, call)
-                 VALUES ('ve_1', 'v', 'voyage', 'recorded', 'asserted', 'agent', 'a', 1, 1, '[]', '{}', 'k', '{}')",
-            )
-            .unwrap();
-        let conn = migrating(&path).unwrap();
-        assert_eq!(schema(&conn).unwrap(), 6);
-        let kept: i64 = conn.query_row("SELECT count(*) FROM voyage_entries", [], |row| row.get(0)).unwrap();
-        assert_eq!(kept, 1);
-
-        let made = backups(dir.path());
-        assert_eq!(made.len(), 1, "{made:?}");
-        assert!(made[0].file_name().unwrap().to_str().unwrap().starts_with("fleet-schema4-"), "{made:?}");
-        // The way back: the backup is the store at 4, whole, without the new table.
-        let backup = Connection::open(&made[0]).unwrap();
-        assert_eq!(schema(&backup).unwrap(), 4);
-        let tables: i64 = backup
-            .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'narratives'", [], |row| row.get(0))
-            .unwrap();
-        assert_eq!(tables, 0);
-        let entries: i64 = backup.query_row("SELECT count(*) FROM voyage_entries", [], |row| row.get(0)).unwrap();
-        assert_eq!(entries, 1);
-
-        conn.execute(
-            "INSERT INTO narratives (id, subject, caller_kind, caller_id, recorded_at, basis_seq, body, key, call)
-             VALUES ('nr_1', 'ship', 'agent', 'a', 1, 1, '{}', 'k', '{}')",
-            [],
-        )
-        .unwrap();
-        for refused in [
-            "UPDATE narratives SET body = '{\"x\":1}'",
-            "DELETE FROM narratives",
-            "INSERT OR REPLACE INTO narratives (id, subject, caller_kind, caller_id, recorded_at, basis_seq, body, key, call)
-             VALUES ('nr_1', 'ship', 'agent', 'a', 2, 2, '{}', 'k2', '{}')",
-        ] {
-            let error = conn.execute(refused, []).unwrap_err().to_string();
-            assert!(error.contains("Narratives are append-only."), "{refused}: {error}");
+    fn a_default_build_refuses_a_crew_store_at_5_6_or_7_as_newer() {
+        assert_eq!(LATEST, 4);
+        for version in [5, 6, 7] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = store_at(dir.path(), 4);
+            Connection::open(&path).unwrap().pragma_update(None, "user_version", version).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            let error = open(&path).unwrap_err();
+            assert_eq!(error.details["reason"], "schema_newer", "{version}: {}", error.message);
+            assert!(error.message.contains(&format!("schema {version}, newer than this Engine knows (4)")), "{}", error.message);
+            assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
+            assert!(backups(dir.path()).is_empty());
         }
     }
 

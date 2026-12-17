@@ -1,7 +1,7 @@
 //! The Voyage journal (R1): `voyage.record`, `voyage.entries`, `voyage.list` and `voyage.brief`. Entries are
 //! appended and never changed; a later entry revises an earlier one by naming it in `supersedes`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -603,9 +603,18 @@ fn fold(
         handoff,
         omitted,
     };
-    // The rows ride along outside the brief's own sections, so the brief fits in what they leave.
+    // The rows ride along outside the brief's own sections, so the brief fits in what they leave. Only the rows
+    // whose assignment is still in the brief are reserved for: a trimmed assignment gives its row's room back.
     let mut underway = underway;
-    fit(&mut brief, bytes_of(&underway)?)?;
+    // Version 3 always has the field, so its key and comma are reserved too; versions 1 and 2 reserve nothing.
+    fit(&mut brief, |brief| {
+        if !with_underway {
+            return Ok(0);
+        }
+        let kept: HashSet<&str> = brief.assignments.iter().map(|a| a.entry.as_str()).collect();
+        let rows = bytes_of(&underway.iter().filter(|row| kept.contains(row.assignment.as_str())).collect::<Vec<_>>())?;
+        Ok(r#","underway":"#.len() + rows)
+    })?;
     let kept: HashSet<&str> = brief.assignments.iter().map(|a| a.entry.as_str()).collect();
     underway.retain(|row| kept.contains(row.assignment.as_str()));
     Ok((brief, underway))
@@ -627,13 +636,13 @@ fn plan_at<'a>(live: &[&'a Entry], through: u64) -> Option<&'a PlanBody> {
         .map(|(_, _, plan)| plan)
 }
 
-/// When `holds` last became true, over the points a plan or an acceptance was recorded: the start of the unbroken
-/// run it is in now. `None` when it does not hold now.
-fn run_start(live: &[&Entry], holds: impl Fn(u64) -> bool) -> Option<String> {
+/// When `holds` last became true, over the points a plan or an acceptance was recorded: the entry that started the
+/// unbroken run it is in now. `None` when it does not hold now.
+fn run_start<'a>(live: &[&'a Entry], holds: impl Fn(u64) -> bool) -> Option<&'a Entry> {
     let mut since = None;
     for e in live.iter().filter(|e| matches!(e.body, Body::Plan(_) | Body::Acceptance(_))) {
         match (holds(e.seq), &since) {
-            (true, None) => since = Some(e.recorded_at.clone()),
+            (true, None) => since = Some(*e),
             (false, _) => since = None,
             (true, Some(_)) => {}
         }
@@ -651,21 +660,37 @@ fn underway_row(live: &[&Entry], e: &Entry, voyage: &VoyageSummary) -> Option<Br
     let returned = |handback: &str| {
         about.iter().any(|r| matches!(&r.body, Body::Return(back) if back.handback == handback))
     };
+    // Each step's first acceptance, read once: a step counts as accepted from that seq on.
+    let steps: HashMap<&str, &str> = live
+        .iter()
+        .filter_map(|y| match &y.body {
+            Body::Assignment(b) => Some((y.id.as_str(), b.step.as_str())),
+            _ => None,
+        })
+        .collect();
+    let mut accepted: HashMap<&str, u64> = HashMap::new();
+    for x in live {
+        if let Body::Acceptance(acc) = &x.body {
+            if let Some(step) = acc.assignment.as_deref().and_then(|id| steps.get(id)) {
+                accepted.entry(step).or_insert(x.seq);
+            }
+        }
+    }
     // The steps that are done and accepted as of `at`.
     let met = |need: &str, at: u64| {
         let done = step_in_id(plan_at(live, at), need).is_some_and(|s| s.status == StepStatus::Done);
-        done && live.iter().filter(|x| x.seq <= at).any(|x| match &x.body {
-            Body::Acceptance(acc) => acc.assignment.as_deref().is_some_and(|id| {
-                live.iter().any(|y| y.id == id && matches!(&y.body, Body::Assignment(b) if b.step == need))
-            }),
-            _ => false,
-        })
+        done && accepted.get(need).is_some_and(|seq| *seq <= at)
+    };
+    // A state's since is when its current run began, but never before this assignment: a step held, failed or
+    // blocked before it was assigned has been so for this assignment only since it was made.
+    let since_run = |start: Option<&Entry>| match start {
+        Some(start) if start.seq > e.seq => start.recorded_at.clone(),
+        _ => e.recorded_at.clone(),
     };
 
     let (state, since, waiting_on) = if let Some(s) = step.as_ref().filter(|s| matches!(s.status, StepStatus::Failed | StepStatus::Held)) {
         let status = s.status;
-        let since = run_start(live, |at| step_in(plan_at(live, at)).is_some_and(|s| s.status == status))
-            .unwrap_or_else(|| e.recorded_at.clone());
+        let since = since_run(run_start(live, |at| step_in(plan_at(live, at)).is_some_and(|s| s.status == status)));
         (if status == StepStatus::Failed { UnderwayState::Failed } else { UnderwayState::Held }, since, Vec::new())
     } else if let Some(handback) = about.iter().find(|h| matches!(&h.body, Body::Handback(_)) && !returned(&h.id)) {
         (UnderwayState::Finished, handback.recorded_at.clone(), Vec::new())
@@ -675,7 +700,7 @@ fn underway_row(live: &[&Entry], e: &Entry, voyage: &VoyageSummary) -> Option<Br
         .filter(|unmet| !unmet.is_empty())
     {
         let blocked = |at: u64| step_in(plan_at(live, at)).is_some_and(|s| s.needs.iter().any(|n| !met(n, at)));
-        let since = run_start(live, blocked).unwrap_or_else(|| e.recorded_at.clone());
+        let since = since_run(run_start(live, blocked));
         (UnderwayState::Blocked, since, unmet)
     } else {
         let latest = about.iter().find(|r| matches!(r.body, Body::Return(_))).map_or(e, |r| **r);
@@ -712,11 +737,11 @@ fn about<'a>(live: &'a [&'a Entry], assignment: &'a str) -> impl Iterator<Item =
 /// Leaves items out of the brief until it is at most [`BRIEF_MAX_BYTES`]. Each time, it takes one item from the
 /// section furthest over its share of the budget (the proportions of the R1 brief), and counts it: the last plan
 /// step, or the oldest assignment, decision or handback.
-fn fit(brief: &mut Brief, reserved: usize) -> Result<(), EngineError> {
+fn fit(brief: &mut Brief, reserved: impl Fn(&Brief) -> Result<usize, EngineError>) -> Result<(), EngineError> {
     fn bytes(value: &impl serde::Serialize) -> Result<f64, EngineError> {
         Ok(serde_json::to_vec(value).internal()?.len() as f64)
     }
-    while bytes(&*brief)? + reserved as f64 > BRIEF_MAX_BYTES as f64 {
+    while bytes(&*brief)? + reserved(brief)? as f64 > BRIEF_MAX_BYTES as f64 {
         let steps = brief.plan.as_ref().map_or(0, |p| p.steps.len());
         let over = [
             (steps, bytes(&brief.plan)? / 400.0),
@@ -863,6 +888,7 @@ pub(crate) fn all_entries(db: &Connection, slug: &str) -> Result<Vec<Entry>, Eng
 }
 
 /// Every Voyage's entries, in journal order.
+#[cfg(crew_messaging)]
 pub(crate) fn every_entry(db: &Connection) -> Result<Vec<Entry>, EngineError> {
     db.prepare_cached(&format!("SELECT {COLUMNS} FROM voyage_entries ORDER BY seq"))
         .internal()?

@@ -581,7 +581,9 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("voyage.list".into(), 1, json!("voyage.read")),
             ("voyage.entries".into(), 1, json!("voyage.read")),
             ("voyage.entries".into(), 2, json!("voyage.read")),
+            #[cfg(crew_messaging)]
             ("narratives.record".into(), 1, json!("narrative.write")),
+            #[cfg(crew_messaging)]
             ("narratives.latest".into(), 1, json!("voyage.read")),
             #[cfg(voyage_offline)]
             ("crew.list".into(), 1, Value::Null),

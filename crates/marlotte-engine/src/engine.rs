@@ -10,8 +10,10 @@ use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
     EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
     Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageBriefV2, VoyageBriefV3,
-    VoyageEntries, VoyageEntriesV2, VoyageListOp, VoyageRecord, VoyageRecordV2, NarrativesLatest, NarrativesRecord,
+    VoyageEntries, VoyageEntriesV2, VoyageListOp, VoyageRecord, VoyageRecordV2,
 };
+#[cfg(crew_messaging)]
+use marlotte_engine_api::{NarrativesLatest, NarrativesRecord};
 use rusqlite::{Connection, TransactionBehavior};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -22,7 +24,13 @@ use crate::clock::{rfc3339, unix, Clock, SystemClock};
 use crate::ids::ulid;
 use crate::retention::{self, Swept};
 use crate::store::{self, Internal};
-use crate::{events, journal, narratives, reports, settings};
+use crate::{events, journal, reports, settings};
+/// First mate's narratives, built only under `--cfg crew_messaging`: their table is schema 6, which a default build
+/// reserves until the pilot is promoted, so a default Engine answers `narratives.*` with `unknown_op`. Declared here,
+/// where the gate's lint is allowed, rather than in lib.rs.
+#[cfg(crew_messaging)]
+#[path = "narratives.rs"]
+mod narratives;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -128,7 +136,9 @@ fn operations() -> Vec<Op> {
         op::<VoyageListOp>(journal::list),
         op::<VoyageEntries>(journal::entries_v1),
         op::<VoyageEntriesV2>(journal::entries),
+        #[cfg(crew_messaging)]
         op::<NarrativesRecord>(narratives::record),
+        #[cfg(crew_messaging)]
         op::<NarrativesLatest>(narratives::latest),
         #[cfg(voyage_offline)]
         op::<registry::List>(crew::list),
@@ -772,5 +782,122 @@ mod tests {
         assert_eq!(entries, 0, "nothing written");
         let kept: i64 = conn.query_row("SELECT count(*) FROM receipts WHERE id = ?1", [&reply.receipt.id], |r| r.get(0)).unwrap();
         assert_eq!(kept, 1, "the refusal's receipt is kept");
+    }
+
+    /// Of the crew bindings only the First mate's writes the narrative; another role's is refused and still reads
+    /// it (review-1 of engine/narratives).
+    #[cfg(crew_messaging)]
+    #[test]
+    fn only_the_first_mates_binding_writes_the_narrative() {
+        use marlotte_engine_api::{Credential, ErrorCode};
+        use serde_json::json;
+
+        use crate::registry::sha256_hex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+        let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
+        let call = |caller: &Caller, op: &str, input: Value, key: &str| {
+            engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller)
+        };
+        let bound = |role: &str, title: &str| {
+            let register = json!({ "scope": { "ship": "marlotte" }, "role": role, "title": title });
+            assert!(call(&owner, "crew.register", register, &format!("register-{role}")).ok);
+            let token = format!("token-{role}");
+            let input = json!({
+                "scope": { "ship": "marlotte" }, "role": role, "provider": "Anthropic", "harness": "Claude Code",
+                "label": "test", "token_sha256": sha256_hex(token.as_bytes()),
+            });
+            let result = call(&session, "crew.claim", input, &format!("claim-{role}")).result.unwrap();
+            let claim = json!({ "claim": result["claim"], "code": result["code"] });
+            assert!(call(&owner, "crew.bind", claim, &format!("bind-{role}")).ok);
+            Caller::presenting(Credential::Binding { token_sha256: sha256_hex(token.as_bytes()) }, Some(501))
+        };
+        let first_mate = bound("first-mate", "First mate");
+        let navigator = bound("navigator", "Navigator");
+        let record = json!({
+            "voyage": "crew-test", "kind": "voyage", "level": "recorded",
+            "body": { "title": "Crew test", "goal": "Prove who narrates", "status": "open" },
+        });
+        let seq = call(&first_mate, "voyage.record", record, "voyage").result.unwrap()["seq"].as_u64().unwrap();
+        let narrative =
+            json!({ "subject": "ship", "title": "Narratives", "line": "Engine is adding narratives.", "basis_seq": seq });
+
+        let refused = call(&navigator, "narratives.record", narrative.clone(), "navigator");
+        let error = refused.error.unwrap_or_else(|| panic!("a navigator's narrative committed: {:?}", refused.result));
+        assert_eq!(error.code, ErrorCode::Forbidden, "{}", error.message);
+        let written = call(&first_mate, "narratives.record", narrative, "first-mate");
+        assert!(written.ok, "{:?}", written.error);
+        let read = engine.dispatch(Call::new("narratives.latest", json!({ "subject": "ship" })), &navigator);
+        assert_eq!(read.result.unwrap()["narrative"]["line"], "Engine is adding narratives.");
+    }
+
+    /// C of Architecture's addendum: the narrative grant follows the First mate role, not a session. A handoff
+    /// rebinds the role; the new binding writes with no new grant, the old one is fenced off, and the narrative it
+    /// wrote stays the latest until the new binding writes one.
+    #[cfg(crew_messaging)]
+    #[test]
+    fn a_handoff_moves_the_narrative_to_the_new_first_mate_binding() {
+        use marlotte_engine_api::{Credential, ErrorCode};
+        use serde_json::json;
+
+        use crate::registry::sha256_hex;
+
+        let dir = tempfile::tempdir().unwrap();
+        let engine = Engine::open(dir.path()).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+        let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
+        let call = |caller: &Caller, op: &str, input: Value, key: &str| {
+            engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller)
+        };
+        let register = json!({ "scope": { "ship": "marlotte" }, "role": "first-mate", "title": "First mate" });
+        assert!(call(&owner, "crew.register", register, "register").ok);
+        let bind = |name: &str, harness: &str| {
+            let token = format!("token-{name}");
+            let input = json!({
+                "scope": { "ship": "marlotte" }, "role": "first-mate", "provider": "Anthropic", "harness": harness,
+                "label": name, "token_sha256": sha256_hex(token.as_bytes()),
+            });
+            let result = call(&session, "crew.claim", input, &format!("claim-{name}")).result.unwrap();
+            let claim = json!({ "claim": result["claim"], "code": result["code"] });
+            assert!(call(&owner, "crew.bind", claim, &format!("bind-{name}")).ok);
+            Caller::presenting(Credential::Binding { token_sha256: sha256_hex(token.as_bytes()) }, Some(501))
+        };
+        let a = bind("a", "Claude Code");
+        let record = json!({
+            "voyage": "handoff", "kind": "voyage", "level": "recorded",
+            "body": { "title": "Handoff", "goal": "Prove the grant follows the role", "status": "open" },
+        });
+        let seq = call(&a, "voyage.record", record, "voyage").result.unwrap()["seq"].as_u64().unwrap();
+        let narrative = |line: &str| json!({ "subject": "ship", "title": "Handoff", "line": line, "basis_seq": seq });
+        let latest = || engine.dispatch(Call::new("narratives.latest", json!({ "subject": "ship" })), &owner).result.unwrap();
+
+        assert!(call(&a, "narratives.record", narrative("Written by A."), "a-1").ok);
+        let b = bind("b", "Codex");
+
+        let fenced = call(&a, "narratives.record", narrative("A again."), "a-2");
+        let error = fenced.error.unwrap_or_else(|| panic!("the old binding wrote after the handoff: {:?}", fenced.result));
+        assert_eq!(error.code, ErrorCode::Forbidden, "{}", error.message);
+        assert_eq!(error.details["reason"], "binding_ended", "{}", error.message);
+        assert_eq!(latest()["narrative"]["line"], "Written by A.", "the handoff alone changes nothing on Home");
+        assert_eq!(latest()["narrative"]["caller"], "agent:first-mate@marlotte");
+
+        let written = call(&b, "narratives.record", narrative("Written by B."), "b-1");
+        assert!(written.ok, "the new binding writes with no new grant: {:?}", written.error);
+        assert_eq!(latest()["narrative"]["line"], "Written by B.");
+        assert_eq!(latest()["narrative"]["caller"], "agent:first-mate@marlotte", "the role wrote both");
+
+        let db = engine.db.lock().unwrap();
+        let bindings: Vec<Option<String>> = db
+            .prepare("SELECT binding FROM narratives ORDER BY seq")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(matches!(&bindings[..], [Some(x), Some(y)] if x.starts_with("bd_") && y.starts_with("bd_") && x != y), "{bindings:?}");
     }
 }

@@ -840,6 +840,25 @@ fn the_brief_folds_open_work_and_stays_within_eight_kilobytes() {
     assert_eq!(brief.plan.as_ref().unwrap().revision, 2);
     assert!(brief.handoff.is_some(), "the handoff is kept");
     assert_eq!(brief.voyage.through, h.entries(json!({ "voyage": "r1", "limit": 500 })).entries.last().unwrap().seq);
+
+    // Version 3: rows only for the assignments the brief kept, and a trimmed assignment's row gives its room back,
+    // so the brief stops trimming within one item of the cap.
+    let mut call = Call::new("voyage.brief", json!({ "voyage": "r1" }));
+    call.v = Some(3);
+    let v3 = h.engine.dispatch(call, &owner()).result.unwrap();
+    let size = serde_json::to_vec(&v3).unwrap().len();
+    let kept: Vec<&Value> = v3["assignments"].as_array().unwrap().iter().map(|a| &a["entry"]).collect();
+    let rows: Vec<&Value> = v3["underway"].as_array().unwrap().iter().map(|r| &r["assignment"]).collect();
+    assert_eq!(rows, kept, "one row per kept assignment, in its order");
+    assert!(kept.len() < 8, "some of the eight newest assignments were trimmed: {}", kept.len());
+    let largest = ["assignments", "decisions", "handbacks", "underway"]
+        .iter()
+        .flat_map(|section| v3[section].as_array().unwrap())
+        .chain(v3["plan"]["steps"].as_array().unwrap())
+        .map(|item| serde_json::to_vec(item).unwrap().len() + 1)
+        .max()
+        .unwrap();
+    assert!(size <= 8192 && 8192 - size < 2 * largest, "{size} bytes; the largest item is {largest}");
 }
 
 #[test]
@@ -1010,7 +1029,7 @@ fn at(h: &Harness, minute: u8) -> String {
 fn brief_3_folds_each_open_assignment_to_its_state_and_since() {
     let h = Harness::new();
     h.put("v", voyage("r1"));
-    let t1 = at(&h, 1);
+    at(&h, 1);
     h.put("p1", staged(1, "running", "waiting"));
     let t2 = at(&h, 2);
     let engine = h.put("a-engine", assignment("r1", "engine"));
@@ -1022,7 +1041,7 @@ fn brief_3_folds_each_open_assignment_to_its_state_and_since() {
     assert_eq!(rows[0]["assignment"], json!(ui), "newest first");
     assert_eq!(rows[0]["state"], json!("blocked"));
     assert_eq!(rows[0]["waiting_on"], json!(["engine"]));
-    assert_eq!(rows[0]["since"], json!(t1), "blocked since the first plan");
+    assert_eq!(rows[0]["since"], json!(t2), "blocked before it was assigned, so blocked since its assignment");
     assert_eq!(rows[0]["step_title"], json!("The rail"));
     assert_eq!(rows[0]["role"], json!("desktop"));
     assert_eq!(rows[0]["voyage_title"], json!("Voyage journal"));
@@ -1066,6 +1085,37 @@ fn brief_3_folds_each_open_assignment_to_its_state_and_since() {
     done["body"]["status"] = json!("done");
     h.put("v-done", done);
     assert!(underway(&h, "r1").is_empty());
+}
+
+#[test]
+fn brief_3_reads_a_failed_step_and_resets_since_when_a_run_breaks_and_resumes() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    at(&h, 1);
+    h.put("p1", staged(1, "running", "waiting"));
+    at(&h, 2);
+    h.put("a-engine", assignment("r1", "engine"));
+
+    // Failed: since the plan that failed it, after the assignment.
+    let t3 = at(&h, 3);
+    h.put("p2", staged(2, "failed", "waiting"));
+    at(&h, 4);
+    h.put("p3", staged(3, "failed", "waiting"));
+    let row = underway(&h, "r1")[0].clone();
+    assert_eq!((row["state"].clone(), row["since"].clone()), (json!("failed"), json!(t3)), "the run began at p2");
+
+    // Held, running again, then held again: the second held run starts its own since.
+    at(&h, 5);
+    h.put("p4", staged(4, "held", "waiting"));
+    at(&h, 6);
+    h.put("p5", staged(5, "running", "waiting"));
+    assert_eq!(underway(&h, "r1")[0]["state"], json!("running"));
+    let t7 = at(&h, 7);
+    h.put("p6", staged(6, "held", "waiting"));
+    at(&h, 8);
+    h.put("p7", staged(7, "held", "waiting"));
+    let row = underway(&h, "r1")[0].clone();
+    assert_eq!((row["state"].clone(), row["since"].clone()), (json!("held"), json!(t7)), "the break reset since");
 }
 
 #[test]

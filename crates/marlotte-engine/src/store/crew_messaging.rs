@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{params, Connection};
 
-use super::{open, open_upgrading, schema, BACKUPS, LATEST, MIGRATIONS};
+use super::{migration_digest, open, open_upgrading, schema, BACKUPS, LATEST, MIGRATIONS};
 
 const HASH_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -70,10 +70,9 @@ fn tables(conn: &Connection) -> Vec<String> {
     statement.query_map([], |row| row.get(0)).unwrap().map(Result::unwrap).collect()
 }
 
-/// A migrated store with a role, its live binding, a Ship thread, a message, its state and an agreement.
-fn crew_store(dir: &Path) -> Connection {
-    let conn = open_upgrading(&schema_4_fixture(dir)).unwrap();
-    conn.execute_batch(&format!(
+/// A role, its live binding, a Ship thread, a message, its state and an agreement.
+fn crew_rows() -> String {
+    format!(
         "INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
              VALUES ('cr_1', 'marlotte', 'ux-principal', 'UX Principal', 'person:owner', 1);
          INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)
@@ -88,8 +87,13 @@ fn crew_store(dir: &Path) -> Connection {
              VALUES ('ms_1', 'th_1', 1, 'cr_1', 'bd_1', 1, 'proposal', 'Ship it?', '[]', 'k1', '{{}}', 4);
          INSERT INTO crew_message_state (message, party) VALUES ('ms_1', 'owner');
          INSERT INTO crew_agreement (message, agreed_by, agreed_at, entry) VALUES ('ms_1', 'person:owner', 5, 've_1');"
-    ))
-    .unwrap();
+    )
+}
+
+/// A migrated store with a role, its live binding, a Ship thread, a message, its state and an agreement.
+fn crew_store(dir: &Path) -> Connection {
+    let conn = open_upgrading(&schema_4_fixture(dir)).unwrap();
+    conn.execute_batch(&crew_rows()).unwrap();
     conn
 }
 
@@ -126,8 +130,10 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_6_keeping_every_record() {
             assert!(dump(&conn, table).is_empty(), "{table} starts empty");
         }
     }
-    assert!(new_tables.contains(&"narratives".to_string()), "schema 6 made narratives");
-    assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len() + 1, "nothing else added: {new_tables:?}");
+    for table in ["narratives", "schema_migrations"] {
+        assert!(new_tables.contains(&table.to_string()), "schema 6 made {table}");
+    }
+    assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len() + 2, "nothing else added: {new_tables:?}");
     let backups: Vec<_> = std::fs::read_dir(dir.path().join(BACKUPS)).unwrap().collect();
     assert_eq!(backups.len(), 1, "the schema 4 store was backed up before migrating");
 }
@@ -329,4 +335,145 @@ fn roles_and_claims_are_never_deleted_and_a_claim_is_decided_once() {
     conn.execute_batch("UPDATE crew_message_state SET delivered_at = 1 WHERE party = 'owner'").unwrap();
     refused(&conn, "UPDATE crew_message_state SET delivered_at = 2", "A message state is set once.");
     refused(&conn, "DELETE FROM crew_message_state", "A message state is set once.");
+}
+
+/// A store at 5 as the dogfood Engine leaves it: schema 4's records, the owner and every crew table with a row.
+fn schema_5_fixture(dir: &Path) -> PathBuf {
+    let path = schema_4_fixture(dir);
+    let conn = Connection::open(&path).unwrap();
+    let (_, sql) = MIGRATIONS.iter().find(|(to, _)| *to == 5).unwrap();
+    conn.execute_batch(sql).unwrap();
+    let token = crate::registry::new_token().unwrap();
+    crate::registry::insert_owner(&conn, &token).unwrap();
+    std::fs::write(dir.join(crate::registry::OWNER_TOKEN), &token).unwrap();
+    conn.pragma_update(None, "user_version", 5).unwrap();
+    conn.execute_batch(&crew_rows()).unwrap();
+    path
+}
+
+fn ledger(conn: &Connection) -> Vec<(u32, String, String)> {
+    let mut q = conn.prepare("SELECT id, name, digest FROM schema_migrations ORDER BY id").unwrap();
+    q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
+}
+
+fn expected_ledger() -> Vec<(u32, String, String)> {
+    let names = ["reports", "idempotency_call", "voyage_journal", "crew_messaging", "narratives"];
+    MIGRATIONS.iter().zip(names).map(|((id, sql), name)| (*id, name.to_owned(), migration_digest(sql))).collect()
+}
+
+/// Architecture's schema ruling: 5 to 6 is additive, so the Engine's own start takes the dogfood store there, after
+/// a backup at 5, keeping every row. Migration 6 backfills the ledger for 1, 2, 4 and 5, then writes its own row.
+#[test]
+fn a_crew_store_at_5_moves_to_6_on_start_keeping_every_row_and_backfilling_the_ledger() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = schema_5_fixture(dir.path());
+    let before = Connection::open(&path).unwrap();
+    let old_tables = tables(&before);
+    let old_rows: Vec<Vec<String>> = old_tables.iter().map(|table| dump(&before, table)).collect();
+    drop(before);
+
+    let (conn, replaced) = super::open_reporting(&path).unwrap();
+    assert_eq!(replaced, None, "the owner token is kept");
+    assert_eq!(schema(&conn).unwrap(), 6);
+    for (table, rows) in old_tables.iter().zip(&old_rows) {
+        assert_eq!(&dump(&conn, table), rows, "{table} kept as it was");
+    }
+    assert_eq!(ledger(&conn), expected_ledger());
+    let backups: Vec<String> = std::fs::read_dir(dir.path().join(BACKUPS))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(matches!(&backups[..], [one] if one.starts_with("fleet-schema5-")), "{backups:?}");
+
+    // Narratives are append-only from the start.
+    conn.execute(
+        "INSERT INTO narratives (id, subject, caller_kind, caller_id, binding, recorded_at, basis_seq, body, key, call)
+         VALUES ('nr_1', 'ship', 'agent', 'first-mate@marlotte', 'bd_1', 1, 1, '{}', 'k', '{}')",
+        [],
+    )
+    .unwrap();
+    refused(&conn, "UPDATE narratives SET body = '{\"x\":1}'", "Narratives are append-only.");
+    refused(&conn, "DELETE FROM narratives", "Narratives are append-only.");
+    refused(
+        &conn,
+        "INSERT OR REPLACE INTO narratives (id, subject, caller_kind, caller_id, recorded_at, basis_seq, body, key, call)
+         VALUES ('nr_1', 'ship', 'agent', 'a', 2, 2, '{}', 'k2', '{}')",
+        "Narratives are append-only.",
+    );
+    drop(conn);
+    // And it opens again at 6 with nothing more to do.
+    assert_eq!(ledger(&open(&path).unwrap()), expected_ledger());
+}
+
+/// The crew path from schema 1 through 2, 4, 5 and 6 keeps every row, and the ledger names each migration.
+#[test]
+fn the_crew_path_from_1_to_6_keeps_every_row_and_records_each_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fleet.sqlite");
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(MIGRATIONS[0].1).unwrap();
+    conn.pragma_update(None, "user_version", 1).unwrap();
+    conn.execute_batch(
+        "INSERT INTO reports (created_at, note) VALUES (1, 'a report');
+         INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
+             VALUES ('person', 'owner', 'k1', 'reports.create', 1, 1, '{}');",
+    )
+    .unwrap();
+    let old: Vec<(String, Vec<String>)> = ["reports", "idempotency"].iter().map(|t| (t.to_string(), dump(&conn, t))).collect();
+    drop(conn);
+
+    let conn = open_upgrading(&path).unwrap();
+    assert_eq!(schema(&conn).unwrap(), 6);
+    assert_eq!(ledger(&conn), expected_ledger());
+    for (table, rows) in &old {
+        let trim = |rows: Vec<String>| -> Vec<String> { rows.iter().map(|row| row.trim_end_matches("|Null").to_owned()).collect() };
+        assert_eq!(trim(dump(&conn, table)), trim(rows.clone()), "{table} kept; later columns are added empty");
+    }
+}
+
+/// B of the ledger ruling: a store holding a migration this build does not have is refused by name, before
+/// `schema_newer`, and left as it was.
+#[test]
+fn a_store_holding_a_migration_this_build_lacks_is_refused_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fleet.sqlite");
+    drop(open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute(
+        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (7, 'authority', 'x', '2026-12-17T00:00:00Z')",
+        [],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 7).unwrap();
+    drop(conn);
+    let before = std::fs::read(&path).unwrap();
+    let error = open(&path).unwrap_err();
+    assert_eq!(error.details["reason"], "schema_unknown_migration", "{}", error.message);
+    assert_eq!(error.details["migrations"], serde_json::json!([7]));
+    assert!(error.message.contains("holds migration 7, which this Engine does not have"), "{}", error.message);
+    assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
+}
+
+/// B of the ledger ruling: a migration this build has, applied with other SQL, as a diverging branch would leave
+/// it, is refused as a mismatch naming the migration; so is a store at 6 with no ledger at all.
+#[test]
+fn a_store_whose_migration_differs_from_this_builds_is_refused_as_a_mismatch() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fleet.sqlite");
+    drop(open(&path).unwrap());
+    let conn = Connection::open(&path).unwrap();
+    conn.execute("UPDATE schema_migrations SET digest = 'other' WHERE id = 5", []).unwrap();
+    drop(conn);
+    let before = std::fs::read(&path).unwrap();
+    let error = open(&path).unwrap_err();
+    assert_eq!(error.details["reason"], "schema_mismatch", "{}", error.message);
+    assert_eq!(error.details["migration"], 5);
+    assert!(error.message.contains("migration 5 is not this Engine's: its SQL differs"), "{}", error.message);
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+
+    Connection::open(&path).unwrap().execute_batch("DROP TABLE schema_migrations").unwrap();
+    let error = open(&path).unwrap_err();
+    assert_eq!(error.details["reason"], "schema_mismatch", "{}", error.message);
+    assert_eq!(error.details["migration"], 6);
+    assert!(error.message.contains("it has no ledger"), "{}", error.message);
 }

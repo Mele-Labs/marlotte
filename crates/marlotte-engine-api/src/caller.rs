@@ -79,7 +79,8 @@ pub enum Permission {
     VoyageRead,
     #[serde(rename = "voyage.write")]
     VoyageWrite,
-    /// Writing the owner-facing narrative. First mate's, by discipline until callers are authenticated (K6).
+    /// Writing the owner-facing narrative. A socket caller holds it; in the crew build, of the crew bindings only
+    /// the First mate's does (`Grants::binding`).
     #[serde(rename = "narrative.write")]
     NarrativeWrite,
     /// Registering roles and binding claims. Only the owner, proved by the owner token, holds it; an asserted
@@ -129,6 +130,10 @@ impl Permission {
     }
 }
 
+/// The crew role whose binding may write the owner-facing narrative.
+#[cfg(crew_messaging)]
+pub const FIRST_MATE: &str = "first-mate";
+
 /// The permissions a listener resolved for a caller. A socket caller holds them all; the network
 /// listener grants what the device was paired with.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -153,9 +158,11 @@ impl Grants {
     }
 
     /// A live crew binding's: its Voyage work, its own threads and the event stream filtered to what it may see,
-    /// nothing of the owner's (plan §3.13.3).
+    /// nothing of the owner's (plan §3.13.3). Only the First mate's binding also writes the owner-facing
+    /// narrative (`narrative.write`); every other role reads it with `voyage.read`.
     #[cfg(crew_messaging)]
-    pub fn binding() -> Self {
+    pub fn binding(role: &str) -> Self {
+        let narrates = (role == FIRST_MATE).then_some(Permission::NarrativeWrite);
         [
             Permission::EventsRead,
             Permission::VoyageRead,
@@ -164,6 +171,7 @@ impl Grants {
             Permission::ThreadsWrite,
         ]
         .into_iter()
+        .chain(narrates)
         .collect()
     }
 

@@ -1,5 +1,7 @@
 //! First mate's narratives through `dispatch`: what `narratives.record` refuses, and when `narratives.latest` reads
-//! a narrative as out of date.
+//! a narrative as out of date. Crew build only: a default Engine has no narratives until the pilot is promoted.
+#![allow(unexpected_cfgs)]
+#![cfg(crew_messaging)]
 
 use std::sync::Arc;
 
@@ -241,6 +243,23 @@ fn next_points_at_a_step_and_reads_back_only_while_it_is_still_to_come() {
     assert_eq!(h.latest("ship")["next"], Value::Null, "an assigned step is no longer next");
     h.put("n-5", with_next(json!({ "voyage": "n1", "step": "engine" })));
     assert_eq!(h.latest("ship")["next"], Value::Null, "a running step is not next");
+}
+
+/// The Ship's next may be in any Voyage, and reads back by that Voyage's plan and assignments alone.
+#[test]
+fn a_ship_next_in_another_voyage_reads_back_by_that_voyages_state() {
+    let h = Harness::new();
+    underway(&h);
+    h.entry("v2", voyage("n2"));
+    let through = h.entry("p2", plan("n2", 1, "running")).1;
+    let mut n = ship(through);
+    n["next"] = json!({ "voyage": "n2", "step": "ui" });
+    h.put("n-1", n);
+    assert_eq!(h.latest("ship")["next"], json!({ "voyage": "n2", "step": "ui" }));
+    h.entry("a-ui-n1", assignment("n1", "ui"));
+    assert_eq!(h.latest("ship")["next"], json!({ "voyage": "n2", "step": "ui" }), "n1's ui is another step");
+    h.entry("a-ui-n2", assignment("n2", "ui"));
+    assert_eq!(h.latest("ship")["next"], Value::Null, "n2's ui is assigned");
 }
 
 #[test]

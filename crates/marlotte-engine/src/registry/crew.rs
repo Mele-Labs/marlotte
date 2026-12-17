@@ -185,7 +185,7 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                 id: format!("{name}@{ship}"),
                 binding: Some(binding),
                 epoch: Some(epoch),
-                grants: Grants::binding(),
+                grants: Grants::binding(&name),
                 credential: None,
                 ..caller.clone()
             };
