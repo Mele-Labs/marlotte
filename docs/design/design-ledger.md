@@ -674,7 +674,7 @@ Not built yet: the four amendments. The app's current top row already has a Ship
 
 ## The Sitting (version 27)
 
-The owner answered these questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361, 362, 365 and 366. Each question and option description below is what the owner saw, copied by First mate from the question as asked; the Engine's records hold the option labels, not their descriptions. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
+The owner answered these questions to First mate on 17 Dec 2026. They are recorded in the Engine on Voyage `desktop-sitting` as seq 361, 362, 365 and 366. Each question and option description below is what the owner saw, copied by First mate from the question as asked. For seq 361 and 362 the Engine's records hold the option labels, not their descriptions; for 365 and 366 they hold each option as label and description. Before answering, the owner was told that the app's decisions have only a question, an optional recommendation and plain-text options, and that descriptions, pictures, "Question 1 of 3" and a discussion panel wait on the Engine. Additions of the UX Principal's own are marked as such. How to build to these entries is in [desktop-composition.md](desktop-composition.md#pull-request-b-decisions-plan-and-review).
 
 ### `sitting-in-rail`
 
@@ -686,7 +686,7 @@ The UX Principal's additions:
 
 - The count is the number of decisions still waiting on the owner in the open Voyage's journal, the same ones the Needs you band shows. Handbacks are not counted. A decision stops counting when its answer is pressed; its row stays in the Sitting's list, showing its state, until the Engine confirms it.
 - When the owner answers the last open decision while in the Sitting, the view stays until they leave it, and says "Nothing needs you". It leaves the rail only then, so the page never vanishes under them.
-- The rail item carries the count as text in its accessible name, such as "Sitting, 2 open decisions", and "Sitting, nothing needs you" while the view stays after the last answer.
+- The rail item carries the count as text in its accessible name, such as "Sitting, 2 open decisions", and "Sitting, nothing needs you" while the view stays after the last answer. While an answer is in flight and nothing else waits, the item shows no digit and is named "Sitting, recording your answer".
 - The Needs you band keeps [`needs-you-top-band`](#needs-you-top-band)'s shape: the decision on top is answered inline, the one that has waited longest for now ([`needs-you-oldest-first`](#needs-you-oldest-first)). Its one-line rows, not only a large one, open the Sitting on that decision.
 
 ### `sitting-build-now`
@@ -711,7 +711,9 @@ The UX Principal's additions:
 
 - Opening the Sitting with ⌘⇧D chooses its first open decision and moves focus to that decision's first option, or to its words field when it has no options.
 - When nothing waits there is no Sitting, so ⌘⇧D opens the open Voyage's overview with focus on the "Nothing needs you" line.
-- With no Voyage open, ⌘⇧D opens the Sitting of the Voyage whose decision has waited longest, by the rule in [`needs-you-oldest-first`](#needs-you-oldest-first), on that decision. With no Voyage open and nothing waiting anywhere, ⌘⇧D does nothing.
+- With no Voyage open, ⌘⇧D opens the Voyage last opened: its Sitting if something waits there, otherwise its overview with focus on "Nothing needs you". Choosing the Voyage whose decision has waited longest waits on the Engine listing what waits in each Voyage, since `voyage.list` carries no waiting count; First mate is briefing Architecture.
+- When no Voyage has ever been opened, ⌘⇧D shows a short "Nothing needs you" line where the owner is, announced politely to screen readers. It moves no focus and goes nowhere.
+- Before pull request B builds the Sitting, ⌘⇧D outside the overview opens the open Voyage's overview and moves focus to the band, as on the overview. With no Voyage open, the two rules above apply, with the overview in place of the Sitting.
 
 ### `needs-you-oldest-first`
 
