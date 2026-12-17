@@ -1314,10 +1314,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const step = lastView?.state === 'ready' ? lastView.steps.find(s => s.assignment?.entry === entry) : undefined
         if (!step) return
         void go({ view: 'step', step: step.id }).then(() => {
-          const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(entry)}"]`)
-          if (!shown) return
-          shown.open = true
-          shown.querySelector<HTMLElement>(':scope > summary')!.focus()
+          pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
         })
         return
       }
@@ -1505,7 +1502,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
             onward = sittingFocus(view, next)
             const told = document.createElement('div')
             told.innerHTML = sittingOutcome(view, advancing)
-            say(told.textContent ?? '')
+            // With none left, the answered card stays in view and already reads its outcome,
+            // so it is said to assistive technology only.
+            say(told.textContent ?? '', !next)
           }
           advancing = undefined
         }
@@ -1663,7 +1662,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     said.setAttribute('aria-live', 'polite')
     root.append(said)
     let quiet = 0
-    function say(text: string) {
+    function say(text: string, offScreen = false) {
+      said.toggleAttribute('data-off-screen', offScreen)
       said.textContent = text
       clearTimeout(quiet)
       quiet = window.setTimeout(() => { said.textContent = '' }, 4000)

@@ -77,8 +77,7 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next } = {}) 
 // The handback is judged in its step, which the plan row opens.
 const openStep = async page => {
   await page.locator('button[data-open-step=d2] >> visible=true').click()
-  await page.waitForSelector('[data-view=step] details[data-evidence=ve_3]')
-  await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+  await page.waitForSelector('[data-view=step] section[data-evidence=ve_3]')
 }
 const focused = page => page.evaluate(() => {
   const a = document.activeElement
@@ -103,11 +102,10 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
       const named = page.locator('[data-waiting] button[data-open-handback]')
       check('Waiting on you names the handback', (await named.count()) === 1 && (await named.textContent()) === 'Handback for step 1, Decide in the desktop',
         await page.locator('[data-waiting]').textContent())
-      await page.evaluate(() => { for (const d of document.querySelectorAll('details[data-evidence]')) d.open = false })
       await named.focus()
       await page.keyboard.press('Enter')
-      check('it opens the step\'s handback and moves focus there',
-        await page.evaluate(() => document.querySelector('details[data-evidence=ve_3]').open) && (await focused(page)) === 'summary', await focused(page))
+      check('it opens the step\'s handback and moves focus to its heading',
+        await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] section[data-evidence=ve_3] > h2') && document.activeElement.textContent === 'Handback'), await focused(page))
       await context.close()
     })
     for (const width of [380, 1180]) await part(`Buttons at ${width}`, async () => {

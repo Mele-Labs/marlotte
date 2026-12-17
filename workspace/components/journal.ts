@@ -195,18 +195,20 @@ function status(s: Step): { text: string; tone: string } {
   return { text: statusText.get(s.status) ?? 'Unknown', tone: tone.get(s.status) ?? '' }
 }
 
-// `then` follows the evidence inside the disclosure: the Sitting's Accept, which
-// opens it, so the handback is read before it is accepted.
+// A step's evidence, shown as the page's own content whatever the step's state. `then`
+// follows it: Accept and Send back, so the handback is read before it is judged.
 function evidence(a: Assignment, then = ''): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
-  return `<details data-evidence="${e(a.entry)}"${then ? ' open' : ''}><summary>${h ? 'Handback' : 'Evidence'}</summary>
+  const id = e(`evidence-${a.entry}`)
+  return `<section data-evidence="${e(a.entry)}" aria-labelledby="${id}"><h2 id="${id}" tabindex="-1">${h ? 'Handback' : 'Evidence'}</h2>
     ${receipts(a)}
     ${then}
-  </details>`
+  </section>`
 }
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
+// Who accepted is said once, in the verification line above; here only the reason.
 function receipts(a: Assignment): string {
   const h = a.handback
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
@@ -220,7 +222,7 @@ function receipts(a: Assignment): string {
       ${h.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''}
       ${listed.length ? '<h3>Evidence</h3><ul>' + listed.join('') + '</ul>' : ''}` : ''}
     ${checks ? '<h3>Checks</h3><ul>' + checks + '</ul>' : ''}
-    ${a.accepted ? `<h3>Accepted by ${acceptor(a.accepted.acceptedBy)}</h3>
+    ${a.accepted ? `<h3>${owner(a.accepted.acceptedBy) ? 'Your reason' : 'Reason'}</h3>
       ${a.accepted.by && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
       <p data-outcome>${e(a.accepted.judgment)}</p>` : ''}
     ${h?.returned ? `<h3>Sent back by ${acceptor(h.returned.by ?? '')}</h3>
@@ -338,7 +340,8 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 
 // The owner's answer: one of the options, or their own words. Once pressed, the
 // options stay where they were, the chosen one checked, and only the words and the
-// button give way to what became of it. Form and options are named by the question.
+// button give way to what became of it. Refused, the outcome sits just above Record
+// answer, beside the press it answers. Form and options are named by the question.
 function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   const id = e(d.entry)
   // Refused, the form opens again with the option that was sent still chosen.
@@ -350,9 +353,9 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
-    ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
+    ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
 }
@@ -429,7 +432,9 @@ function band(open: Card[], settled: Card[], note: string): string {
     <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${icon('check')}<span>Nothing needs you</span></p>
     ${quiet}
   </section>`
-  const [first, ...rest] = open
+  // The oldest open decision is answered inline, even when a handback waited longer; the
+  // rest keep their oldest-first place as rows. With no decision open, the oldest handback.
+  const first = open.find(c => !c.row) ?? open[0], rest = open.filter(c => c !== first)
   return `<section data-waiting data-needs-you="${rest.length ? 'several' : 'one'}" aria-labelledby="journal-waiting">
     <h2 id="journal-waiting" tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${diamond}<span>Needs you</span><kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
     ${first.html}
@@ -474,13 +479,15 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
   return { open: oldestFirst(open), settled: oldestFirst(settled) }
 }
 
-// Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
-// no options; read only, its question. A handback first: the button that opens it in its
-// step. With none open, or nothing to press, "Nothing needs you" or the band's heading.
+// Where ⌘⇧D moves focus: the oldest open decision's first option, or its words when it has
+// no options; read only, its question. Only with no decision open, the oldest handback's
+// button, which opens it in its step. With none open, or nothing to press, "Nothing needs
+// you" or the band's heading.
 // When the app can't tell whether anything waits, the overview's status line, which says why.
 export function needsYouFocus(v: JournalView | null): string {
   if (v?.state !== 'ready') return 'journal-status'
-  const [first] = needs(v).open
+  const { open } = needs(v)
+  const first = open.find(x => 'decision' in x) ?? open[0]
   if (!first) return 'journal-waiting'
   if (!('decision' in first)) return v.sitting ? `open-${first.a.entry}` : 'journal-waiting'
   const d = first.decision
@@ -539,7 +546,7 @@ export function sittingName(v: JournalView | null): string {
   const rows = v?.state === 'ready' ? sittingRows(v) : []
   if (rows.some(r => r.state === 'recording')) return 'Sitting, recording your answer'
   if (rows.some(r => r.state === 'held')) return 'Sitting, your answer is sent when the connection is back'
-  return 'Sitting, nothing needs you'
+  return v?.state === 'ready' && needs(v).open.length ? 'Sitting, no open decisions' : 'Sitting, nothing needs you'
 }
 export function railSitting(v: JournalView | null): string {
   const n = sittingCount(v)
@@ -605,6 +612,14 @@ function lostLine(v: Ready): string {
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
 }
 
+// With no decision listed: "Nothing needs you" only when nothing at all waits. A handback
+// still waiting is said, with the way to its step, as the overview's band names it.
+function nothing(v: Ready): string {
+  const waiting = needs(v).open.filter(x => !('decision' in x))
+  return `<p id="sitting-nothing" data-nothing tabindex="-1">${icon('check')}<span>${waiting.length ? 'No open decisions' : 'Nothing needs you'}</span></p>`
+    + waiting.map(x => 'decision' in x ? '' : handbackLine(x, v.sitting)).join('')
+}
+
 // The Sitting: the open decisions on the left, one tab stop whose rows choose; the chosen
 // decision's card on the right. With nothing listed, "Nothing needs you", beside the card of
 // the last answer given here, so what became of it stays in view. At a narrow width the
@@ -615,13 +630,15 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
   const pick = sittingChosen(v, chosen)
   const n = sittingCount(v)
   const shown = rows.find(r => r.d.entry === pick) ?? rows[0]
-  const list = shown ? `<button type="button" id="sitting-fold" data-sitting-fold aria-expanded="${unfolded}" aria-controls="sitting-list">${icon('chevd')}<span>${e(shown.d.question)}</span>${n ? `<span data-count>${n} open</span>` : ''}</button>
+  // The fold names the count, not the question: the card's heading below already asks it.
+  const folded = n ? `${n} open decision${n === 1 ? '' : 's'}` : sittingName(v).replace(/^Sitting, (.)/, (_, c: string) => c.toUpperCase())
+  const list = shown ? `<button type="button" id="sitting-fold" data-sitting-fold aria-expanded="${unfolded}" aria-controls="sitting-list">${icon('chevd')}<span>${folded}</span></button>
     <ol id="sitting-list" data-sitting-list aria-label="Open decisions"${unfolded ? ' data-unfolded' : ''}>${rows.map(r => {
       const [glyph, word] = rowGlyph[r.state]
       const here = r === shown
       return `<li><button type="button" data-choose="${e(r.d.entry)}" data-row-state="${r.state}" tabindex="${here ? 0 : -1}"${here ? ' aria-current="true"' : ''}>${icon(glyph)}<span>${e(r.d.question)}</span>${word ? `<span class="visually-hidden">, ${word}</span>` : ''}</button></li>`
     }).join('')}</ol>`
-    : `<p id="sitting-nothing" data-nothing tabindex="-1">${icon('check')}<span>Nothing needs you</span></p>`
+    : nothing(v)
   const card = pick ? sittingCard(v, pick) : ''
   return `<section class="journey" data-journal="ready" data-view="sitting" tabindex="-1" aria-labelledby="sitting-title">
     <h1 id="sitting-title" class="visually-hidden">Sitting</h1>
@@ -693,6 +710,15 @@ export function journalStatus(v: JournalView | null): string {
   return listedLine(v.voyage.status, v.voyage.recorded)
 }
 
+// A handback waiting on the owner, named with a button to its step, where it is judged,
+// and, once pressed, how the press stands until it is recorded.
+type Handback = Exclude<Need, { decision: Decision }>
+const handbackName = (x: Handback) => `Handback for step ${x.n + 1}, ${e(x.step.title)}`
+function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): string {
+  const name = handbackName(x)
+  return `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
+}
+
 export function journalHTML(v: JournalView | null): string {
   if (!v || v.state !== 'ready') {
     const body = !v ? 'Reading the journal…'
@@ -716,9 +742,8 @@ export function journalHTML(v: JournalView | null): string {
   // to it there, and how the owner's press stands until it is recorded.
   const card = (x: Need): Card => {
     if ('decision' in x) return { entry: x.decision.entry, question: x.decision.question, html: decision(x.decision, shared, sitting) }
-    const name = `Handback for step ${x.n + 1}, ${e(x.step.title)}`
-    const html = `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled.includes(x) ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
-    return { entry: x.a.entry, question: name, html, row: html }
+    const html = handbackLine(x, sitting, settled.includes(x))
+    return { entry: x.a.entry, question: handbackName(x), html, row: html }
   }
   const done: Card[] = [...settled.map(card), ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
       html: p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p) }))]

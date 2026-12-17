@@ -186,17 +186,29 @@ test('answered: Needs you only while something is open; answers stay below, quie
 test('handbacks: open ones need you beside the decisions, oldest first; a pressed one stays below until recorded', () => {
   const d = decision('d1', 'A?') // seq above every handback here, so newer than both
   const [s1, s2] = [handback('s1', 'Build the rail', 10), handback('s2', 'Lay out the overview', 5)]
-  // Open: the older handback goes inline, as a line naming its step with a button to it there.
+  // Open, both handbacks older than every decision: the oldest decision is still the one
+  // answered inline; the handbacks keep their oldest-first place as rows, each a line
+  // naming its step with a button to it there.
   const v = view({ sitting: {}, decisions: [d], steps: [s1, s2] })
   const b = band(journalHTML(v))
   assert.match(b, /data-needs-you="several"/)
-  const inline = b.indexOf('<p data-waiting-handback>' + icon('chev') + '<button type="button" id="open-as-s2" data-open-handback="as-s2">Handback for step 2, Lay out the overview</button></p>')
+  const inline = b.indexOf('<article data-decision="d1">')
   const rows = b.indexOf('data-needs-rows')
-  assert.ok(inline > 0 && inline < rows, 'the oldest, a handback, is inline')
+  assert.ok(inline > 0 && inline < rows, 'the oldest decision is inline, though both handbacks are older')
+  const older = b.indexOf('<p data-waiting-handback>' + icon('chev') + '<button type="button" id="open-as-s2" data-open-handback="as-s2">Handback for step 2, Lay out the overview</button></p>')
+  assert.ok(older > rows && older < b.indexOf('id="open-as-s1"'), 'handback rows oldest first')
   // A handback's row is its line, not a disclosure of the same words.
-  assert.ok(b.indexOf('id="open-as-s1"') > rows && b.indexOf('id="open-as-s1"') < b.indexOf('data-open-sitting="d1"'))
-  assert.doesNotMatch(b, /data-open-sitting="as-/)
-  assert.equal(needsYouFocus(v), 'open-as-s2')
+  assert.doesNotMatch(b, /data-open-sitting=/)
+  assert.equal(needsYouFocus(v), 'answer-d1-0', '⌘⇧D goes to the oldest decision, not the older handback')
+  assert.deepEqual(needsYouShortcut(v), { open: 'sitting', chosen: 'd1', focus: 'answer-d1-0' })
+  assert.deepEqual(needsYouShortcut(v, true), { open: 'overview', focus: 'answer-d1-0' })
+  // Read only, the decision's question.
+  assert.equal(needsYouFocus(view({ decisions: [d], steps: [s1, s2] })), 'q-d1')
+  // With no decision open, the oldest handback.
+  const only = view({ sitting: {}, steps: [s1, s2] })
+  assert.equal(needsYouFocus(only), 'open-as-s2')
+  assert.deepEqual(needsYouShortcut(only), { open: 'overview', focus: 'open-as-s2' })
+  assert.match(band(journalHTML(only)), /data-needs-you="several"[\s\S]*Needs you[\s\S]*id="open-as-s2"[\s\S]*data-needs-rows[\s\S]*id="open-as-s1"/)
   assert.equal(journalWaiting(v), '1 question and 2 handbacks wait on you in Desktop restyle')
   // Pressed and not yet recorded: below, quiet, with how it stands; nothing open says "Nothing needs you".
   const held = { kind: 'acceptance', state: 'held', handback: 'hb-s2', said: 'Meets the brief.' }
@@ -401,7 +413,10 @@ test('Sitting list: oldest first, one tab stop, the chosen row current, each sta
   assert.match(l, /D\?<\/span><span class="visually-hidden">, Not recorded<\/span>/)
   assert.doesNotMatch(l, /A\?<\/span><span class="visually-hidden">/)
   // The card is the chosen one's; the fold row names it and the count.
-  assert.match(html, /<div data-sitting-columns="2"><div data-sitting-side><button type="button" id="sitting-fold" data-sitting-fold aria-expanded="false" aria-controls="sitting-list">.*<span>C\?<\/span><span data-count>2 open<\/span><\/button>/s)
+  // The fold row names the count, not the question the card's heading already asks.
+  assert.match(html, /<div data-sitting-columns="2"><div data-sitting-side><button type="button" id="sitting-fold" data-sitting-fold aria-expanded="false" aria-controls="sitting-list"><svg[^>]*>.*?<\/svg><span>2 open decisions<\/span><\/button>/s)
+  assert.match(sittingHTML(view({ sitting: {}, decisions: [d1] })), /<span>1 open decision<\/span><\/button>/)
+  assert.match(sittingHTML(view({ sitting: { d1: pressed('sending') }, decisions: [d1] })), /<span>Recording your answer<\/span><\/button>/)
   assert.match(html, /<div data-sitting-main><article data-decision="d3" data-sitting-card aria-labelledby="q-d3">\s*<h2 id="q-d3" tabindex="-1">C\?<\/h2>/)
   assert.match(sittingHTML(v, 'd3', true), /<ol id="sitting-list" data-sitting-list aria-label="Open decisions" data-unfolded>/)
   // A choice that isn't listed falls back to the first row.
@@ -459,6 +474,9 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
     assert.equal(sittingFocus(v, 'd1'), 'sitting-nothing')
   }
   assert.match(sittingHTML(view({ sitting: { d1: pressed('held') }, decisions: [d] })), /Not recorded yet\.<\/strong> It will be sent when the connection is back/)
+  // Refused: the outcome sits just above Record answer, beside the press it answers.
+  assert.match(sittingHTML(view({ sitting: { d1: pressed('refused', 'Yes', { reason: 'not_found' }) }, decisions: [d] })),
+    /<\/fieldset>\s*<label for="answer-d1-text">[\s\S]*<\/textarea>\s*<p data-sitting-state="refused"[^>]*><strong>Not recorded\.<\/strong>[^<]*<\/p>\s*<button type="button" data-sitting="d1" data-sitting-action="answer"/)
   // Unchecked for good: listed as not recorded, and can't be sent again.
   const final = view({ sitting: { d1: pressed('unchecked', 'Yes', { final: true }) }, decisions: [d] })
   assert.match(list(sittingHTML(final)), /data-row-state="refused"/)
@@ -493,10 +511,21 @@ test('empty: "Nothing needs you", focusable, with no list and no count', () => {
   const html = sittingHTML(view({ sitting: {} }))
   assert.match(html, /<div data-sitting-columns="1"><div data-sitting-side><p id="sitting-nothing" data-nothing tabindex="-1"><svg[^>]*>.*?<\/svg><span>Nothing needs you<\/span><\/p><\/div><\/div>/)
   assert.doesNotMatch(html, /sitting-list|data-sitting-fold|data-count|data-sitting-main/)
-  // A handback alone waits, but not in the Sitting: it is judged in its step.
-  const hb = sittingHTML(view({ sitting: {}, steps: [handback('s1', 'Build', 5)] }))
-  assert.match(hb, /Nothing needs you/)
-  assert.doesNotMatch(hb, /data-accept|Handback for/)
+  // A handback alone waits: no open decisions, but not "Nothing needs you". It is judged
+  // in its step, so the Sitting links there and offers no form of its own.
+  const alone = view({ sitting: {}, steps: [handback('s1', 'Build', 5)] })
+  const hb = sittingHTML(alone)
+  assert.match(hb, /<p id="sitting-nothing" data-nothing tabindex="-1"><svg[^>]*>.*?<\/svg><span>No open decisions<\/span><\/p><p data-waiting-handback><svg[^>]*>.*?<\/svg><button type="button" id="open-as-s1" data-open-handback="as-s1">Handback for step 1, Build<\/button><\/p>/)
+  assert.doesNotMatch(hb, /Nothing needs you|data-accept/)
+  assert.equal(sittingName(alone), 'Sitting, no open decisions')
+  // The last decision answered with a handback still waiting reads the same.
+  const last = view({ sitting: { d1: pressed('recorded') }, decisions: [decision('d1', 'A?')], steps: [handback('s2', 'Build', 5)] })
+  assert.match(sittingHTML(last, 'd1'), /No open decisions[\s\S]*Handback for step 1, Build[\s\S]*data-sitting-state="recorded"/)
+  assert.equal(sittingName(last), 'Sitting, no open decisions')
+  // Pressed for and not yet recorded, the handback no longer waits on the owner.
+  const accepted = view({ sitting: { 'as-s1': { kind: 'acceptance', state: 'held', handback: 'hb-s1', said: 'Fine.' } }, steps: [handback('s1', 'Build', 5)] })
+  assert.match(sittingHTML(accepted), /Nothing needs you/)
+  assert.equal(sittingName(accepted), 'Sitting, nothing needs you')
   // Not ready: the overview's own status markup, nothing invented.
   assert.match(sittingHTML(null), /Reading the journal/)
 })
@@ -510,7 +539,9 @@ test('plan rows open their step; the step holds the evidence, the handback and A
   assert.doesNotMatch(plan, /data-evidence|data-accept|data-sitting-action/)
   const step = stepHTML(v, 's1')
   assert.match(step, /<section class="journey" data-journal="ready" data-view="step"[^>]*>\s*<h1 id="step-title">Build the rail<\/h1>/)
-  assert.match(step, /<details data-evidence[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
+  // The evidence is the page's content: shown, never folded behind a disclosure.
+  assert.doesNotMatch(step, /<details data-evidence/)
+  assert.match(step, /<section data-evidence="as-s1" aria-labelledby="evidence-as-s1"><h2 id="evidence-as-s1" tabindex="-1">Handback<\/h2>[\s\S]*Done\.[\s\S]*<div data-accept="as-s1">[\s\S]*data-sitting-action="accept">Accept<\/button>[\s\S]*data-sitting-action="return">Send back<\/button>/)
   assert.match(step, /Step 1/)
   // A step with no assignment says there is nothing to show; an unknown step is the overview.
   const bare = stepHTML(view({ sitting: {}, steps: [{ level: 'recorded', at, id: 's2', title: 'Plan', status: 'pending' }] }), 's2')
@@ -532,6 +563,14 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
   assert.doesNotMatch(html, /data-accept|data-sitting-action|Not started/)
   // The window's title-bar rule styles every <header> in the app, so the card's head is a div.
   assert.doesNotMatch(html, /<header/)
+  // Accepted: who accepted is said once, in the verification line; the receipts give the reason.
+  const ok = handback('s3', 'Shell', 6, { accepted: { level: 'recorded', at, acceptedBy: 'owner', judgment: 'Matches the note.' } })
+  for (const page of [reviewHTML(view({ sitting: {}, steps: [ok] })), stepHTML(view({ sitting: {}, steps: [ok] }), 's3')]) {
+    assert.equal(page.match(/Accepted by you/g).length, 1)
+    assert.match(page, /<h3>Your reason<\/h3>\s*<p data-outcome>Matches the note\.<\/p>/)
+  }
+  const theirs = handback('s4', 'Shell', 7, { accepted: { level: 'recorded', at, acceptedBy: 'ux-principal', judgment: 'Fine.' } })
+  assert.match(reviewHTML(view({ sitting: {}, steps: [theirs] })), /<h3>Reason<\/h3>\s*<p data-outcome>Fine\.<\/p>/)
   const empty = reviewHTML(view({ sitting: {}, steps: [s2] }))
   assert.match(empty, /No evidence recorded yet\./)
   assert.doesNotMatch(empty, /data-reviews/)

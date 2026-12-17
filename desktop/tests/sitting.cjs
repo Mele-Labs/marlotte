@@ -532,18 +532,24 @@ function names(html) {
 test('every answer form and option group is named by its question, and each Accept by its step', async () => {
   const s = setup()
   const h = await host(s)
-  const html = pages(h.read())
+  const v = h.read()
+  const html = pages(v)
   const forms = names(html)
+  // The overview answers the oldest decision inline, as its Sitting card does.
   assert.deepEqual(forms, [
+    { tag: 'form', name: 'Publish a Nightly tonight?' },
+    { tag: 'fieldset', name: 'Publish a Nightly tonight?' },
     { tag: 'form', name: 'Publish a Nightly tonight?' },
     { tag: 'fieldset', name: 'Publish a Nightly tonight?' },
     { tag: 'form', name: 'Which name for the home?' },
     { tag: 'form', name: 'Accept or send back the handback for Decide in the desktop' },
   ])
-  const named = forms.filter(f => f.tag === 'form').map(f => f.name)
-  assert.equal(new Set(named).size, named.length, 'No two forms share a name')
-  // Accept sits inside the handback, after it, and the handback is open.
-  assert.match(html, /<details data-evidence="[^"]+" open><summary>Handback<\/summary>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/details>/s)
+  for (const page of pages(v).split(/(?=<section class="journey")/)) {
+    const named = names(page).filter(f => f.tag === 'form').map(f => f.name)
+    assert.equal(new Set(named).size, named.length, 'No two forms on a page share a name')
+  }
+  // Accept follows the handback, in the step's evidence, shown without a disclosure.
+  assert.match(html, /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2[^>]*>Handback<\/h2>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>.*<\/section>/s)
   // The field is the owner's reason either way, and both buttons share one row the error line sits under.
   assert.match(html, /<label for="accept-[^"]+-text">Your reason<\/label>/)
   assert.match(html, /<div data-sitting-actions>\s*<button[^>]*data-sitting-action="accept">Accept<\/button>\s*<button[^>]*data-sitting-action="return">Send back<\/button>\s*<\/div>/)
@@ -633,7 +639,9 @@ test('the recommended option is marked when the recommendation names it', async 
   assert.match(html, /value="Wait for review" data-draft> Wait for review <span data-recommended>Recommended<\/span>/)
   assert.doesNotMatch(html, /Recommended: Wait for review/, 'Said on the option, not again as a line')
   assert.match(html, /<p data-recommendation>Recommended: Something new<\/p>/, 'Kept as a line when it names no option')
-  assert.equal(html.match(/data-recommended>/g).length, 1)
+  // Once on the overview, where the oldest decision is answered inline, and once on its Sitting card.
+  assert.equal(html.match(/data-recommended>/g).length, 2)
+  for (const page of html.split(/(?=<section class="journey")/)) assert.ok((page.match(/data-recommended>/g) ?? []).length <= 1)
 })
 
 test('every call is pinned to the version this host knows, and a second supersede refused by the Engine reads as stale', async () => {

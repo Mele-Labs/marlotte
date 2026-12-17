@@ -197,6 +197,8 @@ export function checkPreferences(src) {
     .slice(css.indexOf('--talk-column:'))
     .replace(/--[\w-]+\s*:[^;{}]+;/g, '')
     .replace(/@media\s*\(max-width:\s*540px\)/g, '')
+    // The Sitting's stack and fold: a container query's em is the container's font, so these are px.
+    .replace(/@container overview \(max-width: (?:767|479)\.98px\)/g, '')
   if (/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(|\d(?:px|deg|vh|rem|ch|ms|s)\b/i.test(region))
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))

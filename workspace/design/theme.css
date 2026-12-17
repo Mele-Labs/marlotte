@@ -2133,6 +2133,8 @@ main-host.development {
   border: var(--talk-rule) solid var(--divider); box-shadow: var(--desk-shadow);
 }
 .development [data-shortcut-said]:empty { display: none; }
+/* Said only to assistive technology, when the words are already on screen. */
+.development [data-shortcut-said][data-off-screen] { width: var(--talk-rule); height: var(--talk-rule); padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; box-shadow: none; }
 .development [data-scrim] { position: fixed; inset: var(--desk-path) 0 0 0; z-index: 7; background: var(--desk-scrim); }
 @media (max-width: 63.99em) {
   .development [data-rail-toggle] { display: inline-flex; }
@@ -2317,11 +2319,12 @@ main-host.development {
 [data-theme=midnight] .development [data-journal] [data-waiting] textarea[aria-invalid=true] { border-color: var(--ink-2); }
 
 /* The Sitting: the open decisions, longest waiting first, beside the chosen one's card.
-   Stacked, list above card, once the pane is under 768; at a phone's width the list
-   folds into one row that names the chosen question and the count. */
+   Stacked, list above card, once the pane is under 768 px; under 480 px, a phone's width,
+   the list folds into one row that names the count. In px: a container query's em is the
+   container's font (14 px), which would stack at a 672 px pane. */
 .development [data-view=sitting] [data-sitting-columns="2"] { display: grid; grid-template-columns: minmax(15em, 1fr) minmax(0, 2fr); gap: var(--desk-gap); align-items: start; margin-top: var(--talk-space-16); }
 .development [data-view=sitting] [data-sitting-columns="1"] { margin-top: var(--talk-space-16); }
-@container overview (max-width: 47.99em) {
+@container overview (max-width: 767.98px) {
   .development [data-view=sitting] [data-sitting-columns="2"] { grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-24); }
 }
 .development [data-sitting-list] { display: flex; flex-direction: column; gap: var(--talk-rule); margin: 0; padding: 0; list-style: none; }
@@ -2334,13 +2337,11 @@ main-host.development {
 .development [data-sitting-list] button[aria-current] { background: var(--selection); color: var(--ink); }
 .development [data-sitting-list] button:focus-visible, .development [data-sitting-fold]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
 .development :is([data-sitting-list], [data-sitting-fold]) svg { width: var(--desk-glyph); height: var(--desk-glyph); margin-top: calc((1lh - var(--desk-glyph)) / 2); color: var(--muted); }
-.development [data-sitting-list] :is([data-row-state=waiting], [data-row-state=refused]) svg { color: var(--attention); }
+.development [data-sitting-list] [data-row-state=refused] svg { color: var(--attention); }
 .development [data-sitting-list] [data-row-state=recording] svg { color: var(--primary); }
-.development [data-sitting-fold] { display: none; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); color: var(--ink); }
-.development [data-sitting-fold] > span:not([data-count]) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.development [data-sitting-fold] [data-count] { color: var(--attention); font-size: .91em; }
+.development [data-sitting-fold] { display: none; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); color: var(--ink-2); }
 .development [data-sitting-fold][aria-expanded=true] svg { scale: 1 -1; }
-@container overview (max-width: 30em) {
+@container overview (max-width: 479.98px) {
   .development [data-sitting-fold] { display: grid; }
   .development [data-sitting-list] { margin-top: var(--talk-space-4); }
   .development [data-sitting-list]:not([data-unfolded]) { display: none; }
@@ -2356,12 +2357,15 @@ main-host.development {
 .development [data-view=sitting] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-16); }
 .development [data-view=sitting] [data-sitting-side] [data-nothing] { padding: var(--talk-space-6) var(--talk-space-10); }
 /* The rail's Sitting: its count where a row's trailing mark goes. */
-.development nav [data-view=sitting] [data-count] { color: var(--attention); font: var(--desk-label); }
+.development nav [data-view=sitting] [data-count] { color: var(--ink-2); font: var(--desk-label); }
 
 /* A step, and the Review: read at the reading width. */
 .development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
 .development [data-view=step] > [data-meta] { margin-top: 0; }
-.development [data-view=step] > details[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-view=step] > section[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-view=step] > section[data-evidence] > h2 { margin-top: var(--talk-space-16); font-size: 1em; }
+.development [data-view=step] > section[data-evidence] > h2:focus { outline: 0; }
+.development [data-view=step] > section[data-evidence] > h2:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-view=review] [data-reviews] { display: flex; flex-direction: column; gap: var(--talk-space-16); margin-top: var(--talk-space-16); }
 .development [data-view=review] article[data-review] { display: block; padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--desk-band-radius); }
 .development [data-view=review] article[data-review] > [data-review-head] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-10); align-items: start; }

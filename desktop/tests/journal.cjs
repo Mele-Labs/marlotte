@@ -153,8 +153,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
 
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
-  // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*<button type="button" data-open-sitting="ve_\d+">Publish a Nightly tonight\?<\/button>/s)
+  // The brief shortens text; the entry it names is shown whole. The oldest open decision is
+  // answered inline, though the handback waiting beside it is older.
+  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<article data-decision="ve_\d+">\s*<div><strong id="q-ve_\d+">Publish a Nightly tonight\?<\/strong>/s)
   const sitting = sittingHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
@@ -236,9 +237,9 @@ test('done is only done when an independent check passed', async () => {
   const states = journalHTML({ ...v, steps: [{ ...v.steps[2], status: 'failed' }, { ...v.steps[2], id: 'h', status: 'held' }] })
   assert.match(states, /data-tone="failure">Failed</)
   assert.match(states, /data-tone="quiet">On hold</)
-  // Without a handback the disclosure is the evidence alone.
+  // Without a handback the step's evidence is headed as the evidence alone.
   const bare = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) }
-  assert.match(stepHTML(bare, 'd1'), /<details data-evidence="[^"]+"><summary>Evidence<\/summary>/)
+  assert.match(stepHTML(bare, 'd1'), /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2 id="[^"]+" tabindex="-1">Evidence<\/h2>/)
   assert.match(text(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } })), /journey-note">On hold · Read only/)
 })
 
@@ -281,7 +282,8 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
   // The owner reads as you, as "Needs you" does.
   assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
-  assert.match(html, /<h3>Accepted by you<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
+  // Who accepted is said in that line; the receipts give the reason, and who reported it.
+  assert.match(html, /<h3>Your reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
   const as = (holder) => text(journalHTML({ ...v, steps: v.steps.map(s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder } } : s) }))
   assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'anthropic' }), /data-step="r1".*data-assignment>R1 implementer · Claude<\/p>/s)
