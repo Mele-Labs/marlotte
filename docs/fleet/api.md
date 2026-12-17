@@ -83,10 +83,10 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `events.since` | 1 | `events.read` | Events after a cursor, in order |
 | `settings.get` | 1 | `settings.read` | The Engine's settings and their defaults |
 | `settings.set` | 1 | `settings.write` | Changes one setting |
-| `voyage.record` | 1 | `voyage.write` | Appends one entry to a Voyage's journal |
-| `voyage.brief` | 1 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB |
+| `voyage.record` | 1, 2 | `voyage.write` | Appends one entry to a Voyage's journal. Version 2 adds the kind `return` |
+| `voyage.brief` | 1, 2 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB. Version 2 may name `return` in `last_kind` |
 | `voyage.list` | 1 | `voyage.read` | Every Voyage, most recently recorded first |
-| `voyage.entries` | 1 | `voyage.read` | A Voyage's entries in order, a page at a time |
+| `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -124,7 +124,7 @@ Content-Type: application/json
 
 #### What a client skips
 
-The Engine may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. The Engine still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when the Engine does not know it, because the same object appears in results.
+The Engine may add to what it sends without a new version: a new field in a result or in an event's `data`, a new event type, or a new operation. A client ignores a field it does not know, passes over an event type it does not know, and keeps the cursor moving past it. It also passes over an event whose `v` it does not know, and keeps the cursor moving past it. A new value in a closed list, such as a new attachment kind, is not additive: it comes with a new version of the operation or event. The Engine still refuses an unknown field at the top level of an operation's input with `bad_input`, so a misspelt field is caught. A field inside an input's nested object, such as `build`, is ignored when the Engine does not know it, because the same object appears in results.
 
 #### Idempotency and receipts
 
@@ -253,7 +253,7 @@ Input, all fields at the top level; an unknown one is `bad_input`:
 | `body` | yes | The kind's body, below. An unknown field inside it is `bad_input` with `field` `body.<name>` |
 | `level` | yes | `external` or `recorded` |
 | `occurred_at` | no | RFC 3339 time it happened. Defaults to when the Engine recorded it |
-| `supersedes` | no | The id of an earlier entry of the same Voyage and kind that this one replaces |
+| `supersedes` | no | The id of an earlier entry of the same Voyage and kind that this one replaces. An entry is replaced at most once |
 | `refs` | no | Evidence, at most 32: `[{ kind, id, sha256? }]`. `kind` is `commit`, `branch`, `file`, `pr` or `url` |
 
 The call must carry an `idempotency_key` (`marlotte call --idempotency-key`) of 1 to 128 printable ASCII characters with no spaces; without one, or with another, it is `bad_input` with `field` `idempotency_key`. The same caller sending the same key and call again gets the first result and nothing new is recorded. The same key with a different call is `refused` with `reason` `idempotency_key_reused`.
@@ -272,22 +272,25 @@ Entry kinds and their bodies (`?` marks an optional field; an optional list may 
 | `verification` | `{ assignment, candidate, command, exit_code, run_by, independent }`. At least one of its `refs` must carry a `sha256`, which should be the run's log; else `bad_input` with `field` `refs`. The Engine checks only that one is there |
 | `acceptance` | `{ assignment?, accepted_by, judgment, residual? }` |
 | `handoff` | `{ from, in_flight?, next, questions? }`, at most 1 KB |
+| `return` | `{ assignment, handback, reason }`: the handback was sent back without acceptance. Version 2 only; version 1 refuses it with `bad_input`, `field` `kind` |
 
 Rules:
 
 - A Voyage begins with its first `voyage` entry. Any other kind for a Voyage that has none is `not_found`. That first entry fixes the scope; a later `voyage` entry naming another scope is `bad_input` with `field` `body.scope`. The latest `voyage` entry gives the title, goal and status.
-- `assignment` in a `handback`, `verification` or `acceptance` must be the id of an `assignment` entry of the same Voyage, else `bad_input` with `field` `body.assignment`.
+- `assignment` in a `handback`, `verification`, `acceptance` or `return` must be the id of an `assignment` entry of the same Voyage, else `bad_input` with `field` `body.assignment`.
+- An entry is superseded at most once; supersede the newest in its chain. A second is `refused` with reason `already_superseded`, and `details.successor` names the entry that superseded it. A repeat of the first supersede with its own key still gets its first result.
+- `handback` in a `return` must be the id of a `handback` of that assignment that nothing superseded, else `bad_input` with `field` `body.handback`. An assignment with an `acceptance` that nothing superseded cannot be returned: `refused` with `reason` `already_accepted`. Any live handback of the assignment may be returned, not only the newest. A `return` may be superseded only by another `return` naming the same assignment and handback, which replaces its reason; one naming another is `bad_input` with `field` `body.assignment` or `body.handback`. A return cannot be withdrawn. An assignment stays open until an `acceptance` names it.
 - The whole input may be at most 4096 bytes, and a `handoff` body at most 1024: `too_large`. Refer to longer evidence with `refs`.
 - A ref's `id` is 1 to 1024 characters, with no space at either end and no control characters. `sha256`, when given, is 64 lowercase hex digits; the Engine stores it and does not read the file.
 - A ref that names a path on this Mac may not point into a provider's private store: `~/.claude`, `~/.codex`, `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`. That is `refused` with `reason` `provider_store`. A `file` ref is a path. So is a `file:` URL in a ref of any kind (`file:///path`, `file://localhost/path` or `file:/path`, percent-decoded), and any other ref whose `id` starts with `/` or `~`. The Engine follows symlinks before it works out `..`, compares names without case, and also compares each folder's identity with the stores', which finds a store reached through a firmlink such as `/System/Volumes/Data`.
 - An `id` starting with `$`, in a ref of any kind, a path with `~user`, a relative path with `..`, a `file:` URL for another host or without an absolute path, and bad percent-encoding are `bad_input`.
 - Two things the check cannot see. A hard link to a single file inside a store looks like any other file. And `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` are read from the Engine's own environment, so a store a provider was pointed at only in a shell's environment is known by its default place alone.
 
-Each recorded entry emits `voyage.recorded`.
+Each recorded entry emits `voyage.recorded`: version 2 of the event for a `return`, version 1 for every other kind.
 
 ### Reading the journal
 
-`voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
+`voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. Version 2 adds `return`; version 1 leaves those entries out, and a version 1 `kind` of `return` is `bad_input` with `field` `kind`. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
 
 `{ id, seq, voyage, kind, body, level, trust, caller, occurred_at, recorded_at, supersedes?, refs?, key }`
 
@@ -307,9 +310,9 @@ Each recorded entry emits `voyage.recorded`.
 |---|---|
 | `voyage` | The summary above |
 | `plan?` | `{ entry, revision, steps }`: the plan with the highest revision |
-| `assignments` | Open assignments, newest first, at most 8: those with no `acceptance`. Each `{ entry, step, holder, branch?, baseline?, level, last_kind, last_recorded_at }`, where `last_*` is the newest entry about it |
+| `assignments` | Open assignments, newest first, at most 8: those with no `acceptance`. A returned assignment stays open. Each `{ entry, step, holder, branch?, baseline?, level, last_kind, last_recorded_at }`, where `last_*` is the newest entry about it. In version 1 that is the newest of the kinds version 1 knows, so never a `return` |
 | `decisions` | Decisions still `requested`, newest first, at most 8: `{ entry, question, recommendation?, waiting_on? }` |
-| `handbacks` | The newest 5 handbacks: `{ entry, assignment, outcome, refs, checks }`, with up to 4 refs and up to 3 `checks` from verifications of the same assignment, each `{ entry, run_by, exit_code, independent }` |
+| `handbacks` | The newest 5 handbacks: `{ entry, assignment, outcome, refs, checks, returned? }`, with up to 4 refs and up to 3 `checks` from verifications of the same assignment, each `{ entry, run_by, exit_code, independent }`. `returned`, `{ entry, reason }`, is the newest `return` of this handback, in both versions |
 | `handoff?` | The newest handoff: `{ entry, caller, recorded_at, from, in_flight, next, questions }` |
 | `omitted` | `{ steps, assignments, decisions, handbacks }`: how many the brief left out |
 
@@ -382,7 +385,7 @@ The Engine emits these now:
 | `report.pruned` | `{ report, attachments: [kind], note }` |
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
-| `voyage.recorded` | `{ entry, seq, voyage, kind, level, caller }`. The envelope's `voyage` is `{ kind: "voyage", id: <slug> }`. Read the entry with `voyage.entries` |
+| `voyage.recorded` | `{ entry, seq, voyage, kind, level, caller }`. The envelope's `voyage` is `{ kind: "voyage", id: <slug> }`. Read the entry with `voyage.entries`. Version 2, the same shape, is sent only for a `return`, the kind version 1 does not have |
 
 ### Proposed Voyage events
 

@@ -70,6 +70,8 @@ pub enum EntryKind {
     Verification,
     Acceptance,
     Handoff,
+    /// Added in `voyage.record` version 2.
+    Return,
 }
 
 impl EntryKind {
@@ -83,6 +85,7 @@ impl EntryKind {
             EntryKind::Verification => "verification",
             EntryKind::Acceptance => "acceptance",
             EntryKind::Handoff => "handoff",
+            EntryKind::Return => "return",
         }
     }
 }
@@ -99,6 +102,7 @@ pub enum Body {
     Verification(VerificationBody),
     Acceptance(AcceptanceBody),
     Handoff(HandoffBody),
+    Return(ReturnBody),
 }
 
 impl Body {
@@ -112,6 +116,7 @@ impl Body {
             Body::Verification(_) => EntryKind::Verification,
             Body::Acceptance(_) => EntryKind::Acceptance,
             Body::Handoff(_) => EntryKind::Handoff,
+            Body::Return(_) => EntryKind::Return,
         }
     }
 }
@@ -268,6 +273,18 @@ pub struct AcceptanceBody {
     pub residual: Vec<String>,
 }
 
+/// A handback sent back to its holder without acceptance. The assignment stays open until a later handback
+/// is accepted. Only `voyage.record` version 2 records one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReturnBody {
+    /// The assignment entry's id.
+    pub assignment: String,
+    /// The id of a handback of that assignment that nothing superseded.
+    pub handback: String,
+    pub reason: String,
+}
+
 /// What the next session needs to carry on. At most [`HANDOFF_MAX_BYTES`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -291,7 +308,8 @@ pub struct RecordEntry {
     /// When it happened, RFC 3339; default now. A backfill keeps the original time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub occurred_at: Option<String>,
-    /// The id of an earlier entry of the same Voyage and kind that this one revises.
+    /// The id of an earlier entry of the same Voyage and kind that this one replaces. An entry is replaced at
+    /// most once.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub supersedes: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -327,6 +345,47 @@ impl<'de> Deserialize<'de> for RecordEntry {
             supersedes: wire.supersedes,
             refs: wire.refs,
         })
+    }
+}
+
+/// A shape as version 1 of a Voyage operation has it: the same value, with a schema that leaves out the kind
+/// `return`, which version 2 added. The Engine refuses or leaves out a `return` at version 1.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct WithoutReturn<T>(pub T);
+
+/// `voyage.record` version 1 input.
+pub type RecordEntryV1 = WithoutReturn<RecordEntry>;
+
+impl<T: JsonSchema> JsonSchema for WithoutReturn<T> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        format!("{}V1", T::schema_name()).into()
+    }
+
+    fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        // Inline every subschema, so the kinds in shared definitions are left out too.
+        let mut inline = generator.settings().clone().with(|s| s.inline_subschemas = true).into_generator();
+        let mut schema = T::json_schema(&mut inline).to_value();
+        leave_out_return(&mut schema);
+        schema.try_into().expect("a schema without return is still a schema")
+    }
+}
+
+fn leave_out_return(value: &mut serde_json::Value) {
+    let is_return = |v: &serde_json::Value| {
+        v == "return" || v["const"] == "return" || v["properties"]["kind"]["const"] == "return"
+    };
+    match value {
+        serde_json::Value::Object(map) => {
+            for key in ["enum", "oneOf", "anyOf"] {
+                if let Some(serde_json::Value::Array(items)) = map.get_mut(key) {
+                    items.retain(|item| !is_return(item));
+                }
+            }
+            map.values_mut().for_each(leave_out_return);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(leave_out_return),
+        _ => {}
     }
 }
 
@@ -469,7 +528,8 @@ pub struct BriefAssignment {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<String>,
     pub level: Level,
-    /// The newest entry about it: the assignment itself, a handback or a verification.
+    /// The newest entry about it: the assignment itself, a handback, a verification, or, from `voyage.brief`
+    /// version 2, a return.
     pub last_kind: EntryKind,
     pub last_recorded_at: String,
 }
@@ -494,6 +554,15 @@ pub struct BriefHandback {
     /// Checks recorded against the assignment, newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub checks: Vec<BriefCheck>,
+    /// The newest return of this handback that nothing superseded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub returned: Option<BriefReturn>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BriefReturn {
+    pub entry: String,
+    pub reason: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

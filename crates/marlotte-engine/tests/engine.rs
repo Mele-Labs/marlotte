@@ -574,9 +574,12 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("settings.get".into(), 1, json!("settings.read")),
             ("settings.set".into(), 1, json!("settings.write")),
             ("voyage.record".into(), 1, json!("voyage.write")),
+            ("voyage.record".into(), 2, json!("voyage.write")),
             ("voyage.brief".into(), 1, json!("voyage.read")),
+            ("voyage.brief".into(), 2, json!("voyage.read")),
             ("voyage.list".into(), 1, json!("voyage.read")),
             ("voyage.entries".into(), 1, json!("voyage.read")),
+            ("voyage.entries".into(), 2, json!("voyage.read")),
             #[cfg(voyage_offline)]
             ("crew.list".into(), 1, Value::Null),
             #[cfg(voyage_offline)]
@@ -609,6 +612,30 @@ fn catalogue_lists_every_operation_with_schemas() {
     assert!(create["properties"].get("engine_log").is_none());
     assert!(create.get("required").is_none(), "a report needs nothing: {create}");
     assert_eq!(create["$defs"]["Build"]["required"], json!(["version", "channel"]));
+    // Version 1 of each Voyage operation does not mention the kind version 2 added, in input or result.
+    let schemas = |name: &str, v: u64| -> String {
+        let ops = catalogue["operations"].as_array().unwrap();
+        let op = ops.iter().find(|op| op["name"] == name && op["v"] == v).unwrap();
+        format!("{}\n{}", op["input_schema"], op["result_schema"])
+    };
+    for name in ["voyage.record", "voyage.brief", "voyage.entries"] {
+        let (v1, v2) = (schemas(name, 1), schemas(name, 2));
+        let ops = catalogue["operations"].as_array().unwrap();
+        let op = ops.iter().find(|op| op["name"] == name && op["v"] == 1).unwrap();
+        for schema in [&op["input_schema"], &op["result_schema"]] {
+            let object = schema.as_object().unwrap();
+            assert!(object.contains_key("properties") || object.contains_key("oneOf"), "{name} v1 is empty: {schema}");
+        }
+        assert!(!v1.contains("\"return\"") && !v1.contains("ReturnBody"), "{name} v1: {v1}");
+        assert!(v2.contains("\"return\""), "{name} v2 names return: {v2}");
+    }
+    // The record schema still offers every other kind at version 1.
+    let kinds = |v: u64| {
+        let ops = catalogue["operations"].as_array().unwrap();
+        let op = ops.iter().find(|op| op["name"] == "voyage.record" && op["v"] == v).unwrap();
+        op["input_schema"]["oneOf"].as_array().unwrap().len()
+    };
+    assert_eq!(kinds(2), kinds(1) + 1);
 }
 
 #[test]

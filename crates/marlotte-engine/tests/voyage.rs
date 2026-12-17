@@ -1,6 +1,7 @@
 //! The Voyage journal through `dispatch`, as `marlotte call` drives it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
+use std::thread;
 
 use marlotte_engine::api::{Brief, Call, Caller, CallerKind, EntryPage, ErrorCode, Grants, Permission, Reply};
 use marlotte_engine::{Engine, ManualClock};
@@ -39,6 +40,28 @@ impl Harness {
 
     fn record_as(&self, caller: &Caller, key: &str, input: Value) -> Reply {
         self.call_as(caller, "voyage.record", input, Some(key))
+    }
+
+    /// `voyage.record` at version `v`, rather than the newest.
+    fn record_v(&self, v: u32, key: &str, input: Value) -> Reply {
+        let mut call = Call::new("voyage.record", input).with_idempotency_key(key);
+        call.v = Some(v);
+        self.engine.dispatch(call, &first_mate())
+    }
+
+    fn brief_v(&self, v: u32, voyage: &str) -> Brief {
+        let mut call = Call::new("voyage.brief", json!({ "voyage": voyage }));
+        call.v = Some(v);
+        let reply = self.engine.dispatch(call, &owner());
+        assert!(reply.ok, "voyage.brief v{v} failed: {:?}", reply.error);
+        serde_json::from_value(reply.result.unwrap()).unwrap()
+    }
+
+    /// `voyage.entries` at version `v`, as the raw reply.
+    fn entries_v(&self, v: u32, input: Value) -> Reply {
+        let mut call = Call::new("voyage.entries", input);
+        call.v = Some(v);
+        self.engine.dispatch(call, &owner())
     }
 
     fn record(&self, key: &str, input: Value) -> Reply {
@@ -384,6 +407,319 @@ fn an_entry_supersedes_only_an_earlier_one_of_its_voyage_and_kind() {
         "body": { "assignment": "ve_missing", "outcome": "done" },
     });
     assert_eq!(error(&h.record("k5", handback)).2, json!("body.assignment"));
+}
+
+fn decision(slug: &str, status: &str) -> Value {
+    json!({
+        "voyage": slug, "kind": "decision", "level": "recorded",
+        "body": { "question": "Which schema number?", "status": status, "waiting_on": "owner" },
+    })
+}
+
+fn superseding(mut entry: Value, earlier: &str) -> Value {
+    entry["supersedes"] = json!(earlier);
+    entry
+}
+
+fn handback(slug: &str, assignment: &str) -> Value {
+    json!({
+        "voyage": slug, "kind": "handback", "level": "recorded",
+        "body": { "assignment": assignment, "outcome": "Journal recorded" },
+    })
+}
+
+fn acceptance(slug: &str, assignment: &str) -> Value {
+    json!({
+        "voyage": slug, "kind": "acceptance", "level": "recorded",
+        "body": { "assignment": assignment, "accepted_by": "owner", "judgment": "fine" },
+    })
+}
+
+fn returning(slug: &str, assignment: &str, handback: &str) -> Value {
+    json!({
+        "voyage": slug, "kind": "return", "level": "recorded",
+        "body": { "assignment": assignment, "handback": handback, "reason": "The race test is missing." },
+    })
+}
+
+#[test]
+fn an_entry_is_superseded_at_most_once() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let q = h.put("k-q", decision("r1", "requested"));
+    let r1_reply = h.record("k-r1", superseding(decision("r1", "resolved"), &q));
+    assert!(r1_reply.ok, "{:?}", r1_reply.error);
+    let r1 = r1_reply.result.clone().unwrap();
+    let r1_id = r1["id"].as_str().unwrap().to_owned();
+
+    let second = h.record("k-r2", superseding(decision("r1", "requested"), &q));
+    let (code, message, _) = error(&second);
+    assert_eq!(code, ErrorCode::Refused);
+    assert_eq!(reason(&second), json!("already_superseded"));
+    assert!(message.contains(&q) && message.contains(&r1_id), "{message}");
+    assert_eq!(second.error.as_ref().unwrap().details["successor"], json!(r1_id));
+
+    // A retry of the first supersede with its own key is the same entry, not a second successor.
+    let retry = h.record("k-r1", superseding(decision("r1", "resolved"), &q));
+    assert!(retry.ok, "{:?}", retry.error);
+    assert_eq!(retry.result.unwrap(), r1, "same id and seq");
+
+    // The chain goes on from its newest entry.
+    let r3 = h.put("k-r3", superseding(decision("r1", "requested"), &r1_id));
+    let again = h.record("k-r4", superseding(decision("r1", "requested"), &r1_id));
+    assert_eq!(reason(&again), json!("already_superseded"));
+    assert!(error(&again).1.contains(&r3));
+
+    let page = h.entries(json!({ "voyage": "r1" }));
+    let successors: Vec<_> =
+        page.entries.iter().filter(|e| e.supersedes.as_deref() == Some(q.as_str())).collect();
+    assert_eq!(successors.len(), 1);
+    assert_eq!(successors[0].id, r1_id);
+    assert_eq!(page.entries.len(), 4, "the refused calls recorded nothing");
+}
+
+#[test]
+fn of_two_writers_racing_to_supersede_one_entry_one_wins() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let q = h.put("k-q", decision("r1", "requested"));
+    let path = h.dir.path().join("Engine");
+    let barrier = Arc::new(Barrier::new(2));
+    let writers: Vec<_> = ["k-a", "k-b"]
+        .into_iter()
+        .map(|key| {
+            let (path, barrier, clock, q) = (path.clone(), barrier.clone(), h.clock.clone(), q.clone());
+            thread::spawn(move || {
+                // Each writer has its own Engine, so its own connection to the store.
+                let engine = Engine::open_with_clock(path, clock).unwrap();
+                barrier.wait();
+                let call = Call::new("voyage.record", superseding(decision("r1", "resolved"), &q))
+                    .with_idempotency_key(key);
+                engine.dispatch(call, &first_mate())
+            })
+        })
+        .collect();
+    let replies: Vec<Reply> = writers.into_iter().map(|w| w.join().unwrap()).collect();
+    let won: Vec<_> = replies.iter().filter(|r| r.ok).collect();
+    let lost: Vec<_> = replies.iter().filter(|r| !r.ok).collect();
+    assert_eq!((won.len(), lost.len()), (1, 1), "{replies:?}");
+    assert_eq!(error(lost[0]).0, ErrorCode::Refused);
+    assert_eq!(reason(lost[0]), json!("already_superseded"));
+    let winner = won[0].result.as_ref().unwrap()["id"].clone();
+    assert!(error(lost[0]).1.contains(winner.as_str().unwrap()));
+    let page = h.entries(json!({ "voyage": "r1" }));
+    assert_eq!(page.entries.iter().filter(|e| e.supersedes.as_deref() == Some(q.as_str())).count(), 1);
+}
+
+#[test]
+fn a_returned_assignment_stays_open_and_shows_why() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let back = h.put("k-return", returning("r1", &a, &hb));
+
+    let brief = h.brief_v(2, "r1");
+    assert_eq!(brief.assignments.len(), 1, "a return is not an acceptance");
+    assert_eq!(brief.assignments[0].entry, a);
+    assert_eq!(serde_json::to_value(brief.assignments[0].last_kind).unwrap(), json!("return"));
+    assert_eq!(brief.handbacks.len(), 1);
+    let returned = brief.handbacks[0].returned.as_ref().expect("the handback says it was returned");
+    assert_eq!(returned.entry, back);
+    assert_eq!(returned.reason, "The race test is missing.");
+
+    // Version 1 of the brief does not name a kind it does not know.
+    let v1 = h.brief_v(1, "r1");
+    assert_eq!(v1.assignments.len(), 1);
+    assert_eq!(serde_json::to_value(v1.assignments[0].last_kind).unwrap(), json!("handback"));
+
+    // A second handback is not returned until someone returns it, and accepting it closes the assignment.
+    let hb2 = h.put("k-hb2", handback("r1", &a));
+    let brief = h.brief_v(2, "r1");
+    let second = brief.handbacks.iter().find(|b| b.entry == hb2).unwrap();
+    assert!(second.returned.is_none());
+    h.put("k-accept", acceptance("r1", &a));
+    assert!(h.brief_v(2, "r1").assignments.is_empty());
+
+    let events = h.engine.read_events(None, None).unwrap().events;
+    let recorded: Vec<_> = events.iter().filter(|e| e.kind == "voyage.recorded").collect();
+    let of_return = recorded.iter().find(|e| e.data["entry"] == json!(back)).unwrap();
+    assert_eq!((of_return.v, &of_return.data["kind"]), (2, &json!("return")));
+    assert!(recorded.iter().filter(|e| e.data["entry"] != json!(back)).all(|e| e.v == 1));
+}
+
+#[test]
+fn a_return_can_be_superseded_by_its_author() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let back = h.put("k-return", returning("r1", &a, &hb));
+    let mut fixed = superseding(returning("r1", &a, &hb), &back);
+    fixed["body"]["reason"] = json!("The race test and the docs are missing.");
+    let fixed = h.put("k-return-2", fixed);
+    let brief = h.brief_v(2, "r1");
+    let returned = brief.handbacks[0].returned.as_ref().unwrap();
+    assert_eq!(returned.entry, fixed);
+    assert_eq!(returned.reason, "The race test and the docs are missing.");
+
+    // Superseding changes only the reason: another handback or assignment is another return.
+    let hb2 = h.put("k-hb-2", handback("r1", &a));
+    let moved = h.record("k-return-3", superseding(returning("r1", &a, &hb2), &fixed));
+    assert_eq!(error(&moved).0, ErrorCode::BadInput);
+    assert_eq!(error(&moved).2, json!("body.handback"));
+    assert!(error(&moved).1.contains(&hb), "{}", error(&moved).1);
+    let b = h.put("k-b", assignment("r1", "ui"));
+    let hb_b = h.put("k-hb-b", handback("r1", &b));
+    let elsewhere = h.record("k-return-4", superseding(returning("r1", &b, &hb_b), &fixed));
+    assert_eq!(error(&elsewhere).2, json!("body.assignment"));
+    assert_eq!(h.brief_v(2, "r1").handbacks.iter().filter(|b| b.returned.is_some()).count(), 1);
+}
+
+#[test]
+fn an_accepted_assignment_cannot_be_returned() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let accepted = h.put("k-accept", acceptance("r1", &a));
+    let reply = h.record("k-return", returning("r1", &a, &hb));
+    assert_eq!(error(&reply).0, ErrorCode::Refused);
+    assert_eq!(reason(&reply), json!("already_accepted"));
+    assert!(error(&reply).1.contains(&accepted));
+
+    // An acceptance is superseded only by another acceptance, so a corrected acceptance still refuses it.
+    let mut again = acceptance("r1", &a);
+    again["supersedes"] = json!(accepted);
+    h.put("k-accept-2", again);
+    assert_eq!(reason(&h.record("k-return-2", returning("r1", &a, &hb))), json!("already_accepted"));
+}
+
+#[test]
+fn a_return_names_a_live_handback_of_its_assignment() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    h.put("k-voyage-2", voyage("r2"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let other = h.put("k-other", assignment("r1", "ui"));
+    let elsewhere = h.put("k-elsewhere", assignment("r2", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let hb_other = h.put("k-hb-other", handback("r1", &other));
+    let hb_elsewhere = h.put("k-hb-elsewhere", handback("r2", &elsewhere));
+    let note = h.put("k-decision", decision("r1", "requested"));
+
+    for (key, handback) in [
+        ("k1", "ve_missing".to_owned()),
+        ("k2", hb_other.clone()),
+        ("k3", hb_elsewhere),
+        ("k4", note),
+        ("k5", a.clone()),
+    ] {
+        let reply = h.record(key, returning("r1", &a, &handback));
+        assert_eq!(error(&reply).0, ErrorCode::BadInput, "{key}");
+        assert_eq!(error(&reply).2, json!("body.handback"), "{key}");
+    }
+    // The assignment rule is the one every kind that names an assignment keeps.
+    assert_eq!(error(&h.record("k6", returning("r1", &hb, &hb))).2, json!("body.assignment"));
+    assert_eq!(error(&h.record("k7", returning("r1", "ve_missing", &hb))).2, json!("body.assignment"));
+
+    // A superseded handback is not live: return the one that replaced it.
+    let mut corrected = handback("r1", &a);
+    corrected["supersedes"] = json!(hb);
+    let hb2 = h.put("k-hb-2", corrected);
+    assert_eq!(error(&h.record("k8", returning("r1", &a, &hb))).2, json!("body.handback"));
+    assert!(h.record("k9", returning("r1", &a, &hb2)).ok);
+
+    let mut extra = returning("r1", &a, &hb2);
+    extra["body"]["colour"] = json!("red");
+    assert_eq!(error(&h.record("k10", extra)).0, ErrorCode::BadInput);
+}
+
+#[test]
+fn version_1_of_record_refuses_a_return() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let reply = h.record_v(1, "k-return", returning("r1", &a, &hb));
+    assert_eq!(error(&reply).0, ErrorCode::BadInput);
+    assert_eq!(error(&reply).2, json!("kind"));
+    assert_eq!(h.entries(json!({ "voyage": "r1" })).entries.len(), 3, "nothing was recorded");
+    // Every other kind still records at version 1, and the same key at version 2 is a fresh call.
+    assert!(h.record_v(1, "k-hb-2", handback("r1", &a)).ok);
+    assert!(h.record_v(2, "k-return", returning("r1", &a, &hb)).ok);
+}
+
+#[test]
+fn version_1_of_entries_leaves_out_returns_and_pages_past_them() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let hb = h.put("k-hb", handback("r1", &a));
+    let back = h.put("k-return", returning("r1", &a, &hb));
+    let handoff = h.put("k-handoff", json!({
+        "voyage": "r1", "kind": "handoff", "level": "recorded",
+        "body": { "from": "first-mate", "next": "Fix the race test" },
+    }));
+
+    // Version 2 lists every kind.
+    let all = h.entries_v(2, json!({ "voyage": "r1" })).result.unwrap();
+    let ids: Vec<_> = all["entries"].as_array().unwrap().iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids.len(), 5);
+    assert!(ids.contains(&back.as_str()));
+    let only = h.entries_v(2, json!({ "voyage": "r1", "kind": "return" })).result.unwrap();
+    assert_eq!(only["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(only["entries"][0]["kind"], json!("return"));
+
+    // Version 1 never yields one, and pages across it one entry at a time.
+    let mut seen = Vec::new();
+    let mut after = None::<u64>;
+    loop {
+        let mut input = json!({ "voyage": "r1", "limit": 1 });
+        if let Some(after) = after {
+            input["after"] = json!(after);
+        }
+        let reply = h.entries_v(1, input);
+        assert!(reply.ok, "{:?}", reply.error);
+        let page = reply.result.unwrap();
+        for entry in page["entries"].as_array().unwrap() {
+            assert_ne!(entry["kind"], json!("return"));
+            seen.push(entry["id"].as_str().unwrap().to_owned());
+        }
+        match page["next_after"].as_u64() {
+            Some(next) => after = Some(next),
+            None => break,
+        }
+    }
+    assert_eq!(seen.len(), 4, "{seen:?}");
+    assert_eq!(seen.last(), Some(&handoff), "the entry after the return is reached");
+    assert!(!seen.contains(&back));
+
+    // Asking version 1 for the kind it does not have is refused, as before version 2 existed.
+    let reply = h.entries_v(1, json!({ "voyage": "r1", "kind": "return" }));
+    assert_eq!(error(&reply).0, ErrorCode::BadInput);
+    assert_eq!(error(&reply).2, json!("kind"));
+
+    // The version 1 brief still reads the rest of the journal.
+    let v1 = h.brief_v(1, "r1");
+    assert_eq!(v1.handoff.as_ref().unwrap().body.next, "Fix the race test");
+    assert_eq!(v1.assignments.len(), 1);
+}
+
+#[test]
+fn an_older_handback_can_be_returned_while_a_newer_one_waits() {
+    let h = Harness::new();
+    h.put("k-voyage", voyage("r1"));
+    let a = h.put("k-a", assignment("r1", "engine"));
+    let older = h.put("k-hb-1", handback("r1", &a));
+    let newer = h.put("k-hb-2", handback("r1", &a));
+    // Both are live handbacks of the assignment, so either may be returned. Only the one named shows it.
+    let back = h.put("k-return", returning("r1", &a, &older));
+    let brief = h.brief_v(2, "r1");
+    assert_eq!(brief.assignments.len(), 1, "still open");
+    let of = |id: &str| brief.handbacks.iter().find(|b| b.entry == id).unwrap().returned.clone();
+    assert_eq!(of(&older).unwrap().entry, back);
+    assert!(of(&newer).is_none(), "the newer handback is not returned by it");
 }
 
 #[test]
