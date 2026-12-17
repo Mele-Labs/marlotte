@@ -122,7 +122,7 @@ if (observing) {
 }
 if (journaling) {
   // A Voyage journal from one disposable Engine home, through its CLI. The Sitting
-  // records answers and acceptances there as the owner, keeping each pending
+  // records answers, acceptances and send-backs there as the owner, keeping each pending
   // action in this stage until its outcome is known.
   const [cli, home, repo, voyage] = process.argv.slice(6)
   for (const [file, dir] of [[cli, false], [home, true], ...(repo ? [[repo, true]] : [])]) {

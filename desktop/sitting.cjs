@@ -143,7 +143,9 @@ function open(binding, { read, changed }) {
     const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
     need(stored.version === 1 && Array.isArray(stored.actions))
     actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
-      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state }))
+      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
+        // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
+        ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   save(actions)
   let busy = Promise.resolve()
@@ -157,7 +159,9 @@ function open(binding, { read, changed }) {
   // Whether the target still waits on the owner, from a fresh read of the whole
   // journal. A journal too long to read whole can't be checked.
   // A handback waits on the owner while it is its assignment's newest, nothing
-  // accepted the assignment and nothing sent that handback back.
+  // live accepted the assignment and nothing sent that handback back. An accept or
+  // a send-back applies only to the handback the owner was shown: a newer one,
+  // which they never saw, makes it stale.
   async function current(action) {
     const { all, partial } = await read(action.input.voyage)
     need(Array.isArray(all))
@@ -169,9 +173,9 @@ function open(binding, { read, changed }) {
     const live = y => !all.some(z => z.supersedes === y.id)
     const back = all.filter(y => y.kind === 'handback' && y.body?.assignment === t && live(y)).at(-1)
     const waiting = x.kind === 'assignment' && back &&
-      !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t) &&
+      !all.some(y => y.kind === 'acceptance' && y.body?.assignment === t && live(y)) &&
       !all.some(y => y.kind === 'return' && y.body?.handback === back.id && live(y))
-    return !!waiting && (action.input.kind !== 'return' || back.id === action.input.body.handback)
+    return !!waiting && back.id === action.handback
   }
 
   async function reconcile(action) {
@@ -225,11 +229,11 @@ function open(binding, { read, changed }) {
       const r = request(raw)
       const shownBack = view?.steps?.map(s => s.assignment).find(x => x?.entry === r.target)?.handback?.entry
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
-        !(a.state === 'recorded' && a.input.kind === 'return' && a.input.body.handback !== shownBack))
+        !(a.state === 'recorded' && a.input.kind === 'return' && a.handback !== shownBack))
       if (first) return first.key
       need(view?.state === 'ready')
       // The decision as it was shown, so its card keeps its shape once answered.
-      let input, shown
+      let input, shown, handback
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
@@ -239,6 +243,8 @@ function open(binding, { read, changed }) {
       } else {
         const a = view.steps.map(s => s.assignment).find(x => x?.entry === r.target)
         need(a?.handback && !a.accepted && !a.handback.returned)
+        // The handback shown, kept here for an accept too, though its record names only the assignment.
+        handback = a.handback.entry
         input = fit(r.action === 'accept'
           ? { voyage: view.voyage.slug, kind: 'acceptance', level: 'recorded',
               body: { assignment: a.entry, accepted_by: 'owner', judgment: r.judgment.trim() } }
@@ -249,7 +255,7 @@ function open(binding, { read, changed }) {
       // Written down, with its key, before anything is sent.
       actions = actions.filter(a => a.target !== r.target)
       const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
-        ...(shown ? { shown } : {}) }
+        ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       actions.push(action)
       save(actions)
       changed()
@@ -269,7 +275,7 @@ function open(binding, { read, changed }) {
       return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
         state: a.state, kind: a.input.kind,
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.input.kind === 'return' ? { handback: a.input.body.handback } : {}),
+        ...(a.handback ? { handback: a.handback } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

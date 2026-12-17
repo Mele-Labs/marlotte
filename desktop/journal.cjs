@@ -41,6 +41,9 @@ function daily(home, mac = user) {
 }
 
 class Unreachable extends Error {}
+// The Engine answered that it has no such operation at the pinned version: it is
+// older than this desktop, which needs voyage.entries version 2.
+class Outdated extends Error {}
 
 function send(binding, op, input) {
   need(READS.has(op))
@@ -54,7 +57,11 @@ function send(binding, op, input) {
       // 2 is the CLI's "no Engine answered". The CLI copy has no Engine beside
       // it and PATH has none, so it can never start one.
       if (error && error.code === 2) return reject(new Unreachable())
-      if (error) return reject(Error('Unavailable'))
+      if (error) {
+        let refused
+        try { refused = JSON.parse(stdout) } catch {}
+        return reject(refused?.ok === false && refused.error?.code === 'unknown_op' ? new Outdated() : Error('Unavailable'))
+      }
       try {
         const reply = JSON.parse(stdout)
         need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === VERSION[op] &&
@@ -276,7 +283,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       }
     } catch (error) {
       // Keep the last view, marked with when it was read. Never blank a known record.
-      const reason = error instanceof Unreachable ? 'unreachable' : 'unavailable'
+      const reason = error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable'
       next = last ? { ...last, lost: reason } : { state: reason }
     }
     if (closed || ticket !== generation) return

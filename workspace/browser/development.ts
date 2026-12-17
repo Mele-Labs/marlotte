@@ -1207,15 +1207,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           text.focus()
           return
         }
-        // The press shows at once, at the button's width, and can't be sent twice.
+        // The press shows at once, at the button's width, and can't be sent twice. Accept and
+        // Send back share the form, so neither can be pressed while one is in flight.
+        const buttons = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting]')]
         sit.style.minWidth = sit.offsetWidth + 'px'
-        sit.disabled = true
+        for (const b of buttons) b.disabled = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
-            sit.disabled = false
+            for (const b of buttons) b.disabled = false
             sit.textContent = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)

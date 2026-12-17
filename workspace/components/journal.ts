@@ -26,7 +26,7 @@ export type Sitting = {
   state: 'sending' | 'held' | 'unknown' | 'unchecked' | 'recorded' | 'refused' | 'stale'
   kind: 'decision' | 'acceptance' | 'return'
   said: string
-  // For a return: the handback it sends back.
+  // For an accept or a send-back: the handback the owner was shown.
   handback?: string
   question?: string
   reason?: string
@@ -39,11 +39,11 @@ type Listed = { slug: string; title: string; status: string; recorded: string }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
 export type JournalView =
-  | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined; voyages?: Listed[] }
+  | { state: 'empty' | 'unreachable' | 'unavailable' | 'outdated'; read?: string; lost?: undefined; voyages?: Listed[] }
   | {
       state: 'ready'
       read: string
-      lost?: 'unreachable' | 'unavailable'
+      lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
@@ -214,14 +214,16 @@ function evidence(a: Assignment, then = ''): string {
 // Accept and Send back share the one form: both answer the same handback.
 function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
   const held = sitting?.[a.entry]
-  // A send-back of an earlier handback says nothing about a newer one.
-  const mine = held?.kind === 'return' && held.handback !== a.handback?.entry ? undefined : held
+  // Pressed for an earlier handback. A send-back of it that was recorded says nothing
+  // about a newer one. Any other outcome is still shown, with the owner's words.
+  const earlier = !!held?.handback && held.handback !== a.handback?.entry
+  const mine = earlier && held?.kind === 'return' && held.state === 'recorded' ? undefined : held
   const waiting = !!a.handback && !a.accepted && !a.handback.returned
   if (!sitting || (!mine && !waiting)) return ''
-  const open = !mine || mine.state === 'refused'
+  const open = !mine || mine.state === 'refused' || (earlier && mine.state === 'stale')
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry) : ''}
+    ${mine ? outcome(mine, a.entry, true, earlier) : ''}
     ${open && waiting ? `<form aria-label="Accept or send back the handback for ${e(title)}">
       <label for="accept-${id}-text">Why you accept it or send it back</label>
       <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
@@ -263,7 +265,8 @@ const refusal = new Map([
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
-function outcome(p: Sitting, key: string, quote = true): string {
+// `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
+function outcome(p: Sitting, key: string, quote = true, newer = false): string {
   const said = '“' + e(p.said) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
   const text = {
@@ -274,7 +277,8 @@ function outcome(p: Sitting, key: string, quote = true): string {
       : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
-    stale: '<strong>Not recorded.</strong> ' + (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
+    stale: '<strong>Not recorded.</strong> ' + (newer ? `A newer handback arrived, so this ${back ? 'send-back' : 'acceptance'} wasn’t recorded.`
+      : accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
     ${quote ? quoted((accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p, key) : ''}`
@@ -377,7 +381,8 @@ const listedLine = (status: string, recorded: string) =>
 export function journalStatus(v: JournalView | null): string {
   if (!v) return 'Reading the journal…'
   if (v.state === 'empty') return 'No Voyage recorded'
-  if (v.state !== 'ready') return v.state === 'unreachable' ? 'Engine not answering' : 'Couldn’t read the journal'
+  if (v.state !== 'ready') return v.state === 'unreachable' ? 'Engine not answering'
+    : v.state === 'outdated' ? 'Engine too old for this desktop' : 'Couldn’t read the journal'
   if (v.lost) return (v.lost === 'unreachable' ? 'Connection lost' : 'Couldn’t read the latest journal') + ' · As of ' + when(v.read)
   return listedLine(v.voyage.status, v.voyage.recorded)
 }
@@ -387,6 +392,7 @@ export function journalHTML(v: JournalView | null): string {
     const body = !v ? 'Reading the journal…'
       : v.state === 'empty' ? 'No Voyage recorded for this Ship.'
       : v.state === 'unreachable' ? 'The Engine isn’t answering. Trying again…'
+      : v.state === 'outdated' ? 'This Engine is too old for this desktop. It needs an Engine with version 2 of voyage.entries.'
       : 'Couldn’t read the journal.'
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`

@@ -38,6 +38,10 @@ const home = process.env.MARLOTTE_FLEET_HOME
 fs.appendFileSync(join(home, 'calls.log'), JSON.stringify({ argv: process.argv.slice(2), env: Object.keys(process.env).sort() }) + '\\n')
 const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mode'), 'utf8') : ''
 if (mode === 'down') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
+// An Engine from before voyage.entries version 2, which has only version 1.
+if (mode === 'old' && process.argv[6] === 'voyage.entries' && process.argv.includes('2')) {
+  console.log('{"ok":false,"error":{"code":"unknown_op","message":"voyage.entries v2 is not an operation this Engine runs; it runs v1."}}'); process.exit(1)
+}
 const argv = process.argv.slice(2), flag = f => argv.includes(f) ? argv[argv.indexOf(f) + 1] : undefined
 const op = argv[4], input = JSON.parse(flag('--input'))
 // Left unpinned, a call gets the newest version. In 'other' the Engine answers a version it wasn't asked.
@@ -426,6 +430,40 @@ test('a reply under a version it was not asked for is refused, and nothing from 
 test('a malformed entry is refused, not partly shown', async () => {
   fixture({ entries: [...entries, { ...handoff, id: 've_x', seq: 99, level: 'trusted' }] }); mode('')
   assert.equal((await opened()).read().journal.state, 'unavailable')
+})
+
+test('a handback sent back reads as sent back, with the newest reason and who sent it', async () => {
+  const first = e('return', { assignment: d1.id, handback: d1back.id, reason: 'Screens missing.' }, { caller: 'person:owner' })
+  const second = e('return', { assignment: d1.id, handback: d1back.id, reason: 'Screens and tests missing.' }, { caller: 'person:owner', supersedes: first.id })
+  fixture({ entries: [...entries, first, second] }); mode('')
+  const { read } = await opened()
+  const v = read().journal
+  const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
+  assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
+  assert.equal(a.accepted, undefined, 'Sent back is not accepted')
+  const html = journalHTML(v)
+  assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Screens and tests missing\.<\/p>/)
+  assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
+  assert.match(text(html.match(/<article data-step="d1".*?<p data-verification>.*?<\/p>/s)[0]), /Sent back/)
+  // An accepted assignment's handback isn't called sent back, and a return of an older handback says nothing of the newest.
+  const later = e('handback', { assignment: d1.id, outcome: 'Screens added.', commits: [], claims: [] }, { caller: 'agent:desktop-implementer' })
+  fixture({ entries: [...entries, first, second, later] })
+  const b = (await opened()).read().journal.steps.find(s => s.assignment?.entry === d1.id).assignment
+  assert.equal(b.handback.entry, later.id)
+  assert.equal(b.handback.returned, undefined)
+})
+
+test('an Engine without voyage.entries version 2 is named as too old, not as unreadable', async () => {
+  fixture(); mode('old')
+  const v = (await opened()).read().journal
+  assert.deepEqual(Object.keys(v), ['state'])
+  assert.equal(v.state, 'outdated')
+  assert.match(journalHTML(v), /role="status">This Engine is too old for this desktop\. It needs an Engine with version 2 of voyage\.entries\.</)
+  assert.equal(journalStatus(v), 'Engine too old for this desktop')
+  // Any other refusal is still just unreadable.
+  mode('other')
+  assert.equal((await opened()).read().journal.state, 'unavailable')
+  mode('')
 })
 
 test('a time from before midnight reads with its date once the day has turned', () => {
