@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Authorized | Owner, 16 Dec 2026: his approval, as recommended, of the dogfooding proposal's Voyage journal (OD2: four operations, one numbered migration, the `voyage.recorded` event, retention for the Voyage's life and the K3 fix on its write path, with an independent review), asserted entries (OD3), the backup and restart fix landing first (OD4), the command line as the sync transport with a read-only MCP connection (OD5) and the external backfill (OD7), recorded in DECISIONS.md, Owner rulings, 16 Dec 2026 |
+| Authorized | Owner, 16 Dec 2026: his approval, as recommended, of the dogfooding proposal's Voyage journal (OD2: four operations, one numbered migration, the `voyage.recorded` event, retention for the Voyage's life and the K3 fix on its write path, with an independent review), asserted entries (OD3), the backup and restart fix landing first (OD4), the command line as the sync transport with a read-only MCP connection (OD5) and the external backfill (OD7), recorded in DECISIONS.md, Owner rulings, 16 Dec 2026; and, the same day, his explicit approval of the two new permissions `voyage.read` and `voyage.write` and of merging this change |
 | Closes | None |
 | Changes | docs/fleet/api.md, docs/SOURCES.md |
 
