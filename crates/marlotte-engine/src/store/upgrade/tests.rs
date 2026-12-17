@@ -1,0 +1,409 @@
+//! U2-U12 of the crew-messaging plan (§5, U table), against disposable homes. U1, the lock, is held by
+//! `marlotte-fleetd` and tested there. The tests move a store across the last migration this build has: 2 to 4
+//! in a default build, 4 to 5 under `crew_messaging`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+use serde_json::Value;
+
+use super::super::{LATEST, MIGRATIONS};
+use super::*;
+
+/// The schema the last migration starts from.
+fn previous() -> u32 {
+    MIGRATIONS[MIGRATIONS.len() - 2].0
+}
+
+/// A home with a store at [`previous`], as an Engine left it: WAL mode, a record in every table.
+fn home_at_previous() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+    for (to, sql) in MIGRATIONS.iter().take_while(|(to, _)| *to <= previous()) {
+        conn.execute_batch(sql).unwrap();
+        conn.pragma_update(None, "user_version", to).unwrap();
+    }
+    conn.execute_batch(
+        "INSERT INTO reports (created_at, note) VALUES (1, 'before');
+         INSERT INTO attachments (report, kind, media_type, bytes, path) VALUES (1, 'log', 'text/plain', 3, 'a/log');
+         INSERT INTO events (id, at, type, v, data) VALUES ('ev_1', 1, 'report.created', 1, '{}');
+         INSERT INTO receipts (id, at, op, v, caller, outcome) VALUES ('rc_1', 1, 'reports.create', 1, 'person:owner', 'ok');
+         INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply) VALUES ('person', 'owner', 'k1', 'x', 1, 1, '{}');
+         INSERT INTO settings (key, value) VALUES ('retention_days', '90');
+         INSERT INTO meta (key, value) VALUES ('report_counter', 1);",
+    )
+    .unwrap();
+    if previous() >= 4 {
+        conn.execute_batch(&entry("ve_1", "k1")).unwrap();
+    }
+    (dir, home)
+}
+
+fn entry(id: &str, key: &str) -> String {
+    format!(
+        "INSERT INTO voyage_entries (id, voyage, kind, level, trust, caller_kind, caller_id, occurred_at, recorded_at,
+             refs, body, key, call)
+         VALUES ('{id}', 'crew-messaging', 'voyage', 'recorded', 'asserted', 'agent', 'a', 1, 1, '[]', '{{}}', '{key}', '{{}}')"
+    )
+}
+
+/// Every file under `dir` and its bytes.
+fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut stack = vec![dir.to_owned()];
+    while let Some(at) = stack.pop() {
+        for entry in fs::read_dir(&at).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.insert(path.strip_prefix(dir).unwrap().to_owned(), fs::read(&path).unwrap());
+            }
+        }
+    }
+    out
+}
+
+/// Asserts the two snapshots are byte-identical, naming the files that differ rather than printing them.
+#[track_caller]
+fn assert_same(after: &BTreeMap<PathBuf, Vec<u8>>, before: &BTreeMap<PathBuf, Vec<u8>>, what: &str) {
+    let differ: Vec<_> = before
+        .keys()
+        .chain(after.keys())
+        .filter(|path| before.get(*path) != after.get(*path))
+        .map(|path| format!("{} ({:?} -> {:?} bytes)", path.display(), before.get(path).map(Vec::len), after.get(path).map(Vec::len)))
+        .collect();
+    assert!(differ.is_empty(), "{what}: {differ:?}");
+}
+
+fn version(path: &Path) -> u32 {
+    schema(&read_only(path).unwrap()).unwrap()
+}
+
+fn upgrades(home: &Path) -> Vec<PathBuf> {
+    match fs::read_dir(home.join(UPGRADES)) {
+        Ok(entries) => entries.map(|e| e.unwrap().path()).collect(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn upgraded(home: &Path) -> (PathBuf, Value) {
+    let Upgrade::Upgraded { from, to, backup, manifest } = upgrade(home).unwrap() else { panic!("not upgraded") };
+    assert_eq!((from, to), (previous(), LATEST));
+    (backup, serde_json::from_slice(&fs::read(manifest).unwrap()).unwrap())
+}
+
+/// The scratch home a stop names, if it says one is kept.
+fn kept_scratch(message: &str) -> Option<PathBuf> {
+    let start = message.find("the scratch home ")? + "the scratch home ".len();
+    let end = message[start..].find(" is kept")? + start;
+    Some(PathBuf::from(&message[start..end]))
+}
+
+#[test]
+fn the_backup_is_verified_and_recorded_before_the_store_migrates() {
+    let (_dir, home) = home_at_previous();
+    let (backup, manifest) = upgraded(&home);
+    assert_eq!(version(&home.join(STORE)), LATEST);
+    assert_eq!(version(&backup), previous());
+    assert_eq!(manifest["backup_sha256"], sha256_file(&backup).unwrap());
+    assert_eq!(manifest["from"], previous());
+    assert_eq!(manifest["to"], LATEST);
+    assert_eq!(manifest["tables"]["reports"]["rows"], 1);
+    assert_eq!(manifest["tables"]["reports"]["max_rowid"], 1);
+    assert_eq!(manifest["tables"]["settings"]["rows"], 1);
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    let note: String = conn.query_row("SELECT note FROM reports", [], |r| r.get(0)).unwrap();
+    assert_eq!(note, "before");
+}
+
+#[test]
+fn u2_a_store_that_fails_its_integrity_check_stops_before_any_backup() {
+    let (_dir, home) = home_at_previous();
+    Connection::open(home.join(STORE))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE t (a, b); CREATE INDEX t_a ON t (a);
+             INSERT INTO t VALUES (1, 'x'), (2, 'y'), (3, 'z');
+             PRAGMA writable_schema = ON;
+             UPDATE sqlite_master SET sql = 'CREATE INDEX t_a ON t (b)' WHERE name = 't_a';
+             PRAGMA writable_schema = OFF;",
+        )
+        .unwrap();
+    let before = snapshot(&home);
+    let error = upgrade(&home).unwrap_err();
+    assert!(error.contains("integrity check") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(&home), &before, "the home is untouched");
+}
+
+#[test]
+fn u3_a_backup_that_fails_to_write_is_removed_and_the_home_is_untouched() {
+    let (_dir, home) = home_at_previous();
+    let before = snapshot(&home);
+    let error = upgrade_with(&home, &Faults { backup_write: true, ..Faults::default() }).unwrap_err();
+    assert!(error.starts_with(STOPPED) && error.contains("could not write the backup"), "{error}");
+    assert_same(&snapshot(&home), &before, "no partial backup, no upgrade folder");
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
+#[test]
+fn u4_a_backup_that_differs_in_any_table_stops_the_upgrade_and_keeps_the_scratch_home() {
+    for tamper in ["UPDATE settings SET value = '7'", "DELETE FROM idempotency", "INSERT INTO meta VALUES ('x', 1)"] {
+        let (_dir, home) = home_at_previous();
+        let before = snapshot(&home);
+        let error = upgrade_with(&home, &Faults { tamper: Some(tamper), ..Faults::default() }).unwrap_err();
+        assert!(error.starts_with(STOPPED), "{tamper}: {error}");
+        assert!(error.contains("differs"), "{tamper}: {error}");
+        let scratch = kept_scratch(&error).expect("names the scratch home");
+        assert!(scratch.join(STORE).is_file(), "kept for inspection: {}", scratch.display());
+        fs::remove_dir_all(scratch).unwrap();
+        assert_same(&snapshot(&home), &before, "{tamper}: the home is byte-identical");
+    }
+}
+
+#[test]
+fn u5_a_scratch_restore_that_cannot_open_stops_the_upgrade() {
+    let (_dir, home) = home_at_previous();
+    let before = snapshot(&home);
+    let error = upgrade_with(&home, &Faults { scratch_unreadable: true, ..Faults::default() }).unwrap_err();
+    assert!(error.starts_with(STOPPED), "{error}");
+    let scratch = kept_scratch(&error).expect("names the scratch home");
+    fs::remove_dir_all(scratch).unwrap();
+    assert_same(&snapshot(&home), &before, "unchanged");
+}
+
+#[test]
+fn u6_a_migration_that_fails_leaves_the_old_schema_and_a_rerun_verifies_again() {
+    let (_dir, home) = home_at_previous();
+    // A table in the way of the last migration, so it fails inside its transaction.
+    let last = MIGRATIONS[MIGRATIONS.len() - 1].1;
+    let start = last.find("CREATE TABLE ").unwrap() + "CREATE TABLE ".len();
+    let table = last[start..].split_whitespace().next().unwrap();
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    conn.execute_batch(&format!("CREATE TABLE {table} (x)")).unwrap();
+    drop(conn);
+
+    let error = upgrade(&home).unwrap_err();
+    assert!(error.contains("Nothing was changed") && error.contains("run upgrade again"), "{error}");
+    assert_eq!(version(&home.join(STORE)), previous(), "one transaction: nothing of it stayed");
+    assert_eq!(upgrades(&home).len(), 1, "the verified backup and its manifest stay");
+
+    Connection::open(home.join(STORE)).unwrap().execute_batch(&format!("DROP TABLE {table}")).unwrap();
+    upgraded(&home);
+    assert_eq!(version(&home.join(STORE)), LATEST);
+    assert_eq!(upgrades(&home).len(), 2, "the rerun verified a backup of its own");
+}
+
+#[test]
+fn u7_an_upgrade_rerun_on_an_upgraded_store_says_so_and_backs_up_nothing() {
+    let (_dir, home) = home_at_previous();
+    upgraded(&home);
+    let before = snapshot(&home);
+    assert!(matches!(upgrade(&home).unwrap(), Upgrade::Current(v) if v == LATEST));
+    assert_same(&snapshot(&home), &before, "no second backup");
+}
+
+#[test]
+fn a_store_from_a_newer_engine_or_no_store_is_refused_untouched() {
+    let (_dir, home) = home_at_previous();
+    Connection::open(home.join(STORE)).unwrap().pragma_update(None, "user_version", LATEST + 1).unwrap();
+    let before = snapshot(&home);
+    let error = upgrade(&home).unwrap_err();
+    assert!(error.contains("newer than this Engine knows") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(&home), &before, "unchanged");
+
+    let empty = tempfile::tempdir().unwrap();
+    assert!(upgrade(empty.path()).unwrap_err().contains("There is no store"));
+    assert!(snapshot(empty.path()).is_empty());
+}
+
+/// Writes a record in every table the upgrade left, and changes a setting and an old report.
+fn write_after_upgrade(home: &Path) {
+    let conn = Connection::open(home.join(STORE)).unwrap();
+    conn.execute_batch(&format!(
+        "INSERT INTO reports (created_at, note) VALUES (2, 'after');
+         UPDATE reports SET expired_at = 3, expired_note = 'aged' WHERE number = 1;
+         INSERT INTO attachments (report, kind, media_type, bytes, path) VALUES (2, 'log', 'text/plain', 3, 'b/log');
+         INSERT INTO events (id, at, type, v, data) VALUES ('ev_2', 2, 'report.created', 1, '{{}}');
+         INSERT INTO receipts (id, at, op, v, caller, outcome) VALUES ('rc_2', 2, 'reports.create', 1, 'person:owner', 'ok');
+         INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply) VALUES ('person', 'owner', 'k2', 'x', 1, 2, '{{}}');
+         UPDATE settings SET value = '30' WHERE key = 'retention_days';
+         INSERT INTO meta (key, value) VALUES ('later', 2);
+         {};",
+        entry("ve_2", "k2")
+    ))
+    .unwrap();
+    #[cfg(crew_messaging)]
+    conn.execute_batch(&format!(
+        "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, '{h}', 2);
+         INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
+             VALUES ('cr_1', 'marlotte', 'first-mate', 'First mate', 'person:owner', 2);
+         INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)
+             VALUES ('cl_1', 'cr_1', 'claude', 'claude-code', 's', '{h}', 'agent:s', 2, 'bound', 2);
+         INSERT INTO crew_binding (id, role, epoch, claim, token_sha256, provider, harness, label, bound_at)
+             VALUES ('bd_1', 'cr_1', 1, 'cl_1', '{h}', 'claude', 'claude-code', 's', 2);
+         INSERT INTO crew_thread (id, subject, scope_kind, ship, opened_by, opened_at)
+             VALUES ('th_1', 'Hello', 'ship', 'marlotte', 'owner', 2);
+         INSERT INTO crew_thread_party (thread, party) VALUES ('th_1', 'owner');
+         INSERT INTO crew_message (id, thread, seq, from_party, kind, body, refs, key, canonical, posted_at)
+             VALUES ('ms_1', 'th_1', 1, 'owner', 'proposal', 'Go?', '[]', 'k', '{{}}', 2);
+         INSERT INTO crew_message_state (message, party) VALUES ('ms_1', 'cr_1');
+         INSERT INTO crew_agreement (message, agreed_by, agreed_at) VALUES ('ms_1', 'person:owner', 3);",
+        h = "c".repeat(64)
+    ))
+    .unwrap();
+}
+
+#[test]
+fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+
+    let Rollback::RolledBack { schema: restored, export: at, kept } = rollback(&home, &backup, &export).unwrap() else {
+        panic!("not rolled back")
+    };
+    assert_eq!((restored, at.as_path()), (previous(), export.as_path()));
+    assert_eq!(version(&home.join(STORE)), previous());
+    assert_eq!(version(&kept), LATEST, "the post-upgrade store is kept");
+
+    let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+    let tables = manifest["tables"].as_object().unwrap();
+    let all = super::tables(&read_only(&kept).unwrap()).unwrap();
+    assert_eq!(tables.keys().cloned().collect::<Vec<_>>(), all, "a file for every table");
+    for (table, entry) in tables {
+        let bytes = fs::read(export.join(entry["file"].as_str().unwrap())).unwrap();
+        assert_eq!(entry["sha256"], hex(&Sha256::digest(&bytes)), "{table}");
+        assert_eq!(entry["rows"], bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count(), "{table}");
+    }
+    let rows = |table: &str| -> Vec<Value> {
+        fs::read_to_string(export.join(format!("{table}.jsonl")))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let notes: Vec<_> = rows("reports").iter().map(|r| r["note"].clone()).collect();
+    assert_eq!(notes.len(), 2, "the new report and the old one changed since: {notes:?}");
+    assert_eq!(rows("settings")[0]["value"], "30", "the changed setting");
+    for table in ["attachments", "events", "receipts", "idempotency", "meta", "voyage_entries"] {
+        assert_eq!(rows(table).len(), 1, "{table}: only what came after");
+    }
+    #[cfg(crew_messaging)]
+    for table in [
+        "crew_owner", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
+        "crew_message_state", "crew_agreement",
+    ] {
+        assert_eq!(rows(table).len(), 1, "{table}");
+    }
+    // Restored exactly to the backup.
+    assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()), summarize(&read_only(&backup).unwrap()));
+}
+
+#[test]
+fn u8_a_rollback_with_no_manifest_refuses_and_changes_nothing() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    let export = dir.path().join("export");
+    fs::remove_file(backup.parent().unwrap().join(MANIFEST)).unwrap();
+    let before = snapshot(&home);
+    let error = rollback(&home, &backup, &export).unwrap_err();
+    assert!(error.contains("No upgrade manifest") && error.contains("Nothing was changed."), "{error}");
+
+    // A file outside the home's upgrade folder is no backup of an upgrade either.
+    let elsewhere = dir.path().join("other.sqlite");
+    fs::copy(&backup, &elsewhere).unwrap();
+    assert!(rollback(&home, &elsewhere, &export).unwrap_err().contains("No upgrade manifest"));
+    assert_same(&snapshot(&home), &before, "unchanged");
+    assert!(!export.exists());
+}
+
+#[test]
+fn a_rollback_refuses_a_backup_that_changed_since_the_upgrade() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    Connection::open(&backup).unwrap().execute_batch("DELETE FROM settings").unwrap();
+    let before = snapshot(&home);
+    let error = rollback(&home, &backup, &dir.path().join("export")).unwrap_err();
+    assert!(error.contains("not the") && error.contains("Nothing was changed."), "{error}");
+    assert_same(&snapshot(&home), &before, "unchanged");
+}
+
+#[test]
+fn u9_an_export_that_fails_its_check_stops_before_the_restore() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    let before = snapshot(&home);
+    let error = rollback_with(&home, &backup, &export, &Faults { export_changed: true, ..Faults::default() }).unwrap_err();
+    assert!(error.starts_with("Rollback stopped") && error.contains(&format!("still at schema {LATEST}")), "{error}");
+    assert_same(&snapshot(&home), &before, "unchanged");
+    assert!(!export.exists(), "the failed export is removed");
+
+    // An export folder that already holds something is never written over.
+    fs::create_dir(&export).unwrap();
+    fs::write(export.join("mine.txt"), "keep").unwrap();
+    assert!(rollback(&home, &backup, &export).unwrap_err().contains("not empty"));
+    assert_eq!(fs::read_to_string(export.join("mine.txt")).unwrap(), "keep");
+    assert_same(&snapshot(&home), &before, "unchanged");
+}
+
+#[test]
+fn u11_a_rollback_stopped_after_setting_the_store_aside_finishes_on_the_next_run() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    let error = rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
+    assert!(error.contains("Run it again"), "{error}");
+    let kept = backup.parent().unwrap().join(KEPT);
+    assert!(!home.join(STORE).exists() && kept.is_file() && backup.is_file());
+
+    let Rollback::RolledBack { kept: again, .. } = rollback(&home, &backup, &export).unwrap() else { panic!() };
+    assert_eq!(again, kept);
+    assert_eq!(version(&home.join(STORE)), previous());
+    assert_eq!(version(&kept), LATEST, "never deleted");
+    assert!(backup.is_file(), "never deleted");
+}
+
+#[test]
+fn u11_a_rollback_stopped_with_the_log_still_in_the_home_moves_it_with_the_store() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    rollback_with(&home, &backup, &export, &Faults { stop_after_set_aside: true, ..Faults::default() }).unwrap_err();
+    // As if the run stopped after the first rename: the log is back beside where the store was.
+    let kept = backup.parent().unwrap().join(KEPT);
+    fs::write(kept.with_file_name(format!("{KEPT}-wal")), b"").unwrap();
+    fs::rename(kept.with_file_name(format!("{KEPT}-wal")), home.join(format!("{STORE}-wal"))).unwrap();
+    rollback(&home, &backup, &export).unwrap();
+    assert!(kept.with_file_name(format!("{KEPT}-wal")).exists(), "the log went with the kept store");
+    assert_eq!(version(&home.join(STORE)), previous());
+}
+
+#[test]
+fn u12_a_second_rollback_sees_it_was_done_and_changes_nothing() {
+    let (dir, home) = home_at_previous();
+    let (backup, _) = upgraded(&home);
+    write_after_upgrade(&home);
+    let export = dir.path().join("export");
+    rollback(&home, &backup, &export).unwrap();
+    let (home_before, export_before) = (snapshot(&home), snapshot(&export));
+    let Rollback::Already { schema: at, .. } = rollback(&home, &backup, &export).unwrap() else { panic!("ran again") };
+    assert_eq!(at, previous());
+    assert_same(&snapshot(&home), &home_before, "unchanged");
+    assert_same(&snapshot(&export), &export_before, "unchanged");
+
+    // Pointed at another folder, it refuses rather than exporting the restored store.
+    let other = dir.path().join("other");
+    assert!(rollback(&home, &backup, &other).unwrap_err().contains("already back at schema"));
+    assert!(!other.exists());
+    assert_same(&snapshot(&home), &home_before, "unchanged");
+}

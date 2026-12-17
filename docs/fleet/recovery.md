@@ -275,3 +275,28 @@ Keep `fleet.sqlite-wal` and `fleet.sqlite-shm` beside the set-aside store, and o
 **Idempotency keys are forgotten.** A key used after the backup is not in the restored store. If a caller retries one of those calls with the same key, the Engine does it again as new work, rather than returning the first reply. Do not let anything retry blindly after a restore. Use the `key` lines from the list above to see which keys, callers and operations are affected, and settle each one by hand against the set-aside store.
 
 **Report attachments.** Attachments are files, not part of the backup. Folders of reports after the backup are moved aside in step 5. An attachment that retention removed after the backup stays removed, though the restored store still lists it.
+
+## With `marlotte-fleetd upgrade` and `rollback`
+
+A build that has these two commands can do the work above for a home it is about to migrate, without the manual steps. Both take the home's lock and refuse, changing nothing, while an Engine runs on it, so stop the Engine first (step 2). Neither is run by the Engine or the app; a person or First mate runs them, under the rules of [Whose home is it](#whose-home-is-it). Their tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.rs` in `marlotte-engined`.
+
+`marlotte-fleetd upgrade --home H` proves the backup before it migrates:
+
+1. It runs `PRAGMA integrity_check` on the store and stops if it fails.
+2. It writes `H/upgrade/<at>/store.backup` with `VACUUM INTO` and takes its SHA-256.
+3. It copies the backup into a fresh scratch folder, opens it there, and compares it with the store: integrity, schema, the set of tables, and each table's row count and the SHA-256 of its rows read in primary-key order. A copy that differs in any of them stops the upgrade with `Upgrade stopped: the backup did not verify. Nothing was changed.`, removes `H/upgrade/<at>`, and keeps the scratch folder, whose path it prints, for inspection.
+4. It writes `H/upgrade/<at>/manifest.json`: the schemas it goes from and to, the backup's SHA-256, and each table's rows, largest rowid and hash.
+5. It migrates under the Engine's own rules: one transaction, the usual copy in `backups/`, and a refusal that leaves the old schema. Run it again once the cause is fixed; it proves a new backup.
+
+On a store already at the build's schema it says so and backs nothing up.
+
+`marlotte-fleetd rollback --home H --to H/upgrade/<at>/store.backup --export DIR` goes back to that backup without losing what was recorded since:
+
+1. It refuses a backup with no `manifest.json` beside it in `H/upgrade/`, or whose SHA-256 is not the one recorded.
+2. It writes to `DIR`, which must be new or empty, one `<table>.jsonl` per table with every row the backup does not hold, new or changed, as JSON objects, and `DIR/manifest.json` with each file's rows and SHA-256. A table the backup lacks, and `settings`, go whole. It reads the export back and checks every file. Any failure removes the export and leaves the store as it was.
+3. It moves `fleet.sqlite`, `fleet.sqlite-wal` and `fleet.sqlite-shm` to `H/upgrade/<at>/store.post-upgrade` and its `-wal` and `-shm`. They are kept, never deleted.
+4. It copies the backup into place, checks its integrity and that it is at the schema the upgrade started from, and prints where the export and the kept store are.
+
+Run it again after an interruption: if the store was set aside but the backup not yet put back, it finishes; if the rollback already finished and the export still checks out, it says so and changes nothing.
+
+Nothing in the export is imported back. As with the manual restore, report folders are not moved, numbers are handed out again, and idempotency keys from after the upgrade are forgotten ([Work recorded after the backup](#work-recorded-after-the-backup)). The rolled-back store must then be run only by a build at its schema (step 6): a build at the newer schema migrates it again on start.

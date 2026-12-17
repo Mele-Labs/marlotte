@@ -708,6 +708,8 @@ mod recovery;
 #[cfg(all(test, crew_messaging))]
 mod crew_messaging;
 
+pub mod upgrade;
+
 #[cfg(test)]
 mod tests {
     use super::*;

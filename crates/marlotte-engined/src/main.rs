@@ -1,5 +1,5 @@
 //! `marlotte-fleetd`: runs Marlotte's Engine in the foreground; `install` and `uninstall` manage
-//! its login item.
+//! its login item; `upgrade` and `rollback` move a stopped home's store across a schema change.
 
 use std::fs::{self, DirBuilder};
 use std::io;
@@ -9,15 +9,20 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use marlotte_engine::api::ErrorCode;
+use marlotte_engine::upgrade::{self, Rollback, Upgrade};
 use marlotte_engine::{default_home, Engine};
 use marlotte_engine_client::{build_of, sha256_hex, REFUSED_FILE, SOCKET_PATH_MAX};
 use marlotte_engined::{install, log, uninstall, Instance, Server};
 use tokio::signal::unix::{signal, SignalKind};
 
-const USAGE: &str = "Usage: marlotte-fleetd [install | uninstall]
+const USAGE: &str = "Usage: marlotte-fleetd [install | uninstall | upgrade | rollback]
   (none)      Runs the Engine in the foreground
   install     Writes the login item and starts it through launchd
-  uninstall   Stops it and removes the login item";
+  uninstall   Stops it and removes the login item
+  upgrade --home HOME
+              Backs up the stopped home's store, proves the backup restores, then migrates it
+  rollback --home HOME --to BACKUP --export DIR
+              Exports what changed since that upgrade's BACKUP to DIR, keeps the upgraded store, and puts BACKUP back";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -43,6 +48,28 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        ["upgrade", "--home", home] => stopped(home, |home| match upgrade::upgrade(home)? {
+            Upgrade::Current(schema) => Ok(format!("The store is already at schema {schema}. Nothing was changed.")),
+            Upgrade::Upgraded { from, to, backup, manifest } => Ok(format!(
+                "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}",
+                backup.display(),
+                manifest.display()
+            )),
+        }),
+        ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
+            match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
+                Rollback::RolledBack { schema, export, kept } => Ok(format!(
+                    "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
+                    export.display(),
+                    kept.display()
+                )),
+                Rollback::Already { schema, export, kept } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. Nothing was changed.\nExport: {}\nUpgraded store kept: {}",
+                    export.display(),
+                    kept.display()
+                )),
+            }
+        }),
         ["-h" | "--help"] => {
             println!("{USAGE}");
             ExitCode::SUCCESS
@@ -50,6 +77,41 @@ fn main() -> ExitCode {
         _ => {
             eprintln!("{USAGE}");
             ExitCode::from(64)
+        }
+    }
+}
+
+/// Runs `step` on a home only while no Engine runs on it: it holds the home's lock throughout, and refuses, changing
+/// nothing, when an Engine or another upgrade holds it.
+fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> ExitCode {
+    let home = Path::new(home);
+    if !home.is_dir() {
+        eprintln!("{} is not a Marlotte home. Nothing was changed.", home.display());
+        return ExitCode::FAILURE;
+    }
+    let _instance = match Instance::acquire(home) {
+        Ok(Some(instance)) => instance,
+        Ok(None) => {
+            eprintln!(
+                "An Engine is running on {}: it holds {}. Stop it first. Nothing was changed.",
+                home.display(),
+                Instance::lock_path(home).display()
+            );
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("Could not take {}: {e}. Nothing was changed.", Instance::lock_path(home).display());
+            return ExitCode::FAILURE;
+        }
+    };
+    match step(home) {
+        Ok(done) => {
+            println!("{done}");
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
         }
     }
 }

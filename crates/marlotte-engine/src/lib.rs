@@ -30,6 +30,8 @@ pub use marlotte_engine_api as api;
 pub use clock::{Clock, ManualClock, SystemClock};
 pub use engine::{default_home, Engine, Listener, Subscription, SubscriptionId, HOME_ENV};
 pub use retention::Swept;
+/// `marlotte-fleetd upgrade` and `rollback`.
+pub use store::upgrade;
 
 mod witness;
 pub mod qualified;
