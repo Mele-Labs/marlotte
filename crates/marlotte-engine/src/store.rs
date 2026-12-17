@@ -25,7 +25,10 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 
 /// Each entry moves the schema up to its `user_version`, in order. Add to the end; never edit one that shipped.
 /// The numbers only go up, and skip [`RESERVED`].
-const MIGRATIONS: &[(u32, &str)] = &[(1, r#"
+const MIGRATIONS: &[(u32, &str)] = SHIPPED;
+
+/// The migrations every build has.
+const SHIPPED: &[(u32, &str)] = &[(1, r#"
 CREATE TABLE reports (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at INTEGER NOT NULL,
@@ -139,8 +142,20 @@ BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
-/// number alone never mixes the two up.
+/// number alone never mixes the two up. 5 belongs to the crew-messaging pilot: a default build never migrates to
+/// it, so a store at 5 always holds the pilot's tables, and a default build refuses it.
+#[cfg(not(crew_messaging))]
+const RESERVED: &[u32] = &[3, 5];
+#[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
+
+/// What a reserved schema number is kept for, in the refusal.
+fn reserved_for(version: u32) -> &'static str {
+    match version {
+        3 => "the qualified-read store",
+        _ => "the crew-messaging pilot",
+    }
+}
 
 /// The folder beside `fleet.sqlite` where the Engine keeps a copy of the store before each migration.
 pub(crate) const BACKUPS: &str = "backups";
@@ -168,14 +183,16 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
 /// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].
 fn known(conn: &Connection) -> Result<u32, EngineError> {
     let version = schema(conn)?;
-    if RESERVED.contains(&version) {
-        return Err(EngineError::refused("schema_reserved", format!(
-            "fleet.sqlite has schema {version}, the number Marlotte keeps for the qualified-read store, so this Engine does not open it."
-        )));
-    }
+    // Newer first: a store at a reserved number above LATEST was written by a newer Engine.
     if version > LATEST {
         return Err(EngineError::refused("schema_newer", format!(
             "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
+        )));
+    }
+    if RESERVED.contains(&version) {
+        return Err(EngineError::refused("schema_reserved", format!(
+            "fleet.sqlite has schema {version}, the number Marlotte keeps for {}, so this Engine does not open it.",
+            reserved_for(version)
         )));
     }
     Ok(version)
@@ -676,6 +693,29 @@ mod tests {
         assert!(error.message.contains("schema 3"), "{}", error.message);
         assert_eq!(error.details["reason"], "schema_reserved");
         assert_eq!(version_of(&path), 3);
+    }
+
+    #[test]
+    fn no_shipped_migration_takes_a_reserved_number() {
+        assert!(SHIPPED.iter().all(|(to, _)| *to != 3 && *to != 5), "3 is A-005's, 5 the crew-messaging pilot's");
+        assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
+    }
+
+    /// R12: a default build stays at 4 and refuses a store the crew-messaging build moved to 5, before it changes
+    /// anything in it, and says why.
+    #[cfg(not(crew_messaging))]
+    #[test]
+    fn a_default_build_refuses_a_crew_messaging_store_as_newer() {
+        assert_eq!(LATEST, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), LATEST);
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 5).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "schema_newer", "{}", error.message);
+        assert!(error.message.contains("schema 5, newer than this Engine knows (4)"), "{}", error.message);
+        assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
+        assert!(backups(dir.path()).is_empty());
     }
 
     #[test]

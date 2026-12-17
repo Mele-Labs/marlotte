@@ -1,6 +1,9 @@
 //! Stopping, restarting and recovering the built `marlotte-fleetd` through `marlotte-engine-client`, each on a
 //! disposable home under /tmp. No test asks the real launchd anything: every `launchctl` call goes to [`Recorded`].
 
+// `crew_messaging` builds the crew-messaging pilot (marlotte-engine, store.rs).
+#![allow(unexpected_cfgs)]
+
 use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -243,6 +246,31 @@ fn an_engine_that_refuses_its_store_stays_down_instead_of_restarting() {
     let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
     assert!(reason.contains("newer than this Engine knows"), "{reason}");
     assert!(!home.join("fleet.sock").exists());
+}
+
+/// R12: a default build stays down on a store the crew-messaging build moved to schema 5, and says why.
+#[cfg(not(crew_messaging))]
+#[test]
+fn a_default_build_stays_down_on_a_crew_messaging_store() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap().pragma_update(None, "user_version", 5).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success(), "a refusal exits 0 so the login item does not restart it: {status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    assert!(reason.contains("schema 5, newer than this Engine knows"), "{reason}");
+    assert!(!home.join("fleet.sock").exists());
+    let version: u32 = rusqlite::Connection::open(home.join("fleet.sqlite"))
+        .unwrap()
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 5);
 }
 
 #[tokio::test]

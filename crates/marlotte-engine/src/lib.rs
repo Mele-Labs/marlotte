@@ -21,6 +21,8 @@ mod journal;
 mod reports;
 mod retention;
 mod settings;
+// `crew_messaging` builds the crew-messaging pilot's schema 5 (store.rs).
+#[allow(unexpected_cfgs)]
 mod store;
 
 pub use marlotte_engine_api as api;
