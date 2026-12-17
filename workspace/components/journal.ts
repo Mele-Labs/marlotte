@@ -95,15 +95,35 @@ function sharedSource(all: Source[]): string {
   return all.length && all.every(s => s.level && s.level !== 'external' && s.by && s.agent) ? 'Reported by the crew' : ''
 }
 
-function provider(h: Holder): string {
-  if (!h.provider) return ''
-  return ' · ' + e(providers.get(h.provider) ?? h.provider)
+// A holder reads by its crew alias, with the role in the title. The provider is added
+// only when the alias doesn't already name it.
+function holder(h: Holder): string {
+  const named = h.alias && /-(claude|codex)$/.test(h.alias)
+  return `<span title="${e(person(h.role))}">${e(person(h.alias ?? h.role))}</span>` +
+    (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
 }
+
+// A meta line breaks only between segments and never starts with the separator.
+// Free text, passed as { free }, may still wrap inside itself.
+function meta(parts: (string | { free: string })[]): string {
+  const shown = parts.filter(p => typeof p !== 'string' || p)
+  return shown.map((p, i) => {
+    const end = i < shown.length - 1 ? ' ·' : ''
+    return typeof p === 'string' ? `<span>${p}${end}</span>` : `<span data-free>${p.free}${end}</span>`
+  }).join(' ')
+}
+
+// The owner reads as you, as "Waiting on you" does.
+const owner = (id: string) => id === 'owner' || id.startsWith('person:')
+const acceptor = (id: string) => owner(id) ? 'you' : e(person(id))
 
 const kindText = (kind: string) => e(kind.charAt(0).toUpperCase() + kind.slice(1))
 
-// A full commit id reads as its first 12 characters; the whole id stays in the title.
-const commit = (id: string) => id.length > 12 ? `<code title="${e(id)}">${e(id.slice(0, 12))}</code>` : `<code>${e(id)}</code>`
+// A commit reads as its first 7 characters everywhere on the page. The whole id stays
+// in the title and in the accessible text.
+const commit = (id: string) => id.length > 7
+  ? `<code title="${e(id)}"><span aria-hidden="true">${e(id.slice(0, 7))}</span><span class="visually-hidden">${e(id)}</span></code>`
+  : `<code>${e(id)}</code>`
 
 function ref(r: Ref): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
@@ -126,11 +146,14 @@ const reporter = (c: Check) => c.by && c.by !== c.ranBy ? ' · reported by ' + e
 
 function verification(a: Assignment): string {
   const check = verified(a)
-  const state = check && check.exit !== 0 ? 'Verification failed · ' + e(person(check.ranBy)) + reporter(check)
-    : check ? 'Verified by ' + e(person(check.ranBy)) + ' at <code>' + e(check.candidate.slice(0, 12)) + '</code>' + reporter(check)
-    : a.handback || a.accepted ? 'Awaiting verification' : ''
-  const by = a.accepted?.by && a.accepted.by !== a.accepted.acceptedBy ? ' · reported by ' + e(person(a.accepted.by)) : ''
-  return a.accepted ? state + ' · Accepted by ' + e(person(a.accepted.acceptedBy)) + by : state
+  const by = (b?: string) => b ? 'reported by ' + e(person(b)) : ''
+  const checker = check && check.by !== check.ranBy ? by(check.by) : ''
+  const state = check && check.exit !== 0 ? ['Verification failed', e(person(check.ranBy)), checker]
+    : check ? ['Verified by ' + e(person(check.ranBy)) + ' at ' + commit(check.candidate), checker]
+    : [a.handback || a.accepted ? 'Awaiting verification' : '']
+  const accepted = a.accepted ? ['Accepted by ' + acceptor(a.accepted.acceptedBy),
+    a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : []
+  return meta([...state, ...accepted])
 }
 
 // The plan's own word is a report. Done in the accent needs a passing independent check.
@@ -144,7 +167,7 @@ function evidence(a: Assignment): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
   const checks = a.checks.map(c => `<li><span data-check>${e(person(c.ranBy))}${independent(a, c) ? '' : ' (not independent)'} ·
-    Exit ${e(String(c.exit))} · at <code>${e(c.candidate.slice(0, 12))}</code>${reporter(c)}</span>
+    Exit ${e(String(c.exit))} · at ${commit(c.candidate)}${reporter(c)}</span>
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),
@@ -156,7 +179,7 @@ function evidence(a: Assignment): string {
       ${h.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''}
       ${listed.length ? '<h3>Evidence</h3><ul>' + listed.join('') + '</ul>' : ''}` : ''}
     ${checks ? '<h3>Checks</h3><ul>' + checks + '</ul>' : ''}
-    ${a.accepted ? `<h3>Accepted by ${e(person(a.accepted.acceptedBy))}</h3>
+    ${a.accepted ? `<h3>Accepted by ${acceptor(a.accepted.acceptedBy)}</h3>
       ${a.accepted.by && a.accepted.by !== a.accepted.acceptedBy ? '<p class="journey-note">Reported by ' + e(person(a.accepted.by)) + '</p>' : ''}
       <p data-outcome>${e(a.accepted.judgment)}</p>` : ''}
   </details>`
@@ -170,7 +193,7 @@ function row(s: Step, index: number, shared: string): string {
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><strong>${e(s.title)}</strong>
-      ${a ? `<p data-assignment>${e(person(a.holder.role))}${provider(a.holder)}</p>` : ''}
+      ${a ? `<p data-assignment>${holder(a.holder)}</p>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
     </div>
@@ -180,7 +203,7 @@ function row(s: Step, index: number, shared: string): string {
 }
 
 // Decisions name who they wait on in free text. Owner and person callers are the owner.
-const yours = (d: Decision) => d.waiting === 'owner' || d.waiting?.startsWith('person:')
+const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 
 function decision(d: Decision, shared: string): string {
   const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
@@ -194,13 +217,25 @@ function decision(d: Decision, shared: string): string {
 }
 
 function ruling(d: Ruling, shared: string): string {
-  const said = d.said ? e(d.said.charAt(0).toUpperCase() + d.said.slice(1)) : ''
+  // The record's own account of how it was decided is quoted, so it doesn't read as Marlotte's.
+  const said = d.said ? { free: '“' + e(d.said) + '”' } : ''
   return `<article data-ruling>
     <div><strong>${e(d.question)}</strong>
       <p data-resolution>${e(d.resolution)}</p>
-      <p data-source>${[said, shared ? '' : source(d), d.at && when(d.at)].filter(Boolean).join(' · ')}</p>
+      <p data-source>${meta([said, shared ? '' : source(d), d.at && when(d.at) ? 'Recorded ' + when(d.at) : ''])}</p>
     </div>
   </article>`
+}
+
+// History comes last: the three newest rulings, then the rest behind one disclosure.
+function decided(list: Ruling[], shared: string): string {
+  if (!list.length) return ''
+  const earlier = list.slice(3)
+  return `<section data-decided aria-labelledby="journal-decided"><h2 id="journal-decided">Decided</h2>
+    ${list.slice(0, 3).map(d => ruling(d, shared)).join('')}
+    ${earlier.length ? `<details><summary>${earlier.length} earlier decision${earlier.length === 1 ? '' : 's'}</summary>
+      ${earlier.map(d => ruling(d, shared)).join('')}</details>` : ''}
+  </section>`
 }
 
 function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handoff']>): string {
@@ -251,8 +286,8 @@ export function journalHTML(v: JournalView | null): string {
       ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
     </section>
     ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
-    ${v.decided.length ? '<section data-decided aria-labelledby="journal-decided"><h2 id="journal-decided">Decided</h2>' + v.decided.map(d => ruling(d, shared)).join('') + '</section>' : ''}
     ${v.handoff ? handoff(v.handoff) : ''}
+    ${decided(v.decided, shared)}
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`
 }

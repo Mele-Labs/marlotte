@@ -2102,6 +2102,8 @@ main-host.development {
 .development [data-journal] [data-hash] { color: var(--muted); }
 .development [data-journal] :is([data-hash=changed], [data-hash=missing]) { color: var(--attention); }
 .development [data-journal] :is(details p[data-outcome], p[data-resolution]) { color: var(--ink); font-size: 1em; }
+.development [data-journal] :is([data-source], [data-verification]) > span:not([data-free]) { white-space: nowrap; }
+.development [data-journal] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
 /* Under a heading's rule, the row needs no rule of its own. */
 .development .home-columns [data-voyage-row] { border-top: 0; }
