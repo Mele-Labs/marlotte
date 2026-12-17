@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000003","model":"example-model","permissionMode":"default","cwd":"/work/example","tools":["Write"],"uuid":"u-0201"}
+{"type":"control_request","request_id":"req-example-3","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/example/a.txt","content":"first"}}}
+{"type":"control_request","request_id":"req-example-3","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/work/example/b.txt","content":"second"}}}
