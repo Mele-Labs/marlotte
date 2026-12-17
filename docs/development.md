@@ -194,7 +194,7 @@ Parse codes and fields for automation. Human-readable sentences may vary. A repl
 Use throwaway data. Set `MARLOTTE_FLEET_HOME` in every terminal you use:
 
 ```sh
-export MARLOTTE_FLEET_HOME="$TMPDIR/marlotte-try"
+export MARLOTTE_FLEET_HOME=/tmp/marlotte-try                  # Short: $TMPDIR can pass the socket's 103 bytes
 cargo run -p marlotte-engined                                  # Read. Foreground; Ctrl-C stops it (Read)
 cargo run -p marlotte-cli -- engine status                     # Read
 cargo run -p marlotte-cli -- reports send --note "hello"      # Verified
@@ -205,9 +205,9 @@ cargo run -p marlotte-cli -- events follow                    # CI tests only
 
 `--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, exit statuses and failures.
 
-If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, send `SIGTERM` to the `pid` that `marlotte engine status --json` reports.
+If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, run `marlotte engine stop`.
 
-Don't run `marlotte-fleetd install` while you develop. It writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
+Without `MARLOTTE_FLEET_HOME`, a client refuses to start a `marlotte-fleetd` that is not inside an installed `Marlotte.app`, so a development build never runs on the daily home. `marlotte-fleetd install` refuses a development build, and refuses whenever `MARLOTTE_FLEET_HOME` is set. Don't run it while you develop: from an installed app it writes a real login item to `~/Library/LaunchAgents/com.marlotte.fleet.plist`, and `marlotte-fleetd uninstall` removes it.
 
 ### Where data lives
 
@@ -337,7 +337,9 @@ Some maintainers also run Armada Classic, an earlier product, on the same Mac. [
 | `heavy: another worktree is running a heavy command; waiting up to 3600s` | Another worktree holds the heavy lock. A heavy command run inside another waits on itself | Wait, or set `HEAVY_WAIT` to wait less. Don't nest `scripts/heavy` |
 | `heavy: needs /usr/bin/lockf or flock` Exit 69 | Neither lock tool is installed | On Linux, install util-linux |
 | `no matching package named … found` from `scripts/check-engine-deps` offline | The Cargo home has no downloaded crates | Provision an offline Cargo home |
-| The Engine fails to start on a long home path | macOS limits a socket path to about 100 bytes | Use a shorter `MARLOTTE_FLEET_HOME` |
+| `… its socket … would be N bytes, longer than the 103 macOS allows.` Exit 2 | The home path is too long for a socket | Use a shorter `MARLOTTE_FLEET_HOME`, such as `/tmp/mf-try` |
+| `… is not inside an installed Marlotte.app, so it does not run on this Mac's own Engine home …` Exit 2 | `MARLOTTE_FLEET_HOME` is unset, so the client would start a development build on the daily home | Set `MARLOTTE_FLEET_HOME` to a disposable folder |
+| `fleet.sqlite has schema N, newer than this Engine knows (M).` | A newer Engine wrote the store | Run that newer build, or use another home |
 | The interchange test in `marlotte` fails | `python3` is missing | Install Python 3 |
 
 ## How this page was verified
