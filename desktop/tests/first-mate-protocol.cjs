@@ -151,16 +151,34 @@ test('a permission request, assistant message or text before init refuses the se
   assert.deepEqual(fm.session().push(delta + '\n'), [{ kind: 'refused', reason: 'before-init' }])
 })
 
-test('a duplicate permission id is refused and the first card stands', () => {
+test('a duplicate permission id refuses the whole session', () => {
   const { s, events } = run(fixture('duplicate-permission'))
   assert.deepEqual(kinds(events), ['init', 'permission', 'refused'])
   assert.deepEqual(events[2], { kind: 'refused', reason: 'duplicate-permission', id: 'req-example-3' })
   assert.ok(events[1].preview.includes('first'))
-  assert.deepEqual(s.pending, ['req-example-3'])
-  // Asked again after it was answered: still refused.
-  assert.ok(s.answer('req-example-3', 'deny').line)
-  const again = s.push(lines(fixture('duplicate-permission'))[1] + '\n')
-  assert.deepEqual(again, [{ kind: 'refused', reason: 'duplicate-permission', id: 'req-example-3' }])
+  assert.equal(s.refused, 'duplicate-permission')
+  assert.deepEqual(s.pending, [])
+  assert.deepEqual(s.answer('req-example-3', 'allow'), { refused: 'session' })
+  assert.deepEqual(s.push(fixture('turn')), [])
+  // Asked again after it was answered, or after it went stale: refused too.
+  const [init, ask] = lines(fixture('duplicate-permission'))
+  for (const settle of [t => assert.ok(t.answer('req-example-3', 'deny').line), t => assert.deepEqual(t.expire(), ['req-example-3'])]) {
+    const t = fm.session()
+    t.push(init + '\n' + ask + '\n')
+    settle(t)
+    assert.deepEqual(t.push(ask + '\n'), [{ kind: 'refused', reason: 'duplicate-permission', id: 'req-example-3' }])
+    assert.equal(t.refused, 'duplicate-permission')
+  }
+})
+
+test('an expired request is stale and cannot be answered', () => {
+  const { s } = run(fixture('turn'))
+  assert.deepEqual(s.expire(), ['req-example-1'])
+  assert.deepEqual(s.pending, [])
+  assert.deepEqual(s.answer('req-example-1', 'allow'), { refused: 'stale' })
+  assert.deepEqual(s.answer('req-example-1', 'deny'), { refused: 'stale' })
+  assert.deepEqual(s.expire(), [])
+  assert.equal(s.refused, undefined)
 })
 
 test('an answer to an unknown or already answered id is refused', () => {

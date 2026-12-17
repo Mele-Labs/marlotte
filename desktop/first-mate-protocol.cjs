@@ -189,12 +189,15 @@ function encodeInterrupt(request) {
 //   refuses the session;
 // - an oversized line refuses the session;
 // - a refused session yields nothing more and answers nothing;
-// - a permission id seen before is refused, and its first card stands;
-// - an answer to an id never asked, or already answered, is refused;
+// - a permission id seen before (pending, answered or stale) refuses the
+//   session: two cards under one id could get one answer meant for the other;
+// - `expire()` makes every pending request stale, for an interrupt or the
+//   child's exit; a stale request can no longer be answered;
+// - an answer to an id never asked, already answered or stale is refused;
 // - a result before init is flagged `beforeInit`.
 function session(max = MAX_LINE) {
   const split = splitter(max)
-  const pending = new Set(), answered = new Set()
+  const pending = new Set(), answered = new Set(), stale = new Set()
   let started = false, refused, interrupts = 0
   const refuse = reason => { refused = reason; pending.clear(); return { kind: 'refused', reason } }
   function accept(e) {
@@ -206,7 +209,7 @@ function session(max = MAX_LINE) {
       return [e]
     }
     if (e.kind === 'permission') {
-      if (pending.has(e.id) || answered.has(e.id)) return [{ kind: 'refused', reason: 'duplicate-permission', id: e.id }]
+      if (pending.has(e.id) || answered.has(e.id) || stale.has(e.id)) return [{ ...refuse('duplicate-permission'), id: e.id }]
       pending.add(e.id)
       return [e]
     }
@@ -231,6 +234,7 @@ function session(max = MAX_LINE) {
       if (refused) return { refused: 'session' }
       if (behavior !== 'allow' && behavior !== 'deny') return { refused: 'behavior' }
       if (answered.has(request)) return { refused: 'answered' }
+      if (stale.has(request)) return { refused: 'stale' }
       if (!pending.has(request)) return { refused: 'unknown' }
       pending.delete(request)
       answered.add(request)
@@ -239,6 +243,12 @@ function session(max = MAX_LINE) {
     send(text) {
       if (refused) return { refused: 'session' }
       try { return { line: encodeUser(text) } } catch { return { refused: 'message' } }
+    },
+    expire() {
+      const ids = [...pending]
+      for (const request of ids) stale.add(request)
+      pending.clear()
+      return ids
     },
     interrupt() {
       if (refused) return { refused: 'session' }
