@@ -453,6 +453,8 @@ impl Engine {
         // A binding replaced while this call waited is refused here, in the transaction that would commit it.
         #[cfg(crew_messaging)]
         crate::registry::still_live(&tx, caller)?;
+        #[cfg(crew_messaging)]
+        crate::registry::not_a_registered_role(&tx, caller, op.name)?;
         #[cfg(voyage_offline)]
         if op.name.starts_with("crew.") {
             crew::authorize(&tx, caller, op.name, op.mutating, key.map(|(id, _)| id))?;

@@ -219,6 +219,32 @@ pub(crate) fn still_live(tx: &Connection, caller: &Caller) -> Result<(), EngineE
     }
 }
 
+/// Refuses an asserted caller whose id, `name@ship`, names a role registered in that Ship: only a binding speaks
+/// for a registered role (plan C1, applied to every operation in the crew build). `crew.roles` and `crew.claim`
+/// stay open, since they are how a session gets a binding. Checked in the write transaction, so a role registered
+/// while the call waited counts. Asserted ids that name no registered role work as before.
+pub(crate) fn not_a_registered_role(tx: &Connection, caller: &Caller, op: &str) -> Result<(), EngineError> {
+    if caller.authenticated || caller.binding.is_some() || op == "crew.roles" || op == "crew.claim" {
+        return Ok(());
+    }
+    let Some((name, ship)) = caller.id.split_once('@') else { return Ok(()) };
+    let registered: bool = tx
+        .query_row("SELECT EXISTS (SELECT 1 FROM crew_role WHERE ship = ?1 AND name = ?2)", params![ship, name], |r| r.get(0))
+        .internal()?;
+    if !registered {
+        return Ok(());
+    }
+    Err(EngineError::new(
+        ErrorCode::Forbidden,
+        format!(
+            "{} is the {name} role registered in Ship {ship}, so a caller cannot just name it. Claim the role with \
+             crew.claim, have the owner bind the claim, then call with the binding token.",
+            caller.id
+        ),
+    )
+    .with("reason", "role_registered"))
+}
+
 /// Counts refusal receipts per minute, so a flood of bad tokens cannot fill the store (K5).
 #[derive(Default)]
 pub(crate) struct RefusalBound {

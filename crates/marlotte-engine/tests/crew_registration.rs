@@ -595,6 +595,56 @@ fn r6_a_flood_of_unknown_tokens_leaves_room_for_a_replaced_holder_and_a_wrong_ow
 /// The race left to the store: either may take the writer first. Whichever did, the outcome matches the order the
 /// two commits landed in. The order where the bind lands between this call's resolve and its write is forced in
 /// `engine::tests::r13_a_bind_that_lands_between_resolve_and_the_write_is_caught_in_the_transaction`.
+/// S5 (applying plan C1 to existing operations, crew build only): once a role is registered in a Ship, an asserted
+/// caller can no longer use its name there; only a binding speaks for it. Other asserted callers work as before.
+#[test]
+fn s5_an_asserted_caller_cannot_use_a_registered_roles_name_and_is_told_to_claim_and_bind() {
+    let (dir, engine) = home();
+    let impostor = asserted(CallerKind::Agent, "first-mate@marlotte");
+    // Before the role exists, the name is just an asserted id, as today.
+    assert!(post(&engine, &impostor, "before").ok);
+
+    register(&engine, dir.path(), "first-mate");
+    for (op, input, key) in [
+        (
+            "voyage.record",
+            json!({
+                "voyage": "crew-test", "kind": "voyage", "level": "recorded",
+                "body": { "title": "Crew test", "goal": "Prove the live check", "status": "open" },
+            }),
+            Some("after"),
+        ),
+        ("voyage.list", json!({}), None),
+        ("events.since", json!({}), None),
+    ] {
+        let reply = call(&engine, &impostor, op, input, key);
+        refused(&reply, ErrorCode::Forbidden, Some("role_registered"));
+        let message = &reply.error.as_ref().unwrap().message;
+        assert!(message.contains("first-mate") && message.contains("crew.claim") && message.contains("bind"), "{message}");
+        assert!(reply.receipt.id.starts_with("rc_"), "the refusal is receipted");
+    }
+    // Every kind: the role's name is what is refused, not the kind.
+    let person = asserted(CallerKind::Person, "first-mate@marlotte");
+    refused(&call(&engine, &person, "voyage.list", json!({}), None), ErrorCode::Forbidden, Some("role_registered"));
+
+    // The way in still works: list the roles, claim, and once bound, the binding speaks for the role.
+    assert!(call(&engine, &impostor, "crew.roles", json!({}), None).ok);
+    let (claim_id, code) = {
+        let reply = call(&engine, &impostor, "crew.claim", claim_input("first-mate", "token-a"), Some("claim"));
+        let result = ok(reply);
+        (result["claim"].as_str().unwrap().to_owned(), result["code"].as_str().unwrap().to_owned())
+    };
+    ok(bind(&engine, dir.path(), &claim_id, &code, "bind"));
+    assert!(post(&engine, &holder("token-a"), "held").ok);
+
+    // Unregistered names, another Ship's, and ids with no Ship keep working.
+    for id in ["navigator@marlotte", "first-mate@other-ship", "session", "first-mate"] {
+        assert!(post(&engine, &asserted(CallerKind::Agent, id), &format!("free-{id}")).ok, "{id}");
+    }
+    let rows = receipts(dir.path(), "forbidden");
+    assert_eq!(rows.len(), 4, "{rows:?}");
+}
+
 #[test]
 fn r13_a_call_racing_the_bind_that_replaces_it_lands_whole_or_not_at_all() {
     for round in 0..4 {
