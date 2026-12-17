@@ -1,6 +1,6 @@
 import { messageBody } from '../components/presentation'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
-import { accountHTML, buildHTML, buildRoute, type BuildJourney, journeyHTML, route, type Journey } from '../components/journey'
+import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
 import { assignmentHTML, disposableScope, headline, running } from '../components/assignment'
 import { frame } from '../components/desktop'
@@ -1319,9 +1319,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rail.hidden = menu.hidden = !started
       entry.disabled = !data
       entry.classList.toggle('primary', !!data && !started)
+      const saved = data?.build.unmatched
       if (data && !started) {
-        entry.textContent = 'Start Build Marlotte'
-        entry.dataset.journey = 'start'
+        entry.textContent = data.build.hold ? 'Build Marlotte' : saved ? 'Record start' : 'Start Build Marlotte'
+        entry.disabled = !!data.build.hold
+        entry.dataset.journey = saved ? 'reconcile' : 'start'
         entry.dataset.head = String(data.head)
       } else {
         delete entry.dataset.journey
@@ -1331,6 +1333,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       goal.textContent = data ? 'Goal · ' + data.goal : ''
       context.textContent = !data
         ? 'Couldn’t confirm the Voyage. Reopen once to check the record. If this persists, keep the profile for recovery. Don’t repeat the action.'
+        : data.build.hold ? holdText(data.build.hold.op)
+        : saved ? unmatchedText(saved.op)
         : !started
           ? 'Create a local Voyage and review its prepared plan. No crew will start.'
           : f ? {
@@ -1407,7 +1411,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pending = true
       entry.disabled = true
       try {
-        const started = await port.command('start', state.head)
+        const started = await port.command(entry.dataset.journey ?? 'start', state.head)
         await update()
         if (started && state?.head && !home.hidden) await visit()
       } catch {
