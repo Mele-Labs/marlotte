@@ -237,10 +237,11 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>)
   if (!sitting || (!mine && !waiting)) return ''
   // Once the journal shows the owner's words, the card doesn't repeat them.
   const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
+  // Put back in the field, the words aren't quoted above it as well.
   const words = unkept && !newer && open ? e(mine!.said) : ''
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry, !shown, newer, unkept && waiting) : ''}
+    ${mine ? outcome(mine, a.entry, !shown && !words, newer, unkept && waiting) : ''}
     ${open ? `<form aria-label="Accept or send back the handback for ${e(title)}">
       <label for="accept-${id}-text">Your reason</label>
       <textarea id="accept-${id}-text" rows="2" data-draft>${words}</textarea>
