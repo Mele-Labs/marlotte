@@ -152,10 +152,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(text(html), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
-  assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4 · reported by First mate · Accepted by First mate</)
-  assert.match(html, /<code title="b1407f4c0ffee"><span aria-hidden="true">b1407f4<\/span><span class="visually-hidden">b1407f4c0ffee<\/span><\/code>/)
+  assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4c0ffee · reported by First mate · Accepted by First mate</)
+  assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase">Done<\/span>/s)
-  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code> · <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code> · <span data-hash="unchecked">Not checked/s)
+  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
   assert.match(html, /<li>Commit <code>b1407f4<\/code><\/li>/)
   assert.equal(html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
@@ -275,9 +275,14 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   const full = '73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee'
   const twice = journalHTML({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
     handback: { ...s.assignment.handback, commits: [full], refs: [{ kind: 'commit', id: full }] } } }) })
-  assert.equal(twice.match(/<li>Commit <code title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee"><span aria-hidden="true">73a1da8<\/span><span class="visually-hidden">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/span><\/code><\/li>/g).length, 1)
-  // Copying a line copies the full id once: the short form is not selectable.
-  assert.match(fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8'), /\[data-journal\] code > \[aria-hidden="true"\] \{ user-select: none; \}/)
+  assert.equal(twice.match(/<li>Commit <code data-short title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/code><\/li>/g).length, 1)
+  const css = fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8')
+  // One clipped text node: copying a line, or double-clicking the commit, takes the full id once.
+  assert.match(css, /\[data-journal\] code\[data-short\] \{ display: inline-block; inline-size: var\(--talk-commit\); overflow: hidden;/)
+  assert.match(css, /--talk-commit: 7ch;/)
+  // A meta segment wider than the column wraps inside itself instead of running off it (UX -30).
+  assert.match(css, /\[data-meta\]\) > span:not\(\[data-free\]\) \{ display: inline-block; max-width: 100%; vertical-align: top; \}/)
+  assert.doesNotMatch(css, /\[data-meta\]\) > span:not\(\[data-free\]\) \{[^}]*nowrap/)
 })
 
 test('the warning and failure inks keep their contrast in both themes', () => {

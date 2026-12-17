@@ -119,15 +119,15 @@ const acceptor = (id: string) => owner(id) ? 'you' : e(person(id))
 
 const kindText = (kind: string) => e(kind.charAt(0).toUpperCase() + kind.slice(1))
 
-// A commit reads as its first 7 characters everywhere on the page. The whole id stays
-// in the title and in the accessible text.
+// A commit reads as its first 7 characters everywhere on the page. It is one text node
+// holding the whole id, clipped, so a selection or a double-click takes the whole id once.
 const commit = (id: string) => id.length > 7
-  ? `<code title="${e(id)}"><span aria-hidden="true">${e(id.slice(0, 7))}</span><span class="visually-hidden">${e(id)}</span></code>`
+  ? `<code data-short title="${e(id)}">${e(id)}</code>`
   : `<code>${e(id)}</code>`
 
 function ref(r: Ref): string {
   const label = r.kind === 'file' || r.kind === 'url' ? '' : kindText(r.kind) + ' '
-  const hash = r.hash ? ` · <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
+  const hash = r.hash ? `&nbsp;· <span data-hash="${r.hash}">${hashText.get(r.hash)}</span>` : ''
   if (r.kind === 'commit' && !r.label) return `<li>${label}${commit(r.id)}${hash}</li>`
   return `<li>${label}<code${r.label ? ` title="${e(r.id)}"` : ''}>${e(r.label ?? r.id)}</code>${hash}</li>`
 }
@@ -142,7 +142,6 @@ function verified(a: Assignment): Check | undefined {
 }
 
 // A record naming one person as the verifier, written by another, says both.
-
 function verification(a: Assignment): string {
   const check = verified(a)
   const by = (b?: string) => b ? 'reported by ' + e(person(b)) : ''
