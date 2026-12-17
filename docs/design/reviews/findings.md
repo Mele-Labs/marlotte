@@ -224,10 +224,25 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
-| UXR-20261217-restyle-a-11 | Major | Rail with no Voyage recorded | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-12 | Major | Needs you band attention colour in Midnight | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-13 | Minor | ⌘⇧D when what waits is unknown | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-14 | Minor | Needs you band double rule | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-15 | Minor | Needs you band handback rows | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-16 | Minor | Rail and path full Voyage title | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
-| UXR-20261217-restyle-a-17 | Suggestion | Decision option radio alignment | resolved | Desktop | Implementation recheck, `.marlotte/crew/evidence/desktop-restyle-a/ux-recheck.md` (crew evidence, not tracked) |
+| UXR-20261217-restyle-a-1 | Blocking | Voyage overview layout width | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-2 | Major | Needs you band after answering | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-3 | Major | Plan row portraits | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-4 | Minor | Needs you row disclosure cue | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-5 | Minor | Rail open Voyage glyph | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-6 | Minor | Needs you heading keycap | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-7 | Minor | Shortcut and rail names for assistive technology | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-8 | Minor | Record answer keycap and ⌘↵ | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-9 | Minor | Path spacing at 380 | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-10 | Minor | Missing overlay, focus and long renders | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-11 | Major | Rail with no Voyage recorded | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-12 | Major | Needs you band attention colour in Midnight | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-13 | Minor | ⌘⇧D when what waits is unknown | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-14 | Minor | Needs you band double rule | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-15 | Minor | Needs you band handback rows | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-16 | Minor | Rail and path full Voyage title | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-17 | Suggestion | Decision option radio alignment | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-18 | Major | Handback glyph wraps alone at 380 | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-19 | Minor | Invalid field border amber in the Midnight band | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-20 | Minor | Opened band row repeats its question | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-21 | Minor | Settled handback in full ink | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
+| UXR-20261217-restyle-a-22 | Suggestion | Radio and Recommended baseline | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |

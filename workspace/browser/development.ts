@@ -1565,8 +1565,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (pane.hidden) await visit()
       if (pane.hidden) return
-      const id = go.focus
-      const target = id ? document.getElementById(id) : null
+      // A read can land while the overview opens, so where to go is worked out again.
+      const now = needsYouShortcut(lastView)
+      const target = 'focus' in now ? document.getElementById(now.focus) : null
       if (!target || !pane.contains(target)) return
       const fold = target.closest('details')
       if (fold) fold.open = true

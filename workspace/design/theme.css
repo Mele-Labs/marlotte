@@ -2173,6 +2173,10 @@ main-host.development {
 .development [data-journal] [data-needs-rows] { margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
 .development [data-journal] [data-needs-rows] > :is(details[data-needs-row], [data-waiting-handback]) { border-bottom: var(--talk-rule) solid var(--divider); }
 .development [data-journal] details[data-needs-row] > summary { color: var(--ink); }
+/* Opened, a row's summary already asks the question: no rule under it, and the question once.
+   The hidden question keeps its id, which names the answer group. */
+.development [data-journal] details[data-needs-row] > article { border: 0; padding-inline: 0; padding-block-start: 0; }
+.development [data-journal] details[data-needs-row] > article [id^=q-] { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .development [data-journal] [data-settled] > article { border: 0; padding-inline: 0; }
 /* Answered: kept for what became of it, read in the secondary ink, under a rule. */
 .development [data-journal] [data-settled] { color: var(--ink-2); }
@@ -2248,7 +2252,7 @@ main-host.development {
 .development [data-journal] [data-recommended] { margin-inline-start: var(--talk-space-4); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
 .development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
-.development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: flex-start; }
+.development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }
 .development [data-journal] :is([data-answer], [data-accept]) label:not(fieldset label) { color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept]) textarea {
   min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--elevated);
@@ -2262,12 +2266,13 @@ main-host.development {
 .development [data-journal] button[data-sitting]:disabled { color: var(--muted); border-color: var(--divider); }
 .development [data-journal] :is([data-answer], [data-accept]) textarea:read-only { color: var(--ink-2); }
 /* A handback named under "Waiting on you" opens in its step. */
-/* Buttons are flex boxes, so the line is one too: the press's state sits beside the name and wraps after it. */
-.development [data-journal] [data-waiting-handback] { display: flex; flex-wrap: wrap; align-items: baseline; }
-.development [data-journal] [data-waiting-handback] > span { margin-inline-start: .3em; }
+/* Buttons are flex boxes, so the line is one too: the press's state sits beside the name and wraps after it.
+   The glyph hangs outside the text, so every wrapped line starts at the name's edge. */
+.development [data-journal] [data-waiting-handback] { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .3em; padding-inline-start: 1.06em; }
 /* A handback lists as a decision row does: its glyph in the slot a row's ▶ takes, its name in ink. */
-.development [data-journal] [data-waiting-handback] > svg { flex: none; align-self: center; width: 1em; height: 1em; margin-inline-end: .06em; color: var(--ink-2); }
-.development [data-journal] [data-waiting-handback] button { padding: 0; color: var(--ink); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-waiting-handback] > svg { position: absolute; inset-inline-start: 0; top: calc((1lh - 1em) / 2); width: 1em; height: 1em; color: var(--ink-2); }
+.development [data-journal] [data-waiting-handback] button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
+.development [data-journal] [data-settled] [data-waiting-handback] button { color: inherit; }
 .development [data-journal] [data-waiting-handback] button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
 .development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
@@ -2285,7 +2290,7 @@ main-host.development {
 .development [data-journal] details[data-said]:not([open]) [data-less] { display: none; }
 /* Options drawn from tokens: an empty ring, a filled dot when chosen, and the chosen one at full ink once sent. */
 .development [data-journal] [data-answer] input[type=radio] {
-  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2 + .1em) 0 0;
+  appearance: none; flex: none; display: grid; place-content: center; width: 1em; height: 1em; margin: calc((1lh - 1em) / 2 + .28em) 0 0; align-self: flex-start;
   border: var(--talk-rule) solid var(--control-border); border-radius: 50%; background: transparent;
 }
 .development [data-journal] [data-answer] input[type=radio]::before { content: ''; width: .5em; height: .5em; border-radius: 50%; background: var(--primary); scale: 0; }
@@ -2303,3 +2308,4 @@ main-host.development {
 [data-theme=midnight] .development [data-journal] [data-waiting] :is([data-sitting-state] strong, [data-invalid]) { color: var(--ink); }
 [data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }
 .development [data-journal] textarea[aria-invalid=true] { border-color: var(--attention); }
+[data-theme=midnight] .development [data-journal] [data-waiting] textarea[aria-invalid=true] { border-color: var(--ink-2); }
