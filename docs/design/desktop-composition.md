@@ -137,7 +137,7 @@ Every section `journalHTML` draws today keeps a place. Nothing that reports stat
 
 ## Pull request B: decisions, plan and review
 
-- The decision card in the Sitting, with `accepted_04`'s anatomy (the action card).
+- The decision card in the Sitting, with `accepted_04`'s anatomy (the action card). How the Sitting is presented needs its own proposal and the owner's ruling first: `desktop-target` covers only V-04's overview and review.
 - Plan rows that open their step, where the step's evidence and Accept move.
 - The Review view: evidence and receipts, as V-04's review, 10E and `accepted_06` show them. It adds Review to the open Voyage's views in the rail.
 
@@ -151,7 +151,7 @@ The images in [references/desktop/](references/desktop/) are simulated captures.
 | Voyage overview | `v04-midnight-overview.png`, `v04-fieldnotes-overview.png`, and mock 3.1's renders in [reviews/2026-12-17-desktop-mock-3.1](reviews/2026-12-17-desktop-mock-3.1/README.md) for the band | `desktop-overview-panels`, `needs-you-top-band` |
 | New Voyage overview | `ship-midnight-1440-11-new-voyage-overview.jpg` | `desktop-overview-panels` |
 | Narrow window | `v04-midnight-narrow1024-overview.png` | `voyage-slice-rulings-2026-12-10-round-2` |
-| Sitting | `v04-midnight-consultation.png` | `desktop-target` |
+| Sitting | `v04-midnight-consultation.png`, for context only | None: `desktop-target` doesn't cover the Sitting |
 | Review | `v04-midnight-review.png`, `v04-fieldnotes-review.png` | `desktop-target` |
 
 **Not adopted from the references.** The ledger approves none of these ([`desktop-target`](design-ledger.md#desktop-target)):

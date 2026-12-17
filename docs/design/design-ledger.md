@@ -76,7 +76,7 @@ Every entry has these fields:
 | 25 | `crew-role-portraits` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art`, as the art every Voyage shows; the app-wide pack selection once Architecture amends runtime themes | Owner, UX Principal session, 2026-12-17 |
 | 25 | `crew-and-voyage-art-generation` | open-question | open | Nothing | UX Principal, from the two entries above |
-| 26 | `desktop-target` | amendment | approved | The desktop app's current Voyage view and Sitting presentation, which followed no reference | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage `desktop-sitting` |
+| 26 | `desktop-target` | amendment | approved | The desktop app's current Voyage view, which followed no reference | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage `desktop-sitting` |
 | 26 | `desktop-navigation` | amendment | approved | Nothing (the Ship study's return row was never approved; v23 already removes it) | Owner, UX Principal session, 2026-12-17 |
 | 26 | `desktop-overview-panels` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 26 | `ship-switcher` | amendment | approved | Nothing approved (mock 3.1's rail card is a step-5 mock) | Owner, UX Principal session, 2026-12-17 |
@@ -623,9 +623,9 @@ The owner ruled the target to First mate on 17 Dec 2026, and answered the rest i
 
 ### `desktop-target`
 
-Earlier that day the owner had written to First mate: "The UX in the app is terrible though and doesn't match any of the prototypes that we put together previously". First mate then asked, in entry 144 of Voyage `desktop-sitting` (`ve_01MA1B8RGDTQPQZQPDK1Y5XMYZ`): "Which design should the desktop app follow from now on?" The owner chose "Your prototypes (Recommended)". The Engine holds the decision as resolved.
+Earlier that day the owner had written to First mate: "The UX in the app is terrible though and doesn't match any of the prototypes that we put together previously". First mate then asked, in entry 144 of Voyage `desktop-sitting` (`ve_01MA1B8RGDTQPQZQPDK1Y5XMYZ`): "Which design should the desktop app follow from now on?" The recorded options were "The corrected Voyage prototype (overview and review) plus the Ship study home", "The earlier approved home and Voyage workspace screens" and "Review the candidates together first", with the first recommended. In chat the owner saw that first option labelled "Your prototypes (Recommended)" and chose it. The Engine records the resolution as "The corrected Voyage prototype (overview and review) plus the Ship study home".
 
-The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview, the Sitting and review, and the Ship study for Ship home. The UX Principal's reading, not the owner's words: "your prototypes" means these two, and covers V-04's consultation view, which is the Sitting.
+The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview and review, and the Ship study for Ship home. The ruling does not cover V-04's consultation view, the Sitting; its presentation is for a later proposal.
 
 The UX Principal's additions:
 
@@ -640,7 +640,7 @@ The UX Principal's additions:
 
 - Simulated controls and data in the prototypes carry no approval. [desktop-composition.md](desktop-composition.md#references-for-each-surface) lists what is not adopted from them.
 
-It supersedes the desktop app's current Voyage view and Sitting presentation, which followed no reference. It approves no other part of either prototype.
+It supersedes the desktop app's current Voyage view, which followed no reference. It approves no other part of either prototype.
 
 ### `desktop-navigation`
 
