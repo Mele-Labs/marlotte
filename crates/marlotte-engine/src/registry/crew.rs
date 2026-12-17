@@ -291,7 +291,7 @@ const TEXT_MAX: usize = 200;
 
 /// A Ship or role name: a lowercase slug of letters, digits and hyphens, at most 64, not starting or ending with
 /// a hyphen. The store holds the same rule.
-fn slug(field: &str, value: &str) -> Result<(), EngineError> {
+pub(crate) fn slug(field: &str, value: &str) -> Result<(), EngineError> {
     let ok = (1..=64).contains(&value.len())
         && value.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !value.starts_with('-')
@@ -306,7 +306,7 @@ fn slug(field: &str, value: &str) -> Result<(), EngineError> {
     }
 }
 
-fn text(field: &str, value: &str) -> Result<(), EngineError> {
+pub(crate) fn text(field: &str, value: &str) -> Result<(), EngineError> {
     if value.trim().is_empty() || value.chars().count() > TEXT_MAX || value.chars().any(char::is_control) {
         return Err(EngineError::bad_input(field, format!("{field} must be text of 1 to {TEXT_MAX} characters on one line.")));
     }
@@ -331,7 +331,7 @@ fn caller_name(caller: &Caller) -> String {
     format!("{}:{}", caller.kind.as_str(), caller.id)
 }
 
-fn role_ref(id: &str, title: &str) -> Ref {
+pub(crate) fn role_ref(id: &str, title: &str) -> Ref {
     Ref { kind: "role".to_owned(), id: id.to_owned(), title: Some(title.to_owned()) }
 }
 

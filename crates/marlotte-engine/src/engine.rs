@@ -159,6 +159,16 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::CrewBind>(crate::registry::bind),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::CrewRelease>(crate::registry::release),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsOpen>(crate::registry::open),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsPost>(crate::registry::post),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsList>(crate::registry::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsRead>(crate::registry::read),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsMarkRead>(crate::registry::mark_read),
     ]
 }
 

@@ -113,6 +113,11 @@ pub mod crew;
 mod registry;
 #[cfg(crew_messaging)]
 pub use registry::*;
+/// Crew threads, built only under `--cfg crew_messaging` (crew-messaging plan §3.14).
+#[cfg(crew_messaging)]
+mod threads;
+#[cfg(crew_messaging)]
+pub use threads::*;
 /// The credential headers, re-exported here so their `cfg` sits where unknown cfgs are allowed.
 #[cfg(crew_messaging)]
 pub use crate::caller::{Credential, BINDING_HEADER, OWNER_HEADER};
@@ -207,6 +212,16 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<CrewBind>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<CrewRelease>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsOpen>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsPost>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsList>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsRead>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsMarkRead>(),
         ],
     }
 }

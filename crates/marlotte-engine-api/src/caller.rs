@@ -84,6 +84,14 @@ pub enum Permission {
     #[cfg(crew_messaging)]
     #[serde(rename = "crew.admin")]
     CrewAdmin,
+    /// Listing and reading the caller's own threads. Proved callers only: the owner and live bindings.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "threads.read")]
+    ThreadsRead,
+    /// Opening threads and posting to them. Proved callers only.
+    #[cfg(crew_messaging)]
+    #[serde(rename = "threads.write")]
+    ThreadsWrite,
 }
 
 impl Permission {
@@ -108,6 +116,10 @@ impl Permission {
             Permission::VoyageWrite => "voyage.write",
             #[cfg(crew_messaging)]
             Permission::CrewAdmin => "crew.admin",
+            #[cfg(crew_messaging)]
+            Permission::ThreadsRead => "threads.read",
+            #[cfg(crew_messaging)]
+            Permission::ThreadsWrite => "threads.write",
         }
     }
 }
@@ -126,16 +138,28 @@ impl Grants {
         Self::default()
     }
 
-    /// The owner's, proved by the owner token: every permission, `crew.admin` included.
+    /// The owner's, proved by the owner token: every permission, `crew.admin` and `threads.*` included.
     #[cfg(crew_messaging)]
     pub fn owner() -> Self {
-        Permission::ALL.into_iter().chain([Permission::CrewAdmin]).collect()
+        Permission::ALL
+            .into_iter()
+            .chain([Permission::CrewAdmin, Permission::ThreadsRead, Permission::ThreadsWrite])
+            .collect()
     }
 
-    /// A live crew binding's: its Voyage work and the event stream, nothing of the owner's (plan §3.13.3).
+    /// A live crew binding's: its Voyage work, its own threads and the event stream filtered to what it may see,
+    /// nothing of the owner's (plan §3.13.3).
     #[cfg(crew_messaging)]
     pub fn binding() -> Self {
-        [Permission::EventsRead, Permission::VoyageRead, Permission::VoyageWrite].into_iter().collect()
+        [
+            Permission::EventsRead,
+            Permission::VoyageRead,
+            Permission::VoyageWrite,
+            Permission::ThreadsRead,
+            Permission::ThreadsWrite,
+        ]
+        .into_iter()
+        .collect()
     }
 
     pub fn allows(&self, permission: Permission) -> bool {

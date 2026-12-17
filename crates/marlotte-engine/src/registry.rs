@@ -14,6 +14,10 @@ use sha2::{Digest, Sha256};
 mod crew;
 #[cfg(crew_messaging)]
 pub(crate) use crew::*;
+#[cfg(crew_messaging)]
+mod threads;
+#[cfg(crew_messaging)]
+pub(crate) use threads::*;
 
 /// The hex sha256 of `bytes`: of a token's text, as sent in its header, or of an idempotency key. Public for the
 /// listeners, in the crew build only.

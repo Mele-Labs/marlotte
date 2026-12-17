@@ -707,7 +707,7 @@ fn scope_of(db: &Connection, slug: &str) -> Result<Option<String>, EngineError> 
         .transpose()
 }
 
-fn exists(db: &Connection, slug: &str) -> Result<(), EngineError> {
+pub(crate) fn exists(db: &Connection, slug: &str) -> Result<(), EngineError> {
     scope_of(db, slug)?
         .map(|_| ())
         .ok_or_else(|| EngineError::not_found(format!("No Voyage named {slug}.")))
@@ -783,7 +783,7 @@ fn caller_label(kind: &str, id: &str) -> String {
 }
 
 /// A Voyage's slug: lowercase letters, digits and hyphens, at most 64, starting with a letter or digit.
-fn slug(slug: &str) -> Result<(), EngineError> {
+pub(crate) fn slug(slug: &str) -> Result<(), EngineError> {
     let ok = (1..=64).contains(&slug.len())
         && slug.starts_with(|c: char| c.is_ascii_lowercase() || c.is_ascii_digit())
         && slug.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
@@ -807,13 +807,13 @@ fn check_scope(scope: &str) -> Result<(), EngineError> {
 }
 
 /// Where providers keep their private stores: their transcripts, sessions and settings.
-struct Stores {
+pub(crate) struct Stores {
     home: Option<PathBuf>,
     roots: Vec<PathBuf>,
 }
 
 impl Stores {
-    fn from_env() -> Self {
+    pub(crate) fn from_env() -> Self {
         let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
         Self::new(var("HOME"), [var("CLAUDE_CONFIG_DIR"), var("CODEX_HOME")].into_iter().flatten())
     }
@@ -851,7 +851,7 @@ impl Stores {
     }
 }
 
-fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> {
+pub(crate) fn check_refs(refs: &[EvidenceRef], stores: &Stores) -> Result<(), EngineError> {
     if refs.len() > 32 {
         return Err(EngineError::bad_input("refs", "An entry may carry at most 32 refs."));
     }
