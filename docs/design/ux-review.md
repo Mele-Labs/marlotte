@@ -128,6 +128,17 @@ For significant artwork, use the [AD01–AD08 contract](art-direction/Marlotte-A
 
 For a personal mix, judge accessibility, recognizable roles, accurate activity and behavior. A style contrast alone cannot fail it. For a curated pack, assess coherence against that pack’s own reference. Escalate proposed changes to collection identity or customization scope. Keep routine corrections with UX.
 
+### L. First mate communication
+
+Where First mate speaks to the person, judge it against the [First mate communication contract](../contracts/first-mate-communication.md) ([A-008](../amendments/A-008-first-mate-communication.md)). This covers First mate's conversation surfaces in the app, and First mate's briefings, reports and decision requests in this repository when they are put to you.
+
+- Does it read on a phone, with the point first?
+- Does each decision say what is proposed, why it matters, the recommendation, the real tradeoffs, what happens without an answer and what approval allows?
+- Are internal identifiers, paths and contract numbers kept out of the person-facing text, unless the person used them? Is the evidence still one step away?
+- Is it asking the person something earlier decisions already settle, or something First mate, Architecture or UX should decide?
+
+A failure here is a Quality finding against the contract. Require the fix from the crew; it never goes to the owner. Agent expression and detail the person asked for stay free ([§10](editorial-restraint-amendment.md#10-system-voice-and-agent-voice-are-distinct)).
+
 ## What you may and may not do
 
 You may approve conformity with established requirements, identify visual and interaction problems, recommend refinements, require corrections against approved specs, and propose reusable component improvements.

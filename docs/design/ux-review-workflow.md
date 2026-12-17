@@ -14,7 +14,7 @@ An independent UX review is required for:
 - a new navigation pattern;
 - a new interaction or motion pattern;
 - a change to design tokens or theme behaviour;
-- agent conversation and tool presentations;
+- agent conversation and tool presentations, including First mate's conversation surfaces;
 - a change to loading, failure, cancellation or recovery;
 - an accessibility-related interface change;
 - any change that brings in a new visual or interaction convention.
@@ -26,6 +26,8 @@ Functional tests never waive a visual finding, and component compliance alone do
 For PR reviews, alerts, conversations and shared navigation, use the [workspace acceptance supplement](workspace-refinements.md#acceptance-and-regression-register). Carry each original example through correction and reinspection in the same finding. Record prototype observations separately from native results.
 
 For assembled conversations, use the [v24 evidence requirements](conversation-composition.md#comparative-acceptance) at the first mounted integration and after changes to shared layout or reading behavior. Supply matched comparisons and measured transitions to the independent reviewer. Record the pending execution activity treatment separately. Keep the composition review moving.
+
+Where First mate speaks to the person, the review also judges it against the [First mate communication contract](../contracts/first-mate-communication.md) ([A-008](../amendments/A-008-first-mate-communication.md), [ux-review.md, L](ux-review.md#l-first-mate-communication)). An owner-facing crew report needs no review each time. When First mate's briefing or decision format changes, or the owner refuses one, give the reviewer a sample as text evidence. The reviewer judges it under L only and needs no render.
 
 These review docs are not themselves reviewed. Don't dispatch a UX review of `docs/design/ux-review*.md`, `docs/design/reviews/` or `.claude/agents/ux-reviewer.md`.
 

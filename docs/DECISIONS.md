@@ -2,7 +2,7 @@
 
 <a id="nicks-earlier-decisions-for-the-new-app"></a>
 
-Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction. On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
+Nick made these between 6 and 9 Dec 2026, before Round 3 settled the direction, except the [rulings of 16 Dec 2026](#owner-rulings-16-dec-2026). On 10 Dec 2026 he went through each one again and chose what carries into Marlotte, and in what form. These are requirements and directions. The [status table](../README.md#status) describes the implementation.
 
 Where one of these and `DIRECTION.md` or a contract in `contracts/` disagree, Round 3's docs win.
 
@@ -94,4 +94,25 @@ The earlier development-loop direction uses HTML references, reloadable data for
 - Notes pin to named parts and keep their original target when a later revision moves the part.
 - Pick one take, keeping parts from the others. Each take has a history, and any two revisions compare. Build this turns the picked revision and its notes into a new Voyage.
 
-Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md)
+## Owner rulings, 16 Dec 2026
+
+*16 Dec 2026, recorded under [A-008](amendments/A-008-first-mate-communication.md).*
+
+**How First mate talks to him.** Plain language he can read on a phone. Each decision says what is proposed, why it matters, the recommendation and the real tradeoffs. Technical detail stays available but is never required. First mate settles routine, reversible matters, hands engineering to Architecture and design to UX, checks earlier decisions before asking, and brings him only product direction, changes in authority, meaningful risk, spending and irreversible commitments. The [First mate communication contract](contracts/first-mate-communication.md) holds the rule.
+
+**Mission.** Mission is a product concept. Ships contain Missions, which contain Voyages, with room for each Ship to arrange them differently. He said this was already established. No earlier record was found, so this is where it is written down. The [glossary](design/product-terminology.md#product-vocabulary) has the entry.
+
+**Building Marlotte in Marlotte.** He approved the crew's recommended path to working inside the app as early as practical, which includes:
+
+- This work gets its own Engine home, never the daily instance's, until the main store can take it over. Its records move across later by an import that gives a receipt.
+- The Engine gains a Voyage journal: one storage migration, entries kept for the Voyage's life, and an independent review before it lands. A small backup and restart fix lands first.
+- Until callers are authenticated, journal entries and decisions made in the desktop are marked as asserted. A run hosted by the desktop is never shown as more than Engine-recorded.
+- The crew syncs through the command line by default. The MCP connection is optional and read-only.
+- A guidance-only startup change follows the journal. The earlier Voyage that ran outside Marlotte is recorded as external.
+- He runs, himself, a usage-only extraction from provider records to measure usage.
+- The development desktop is the daily app for now, with a small Sitting for decisions. It hosts First mate's harness, First mate only, under a profile he sets up by hand. Marlotte never touches the credential.
+- In the desktop, the harness's permission requests appear as action cards, with no bypass mode. Quitting while First mate works asks first, then stops it, so nothing runs unsupervised. The live output stream is not stored in the Engine or in Marlotte's files.
+
+Still separate: paid provider usage needs its own approval. For this Voyage's work, as he set it when approving it, nothing is pushed or opened as a pull request before he approves the handback; this is not a general rule for pull requests. **The desktop shell is not ruled, and K1 stays open.** The interim desktop does not choose the final app technology.
+
+Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

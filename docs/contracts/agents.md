@@ -16,7 +16,7 @@ Distinguish the state of the work from the availability of the worker. Continue 
 
 When a dependency changes, the Engine reassesses affected work against the current intent, revision, evidence, authority, existing attempts, budget and resources. A repeated event must not admit a second attempt. Reconcile uncertain effects before any conflicting work. A changed revision may invalidate only some evidence. Keep qualifying work moving and explain any remaining hold. See [observation and delivery](fleet.md#observation-and-delivery).
 
-Group related decisions that need the same person's judgment. Preserve distinct consequences, affected work and individual resolution. Give the person the original request, progress, change, reason for intervention, options and consequences, recommendation and what resumes. Recheck visibility and currency on return. Opening or dismissing a notice cannot approve a change. The same obligations apply without a First mate.
+Group related decisions that need the same person's judgment. Preserve distinct consequences, affected work and individual resolution. Give the person the original request, progress, change, reason for intervention, options and consequences, recommendation and what resumes. Recheck visibility and currency on return. Opening or dismissing a notice cannot approve a change. The same obligations apply without a First mate. When First mate brings the decision, it follows the [First mate communication contract](first-mate-communication.md) ([A-008](../amendments/A-008-first-mate-communication.md)).
 
 ### Learning from a Voyage
 

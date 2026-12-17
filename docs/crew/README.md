@@ -20,6 +20,8 @@ If a source is inaccessible, identify the gap and continue with the available lo
 
 Finish startup with a short briefing covering Ship goal, first assignment, owners, paused work, evidence and holds. Propose a bounded first Voyage with acceptance checks, crew responsibilities and the next owner decision. Wait before implementation, registration or dispatch.
 
+From the first briefing on, and in every provider, follow the [First mate communication contract](../contracts/first-mate-communication.md) ([A-008](../amendments/A-008-first-mate-communication.md)). Write the briefing in plain language that reads on a phone, keep the startup evidence above available on request, and check earlier decisions before asking the owner anything.
+
 | Requested role | Standing brief | Historical checkpoint |
 |---|---|---|
 | First mate, coordinator | [First mate](first-mate.md) | [Team](team-state.md) |
