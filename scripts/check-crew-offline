@@ -110,11 +110,39 @@ ux, = [r for r in rows if r["role"] == "ux-principal"]
 assert ux["provider"] == "codex" and ux["session"] == "design"
 note = dict(scope=ux["scope"], role=ux["role"], epoch=ux["epoch"],
             body="Please review the recorded layout. No execution requested.", idempotency_key="note")
+# The two processes represent already waiting adapters for the same Codex
+# binding. No command is derived from the note or the caller's request.
+for args in [("observer", "1"), ("owner", "1"), ("design", "0"), ("design", "301")]:
+    run("wait", ship, ticket(args[0]), args[1], success=False)
+assert mcp("owner", "wake") is None and mcp("observer", "wakes") is None
+assert not call("prior", "wakes")["ok"]
+waiters = [subprocess.Popen([exe, "wait", ship, ticket("design"), "3"],
+                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, env={}) for _ in range(2)]
 sent = mcp("successor", "send", **note)
 assert sent["ok"] and call("successor", "send", **note) == sent
 assert not call("successor", "send", **dict(note, body="Changed"))["ok"]
 assert mcp("successor", "delivery", **sent["result"])["result"]["status"] == "pending"
 assert not call("build", "delivery", **sent["result"])["ok"]
+assert mcp("design", "wakes")["result"] == {"pending": False}
+assert all(process.poll() is None for process in waiters)
+request = dict(sent["result"], idempotency_key="wake-design")
+signal = mcp("successor", "wake", **request)
+assert signal["ok"] and signal["result"] == sent["result"], signal
+assert call("successor", "wake", **request) == signal
+outcomes = []
+for process in waiters:
+    out, err = process.communicate(timeout=7)
+    assert process.returncode == 0 and not err, (process.returncode, err)
+    outcomes.append(json.loads(out))
+assert outcomes.count({"status":"signal", **sent["result"]}) == 1, outcomes
+assert outcomes.count({"status":"timeout"}) == 1, outcomes
+assert mcp("design", "wakes")["result"] == {"pending": False}
+assert mcp("successor", "delivery", **sent["result"])["result"]["status"] == "pending"
+assert call("successor", "list")["result"]["members"] == rows
+assert not mcp("successor", "wake", **dict(request, idempotency_key="wake-again"))["ok"]
+assert mcp("design", "take_wake", idempotency_key="after-wait")["result"] == {"id": None}
+print("PASS waiting offline Codex binding, two competing adapters, one signal, no implicit acknowledgment")
 assert not enroll("ux-principal", "another", "codex", epoch=1)["ok"]
 message, = call("design", "inbox")["result"]["messages"]
 assert message["body"] == note["body"] and message["session"] == "successor"
@@ -180,6 +208,16 @@ assert received["incoming_count"] == 1 and received["outgoing_count"] == 0
 original, = received["messages"]
 assert pending == dict(id=original["id"], role="architecture", scope="ship", epoch=1)
 assert original["body"] == missing["body"]
+# A request can arrive before a waiter. Simulate losing the adapter's stdout
+# after consumption. Recovery must leave the original note readable exactly once.
+assert call("successor", "wake", id=pending["id"], idempotency_key="wake-late")["ok"]
+assert mcp("build", "wakes")["result"] == {"pending": True}
+subprocess.run([exe, "wait", ship, ticket("build"), "2"], stdin=subprocess.DEVNULL,
+               stdout=subprocess.DEVNULL, env={}, check=True, timeout=6)
+assert json.loads(run("wait", ship, ticket("build"), "1")) == {"status": "timeout"}
+assert mcp("build", "inbox")["result"] == received
+assert not mcp("build", "wakes")["result"]["pending"]
+print("PASS queued signal, missing adapter output, restart without a repeated signal")
 assert mcp("observer", "inbox") is None and mcp("owner", "inbox") is None
 assert not call("prior", "inbox")["ok"]
 assert not mcp("design", "inbox")["result"]["outgoing"]

@@ -122,3 +122,26 @@ operation!(
     MessageId,
     Delivery
 );
+
+/// Indicates an eligible signal, never permission to execute a task.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct PendingWake {
+    pub pending: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct TakenWake {
+    pub id: Option<String>,
+}
+
+operation!(Wake, "crew.wake", 1, None, true, MessageId, MessageId);
+operation!(Wakes, "crew.wakes", 1, None, false, NoInput, PendingWake);
+operation!(
+    TakeWake,
+    "crew.take_wake",
+    1,
+    None,
+    true,
+    NoInput,
+    TakenWake
+);

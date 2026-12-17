@@ -967,3 +967,299 @@ fn pending_totals_are_session_local_and_ack_advances_both_windows() {
     assert_eq!(snapshot(&db, &other), separate);
     assert_eq!(ok(delivery(&db, &sender, &first))["status"], "acknowledged");
 }
+
+fn pending_wake(db: &Engine, who: &Caller, pending: bool) {
+    assert_eq!(
+        ok(call(db, who, "wakes", json!({}), "")),
+        json!({"pending": pending})
+    );
+}
+
+fn take(db: &Engine, who: &Caller, key: &str) -> Value {
+    ok(call(db, who, "take_wake", json!({}), key))
+}
+
+#[test]
+fn wake_is_an_explicit_private_hint_and_ack_invalidates_it() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    register(&db, "ship", "other", "other-one");
+    register(&db, "mission:build", "first-mate", "another-mate");
+    let sender = agent("mate-one");
+    let peer = agent("review-one");
+    let other = agent("other-one");
+    let message = ok(call(&db, &sender, "send", note(1), "mail"));
+    let ordinary = ok(call(&db, &other, "leave", note(1), "ordinary"));
+    let mut direct = note(1);
+    direct["role"] = json!("first-mate");
+    let own = ok(call(&db, &sender, "send", direct, "self"));
+    pending_wake(&db, &peer, false);
+    denied(call(&db, &sender, "wake", own, "self-wake"));
+    denied(call(&db, &other, "wake", ordinary, "other-wake"));
+    for who in [&peer, &other, &agent("another-mate")] {
+        denied(call(&db, who, "wake", message.clone(), "steal"));
+    }
+    denied(call(&db, &sender, "wake", message.clone(), ""));
+    denied(call(
+        &db,
+        &sender,
+        "wake",
+        json!({"id":message["id"],"body":"override"}),
+        "override",
+    ));
+    let before = snapshot(&db, &peer);
+    let roster = members(&db, &owner());
+    assert_eq!(
+        ok(call(&db, &sender, "wake", message.clone(), "request")),
+        message
+    );
+    for who in [
+        owner(),
+        Caller::socket(CallerKind::Service, "observer", Some(501)),
+    ] {
+        denied(call(&db, &who, "wake", message.clone(), "service"));
+        denied(call(&db, &who, "wakes", json!({}), ""));
+        denied(call(&db, &who, "take_wake", json!({}), "take"));
+    }
+    for who in [&other, &sender] {
+        pending_wake(&db, who, false);
+        assert_eq!(take(&db, who, "empty"), json!({"id":null}));
+    }
+    denied(call(&db, &peer, "take_wake", json!({}), ""));
+    denied(call(&db, &peer, "take_wake", message.clone(), "select"));
+    pending_wake(&db, &peer, true);
+    pending_wake(&db, &peer, true);
+    assert_eq!(snapshot(&db, &peer), before);
+    assert_eq!(members(&db, &owner()), roster);
+    ok(call(&db, &peer, "ack", message.clone(), "ack"));
+    pending_wake(&db, &peer, false);
+    assert_eq!(take(&db, &peer, "after-ack"), json!({"id":null}));
+    denied(call(&db, &sender, "wake", message, "after-ack"));
+}
+
+#[test]
+fn wake_distinguishes_expired_availability_from_busy_and_other_providers() {
+    for (provider, status) in [
+        ("codex", "available"),
+        ("codex", "busy"),
+        ("claude", "available"),
+    ] {
+        let dir = TempDir::new().unwrap();
+        let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+        let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+        let mut target = member("ship", "reviewer", "review-one", 0);
+        target["provider"] = json!(provider);
+        target["status"] = json!(status);
+        ok(call(&db, &owner(), "set", target, "target"));
+        clock.advance(Duration::seconds(299));
+        register(&db, "ship", "first-mate", "mate-one");
+        let sender = agent("mate-one");
+        let peer = agent("review-one");
+        let live = ok(call(&db, &sender, "send", note(1), "live"));
+        let request = call(&db, &sender, "wake", live.clone(), "live-request");
+        clock.advance(Duration::seconds(1));
+        let late = ok(call(&db, &sender, "leave", note(1), "late"));
+        let deferred = call(&db, &sender, "wake", late.clone(), "late-request");
+        if status == "busy" || provider != "codex" {
+            denied(request);
+            denied(deferred);
+            continue;
+        }
+        assert_eq!(ok(request), live);
+        assert_eq!(ok(deferred), late);
+        let before = members(&db, &owner());
+        pending_wake(&db, &peer, true);
+        assert_eq!(take(&db, &peer, "first"), live);
+        assert_eq!(take(&db, &peer, "second"), late);
+        assert_eq!(members(&db, &owner()), before);
+        assert_eq!(snapshot(&db, &peer)["incoming_count"], 2);
+        assert_eq!(ok(delivery(&db, &sender, &late))["status"], "pending");
+    }
+}
+
+#[test]
+fn wake_rechecks_the_pending_note_and_both_bindings_at_consumption() {
+    for change in [
+        "expiry",
+        "sender-hold",
+        "rollback",
+        "replace",
+        "paused",
+        "unknown",
+        "busy",
+        "available",
+    ] {
+        let dir = TempDir::new().unwrap();
+        let clock = Arc::new(ManualClock::new(datetime!(2026-12-10 21:04:11 UTC)));
+        let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+        register(&db, "ship", "first-mate", "mate-one");
+        clock.advance(Duration::seconds(1));
+        register(&db, "ship", "reviewer", "review-one");
+        let sender = agent("mate-one");
+        let peer = agent("review-one");
+        let msg = ok(call(&db, &sender, "send", note(1), "mail"));
+        let second = ok(call(&db, &sender, "send", note(1), "another"));
+        ok(call(&db, &sender, "wake", msg, "request"));
+        pending_wake(&db, &peer, true);
+        match change {
+            "expiry" => {
+                clock.advance(Duration::seconds(298));
+                pending_wake(&db, &peer, true);
+                clock.advance(Duration::seconds(1));
+            }
+            "sender-hold" => {
+                ok(call(
+                    &db,
+                    &sender,
+                    "presence",
+                    json!({"status":"paused","epoch":1}),
+                    "pause",
+                ));
+            }
+            "rollback" => clock.advance(Duration::seconds(-1)),
+            "replace" => {
+                ok(call(
+                    &db,
+                    &owner(),
+                    "set",
+                    member("ship", "first-mate", "mate-two", 1),
+                    "replace",
+                ));
+                denied(call(
+                    &db,
+                    &agent("mate-two"),
+                    "wake",
+                    second.clone(),
+                    "inherit",
+                ));
+            }
+            status => {
+                let mut edit = member("ship", "reviewer", "review-one", 1);
+                edit["status"] = json!(status);
+                ok(call(&db, &owner(), "set", edit, "update"));
+            }
+        }
+        denied(call(&db, &sender, "wake", second, "late"));
+        pending_wake(&db, &peer, false);
+        assert_eq!(take(&db, &peer, "check"), json!({"id":null}), "{change}");
+        assert_eq!(inbox(&db, &peer).len(), 2);
+    }
+}
+
+#[test]
+fn wake_racing_consumers_replay_receipts_without_rearming_after_reopen() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let sender = agent("mate-one");
+    let peer = agent("review-one");
+    let first = ok(call(&db, &sender, "send", note(1), "first"));
+    let second = ok(call(&db, &sender, "leave", note(1), "second"));
+    let request = call(&db, &sender, "wake", second.clone(), "request");
+    let original = request.receipt.id.clone();
+    assert_eq!(ok(request), second);
+    denied(call(&db, &sender, "wake", first.clone(), "request"));
+    denied(call(&db, &sender, "wake", second.clone(), "duplicate"));
+    let gate = Arc::new(Barrier::new(2));
+    let threads = [(db, "one"), (Engine::open(dir.path()).unwrap(), "two")].map(|(db, key)| {
+        let gate = gate.clone();
+        std::thread::spawn(move || {
+            gate.wait();
+            let reply = call(&db, &agent("review-one"), "take_wake", json!({}), key);
+            (key, reply)
+        })
+    });
+    let replies = threads.map(|t| t.join().unwrap());
+    let db = Engine::open(dir.path()).unwrap();
+    let mut hits = 0;
+    for (key, reply) in replies {
+        let replay = call(&db, &peer, "take_wake", json!({}), key);
+        assert_eq!(reply.receipt.id, replay.receipt.id);
+        let value = ok(reply);
+        assert_eq!(ok(replay), value);
+        if value == second {
+            hits += 1;
+        } else {
+            assert_eq!(value, json!({"id":null}));
+        }
+    }
+    assert_eq!(hits, 1);
+    let replay = call(&db, &sender, "wake", second.clone(), "request");
+    assert_eq!(replay.receipt.id, original);
+    assert_eq!(ok(replay), second);
+    denied(call(&db, &sender, "wake", second, "another-key"));
+    pending_wake(&db, &peer, false);
+    assert_eq!(take(&db, &peer, "empty"), json!({"id":null}));
+    ok(call(&db, &sender, "wake", first.clone(), "next"));
+    assert_eq!(take(&db, &peer, "next"), first);
+    assert_eq!(inbox(&db, &peer).len(), 2);
+}
+
+#[test]
+fn wake_skips_stale_requests_in_request_order_even_when_mail_order_differs() {
+    let dir = TempDir::new().unwrap();
+    let db = Engine::open(dir.path()).unwrap();
+    pair(&db);
+    let sender = agent("mate-one");
+    let peer = agent("review-one");
+    let stale = ok(call(&db, &sender, "send", note(1), "old"));
+    ok(call(&db, &sender, "wake", stale, "stale-request"));
+    ok(call(
+        &db,
+        &peer,
+        "presence",
+        json!({"epoch":1,"status":"available"}),
+        "refresh",
+    ));
+    let a = ok(call(&db, &sender, "send", note(2), "a"));
+    let b = ok(call(&db, &sender, "send", note(2), "b"));
+    ok(call(&db, &sender, "wake", b.clone(), "request-b"));
+    ok(call(&db, &sender, "wake", a.clone(), "request-a"));
+    pending_wake(&db, &peer, true);
+    assert_eq!(take(&db, &peer, "first"), b);
+    assert_eq!(take(&db, &peer, "second"), a);
+    pending_wake(&db, &peer, false);
+    assert_eq!(inbox(&db, &peer).len(), 3);
+}
+
+#[test]
+fn wake_freshness_is_checked_inside_the_writer_transaction() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Cutoff {
+        path: std::path::PathBuf,
+        armed: AtomicBool,
+    }
+    impl marlotte_engine::Clock for Cutoff {
+        fn now(&self) -> time::OffsetDateTime {
+            let base = datetime!(2026-12-10 21:04:11 UTC);
+            if !self.armed.load(Ordering::SeqCst) {
+                return base;
+            }
+            // Model a caller arriving just before expiry but acquiring the
+            // writer at expiry. Observe the real lock without timing sleeps.
+            let probe = rusqlite::Connection::open(&self.path).unwrap();
+            probe.busy_timeout(std::time::Duration::ZERO).unwrap();
+            match probe.execute_batch("BEGIN IMMEDIATE; ROLLBACK") {
+                Ok(()) => base + Duration::seconds(299),
+                Err(e) => {
+                    assert_eq!(e.sqlite_error_code(), Some(rusqlite::ErrorCode::DatabaseBusy));
+                    base + Duration::seconds(300)
+                }
+            }
+        }
+    }
+    let dir = TempDir::new().unwrap();
+    let clock = Arc::new(Cutoff {
+        path: dir.path().join("fleet.sqlite"),
+        armed: AtomicBool::new(false),
+    });
+    let db = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+    pair(&db);
+    let sender = agent("mate-one");
+    let peer = agent("review-one");
+    let msg = ok(call(&db, &sender, "send", note(1), "mail"));
+    ok(call(&db, &sender, "wake", msg, "request"));
+    clock.armed.store(true, Ordering::SeqCst);
+    assert_eq!(take(&db, &peer, "expired"), json!({"id":null}));
+}

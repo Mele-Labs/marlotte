@@ -589,6 +589,12 @@ fn catalogue_lists_every_operation_with_schemas() {
             ("crew.leave".into(), 1, Value::Null),
             #[cfg(voyage_offline)]
             ("crew.delivery".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.wake".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.wakes".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
+            ("crew.take_wake".into(), 1, Value::Null),
         ]
     );
     let create = &catalogue["operations"][2]["input_schema"];

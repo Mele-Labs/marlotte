@@ -21,7 +21,17 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
         .iter()
         .all(|op| !op.name.starts_with("crew.")));
     for op in [
-        "list", "set", "send", "inbox", "ack", "presence", "leave", "delivery",
+        "list",
+        "set",
+        "send",
+        "inbox",
+        "ack",
+        "presence",
+        "leave",
+        "delivery",
+        "wake",
+        "wakes",
+        "take_wake",
     ] {
         let reply = db.dispatch(Call::new(format!("crew.{op}"), json!({})), &caller);
         assert_eq!(
@@ -430,5 +440,60 @@ mod offline {
             json!({"messages":[],"outgoing":[],"incoming_count":0,"outgoing_count":0})
         );
         assert!(during == before || during == after);
+    }
+
+    #[test]
+    fn wake_consumption_and_receipt_are_atomic_across_reopen() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Engine::open(tmp.path()).unwrap();
+        assert!(set(&db, "first-mate", "mate", 0, "mate").ok);
+        let mut peer = slot("review", "worker", 0);
+        peer["provider"] = json!("codex");
+        assert!(apply(&db, "owner", "set", peer, "peer").ok);
+        let note = apply(
+            &db,
+            "mate",
+            "leave",
+            json!({"scope":"voyage:local","role":"review","epoch":1,"body":"private"}),
+            "note",
+        )
+        .result
+        .unwrap();
+        assert!(apply(&db, "mate", "wake", note.clone(), "request").ok);
+        let before = unread(&db, "worker");
+        let path = tmp.path().join("fleet.sqlite");
+        let sql = rusqlite::Connection::open(path).unwrap();
+        sql.execute_batch("CREATE TRIGGER cut BEFORE INSERT ON receipts WHEN NEW.op='crew.take_wake' BEGIN SELECT RAISE(ABORT,'cut'); END;").unwrap();
+        assert!(!apply(&db, "worker", "take_wake", json!({}), "lost").ok);
+        drop(db);
+        sql.execute_batch("DROP TRIGGER cut").unwrap();
+        let db = Engine::open(tmp.path()).unwrap();
+        assert_eq!(
+            apply(&db, "worker", "wakes", json!({}), "").result.unwrap(),
+            json!({"pending":true})
+        );
+        let taken = apply(&db, "worker", "take_wake", json!({}), "take");
+        assert_eq!(taken.result.unwrap(), note);
+        drop(db);
+        let db = Engine::open(tmp.path()).unwrap();
+        assert_eq!(
+            apply(&db, "worker", "take_wake", json!({}), "take")
+                .receipt
+                .id,
+            taken.receipt.id
+        );
+        assert_eq!(
+            apply(&db, "worker", "take_wake", json!({}), "new")
+                .result
+                .unwrap(),
+            json!({"id":null})
+        );
+        assert_eq!(unread(&db, "worker"), before);
+        assert!(apply(&db, "worker", "ack", note, "ack").ok);
+        assert_eq!(
+            sql.query_row("SELECT COUNT(*) FROM crew_wake", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
     }
 }
