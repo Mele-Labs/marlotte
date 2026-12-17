@@ -117,6 +117,12 @@ fn operations() -> Vec<Op> {
         op::<registry::Leave>(crew::leave),
         #[cfg(voyage_offline)]
         op::<registry::DeliveryStatus>(crew::delivery),
+        #[cfg(voyage_offline)]
+        op::<registry::Wake>(crew::wake),
+        #[cfg(voyage_offline)]
+        op::<registry::Wakes>(crew::wakes),
+        #[cfg(voyage_offline)]
+        op::<registry::TakeWake>(crew::take_wake),
     ]
 }
 
@@ -358,10 +364,17 @@ impl Engine {
                 }
             }
         }
+        // Receipt time records arrival. Crew eligibility must use the time
+        // after acquiring the writer, even when another connection delayed us.
+        #[cfg(voyage_offline)]
+        let eligibility_time = if op.name.starts_with("crew.") { self.clock.now() } else { now };
         let mut ctx = Ctx {
             engine: self,
             db: &tx,
             caller,
+            #[cfg(voyage_offline)]
+            now: eligibility_time,
+            #[cfg(not(voyage_offline))]
             now,
             events: Vec::new(),
             cleanup: Vec::new(),

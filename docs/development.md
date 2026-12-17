@@ -6,7 +6,7 @@ Each command below has a mark. **Verified** means it was run from a clean checko
 
 For a local Voyage without Electron, see [Run the Engine without a window](headless.md).
 
-For local discovery across sessions, see [the offline crew registry](crew-registry.md). Check reported presence, ownership and the original receipts separately.
+For local discovery across sessions, see [the offline crew registry](crew-registry.md). Check reported presence, ownership and the original receipts separately. The [offline wake exercise](crew-registry.md#signal-a-waiting-adapter-offline) lets a waiting local process receive a note ID from First mate. Verify the recipient, the pending note and the separate acknowledgment. Live provider resume remains disabled.
 
 ## Start an assignment
 

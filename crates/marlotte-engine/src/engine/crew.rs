@@ -5,7 +5,7 @@ use crate::{ids::ulid, store::Internal};
 use marlotte_engine_api::{
     crew::{
         CheckIn, Contact, Delivery, Enrollment, Inbox, ListedMember, Member, Members, Message,
-        MessageId, PendingDelivery, SendMessage,
+        MessageId, PendingDelivery, PendingWake, SendMessage, TakenWake,
     },
     Caller, CallerKind, EngineError, ErrorCode, Grants, NoInput, Via,
 };
@@ -27,7 +27,10 @@ pub(super) fn open(db: &Connection) -> Result<()> {
            role TEXT NOT NULL, epoch INTEGER NOT NULL, sender_role TEXT NOT NULL,
            sender TEXT NOT NULL, body TEXT NOT NULL);
          CREATE INDEX IF NOT EXISTS crew_unread ON crew_mail(recipient);
-         CREATE TABLE IF NOT EXISTS crew_ack (id TEXT PRIMARY KEY, sender TEXT NOT NULL);",
+         CREATE TABLE IF NOT EXISTS crew_ack (id TEXT PRIMARY KEY, sender TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS crew_wake (
+           id TEXT PRIMARY KEY NOT NULL REFERENCES crew_mail(id) ON DELETE CASCADE,
+           taken INTEGER NOT NULL DEFAULT 0 CHECK(taken IN (0,1)));",
     )
     .internal()
 }
@@ -68,7 +71,7 @@ pub(super) fn authorize(
             CallerKind::Agent,
             id,
             "crew.list" | "crew.send" | "crew.inbox" | "crew.ack" | "crew.presence" | "crew.leave"
-            | "crew.delivery",
+            | "crew.delivery" | "crew.wake" | "crew.wakes" | "crew.take_wake",
         ) if slug(id)
             && db
                 .query_row(
@@ -433,4 +436,69 @@ pub(super) fn delivery(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<Delivery> {
         .internal()?
         .ok_or_else(|| EngineError::not_found("No such message for this sender."))?;
     Ok(Delivery { id: msg.id, status })
+}
+
+// The pending note owns the signal. A consumed row prevents a second request
+// under another key until acknowledgement removes both. No copy of the body.
+// Check both live bindings on request, poll and take inside dispatch's writer
+// transaction. Only an elapsed recipient lease is permitted, never clock rollback.
+fn eligible_wake(ctx: &Ctx<'_>, request: Option<&str>) -> Result<Option<String>> {
+    ctx.db
+        .query_row(
+            "SELECT m.id FROM crew_mail m
+         JOIN crew_member s ON s.scope=m.scope AND s.role=m.sender_role AND s.session=m.sender
+         JOIN crew_member r ON r.scope=m.scope AND r.role=m.role AND r.session=m.recipient
+         LEFT JOIN crew_wake w ON w.id=m.id
+         WHERE s.role='first-mate' AND s.status IN ('available','busy')
+           AND ?1-s.refreshed BETWEEN 0 AND 299
+           AND r.provider='codex' AND r.status='available' AND r.refreshed<=?1
+           AND r.epoch=m.epoch AND m.sender<>m.recipient
+           AND ((?3 IS NOT NULL AND m.id=?3 AND m.sender=?2 AND w.id IS NULL)
+             OR (?3 IS NULL AND m.recipient=?2 AND w.taken=0))
+         ORDER BY w.rowid LIMIT 1",
+            params![ctx.now_unix(), ctx.caller.id, request],
+            |row| row.get(0),
+        )
+        .optional()
+        .internal()
+}
+
+pub(super) fn wake(ctx: &mut Ctx<'_>, note: MessageId) -> Result<MessageId> {
+    if eligible_wake(ctx, Some(&note.id))?.is_none() {
+        return Err(EngineError::refused(
+            "wake_held",
+            "No eligible pending note for a new signal.",
+        ));
+    }
+    ctx.db
+        .execute("INSERT INTO crew_wake(id) VALUES(?1)", [&note.id])
+        .internal()?;
+    Ok(note)
+}
+
+pub(super) fn wakes(ctx: &mut Ctx<'_>, _: NoInput) -> Result<PendingWake> {
+    Ok(PendingWake {
+        pending: eligible_wake(ctx, None)?.is_some(),
+    })
+}
+
+pub(super) fn take_wake(ctx: &mut Ctx<'_>, _: NoInput) -> Result<TakenWake> {
+    let id = eligible_wake(ctx, None)?;
+    if let Some(note) = &id {
+        if ctx
+            .db
+            .execute(
+                "UPDATE crew_wake SET taken=1 WHERE id=?1 AND taken=0",
+                [note],
+            )
+            .internal()?
+            != 1
+        {
+            return Err(EngineError::refused(
+                "wake_held",
+                "The signal could not be consumed.",
+            ));
+        }
+    }
+    Ok(TakenWake { id })
 }
