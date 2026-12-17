@@ -1,4 +1,4 @@
-import { escape as e, icon } from '../design/ui'
+import { escape as e, icon, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -124,6 +124,15 @@ function holder(h: Holder): string {
   const named = h.alias && /-(claude|codex)$/.test(h.alias)
   return `<span title="${e(person(h.role))}">${e(person(h.alias ?? h.role))}</span>` +
     (h.provider && !named ? ' · ' + e(providers.get(h.provider) ?? h.provider) : '')
+}
+
+// A role's own portrait, or its monogram when it has none. No role borrows another's.
+declare const art: Record<string, string> | undefined
+function face(role: string): string {
+  const src = typeof art === 'undefined' ? undefined : art['art/' + role + '.neutral.png']
+  if (src) return `<img class="face" data-face alt="" src="${e(src)}">`
+  const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
+  return `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`
 }
 
 // A meta line breaks only between segments and never starts with the separator.
@@ -258,7 +267,7 @@ function row(s: Step, index: number, shared: string, sitting?: Record<string, Si
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
     <div><strong>${e(s.title)}</strong>
-      ${a ? `<p data-assignment>${holder(a.holder)}</p>` : ''}
+      ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
     </div>
@@ -337,7 +346,7 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
     ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
     <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
-    <button type="button" data-sitting="${id}" data-sitting-action="answer">Record answer</button>
+    <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">Record answer <kbd data-keycap aria-hidden="true">⌘↵</kbd></button>
   </form>`
 }
 
@@ -397,6 +406,34 @@ function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handof
   </section>`
 }
 
+// Needs you, across the overview: the first decision inline and the others one line each,
+// in the journal's order. The journal doesn't record what each one blocks, so no other order is claimed.
+const diamond = '<span data-diamond>' + icon('diamond') + '</span>'
+type Card = { entry: string; question: string; html: string }
+function band(cards: Card[], note: string): string {
+  if (!cards.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
+    <p id="journal-waiting" data-nothing tabindex="-1">${icon('check')}<span>Nothing needs you</span></p>
+  </section>`
+  const [first, ...rest] = cards
+  return `<section data-waiting data-needs-you="${rest.length ? 'several' : 'one'}" aria-labelledby="journal-waiting">
+    <h2 id="journal-waiting" tabindex="-1">${diamond}Needs you<kbd data-keycap aria-hidden="true">⌘⇧D</kbd></h2>
+    ${first.html}
+    ${rest.length ? '<div data-needs-rows>' + rest.map(c => `<details data-evidence="needs-${e(c.entry)}" data-needs-row>
+      <summary>${diamond}<span>${e(c.question)}</span></summary>${c.html}</details>`).join('') + '</div>' : ''}
+    ${note}
+  </section>`
+}
+
+// Where ⌘⇧D moves focus: the first open decision's first option, or its words when it has
+// no options. Read only, its question; with none open, the band's heading or "Nothing needs you".
+export function needsYouFocus(v: JournalView | null): string | null {
+  if (v?.state !== 'ready') return null
+  const mine = v.decisions.filter(yours)
+  const open = v.sitting && mine.find(d => !v.sitting![d.entry] || v.sitting![d.entry].state === 'refused')
+  if (open) return open.options.length ? `answer-${open.entry}-0` : `answer-${open.entry}-text`
+  return !v.sitting && mine.length ? `q-${mine[0].entry}` : 'journal-waiting'
+}
+
 // A Voyage row's secondary line, the same for every row. `voyage.list` carries no
 // waiting count, so no row claims one; the Voyage view says what waits on you.
 const listedLine = (status: string, recorded: string) =>
@@ -428,14 +465,11 @@ export function journalHTML(v: JournalView | null): string {
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
-  // A handback that waits on the owner is judged in its step, beside its evidence; here it is
-  // named, with how the owner's press stands until it is recorded, as an answer keeps its card.
-  const handbacks = v.steps.map((s, i) => [s, i, s.assignment && standing(s.assignment, sitting)] as const).filter(([, , st]) => st && st.listed)
-    // Read only, nothing on the page is a control, so the line is named but not pressed.
-    .map(([s, i, st]) => { const name = `Handback for step ${i + 1}, ${e(s.title)}`
-      return `<p data-waiting-handback>${sitting ? `<button type="button" data-open-handback="${e(s.assignment!.entry)}">${name}</button>` : name}${st!.open || !st!.mine ? '' : `<span>· ${pressed(st!.mine)}</span>`}</p>` }).join('')
-  const waiting = mine.map(d => decision(d, shared, sitting)).join('')
-    + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('') + handbacks
+  // The briefing is the crew's own handoff and what was decided; the app writes none of it.
+  const briefing = (v.handoff ? handoff(v.handoff) : '') + decided(v.decided, shared)
+  const cards: Card[] = [...mine.map(d => ({ entry: d.entry, question: d.question, html: decision(d, shared, sitting) })),
+    ...gone.map(([k, p]) => ({ entry: k, question: p.decision?.question ?? p.question ?? '',
+      html: p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p) }))]
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
@@ -443,16 +477,16 @@ export function journalHTML(v: JournalView | null): string {
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
-    <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
-      ${waiting || '<p>Nothing.</p>'}
-      ${sitting && waiting ? '<p class="journey-note" data-asserted>What you record here is yours on this app’s word. It doesn’t start or stop any work.</p>' : ''}
-    </section>
-    <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
-      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
-    </section>
-    ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
-    ${v.handoff ? handoff(v.handoff) : ''}
-    ${decided(v.decided, shared)}
+    ${band(cards, sitting && cards.length ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : '')}
+    <div data-columns="${briefing ? 2 : 1}">
+      ${briefing ? '<div data-briefing>' + briefing + '</div>' : ''}
+      <div data-plan-column>
+        <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
+          ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
+        </section>
+        ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
+      </div>
+    </div>
     ${v.omitted ? '<p class="journey-note">Some entries aren’t shown here. The Engine’s journal has them all.</p>' : ''}
   </section>`
 }
@@ -482,4 +516,13 @@ export function journalWaiting(v: JournalView | null): string {
 // The other Voyages on Home, in the list's order, each a row like the chosen one.
 export function voyageRow(v: Listed): string {
   return icon('voyage') + `<span><strong>${e(v.title)}</strong><small>${listedLine(v.status, v.recorded)}</small></span>` + icon('chev')
+}
+
+// A Voyage's row in the rail: its status glyph, then its title. The status word is the
+// glyph's name. Only the Voyage shown says it waits on you, from the brief already read.
+const glyph = new Map<string, Icon>([['open', 'dot'], ['held', 'pause'], ['done', 'check'], ['archived', 'archive']])
+export function railVoyage(v: { title: string; status: string }, waits = false): string {
+  const words = [voyageText.get(v.status) ?? 'Unknown', waits ? 'Waits on you' : ''].filter(Boolean).join(', ')
+  return (waits ? diamond : icon(glyph.get(v.status) ?? 'voyage')) + `<span>${e(v.title)}</span>`
+    + (words ? `<span class="visually-hidden">, ${words}</span>` : '')
 }
