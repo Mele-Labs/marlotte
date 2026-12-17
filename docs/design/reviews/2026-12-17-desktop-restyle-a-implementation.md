@@ -619,6 +619,75 @@ The branch already marks 11–17 `resolved`. Correct 12 and 17, and add 18–22 
 
 I didn't write these rows: the branch belongs to the owning Job, and this record lives in crew evidence, not on the branch.
 
+## Recheck at bae8311
+
+| | |
+|---|---|
+| Date | 2026-12-17 |
+| Build | `desktop/restyle-a` at `bae8311` (one commit on `f87753c`) |
+| Input | `git diff f87753c bae8311` in `wt-restyle-a`, the renders below, the tracked record `docs/design/reviews/2026-12-17-desktop-restyle-a-implementation.md` and `findings.md` on the branch |
+| Reviewer | `ux-reviewer` subagent of the dispatching session |
+
+I viewed these renders myself: `journal-handback-compact-*`, `journal-handback-held-compact-*`, `journal-handback-wide-fieldnotes`, `invalid-answer-wide-*`, and `focus-switcher-wide-*`, `focus-crumb-wide-*`, `focus-rail-row-wide-*` in both themes. I measured alignment from `sips` crops (the band at 380, and the option rows at 8x). I ran no renders, probes or suites myself. The PNGs are dated 09:31 and the commit 09:32, so they were made from the working tree just before the commit. The diff confirms the CSS they show is what was committed.
+
+### Verdict at bae8311
+
+**Ready.** There are no Blocking or Major findings, and nothing new is broken. Findings 18 to 22 are fixed on screen, and the evidence defect is fixed. Marking all 22 `resolved` is honest under the workflow's definition (fixed, and the record names the commit). Two lines in the tracked record's Resolution section go stale with this recheck. They're editorial, not findings (see "The tracked record").
+
+### Status of findings 18–22
+
+| Finding | Status at bae8311 | Seen in |
+|---|---|---|
+| 18 handback chevron at 380 | Fixed. The chevron sits on the name's first line. "overview" wraps to the name's edge (x 95 in the 2x crop, the same as "Keep the rail…"). In the held state "· Not recorded yet" wraps to the name's edge too. At 1440 the name still starts where the decision summary does | `journal-handback-compact-*`, `journal-handback-held-compact-*`, `journal-handback-wide-fieldnotes` |
+| 19 invalid field border in Midnight | Fixed. In Midnight the field has the blue focus ring and no amber border, and "Choose an option or write an answer." is in ink, so the diamond is the band's only amber. Fieldnotes keeps its amber message and border, as intended | `invalid-answer-wide-*` |
+| 20 opened row repeats its question | Fixed. "What should the empty Voyage say?" appears once, in the summary, followed by "Asked 4:30 AM", with no rule between them. In both themes the inline first decision still shows "Keep the rail at a fixed width?" in bold. The hidden `strong#q-…` keeps its id. It uses a clip-path visually-hidden pattern, not `display: none`, so `aria-labelledby` on the form and fieldset still resolves. I read that in the code and didn't hear it: screen reader unverified | `invalid-answer-wide-*`, `journal.ts` `decision()` and `answer()`, `theme.css` |
+| 21 settled handback ink | Fixed. Under "Nothing needs you", the held handback name is in the settled ink in both themes | `journal-handback-held-compact-*` |
+| 22 radio and Recommended baseline | Fixed. At 8x the circle is centred on the x-height of "Fixed width" and "Let it resize", and "Recommended" shares the label's baseline, in both themes. This also closes 17 | `invalid-answer-wide-*` (8x crops) |
+| Evidence defect (Fieldnotes focus renders) | Fixed. All six focus PNGs have distinct md5s, and the Fieldnotes ones render in Fieldnotes. The rings show on the switcher, the "Desktop restyle" crumb and the "Crew messaging" rail row, in both themes, and none clips. The record's cause (the harness's stub profile repainted in Midnight on the window `focus` event) is plausible. I didn't re-run the harness | `focus-*-wide-*` |
+
+Code review nit B (⌘⇧D works out its target again after the overview opens): I read it in `development.ts`. It works the target out from `lastView` after `visit()`, and when nothing is waiting it now goes nowhere instead of to a stale id. That's the right behaviour. I didn't run it.
+
+### Nothing new broken
+
+- Band at 380, both themes: every rule runs the band's full width. The handback, the decision summary and their rules share edges.
+- Wide (1440) handback: the name is at the decision summary's x, and the chevron is in the glyph column. It's unchanged from f87753c.
+- I read every string in the renders I viewed. None is new or changed, and none breaks the terminology rules.
+
+### Notes, not findings
+
+- In the held state at 380, the wrapped line starts with the separator: "· Not recorded yet". It aligns correctly, but a line that opens with a middle dot reads a little odd. Optional: keep the separator with the name, so it reads "…overview ·" and the state wraps alone, or drop the dot once the state wraps. This isn't new in bae8311.
+- In an opened row, the gap from the summary to "Asked" is about 6 css px larger than from an inline question to its "Asked". It's barely visible, so I'm not raising it.
+
+### The tracked record
+
+`docs/design/reviews/2026-12-17-desktop-restyle-a-implementation.md` reads correctly. It has the first review, both rechecks copied without changes, and a Resolution section that settles each finding. Every `findings.md` row 1–22 links to `#resolution`, which exists, and each row's severity matches its finding. Two lines in Resolution should change when this recheck is folded in:
+
+1. Row 18 says "The commit 'Hang the handback glyph…', which adds this section". Name it `bae8311`, and point rows 19 to 22 to the same hash.
+2. The last line, "The reviewer's render recheck of them hasn't been run", is now stale. Replace it with "Confirmed on screen in the recheck at bae8311", and copy this section into the record as the f87753c recheck was copied.
+
+### Craftsmanship checks at bae8311
+
+| ID | Result | Screenshot | Viewport | Theme | Component | Finding | Correction |
+|---|---|---|---|---|---|---|---|
+| DC-A02 | Pass | `journal-handback-compact-*`, `journal-handback-held-compact-*` | 380 | Both | Handback glyph column, wrap edge | 18 fixed | — |
+| DC-A04 | Pass | `invalid-answer-wide-*` | 1440 | Both | Option radios, Recommended | 22 fixed | — |
+| DC-A09 | Pass | `journal-handback-held-compact-*` | 380 | Both | Settled ink | 21 fixed | — |
+| DC-A10 | Pass | `invalid-answer-wide-*`, `focus-*-wide-*` | 1440 | Both | Invalid state, focus rings | 19 fixed, defect fixed | — |
+| DC-A11 | Pass. This record has no open finding | — | — | — | — | — | — |
+
+DC-A01, DC-A03 and DC-A05 to DC-A08 aren't touched by this commit, so I didn't recheck them.
+
+### Validation at bae8311
+
+| Area | Checked | Not checked, and why |
+|---|---|---|
+| Themes | Both, for every render named | — |
+| Widths | 380 and 1440 | The 1024 and desktop handback renders exist, but I didn't view them. The 380 case is the stress case for wrapping |
+| Copy | Every string in the renders viewed | — |
+| Screen reader | The `aria-labelledby` target is still in the accessibility tree (read in the code) | Not heard. Unverified unless the owner checks it with VoiceOver |
+| Contrast | By eye | No measured ratios |
+| Behaviour | Read in the code (⌘⇧D retarget) | No probe or suite run by me |
+
 ## Resolution
 
 By the owning Job. The three reviews above were written in crew evidence, outside the repository, and are copied here unchanged apart from heading levels. The renders, `renders/index.md` and the `method/` scripts they cite stay in crew evidence and are not tracked.
@@ -629,14 +698,14 @@ By the owning Job. The three reviews above were written in crew evidence, outsid
 | 11, 13, 14, 15, 16 | resolved | `f87753c`, confirmed on screen in the recheck at f87753c |
 | 12 | resolved | Text in `f87753c`. The field border is finding 19 |
 | 17 | resolved | Carried by finding 22 |
-| 18 | resolved | The commit "Hang the handback glyph and settle the band's last recheck findings", which adds this section. The chevron is positioned outside the text, so the name and its state wrap from the name's edge. Name and state are separated by a column gap, not a margin, and the button takes the line's font, so the name matches a decision summary |
-| 19 | resolved | Same commit. In Midnight the invalid field's border is `--ink-2`. Fieldnotes is unchanged |
-| 20 | resolved | Same commit. An opened row's article has no border or top padding, and its question is visually hidden. The element keeps its id, which names the answer group |
-| 21 | resolved | Same commit. A settled handback's name inherits the settled ink |
-| 22 | resolved | Same commit. The option label is on `align-items: baseline`, and the radio is centred on the x-height. Measured in the harness at 14 px: radio centre 310.8, x-height middle about 310.9; "Recommended" and the label share the baseline at 314.6 |
+| 18 | resolved | `bae8311`, confirmed on screen in the recheck at bae8311. The chevron is positioned outside the text, so the name and its state wrap from the name's edge. Name and state are separated by a column gap, not a margin, and the button takes the line's font, so the name matches a decision summary |
+| 19 | resolved | `bae8311`, confirmed on screen in the recheck at bae8311. In Midnight the invalid field's border is `--ink-2`. Fieldnotes is unchanged |
+| 20 | resolved | `bae8311`, confirmed on screen in the recheck at bae8311. An opened row's article has no border or top padding, and its question is visually hidden. The element keeps its id, which names the answer group |
+| 21 | resolved | `bae8311`, confirmed on screen in the recheck at bae8311. A settled handback's name inherits the settled ink |
+| 22 | resolved | `bae8311`, confirmed on screen in the recheck at bae8311. The option label is on `align-items: baseline`, and the radio is centred on the x-height. Measured in the harness at 14 px: radio centre 310.8, x-height middle about 310.9; "Recommended" and the label share the baseline at 314.6 |
 
 The evidence defect at f87753c was in the render harness, not the app. Shift+Tab from the first control leaves the page, and the Tab back fires the window's `focus` event, which reloads the profile and repaints. The harness's stub profile had no theme, so the repaint fell back to Midnight. A real profile holds the chosen theme, so the app keeps it. The harness now passes the theme into the stub profile, records `data-theme` for each focus render, and fails when a render's theme doesn't match its name. The Fieldnotes focus renders were made again and differ from the Midnight ones.
 
 Code review nit B is fixed in the same commit: ⌘⇧D works out its focus target again after the overview opens, so a read that lands meanwhile no longer leaves focus on the pane.
 
-Findings 18 to 22 are fixed in code and in the implementer's renders. The reviewer's render recheck of them hasn't been run.
+Findings 18 to 22 were confirmed on screen in the recheck at bae8311, below.
