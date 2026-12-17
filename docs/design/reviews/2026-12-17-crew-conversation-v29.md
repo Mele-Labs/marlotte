@@ -552,3 +552,19 @@ No Design Lab `--shot` or `--report` run: this is an HTML mock, and no native vi
 4. Add the answer-in-flight quit row and the focus return (-21). Consider a more distinct Idle glyph (-22).
 
 None of these needs the owner. The four entries stay `open` until the owner approves the design.
+
+## Refinements (revision 4)
+
+The owner asked for these before approving. First mate accepted the five places the design departs from the D3 host plan. The UX Principal folded in the open findings in revision 4 of the mock and re-cut the references: 36 `v29-*` renders, no overflow, no page errors.
+
+| Finding | What changed |
+|---|---|
+| 4 | The diamond shows before the card's question only while an answer is owed. Once answered or closed, the question takes the tool glyph, and the outcome line carries its own |
+| 17 | May still be running ends with the event line "You pressed Stop". "Stopped by you" appears only once the stop is confirmed. Both are event lines with no glyph |
+| 18 | The card reads "Allowed once at 11:35. Outcome unknown." The Lost notice alone says nothing was resent |
+| 19 | While a role notice shows, the source line reads "Hosted on this Mac" alone. The claim notice drops its line about Needs you; its button says it |
+| 20 | "Start from the brief" is now "Start a new session", and the placeholder is "Start a new session to send a message" |
+| 21 | New answer-in-flight quit row, "Allowed once at 11:35, not yet confirmed. Quitting may leave its outcome unknown.", with its render `v29-midnight-1440-quitsent.png`. Cancel and Escape return focus to what had it before the sheet |
+| 22 | Idle is a ring crossed by a short bar, with no centre dot, so it can't read as Running. The dashed ring was not used: it already means "Done, First mate will accept" |
+
+These are routine refinements of an approved verdict, so they were not sent back for another review. Not checked: contrast, a screen reader, Reduce Motion and native renders, as before.

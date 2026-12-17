@@ -880,7 +880,7 @@ The rail gains a Crew group under Voyages. It has one row per role in the Ship's
 - The selected row keeps its glyph's own colour. Only the diamond uses `--attention`.
 - After the app reopens, every role the quit sheet listed reads Interrupted until it is resumed or restarted.
 
-**Two glyphs are added to [`status-glyphs`](#status-glyphs)**, open with this entry. Idle is a faint ring around a hollow inner ring: live, and doing nothing until you write. Unknown is a ring with a question mark, in Ink: the outcome is unknown. Lost uses Unknown, not Failed, because Marlotte doesn't know the turn failed; Failed stays for what is known to have failed, such as a session that didn't start.
+**Two glyphs are added to [`status-glyphs`](#status-glyphs)**, open with this entry. Idle is a ring crossed by a short bar, in Ink 2: live, and doing nothing until you write. It has no centre dot, so it can't be read as Running at 1x. Unknown is a ring with a question mark, in Ink: the outcome is unknown. Lost uses Unknown, not Failed, because Marlotte doesn't know the turn failed; Failed stays for what is known to have failed, such as a session that didn't start.
 
 It settles the open item "Crew in the rail" in [desktop-composition.md](desktop-composition.md#open-dont-settle-these-in-code) for roles that the desktop hosts. It needs a roster read from the Engine.
 
@@ -890,7 +890,7 @@ One page per role. Its path is Ship / Crew / role. It opens the way every page d
 
 1. A header: the 40 pt portrait, with Stop at the right while the role works; the role's name as the title below it; one line on what the role does.
 2. The state line: glyph, the state in bold, and a muted time ("since 11:20", "at 11:32").
-3. The source line, "Hosted on this Mac" and, when it holds the role, "Architecture since 09:12"; otherwise the role's standing ("Claim waiting for you", "Held by Codex · Terminal"). It discloses four rows. Runs: Claude Code on this Mac, started by Marlotte, using your Claude login. Kept: Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there. Asks you: when it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking. Role: checked when the session starts, when it resumes, and before each message you send.
+3. The source line, "Hosted on this Mac" and, when it holds the role, "Architecture since 09:12". When a role notice shows, the line reads "Hosted on this Mac" alone; the notice carries the role's standing. It discloses four rows. Runs: Claude Code on this Mac, started by Marlotte, using your Claude login. Kept: Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there. Asks you: when it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking. Role: checked when the session starts, when it resumes, and before each message you send.
 4. A role notice when there is one. It is a single box above the thread. Nothing else on the page is boxed but a permission card.
 5. The thread: messages from You and the role, each with its name and time, and quieter tool lines with their times. A running tool line has a spinner and "since".
 6. The composer, "Message" and the role's name, docked at the foot.
@@ -901,20 +901,20 @@ The state words are those in the rail table. "Supervised", "online" and "bound" 
 
 | Notice | Says | Action |
 |---|---|---|
-| Claim waiting for you | The session asked to hold the role; until the owner approves, the Engine won't take its work as the role. The code is compared in Needs you | Go to Needs you |
+| Claim waiting for you | The session asked to hold the role; until the owner approves, the Engine won't take its work as the role | Go to Needs you |
 | Doesn't hold the role | You can still talk to it; the Engine won't take its work as the role | Ask to hold Architecture |
 | Held by another session | The holder; you can still talk to this one | Move Architecture here |
 | Given to another session | Marlotte stopped this session's turn when the role moved | Move Architecture here |
 | Engine not reached | It can talk but can't record anything, and nothing is saved to send later | Try again |
 | Didn't start | Claude Code stopped before it was ready. Nothing was sent | Try again |
 | May still be running | Marlotte couldn't confirm Claude Code stopped. It sends it nothing more | Try stopping again |
-| Lost | What that turn did is unknown. Nothing was resent. Anything it already wrote stays | Start from the brief |
-| Interrupted, after the app reopens | What the role was doing is unknown. Anything it already wrote stays | Resume (primary), Start from the brief |
+| Lost | What that turn did is unknown. Nothing was resent. Anything it already wrote stays | Start a new session |
+| Interrupted, after the app reopens | What the role was doing is unknown. Anything it already wrote stays | Resume (primary), Start a new session |
 
 - Messages still send in every state where the session runs. Only the role's work in the Engine is refused.
 - "Ask to hold" and "Move here" each say under the button that the owner confirms in Needs you, and Move here says that the other session stops working as the role. The host claims the role by itself when it starts or resumes unbound; it never claims again after the role moved, until the owner presses Move here.
 - Nobody holds this shows "Nobody holds Architecture." and a primary "Start Architecture". Nothing is queued.
-- Stop reads Stopping, with a live "Stopping Architecture" line, until the process is gone. Then the state is Stopped, the thread ends "Stopped by you", and Resume (primary) and Start from the brief sit under it. A stop that can't confirm the process is gone reads "May still be running", never Stopped.
+- Stop reads Stopping, with a live "Stopping Architecture" line, until the process is gone. Then the state is Stopped, the thread ends with the event line "Stopped by you", and Resume (primary) and Start a new session sit under it. A stop that can't confirm the process is gone reads "May still be running", never Stopped, and its event line reads "You pressed Stop". Event lines sit where tool lines do but carry no glyph.
 - The composer is disabled, with the reason as its placeholder, while nobody holds the role, while starting or stopping, after it stopped or may still be running, after didn't start, after lost and after reopen.
 - With no roster the page reads "No crew yet" and offers "Start First mate". With no sign-in it reads "Sign in to talk to the crew" and offers "Sign in to Claude". Neither has an eyebrow.
 
@@ -925,10 +925,10 @@ It supersedes nothing.
 When the session wants a tool its settings don't already allow (DP-6), the request appears in the thread as the authority variant of the [action card](components.md#action-card). The card has the role's question ("Architecture asks to run a command"), the time, the exact command or path in mono, and the role's own reason, quoted.
 
 - Its answers are Deny and Allow once, of equal weight. Neither is pre-selected and there is no ⌘↵ default.
-- While it is waiting, the card takes the `--attention` border, and the role is Waiting on you in the rail and the header.
+- While it is waiting, the card takes the `--attention` border and the diamond before its question, and the role is Waiting on you in the rail and the header. Once answered, or closed without an answer, the question takes the tool glyph; the outcome line carries its own glyph.
 - Pressing an answer disables both and shows "Allowing…" or "Denying…". Marlotte's host sends the answer and keeps it; the Engine records nothing for it, so there is no Receipt.
 - Then it reads "Allowed once at 11:35 · sent, waiting for Architecture" until the session takes it, then "Allowed once at" or "Denied at" the time. Focus moves to that line.
-- If the session stops asking first: "Architecture stopped asking. Nothing was granted." If the request changed after it reached the owner: "This request changed after it reached you. Nothing was granted." If the session ended after an Allow: "Allowed once at 11:35. The session ended before it said what happened. Nothing was resent."
+- If the session stops asking first: "Architecture stopped asking. Nothing was granted." If the request changed after it reached the owner: "This request changed after it reached you. Nothing was granted." If the session ended after an Allow, the card reads "Allowed once at 11:35. Outcome unknown." and the Lost notice above says that nothing was resent.
 - Copy never says the owner approved every tool use. The source line says rules the session already has may allow tools without asking.
 - On a phone the waiting card scrolls into view above the composer.
 
@@ -936,13 +936,15 @@ It supersedes nothing.
 
 ### `quit-with-crew-working`
 
-Quitting Marlotte asks first, in a sheet, whenever a role is starting, working, waiting on you or has an answer in flight (as the enrollment plan's quit sheet does; enrollment item 20 for what Quit now does). Its title is "Quit Marlotte?". One line says how many of the crew are busy, that quitting stops them now, and that each can be resumed on reopen. It lists each such role with its portrait, name and state words: "Working · since 11:28", or "Waiting on you · since 11:34. Its request closes unanswered." Cancel is the default and Escape cancels. Focus stays in the sheet. The other button is "Stop crew and quit". When no role is busy, Marlotte quits without asking.
+Quitting Marlotte asks first, in a sheet, whenever a role is starting, working, waiting on you or has an answer in flight (as the enrollment plan's quit sheet does; enrollment item 20 for what Quit now does). Its title is "Quit Marlotte?". One line says how many of the crew are busy, that quitting stops them now, and that each can be resumed on reopen. It lists each such role with its portrait, name and state words: "Working · since 11:28", or "Waiting on you · since 11:34. Its request closes unanswered." For an answer still in flight: "Allowed once at 11:35, not yet confirmed. Quitting may leave its outcome unknown." Cancel is the default and Escape cancels; both return focus to whatever had it before the sheet. Focus stays in the sheet while it is open. The other button is "Stop crew and quit". When no role is busy, Marlotte quits without asking.
 
 It supersedes nothing.
 
 Settled on 17 Dec 2026, relayed by First mate: the crew uses the owner's own Claude login, a deliberate host option labelled "Using your Claude login", never a silent fallback. The Runs row and the sign-in page say so.
 
-Still open, and not for code to settle: whether the role-less Conversations route stays in the rail; portraits for roles that have none; "Hosted on this Mac" against the D3 plan's "Hosted in this desktop".
+Settled on 17 Dec 2026 by the owner: the source line reads "Hosted on this Mac", not the D3 plan's "Hosted in this desktop". The same day First mate accepted the five places this entry departs from the D3 plan: that label; claims approved in Needs you behind "Go to Needs you"; Interrupted drawn with the Blocked slash; Resume offered after Stop; Lost drawn with the new Unknown glyph. The owner asked for the review's refinements before approving; they are folded in, and the four entries stay open until the owner approves them.
+
+Still open, and not for code to settle: whether the role-less Conversations route stays in the rail; portraits for roles that have none.
 
 ## Focus validation (version 1)
 
