@@ -79,6 +79,7 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
                 "crew_message",
                 "crew_message_state",
                 "crew_owner",
+                "crew_owner_replaced",
                 "crew_role",
                 "crew_thread",
                 "crew_thread_party"

@@ -222,6 +222,76 @@ fn s4_a_store_upgraded_before_the_owner_row_existed_gets_one_on_its_next_start()
     assert_eq!(owner_row(dir.path()), Some(sha256_hex(again.as_bytes())));
 }
 
+/// What each start that replaced the owner token left: the kept rows' reasons, and the events' data.
+fn replacements(home: &Path) -> (Vec<String>, Vec<Value>) {
+    let conn = Connection::open(home.join("fleet.sqlite")).unwrap();
+    let mut stmt = conn.prepare("SELECT reason FROM crew_owner_replaced ORDER BY rowid").unwrap();
+    let kept = stmt.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+    let mut stmt = conn.prepare("SELECT data FROM events WHERE type = 'crew.owner_replaced' ORDER BY seq").unwrap();
+    let events = stmt
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|data| serde_json::from_str(&data.unwrap()).unwrap())
+        .collect();
+    (kept, events)
+}
+
+#[test]
+fn s4_a_token_file_an_editor_gave_a_trailing_newline_is_still_the_owners() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(Engine::open(dir.path()).unwrap());
+    let token = owner_token(dir.path());
+    fs::write(dir.path().join("owner.token"), format!("{token}\n")).unwrap();
+
+    let engine = Engine::open(dir.path()).unwrap();
+    // Compared without printing: a failure must not show a token.
+    assert!(owner_token(dir.path()) == format!("{token}\n"), "the file is left as it is");
+    assert!(owner_row(dir.path()) == Some(sha256_hex(token.as_bytes())), "not replaced");
+    // A client trims what it reads, as the header path does.
+    let trimmed = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.as_bytes()) }, Some(501));
+    assert!(call(&engine, &trimmed, "crew.roles", json!({}), None).ok);
+    assert_eq!(replacements(dir.path()), (vec![], vec![]), "nothing replaced, nothing recorded");
+}
+
+#[test]
+fn s4_every_replacement_of_the_owner_token_is_kept_with_its_time_and_reason_and_announced() {
+    let dir = tempfile::tempdir().unwrap();
+    drop(Engine::open(dir.path()).unwrap());
+    assert_eq!(replacements(dir.path()), (vec![], vec![]), "the first token is made, not replaced");
+
+    // The file lost, a different file, then the row lost.
+    fs::remove_file(dir.path().join("owner.token")).unwrap();
+    drop(Engine::open(dir.path()).unwrap());
+    fs::write(dir.path().join("owner.token"), "0".repeat(64)).unwrap();
+    drop(Engine::open(dir.path()).unwrap());
+    Connection::open(dir.path().join("fleet.sqlite")).unwrap().execute("DELETE FROM crew_owner", []).unwrap();
+    drop(Engine::open(dir.path()).unwrap());
+    // A start where they agree records nothing.
+    drop(Engine::open(dir.path()).unwrap());
+
+    let (kept, events) = replacements(dir.path());
+    assert_eq!(kept, ["no_file", "mismatch", "no_row"]);
+    assert_eq!(events, [json!({ "reason": "no_file" }), json!({ "reason": "mismatch" }), json!({ "reason": "no_row" })]);
+    let conn = Connection::open(dir.path().join("fleet.sqlite")).unwrap();
+    let times: Vec<i64> = conn
+        .prepare("SELECT at FROM crew_owner_replaced")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert!(times.iter().all(|at| *at > 1_700_000_000), "{times:?}");
+    // Kept: the store refuses to change or remove them.
+    assert!(conn.execute("DELETE FROM crew_owner_replaced", []).is_err());
+    assert!(conn.execute("UPDATE crew_owner_replaced SET reason = 'mismatch'", []).is_err());
+    // No token or hash in what is kept.
+    let token = owner_token(dir.path());
+    let dumped: String = conn
+        .query_row("SELECT group_concat(at || reason) FROM crew_owner_replaced", [], |r| r.get(0))
+        .unwrap();
+    assert!(!dumped.contains(&token) && !dumped.contains(&sha256_hex(token.as_bytes())[..16]));
+}
+
 #[test]
 fn a_home_where_the_token_cannot_be_written_does_not_open() {
     let dir = tempfile::tempdir().unwrap();

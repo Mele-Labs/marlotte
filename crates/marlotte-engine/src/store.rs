@@ -151,12 +151,22 @@ BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 #[cfg(crew_messaging)]
 const CREW_MESSAGING: &str = r#"
 -- The owner's credential: one row, its token's hash. marlotte-fleetd writes it when it applies this migration,
--- and replaces it only when the token file was never written (plan §3.13.6).
+-- and replaces it on a start where the row or owner.token is missing or they disagree (plan §3.13.6).
 CREATE TABLE crew_owner (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     token_sha256 TEXT NOT NULL CHECK (length(token_sha256) = 64),
     made_at INTEGER NOT NULL
 );
+
+-- Each start that replaced the owner token: when and why, never the token or its hash. Kept for good.
+CREATE TABLE crew_owner_replaced (
+    at INTEGER NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN ('no_row', 'no_file', 'mismatch'))
+);
+CREATE TRIGGER crew_owner_replaced_never_changes BEFORE UPDATE ON crew_owner_replaced
+BEGIN SELECT RAISE(ABORT, 'Owner token replacements are kept as they were written.'); END;
+CREATE TRIGGER crew_owner_replaced_never_goes BEFORE DELETE ON crew_owner_replaced
+BEGIN SELECT RAISE(ABORT, 'Owner token replacements are kept as they were written.'); END;
 
 -- A role is a slot in a Ship, not a caller: a lowercase slug, unique in the Ship. Kept for the Ship's life.
 CREATE TABLE crew_role (
@@ -373,6 +383,11 @@ pub(crate) const BACKUPS: &str = "backups";
 pub(crate) const EVENTS_PRUNED_THROUGH: &str = "events_pruned_through";
 
 pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
+    open_reporting(path).map(|(conn, _)| conn)
+}
+
+/// As [`open`], also saying why this start replaced the owner token, if it did (schema 5; `None` otherwise).
+pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static str>), EngineError> {
     let mut conn = Connection::open(path).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
@@ -389,8 +404,10 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     // Schema 5's owner token: written after the migration commits, or remade when a start stopped before it was,
     // or when the store was upgraded before the owner row existed (plan §3.13.6).
     #[cfg(crew_messaging)]
-    crate::registry::settle_owner(&conn, path.parent().unwrap_or(Path::new(".")), _made)?;
-    Ok(conn)
+    let replaced = crate::registry::settle_owner(&conn, path.parent().unwrap_or(Path::new(".")), _made)?;
+    #[cfg(not(crew_messaging))]
+    let replaced = None;
+    Ok((conn, replaced))
 }
 
 /// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].

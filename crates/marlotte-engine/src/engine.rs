@@ -260,6 +260,9 @@ pub struct Engine {
     /// Refusal receipts for bad credentials this minute (crew-messaging plan K5).
     #[cfg(crew_messaging)]
     refusals: Mutex<crate::registry::RefusalBound>,
+    /// Why this start replaced the owner token, if it did.
+    #[cfg(crew_messaging)]
+    owner_replaced: Option<&'static str>,
     /// A test's seam: run once after the caller is resolved and before the write transaction begins, so a test can
     /// land another Engine's commit exactly there.
     #[cfg(all(test, crew_messaging))]
@@ -272,12 +275,19 @@ impl Engine {
         Self::open_with_clock(home, Arc::new(SystemClock))
     }
 
+    /// Why this start replaced the owner token (`no_row`, `no_file` or `mismatch`), if it did, for
+    /// marlotte-fleetd to log. The same is kept in the store and announced as `crew.owner_replaced`.
+    #[cfg(crew_messaging)]
+    pub fn owner_replaced(&self) -> Option<&'static str> {
+        self.owner_replaced
+    }
+
     /// As [`Engine::open`], reading the time from `clock`.
     pub fn open_with_clock(home: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Result<Self, EngineError> {
         let home = home.into();
         DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
-        let db = store::open(&home.join("fleet.sqlite"))?;
+        let (db, _owner_replaced) = store::open_reporting(&home.join("fleet.sqlite"))?;
         #[cfg(voyage_offline)]
         crew::open(&db)?;
         Ok(Self {
@@ -293,6 +303,8 @@ impl Engine {
             fleetd_sha256: None,
             #[cfg(crew_messaging)]
             refusals: Mutex::default(),
+            #[cfg(crew_messaging)]
+            owner_replaced: _owner_replaced,
             #[cfg(all(test, crew_messaging))]
             before_write: Mutex::new(None),
         })

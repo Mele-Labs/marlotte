@@ -185,6 +185,14 @@ pub struct ReleasedData {
     pub reason: String,
 }
 
+/// `crew.owner_replaced` data: why a start replaced the owner token. Never the token or its hash.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct OwnerReplacedData {
+    /// `no_row`, `no_file` or `mismatch`.
+    pub reason: String,
+}
+
+pub const CREW_OWNER_REPLACED: &str = "crew.owner_replaced";
 pub const CREW_CLAIMED: &str = "crew.claimed";
 pub const CREW_BOUND: &str = "crew.bound";
 pub const CREW_RELEASED: &str = "crew.released";

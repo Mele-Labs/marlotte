@@ -13,6 +13,7 @@ const HASH_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 
 const CREW_TABLES: &[&str] = &[
     "crew_owner",
+    "crew_owner_replaced",
     "crew_role",
     "crew_claim",
     "crew_binding",

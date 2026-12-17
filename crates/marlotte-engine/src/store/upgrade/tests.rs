@@ -254,6 +254,7 @@ fn write_after_upgrade(home: &Path) {
     #[cfg(crew_messaging)]
     conn.execute_batch(&format!(
         "UPDATE crew_owner SET token_sha256 = '{h}', made_at = 2;
+         INSERT INTO crew_owner_replaced (at, reason) VALUES (2, 'mismatch');
          INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
              VALUES ('cr_1', 'marlotte', 'first-mate', 'First mate', 'person:owner', 2);
          INSERT INTO crew_claim (id, role, provider, harness, label, token_sha256, claimed_by, claimed_at, state, decided_at)
@@ -310,7 +311,7 @@ fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
     }
     #[cfg(crew_messaging)]
     for table in [
-        "crew_owner", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
+        "crew_owner", "crew_owner_replaced", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
         "crew_message_state", "crew_agreement",
     ] {
         assert_eq!(rows(table).len(), 1, "{table}");

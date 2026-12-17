@@ -149,6 +149,7 @@ fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> Ex
 /// cannot start says why in `<home>/fleet.refused` as well as `fleet.log`, for the client waiting on it; an Engine that
 /// starts removes it. One that refuses its store, as newer or as failing to migrate, also exits 0, so the login item
 /// does not restart it.
+#[allow(unexpected_cfgs)]
 fn run() -> ExitCode {
     let home = match default_home() {
         Ok(home) => home,
@@ -183,7 +184,17 @@ fn run() -> ExitCode {
     let build = build_of(exe.as_deref().unwrap_or(Path::new("")), option_env!("MARLOTTE_COMMIT"));
     let sha256 = exe.as_deref().and_then(|exe| sha256_hex(exe).ok());
     let engine = match Engine::open(&home) {
-        Ok(engine) => Arc::new(engine.with_build(build, sha256)),
+        Ok(engine) => {
+            #[cfg(crew_messaging)]
+            if let Some(reason) = engine.owner_replaced() {
+                // The reason only: never the token or its hash. Kept in the store too, as crew.owner_replaced.
+                log(format!(
+                    "The owner token in {} was replaced ({reason}). Clients holding the old one must read owner.token again.",
+                    home.display()
+                ));
+            }
+            Arc::new(engine.with_build(build, sha256))
+        }
         Err(e) => {
             let reason = format!("The Engine could not open its store in {}: {}", home.display(), e.message);
             let exit = refuse(&home, reason);

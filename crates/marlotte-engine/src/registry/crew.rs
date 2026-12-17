@@ -9,11 +9,12 @@ use std::path::Path;
 use marlotte_engine_api::{
     BindClaim, Bound, BoundData, Caller, CallerKind, ClaimRole, Claimed, ClaimedData, Credential, EngineError,
     ErrorCode, Grants, ListRoles, PendingClaim, Permission, Preset, Ref, RegisterRole, Registered, ReleaseBinding,
-    Released, ReleasedData, RoleHolder, RoleShown, Roles, CREW_BOUND, CREW_CLAIMED, CREW_RELEASED, PRESETS,
+    OwnerReplacedData, Released, ReleasedData, RoleHolder, RoleShown, Roles, CREW_BOUND, CREW_CLAIMED,
+    CREW_OWNER_REPLACED, CREW_RELEASED, PRESETS,
 };
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::clock::rfc3339;
+use crate::clock::{rfc3339, unix};
 use crate::engine::Ctx;
 use crate::ids::ulid;
 use crate::store::Internal;
@@ -50,30 +51,42 @@ pub(crate) fn insert_owner(tx: &Connection, token: &str) -> rusqlite::Result<()>
 }
 
 /// After the store is open at schema 5: writes the token the migration made, or, when the owner row is missing
-/// (a store upgraded before it existed) or does not match `owner.token` (a start that stopped between the commit
-/// and the file), makes a new token, replaces the row and writes the file. The old hash is gone from that commit
-/// on. Without a matching row and file the Engine does not open, so a store is never left without an owner.
-pub(crate) fn settle_owner(conn: &Connection, home: &Path, made: Option<String>) -> Result<(), EngineError> {
+/// (a store upgraded before it existed), `owner.token` is missing, or they disagree (a start that stopped between
+/// the commit and the file, or a file someone changed), makes a new token, replaces the row and writes the file.
+/// The old hash is gone from that commit on. Without a matching row and file the Engine does not open, so a store
+/// is never left without an owner. The file is compared trimmed, so an editor's trailing newline is not a change.
+///
+/// Every replacement is kept in `crew_owner_replaced` and announced as `crew.owner_replaced` in the same commit,
+/// and the reason is returned for marlotte-fleetd to log. This guards against mix-ups, such as a file restored
+/// from another home or edited by hand. It does not stop code running as the same macOS user, which can read the
+/// token or delete the file and restart the Engine to be given a new one (K6 stays open).
+pub(crate) fn settle_owner(conn: &Connection, home: &Path, made: Option<String>) -> Result<Option<&'static str>, EngineError> {
     if let Some(token) = made {
-        return write_token(home, &token);
+        return write_token(home, &token).map(|()| None);
     }
     let row: Option<String> = conn
         .query_row("SELECT token_sha256 FROM crew_owner WHERE singleton = 1", [], |r| r.get(0))
         .optional()
         .internal()?;
-    if let (Some(row), Ok(file)) = (&row, fs::read(home.join(OWNER_TOKEN))) {
-        if sha256_hex(&file) == *row {
-            return Ok(());
-        }
-    }
+    let reason = match (&row, fs::read(home.join(OWNER_TOKEN))) {
+        (Some(row), Ok(file)) if sha256_hex(file.trim_ascii()) == *row => return Ok(None),
+        (None, _) => "no_row",
+        (Some(_), Err(_)) => "no_file",
+        (Some(_), Ok(_)) => "mismatch",
+    };
     let token = new_token()?;
-    conn.execute(
+    let now = time::OffsetDateTime::now_utc();
+    let tx = conn.unchecked_transaction().internal()?;
+    tx.execute(
         "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, ?1, ?2)
          ON CONFLICT (singleton) DO UPDATE SET token_sha256 = excluded.token_sha256, made_at = excluded.made_at",
-        params![sha256_hex(token.as_bytes()), now_unix()],
+        params![sha256_hex(token.as_bytes()), unix(now)],
     )
     .internal()?;
-    write_token(home, &token)
+    tx.execute("INSERT INTO crew_owner_replaced (at, reason) VALUES (?1, ?2)", params![unix(now), reason]).internal()?;
+    crate::events::emit(&tx, now, CREW_OWNER_REPLACED, 1, None, &OwnerReplacedData { reason: reason.to_owned() })?;
+    tx.commit().internal()?;
+    write_token(home, &token).map(|()| Some(reason))
 }
 
 /// Writes `owner.token`, readable by the owner alone, through a new file renamed into place, then syncs the home.

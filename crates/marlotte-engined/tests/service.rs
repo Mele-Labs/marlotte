@@ -563,3 +563,33 @@ async fn start_if_missing_starts_the_built_binary_which_stops_cleanly_on_sigterm
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
 }
+
+#[allow(unexpected_cfgs)]
+mod gated {
+    #[cfg(crew_messaging)]
+    mod crew {
+        use super::super::*;
+
+        #[tokio::test]
+        async fn s4_a_start_that_replaces_the_owner_token_says_so_in_fleet_log_without_the_token() {
+            let (_dir, home) = short_home();
+            drop(Engine::open(&home).unwrap());
+            let old = std::fs::read_to_string(home.join("owner.token")).unwrap();
+            std::fs::remove_file(home.join("owner.token")).unwrap();
+
+            let client = EngineClient::at(&home);
+            let Started::Spawned { pid } = client.start_if_missing(Some(Path::new(ENGINED))).await.unwrap() else {
+                panic!("nothing else runs on this home");
+            };
+            let _daemon = Daemon(pid);
+            let log = std::fs::read_to_string(home.join("fleet.log")).unwrap();
+            let new = std::fs::read_to_string(home.join("owner.token")).unwrap();
+            assert!(new != old, "a new token");
+            assert!(log.contains("was replaced (no_file)."), "the reason is logged");
+            let hashes = [old.as_str(), new.as_str()].map(|t| marlotte_engine::registry::sha256_hex(t.as_bytes()));
+            for secret in [&old, &new, &hashes[0], &hashes[1]] {
+                assert!(!log.contains(secret.as_str()), "no token or hash in fleet.log");
+            }
+        }
+    }
+}
