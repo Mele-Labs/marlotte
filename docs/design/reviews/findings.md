@@ -224,3 +224,19 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-return-10 | Minor | Sitting focus after a press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-11 | Suggestion | Sitting reason label | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
 | UXR-20261217-return-12 | Minor | Voyage Waiting on you with a pending press | resolved | Desktop | [Implementation](2026-12-17-voyage-return-implementation.md#resolution) |
+| UXR-20261217-briefing-v28-1 | Blocking | A-011 gate and the Reported done ring | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-2 | Blocking | Acceptance page Checked glyph in references | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-3 | Blocking | Voyage overview stacking order | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-4 | Major | Stale line and reference sample times | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-5 | Major | ⌘⇧D on Home with only acceptances waiting | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-6 | Major | Mock rail names "In motion" | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-7 | Major | Accept line copy | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-8 | Major | A-011 gate across entries and references | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-9 | Minor | pt units and diamond name | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-10 | Minor | Neutral chips and outcome glyph in ledger md and JSON | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-11 | Minor | "Inspector" in the Checked sample | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-12 | Minor | Acceptance sticky footer over the textarea | declined | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-13 | Minor | Mock nothing-waiting overview, step 4 | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-14 | Minor | Narrow-window cross-reference and v28 index entries | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-15 | Minor | Mock nothing-waiting overview after the step 4 fix | open | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
+| UXR-20261217-briefing-v28-16 | Minor | sitting-shortcut acceptance-only rule | resolved | UX Principal, design/briefing-v28 | [Proposal](2026-12-17-briefing-v28.md) |
