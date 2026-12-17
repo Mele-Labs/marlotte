@@ -163,12 +163,12 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
 fn migrate(conn: &mut Connection, path: &Path) -> Result<(), EngineError> {
     let version = schema(conn)?;
     if RESERVED.contains(&version) {
-        return Err(EngineError::internal(format!(
+        return Err(EngineError::refused("schema_reserved", format!(
             "fleet.sqlite has schema {version}, the number Marlotte keeps for the qualified-read store, so this Engine does not open it."
         )));
     }
     if version > LATEST {
-        return Err(EngineError::internal(format!(
+        return Err(EngineError::refused("schema_newer", format!(
             "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
         )));
     }
@@ -179,26 +179,34 @@ fn migrate(conn: &mut Connection, path: &Path) -> Result<(), EngineError> {
     let tables: i64 = conn
         .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
         .internal()?;
-    if tables > 0 {
-        back_up(conn, path, version)?;
-    }
-    for (to, sql) in pending {
-        let tx = conn.transaction().internal()?;
-        tx.execute_batch(sql).internal()?;
-        tx.pragma_update(None, "user_version", to).internal()?;
-        tx.commit().internal()?;
-    }
-    Ok(())
+    let backup = if tables > 0 { Some(back_up(conn, path, version)?) } else { None };
+    // Every pending migration in one transaction, so a failure leaves the store as it was.
+    let applied = (|| {
+        let tx = conn.transaction()?;
+        for (to, sql) in pending {
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", to)?;
+        }
+        tx.commit()
+    })();
+    applied.map_err(|e| {
+        let kept = backup.map(|b| format!(" The backup {} is kept.", b.display())).unwrap_or_default();
+        not_moved(version, format!("its migration failed ({e}).{kept}"))
+    })
+}
+
+/// The Engine's refusal to migrate. It changed nothing, so it stays down until a person acts, rather than retrying.
+fn not_moved(version: u32, why: String) -> EngineError {
+    EngineError::refused(
+        "migration_refused",
+        format!("The Engine did not move fleet.sqlite from schema {version} to {LATEST}: {why} Nothing was changed."),
+    )
 }
 
 /// Checks the store, copies it consistently to `backups/fleet-schema<version>-<ulid>.sqlite` and checks the copy.
 /// The check comes first, so a store the Engine refuses leaves no copy behind on each restart.
 fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, EngineError> {
-    let refuse = |why: String| {
-        EngineError::internal(format!(
-            "The Engine did not move fleet.sqlite from schema {version} to {LATEST}: {why} Nothing was changed."
-        ))
-    };
+    let refuse = |why: String| not_moved(version, why);
     if let Some(problem) = integrity(conn).map_err(|e| refuse(format!("its integrity check could not run ({e}).")))? {
         return Err(refuse(format!("it failed its integrity check ({problem}).")));
     }
@@ -498,6 +506,7 @@ mod tests {
         // Something other than a folder where the backups go.
         std::fs::write(dir.path().join(BACKUPS), "in the way").unwrap();
         let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "migration_refused");
         assert!(error.message.contains("could not back up"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert_eq!(version_of(&path), 1);
@@ -533,8 +542,28 @@ mod tests {
         Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
         let error = open(&path).unwrap_err();
         assert!(error.message.contains("newer than this Engine knows"), "{}", error.message);
+        assert_eq!(error.details["reason"], "schema_newer");
         assert_eq!(version_of(&path), 99);
         assert!(backups(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_migration_that_fails_partway_changes_nothing_and_keeps_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        // A table in the way of a later migration, so the earlier ones would already have run.
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "migration_refused", "{}", error.message);
+        assert!(error.message.contains("Nothing was changed"), "{}", error.message);
+        assert!(error.message.contains(BACKUPS), "names the backup it kept: {}", error.message);
+        assert_eq!(version_of(&path), 1);
+        let conn = Connection::open(&path).unwrap();
+        let call: Option<i64> = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('idempotency') WHERE name = 'call'", [], |row| row.get(0))
+            .ok();
+        assert_eq!(call, Some(0), "schema 2's column was rolled back with the rest");
+        assert_eq!(backups(dir.path()).len(), 1);
     }
 
     #[test]
@@ -546,6 +575,7 @@ mod tests {
         Connection::open(&path).unwrap().pragma_update(None, "user_version", 3).unwrap();
         let error = open(&path).unwrap_err();
         assert!(error.message.contains("schema 3"), "{}", error.message);
+        assert_eq!(error.details["reason"], "schema_reserved");
         assert_eq!(version_of(&path), 3);
     }
 

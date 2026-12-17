@@ -226,6 +226,25 @@ async fn a_store_from_a_newer_engine_is_refused_and_the_client_says_why() {
     assert!(home.join(REFUSED_FILE).exists());
 }
 
+#[test]
+fn an_engine_that_refuses_its_store_stays_down_instead_of_restarting() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    // The login item restarts only an Engine that exits with a failure, so a refusal exits 0 and says why instead.
+    assert!(status.success(), "{status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    assert!(reason.contains("newer than this Engine knows"), "{reason}");
+    assert!(!home.join("fleet.sock").exists());
+}
+
 #[tokio::test]
 async fn a_successful_start_removes_an_earlier_refusal() {
     let (_dir, home) = short_home();
