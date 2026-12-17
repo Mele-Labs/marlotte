@@ -2171,7 +2171,13 @@ main-host.development {
 .development [data-journal] [data-diamond] { display: inline-flex; color: var(--attention); }
 .development [data-journal] [data-waiting] > article { border: 0; padding-inline: 0; }
 .development [data-journal] [data-needs-rows] { margin-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
-.development [data-journal] [data-needs-rows] > :is(details[data-needs-row], [data-waiting-handback]) { border-bottom: var(--talk-rule) solid var(--divider); }
+.development [data-journal] [data-needs-rows] > :is([data-needs-row], [data-waiting-handback]) { border-bottom: var(--talk-rule) solid var(--divider); }
+/* A decision under the first is one line that opens the Sitting on it, its glyph hung as a handback's is. */
+.development [data-journal] p[data-needs-row] { position: relative; margin: 0; padding-block: var(--talk-space-8); padding-inline-start: 1.06em; }
+.development [data-journal] p[data-needs-row] > svg { position: absolute; inset-inline-start: 0; top: calc(var(--talk-space-8) + (1lh - 1em) / 2); width: 1em; height: 1em; color: var(--ink-2); }
+.development [data-journal] :is(p[data-needs-row], article[data-step], [data-review] h2) button { min-height: 0; padding: 0; font: inherit; color: var(--ink); text-align: start; background: none; border: 0; }
+.development [data-journal] article[data-step] button[data-open-step] { font-weight: 600; justify-self: start; }
+.development [data-journal] :is(p[data-needs-row], article[data-step], [data-review] h2) button:hover { text-decoration: underline; text-underline-offset: .2em; }
 .development [data-journal] details[data-needs-row] > summary { color: var(--ink); }
 /* Opened, a row's summary already asks the question: no rule under it, and the question once.
    The hidden question keeps its id, which names the answer group. */
@@ -2231,7 +2237,7 @@ main-host.development {
   .development [data-journal] article[data-step] > div { display: contents; }
   .development [data-journal] article[data-step] > div > *,
   .development [data-journal] article[data-step] > details { grid-column: 2 / -1; }
-  .development [data-journal] article[data-step] > div > strong { grid-column: 2; grid-row: 1; }
+  .development [data-journal] article[data-step] > div > [data-open-step] { grid-column: 2; grid-row: 1; }
   .development [data-journal] article[data-step] .phase { grid-column: 3; grid-row: 1; }
   .development [data-journal] article[data-step] .step-number { grid-row: 1; }
 }
@@ -2242,7 +2248,7 @@ main-host.development {
   .development [data-journal] article[data-step] > div { display: contents; }
   .development [data-journal] article[data-step] > div > *,
   .development [data-journal] article[data-step] > details { grid-column: 2; order: 2; }
-  .development [data-journal] article[data-step] > div > strong { order: 0; }
+  .development [data-journal] article[data-step] > div > [data-open-step] { order: 0; }
   .development [data-journal] article[data-step] .step-number { grid-row: 1; order: 0; }
   .development [data-journal] article .phase { grid-column: 2; order: 1; max-width: none; justify-self: start; margin-top: var(--talk-space-4); }
 }
@@ -2309,3 +2315,57 @@ main-host.development {
 [data-theme=midnight] .development [data-journal] [data-waiting] [data-sitting-state][data-final] strong { color: var(--failure); }
 .development [data-journal] textarea[aria-invalid=true] { border-color: var(--attention); }
 [data-theme=midnight] .development [data-journal] [data-waiting] textarea[aria-invalid=true] { border-color: var(--ink-2); }
+
+/* The Sitting: the open decisions, longest waiting first, beside the chosen one's card.
+   Stacked, list above card, once the pane is under 768; at a phone's width the list
+   folds into one row that names the chosen question and the count. */
+.development [data-view=sitting] [data-sitting-columns="2"] { display: grid; grid-template-columns: minmax(15em, 1fr) minmax(0, 2fr); gap: var(--desk-gap); align-items: start; margin-top: var(--talk-space-16); }
+.development [data-view=sitting] [data-sitting-columns="1"] { margin-top: var(--talk-space-16); }
+@container overview (max-width: 47.99em) {
+  .development [data-view=sitting] [data-sitting-columns="2"] { grid-template-columns: minmax(0, 1fr); gap: var(--talk-space-24); }
+}
+.development [data-sitting-list] { display: flex; flex-direction: column; gap: var(--talk-rule); margin: 0; padding: 0; list-style: none; }
+.development [data-journal] [data-sitting-list] li { margin: 0; }
+.development [data-sitting-list] button, .development [data-sitting-fold] {
+  display: grid; grid-template-columns: var(--desk-glyph) minmax(0, 1fr) auto; gap: var(--talk-space-8); align-items: start; width: 100%; min-height: var(--desk-row);
+  padding: var(--talk-space-6) var(--talk-space-10); font: inherit; color: var(--ink-2); text-align: start; background: none; border: 0; border-radius: var(--r-sm);
+}
+.development [data-sitting-list] button:hover { background: var(--elevated); color: var(--ink); }
+.development [data-sitting-list] button[aria-current] { background: var(--selection); color: var(--ink); }
+.development [data-sitting-list] button:focus-visible, .development [data-sitting-fold]:focus-visible { outline: var(--pref-ring) solid var(--focus); outline-offset: calc(-1 * var(--pref-ring)); }
+.development :is([data-sitting-list], [data-sitting-fold]) svg { width: var(--desk-glyph); height: var(--desk-glyph); margin-top: calc((1lh - var(--desk-glyph)) / 2); color: var(--muted); }
+.development [data-sitting-list] :is([data-row-state=waiting], [data-row-state=refused]) svg { color: var(--attention); }
+.development [data-sitting-list] [data-row-state=recording] svg { color: var(--primary); }
+.development [data-sitting-fold] { display: none; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); color: var(--ink); }
+.development [data-sitting-fold] > span:not([data-count]) { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.development [data-sitting-fold] [data-count] { color: var(--attention); font-size: .91em; }
+.development [data-sitting-fold][aria-expanded=true] svg { scale: 1 -1; }
+@container overview (max-width: 30em) {
+  .development [data-sitting-fold] { display: grid; }
+  .development [data-sitting-list] { margin-top: var(--talk-space-4); }
+  .development [data-sitting-list]:not([data-unfolded]) { display: none; }
+}
+.development [data-view=sitting] [data-sitting-card] { display: block; padding: 0; border: 0; }
+.development [data-view=sitting] [data-sitting-card] h2 { margin: 0; font-size: 1.25em; }
+.development [data-view=sitting] [data-sitting-card] h2:focus { outline: 0; }
+.development [data-view=sitting] [data-sitting-card] [data-answer] { max-width: none; }
+/* Options are full-width rows; the chosen one takes the primary edge. */
+.development [data-view=sitting] [data-sitting-card] [data-answer] fieldset label { padding: var(--talk-space-10) var(--talk-space-12); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); color: var(--ink); font-size: 1em; }
+.development [data-view=sitting] [data-sitting-card] [data-answer] fieldset label:has(:checked) { border-color: var(--primary); }
+.development [data-view=sitting] [data-sitting-card] [data-answer] fieldset input[type=radio] { margin-top: calc((1lh - 1em) / 2); }
+.development [data-view=sitting] [data-sitting-card] [data-asserted] { margin-top: var(--talk-space-16); }
+.development [data-view=sitting] [data-sitting-side] [data-nothing] { padding: var(--talk-space-6) var(--talk-space-10); }
+/* The rail's Sitting: its count where a row's trailing mark goes. */
+.development nav [data-view=sitting] [data-count] { color: var(--attention); font: var(--desk-label); }
+
+/* A step, and the Review: read at the reading width. */
+.development .journey[data-journal=ready]:is([data-view=step], [data-view=review]) { max-width: var(--desk-width); }
+.development [data-view=step] > [data-meta] { margin-top: 0; }
+.development [data-view=step] > details[data-evidence] { margin-top: var(--talk-space-16); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-view=review] [data-reviews] { display: flex; flex-direction: column; gap: var(--talk-space-16); margin-top: var(--talk-space-16); }
+.development [data-view=review] article[data-review] { display: block; padding: var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--desk-band-radius); }
+.development [data-view=review] article[data-review] > [data-review-head] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--talk-space-10); align-items: start; }
+.development [data-view=review] article[data-review] > [data-review-head] .face { width: var(--desk-face); height: var(--desk-face); border-radius: 0; object-fit: contain; }
+.development [data-view=review] article[data-review] > [data-review-head] [data-monogram] { display: grid; place-content: center; border-radius: 50%; background: var(--selection); color: var(--ink-2); font: var(--desk-monogram); }
+.development [data-view=review] article[data-review] h2 { margin: 0; font-size: 1em; }
+.development [data-view=review] article[data-review] [data-receipts] { margin-top: var(--talk-space-12); border-top: var(--talk-rule) solid var(--divider); }

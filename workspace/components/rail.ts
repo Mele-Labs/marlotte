@@ -84,7 +84,8 @@ export function attachRail(tree: HTMLElement) {
 // The top row past the Ship switcher: Ship / Voyage / view in the journal, where the
 // Voyage crumb opens its overview, and Ship / place in the other modes.
 export type Mode = 'journal' | 'operator' | 'buildPlan' | 'labels'
-export function trail(mode: Mode, voyage: string): { crumb?: string; current: string } {
-  if (mode === 'journal') return { crumb: voyage, current: 'Overview' }
+// In a Voyage, the last part names the view: Overview, Sitting, Review or the step's title.
+export function trail(mode: Mode, voyage: string, view = 'Overview'): { crumb?: string; current: string } {
+  if (mode === 'journal') return { crumb: voyage, current: view }
   return { current: mode === 'operator' ? 'Voyage' : mode === 'buildPlan' ? 'Build Marlotte' : 'Page labels' }
 }

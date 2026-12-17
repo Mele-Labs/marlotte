@@ -1,5 +1,5 @@
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, journalWaiting, needsYouShortcut, railVoyage, voyageRow, type JournalView } from '../components/journal'
+import { journalHTML, journalRow, journalTitle, journalWaiting, needsYouShortcut, railReview, railSitting, railVoyage, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { attachRail, expand, railOpen, railOverview, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
@@ -1071,19 +1071,28 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   rail.dataset.journeyRow = ''
   rail.setAttribute('aria-describedby', 'rail-voyages')
   rail.innerHTML = entry.innerHTML
-  const overview = document.createElement('li')
+  // The open Voyage's views in the rail: Overview, the Sitting while a decision waits, and Review.
+  const views = { overview: document.createElement('li'), sitting: document.createElement('li'), review: document.createElement('li') }
   if (port.journal) {
     rail.innerHTML = railOpen()
-    overview.className = 'nav'
-    overview.setAttribute('role', 'treeitem')
-    overview.tabIndex = -1
-    overview.dataset.view = 'overview'
-    overview.innerHTML = railOverview()
-    rail.querySelector('ul')!.append(overview)
+    for (const [name, li] of Object.entries(views)) {
+      li.className = 'nav'
+      li.setAttribute('role', 'treeitem')
+      li.tabIndex = -1
+      li.dataset.view = name
+      rail.querySelector('ul')!.append(li)
+    }
+    views.overview.innerHTML = railOverview()
+    views.review.innerHTML = railReview()
+    views.sitting.hidden = views.review.hidden = true
     expand(rail, true)
   }
-  // What the rail marks as the current page while the Voyage is shown.
-  const shown = port.journal ? overview : rail
+  // Where in the Voyage the pane is: its overview, the Sitting on a chosen decision, the
+  // Review, or one step opened from the plan.
+  type Place = { view: 'overview' | 'sitting' | 'review' | 'step'; chosen?: string; step?: string }
+  let place: Place = { view: 'overview' }
+  // What the rail marks as the current page while the Voyage is shown. A step is part of the overview's plan.
+  const shown = () => port.journal ? views[place.view === 'step' ? 'overview' : place.view] : rail
   const railLabel = document.createElement('li')
   railLabel.setAttribute('role', 'none')
   railLabel.dataset.railLabel = ''
@@ -1197,23 +1206,28 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     page.hidden = true
     path.removeAttribute('data-word')
     // Ship / Voyage / view in the journal; Ship / place in the other modes.
-    const where = trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle)
+    const where = trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
     crumb.hidden = gap.hidden = !where.crumb
     crumb.textContent = crumb.title = where.crumb ?? ''
     path.textContent = where.current
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
-    for (const el of [shown, menu]) el.setAttribute('aria-current', 'page')
+    for (const el of Object.values(views)) el.removeAttribute('aria-current')
+    for (const el of [shown(), menu]) el.setAttribute('aria-current', 'page')
     rove(tree)
   }
-  let scroll = 0, voyageTitle = 'Voyage'
+  let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
   function leave() {
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
     crumb.hidden = gap.hidden = true
-    for (const el of [shown, menu]) el.removeAttribute('aria-current')
+    for (const el of [shown(), menu]) el.removeAttribute('aria-current')
+    // Left with nothing listed, the Sitting leaves the rail.
+    if (port?.journal && place.view === 'sitting') { place = { view: 'overview' }; sync?.() }
     rove(tree)
   }
+  // Set where the journal is drawn; it redraws the pane and the rail for `place`.
+  let sync: (() => void) | undefined
   const visit = async () => {
     get('#destinations').hidden = true
     get('.ship').setAttribute('aria-expanded', 'false')
@@ -1295,12 +1309,40 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.onclick = event => {
       // A handback named under "Waiting on you" opens in its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
-      if (named) {
-        const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(named.dataset.openHandback!)}"]`)
-        if (!shown) return
-        shown.open = true
-        shown.scrollIntoView({ block: 'start' })
-        shown.querySelector<HTMLElement>(':scope > summary')!.focus({ preventScroll: true })
+      if (named && port.journal) {
+        const entry = named.dataset.openHandback!
+        const step = lastView?.state === 'ready' ? lastView.steps.find(s => s.assignment?.entry === entry) : undefined
+        if (!step) return
+        void go({ view: 'step', step: step.id }).then(() => {
+          const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(entry)}"]`)
+          if (!shown) return
+          shown.open = true
+          shown.querySelector<HTMLElement>(':scope > summary')!.focus()
+        })
+        return
+      }
+      // A plan row, or a step in the Review, opens that step.
+      const step = (event.target as Element).closest<HTMLButtonElement>('button[data-open-step]')
+      if (step && port.journal) {
+        void go({ view: 'step', step: step.dataset.openStep! })
+        return
+      }
+      // A decision listed under the first in "Waiting on you" opens the Sitting on it.
+      const asked = (event.target as Element).closest<HTMLButtonElement>('button[data-open-sitting]')
+      if (asked && port.journal) {
+        const chosen = asked.dataset.openSitting!
+        void go({ view: 'sitting', chosen }, sittingFocus(lastView, chosen))
+        return
+      }
+      // A row of the Sitting's list chooses its decision; the fold opens or closes the list.
+      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-choose]')
+      if (row && port.journal) {
+        pick(row.dataset.choose!)
+        return
+      }
+      if ((event.target as Element).closest('button[data-sitting-fold]') && port.journal) {
+        unfolded = !unfolded
+        render(lastView)
         return
       }
       const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
@@ -1329,6 +1371,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
+        if (action === 'answer' && place.view === 'sitting') advancing = sit.dataset.sitting
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
@@ -1367,6 +1410,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let generation = 0
     let others: HTMLElement[] = []
     let lastView: JournalView | null = null
+    // The Sitting's list, opened under its one row in a narrow window.
+    let unfolded = false
+    // A decision answered in the Sitting, until the Engine says what became of it.
+    let advancing: string | undefined
+    // Opens a place in the Voyage, then focuses `focus` there, or the view.
+    const go = async (next: Place, focus?: string) => {
+      if (next.view !== place.view || next.step !== place.step) scroll = 0
+      place = next
+      unfolded = false
+      render(lastView)
+      await visit()
+      if (pane.hidden) return
+      const target = focus ? document.getElementById(focus) : null
+      if (target && pane.contains(target)) {
+        const fold = target.closest('details')
+        if (fold) fold.open = true
+        target.focus()
+      } else (pane.querySelector<HTMLElement>('[data-view]') ?? pane).focus({ preventScroll: true })
+    }
+    sync = () => render(lastView)
+    // Chooses a decision in the Sitting's list, keeping focus on its row.
+    const pick = (entry: string) => {
+      place = { view: 'sitting', chosen: entry }
+      render(lastView)
+      pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
+    }
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
@@ -1407,6 +1476,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         // Until the journal is read, the Voyage's status is unknown, and the row says so.
         const status = view?.state === 'ready' ? view.voyage.status : ''
         rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status }, !!journalWaiting(view))
+        views.review.hidden = view?.state !== 'ready'
         const railRow = (v: (typeof listed)[number]) => {
           const li = document.createElement('li')
           li.className = 'nav'
@@ -1423,35 +1493,24 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         rail.after(...others.slice(Math.max(at, 0)))
         // With no Voyage recorded there is none to list, and its label goes with it.
         rail.hidden = view?.state === 'empty'
-        rove(tree)
-        // Keep disclosures, focus and scroll across refreshes.
-        // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
-        const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
-        const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
-        const wasInside = pane.contains(document.activeElement)
-        const top = main.scrollTop
-        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
-          drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
-        const active = document.activeElement as HTMLElement | null
-        const focusedField = wasInside ? active?.id : ''
-        // A pressed answer keeps focus on its card, now named by what became of it.
-        const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
-        const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
-        pane.innerHTML = journalHTML(view)
-        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
-          if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
-        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
-          const kept = drafts.get(field.id)
-          if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
-          else if (typeof kept === 'string') field.value = kept
+        // An answer pressed in the Sitting: once the Engine says what became of it, focus
+        // moves to the next open decision, or to "Nothing needs you", and the outcome is said.
+        // Refused, it stays where it is, its option still chosen.
+        const pressed = advancing && view?.state === 'ready' ? view.sitting?.[advancing] : undefined
+        let onward: string | undefined
+        if (advancing && view?.state === 'ready' && pressed?.state !== 'sending' && pressed?.state !== 'unknown') {
+          if (pressed?.state !== 'refused' && place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
+            const next = sittingNext(view)
+            if (next) place = { view: 'sitting', chosen: next }
+            onward = sittingFocus(view, next)
+            const told = document.createElement('div')
+            told.innerHTML = sittingOutcome(view, advancing)
+            say(told.textContent ?? '')
+          }
+          advancing = undefined
         }
-        for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
-        const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
-          || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
-          || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
-        if (again) again.focus({ preventScroll: true })
-        else if (wasInside) pane.focus({ preventScroll: true })
-        if (!pane.hidden) main.scrollTop = top
+        render(view)
+        if (onward) document.getElementById(onward)?.focus()
         return
       }
       const html = data && 'steps' in data ? crewUpdates(data) : ''
@@ -1543,10 +1602,59 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (!pane.hidden) main.scrollTop = top
     }
+    let sittingItem = ''
+    // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
+    const render = (view: JournalView | null) => {
+      if (!port.journal) return
+      // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
+      if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = { view: 'overview' }
+      if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
+      const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
+      viewTitle = step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
+      // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
+      views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
+      // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
+      const item = railSitting(view)
+      if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
+      views.sitting.setAttribute('aria-label', sittingName(view))
+      if (!pane.hidden) select()
+      else rove(tree)
+      // Keep disclosures, focus and scroll across refreshes.
+      // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
+      const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
+      const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
+      const wasInside = pane.contains(document.activeElement)
+      const top = main.scrollTop
+      for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
+        drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+      const active = document.activeElement as HTMLElement | null
+      const focusedField = wasInside ? active?.id : ''
+      // A pressed answer keeps focus on its card, now named by what became of it.
+      const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
+      const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
+      pane.innerHTML = place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
+        : place.view === 'review' ? reviewHTML(view)
+        : place.view === 'step' ? stepHTML(view, place.step!) : journalHTML(view)
+      for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
+        if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
+      for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
+        const kept = drafts.get(field.id)
+        if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
+        else if (typeof kept === 'string') field.value = kept
+      }
+      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
+      const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
+        || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+        || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
+      if (again) again.focus({ preventScroll: true })
+      else if (wasInside) pane.focus({ preventScroll: true })
+      if (!pane.hidden) main.scrollTop = top
+    }
     const unsubscribe = port.changed(() => void observe())
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
-    // ⌘⇧D: to the overview, then to the first open decision's first option or its words.
+    // ⌘⇧D: to the Sitting on the first open decision, its first option or its words; on the
+    // overview, to its band; with nothing open, the overview on "Nothing needs you".
     // With no Voyage ever opened, a polite line where the owner is; focus stays put.
     // Not knowing what waits, the overview's status line, which says why. Only the journal acts on it.
     const said = document.createElement('p')
@@ -1555,24 +1663,27 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     said.setAttribute('aria-live', 'polite')
     root.append(said)
     let quiet = 0
-    const needsYou = async () => {
-      const go = needsYouShortcut(lastView)
-      if ('say' in go) {
-        said.textContent = go.say
-        clearTimeout(quiet)
-        quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
-        return
-      }
-      if (pane.hidden) await visit()
-      if (pane.hidden) return
-      // A read can land while the overview opens, so where to go is worked out again.
-      const now = needsYouShortcut(lastView)
-      const target = 'focus' in now ? document.getElementById(now.focus) : null
-      if (!target || !pane.contains(target)) return
-      const fold = target.closest('details')
-      if (fold) fold.open = true
-      target.focus()
+    function say(text: string) {
+      said.textContent = text
+      clearTimeout(quiet)
+      quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
     }
+    const needsYou = async () => {
+      const where = needsYouShortcut(lastView, !pane.hidden && place.view === 'overview')
+      if ('say' in where) return say(where.say)
+      await go(where.open === 'sitting' ? { view: 'sitting', chosen: where.chosen } : { view: 'overview' }, where.focus)
+    }
+    // The Sitting's list is one tab stop: Up and Down move and choose, Home and End go to the ends.
+    if (port.journal) pane.addEventListener('keydown', ev => {
+      const row = (ev.target as Element).closest<HTMLButtonElement>('button[data-choose]')
+      if (!row || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return
+      const rows = [...pane.querySelectorAll<HTMLButtonElement>('button[data-choose]')]
+      const at = rows.indexOf(row)
+      const to = { ArrowDown: Math.min(at + 1, rows.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: rows.length - 1 }[ev.key]
+      if (to === undefined) return
+      ev.preventDefault()
+      pick(rows[to].dataset.choose!)
+    })
     // ⌘↵ presses Record answer in the form it's typed in, so an empty form says what's missing, as a click does.
     if (port.journal) pane.addEventListener('keydown', ev => {
       if (ev.key !== 'Enter' || !ev.metaKey || ev.shiftKey || ev.altKey || ev.ctrlKey) return
@@ -1582,6 +1693,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       ev.preventDefault()
       send.click()
     })
+    if (port.journal) {
+      entry.onclick = menu.onclick = crumb.onclick = () => go({ view: 'overview' })
+      rail.onclick = event => {
+        expand(rail, true)
+        const view = (event.target as Element).closest<HTMLElement>('[data-view]')?.dataset.view
+        void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' ? 'review' : 'overview' })
+      }
+    }
     return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
   }
   const accountAction = async (event: Event) => {

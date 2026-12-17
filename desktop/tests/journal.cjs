@@ -20,7 +20,10 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow, when, clock } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, sittingHTML } = require(join(out, 'components/journal.js'))
+// A step's evidence, its handback and Accept are in the step, opened from its plan row.
+// The overview and every step, as the owner reads them across the views.
+const whole = v => journalHTML(v) + v.steps.map(s => stepHTML(v, s.id)).join('')
 
 // A repository with one file as recorded, one changed and one gone.
 const repo = join(base, 'repo')
@@ -151,30 +154,35 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   const html = journalHTML(v)
   assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
   // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
+  assert.match(html, /Needs you<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>.*<button type="button" data-open-sitting="ve_\d+">Publish a Nightly tonight\?<\/button>/s)
+  const sitting = sittingHTML(v)
+  assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only · Last recorded/)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
   assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
-  assert.match(text(html), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
+  assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
   assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4c0ffee · reported by First mate · Accepted by First mate</)
   assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
   assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase">Done<\/span>/s)
-  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
-  assert.match(html, /<li>Commit <code>b1407f4<\/code><\/li>/)
-  assert.equal(html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
+  const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
+  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  assert.match(r1html, /<li>Commit <code>b1407f4<\/code><\/li>/)
+  assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
+  assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<.*In progress/s)
-  assert.match(text(html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
-  assert.match(html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
+  assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet">Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  assert.doesNotMatch(html, /Passed|Run in Marlotte|Observed|<button|<a |No handback recorded/)
+  // Read only: the only buttons open a view or choose a decision to read; nothing records.
+  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page, /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; voyage.list has no waiting count to show.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
@@ -212,7 +220,7 @@ test('done is only done when an independent check passed', async () => {
   assert.match(text(failed), /Verification failed · Architecture reviewer · reported by First mate/)
   assert.match(failed, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
   // A check run by whoever wrote the handback is not independent either.
-  const self = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
+  const self = whole({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
   assert.match(self, /Engine implementer \(not(?:&nbsp;|\s)independent\)/)
   assert.doesNotMatch(self, /Verified by/)
   // Nor is one the holder or the handback's author recorded, whoever it names as runner.
@@ -220,7 +228,7 @@ test('done is only done when an independent check passed', async () => {
     const recorded = { ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
       handback: { ...s.assignment.handback, by: by ? 'someone-else' : 'first-mate' },
       checks: [{ ...s.assignment.checks[0], by: by ?? 'first-mate' }] } }) }
-    const html = journalHTML(recorded)
+    const html = whole(recorded)
     assert.match(html, /Architecture reviewer \(not(?:&nbsp;|\s)independent\)/)
     assert.doesNotMatch(html, /Verified by/)
     assert.match(html, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
@@ -229,8 +237,8 @@ test('done is only done when an independent check passed', async () => {
   assert.match(states, /data-tone="failure">Failed</)
   assert.match(states, /data-tone="quiet">On hold</)
   // Without a handback the disclosure is the evidence alone.
-  const bare = journalHTML({ ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) })
-  assert.match(bare, /data-step="d1"(?:(?!<article).)*<summary>Evidence<\/summary>/s)
+  const bare = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) }
+  assert.match(stepHTML(bare, 'd1'), /<details data-evidence="[^"]+"><summary>Evidence<\/summary>/)
   assert.match(text(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } })), /journey-note">On hold · Read only/)
 })
 
@@ -257,7 +265,7 @@ test('what was decided is shown from the journal, as the record says it was made
   assert.doesNotMatch(html, /earlier decision/)
   assert.doesNotMatch(html, /Hold it/)
   // Decided is not waiting on anyone.
-  assert.equal(html.match(/<section data-waiting[\s\S]*?<\/section>/)[0].match(/data-decision=/g).length, 1)
+  assert.equal(html.match(/<section data-waiting[\s\S]*?<\/section>/)[0].match(/data-decision=|data-open-sitting=/g).length, 1)
   assert.doesNotMatch(journalHTML({ ...v, decided: [] }), /Decided<\/h2>/)
   // A ruling the host could not prove whole is refused, not shown in part.
   fixture({ entries: [...entries, e('decision', { question: 'Q?', status: 'resolved' })] })
@@ -269,7 +277,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   const v = (await opened()).read().journal
   const r = s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'first-mate', provider: 'anthropic' },
     accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
-  const html = journalHTML({ ...v, steps: v.steps.map(r) })
+  const html = whole({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
   // The owner reads as you, as "Needs you" does.
   assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
@@ -283,7 +291,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
     /<span title="Engine">R1 implementer<\/span>/)
   // A commit named both in the handback and as a ref is listed once, by its first 7 characters.
   const full = '73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee'
-  const twice = journalHTML({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
+  const twice = whole({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
     handback: { ...s.assignment.handback, commits: [full], refs: [{ kind: 'commit', id: full }] } } }) })
   assert.equal(twice.match(/<li>Commit <code data-short title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/code><\/li>/g).length, 1)
   const css = fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8')
@@ -441,7 +449,7 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
   assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
   assert.equal(a.accepted, undefined, 'Sent back is not accepted')
-  const html = journalHTML(v)
+  const html = whole(v)
   assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Screens and tests missing\.<\/p>/)
   assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
   assert.match(text(html.match(/<article data-step="d1".*?<p data-verification>.*?<\/p>/s)[0]), /Sent back/)

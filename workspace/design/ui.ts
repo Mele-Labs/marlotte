@@ -41,6 +41,11 @@ const P = {
   sidebar: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
   pause: '<path d="M6 5v6M10 5v6"/>',
   archive: '<path d="M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3"/>',
+  sitting: '<circle cx="8" cy="8" r="5.5"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M8 11.2h.01"/>',
+  review: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4M9.5 11l1.8 1.8 3-3.3"/>',
+  ring: '<circle cx="8" cy="8" r="4.5"/>',
+  pending: '<circle cx="8" cy="8" r="4.5" stroke-dasharray="2.4 2.3"/>',
+  refused: '<circle cx="8" cy="8" r="4.5"/><path d="m6.2 6.2 3.6 3.6M9.8 6.2l-3.6 3.6"/>',
 }
 export type Icon = keyof typeof P
 export function icon(name: Icon) {

@@ -23,7 +23,11 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingHTML, stepHTML } = require(join(out, 'components/journal.js'))
+// What the owner sees across the Voyage's views: the overview, the Sitting with its
+// card for each decision, and each step, where a handback is judged.
+const pages = v => v?.state !== 'ready' ? journalHTML(v) : [journalHTML(v),
+  ...v.decisions.map(d => sittingHTML(v, d.entry)), ...v.steps.map(s => stepHTML(v, s.id))].join('\n')
 
 
 const cli = join(base, 'marlotte')
@@ -227,7 +231,7 @@ test('an answer is written down with its key before it is sent, and recorded onc
   const v = h.read()
   assert.equal(v.sitting[s.asked.id].state, 'recorded')
   assert(!v.decisions.some(d => d.entry === s.asked.id), 'The answered decision left the open list')
-  const html = journalHTML(v)
+  const html = pages(v)
   assert.match(html, /<strong>Recorded\.<\/strong>/)
   assert.doesNotMatch(html, /Read only|[Vv]erified by you|[Ss]tarted|[Ss]topped/)
   // The answered card keeps its shape: the question, its source line and the options in
@@ -257,7 +261,7 @@ test('an unknown outcome is looked up by its key, not sent again', async () => {
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.asked.id].state, 'unknown')
-  assert.match(journalHTML(h.read()), /Checking whether it was recorded…/)
+  assert.match(pages(h.read()), /Checking whether it was recorded…/)
   s.mode('')
   await h.settle()
   const after = s.calls().slice(s.calls().findIndex(c => c.op === 'voyage.record') + 1)
@@ -286,7 +290,7 @@ test('an outcome lost when the app stopped is looked up when it opens again', as
   assert.deepEqual(s.records()[0].input.body, { assignment: s.assigned.id, accepted_by: 'owner', judgment: 'Meets the brief.' })
   assert.equal(again.read().sitting[s.assigned.id].state, 'recorded')
   // Recorded, and the journal shows the acceptance, so the card says so without repeating the words.
-  const shown = journalHTML(again.read())
+  const shown = pages(again.read())
   assert.match(shown, /<strong>Recorded\.<\/strong><\/p>/)
   assert.equal(shown.split('Meets the brief.').length - 1, 1, 'The owner\'s words once, from the journal')
 })
@@ -302,8 +306,8 @@ test('an answer made while the Engine is away is held, says so, and is recorded 
   const held = h.read()
   assert.equal(held.lost, 'unreachable')
   assert.equal(held.sitting[s.open.id].state, 'held')
-  assert.match(journalHTML(held), /Not recorded yet\.<\/strong> It will be sent when the connection is back\.<\/p>/)
-  assert.doesNotMatch(journalHTML(held), /data-sitting-state[^>]*>[^\n]*Engine/)
+  assert.match(pages(held), /Not recorded yet\.<\/strong> It will be sent when the connection is back\.<\/p>/)
+  assert.doesNotMatch(pages(held), /data-sitting-state[^>]*>[^\n]*Engine/)
   assert.equal(s.records().length, 0)
   assert.equal(s.pending().actions[0].state, 'held', 'Held on disk, so a restart keeps it')
   s.mode('')
@@ -338,7 +342,7 @@ test('a decision someone else already answered records nothing', async () => {
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.asked.id].state, 'stale')
-  assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already answered elsewhere\./)
+  assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already answered elsewhere\./)
 })
 
 test('a refusal says so and gives the form back', async () => {
@@ -351,7 +355,7 @@ test('a refusal says so and gives the form back', async () => {
   await h.port.refresh()
   const v = h.read()
   assert.equal(v.sitting[s.asked.id].state, 'refused')
-  const html = journalHTML(v)
+  const html = pages(v)
   assert.match(html, /The Engine refused it, because it matched an earlier answer from this app\. Try again\./)
   assert.match(html, new RegExp(`data-sitting="${s.asked.id}"`), 'The answer can be given again')
   // A new press is a new action with a new key.
@@ -377,8 +381,8 @@ test('the host refuses what the renderer may not ask, and builds the rest itself
   after(() => port.close())
   assert.equal(handlers['sitting-act'], undefined)
   assert.equal(handlers['operator-read']().journal.sitting, undefined)
-  assert.match(journalHTML(handlers['operator-read']().journal), /Read only/)
-  assert.doesNotMatch(journalHTML(handlers['operator-read']().journal), /data-sitting=/)
+  assert.match(pages(handlers['operator-read']().journal), /Read only/)
+  assert.doesNotMatch(pages(handlers['operator-read']().journal), /data-sitting=/)
   assert.throws(() => journal.validate({ ...ro.binding, state: 'relative' }))
   fs.chmodSync(ro.state, 0o755)
   assert.throws(() => journal.validate(ro.binding), /Unavailable/, 'A pending-action folder others can read is refused')
@@ -494,7 +498,7 @@ test('a decision waiting on someone else is refused in the host', async () => {
   fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
   const h = await host(s)
   assert(h.read().decisions.some(d => d.entry === theirs.id), 'Shown, under other open decisions')
-  assert.doesNotMatch(journalHTML(h.read()), new RegExp(`data-sitting="${theirs.id}"`), 'No form for it')
+  assert.doesNotMatch(pages(h.read()), new RegExp(`data-sitting="${theirs.id}"`), 'No form for it')
   await assert.rejects(async () => h.act({ action: 'answer', target: theirs.id, answer: 'Engine' }), /Refused/)
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
@@ -509,7 +513,7 @@ test('a journal that can\'t be checked holds the answer as unchecked, not unreac
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.open.id].state, 'unchecked')
-  assert.match(journalHTML(h.read()), /Not recorded yet\.<\/strong> Couldn’t check that it’s still open\. It will be tried again\./)
+  assert.match(pages(h.read()), /Not recorded yet\.<\/strong> Couldn’t check that it’s still open\. It will be tried again\./)
   s.mode('')
   await h.settle()
   assert.equal(s.records().length, 1)
@@ -528,7 +532,7 @@ function names(html) {
 test('every answer form and option group is named by its question, and each Accept by its step', async () => {
   const s = setup()
   const h = await host(s)
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   const forms = names(html)
   assert.deepEqual(forms, [
     { tag: 'form', name: 'Publish a Nightly tonight?' },
@@ -548,7 +552,7 @@ test('every answer form and option group is named by its question, and each Acce
 test('Waiting on you lists the handback waiting for an answer, pointing at its step, until it is answered', async () => {
   const s = setup()
   const h = await host(s)
-  const waiting = () => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
+  const waiting = () => pages(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
   assert.match(waiting(), new RegExp(`<p data-waiting-handback><svg[^>]*>.*?<\\/svg><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button></p>`))
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
@@ -562,7 +566,7 @@ test('Waiting on you lists the handback waiting for an answer, pointing at its s
 test('a handback the owner pressed for stays under Waiting on you with how it stands until it is recorded, as an answer does', async () => {
   const s = setup()
   const h = await host(s)
-  const waiting = () => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
+  const waiting = () => pages(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
   s.mode('record-down')
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
@@ -577,7 +581,7 @@ test('a handback the owner pressed for stays under Waiting on you with how it st
 })
 
 test('the handback under Waiting on you says how a pending accept, an unknown or an unchecked press stands', async t => {
-  const line = (h, s) => journalHTML(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
+  const line = (h, s) => pages(h.read()).match(/<section data-waiting[^>]*>.*?<\/section>/s)[0]
     .match(new RegExp(`<p data-waiting-handback><svg[^>]*>.*?<\\/svg><button type="button" id="open-${s.assigned.id}" data-open-handback="${s.assigned.id}">Handback for step 1, Decide in the desktop</button>(.*?)</p>`))?.[1]
   { // An accept held for the connection is not recorded yet.
     const s = setup(), h = await host(s)
@@ -611,9 +615,10 @@ test('read only, a handback the Engine shows waiting is listed and counted, as q
   after(() => port.close())
   const v = handlers['operator-read']().journal
   assert.equal(v.sitting, undefined)
-  const html = journalHTML(v)
+  const html = pages(v)
   assert.match(html, /<p data-waiting-handback><svg[^>]*>.*?<\/svg>Handback for step 1, Decide in the desktop<\/p>/)
-  assert.doesNotMatch(html, /<button|data-sitting=|data-asserted/)
+  // The only buttons open a view or choose a decision to read; none records.
+  assert.doesNotMatch(html, /<button(?! type="button" (?:data-open-(?:step|sitting)=|data-choose=|id="sitting-fold"))|data-sitting=|data-asserted|<form/)
   assert.equal(journalWaiting(v), '2 questions and 1 handback wait on you in Build Marlotte')
 })
 
@@ -624,7 +629,7 @@ test('the recommended option is marked when the recommendation names it', async 
   data.entries['build-marlotte'].find(x => x.id === s.open.id).body.recommendation = 'Something new'
   fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
   const h = await host(s)
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /value="Wait for review" data-draft> Wait for review <span data-recommended>Recommended<\/span>/)
   assert.doesNotMatch(html, /Recommended: Wait for review/, 'Said on the option, not again as a line')
   assert.match(html, /<p data-recommendation>Recommended: Something new<\/p>/, 'Kept as a line when it names no option')
@@ -638,8 +643,8 @@ test('every call is pinned to the version this host knows, and a second supersed
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.asked.id].state, 'stale')
-  assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already answered elsewhere\./)
-  assert.doesNotMatch(journalHTML(h.read()), new RegExp(`data-sitting="${s.asked.id}"`), 'Not offered again')
+  assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already answered elsewhere\./)
+  assert.doesNotMatch(pages(h.read()), new RegExp(`data-sitting="${s.asked.id}"`), 'Not offered again')
   s.mode('')
   const calls = s.calls()
   assert(calls.length > 3)
@@ -658,13 +663,13 @@ test('a record answered under a version it was not asked for is not believed: re
   await h.port.sitting.idle()
   assert.equal(s.records().length, 1, 'Sent once')
   assert.equal(h.read().sitting[s.asked.id].state, 'unknown', 'The reply is not taken as recorded')
-  assert.doesNotMatch(journalHTML(h.read()), /<strong>Recorded\.<\/strong>/)
+  assert.doesNotMatch(pages(h.read()), /<strong>Recorded\.<\/strong>/)
   // A refusal under another version isn't believed either: no reason from it is shown.
   s.mode('refuse-other')
   await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.open.id].state, 'unknown')
-  assert.doesNotMatch(journalHTML(h.read()), /refused|idempotency key reused/)
+  assert.doesNotMatch(pages(h.read()), /refused|idempotency key reused/)
   // Under its own version again, each is looked up by its key: the one the Engine kept is recorded, once.
   s.mode('')
   await h.settle()
@@ -686,7 +691,7 @@ test('a journal too long to read whole leaves the answer unchecked for good, and
   const p = h.read().sitting[s.open.id]
   assert.equal(p.state, 'unchecked')
   assert.equal(p.final, true)
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /data-final role="status"[^>]*><strong>Not recorded\.<\/strong> The journal is too long to check that it’s still open\. Copy your answer and give it to the crew another way\./)
   assert.doesNotMatch(html, /tried again/)
   // Read until the limit, then stopped.
@@ -722,8 +727,8 @@ test('a refused answer shows its choice once, still chosen, with the Engine\'s r
   t.after(() => s.mode(''))
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Wait for review' })
   await h.port.sitting.idle()
-  const html = journalHTML(h.read())
-  const card = html.match(new RegExp(`<article data-decision="${s.asked.id}">[\\s\\S]*?</article>`))[0]
+  const html = pages(h.read())
+  const card = html.match(new RegExp(`<article data-decision="${s.asked.id}" data-sitting-card[^>]*>[\\s\\S]*?</article>`))[0]
   assert.match(card, /value="Wait for review" data-draft checked>/)
   assert.match(card, /The Engine refused it, because it matched an earlier answer from this app\. Try again\./)
   assert.doesNotMatch(card, /data-said/, 'Not quoted again under the checked option')
@@ -734,7 +739,7 @@ test('a refusal shows a reason only for a code this screen can meet, in plain wo
   const view = reason => ({ state: 'ready', read: '2026-12-17T00:00:00Z', voyage: { slug: 'v', title: 'V', status: 'open', recorded: '2026-12-17T00:00:00Z' },
     decisions: [], decided: [], steps: [], omitted: 0, partial: false,
     sitting: { ve_x: { state: 'refused', kind: 'decision', question: 'Ship it?', said: 'Fine', ...(reason ? { reason } : {}) } } })
-  const line = reason => journalHTML(view(reason)).match(/<p data-sitting-state="refused"[^>]*>([\s\S]*?)<\/p>/)[1]
+  const line = reason => pages(view(reason)).match(/<p data-sitting-state="refused"[^>]*>([\s\S]*?)<\/p>/)[1]
   for (const [code, words] of [
     ['idempotency_key_reused', 'because it matched an earlier answer from this app. Try again.'],
     ['not_found', 'because this Voyage or question is no longer in the journal.'],
@@ -752,7 +757,7 @@ test('a long answer is quoted in its first lines, the rest behind one press', as
   const words = 'The desktop should say so. '.repeat(40).trim()
   await h.act({ action: 'answer', target: s.open.id, answer: words })
   await h.settle()
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, new RegExp(`<details data-said data-evidence="said-${s.open.id}"><summary><span>“The desktop`))
   assert.match(html, /<span data-more>Show all<\/span><span data-less>Show less<\/span><\/summary><\/details>/)
   // A short one stays a line.
@@ -761,7 +766,7 @@ test('a long answer is quoted in its first lines, the rest behind one press', as
   t.after(() => h2.port.close())
   await h2.act({ action: 'answer', target: t2.open.id, answer: 'Marlotte' })
   await h2.settle()
-  assert.match(journalHTML(h2.read()), /<p data-said>“Marlotte”<\/p>/)
+  assert.match(pages(h2.read()), /<p data-said>“Marlotte”<\/p>/)
 })
 
 test('Home says how many questions and handbacks wait on the owner in the Voyage shown, and nothing when none do', async t => {
@@ -810,7 +815,7 @@ test('a send-back is written down with its key, recorded once as the owner, and 
   const a = v.steps.find(x => x.assignment).assignment
   assert.equal(a.handback.returned.reason, 'Tests are missing.', 'Read back from the journal at entries v2')
   assert.equal(a.accepted, undefined)
-  const html = journalHTML(v)
+  const html = pages(v)
   assert.match(html, /<strong>Recorded\.<\/strong> This doesn’t start the work again\.<\/p>/)
   assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Tests are missing\.<\/p>/)
   assert.equal(html.split('Tests are missing.').length - 1, 1, 'The reason once, from the journal')
@@ -834,7 +839,7 @@ test('accepting a handback already sent back elsewhere records nothing', async (
   await h.port.sitting.idle()
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
-  assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+  assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
 })
 
 test('a send-back is stale when the work was accepted, sent back, or handed back again since it was shown', async () => {
@@ -863,8 +868,8 @@ test('the Engine refusing a send-back because it was accepted or its handback is
     await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
     await h.port.sitting.idle()
     assert.equal(h.read().sitting[s.assigned.id].state, 'stale', m)
-    assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
-    assert.doesNotMatch(journalHTML(h.read()), /already_accepted|bad_input|body\.handback/)
+    assert.match(pages(h.read()), /Not recorded\.<\/strong> This was already accepted or sent back, or is no longer open\./)
+    assert.doesNotMatch(pages(h.read()), /already_accepted|bad_input|body\.handback/)
   }
   // A bad_input naming any other field is the app's own fault: refused, with no reason shown.
   const s = setup()
@@ -873,7 +878,7 @@ test('the Engine refusing a send-back because it was accepted or its handback is
   await h.act({ action: 'return', target: s.assigned.id, reason: 'Tests are missing.' })
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.assigned.id].state, 'refused')
-  assert.match(journalHTML(h.read()), /The Engine refused it\./)
+  assert.match(pages(h.read()), /The Engine refused it\./)
 })
 
 test('an unknown send-back is looked up by its key at entries v2, and not sent again', async () => {
@@ -928,7 +933,7 @@ test('after a send-back, a newer handback can be accepted or sent back again', a
   await h.settle()
   edit(s, (_, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Tests added.', commits: [], claims: [] })))
   await h.port.refresh()
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /data-outcome>Tests added\.<\/p>/)
   assert.match(html, /data-sitting-action="return">Send back</, 'Offered again for the newer handback')
   assert.doesNotMatch(html, /Sent back: “Tests are missing\.”/, 'The earlier send-back is not shown as this one')
@@ -947,13 +952,13 @@ test('a send-back held while a newer handback arrives ends stale, and says so wi
   await h.port.sitting.idle()
   assert.equal(h.read().sitting[s.assigned.id].state, 'held')
   // Not recorded yet, so the words aren't labelled as a send-back.
-  assert.match(journalHTML(h.read()), /<strong>Not recorded yet\.<\/strong>[^<]*<\/p>\s*<p data-said>“Tests are missing\.”<\/p>/)
+  assert.match(pages(h.read()), /<strong>Not recorded yet\.<\/strong>[^<]*<\/p>\s*<p data-said>“Tests are missing\.”<\/p>/)
   edit(s, (_, all) => all.push(e('build-marlotte', 'handback', { assignment: s.assigned.id, outcome: 'Second try.', commits: [], claims: [] })))
   s.mode('')
   await h.settle()
   assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 0, 'Nothing recorded')
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /data-outcome>Second try\.<\/p>/)
   assert.match(html, /<strong>Not recorded\.<\/strong> A newer handback arrived first\.<\/p>/)
   assert.match(html, /<p data-said>“Tests are missing\.”<\/p>/, 'The owner\'s reason is still shown, unlabelled')
@@ -981,7 +986,7 @@ test('an accept held while a newer handback arrives ends stale, not recorded aga
   await h.settle()
   assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 0, 'No acceptance recorded')
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /<strong>Not recorded\.<\/strong> A newer handback arrived first\.<\/p>/)
   assert.match(html, /<p data-said>“Meets the brief\.”<\/p>/)
   assert.doesNotMatch(html, /Accepted: /)
@@ -999,7 +1004,7 @@ test('an accept written down before the shown handback was kept is stale, never 
   assert.equal(s.records().length, 0)
   assert.equal(h.read().sitting[s.assigned.id].state, 'stale')
   // The handback is still waiting, so the card says so and offers it again without a restart.
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.doesNotMatch(html, /already accepted or sent back/, 'Not claimed answered while it is still waiting')
   // Nothing it kept says which handback the owner saw, or why it wasn't sent, so it claims neither.
   assert.match(html, /<strong>Not recorded\.<\/strong> Accept it again if you still mean it\.<\/p>/)
@@ -1027,7 +1032,7 @@ test('an accept written down before the shown handback was kept claims no cause,
   const h = await host(s)
   await h.settle()
   assert.equal(s.records().length, 0)
-  const html = journalHTML(h.read())
+  const html = pages(h.read())
   assert.match(html, /<strong>Not recorded\.<\/strong> Accept it again if you still mean it\.<\/p>/)
   assert.doesNotMatch(html, /Marlotte was updated|newer handback/)
   assert.match(html, /<p data-said>“Fine\.”<\/p>/)

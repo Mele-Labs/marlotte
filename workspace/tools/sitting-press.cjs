@@ -74,6 +74,12 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next } = {}) 
   return { page, context }
 }
 
+// The handback is judged in its step, which the plan row opens.
+const openStep = async page => {
+  await page.locator('button[data-open-step=d2] >> visible=true').click()
+  await page.waitForSelector('[data-view=step] details[data-evidence=ve_3]')
+  await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+}
 const focused = page => page.evaluate(() => {
   const a = document.activeElement
   if (!a || a === document.body) return 'body'
@@ -106,7 +112,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     })
     for (const width of [380, 1180]) await part(`Buttons at ${width}`, async () => {
       const { page, context } = await open(browser, { width })
-      await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+      await openStep(page)
       const tops = () => page.locator('[data-accept] button[data-sitting]').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
       const before = await tops()
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
@@ -121,7 +127,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const theme of ['fieldnotes', 'midnight'])
       for (const action of ['return', 'accept']) await part(`${theme} ${action}`, async () => {
         const { page, context } = await open(browser, { theme })
-        await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+        await openStep(page)
         await page.locator('[data-accept] textarea').fill(said)
         const pressed = `[data-accept] button[data-sitting-action=${action}]`
         const other = `[data-accept] button[data-sitting-action=${action === 'return' ? 'accept' : 'return'}]`
