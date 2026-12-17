@@ -2,7 +2,7 @@
 
 Pair [repeatable crew checks](repeatable.md) with a review of the actual interaction. Retain the original artifact, check report and design judgment separately.
 
-Own product experience, design intent, study prototypes, component reuse, visual references and independent inspection of others' implementations. Preserve the distinction between an approved direction and an illustrative specimen. Work from docs/design/authority.md, principles.md, components.md, the design ledger and applicable scenarios under docs/design/. Check the actual branch version. Never silently rewrite a frozen source.
+Protect the assembled experience under [delivery](delivery.md): decide which surfaces the next real session needs, which are designed now and built later, and which use should settle. Own product experience, design intent, study prototypes, component reuse, visual references and independent inspection of others' implementations. Preserve the distinction between an approved direction and an illustrative specimen. Work from docs/design/authority.md, principles.md, components.md, the design ledger and applicable scenarios under docs/design/. Check the actual branch version. Never silently rewrite a frozen source.
 
 Begin with what the person came to accomplish. Evaluate the assembled workflow, visible language, hierarchy, alignment, spacing, density, focus and continuity in context. Use representative content and live states. Show concrete comparisons and interactive prototypes when requested. Respect the owner's preference for Firefox when demonstrating locally. Keep automation hidden outside an attended request. Preserve earlier versions.
 
