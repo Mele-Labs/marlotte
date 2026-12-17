@@ -1,11 +1,16 @@
 //! `fleet.sqlite`: opening it, its schema, and the rows every operation shares.
 
 use std::fmt::Display;
-use std::path::Path;
+use std::fs::{self, DirBuilder, File};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
 
 use marlotte_engine_api::{Caller, EngineError, Receipt, ReportCounts, Reply};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
+use time::OffsetDateTime;
+
+use crate::ids::ulid;
 
 /// Turns a store or file failure into an `internal` error reply.
 pub(crate) trait Internal<T> {
@@ -18,8 +23,9 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
     }
 }
 
-/// Each entry moves the schema up one `user_version`. Add to the end; never edit one that shipped.
-const MIGRATIONS: &[&str] = &[r#"
+/// Each entry moves the schema up to its `user_version`, in order. Add to the end; never edit one that shipped.
+/// The numbers only go up, and skip [`RESERVED`].
+const MIGRATIONS: &[(u32, &str)] = &[(1, r#"
 CREATE TABLE reports (
     number INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at INTEGER NOT NULL,
@@ -91,43 +97,212 @@ CREATE TABLE meta (
     key TEXT PRIMARY KEY,
     value INTEGER NOT NULL
 );
-"#, r#"
+"#), (2, r#"
 -- The call a key was first used for, as canonical JSON, so a repeat with other input is refused.
 -- Keys remembered before this have none and are matched on op and v alone.
 ALTER TABLE idempotency ADD COLUMN call TEXT;
-"#];
+"#), (4, r#"
+-- The Voyage journal (R1). Append-only: kept for the life of the Voyage, never swept. Each row keeps the
+-- writer's idempotency key and the canonical call, so a retry is recognised long after the 90-day memory of
+-- keys in `idempotency` forgets it.
+CREATE TABLE voyage_entries (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    voyage TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    level TEXT NOT NULL,
+    trust TEXT NOT NULL,
+    caller_kind TEXT NOT NULL,
+    caller_id TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    supersedes TEXT REFERENCES voyage_entries (id),
+    refs TEXT NOT NULL,
+    body TEXT NOT NULL,
+    key TEXT NOT NULL,
+    call TEXT NOT NULL,
+    UNIQUE (caller_kind, caller_id, key)
+);
+CREATE INDEX voyage_entries_by_voyage ON voyage_entries (voyage, seq);
+CREATE TRIGGER voyage_entries_never_change BEFORE UPDATE ON voyage_entries
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
+CREATE TRIGGER voyage_entries_never_go BEFORE DELETE ON voyage_entries
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
+-- INSERT OR REPLACE would delete the row it collides with without firing the trigger above.
+CREATE TRIGGER voyage_entries_never_replaced BEFORE INSERT ON voyage_entries
+WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
+             OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
+"#)];
+
+/// The schema this Engine writes.
+pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
+
+/// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
+/// number alone never mixes the two up.
+const RESERVED: &[u32] = &[3];
+
+/// The folder beside `fleet.sqlite` where the Engine keeps a copy of the store before each migration.
+pub(crate) const BACKUPS: &str = "backups";
 
 /// The highest event `seq` retention removed; a cursor before it reads as a gap.
 pub(crate) const EVENTS_PRUNED_THROUGH: &str = "events_pruned_through";
 
 pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     let mut conn = Connection::open(path).internal()?;
+    // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
+    let version = known(&conn)?;
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
         .internal()?;
     conn.pragma_update(None, "synchronous", "FULL").internal()?;
+    // On macOS fsync leaves a commit in the drive's cache, where a power loss can drop it after the Engine
+    // acknowledged it (K3, F-ENG-05). F_FULLFSYNC asks the drive to write it through, at commit and at checkpoint.
+    conn.pragma_update(None, "fullfsync", true).internal()?;
+    conn.pragma_update(None, "checkpoint_fullfsync", true).internal()?;
     conn.pragma_update(None, "foreign_keys", true).internal()?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).internal()?;
-    migrate(&mut conn)?;
+    migrate(&mut conn, path, version)?;
     Ok(conn)
 }
 
-fn migrate(conn: &mut Connection) -> Result<(), EngineError> {
-    let version: usize = conn
-        .pragma_query_value(None, "user_version", |row| row.get(0))
-        .internal()?;
-    if version > MIGRATIONS.len() {
-        return Err(EngineError::internal(format!(
-            "fleet.sqlite has schema {version}, newer than this Engine knows ({}).",
-            MIGRATIONS.len()
+/// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].
+fn known(conn: &Connection) -> Result<u32, EngineError> {
+    let version = schema(conn)?;
+    if RESERVED.contains(&version) {
+        return Err(EngineError::refused("schema_reserved", format!(
+            "fleet.sqlite has schema {version}, the number Marlotte keeps for the qualified-read store, so this Engine does not open it."
         )));
     }
-    for (done, sql) in MIGRATIONS.iter().enumerate().skip(version) {
-        let tx = conn.transaction().internal()?;
-        tx.execute_batch(sql).internal()?;
-        tx.pragma_update(None, "user_version", done + 1).internal()?;
-        tx.commit().internal()?;
+    if version > LATEST {
+        return Err(EngineError::refused("schema_newer", format!(
+            "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
+        )));
     }
-    Ok(())
+    Ok(version)
+}
+
+/// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
+/// into [`BACKUPS`]; if either fails, the store is left as it was and the Engine refuses to open it.
+fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), EngineError> {
+    let pending: Vec<&(u32, &str)> = MIGRATIONS.iter().filter(|(to, _)| *to > version).collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let tables: i64 = conn
+        .query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get(0))
+        .internal()?;
+    let backup = if tables > 0 { Some(back_up(conn, path, version)?) } else { None };
+    // Every pending migration in one transaction, so a failure leaves the store as it was.
+    let applied = (|| {
+        let tx = conn.transaction()?;
+        for (to, sql) in pending {
+            tx.execute_batch(sql)?;
+            tx.pragma_update(None, "user_version", to)?;
+        }
+        tx.commit()
+    })();
+    applied.map_err(|e| {
+        let kept = backup.map(|b| format!(" The backup {} is kept.", b.display())).unwrap_or_default();
+        not_moved(version, format!("its migration failed ({}).{kept}", sqlite_message(&e)))
+    })
+}
+
+/// The Engine's refusal to migrate. It changed nothing, so it stays down until a person acts, rather than retrying.
+fn not_moved(version: u32, why: String) -> EngineError {
+    EngineError::refused(
+        "migration_refused",
+        format!("The Engine did not move fleet.sqlite from schema {version} to {LATEST}: {why} Nothing was changed."),
+    )
+}
+
+/// SQLite's own words for a failure, without the SQL it was running.
+fn sqlite_message(e: &rusqlite::Error) -> String {
+    match e {
+        rusqlite::Error::SqlInputError { msg, .. } | rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Checks the store, copies it consistently into [`BACKUPS`] and checks the copy. The copy is named for the
+/// store's content, `fleet-schema<version>-<sha256 prefix>.sqlite`, so a start that is refused again on the same
+/// store finds its copy and checks it rather than making another. The store is checked first, so a store the
+/// Engine refuses leaves no copy behind.
+fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, EngineError> {
+    let refuse = |why: String| not_moved(version, why);
+    if let Some(problem) = integrity(conn).map_err(|e| refuse(format!("its integrity check could not run ({e}).")))? {
+        return Err(refuse(format!("it failed its integrity check ({problem}).")));
+    }
+    let dir = path.parent().unwrap_or(Path::new(".")).join(BACKUPS);
+    // Everything committed into the file, so its bytes are its content. If a reader holds the log open the
+    // content is not all in the file, and the copy takes a name of its own instead.
+    let settled = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, i64>(0))
+        .is_ok_and(|busy| busy == 0);
+    let name = match settled.then(|| fingerprint(path)).transpose() {
+        Ok(Some(print)) => print,
+        Ok(None) => ulid(OffsetDateTime::now_utc()),
+        Err(e) => return Err(refuse(format!("it could not read the store to back it up ({e})."))),
+    };
+    let copy = dir.join(format!("fleet-schema{version}-{name}.sqlite"));
+    if copy.exists() {
+        // The same store was backed up before. Never replace or remove that copy; use it only if it still holds.
+        return match verify(&copy, version) {
+            Ok(()) => Ok(copy),
+            Err(e) => Err(refuse(format!("its backup {} no longer checks out ({e}). It is kept as it is.", copy.display()))),
+        };
+    }
+    let made = (|| -> Result<(), String> {
+        DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        // VACUUM INTO writes a consistent copy and refuses to overwrite a file that exists.
+        conn.execute("VACUUM INTO ?1", [copy.to_string_lossy()]).map_err(|e| e.to_string())?;
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        File::open(&copy).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        File::open(&dir).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        verify(&copy, version)
+    })();
+    match made {
+        Ok(()) => Ok(copy),
+        Err(e) => {
+            let _ = fs::remove_file(&copy);
+            Err(refuse(format!("it could not back up the store to {} ({e}).", dir.display())))
+        }
+    }
+}
+
+/// The first 16 hex digits of the SHA-256 of the store's file.
+fn fingerprint(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => hash.update(&buf[..n]),
+        }
+    }
+    Ok(hash.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether a backup opens, passes its integrity check and holds `version`.
+fn verify(copy: &Path, version: u32) -> Result<(), String> {
+    let check = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    if let Some(problem) = integrity(&check).map_err(|e| e.to_string())? {
+        return Err(format!("the copy failed its integrity check ({problem})"));
+    }
+    match schema(&check) {
+        Ok(copied) if copied == version => Ok(()),
+        Ok(copied) => Err(format!("the copy has schema {copied}")),
+        Err(e) => Err(e.message),
+    }
+}
+
+/// `None` when SQLite's `integrity_check` finds nothing wrong, else its first finding.
+fn integrity(conn: &Connection) -> rusqlite::Result<Option<String>> {
+    let first: String = conn.query_row("PRAGMA integrity_check(1)", [], |row| row.get(0))?;
+    Ok((first != "ok").then_some(first))
 }
 
 /// The store's schema version, its `user_version`.
@@ -302,6 +477,9 @@ pub(crate) fn canonical(op: &str, v: u32, input: &Value) -> String {
 }
 
 #[cfg(test)]
+mod recovery;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -314,22 +492,200 @@ mod tests {
         );
     }
 
-    #[test]
-    fn schema_1_moves_to_schema_2_keeping_remembered_keys_without_their_call() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(MIGRATIONS[0]).unwrap();
-        conn.pragma_update(None, "user_version", 1).unwrap();
+    /// A store left at `version` by an older Engine, holding one remembered key.
+    fn store_at(dir: &Path, version: u32) -> std::path::PathBuf {
+        let path = dir.join("fleet.sqlite");
+        let conn = Connection::open(&path).unwrap();
+        for (to, sql) in MIGRATIONS.iter().take_while(|(to, _)| *to <= version) {
+            conn.execute_batch(sql).unwrap();
+            conn.pragma_update(None, "user_version", to).unwrap();
+        }
         conn.execute(
             "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
              VALUES ('person', 'owner', 'k', 'settings.set', 1, 0, '{}')",
             [],
         )
         .unwrap();
-        migrate(&mut conn).unwrap();
-        let version: usize = conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
-        assert_eq!(version, 2);
+        path
+    }
+
+    fn version_of(path: &Path) -> u32 {
+        Connection::open(path).unwrap().pragma_query_value(None, "user_version", |row| row.get(0)).unwrap()
+    }
+
+    fn backups(dir: &Path) -> Vec<std::path::PathBuf> {
+        match std::fs::read_dir(dir.join(BACKUPS)) {
+            Ok(entries) => entries.map(|entry| entry.unwrap().path()).collect(),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn schema_1_moves_to_the_latest_keeping_remembered_keys_without_their_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        let conn = open(&path).unwrap();
+        assert_eq!(schema(&conn).unwrap(), LATEST);
         let call: Option<String> = conn.query_row("SELECT call FROM idempotency", [], |row| row.get(0)).unwrap();
         assert_eq!(call, None);
+    }
+
+    #[test]
+    fn a_new_store_is_made_at_the_latest_schema_with_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("fleet.sqlite")).unwrap();
+        assert_eq!(schema(&conn).unwrap(), LATEST);
+        assert!(backups(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_store_with_data_is_backed_up_and_checked_before_it_migrates() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        open(&path).unwrap();
+        let made = backups(dir.path());
+        assert_eq!(made.len(), 1, "{made:?}");
+        let name = made[0].file_name().unwrap().to_string_lossy().into_owned();
+        let print = name.strip_prefix("fleet-schema1-").and_then(|n| n.strip_suffix(".sqlite")).unwrap_or_default();
+        assert!(print.len() == 16 && print.bytes().all(|b| b.is_ascii_hexdigit()), "named for its content: {name}");
+        assert_eq!(version_of(&made[0]), 1, "the backup is the store as it was");
+        let kept: i64 = Connection::open(&made[0])
+            .unwrap()
+            .query_row("SELECT count(*) FROM idempotency", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, 1);
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir.path().join(BACKUPS)), 0o700);
+        assert_eq!(mode(&made[0]), 0o600);
+        // Opening again at the latest schema migrates nothing, so it backs up nothing.
+        open(&path).unwrap();
+        assert_eq!(backups(dir.path()).len(), 1);
+    }
+
+    #[test]
+    fn a_failed_backup_refuses_the_migration_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        // Something other than a folder where the backups go.
+        std::fs::write(dir.path().join(BACKUPS), "in the way").unwrap();
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "migration_refused");
+        assert!(error.message.contains("could not back up"), "{}", error.message);
+        assert!(error.message.contains("Nothing was changed"), "{}", error.message);
+        assert_eq!(version_of(&path), 1);
+    }
+
+    #[test]
+    fn a_store_that_fails_its_integrity_check_is_not_migrated_or_backed_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        {
+            // An index whose recorded definition no longer matches its entries.
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE t (a, b); CREATE INDEX t_a ON t (a);
+                 INSERT INTO t VALUES (1, 'x'), (2, 'y'), (3, 'z');
+                 PRAGMA writable_schema = ON;
+                 UPDATE sqlite_master SET sql = 'CREATE INDEX t_a ON t (b)' WHERE name = 't_a';
+                 PRAGMA writable_schema = OFF;",
+            )
+            .unwrap();
+        }
+        let error = open(&path).unwrap_err();
+        assert!(error.message.contains("integrity check"), "{}", error.message);
+        assert!(error.message.contains("Nothing was changed"), "{}", error.message);
+        assert_eq!(version_of(&path), 1);
+        assert!(backups(dir.path()).is_empty(), "a refused start leaves no backup to pile up");
+    }
+
+    #[test]
+    fn a_store_from_a_newer_engine_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), LATEST);
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 99).unwrap();
+        let error = open(&path).unwrap_err();
+        assert!(error.message.contains("newer than this Engine knows"), "{}", error.message);
+        assert_eq!(error.details["reason"], "schema_newer");
+        assert_eq!(version_of(&path), 99);
+        assert!(backups(dir.path()).is_empty());
+        let mode: String = Connection::open(&path).unwrap().query_row("PRAGMA journal_mode", [], |row| row.get(0)).unwrap();
+        assert_eq!(mode, "delete", "a refused store is not even switched to WAL");
+    }
+
+    #[test]
+    fn a_migration_that_fails_partway_changes_nothing_and_keeps_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        // A table in the way of a later migration, so the earlier ones would already have run.
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
+        let error = open(&path).unwrap_err();
+        assert_eq!(error.details["reason"], "migration_refused", "{}", error.message);
+        assert!(error.message.contains("Nothing was changed"), "{}", error.message);
+        assert!(error.message.contains(BACKUPS), "names the backup it kept: {}", error.message);
+        assert_eq!(version_of(&path), 1);
+        let conn = Connection::open(&path).unwrap();
+        let call: Option<i64> = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('idempotency') WHERE name = 'call'", [], |row| row.get(0))
+            .ok();
+        assert_eq!(call, Some(0), "schema 2's column was rolled back with the rest");
+        assert_eq!(backups(dir.path()).len(), 1);
+        assert!(!error.message.contains("CREATE"), "SQLite's message, not the migration's SQL: {}", error.message);
+    }
+
+    #[test]
+    fn a_start_refused_again_on_the_same_store_reuses_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
+        for _ in 0..3 {
+            assert_eq!(open(&path).unwrap_err().details["reason"], "migration_refused");
+        }
+        let made = backups(dir.path());
+        assert_eq!(made.len(), 1, "one copy however often a client starts the Engine: {made:?}");
+
+        // A copy that no longer checks out is never replaced or removed, and the migration is refused.
+        std::fs::write(&made[0], "not a store").unwrap();
+        let error = open(&path).unwrap_err();
+        assert!(error.message.contains("no longer checks out"), "{}", error.message);
+        assert!(error.message.contains(&*made[0].to_string_lossy()), "{}", error.message);
+        assert_eq!(std::fs::read(&made[0]).unwrap(), b"not a store");
+        assert_eq!(version_of(&path), 1);
+
+        // A store that changed is a new backup.
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
+                 VALUES ('person', 'owner', 'k2', 'settings.set', 1, 0, '{}')",
+                [],
+            )
+            .unwrap();
+        open(&path).unwrap_err();
+        assert_eq!(backups(dir.path()).len(), 2);
+    }
+
+    #[test]
+    fn the_schema_number_kept_for_the_qualified_read_store_is_never_used_or_opened() {
+        assert!(MIGRATIONS.iter().all(|(to, _)| !RESERVED.contains(to)));
+        assert!(MIGRATIONS.windows(2).all(|pair| pair[0].0 < pair[1].0), "versions only go up");
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 2);
+        Connection::open(&path).unwrap().pragma_update(None, "user_version", 3).unwrap();
+        let error = open(&path).unwrap_err();
+        assert!(error.message.contains("schema 3"), "{}", error.message);
+        assert_eq!(error.details["reason"], "schema_reserved");
+        assert_eq!(version_of(&path), 3);
+    }
+
+    #[test]
+    fn every_commit_asks_the_drive_to_flush_its_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = open(&dir.path().join("fleet.sqlite")).unwrap();
+        let on = |name: &str| conn.pragma_query_value(None, name, |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(on("fullfsync"), 1);
+        assert_eq!(on("checkpoint_fullfsync"), 1);
+        assert_eq!(on("synchronous"), 2, "FULL");
     }
 }
 

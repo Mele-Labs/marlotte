@@ -1,6 +1,6 @@
 //! The event log: appending events and reading them after a cursor.
 
-use marlotte_engine_api::{Cursor, Event, EventsPage, EventsSince, EngineError, EngineState, Gap};
+use marlotte_engine_api::{Cursor, Event, EventsPage, EventsSince, EngineError, EngineState, Gap, Ref};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -10,21 +10,24 @@ use crate::engine::Ctx;
 use crate::ids::ulid;
 use crate::store::{self, Internal, EVENTS_PRUNED_THROUGH};
 
-/// Appends an event in the caller's transaction. Listeners hear of it once that commits.
+/// Appends an event in the caller's transaction, naming the Voyage it is about, if any. Listeners hear of
+/// it once that commits.
 pub(crate) fn emit(
     conn: &Connection,
     now: OffsetDateTime,
     kind: &str,
+    voyage: Option<&Ref>,
     data: &impl Serialize,
 ) -> Result<Event, EngineError> {
     let id = format!("ev_{}", ulid(now));
     let at = unix(now);
     let data = serde_json::to_value(data).internal()?;
     let json = serde_json::to_string(&data).internal()?;
+    let about = voyage.map(serde_json::to_string).transpose().internal()?;
     conn.prepare_cached(
-        "INSERT INTO events (id, at, type, v, voyage, data) VALUES (?1, ?2, ?3, 1, NULL, ?4)",
+        "INSERT INTO events (id, at, type, v, voyage, data) VALUES (?1, ?2, ?3, 1, ?4, ?5)",
     )
-    .and_then(|mut stmt| stmt.execute(params![id, at, kind, json]))
+    .and_then(|mut stmt| stmt.execute(params![id, at, kind, about, json]))
     .internal()?;
     Ok(Event {
         id,
@@ -32,7 +35,7 @@ pub(crate) fn emit(
         at: rfc3339(at),
         kind: kind.to_owned(),
         v: 1,
-        voyage: None,
+        voyage: voyage.cloned(),
         data,
     })
 }

@@ -104,6 +104,11 @@ impl EngineClient {
             }
             if !lost_race {
                 match exit.try_recv() {
+                    // An Engine that refused its store exits 0 so it is not restarted, and leaves its reason.
+                    Ok(Ok(status)) if status.success() && refused_since(&self.home, spawned_at).is_some() => {
+                        let reason = refused_since(&self.home, spawned_at).unwrap_or_default();
+                        return Err(failed(format!("{reason} ({} exited with {status}.)", engined.display())));
+                    }
                     // Another Engine holds the lock; wait for its socket.
                     Ok(Ok(status)) if status.success() => lost_race = true,
                     Ok(Ok(status)) => {

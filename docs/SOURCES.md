@@ -20,6 +20,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How to contribute, and what to discuss first |
 | [docs/development.md](development.md) | Building, testing and running each part |
 | [docs/engineering-notes.md](engineering-notes.md) | Consequential findings with no better home, each with its evidence, revision and when to recheck it |
+| [docs/fleet/recovery.md](fleet/recovery.md) | Putting an Engine home back on its backup by hand, with no Engine running, and what becomes of the work recorded after it |
 
 [Voyage improvement backlog](voyage-lessons.md) traces the 05-V1 pilot and 05-V2 coordination work to owners, checks and retirement under 05-V2.1. Evidence and proposals grant no authority. Keep this guide out of automatic agent context.
 
@@ -35,7 +36,7 @@ Guides explain and link the sources below. They decide nothing: where a guide an
 | Path | Status | Governs |
 |---|---|---|
 | [docs/contracts/fleet.md](contracts/fleet.md) | Accepted, conflicts open (K2, K10), amended by A-003, amended by A-004, clarified by A-007 | The Engine's ownership, recovery, worktrees and keeper |
-| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004, A-005 and A-006, clarified by A-007 | The Engine’s wire API, quality targets and crate boundaries |
+| [docs/fleet/api.md](fleet/api.md) | Accepted, conflicts open (K3 to K7), amended by A-004, A-005, A-006 and A-009, clarified by A-007 | The Engine’s wire API, quality targets and crate boundaries |
 | [docs/contracts/app.md](contracts/app.md) | Accepted, amended by A-003, amended by A-004, clarified by A-007 | The app and workspace |
 | [docs/contracts/agents.md](contracts/agents.md) | Accepted, amended by A-001, A-003 and A-008, clarified by A-007 | Crew, assignments, work for the person, and agents building the product |
 | [docs/contracts/first-mate-communication.md](contracts/first-mate-communication.md) | Accepted, 16 Dec 2026, by A-008 | How First mate briefs the person and brings decisions, in the app and as the crew role, across providers |
@@ -133,6 +134,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-006-protected-interaction.md](amendments/A-006-protected-interaction.md) | Accepted, 14 Dec 2026 | One authenticated text intent, physical interruption and authorized observation. No v1 or Q2 extension |
 | [docs/amendments/A-007-documentation-governance.md](amendments/A-007-documentation-governance.md) | Accepted, 15 Dec 2026 | Direct current wording, number allocation and Ship terminology. Preserves both original A-005 records by title, date and revision. The V2 hold at acceptance was lifted in [05-WS1-E3.2](#settled). |
 | [docs/amendments/A-008-first-mate-communication.md](amendments/A-008-first-mate-communication.md) | Accepted, 16 Dec 2026 | The First mate communication contract, Mission as a product concept, and the owner's dogfooding and interim desktop rulings. K1 stays open |
+| [docs/amendments/A-009-voyage-journal.md](amendments/A-009-voyage-journal.md) | Accepted, 16 Dec 2026 | docs/fleet/api.md: the Voyage journal's retention for the Voyage's life, durable deduplication for `voyage.record`, the `voyage.read` and `voyage.write` permissions, migration safety and `fullfsync`. K3, K4 and K6 stay open |
 
 ## Settled
 

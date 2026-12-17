@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use marlotte_engine::api::ErrorCode;
 use marlotte_engine::{default_home, Engine};
 use marlotte_engine_client::{build_of, sha256_hex, REFUSED_FILE, SOCKET_PATH_MAX};
 use marlotte_engined::{install, log, uninstall, Instance, Server};
@@ -55,7 +56,8 @@ fn main() -> ExitCode {
 
 /// Runs the Engine until SIGTERM or SIGINT. Exits 0 at once when another Engine holds the home's lock. An Engine that
 /// cannot start says why in `<home>/fleet.refused` as well as `fleet.log`, for the client waiting on it; an Engine that
-/// starts removes it.
+/// starts removes it. One that refuses its store, as newer or as failing to migrate, also exits 0, so the login item
+/// does not restart it.
 fn run() -> ExitCode {
     let home = match default_home() {
         Ok(home) => home,
@@ -91,7 +93,13 @@ fn run() -> ExitCode {
     let sha256 = exe.as_deref().and_then(|exe| sha256_hex(exe).ok());
     let engine = match Engine::open(&home) {
         Ok(engine) => Arc::new(engine.with_build(build, sha256)),
-        Err(e) => return refuse(&home, format!("The Engine could not open its store in {}: {}", home.display(), e.message)),
+        Err(e) => {
+            let reason = format!("The Engine could not open its store in {}: {}", home.display(), e.message);
+            let exit = refuse(&home, reason);
+            // A store it refuses stays refused, so the Engine stays down rather than having the login item restart it
+            // over and over. Its reason is in fleet.refused for the client.
+            return if e.code == ErrorCode::Refused { ExitCode::SUCCESS } else { exit };
+        }
     };
     let served = tokio::runtime::Builder::new_current_thread()
         .enable_io()

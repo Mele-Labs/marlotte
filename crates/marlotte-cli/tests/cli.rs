@@ -632,6 +632,29 @@ fn call_catalogue_list_prints_a_row_per_operation_and_json_the_full_reply() {
 }
 
 #[test]
+fn call_sends_an_idempotency_key_so_a_retried_voyage_entry_is_recorded_once() {
+    let engine = Running::start();
+    let entry = r#"{"voyage":"r1","kind":"voyage","level":"recorded","body":{"title":"Voyage journal","status":"open"}}"#;
+    let record = |key: &str| -> Value {
+        serde_json::from_str(&engine.ok(&["--json", "call", "voyage.record", "--input", entry, "--idempotency-key", key]))
+            .unwrap()
+    };
+    let first = record("r1-start");
+    assert_eq!(first["ok"], json!(true), "{first}");
+    assert_eq!(record("r1-start")["result"], first["result"], "a retry returns the first entry");
+
+    let unkeyed = engine.run(&["--json", "call", "voyage.record", "--input", entry]);
+    assert_eq!(unkeyed.status.code(), Some(1));
+    let refused: Value = serde_json::from_str(&text(&unkeyed.stdout)).unwrap();
+    assert_eq!(refused["error"]["field"], json!("idempotency_key"), "{refused}");
+
+    let page: Value = serde_json::from_str(&engine.ok(&["--json", "call", "voyage.entries", "--input", r#"{"voyage":"r1"}"#]))
+        .unwrap();
+    assert_eq!(page["result"]["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(page["result"]["entries"][0]["key"], json!("r1-start"));
+}
+
+#[test]
 fn a_screenshot_without_a_note_lists_as_that() {
     let engine = Running::start();
     let shot = engine.dir.path().join("shot.png");

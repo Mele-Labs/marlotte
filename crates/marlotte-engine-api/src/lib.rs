@@ -10,6 +10,7 @@ mod ops;
 mod protocol;
 mod reports;
 mod settings;
+mod voyage;
 
 pub use caller::{
     parse_caller_header, BadCallerHeader, Caller, CallerKind, Grants, Permission, Via, CALLER_HEADER,
@@ -29,6 +30,14 @@ pub use reports::{
 pub use settings::{
     SetSetting, Setting, SettingChanged, SettingSpec, Settings, ATTACHMENTS_MAX_BYTES,
     REPORT_MAX_AGE_DAYS, SETTINGS,
+};
+pub use voyage::{
+    AcceptanceBody, AssignmentBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback,
+    BriefHandoff, BriefPlan, BriefVoyage, DecisionBody, DecisionStatus, Entry, EntryKind, EntryPage,
+    EvidenceRef, HandbackBody, HandoffBody, Holder, Level, ListEntries, ListVoyages, Omitted, PlanBody,
+    PlanStep, RecordEntry, Recorded, RefKind, StepStatus, Trust, VerificationBody, VoyageBody, VoyageList,
+    VoyageRecordedData, VoyageStatus, VoyageSummary, BRIEF_MAX_BYTES, ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES,
+    VOYAGE_RECORDED,
 };
 pub mod qualified;
 

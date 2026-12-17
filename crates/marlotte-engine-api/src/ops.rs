@@ -9,6 +9,7 @@ use crate::caller::Permission;
 use crate::events::{Cursor, EventsPage, EventsSince, ReportCounts};
 use crate::reports::{Created, CreateReport, ListReports, ReportList, ReportShown, ShowReport};
 use crate::settings::{SetSetting, SettingChanged, Settings};
+use crate::voyage::{Brief, BriefVoyage, EntryPage, ListEntries, ListVoyages, RecordEntry, Recorded, VoyageList};
 
 /// One operation at one version. Engine's `dispatch` serves each, and the CLI and agent tools are
 /// built from [`catalogue`].
@@ -72,6 +73,22 @@ operation!(
     /// Changes one setting.
     SettingsSet, "settings.set", 1, Some(Permission::SettingsWrite), true, SetSetting, SettingChanged
 );
+operation!(
+    /// Appends one entry to a Voyage's journal. Needs an idempotency key.
+    VoyageRecord, "voyage.record", 1, Some(Permission::VoyageWrite), true, RecordEntry, Recorded
+);
+operation!(
+    /// What a session starting on a Voyage needs, at most 8 KB.
+    VoyageBrief, "voyage.brief", 1, Some(Permission::VoyageRead), false, BriefVoyage, Brief
+);
+operation!(
+    /// Voyages with their title, status and lowest level.
+    VoyageListOp, "voyage.list", 1, Some(Permission::VoyageRead), false, ListVoyages, VoyageList
+);
+operation!(
+    /// A Voyage's entries in order, paged.
+    VoyageEntries, "voyage.entries", 1, Some(Permission::VoyageRead), false, ListEntries, EntryPage
+);
 
 #[cfg(voyage_offline)]
 pub mod crew;
@@ -127,6 +144,10 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<EventsSinceOp>(),
             OpInfo::of::<SettingsGet>(),
             OpInfo::of::<SettingsSet>(),
+            OpInfo::of::<VoyageRecord>(),
+            OpInfo::of::<VoyageBrief>(),
+            OpInfo::of::<VoyageListOp>(),
+            OpInfo::of::<VoyageEntries>(),
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::List>(),
             #[cfg(voyage_offline)]

@@ -67,15 +67,21 @@ pub enum Permission {
     SettingsRead,
     #[serde(rename = "settings.write")]
     SettingsWrite,
+    #[serde(rename = "voyage.read")]
+    VoyageRead,
+    #[serde(rename = "voyage.write")]
+    VoyageWrite,
 }
 
 impl Permission {
-    pub const ALL: [Permission; 5] = [
+    pub const ALL: [Permission; 7] = [
         Permission::ReportsRead,
         Permission::ReportsWrite,
         Permission::EventsRead,
         Permission::SettingsRead,
         Permission::SettingsWrite,
+        Permission::VoyageRead,
+        Permission::VoyageWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -85,6 +91,8 @@ impl Permission {
             Permission::EventsRead => "events.read",
             Permission::SettingsRead => "settings.read",
             Permission::SettingsWrite => "settings.write",
+            Permission::VoyageRead => "voyage.read",
+            Permission::VoyageWrite => "voyage.write",
         }
     }
 }

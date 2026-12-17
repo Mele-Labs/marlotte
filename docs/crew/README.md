@@ -16,6 +16,8 @@ Read available files as context. Check the current Git branch and revision. From
 
 If the local pointer supplies an accessible [Engine crew registry](../crew-registry.md), also verify the private host and run the observer list command. Report occupied, unknown, paused and vacant slots separately. Resolve the exact scope. A seat, a last check-in and a pending note are different observations. A listed agent might be idle in another provider. Never launch a replacement or take ownership on the basis of missing presence. After confirmed assignment, use only the issued alias and ticket, check in, read pending notes, and preserve the original message IDs with any response. Before a handoff, reconcile both incoming and outgoing totals with the original receipts. An absent total is unknown. A receipt for a note grants no work authority.
 
+If the Engine refuses its store or a migration has to be undone, follow [Engine recovery](../fleet/recovery.md). It needs no running Engine, and it says whose authorization each home needs.
+
 If a source is inaccessible, identify the gap and continue with the available local handoff. Distinguish the snapshot from live observations. Treat the shared team checkpoint as historical. Never initialize another board or store, claim a vacant slot or infer authority from missing access. If the assignment itself is missing, ask for the missing objective only.
 
 Finish startup with a short briefing covering Ship goal, first assignment, owners, paused work, evidence and holds. Propose a bounded first Voyage with acceptance checks, crew responsibilities and the next owner decision. Wait before implementation, registration or dispatch.

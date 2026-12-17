@@ -25,16 +25,16 @@ The catalogue below describes v1. Neither of these separately authorized capabil
 
 ## Quality targets
 
-These are requirements and validation goals. K3 remains open. An acknowledged report can be lost and its number reused. WAL and a restart test alone do not establish durability. K6 also remains open. Same-user access cannot establish authority.
+These are requirements and validation goals. K3 remains open. An acknowledged report can be lost and its number reused. WAL and a restart test alone do not establish durability. The store now asks the drive to flush its cache on every commit and checkpoint (`fullfsync` and `checkpoint_fullfsync`), which F-ENG-05 asks for. Whether that closes K3 is unproven: K3 stays open until power-loss evidence shows the guarantee holds. K6 also remains open. Same-user access cannot establish authority.
 
 | Attribute | Target | Held by |
 |---|---|---|
-| Durable | A report the Engine acknowledged survives a crash or restart. A number is never reused. | SQLite in WAL mode, one transaction per call; restart test |
+| Durable | A report the Engine acknowledged survives a crash or restart. A number is never reused. | SQLite in WAL mode with `synchronous = FULL` and `F_FULLFSYNC` on each commit, one transaction per call; restart test |
 | One path | The CLI, the API and agent tools reach the same `dispatch`, so permissions, revision checks and receipts cannot differ by entry point | Same-result-and-receipt test |
 | Evolvable | A new listener, operation or version adds to the API and changes nothing that exists | Versions on each operation; listeners only resolve the caller |
 | Private | Scope and authenticate the caller | Check socket ownership, caller authority and receipts separately |
 | Ordered and resumable | A subscriber gets missed events in order with the same ids, then live ones. A gap is said, never hidden | Cursor replay; `subscription.gap` |
-| Always there | Runs with the app closed, comes back if it dies, one instance at a time | launchd `KeepAlive` after a failure; start on first use; a lock file |
+| Always there | Runs with the app closed, comes back if it dies, one instance at a time. A store it refuses keeps it down and says why, rather than restarting into the same refusal | launchd `KeepAlive` after a failure; start on first use; a lock file; `fleet.refused` |
 | Bounded | Disk stays under the retention limits; the Engine uses no CPU when idle | Retention sweep; no polling |
 | Fast | `reports.list` and `reports.show` answer in under 50 ms; `reports.create` with a 5 MB screenshot in under 250 ms | Local socket; files outside the database |
 | Readable | Every error has a stable code and a plain sentence. `--json` gives agents the reply exactly as the API sends it | Reply envelope |
@@ -60,12 +60,13 @@ The app may reach the Engine only through `marlotte-engine-api` and `marlotte-en
 | Path | What |
 |---|---|
 | `~/Library/Application Support/Marlotte/Fleet/` | The Engine's home, mode 0700. `MARLOTTE_FLEET_HOME` overrides it (tests use a temporary folder) |
-| `fleet.sqlite` | Reports, events, receipts, settings |
+| `fleet.sqlite` | Reports, events, receipts, settings, the Voyage journal |
+| `backups/fleet-schema<n>-<print>.sqlite` | A checked copy of `fleet.sqlite` at schema `<n>`, made before a migration. `<print>` is the first 16 hex digits of the store file's SHA-256, or a ULID when the store's log could not be emptied first. Folder mode 0700, files 0600. Kept; nothing prunes them yet |
 | `reports/<number>/` | A report's screenshot and logs |
 | `fleet.sock` | The socket file, mode 0600 |
 | `fleet.lock` | Held by the running Engine to exclude a second instance |
 | `fleet.log` | The Engine's own log |
-| `fleet.refused` | Why the Engine last refused to start: its socket path is too long, its store is from a newer Engine, or it could not listen. Written before it exits with a failure, removed once it listens |
+| `fleet.refused` | Why the Engine last refused to start: its socket path is too long, it refused its store, or it could not listen. Written before it exits, removed once it listens |
 | `~/Library/LaunchAgents/com.marlotte.fleet.plist` | The login item, written by `marlotte-fleetd install` |
 
 ## The operation catalogue
@@ -82,6 +83,10 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `events.since` | 1 | `events.read` | Events after a cursor, in order |
 | `settings.get` | 1 | `settings.read` | The Engine's settings and their defaults |
 | `settings.set` | 1 | `settings.write` | Changes one setting |
+| `voyage.record` | 1 | `voyage.write` | Appends one entry to a Voyage's journal |
+| `voyage.brief` | 1 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB |
+| `voyage.list` | 1 | `voyage.read` | Every Voyage, most recently recorded first |
+| `voyage.entries` | 1 | `voyage.read` | A Voyage's entries in order, a page at a time |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -126,6 +131,7 @@ The Engine may add to what it sends without a new version: a new field in a resu
 - Only a successful reply is remembered. A call that failed runs again when sent again.
 - The Engine compares the repeat with the first call: `op`, `v` and `input`, as canonical JSON with every object's keys sorted, so key order does not matter. A repeat that differs in any of them is `refused` with `reason` `idempotency_key_reused`. A key the Engine stored before it kept the input (schema version 1) is compared on `op` and `v` only.
 - The implementation forgets keys after 90 days. K4 requires durable deduplication for consequential retries and refusal of expired ordinary retries. Never blindly repeat an unknown outcome.
+- `voyage.record` requires a key and keeps it, with the canonical call, in the entry itself. Its repeats are answered from the journal for as long as the entry exists, after the 90 days too. Within the 90 days a repeat gets the first reply, receipt included; after them it gets the same `{ id, seq }` under a new receipt, and nothing new is recorded or announced.
 
 Replies from `dispatch` include a receipt. Pre-dispatch errors use the separate envelope below.
 
@@ -224,6 +230,93 @@ A removed attachment leaves `pruned: { at, note }`. A removed report keeps only 
 
 A sweep can get under the size limit partway through a report. A later sweep may then remove the rest of that report's attachments, and the report gets a second `report.pruned`.
 
+## Voyage journal
+
+A Voyage's journal is an append-only list of entries: the record of what was planned, assigned, decided, handed back, checked and accepted. The Engine keeps it in `fleet.sqlite` (schema 4) for the Voyage's life. No operation, retention sweep or setting changes or removes an entry; the store refuses an update, a delete or an insert that would replace one. A correction is a new entry that `supersedes` the old one. [A-009](../amendments/A-009-voyage-journal.md) records these guarantees.
+
+The Engine does not yet supervise this work. Every entry carries `trust: "asserted"`: the caller said it, and the caller's identity is asserted too (K6). Each entry also says how closely the Engine was involved, in `level`:
+
+| `level` | Meaning |
+|---|---|
+| `external` | Done outside Marlotte, such as a terminal session, and written down afterwards |
+| `recorded` | Done by Marlotte's crew and recorded as it happened |
+| `supervised` | Run by the Engine itself. A caller cannot record it: `refused` with `reason` `supervised_is_engine_only` |
+
+### `voyage.record`
+
+Input, all fields at the top level; an unknown one is `bad_input`:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `voyage` | yes | The Voyage's slug: lowercase letters, digits and hyphens, at most 64, starting with a letter or digit |
+| `kind` | yes | One of the entry kinds below |
+| `body` | yes | The kind's body, below. An unknown field inside it is `bad_input` with `field` `body.<name>` |
+| `level` | yes | `external` or `recorded` |
+| `occurred_at` | no | RFC 3339 time it happened. Defaults to when the Engine recorded it |
+| `supersedes` | no | The id of an earlier entry of the same Voyage and kind that this one replaces |
+| `refs` | no | Evidence, at most 32: `[{ kind, id, sha256? }]`. `kind` is `commit`, `branch`, `file`, `pr` or `url` |
+
+The call must carry an `idempotency_key` (`marlotte call --idempotency-key`) of 1 to 128 printable ASCII characters with no spaces; without one, or with another, it is `bad_input` with `field` `idempotency_key`. The same caller sending the same key and call again gets the first result and nothing new is recorded. The same key with a different call is `refused` with `reason` `idempotency_key_reused`.
+
+The result is `{ id, seq }`: `id` is `ve_<ulid>`, and `seq` is the entry's place in the whole journal, which only grows.
+
+Entry kinds and their bodies (`?` marks an optional field; an optional list may be left out):
+
+| `kind` | `body` |
+|---|---|
+| `voyage` | `{ title, goal?, status, scope? }`. `status` is `open`, `held`, `done` or `archived`. `scope` is `ship` (the default) or `mission:<slug>` |
+| `plan` | `{ revision, steps: [{ id, title, outcome?, role?, needs?, status }] }`. `status` is `waiting`, `queued`, `running`, `done`, `failed` or `held`; `needs` lists step ids |
+| `assignment` | `{ step, holder: { role, alias?, provider?, harness? }, worktree?, branch?, baseline? }` |
+| `decision` | `{ question, options?, recommendation?, status, resolution?, source?, waiting_on? }`. `status` is `requested` or `resolved` |
+| `handback` | `{ assignment, outcome, commits?, claims? }` |
+| `verification` | `{ assignment, candidate, command, exit_code, run_by, independent }`. At least one of its `refs` must carry a `sha256`, which should be the run's log; else `bad_input` with `field` `refs`. The Engine checks only that one is there |
+| `acceptance` | `{ assignment?, accepted_by, judgment, residual? }` |
+| `handoff` | `{ from, in_flight?, next, questions? }`, at most 1 KB |
+
+Rules:
+
+- A Voyage begins with its first `voyage` entry. Any other kind for a Voyage that has none is `not_found`. That first entry fixes the scope; a later `voyage` entry naming another scope is `bad_input` with `field` `body.scope`. The latest `voyage` entry gives the title, goal and status.
+- `assignment` in a `handback`, `verification` or `acceptance` must be the id of an `assignment` entry of the same Voyage, else `bad_input` with `field` `body.assignment`.
+- The whole input may be at most 4096 bytes, and a `handoff` body at most 1024: `too_large`. Refer to longer evidence with `refs`.
+- A ref's `id` is 1 to 1024 characters, with no space at either end and no control characters. `sha256`, when given, is 64 lowercase hex digits; the Engine stores it and does not read the file.
+- A ref that names a path on this Mac may not point into a provider's private store: `~/.claude`, `~/.codex`, `$CLAUDE_CONFIG_DIR` or `$CODEX_HOME`. That is `refused` with `reason` `provider_store`. A `file` ref is a path. So is a `file:` URL in a ref of any kind (`file:///path`, `file://localhost/path` or `file:/path`, percent-decoded), and any other ref whose `id` starts with `/` or `~`. The Engine follows symlinks before it works out `..`, compares names without case, and also compares each folder's identity with the stores', which finds a store reached through a firmlink such as `/System/Volumes/Data`.
+- An `id` starting with `$`, in a ref of any kind, a path with `~user`, a relative path with `..`, a `file:` URL for another host or without an absolute path, and bad percent-encoding are `bad_input`.
+- Two things the check cannot see. A hard link to a single file inside a store looks like any other file. And `$CLAUDE_CONFIG_DIR` and `$CODEX_HOME` are read from the Engine's own environment, so a store a provider was pointed at only in a shell's environment is known by its default place alone.
+
+Each recorded entry emits `voyage.recorded`.
+
+### Reading the journal
+
+`voyage.entries { voyage, kind?, key?, after?, limit? }` returns `{ entries, next_after? }`, oldest first. `after` is a `seq`; `limit` is 100 by default, 1 to 500. `next_after` is there when more entries may follow. An unknown Voyage is `not_found`. Each entry:
+
+`{ id, seq, voyage, kind, body, level, trust, caller, occurred_at, recorded_at, supersedes?, refs?, key }`
+
+`caller` is `kind:id`. `key` is the idempotency key it was recorded with, so a caller can find its own entry after an unknown outcome with `voyage.entries { voyage, key }` before it tries again. Keys are per caller, so `key` finds only an entry the calling caller wrote; another caller's key finds nothing.
+
+`voyage.list { scope? }` returns `{ voyages }`, most recently recorded first. Each is a summary:
+
+`{ voyage, scope, title, goal?, status, level, entries, through, last_recorded_at }`
+
+`level` is the lowest of its entries' levels, `entries` how many there are, and `through` the highest `seq`.
+
+### `voyage.brief`
+
+`voyage.brief { voyage }` folds the journal into what a person or agent needs to pick the Voyage up, in at most 8192 bytes of JSON. Superseded entries are left out.
+
+| Field | What |
+|---|---|
+| `voyage` | The summary above |
+| `plan?` | `{ entry, revision, steps }`: the plan with the highest revision |
+| `assignments` | Open assignments, newest first, at most 8: those with no `acceptance`. Each `{ entry, step, holder, branch?, baseline?, level, last_kind, last_recorded_at }`, where `last_*` is the newest entry about it |
+| `decisions` | Decisions still `requested`, newest first, at most 8: `{ entry, question, recommendation?, waiting_on? }` |
+| `handbacks` | The newest 5 handbacks: `{ entry, assignment, outcome, refs, checks }`, with up to 4 refs and up to 3 `checks` from verifications of the same assignment, each `{ entry, run_by, exit_code, independent }` |
+| `handoff?` | The newest handoff: `{ entry, caller, recorded_at, from, in_flight, next, questions }` |
+| `omitted` | `{ steps, assignments, decisions, handbacks }`: how many the brief left out |
+
+Text in a brief is cut on a character boundary and ends in `…`: titles and branches at 120 characters, questions, goals and outcomes at 280, names, labels and the handoff's `caller` at 80. When the brief is still over 8 KB, the section furthest over its share loses an item, counted in `omitted`, until it fits: the plan its last step, the others their oldest item. `voyage.entries` always has the whole entry.
+
+The desktop journal view reads `voyage.list`, `voyage.entries`, `voyage.brief` and the event stream, with `voyage.read` and `events.read` only. Today a same-user socket grants every permission (K6), so this is the client's discipline, not yet the Engine's.
+
 ## Events
 
 Every change the Engine makes is an event in one ordered log.
@@ -289,6 +382,7 @@ The Engine emits these now:
 | `report.pruned` | `{ report, attachments: [kind], note }` |
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
+| `voyage.recorded` | `{ entry, seq, voyage, kind, level, caller }`. The envelope's `voyage` is `{ kind: "voyage", id: <slug> }`. Read the entry with `voyage.entries` |
 
 ### Proposed Voyage events
 
@@ -345,13 +439,15 @@ Design goal for future review is operation compatibility.
 | `marlotte engine stop` | Stops the Engine on this Mac |
 | `marlotte engine restart` | Stops the Engine and starts it again the way it had been started |
 
-A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits 0, and only the start whose Engine answers reports that it started one. If the Engine exits with a failure, the client reports the reason from `fleet.refused` rather than waiting out the 5 seconds. A home whose socket path would pass the 103 bytes macOS allows is refused before anything runs.
+A client that finds no socket starts `marlotte-fleetd` itself: from beside its own binary, else from `PATH`. It waits up to 5 seconds for the socket. Two starts at once are safe: the second Engine finds the lock held and exits 0, and only the start whose Engine answers reports that it started one. If the Engine exits with a failure, or exits 0 having written `fleet.refused` after the start, the client reports the reason from `fleet.refused` rather than waiting out the 5 seconds. A home whose socket path would pass the 103 bytes macOS allows is refused before anything runs.
 
 **Only an installed app runs on this Mac's own home.** On `~/Library/Application Support/Marlotte/Fleet/`, a client starts, and `install` installs, only a `marlotte-fleetd` inside an installed `Marlotte.app`: `Contents/MacOS/` with `Contents/Resources/build.json` beside it. `install` also refuses while `MARLOTTE_FLEET_HOME` is set, because the login item runs only that home. Both say to set `MARLOTTE_FLEET_HOME` to a disposable folder. This keeps a client from starting a binary `cargo` built on the daily home and its data. Running `marlotte-fleetd` directly, in the foreground, is not guarded. Connecting to an Engine that already runs is never refused.
 
 `engine stop` and `engine restart` are local process control, not operations: no catalogue entry, no MCP tool and no socket call carries them, so they go through no dispatch, permission or receipt. They act as the macOS user who runs them, on the home that user's `MARLOTTE_FLEET_HOME` names. Stop sends `SIGTERM` to the `pid` that `fleet.status` returns and waits up to 10 seconds for `fleet.lock` to be free; an Engine that keeps the lock is an error, never a reason to start a second one.
 
 The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts the Engine only after it fails. A second instance exits successfully when the lock is held. This avoids repeated launches. A clean stop lasts until login or the next client start.
+
+**A store the Engine refuses keeps it down.** Before it moves `fleet.sqlite` to a newer schema, the Engine runs `PRAGMA integrity_check`, empties the store's log into the file, and copies the store with `VACUUM INTO` to `backups/fleet-schema<n>-<print>.sqlite`, named for the file's content. It flushes the copy and its folder, and checks the copy's integrity and schema. Then it applies every pending migration in one transaction. If any step fails it changes nothing, removes a copy that failed its check, and keeps a good one. When a copy of the same content is already there, from an earlier start that was refused, the Engine checks that copy and uses it instead of making another; if it no longer checks out, the migration is `refused` and the copy is left as it is. A refused migration names SQLite's message, never the migration's SQL. It refuses a store with a newer schema, and schema 3, which is kept for the qualified-read store ([A-005](../amendments/A-005-qualified-reads.md)), before it changes anything in it, its journal mode included. Each of these is `refused` with `reason` `migration_refused`, `schema_newer` or `schema_reserved`. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
 
 **After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
 
@@ -377,7 +473,7 @@ These CLI commands map to catalogue operations and local actions. Older clients 
 | `marlotte reports show 142` | `reports.show` |
 | `marlotte events follow [--cursor c_… \| --from-start]` | The WebSocket stream |
 | `marlotte engine status` | `fleet.status` |
-| `marlotte call <op> --input '{…}'` | Any operation |
+| `marlotte call <op> --input '{…}' [--idempotency-key KEY]` | Any operation. `--idempotency-key` sends the call's `idempotency_key`; `voyage.record` requires one |
 | `marlotte build offer --name … [--title …] [--session …] [--no-publish]` | None: it builds a preview of the app and makes no Engine call (see [Build offer](#build-offer)) |
 
 Output is written for people. `--json` prints the reply exactly as the API sent it, for agents.
@@ -487,4 +583,4 @@ cargo's and the script's output, and each step as it starts, go to stderr even u
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
 
 
-Decision history · [A-004](../amendments/A-004-engine-terminology.md) · [A-007](../amendments/A-007-documentation-governance.md)
+Decision history · [A-004](../amendments/A-004-engine-terminology.md) · [A-007](../amendments/A-007-documentation-governance.md) · [A-009](../amendments/A-009-voyage-journal.md)

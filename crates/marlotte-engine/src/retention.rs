@@ -83,7 +83,7 @@ pub(crate) fn sweep(
         .and_then(|mut stmt| stmt.execute(params![number as i64, now_secs, note]))
         .internal()?;
         remove.push(home.join(format!("reports/{number}")));
-        events.push(emit(&tx, now, REPORT_EXPIRED, &ReportExpiredData { report: number, note })?);
+        events.push(emit(&tx, now, REPORT_EXPIRED, None, &ReportExpiredData { report: number, note })?);
         swept.expired.push(number);
     }
 
@@ -155,7 +155,7 @@ pub(crate) fn sweep(
                 attachments,
                 note: note.clone(),
             };
-            events.push(emit(&tx, now, REPORT_PRUNED, &data)?);
+            events.push(emit(&tx, now, REPORT_PRUNED, None, &data)?);
             swept.pruned.push(report);
         }
     }

@@ -1,0 +1,277 @@
+# Putting an Engine store back from its backup
+
+This runbook puts an Engine home's `fleet.sqlite` back to the copy the Engine made before a migration. You need only this repository, a Mac terminal and the tools macOS ships: `/usr/bin/sqlite3`, `shasum`, `lsof`, `launchctl`, `cp` and `mv`. It does not need a running Engine or a working `marlotte` command.
+
+It is a guide. It decides nothing: the Engine's behaviour is in [api.md](api.md#where-the-engine-lives) and the migration rules in [A-009](../amendments/A-009-voyage-journal.md). A test in the Engine, `store::recovery`, runs every block marked `runbook:` below, in order, against a disposable home. If you change a block, run `scripts/heavy cargo test -p marlotte-engine recovery`.
+
+## Whose home is it
+
+Decide this before anything else.
+
+| Home | Who may restore it |
+|---|---|
+| The owner's everyday home, `~/Library/Application Support/Marlotte/Fleet`, used when `MARLOTTE_FLEET_HOME` is unset | Only with the owner's explicit authorization, given for this restore. It stops and changes his login item and his data. A standing approval or an earlier restore does not cover it |
+| The dogfood home: the dedicated `MARLOTTE_FLEET_HOME` First mate keeps for building Marlotte in Marlotte, outside `~/Documents` and outside `~/Library/Application Support/Marlotte` ([DECISIONS.md, Owner rulings, 16 Dec 2026](../DECISIONS.md#owner-rulings-16-dec-2026)) | First mate, after writing down why, which backup and what the restore loses, in the Voyage's crew evidence under `.marlotte/crew/evidence/` |
+| A disposable home under a temporary folder | Anyone working in it |
+
+Never restore one home from another home's backup. A backup has no mark that says which home made it, so take it only from `backups/` inside the home you are restoring.
+
+## When to use it
+
+Use it when a newer build moved the store to a schema an older build cannot open, and you must go back to that older build. The older Engine refuses the newer store and stays down, and there is no downgrade ([A-009](../amendments/A-009-voyage-journal.md#compatibility-and-migration)). Use it too when the store fails `PRAGMA integrity_check` and a backup is the only clean copy.
+
+Fix forward instead when any of these holds:
+
+- The newer build runs and its fault can be fixed by a further build. Everything recorded since the backup stays where it is.
+- Work recorded since the backup matters and cannot be recorded again. A restore takes it out of the live store (see [Work recorded after the backup](#work-recorded-after-the-backup)).
+- `fleet.refused` gives a reason that is not about the store, such as a socket path that is too long or a listener that could not start. A restore does not help with those.
+
+## 1. Find the home
+
+Open Terminal and start a recovery shell. Every block below is written for it. If a check fails, the shell ends and you are back at your usual prompt; nothing after the failed check ran. Start the shell again, run this block again, and carry on from the step that failed.
+
+```sh
+/bin/sh -eu
+```
+
+For the dogfood home or a disposable home, set `MARLOTTE_FLEET_HOME` first, in the recovery shell: `export MARLOTTE_FLEET_HOME=/path/to/home`. For the everyday home, check that it is unset: `echo "${MARLOTTE_FLEET_HOME:-unset}"` prints `unset`.
+
+<!-- runbook: find-home -->
+```sh
+FLEET="${MARLOTTE_FLEET_HOME:-$HOME/Library/Application Support/Marlotte/Fleet}"
+test -d "$FLEET"
+echo "Engine home: $FLEET"
+ls -la "$FLEET"
+```
+
+Read the path it prints. If it is not the home you mean to restore, stop.
+
+## 2. Stop the Engine
+
+Quit the Marlotte app first, with Command-Q. Until the restore is finished, run no `marlotte` command other than the stop below: any client that finds no Engine starts one, and a newer Engine would migrate the store again.
+
+Stop it in this order, and go to the next way only if the one before did not stop it. Some commands here fail when there is nothing to stop. That ends the recovery shell, which does no harm: start it again at step 1.
+
+**With the command line.** This works when the CLI runs and the Engine answers.
+
+```sh
+marlotte engine stop
+```
+
+**The login item, for the everyday home only.** The login item `com.marlotte.fleet` runs only the everyday home, never a `MARLOTTE_FLEET_HOME`. An older Engine that refuses a newer store exits with a failure, so launchd starts it again and again until you take the item out. These commands change the owner's launchd setup: run them only under the authorization above.
+
+```sh
+launchctl print "gui/$(id -u)/com.marlotte.fleet"
+launchctl bootout "gui/$(id -u)/com.marlotte.fleet"
+launchctl disable "gui/$(id -u)/com.marlotte.fleet"
+```
+
+`print` shows whether it is loaded and its `pid`. `bootout` stops it and unloads it. `disable` keeps launchd from loading it again at the next login, in case the Mac restarts before you finish. Leave the file `~/Library/LaunchAgents/com.marlotte.fleet.plist` where it is. Step 6 turns the item back on.
+
+**By process, as a last resort.** The running Engine holds `fleet.lock`. Find the process that holds it, ask it to stop, and wait up to 10 seconds:
+
+```sh
+/usr/sbin/lsof -t "$FLEET/fleet.lock"
+kill -TERM <the pid it printed>
+```
+
+Use `kill -KILL` only if it is still there after 10 seconds. Never stop a process you did not find this way.
+
+Then check that nothing holds the store:
+
+<!-- runbook: check-stopped -->
+```sh
+held=$(/usr/sbin/lsof -t "$FLEET"/fleet.sqlite* "$FLEET/fleet.lock" 2>/dev/null || true)
+if [ -n "$held" ]; then echo "Still held by process $held. Stop it first."; exit 1; fi
+echo "Nothing holds the store."
+```
+
+## 3. Set the store aside
+
+Move the store, its write-ahead log, its shared-memory file and the last refusal into a dated folder inside the home. Never delete any of them. The log can hold the newest committed work, and a log left beside a restored store would be applied to the wrong database.
+
+<!-- runbook: set-aside -->
+```sh
+ASIDE="$FLEET/set-aside-$(date -u +%Y%m%d-%H%M%S)"
+mkdir -m 700 "$ASIDE"
+for f in fleet.sqlite fleet.sqlite-wal fleet.sqlite-shm fleet.refused; do
+  if [ -e "$FLEET/$f" ]; then mv "$FLEET/$f" "$ASIDE/"; fi
+done
+ls -la "$ASIDE"
+```
+
+If you started the recovery shell again after this step, find the folder again with `ASIDE=$(ls -d "$FLEET"/set-aside-* | tail -1)`.
+
+## 4. Pick and check the backup
+
+Backups are `backups/fleet-schema<n>-<print>.sqlite`, where `<n>` is the schema the store had before the migration. Pick the schema the build you are going back to knows, then the newest copy of it. Every Engine before migration 4 knows schema 2. To use another copy, set `BACKUP` to its path before you run the block.
+
+<!-- runbook: pick-backup -->
+```sh
+SCHEMA=2
+BACKUP="${BACKUP:-$(ls -t "$FLEET"/backups/fleet-schema"$SCHEMA"-*.sqlite | head -1)}"
+test -f "$BACKUP"
+echo "Backup: $BACKUP"
+```
+
+`<print>` is the first 16 hex digits of the SHA-256 of the live `fleet.sqlite` at the moment the Engine copied it, not of the copy, or a ULID when the store's log could not be emptied first. The copy is written fresh with `VACUUM INTO`, so `shasum` of a backup does not match its name, and that is expected. Check the copy itself: it must pass its integrity check and hold the schema you picked. The block prints the copy's own SHA-256 so that step 5 can compare against it.
+
+<!-- runbook: verify-backup -->
+```sh
+check=$(/usr/bin/sqlite3 -readonly "$BACKUP" 'PRAGMA integrity_check;')
+echo "Integrity: $check"
+test "$check" = ok
+version=$(/usr/bin/sqlite3 -readonly "$BACKUP" 'PRAGMA user_version;')
+echo "Schema: $version"
+test "$version" = "$SCHEMA"
+shasum -a 256 "$BACKUP"
+```
+
+## 5. Put it in place
+
+Copy the backup beside the store under another name, check that the copy is the same bytes, then rename it into place. The backup stays in `backups/`.
+
+<!-- runbook: restore -->
+```sh
+test ! -e "$FLEET/fleet.sqlite"
+test ! -e "$FLEET/fleet.sqlite-wal"
+cp "$BACKUP" "$FLEET/fleet.sqlite.restoring"
+chmod 600 "$FLEET/fleet.sqlite.restoring"
+test "$(shasum -a 256 < "$BACKUP")" = "$(shasum -a 256 < "$FLEET/fleet.sqlite.restoring")"
+mv "$FLEET/fleet.sqlite.restoring" "$FLEET/fleet.sqlite"
+```
+
+Report numbers after the backup's last one will be handed out again, and the Engine clears a report's folder when it finds one under a number it is about to use. Move every report folder above the restored store's last number into the set-aside folder, so the next report cannot remove it.
+
+<!-- runbook: report-folders -->
+```sh
+LAST=$(/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" "SELECT coalesce((SELECT seq FROM sqlite_sequence WHERE name = 'reports'), 0);")
+mkdir -p "$ASIDE/reports"
+for dir in "$FLEET"/reports/*; do
+  n=${dir##*/}
+  case "$n" in ''|*[!0-9]*) continue ;; esac
+  if [ "$n" -gt "$LAST" ]; then mv "$dir" "$ASIDE/reports/"; fi
+done
+echo "Reports up to $LAST stay. Later report folders are in $ASIDE/reports."
+```
+
+Check the restored store:
+
+<!-- runbook: verify-restored -->
+```sh
+test "$(/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" 'PRAGMA integrity_check;')" = ok
+test "$(/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" 'PRAGMA user_version;')" = "$SCHEMA"
+/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" "SELECT 'reports', count(*) FROM reports UNION ALL SELECT 'events', count(*) FROM events;"
+```
+
+## 6. Start the older build, and only the older build
+
+A newer Engine that opens the restored store migrates it again and makes another backup. Make sure only the older build can start on this home.
+
+**Which build.** Schema 2 is what every Nightly before migration 4 knows. The newest of them is `build-22-c1877de`, a GitHub prerelease published on 17 Dec 2026, UTC. [nightly.yml](../../.github/workflows/nightly.yml) publishes a prerelease for each push to `main` that changes code, tagged `build-<run>-<sha7>`, with `Marlotte-<tag>.zip`, its `.sha256` and `manifest.json`. No workflow deletes releases, but nothing guarantees they are kept: a person can delete one. The app does not fetch updates by itself yet, so nothing replaces the older app behind you.
+
+**The everyday home.** It needs the installed app of the older build, because only an installed `Marlotte.app` runs as the login item.
+
+1. Find the app the login item runs: `plutil -extract ProgramArguments.0 raw ~/Library/LaunchAgents/com.marlotte.fleet.plist`. It prints `<app>/Contents/MacOS/marlotte-fleetd`.
+2. Download `Marlotte-build-22-c1877de.zip` and `Marlotte-build-22-c1877de.zip.sha256` from the release page `https://github.com/Mele-Labs/marlotte/releases/tag/build-22-c1877de`, and check them with `shasum -a 256 -c Marlotte-build-22-c1877de.zip.sha256` in the folder you saved them to.
+3. Move the newer `Marlotte.app` out of the way, for example to the Desktop as `Marlotte-newer.app`. Keep it. Unzip the older app into the place the newer one was.
+4. Turn the login item back on: `launchctl enable "gui/$(id -u)/com.marlotte.fleet"`, then `launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.marlotte.fleet.plist`.
+
+If no Nightly at schema 2 can be found, leave the everyday home stopped with the restored store in place, and bring it to the owner. A build from source cannot stand in for it: `marlotte-fleetd install` refuses a development build, and a client will not start one on the everyday home. Making a signed app needs [scripts/bundle-app](../../scripts/bundle-app) and the release signing identity.
+
+**The dogfood home or a disposable home.** Use the older build's own `marlotte`, which starts the `marlotte-fleetd` beside it. A Nightly's `Contents/MacOS/` has both. From source, build the same commit in a worktree of its own:
+
+```sh
+git worktree add ../marlotte-c1877de c1877de
+cd ../marlotte-c1877de
+scripts/heavy cargo build --release -p marlotte-engined -p marlotte-cli
+```
+
+Then always run `target/release/marlotte` from that worktree, with `MARLOTTE_FLEET_HOME` set, and no newer `marlotte` or app with that home. `c1877de` is the commit of `build-22-c1877de`; its Engine code is the same as `7c4b2da`.
+
+## 7. Check it worked
+
+With the older build: `marlotte reports list` starts the Engine and shows the reports from before the backup, and `marlotte engine status` then reports it running at the schema you restored. `fleet.refused` is not in the home. In the recovery shell, `/usr/bin/sqlite3 -readonly "$FLEET/fleet.sqlite" 'PRAGMA user_version;'` still prints the schema you restored. A newer number means a newer Engine opened it: stop again at step 2.
+
+Keep the set-aside folder and every backup. Nothing prunes them.
+
+## Work recorded after the backup
+
+Everything the Engine committed between the backup and the stop is in the set-aside store and nowhere else: Voyage journal entries, reports and their folders, events, receipts, idempotency keys and settings changes. The restored store has none of it. The set-aside store is never changed by this runbook, and every command here opens it read-only.
+
+These queries assume the set-aside store is at schema 4, with the journal. They open it read-only. SQLite cannot open a store in write-ahead-log mode read-only when its log file is missing, so when there is no `fleet.sqlite-wal`, which means everything is already in `fleet.sqlite`, they open it as `immutable`. Never use `immutable` while the log file is there: it skips the log, which may hold the newest entries.
+
+List what is there:
+
+<!-- runbook: after-backup-list -->
+```sh
+if [ -e "$ASIDE/fleet.sqlite-wal" ]; then SET_ASIDE="$ASIDE/fleet.sqlite"; else SET_ASIDE="file:$ASIDE/fleet.sqlite?immutable=1"; fi
+/usr/bin/sqlite3 -readonly "$SET_ASIDE" <<SQL
+ATTACH '$BACKUP' AS before;
+SELECT 'voyage_entries', count(*) FROM main.voyage_entries
+ WHERE seq > coalesce((SELECT seq FROM before.sqlite_sequence WHERE name = 'voyage_entries'), 0);
+SELECT 'reports', count(*) FROM main.reports
+ WHERE number > coalesce((SELECT seq FROM before.sqlite_sequence WHERE name = 'reports'), 0);
+SELECT 'events', count(*) FROM main.events
+ WHERE seq > coalesce((SELECT seq FROM before.sqlite_sequence WHERE name = 'events'), 0);
+SELECT 'receipts', count(*) FROM main.receipts WHERE id NOT IN (SELECT id FROM before.receipts);
+SELECT 'idempotency', count(*) FROM main.idempotency AS i WHERE NOT EXISTS (
+  SELECT 1 FROM before.idempotency AS b
+   WHERE b.caller_kind = i.caller_kind AND b.caller_id = i.caller_id AND b.key = i.key);
+SELECT 'settings', count(*) FROM (SELECT key, value FROM main.settings EXCEPT SELECT key, value FROM before.settings);
+SELECT 'key', i.caller_kind || ':' || i.caller_id, i.key, i.op, strftime('%Y-%m-%dT%H:%M:%SZ', i.at, 'unixepoch')
+  FROM main.idempotency AS i WHERE NOT EXISTS (
+  SELECT 1 FROM before.idempotency AS b
+   WHERE b.caller_kind = i.caller_kind AND b.caller_id = i.caller_id AND b.key = i.key)
+ ORDER BY i.at;
+SQL
+```
+
+Export the journal entries, each with its idempotency key and the call it was recorded with, as JSON:
+
+<!-- runbook: after-backup-export -->
+```sh
+/usr/bin/sqlite3 -readonly "$SET_ASIDE" > "$ASIDE/after-backup-entries.json" <<SQL
+ATTACH '$BACKUP' AS before;
+SELECT json_group_array(json_object(
+  'seq', seq, 'id', id, 'voyage', voyage, 'kind', kind, 'level', level, 'trust', trust,
+  'caller', caller_kind || ':' || caller_id,
+  'occurred_at', strftime('%Y-%m-%dT%H:%M:%SZ', occurred_at, 'unixepoch'),
+  'recorded_at', strftime('%Y-%m-%dT%H:%M:%SZ', recorded_at, 'unixepoch'),
+  'supersedes', supersedes, 'refs', json(refs), 'body', json(body),
+  'idempotency_key', key, 'call', json(call)))
+FROM (SELECT * FROM main.voyage_entries
+       WHERE seq > coalesce((SELECT seq FROM before.sqlite_sequence WHERE name = 'voyage_entries'), 0)
+       ORDER BY seq);
+SQL
+echo "Exported to $ASIDE/after-backup-entries.json"
+```
+
+Keep `fleet.sqlite-wal` and `fleet.sqlite-shm` beside the set-aside store, and open it only as these blocks do. An empty file means no entries were recorded after the backup.
+
+**What comes back, and how.**
+
+| Work recorded after the backup | While the older build runs | When you move forward again |
+|---|---|---|
+| Voyage journal entries | Cannot come back. Schema 2 has no journal. They are in the export and the set-aside store | Record each again with `voyage.record`, as below. Or put the set-aside store itself back, as below |
+| Reports | Cannot come back. There is no import. The rows are in the set-aside store and their folders in `$ASIDE/reports/` | Only by putting the set-aside store back |
+| Events | Cannot come back | Only by putting the set-aside store back |
+| Receipts | Cannot come back | Only by putting the set-aside store back |
+| Settings changes | The older values are back. Set a value again by hand if you still want it | Same |
+| Idempotency keys | Forgotten. See below | Forgotten, unless you put the set-aside store back |
+
+**Recording journal entries again.** Only an Engine with the journal, schema 4 or later, can take them. Moving forward migrates the restored store again and makes a new backup. Then, for each entry in the export, in `seq` order:
+
+- Call as the same caller with the same key: `marlotte --caller <caller> call voyage.record --input '<input>' --idempotency-key <idempotency_key>`.
+- The input is the entry's `call.input`. Add `occurred_at` from the export if the input has none, or the entry takes the time you record it again.
+- The entry gets a new `id`, a new `seq` and a new `recorded_at`, and its trust is asserted, as every journal entry is until callers are authenticated.
+- An entry whose `supersedes` or `body.assignment` names an earlier entry from the export must name that entry's new `id` instead. Record the earlier one first and use the `id` it returns.
+- An entry at level `supervised` cannot be recorded again: only the Engine writes that level. Note it in the Voyage's evidence instead.
+
+**Putting the set-aside store back.** If you move forward again and nothing recorded on the older build since the restore needs keeping, stop the Engine, set the current store aside as in step 3, and copy the set-aside `fleet.sqlite`, `fleet.sqlite-wal` and `fleet.sqlite-shm` back into the home together. Move the report folders from `$ASIDE/reports/` back too. Everything recorded after the backup returns with its `id`, `seq`, report number and key. Everything recorded on the older build in between is then the work that is set aside.
+
+**Numbers are handed out again.** The restored store continues from the backup's last numbers. The next event takes a `seq`, and the next report a number, that something recorded after the backup already had, with different content. A client that kept an event cursor from before the restore can miss events or read the new ones as old. Quit every client, the app and any `marlotte events follow`, before the restore, and start them again afterwards from a fresh read. A report number someone wrote down from after the backup now names a different report; the set-aside store has the original.
+
+**Idempotency keys are forgotten.** A key used after the backup is not in the restored store. If a caller retries one of those calls with the same key, the Engine does it again as new work, rather than returning the first reply. Do not let anything retry blindly after a restore. Use the `key` lines from the list above to see which keys, callers and operations are affected, and settle each one by hand against the set-aside store.
+
+**Report attachments.** Attachments are files, not part of the backup. Folders of reports after the backup are moved aside in step 5. An attachment that retention removed after the backup stays removed, though the restored store still lists it.

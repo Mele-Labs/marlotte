@@ -109,7 +109,7 @@ async fn the_status_names_the_build_the_binary_and_the_schema() {
     let build = status.build.expect("a build");
     assert_eq!((build.build.as_str(), build.channel.as_str()), ("dev", "dev"), "a binary outside Marlotte.app is a dev build");
     assert_eq!(status.fleetd_sha256.as_deref(), Some(sha256_hex(Path::new(ENGINED)).unwrap().as_str()));
-    assert_eq!(status.schema, Some(2));
+    assert_eq!(status.schema, Some(4));
 }
 
 #[tokio::test]
@@ -224,6 +224,25 @@ async fn a_store_from_a_newer_engine_is_refused_and_the_client_says_why() {
     assert!(error.contains("newer than this Engine knows"), "{error}");
     assert!(!error.contains("did not appear within"), "not a vague timeout: {error}");
     assert!(home.join(REFUSED_FILE).exists());
+}
+
+#[test]
+fn an_engine_that_refuses_its_store_stays_down_instead_of_restarting() {
+    let (_dir, home) = short_home();
+    std::fs::create_dir_all(&home).unwrap();
+    rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    let status = Command::new(ENGINED)
+        .env("MARLOTTE_FLEET_HOME", &home)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    // The login item restarts only an Engine that exits with a failure, so a refusal exits 0 and says why instead.
+    assert!(status.success(), "{status}");
+    let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
+    assert!(reason.contains("newer than this Engine knows"), "{reason}");
+    assert!(!home.join("fleet.sock").exists());
 }
 
 #[tokio::test]
