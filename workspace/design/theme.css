@@ -2117,7 +2117,23 @@ main-host.development {
   .development [data-journal] article[data-step] > div { display: contents; }
   .development [data-journal] article[data-step] > div > *,
   .development [data-journal] article[data-step] > details { grid-column: 2; order: 2; }
+  .development [data-journal] article[data-step] > [data-accept] { grid-column: 2; order: 3; }
   .development [data-journal] article[data-step] > div > strong { order: 0; }
   .development [data-journal] article[data-step] .step-number { grid-row: 1; order: 0; }
   .development [data-journal] article .phase { grid-column: 2; order: 1; max-width: none; justify-self: start; margin-top: var(--talk-space-4); }
 }
+
+/* The Sitting: an answer or an acceptance, under the question or the handback it belongs to. */
+.development [data-journal] [data-accept] { grid-column: 2 / -1; min-width: 0; }
+.development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
+.development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
+.development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }
+.development [data-journal] :is([data-answer], [data-accept]) label:not(fieldset label) { color: var(--ink-2); font-size: .91em; }
+.development [data-journal] :is([data-answer], [data-accept]) textarea {
+  min-height: 4.5em; padding: var(--talk-space-8) var(--talk-space-12); color: var(--ink); background: var(--elevated);
+  border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); resize: vertical;
+}
+.development [data-journal] button[data-sitting] { justify-self: start; border: var(--talk-rule) solid var(--control-border); }
+.development [data-journal] [data-sitting-state] { margin-top: var(--talk-space-12); color: var(--ink); }
+.development [data-journal] :is([data-sitting-state=held], [data-sitting-state=unknown], [data-sitting-state=refused], [data-sitting-state=stale]) strong { color: var(--attention); }
+.development [data-journal] [data-said] { color: var(--ink-2); overflow-wrap: anywhere; }

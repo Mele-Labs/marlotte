@@ -1,7 +1,8 @@
 import { escape as e, icon } from '../design/ui'
 
-// The desktop's read-only projection of one Voyage's Engine journal. The host
-// validates every field; this only presents it.
+// The desktop's projection of one Voyage's Engine journal, and the Sitting's two
+// answers: a decision resolved and a handback accepted. The host validates every
+// field and builds every record; this only presents them and passes on the owner's words.
 type Level = 'external' | 'recorded' | 'supervised'
 // `by` is who recorded the entry; a body's own claim of who did the work has its own field.
 type Source = { level: Level | null; by?: string; agent?: boolean; at?: string }
@@ -18,11 +19,20 @@ type Assignment = Source & {
   accepted?: Source & { acceptedBy: string; judgment: string }
 }
 type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
-type Decision = Source & { question: string; recommendation?: string; waiting?: string; options: string[] }
+type Decision = Source & { entry: string; question: string; recommendation?: string; waiting?: string; options: string[] }
+// One of the owner's answers, as the host holds it. `said` is the owner's own words.
+export type Sitting = {
+  state: 'sending' | 'held' | 'unknown' | 'recorded' | 'refused' | 'stale'
+  kind: 'decision' | 'acceptance'
+  said: string
+  question?: string
+  reason?: string
+}
+type Listed = { slug: string; title: string; status: string; recorded: string }
 // A resolved decision. `said` is the record's own free-text claim of how it was made.
 type Ruling = Source & { question: string; resolution: string; said?: string }
 export type JournalView =
-  | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined }
+  | { state: 'empty' | 'unreachable' | 'unavailable'; read?: string; lost?: undefined; voyages?: Listed[] }
   | {
       state: 'ready'
       read: string
@@ -35,6 +45,9 @@ export type JournalView =
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
       partial: boolean
+      voyages?: Listed[]
+      // Present only when this app may record the owner's answers.
+      sitting?: Record<string, Sitting>
     }
 
 const statusText = new Map([
@@ -60,7 +73,10 @@ export function person(id: string): string {
   return id.replaceAll('-', ' ').replace(/^[a-z]/, c => c.toUpperCase())
 }
 
-export function when(iso: string | undefined, now = new Date()): string {
+// The page's clock. Tests set a fixed one, so a time reads the same whenever they run.
+export const clock = { now: () => new Date() }
+
+export function when(iso: string | undefined, now = clock.now()): string {
   const t = iso ? new Date(iso) : undefined
   if (!t || Number.isNaN(t.getTime())) return ''
   const time = t.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
@@ -182,7 +198,22 @@ function evidence(a: Assignment): string {
   </details>`
 }
 
-function row(s: Step, index: number, shared: string): string {
+function accept(a: Assignment, sitting?: Record<string, Sitting>): string {
+  const mine = sitting?.[a.entry]
+  if (!sitting || (!mine && (!a.handback || a.accepted))) return ''
+  const open = !mine || mine.state === 'refused'
+  const id = e(a.entry)
+  return `<div data-accept="${id}">
+    ${mine ? outcome(mine) : ''}
+    ${open && a.handback && !a.accepted ? `<form aria-label="Accept the handback">
+      <label for="accept-${id}-text">Why you accept it</label>
+      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
+      <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
+    </form>` : ''}
+  </div>`
+}
+
+function row(s: Step, index: number, shared: string, sitting?: Record<string, Sitting>): string {
   const a = s.assignment
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
@@ -195,22 +226,60 @@ function row(s: Step, index: number, shared: string): string {
       ${state ? `<p data-verification>${state}</p>` : ''}
     </div>
     <span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>
-    ${a ? evidence(a) : ''}
+    ${a ? evidence(a) + accept(a, sitting) : ''}
   </article>`
 }
 
 // Decisions name who they wait on in free text. Owner and person callers are the owner.
 const yours = (d: Decision) => !!d.waiting && owner(d.waiting)
 
-function decision(d: Decision, shared: string): string {
+// What became of an answer. Recorded is all it ever says: a record starts,
+// stops and verifies nothing.
+function outcome(p: Sitting): string {
+  const said = '“' + e(p.said) + '”'
+  const accept = p.kind === 'acceptance'
+  const text = {
+    sending: '<strong>Recording…</strong>',
+    unknown: '<strong>Checking whether it was recorded…</strong> The Engine didn’t confirm it.',
+    held: '<strong>Not recorded yet.</strong> The Engine isn’t answering. It will be recorded when the Engine answers.',
+    recorded: '<strong>Recorded.</strong>',
+    refused: '<strong>Not recorded.</strong> The Engine refused it' + (p.reason ? ': ' + e(p.reason.replaceAll('_', ' ')) : '') + '.',
+    stale: '<strong>Not recorded.</strong> ' + (accept ? 'This was already accepted, or is no longer open.' : 'This was already answered elsewhere.'),
+  }[p.state]
+  return `<p data-sitting-state="${p.state}" role="status" tabindex="-1">${text}</p>
+    <p data-said>${accept ? 'Accepted: ' : ''}${said}</p>`
+}
+
+// The owner's answer: one of the options, or their own words.
+function answer(d: Decision): string {
+  const id = e(d.entry)
+  const options = d.options.map((o, i) => `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft> ${e(o)}</label>`).join('')
+  return `<form data-answer="${id}" aria-label="Answer">
+    ${options ? '<fieldset><legend class="visually-hidden">Options</legend>' + options + '</fieldset>' : ''}
+    <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
+    <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
+    <button type="button" data-sitting="${id}" data-sitting-action="answer">Record answer</button>
+  </form>`
+}
+
+function decision(d: Decision, shared: string, sitting?: Record<string, Sitting>): string {
   const from = [yours(d) || !d.waiting ? '' : 'Waiting on ' + e(person(d.waiting)), shared ? '' : source(d), d.at && when(d.at) ? 'Asked ' + when(d.at) : '']
-  return `<article data-decision>
+  const mine = sitting?.[d.entry]
+  const open = sitting && yours(d) && (!mine || mine.state === 'refused')
+  return `<article data-decision="${e(d.entry)}">
     <div><strong>${e(d.question)}</strong>
       ${d.recommendation ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
-      ${d.options.length ? '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' : ''}
+      ${d.options.length && !open ? '<ul>' + d.options.map(o => '<li>' + e(o) + '</li>').join('') + '</ul>' : ''}
       <p data-source>${meta(from)}</p>
+      ${mine ? outcome(mine) : ''}
+      ${open ? answer(d) : ''}
     </div>
   </article>`
+}
+
+// An answer whose decision is no longer open stays in place until the app closes.
+function answered(entry: string, p: Sitting): string {
+  return `<article data-decision="${e(entry)}"><div><strong>${e(p.question ?? '')}</strong>${outcome(p)}</div></article>`
 }
 
 function ruling(d: Ruling, shared: string): string {
@@ -254,7 +323,7 @@ export function journalStatus(v: JournalView | null): string {
   if (v.state !== 'ready') return v.state === 'unreachable' ? 'Engine not answering' : 'Couldn’t read the journal'
   if (v.lost) return (v.lost === 'unreachable' ? 'Connection lost' : 'Couldn’t read the latest journal') + ' · As of ' + when(v.read)
   const waiting = v.decisions.filter(yours).length
-  return [voyageText.get(v.voyage.status) ?? 'Unknown', waiting ? waiting + ' waiting on you' : 'Read only'].filter(Boolean).join(' · ')
+  return [voyageText.get(v.voyage.status) ?? 'Unknown', waiting ? waiting + ' waiting on you' : v.sitting ? '' : 'Read only'].filter(Boolean).join(' · ')
 }
 
 export function journalHTML(v: JournalView | null): string {
@@ -267,20 +336,25 @@ export function journalHTML(v: JournalView | null): string {
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
   }
   const mine = v.decisions.filter(yours), others = v.decisions.filter(d => !yours(d))
+  const sitting = v.sitting
+  // Answers given here whose decision has left the open list.
+  const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
+  const waiting = mine.map(d => decision(d, shared, sitting)).join('') + gone.map(([k, p]) => answered(k, p)).join('')
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
     <h1 id="journal-title">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
-      ${mine.length ? mine.map(d => decision(d, shared)).join('') : '<p>Nothing.</p>'}
+      ${waiting || '<p>Nothing.</p>'}
+      ${sitting && waiting ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Recording one starts or stops nothing.</p>' : ''}
     </section>
     <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
-      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
+      ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
     </section>
     ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
     ${v.handoff ? handoff(v.handoff) : ''}
@@ -296,4 +370,9 @@ export function journalTitle(v: JournalView | null): string {
 
 export function journalRow(v: JournalView | null): string {
   return icon('voyage') + `<span><strong>${e(journalTitle(v))}</strong><small id="journal-row-status">${journalStatus(v)}</small></span>` + icon('chev')
+}
+
+// The other Voyages on Home, newest first, each a row like the chosen one.
+export function voyageRow(v: Listed): string {
+  return icon('voyage') + `<span><strong>${e(v.title)}</strong><small>${[voyageText.get(v.status) ?? 'Unknown', 'Last recorded ' + when(v.recorded)].filter(Boolean).join(' · ')}</small></span>` + icon('chev')
 }

@@ -20,7 +20,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock } = require(join(out, 'components/journal.js'))
 
 // A repository with one file as recorded, one changed and one gone.
 const repo = join(base, 'repo')
@@ -55,6 +55,8 @@ console.log(JSON.stringify({ ok: true, result, receipt: { id: 'r', op: mode === 
 
 let seq = 0
 const at = '2026-12-16T21:30:00Z'
+// Half an hour after the record, so its times read as the same day's, whenever the test runs.
+clock.now = () => new Date(Date.parse(at) + 30 * 60e3)
 function e(kind, body, extra = {}) {
   seq += 1
   return { id: 've_' + seq, seq, voyage: 'build-marlotte', kind, body, level: 'recorded', trust: 'asserted',
@@ -104,12 +106,12 @@ const calls = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().spli
 const binding = (extra = {}) => ({ cli, cliHash: sha(fs.readFileSync(cli)), home, repo, ...extra })
 
 async function opened(extra) {
-  let read
+  const handlers = {}
   const changes = []
   const port = await journal.open({ buildPlan: { journal: binding(extra) } },
-    (name, fn) => { assert.equal(name, 'operator-read'); read = fn }, name => changes.push(name), { poll: 3600e3 })
+    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3 })
   after(() => port.close())
-  return { port, read: () => read(), changes }
+  return { port, read: () => handlers['operator-read'](), changes, handlers }
 }
 
 test('this Mac’s own Engine home is refused, also through a link', () => {
@@ -346,7 +348,7 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
   const ops = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(l => JSON.parse(l).argv[4])
   const wait = ms => new Promise(r => setTimeout(r, ms))
   let read
-  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { read = fn }, () => {}, { poll: 10 })
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 10 })
   const start = ops().length
   await wait(600)
   const quiet = ops().slice(start)
@@ -387,7 +389,8 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
   }
   mode('')
   assert.equal((await opened({ cliHash: sha('other') })).read().journal.state, 'unavailable', 'A changed CLI is not run')
-  assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.state, 'empty')
+  // A Voyage asked for that isn't listed falls back to the newest, as no choice does.
+  assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.voyage.slug, 'build-marlotte')
   assert.match(journalHTML(null), /data-journal="loading".*Reading the journal…/s)
   for (const html of [journalHTML(null), journalHTML({ state: 'empty' }), journalHTML({ state: 'unreachable' })])
     assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
@@ -396,4 +399,16 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
 test('a malformed entry is refused, not partly shown', async () => {
   fixture({ entries: [...entries, { ...handoff, id: 've_x', seq: 99, level: 'trusted' }] }); mode('')
   assert.equal((await opened()).read().journal.state, 'unavailable')
+})
+
+test('a time from before midnight reads with its date once the day has turned', () => {
+  const late = new Date(2026, 11, 16, 23, 50), next = new Date(2026, 11, 17, 0, 10)
+  const time = late.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  assert.equal(when(late.toISOString(), new Date(2026, 11, 16, 23, 55)), time, 'The same day reads as its time')
+  assert.equal(when(late.toISOString(), next), late.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + time)
+  // Through the page's clock, as journalHTML reads it.
+  const saved = clock.now
+  clock.now = () => next
+  try { assert.equal(when(late.toISOString()), late.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ', ' + time) }
+  finally { clock.now = saved }
 })

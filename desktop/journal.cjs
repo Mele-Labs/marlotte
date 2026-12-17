@@ -1,9 +1,12 @@
 'use strict'
-// Read-only view of one Voyage's journal, through the Engine's CLI alone.
-// The packager pins the CLI and the Engine home. The renderer supplies nothing:
-// no path, op, caller or input. Only the three read operations are sent, as an
-// observer. The Engine grants every socket caller all permissions, so this
-// allowlist, not the Engine, is what keeps the view read only.
+// View of a Voyage's journal, through the Engine's CLI alone.
+// The packager pins the CLI and the Engine home. The renderer supplies nothing
+// but which listed Voyage to show: no path, op, caller or input. Only the three
+// read operations are sent from here, as an observer. The Engine grants every
+// socket caller all permissions, so this allowlist, not the Engine, is what
+// keeps these reads read only. The Sitting's two kinds of record are written by
+// sitting.cjs alone, and only when the packager enrolled a place for its pending
+// actions.
 const fs = require('node:fs')
 const os = require('node:os')
 const { join, isAbsolute, sep } = require('node:path')
@@ -179,7 +182,7 @@ function fold(voyage, brief, journal, check) {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
     need(maybe(whole.question, 4096) && maybe(whole.recommendation, 4096))
-    return { question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
+    return { entry: d.entry, question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
       options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
   })
   // The brief keeps open decisions only. What was decided stays in the journal.
@@ -201,21 +204,19 @@ function fold(voyage, brief, journal, check) {
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 
-async function choose(binding) {
+// Every Voyage, most recently recorded first, and the one to show: the one asked
+// for while it is listed, otherwise the newest.
+async function choose(binding, slug = binding.voyage) {
   const { voyages } = await send(binding, 'voyage.list', {})
   need(Array.isArray(voyages) && voyages.length <= 1024)
   const all = voyages.map(summary)
-  return binding.voyage ? all.find(v => v.slug === binding.voyage) : all[0]
+  return { all, chosen: all.find(v => v.slug === slug) ?? all[0] }
 }
 
-// True when the shown Voyage is still the one to show and nothing was recorded on it since.
-async function unchanged(binding, shown) {
-  const chosen = await choose(binding)
-  return !!chosen && chosen.slug === shown.slug && chosen.through === shown.through
-}
+const listed = all => all.map(v => ({ slug: v.slug, title: v.title, status: v.status, recorded: v.recorded }))
 
-async function observe(binding, check) {
-  const chosen = await choose(binding)
+async function observe(binding, check, chosen) {
+  if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
   const [brief, journal] = await Promise.all([
     send(binding, 'voyage.brief', { voyage: chosen.slug }),
@@ -227,8 +228,13 @@ async function observe(binding, check) {
 
 function validate(cfg) {
   need(cfg && isAbsolute(cfg.cli) && /^[0-9a-f]{64}$/.test(cfg.cliHash) && isAbsolute(cfg.home) &&
-    (cfg.repo === undefined || isAbsolute(cfg.repo)) && (cfg.voyage === undefined || /^[a-z0-9-]{1,64}$/.test(cfg.voyage)))
+    (cfg.repo === undefined || isAbsolute(cfg.repo)) && (cfg.voyage === undefined || /^[a-z0-9-]{1,64}$/.test(cfg.voyage)) &&
+    (cfg.state === undefined || isAbsolute(cfg.state)))
   need(!daily(cfg.home))
+  if (cfg.state !== undefined) {
+    const info = fs.lstatSync(cfg.state)
+    need(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o077) && fs.realpathSync(cfg.state) === cfg.state)
+  }
   return cfg
 }
 
@@ -236,7 +242,18 @@ async function open(pkg, handle, broadcast, options = {}) {
   const cfg = validate({ ...pkg.buildPlan.journal })
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
-  let closed = false, timer, view = null, last, generation = 0, whole = 0
+  let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
+  // Reads for the Sitting's check that an answer is still wanted, as the observer.
+  const brief = async voyage => {
+    const b = await send(cfg, 'voyage.brief', { voyage })
+    need(Array.isArray(b.decisions) && Array.isArray(b.handbacks) && Array.isArray(b.assignments))
+    return b
+  }
+  const sitting = cfg.state === undefined ? undefined : require('./sitting.cjs').open(cfg, {
+    read: brief,
+    // A new record is read back at once; any other change only redraws.
+    changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded') void refresh(true) } },
+  })
 
   async function refresh(full = false) {
     clearTimeout(timer)
@@ -244,10 +261,13 @@ async function open(pkg, handle, broadcast, options = {}) {
     let next
     try {
       const read = new Date().toISOString()
-      if (!full && last?.state === 'ready' && Date.now() - whole < recheck && await unchanged(cfg, last.voyage)) {
-        next = { ...last, read }
+      const { all, chosen } = await choose(cfg, wanted)
+      // While the shown Voyage has nothing new, a poll is the one list read.
+      if (!full && chosen && last?.state === 'ready' && Date.now() - whole < recheck &&
+          chosen.slug === last.voyage.slug && chosen.through === last.voyage.through) {
+        next = { ...last, read, voyages: listed(all) }
       } else {
-        next = { ...(await observe(cfg, check)), read }
+        next = { ...(await observe(cfg, check, chosen ?? null)), read, voyages: listed(all) }
         whole = Date.now()
       }
     } catch (error) {
@@ -260,15 +280,31 @@ async function open(pkg, handle, broadcast, options = {}) {
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 })
     view = next
     if (changed) broadcast('voyage-changed')
+    // Once the Engine answers, held and unknown answers go again, each looked up first.
+    if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
     timer = setTimeout(refresh, poll)
   }
 
-  handle('operator-read', () => view && { journal: view })
+  handle('operator-read', () => view && { journal: sitting && view.state === 'ready'
+    ? { ...view, sitting: sitting.view(view.voyage.slug) } : view })
+  // Show another listed Voyage, in place.
+  handle('journal-choose', async (sender, slug) => {
+    need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
+    wanted = slug
+    await refresh(true)
+    return view?.state === 'ready' && view.voyage.slug === slug
+  })
+  if (sitting) handle('sitting-act', (sender, request) => {
+    need(view?.state === 'ready')
+    sitting.act(request, view)
+    return true
+  })
   await refresh()
   return {
     dismiss() {},
     refresh: () => refresh(true),
-    async close() { closed = true; clearTimeout(timer) },
+    sitting,
+    async close() { closed = true; clearTimeout(timer); await sitting?.idle() },
   }
 }
 

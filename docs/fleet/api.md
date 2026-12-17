@@ -315,7 +315,7 @@ Each recorded entry emits `voyage.recorded`.
 
 Text in a brief is cut on a character boundary and ends in `…`: titles and branches at 120 characters, questions, goals and outcomes at 280, names, labels and the handoff's `caller` at 80. When the brief is still over 8 KB, the section furthest over its share loses an item, counted in `omitted`, until it fits: the plan its last step, the others their oldest item. `voyage.entries` always has the whole entry.
 
-The desktop journal view reads `voyage.list`, `voyage.entries`, `voyage.brief` and the event stream, with `voyage.read` and `events.read` only. Today a same-user socket grants every permission (K6), so this is the client's discipline, not yet the Engine's.
+The desktop journal view reads `voyage.list`, `voyage.entries`, `voyage.brief` and the event stream as `app:observer`, with `voyage.read` and `events.read` only. Its one write is the owner's answer or acceptance: `voyage.record` as `person:owner`, at level `recorded`, of a resolved `decision` that supersedes the requested one or an `acceptance`, with an idempotency key it stores before it sends. An unknown outcome is looked up with `voyage.entries { voyage, key }` as `person:owner` before anything is sent again. The caller is asserted, not authenticated. Today a same-user socket grants every permission (K6), so this is the client's discipline, not yet the Engine's.
 
 ## Events
 

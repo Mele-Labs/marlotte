@@ -14,6 +14,24 @@ if (process.argv.includes('--operator-view')) {
       return ipc.invoke('operator-action', action, head, action === 'plan' ? goal : undefined)
     }
   }
+  if (process.argv.includes('--journal-view')) {
+    // A Voyage is chosen, and an answer recorded, only from a trusted press of
+    // its own button, once. The host checks the rest.
+    let pressed
+    window.addEventListener('click', event => {
+      const button = event.isTrusted && event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled')
+      pressed = button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      setTimeout(() => { pressed = undefined }, 0)
+    }, true)
+    const consume = permit => {
+      const ok = pressed === permit
+      pressed = undefined
+      return ok
+    }
+    actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
+    actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
+      ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
+  }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),
