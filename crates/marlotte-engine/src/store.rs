@@ -128,6 +128,11 @@ CREATE TRIGGER voyage_entries_never_change BEFORE UPDATE ON voyage_entries
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 CREATE TRIGGER voyage_entries_never_go BEFORE DELETE ON voyage_entries
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
+-- INSERT OR REPLACE would delete the row it collides with without firing the trigger above.
+CREATE TRIGGER voyage_entries_never_replaced BEFORE INSERT ON voyage_entries
+WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
+             OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
+BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
 "#)];
 
 /// The schema this Engine writes.
@@ -145,6 +150,8 @@ pub(crate) const EVENTS_PRUNED_THROUGH: &str = "events_pruned_through";
 
 pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     let mut conn = Connection::open(path).internal()?;
+    // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
+    let version = known(&conn)?;
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))
         .internal()?;
     conn.pragma_update(None, "synchronous", "FULL").internal()?;
@@ -154,13 +161,12 @@ pub(crate) fn open(path: &Path) -> Result<Connection, EngineError> {
     conn.pragma_update(None, "checkpoint_fullfsync", true).internal()?;
     conn.pragma_update(None, "foreign_keys", true).internal()?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).internal()?;
-    migrate(&mut conn, path)?;
+    migrate(&mut conn, path, version)?;
     Ok(conn)
 }
 
-/// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
-/// into [`BACKUPS`]; if either fails, the store is left as it was and the Engine refuses to open it.
-fn migrate(conn: &mut Connection, path: &Path) -> Result<(), EngineError> {
+/// The store's schema, if this Engine may open it: not newer than [`LATEST`] and not [`RESERVED`].
+fn known(conn: &Connection) -> Result<u32, EngineError> {
     let version = schema(conn)?;
     if RESERVED.contains(&version) {
         return Err(EngineError::refused("schema_reserved", format!(
@@ -172,6 +178,12 @@ fn migrate(conn: &mut Connection, path: &Path) -> Result<(), EngineError> {
             "fleet.sqlite has schema {version}, newer than this Engine knows ({LATEST})."
         )));
     }
+    Ok(version)
+}
+
+/// Moves the store forward to [`LATEST`], never back. A store that holds anything is first checked and copied
+/// into [`BACKUPS`]; if either fails, the store is left as it was and the Engine refuses to open it.
+fn migrate(conn: &mut Connection, path: &Path, version: u32) -> Result<(), EngineError> {
     let pending: Vec<&(u32, &str)> = MIGRATIONS.iter().filter(|(to, _)| *to > version).collect();
     if pending.is_empty() {
         return Ok(());
@@ -191,7 +203,7 @@ fn migrate(conn: &mut Connection, path: &Path) -> Result<(), EngineError> {
     })();
     applied.map_err(|e| {
         let kept = backup.map(|b| format!(" The backup {} is kept.", b.display())).unwrap_or_default();
-        not_moved(version, format!("its migration failed ({e}).{kept}"))
+        not_moved(version, format!("its migration failed ({}).{kept}", sqlite_message(&e)))
     })
 }
 
@@ -203,15 +215,42 @@ fn not_moved(version: u32, why: String) -> EngineError {
     )
 }
 
-/// Checks the store, copies it consistently to `backups/fleet-schema<version>-<ulid>.sqlite` and checks the copy.
-/// The check comes first, so a store the Engine refuses leaves no copy behind on each restart.
+/// SQLite's own words for a failure, without the SQL it was running.
+fn sqlite_message(e: &rusqlite::Error) -> String {
+    match e {
+        rusqlite::Error::SqlInputError { msg, .. } | rusqlite::Error::SqliteFailure(_, Some(msg)) => msg.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Checks the store, copies it consistently into [`BACKUPS`] and checks the copy. The copy is named for the
+/// store's content, `fleet-schema<version>-<sha256 prefix>.sqlite`, so a start that is refused again on the same
+/// store finds its copy and checks it rather than making another. The store is checked first, so a store the
+/// Engine refuses leaves no copy behind.
 fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, EngineError> {
     let refuse = |why: String| not_moved(version, why);
     if let Some(problem) = integrity(conn).map_err(|e| refuse(format!("its integrity check could not run ({e}).")))? {
         return Err(refuse(format!("it failed its integrity check ({problem}).")));
     }
     let dir = path.parent().unwrap_or(Path::new(".")).join(BACKUPS);
-    let copy = dir.join(format!("fleet-schema{version}-{}.sqlite", ulid(OffsetDateTime::now_utc())));
+    // Everything committed into the file, so its bytes are its content. If a reader holds the log open the
+    // content is not all in the file, and the copy takes a name of its own instead.
+    let settled = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get::<_, i64>(0))
+        .is_ok_and(|busy| busy == 0);
+    let name = match settled.then(|| fingerprint(path)).transpose() {
+        Ok(Some(print)) => print,
+        Ok(None) => ulid(OffsetDateTime::now_utc()),
+        Err(e) => return Err(refuse(format!("it could not read the store to back it up ({e})."))),
+    };
+    let copy = dir.join(format!("fleet-schema{version}-{name}.sqlite"));
+    if copy.exists() {
+        // The same store was backed up before. Never replace or remove that copy; use it only if it still holds.
+        return match verify(&copy, version) {
+            Ok(()) => Ok(copy),
+            Err(e) => Err(refuse(format!("its backup {} no longer checks out ({e}). It is kept as it is.", copy.display()))),
+        };
+    }
     let made = (|| -> Result<(), String> {
         DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
@@ -220,15 +259,7 @@ fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, Engi
         fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
         File::open(&copy).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
         File::open(&dir).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
-        let check = Connection::open_with_flags(&copy, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
-        if let Some(problem) = integrity(&check).map_err(|e| e.to_string())? {
-            return Err(format!("the copy failed its integrity check ({problem})"));
-        }
-        match schema(&check) {
-            Ok(copied) if copied == version => Ok(()),
-            Ok(copied) => Err(format!("the copy has schema {copied}")),
-            Err(e) => Err(e.message),
-        }
+        verify(&copy, version)
     })();
     match made {
         Ok(()) => Ok(copy),
@@ -236,6 +267,35 @@ fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, Engi
             let _ = fs::remove_file(&copy);
             Err(refuse(format!("it could not back up the store to {} ({e}).", dir.display())))
         }
+    }
+}
+
+/// The first 16 hex digits of the SHA-256 of the store's file.
+fn fingerprint(path: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut file = File::open(path)?;
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => hash.update(&buf[..n]),
+        }
+    }
+    Ok(hash.finalize()[..8].iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Whether a backup opens, passes its integrity check and holds `version`.
+fn verify(copy: &Path, version: u32) -> Result<(), String> {
+    let check = Connection::open_with_flags(copy, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| e.to_string())?;
+    if let Some(problem) = integrity(&check).map_err(|e| e.to_string())? {
+        return Err(format!("the copy failed its integrity check ({problem})"));
+    }
+    match schema(&check) {
+        Ok(copied) if copied == version => Ok(()),
+        Ok(copied) => Err(format!("the copy has schema {copied}")),
+        Err(e) => Err(e.message),
     }
 }
 
@@ -484,7 +544,8 @@ mod tests {
         let made = backups(dir.path());
         assert_eq!(made.len(), 1, "{made:?}");
         let name = made[0].file_name().unwrap().to_string_lossy().into_owned();
-        assert!(name.starts_with("fleet-schema1-") && name.ends_with(".sqlite"), "{name}");
+        let print = name.strip_prefix("fleet-schema1-").and_then(|n| n.strip_suffix(".sqlite")).unwrap_or_default();
+        assert!(print.len() == 16 && print.bytes().all(|b| b.is_ascii_hexdigit()), "named for its content: {name}");
         assert_eq!(version_of(&made[0]), 1, "the backup is the store as it was");
         let kept: i64 = Connection::open(&made[0])
             .unwrap()
@@ -545,6 +606,8 @@ mod tests {
         assert_eq!(error.details["reason"], "schema_newer");
         assert_eq!(version_of(&path), 99);
         assert!(backups(dir.path()).is_empty());
+        let mode: String = Connection::open(&path).unwrap().query_row("PRAGMA journal_mode", [], |row| row.get(0)).unwrap();
+        assert_eq!(mode, "delete", "a refused store is not even switched to WAL");
     }
 
     #[test]
@@ -564,6 +627,39 @@ mod tests {
             .ok();
         assert_eq!(call, Some(0), "schema 2's column was rolled back with the rest");
         assert_eq!(backups(dir.path()).len(), 1);
+        assert!(!error.message.contains("CREATE"), "SQLite's message, not the migration's SQL: {}", error.message);
+    }
+
+    #[test]
+    fn a_start_refused_again_on_the_same_store_reuses_its_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        Connection::open(&path).unwrap().execute_batch("CREATE TABLE voyage_entries (x)").unwrap();
+        for _ in 0..3 {
+            assert_eq!(open(&path).unwrap_err().details["reason"], "migration_refused");
+        }
+        let made = backups(dir.path());
+        assert_eq!(made.len(), 1, "one copy however often a client starts the Engine: {made:?}");
+
+        // A copy that no longer checks out is never replaced or removed, and the migration is refused.
+        std::fs::write(&made[0], "not a store").unwrap();
+        let error = open(&path).unwrap_err();
+        assert!(error.message.contains("no longer checks out"), "{}", error.message);
+        assert!(error.message.contains(&*made[0].to_string_lossy()), "{}", error.message);
+        assert_eq!(std::fs::read(&made[0]).unwrap(), b"not a store");
+        assert_eq!(version_of(&path), 1);
+
+        // A store that changed is a new backup.
+        Connection::open(&path)
+            .unwrap()
+            .execute(
+                "INSERT INTO idempotency (caller_kind, caller_id, key, op, v, at, reply)
+                 VALUES ('person', 'owner', 'k2', 'settings.set', 1, 0, '{}')",
+                [],
+            )
+            .unwrap();
+        open(&path).unwrap_err();
+        assert_eq!(backups(dir.path()).len(), 2);
     }
 
     #[test]
