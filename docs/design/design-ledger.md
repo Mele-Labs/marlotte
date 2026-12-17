@@ -76,6 +76,10 @@ Every entry has these fields:
 | 25 | `crew-role-portraits` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
 | 25 | `voyage-illustrations` | amendment | approved | `voyage-atmosphere-art`, as the art every Voyage shows; the app-wide pack selection once Architecture amends runtime themes | Owner, UX Principal session, 2026-12-17 |
 | 25 | `crew-and-voyage-art-generation` | open-question | open | Nothing | UX Principal, from the two entries above |
+| 26 | `desktop-target` | amendment | approved | The desktop app's current Voyage view and Sitting presentation, which followed no reference | Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage `desktop-sitting` |
+| 26 | `desktop-navigation` | amendment | approved | Nothing (the Ship study's return row was never approved) | Owner, UX Principal session, 2026-12-17 |
+| 26 | `desktop-overview-panels` | amendment | approved | Nothing | Owner, UX Principal session, 2026-12-17 |
+| 26 | `ship-switcher` | amendment | approved | Nothing approved (mock 3.1's rail card is a step-5 mock) | Owner, UX Principal session, 2026-12-17 |
 
 [reference-index.md](reference-index.md) lists every correction and the references re-cut with it, under Corrections applied to specimens.
 
@@ -612,6 +616,46 @@ Owed before any generated art is built:
 What holds meanwhile: animation follows Reduce Motion (the macOS setting now, the in-app override once built), and never shows activity the Engine has not reported.
 
 Not built yet: the four amendments.
+
+## Desktop target and owner rulings (version 26)
+
+The owner ruled the target to First mate on 17 Dec 2026, and answered the rest in the UX Principal session the same day while reviewing mocks 1 to 3.1 of the desktop shell and Voyage overview. Each question and option description below is what the owner saw. The reference screens are in [references/desktop/](references/desktop/); they are simulated captures and carry no approval of their data or controls. How to build to these entries is in [desktop-composition.md](desktop-composition.md).
+
+### `desktop-target`
+
+The desktop app follows the corrected Voyage prototype (V-04) for the Voyage overview and review, and the Ship study for Ship home. Both restate approved work in sentence case: `final_10a`, `final_10b` and 10E for the compositions, and `accepted_04`, `accepted_06` and `accepted_07` for the action card, the receipt and the navigation shell. Where a prototype detail disagrees with a step 1 entry, the entry wins:
+
+| Prototype detail | Step 1 entry that wins |
+|---|---|
+| The Ship study's return row inside a Voyage | The v23 top-row path, and [`desktop-navigation`](#desktop-navigation) |
+| V-04's Needs you at the head of the right column | [`needs-you-top-band`](#needs-you-top-band) |
+| A Ship card at the top of the rail (mock 3.1) | [`ship-switcher`](#ship-switcher) |
+
+It supersedes the desktop app's current Voyage view and Sitting presentation, which followed no reference. It approves no other part of either prototype.
+
+### `desktop-navigation`
+
+The question: "Navigation inside a Voyage: the Ship study shows a return row, while the higher-ranked v23 refinements ask for one path in the top row (Ship / Voyage / view). Which should the desktop use?" The owner chose "v23 path + study rail (Recommended)", described as "Top-row path Ship / Voyage / view. The rail is the Ship study's: Ship places, a Voyages group with status, crew at the foot. Opening a Voyage expands it into its views (Overview, Conversation, Review…). No return row." The owner rejected "Ship study return row" and "Show me both mocked".
+
+On mock 2 the question: "In the mock, the open Voyage shows its views (Overview, Conversation, Review) in the rail, and the other Voyages sit below it. Does the rail read right?" The owner chose "Keep as is (Recommended)", described as "The open Voyage shows its views; other Voyages are one-line rows with a status glyph." The owner rejected "Collapse others" and "Views in the path".
+
+The top row carries one path, Ship / Voyage / view. The rail holds Ship places, then a Voyages group with status, then the crew at the foot. The open Voyage expands into its views; every other Voyage is a one-line row with a status glyph. There is no return row. It supersedes nothing: v23 already removed the return row as a layout prescription, and the Ship study is a step-5 source.
+
+### `desktop-overview-panels`
+
+The question: "What should the first restyled Voyage overview include?" The owner chose "Core now, board later (Recommended)", described as "Briefing, Needs you, plan and artifacts now, following V-04's overview. The movable Workspace board blocks (10B) come in a later step." The owner rejected "Include the board now".
+
+On mock 2, asked whether the plan shows every step or only current work, the owner chose "Full plan (Recommended)", described as "Every step with its status word and holder. The plan is the Voyage's spine."
+
+The first restyled overview has the Needs you band, First mate's briefing, the full plan and the artifacts. The plan lists every step with its status word and holder. The `final_10b` board blocks come in a later step; this defers them and supersedes nothing.
+
+### `ship-switcher`
+
+On a screenshot of mock 3.1's rail card ("Marlotte", "Ship", a chevron), the owner wrote: "Just FYI: The "Marlotte" dropdown here was supposed to be moved to the top row where it says "Marlotte"". The independent review of mock 2 had asked for the same: make the Ship crumb the switcher and drop the card.
+
+There is one Ship switcher: the first crumb of the top-row path, the Ship's name, a button with a chevron that opens the Ship menu, with a visible focus ring and keyboard access. The rail has no Ship card, and Ship places come first in it. The owner's "Keep as is" answer on mock 2, under [`desktop-navigation`](#desktop-navigation), concerned the open Voyage's views in the rail, not the card. It supersedes nothing approved: mock 3.1 is a step-5 mock.
+
+Not built yet: the four amendments. The app's current top row already has a Ship button; the rail and the Voyage overview do not follow this target.
 
 ## Focus validation (version 1)
 

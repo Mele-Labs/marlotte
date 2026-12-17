@@ -1,6 +1,6 @@
 {
   "ledger": "Marlotte design ledger",
-  "version": 25,
+  "version": 26,
   "about": "Approved decisions that supersede the historical baselines: R03 and the design-system ZIP, which stay untouched. An amendment supersedes a design decision; a correction patches a specimen's markup before capture.cjs cuts references from it; a clarification explains what an existing decision means and supersedes nothing; an open question records a decision still owed; an addendum registers a design input received after the freeze. Each correction's find must match exactly once in its specimen, and corrections apply in ledger order. Each entry's version is the ledger version that added it. Read with docs/design/design-ledger.md.",
   "entries": [
     {
@@ -706,6 +706,46 @@
       "supersedes": "Nothing",
       "rests_on": "UX Principal, from crew-role-portraits and voyage-illustrations",
       "decision": "Owed before any generated art is built. Source: what generates it, and whether that is a paid provider call, which needs an authorization that names it. When and cost: when it runs, what it costs, what it waits on. Record: where the Engine keeps each image, with its own identity and revisions. Style: how it is held to the pack's style under AD01 to AD04, AD07 and AD08. Packs: how generated or per-Voyage art enters the runtime-themes resolver, and what a pick of none or a crew-pack switch does to it; this changes the runtime-themes contract and goes to Architecture. Control: whether a person can regenerate, replace or keep it. Access: its accessible description, which a pack manifest no longer supplies. Motion: what \"animations\" covers beyond the bounded working loop the crew motion ruling allows. Custom roles: the glossary and D-03 fix seven crew roles, and the Engine crew registry names free-form role slots; an amendment, through Architecture and the owner, decides how a registry role maps to a crew role. Meanwhile animation follows Reduce Motion: the macOS setting now, the in-app override once built, and never shows activity the Engine has not reported."
+    },
+    {
+      "id": "desktop-target",
+      "version": 26,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "The desktop app's current Voyage view and Sitting presentation, which followed no reference",
+      "rests_on": "Owner ruling to First mate, 17 Dec 2026, recorded in the Engine as a resolved decision on Voyage desktop-sitting",
+      "decision": "The desktop app follows the corrected Voyage prototype (V-04 overview and review) and the Ship study home. Both restate final_10a, final_10b, 10E, accepted_04, accepted_06 and accepted_07 in sentence case. Step 1 entries win over prototype details: location is one top-row path under v23, so the Ship study's return row is not adopted, and Needs you is the top band of needs-you-top-band, not V-04's right column. Simulated controls and data carry no approval. Reference screens are in docs/design/references/desktop/; the composition is in desktop-composition.md."
+    },
+    {
+      "id": "desktop-navigation",
+      "version": 26,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing (the Ship study's return row was never approved; v23 already removes it)",
+      "rests_on": "Owner, UX Principal session, 2026-12-17, two questions on mock 2",
+      "decision": "The top row carries one path: Ship / Voyage / view. The rail is the Ship study's: Ship places, a Voyages group with status, crew at the foot. The open Voyage expands in the rail into its views (Overview, Conversation, Review); every other Voyage is a one-line row with a status glyph. No return row."
+    },
+    {
+      "id": "desktop-overview-panels",
+      "version": 26,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing",
+      "rests_on": "Owner, UX Principal session, 2026-12-17, two questions on mocks 1 and 2",
+      "decision": "The first restyled Voyage overview has the Needs you band, First mate's briefing, the full plan and the artifacts. The plan shows every step with its status word and holder, not a current-work subset. The movable Workspace board blocks of final_10b come in a later step."
+    },
+    {
+      "id": "ship-switcher",
+      "version": 26,
+      "date": "2026-12-17",
+      "kind": "amendment",
+      "status": "approved",
+      "supersedes": "Nothing approved (mock 3.1's rail card is a step-5 mock)",
+      "rests_on": "Owner, UX Principal session, 2026-12-17, on a screenshot of mock 3.1; mock 2 review finding 'One Ship switcher'",
+      "decision": "There is one Ship switcher: the first crumb of the top-row path, the Ship's name. It is a button with a chevron that opens the Ship menu, with a visible focus ring and keyboard access. The rail has no Ship card; Ship places come first in it. The owner's earlier 'Keep as is' answer on mock 2 concerned the open Voyage's views in the rail, not the card."
     }
   ]
 }
