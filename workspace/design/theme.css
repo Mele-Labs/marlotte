@@ -2052,6 +2052,13 @@ main-host.development {
   font: 600 1em/1.4 var(--font-display);
   color: var(--ink);
 }
+.development [data-crew] [data-scope-kind] { margin-inline-start: var(--talk-space-16); }
+.development [data-crew] h4 {
+  margin: var(--talk-space-12) 0 var(--talk-space-4);
+  font: 600 1em/1.4 var(--font-display);
+  color: var(--ink);
+}
+.development [data-crew] h4 > span { font-weight: 400; color: var(--ink-2); }
 .development [data-crew] ul { list-style: none; margin: 0; padding: 0; }
 .development [data-crew-role] {
   display: grid;

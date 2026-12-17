@@ -33,7 +33,7 @@ function memberRow(m: CrewMember): string {
     m.role.replaceAll('-', ' ').replace(/^[a-z]/, c => c.toUpperCase())
   const provider = m.provider === 'codex' ? 'Codex' : 'Claude'
   const identity = m.status === 'vacant' ? '' :
-    '<small>' + provider + ' · ' + e(m.session) + '</small>'
+    '<small>' + provider + ' · ' + e(m.session) + ' (as reported)</small>'
   return `<li data-crew-role="${e(m.role)}" data-scope="${e(m.scope)}" data-status="${m.status}" data-epoch="${m.epoch}" data-contact="${m.contact ?? 'unconfirmed'}">
     <div><strong>${e(role)}</strong>${identity}</div>
     <span>${statusText.get(m.status)}</span>
@@ -69,13 +69,16 @@ function roster(members: CrewMember[]): string {
     group.set(m.role, m)
     groups.set(m.scope, group)
   }
-  const ordered = [...groups.keys()].filter(scope => scope !== 'ship').sort()
-  if (groups.has('ship')) ordered.unshift('ship')
-  return ordered.map(scope => {
+  // A Ship contains Missions, which contain Voyages. A scope string names no parent,
+  // so Missions and Voyages nest under the Ship without inventing which Mission holds a Voyage.
+  const list = (scope: string) => '<ul>' + [...groups.get(scope)!.values()].map(memberRow).join('') + '</ul>'
+  const nested = [...groups.keys()].filter(scope => scope !== 'ship').sort().map(scope => {
     const [kind, name] = scope.split(':')
-    const title = kind === 'ship' ? 'Ship' : (kind === 'mission' ? 'Mission · ' : 'Voyage · ') + e(name)
-    return '<h3>' + title + '</h3><ul>' + [...groups.get(scope)!.values()].map(memberRow).join('') + '</ul>'
+    return '<section data-scope-kind="' + kind + '"><h4><span>' + (kind === 'mission' ? 'Mission' : 'Voyage') +
+      '</span> ' + e(name) + '</h4>' + list(scope) + '</section>'
   }).join('')
+  if (!groups.size) return ''
+  return '<h3>Ship</h3>' + (groups.has('ship') ? list('ship') : '') + nested
 }
 
 export function crewHTML(members?: CrewMember[]): string {
