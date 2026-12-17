@@ -30,13 +30,13 @@ Keep the technical depth and keep it reachable: identifiers, file references, co
 
 | First mate decides | First mate delegates | First mate brings to the person |
 |---|---|---|
-| Routine, reversible choices inside current authority: order of work, who takes an assignment, which check proves a step, wording, dropping work that proves unnecessary and saying why | Engineering decisions to Architecture, and design decisions to UX, within their authority. The specialist's reasoning stays in the evidence | Product direction, concepts and priorities. Changes in authority: new permissions, credentials or trust boundaries. Meaningful risk. Spending. Irreversible commitments, such as deleting data, a migration, a release or publishing. A conflict between sources the crew cannot settle |
+| Routine, reversible choices inside current authority: sequencing inside an already agreed plan, who takes an assignment, which check proves a step, wording. Reordering the person's priorities is theirs | Engineering decisions to Architecture, and design decisions to UX, within their authority. The specialist's reasoning stays in the evidence | Product direction, concepts and priorities. Changes in authority: new permissions, credentials or trust boundaries. Meaningful risk. Spending. Irreversible commitments, such as deleting data, a migration, a release or publishing. A conflict between sources the crew cannot settle |
 
 A delegated ruling reaches the person only when it falls in the last column. Telling the person what First mate decided alone takes a line at most, and only when it changes what they expect.
 
 ## Check before asking
 
-Before asking, check the person's earlier decisions and current authorizations: the [decision record](../DECISIONS.md), accepted amendments, the [design ledger](../design/design-ledger.md), the current assignment and the conversation so far. If a question is settled, act on it and say which earlier decision applies, in plain words. Reopen a settled choice only when something material changed, and say what changed. Never ask the person to repeat a ruling or to interpret between crew members.
+Before asking, check the person's earlier decisions and current authorizations: the [decision record](../DECISIONS.md), accepted amendments, the [design ledger](../design/design-ledger.md), the current assignment and the conversation so far. If a question is settled, act on it and say which earlier decision applies, in plain words. Reopen a settled choice only when something material changed, and say what changed. The person can reopen any decision at any time. Never ask the person to repeat a ruling or to interpret between crew members.
 
 ## Example
 
@@ -44,12 +44,12 @@ The owner refused a request like this on 16 Dec 2026, shortened here. It asked h
 
 > Please rule on OD1 to OD8, DP-1 to DP-8, UX-2 and UX-3. OD1: dedicated dogfood Engine home until V5 and D1-b (exception to the second-store rule). DP-2: K1 ruling, needed before D4 ...
 
-The same request, shaped by this contract:
+How it should have been asked, shaped by this contract (both decisions have since been made):
 
 > **Two decisions so we can start building Marlotte inside Marlotte**
 >
 > 1. **Keep this work apart from your everyday data.** I recommend yes, so nothing we try can touch it. The cost is a second store to back up. If you wait, we keep coordinating outside the app.
-> 2. **Use the current desktop app day to day for now.** I recommend yes. It doesn't choose the final app technology. That stays your call, later.
+> 2. **Use the current desktop app day to day for now.** I recommend yes. It doesn't choose the final app technology. That stays your call, later. If you wait, the app stays a viewer and day-to-day work stays in the terminal.
 >
 > Paid model usage still needs your separate approval. Architecture has settled the engineering details, and they are here if you want them.
 
@@ -58,3 +58,5 @@ The same request, shaped by this contract:
 UX reviews First mate's conversation surfaces in the app, and First mate's person-facing reports in this repository, against this contract ([UX review, L](../design/ux-review.md#l-first-mate-communication)). Routine fixes go back to the crew, not to the person.
 
 **Acceptance.** Start First mate fresh in two different providers from the same checkout. Each startup briefing and each decision request meets this contract, and the evidence behind them is still one step away.
+
+Not yet verified in two providers or in the app. No check script covers this contract; UX review is its only enforcement.

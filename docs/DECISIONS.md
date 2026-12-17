@@ -102,7 +102,7 @@ The earlier development-loop direction uses HTML references, reloadable data for
 
 **Mission.** Mission is a product concept. Ships contain Missions, which contain Voyages, with room for each Ship to arrange them differently. He said this was already established. No earlier record was found, so this is where it is written down. The [glossary](design/product-terminology.md#product-vocabulary) has the entry.
 
-**Building Marlotte in Marlotte.** He approved the crew's recommended path to working inside the app as early as practical:
+**Building Marlotte in Marlotte.** He approved the crew's recommended path to working inside the app as early as practical, which includes:
 
 - This work gets its own Engine home, never the daily instance's, until the main store can take it over. Its records move across later by an import that gives a receipt.
 - The Engine gains a Voyage journal: one storage migration, entries kept for the Voyage's life, and an independent review before it lands. A small backup and restart fix lands first.
@@ -113,6 +113,6 @@ The earlier development-loop direction uses HTML references, reloadable data for
 - The development desktop is the daily app for now, with a small Sitting for decisions. It hosts First mate's harness, First mate only, under a profile he sets up by hand. Marlotte never touches the credential.
 - In the desktop, the harness's permission requests appear as action cards, with no bypass mode. Quitting while First mate works asks first, then stops it, so nothing runs unsupervised. The live output stream is not stored in the Engine or in Marlotte's files.
 
-Still separate: paid provider usage needs its own approval, and nothing is pushed or opened as a pull request before he approves the handback. **The desktop shell is not ruled, and K1 stays open.** The interim desktop does not choose the final app technology.
+Still separate: paid provider usage needs its own approval. For this Voyage's work, as he set it when approving it, nothing is pushed or opened as a pull request before he approves the handback; this is not a general rule for pull requests. **The desktop shell is not ruled, and K1 stays open.** The interim desktop does not choose the final app technology.
 
 Decision history · [A-003](amendments/A-003-working-environment.md) · [A-004](amendments/A-004-engine-terminology.md) · [A-007](amendments/A-007-documentation-governance.md) · [A-008](amendments/A-008-first-mate-communication.md)

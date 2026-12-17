@@ -5,7 +5,7 @@
 | Status | Accepted |
 | Authorized | Owner, 16 Dec 2026: his direction to Ship First mate that UX and Architecture establish a durable communication contract for Marlotte, include it in crew startup and evaluate it in UX reviews; his selection of Mission as a product concept; and his rulings on the dogfooding and interim desktop proposal |
 | Closes | None |
-| Changes | docs/contracts/first-mate-communication.md, docs/contracts/agents.md, docs/DECISIONS.md, docs/design/product-terminology.md, docs/crew/README.md, docs/crew/first-mate.md, docs/design/ux-review.md, docs/design/ux-review-workflow.md, .claude/agents/ux-reviewer.md |
+| Changes | docs/contracts/first-mate-communication.md, docs/contracts/agents.md, docs/DECISIONS.md, docs/design/product-terminology.md, docs/crew/README.md, docs/crew/first-mate.md, docs/design/ux-review.md, docs/design/ux-review-workflow.md, docs/design/ux-review-template.md, docs/SOURCES.md, .claude/agents/ux-reviewer.md |
 
 ## Change
 
@@ -27,4 +27,4 @@ The owner said Mission was already established. A search of the tracked docs and
 
 ## Compatibility and migration
 
-No code, wire, storage or design token changes in this record. The approved Voyage journal migration lands in its own change, with its own review. No design-ledger entry is needed: no component, specimen, token or system copy changes. Existing First mate surfaces, including the development desktop, meet the contract as they next change and are reviewed. Number A-008 was allocated by Architecture on 16 Dec 2026 after checking the register and every local branch. Record the allocation in the shared assignment brief and recheck it against main before integration.
+No code, wire, storage or design token changes in this record. The approved Voyage journal migration lands in its own change, with its own review. No design-ledger entry is needed: no component, specimen, token or system copy changes. Existing First mate surfaces, including the development desktop, meet the contract as they next change and are reviewed. Number A-008 was allocated by Architecture on 16 Dec 2026 after checking the register and every local branch. The contract is not yet verified in two providers or in the app, and no check script covers it.
