@@ -164,7 +164,7 @@ function status(s: Step): { text: string; tone: string } {
 function evidence(a: Assignment): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
-  const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
+  const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
   const listed = h ? [
     ...(a.branch && !h.refs.some(r => r.kind === 'branch' && r.id === a.branch) ? ['<li>Branch <code>' + e(a.branch) + '</code></li>'] : []),

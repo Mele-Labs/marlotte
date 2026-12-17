@@ -161,8 +161,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
   assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<.*In progress/s)
-  assert.match(text(html), /Desktop implementer \(not independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
-  assert.match(html, /<span data-check data-meta><span>Desktop implementer \(not independent\) ·<\/span> <span>Exit/)
+  assert.match(text(html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  // The qualifier wraps as one unit, never as "(not" over "independent)".
+  assert.match(html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet">Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
   assert.doesNotMatch(html, /Passed|Run in Marlotte|Observed|<button|<a |No handback recorded/)
@@ -203,7 +204,7 @@ test('done is only done when an independent check passed', async () => {
   assert.match(failed, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
   // A check run by whoever wrote the handback is not independent either.
   const self = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
-  assert.match(self, /Engine implementer \(not independent\)/)
+  assert.match(self, /Engine implementer \(not(?:&nbsp;|\s)independent\)/)
   assert.doesNotMatch(self, /Verified by/)
   // Nor is one the holder or the handback's author recorded, whoever it names as runner.
   for (const by of ['engine-implementer', undefined]) {
@@ -211,7 +212,7 @@ test('done is only done when an independent check passed', async () => {
       handback: { ...s.assignment.handback, by: by ? 'someone-else' : 'first-mate' },
       checks: [{ ...s.assignment.checks[0], by: by ?? 'first-mate' }] } }) }
     const html = journalHTML(recorded)
-    assert.match(html, /Architecture reviewer \(not independent\)/)
+    assert.match(html, /Architecture reviewer \(not(?:&nbsp;|\s)independent\)/)
     assert.doesNotMatch(html, /Verified by/)
     assert.match(html, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
   }
@@ -278,7 +279,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   assert.equal(twice.match(/<li>Commit <code data-short title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/code><\/li>/g).length, 1)
   const css = fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8')
   // One clipped text node: copying a line, or double-clicking the commit, takes the full id once.
-  assert.match(css, /\[data-journal\] code\[data-short\] \{ display: inline-block; inline-size: var\(--talk-commit\); overflow: hidden;/)
+  assert.match(css, /\[data-journal\] code\[data-short\] \{ display: inline-block; inline-size: var\(--talk-commit\); overflow: clip; white-space: nowrap; \}/)
   assert.match(css, /--talk-commit: 7ch;/)
   // A meta segment wider than the column wraps inside itself instead of running off it (UX -30).
   assert.match(css, /\[data-meta\]\) > span:not\(\[data-free\]\) \{ display: inline-block; max-width: 100%; vertical-align: top; \}/)

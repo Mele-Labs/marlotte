@@ -2105,7 +2105,7 @@ main-host.development {
 .development [data-journal] :is(details p[data-outcome], p[data-resolution]) { color: var(--ink); font-size: 1em; }
 /* A segment keeps together when it fits, and wraps inside itself only when it is wider than the column. */
 .development [data-journal] :is([data-source], [data-verification], [data-meta]) > span:not([data-free]) { display: inline-block; max-width: 100%; vertical-align: top; }
-.development [data-journal] code[data-short] { display: inline-block; inline-size: var(--talk-commit); overflow: hidden; white-space: nowrap; vertical-align: bottom; }
+.development [data-journal] code[data-short] { display: inline-block; inline-size: var(--talk-commit); overflow: clip; white-space: nowrap; }
 .development [data-journal] .visually-hidden { position: absolute; width: var(--talk-rule); height: var(--talk-rule); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
 /* Under a heading's rule, the row needs no rule of its own. */
