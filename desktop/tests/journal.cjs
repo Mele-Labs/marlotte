@@ -259,14 +259,15 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   const r = s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'first-mate', provider: 'anthropic' },
     accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
   const html = journalHTML({ ...v, steps: v.steps.map(r) })
-  assert.match(text(html), /data-step="r1".*data-assignment>First mate · Anthropic<\/p>/s)
+  assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
   // The owner reads as you, as "Waiting on you" does.
   assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
   assert.match(html, /<h3>Accepted by you<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
   const as = (holder) => text(journalHTML({ ...v, steps: v.steps.map(s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder } } : s) }))
-  assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'anthropic' }), /data-step="r1".*data-assignment>R1 implementer · Anthropic<\/p>/s)
+  assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'anthropic' }), /data-step="r1".*data-assignment>R1 implementer · Claude<\/p>/s)
   assert.match(as({ role: 'first-mate', alias: 'first-mate-claude', provider: 'anthropic' }), /data-step="r1".*data-assignment>First mate \(Claude\)<\/p>/s)
+  assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'gemini' }), /data-step="r1".*data-assignment>R1 implementer · gemini<\/p>/s)
   assert.match(journalHTML({ ...v, steps: v.steps.map(s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'engine', alias: 'r1-implementer' } } } : s) }),
     /<span title="Engine">R1 implementer<\/span>/)
   // A commit named both in the handback and as a ref is listed once, by its first 7 characters.

@@ -49,7 +49,7 @@ const hashText = new Map([
   ['missing', 'Missing'], ['unchecked', 'Not checked'],
 ])
 
-const providers = new Map([['claude', 'Claude'], ['anthropic', 'Anthropic'], ['codex', 'Codex'], ['openai', 'OpenAI']])
+const providers = new Map([['claude', 'Claude'], ['anthropic', 'Claude'], ['codex', 'Codex'], ['openai', 'OpenAI']])
 
 export function person(id: string): string {
   if (id === 'ux-principal') return 'UX Principal'
