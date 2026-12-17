@@ -143,10 +143,11 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                 .internal()
                 .map_err(|e| internal(e, token_sha256))?;
             if row.as_ref() != Some(token_sha256) {
+                // The receipt names no one: a token that failed to prove the owner is not the owner.
                 return Err(refused(
                     "unknown_owner_token",
                     "That owner token is not this Engine's. Read it again from owner.token in the Engine's home.".to_owned(),
-                    caller.clone(),
+                    Caller { id: "unauthenticated".to_owned(), ..caller.clone() },
                     token_sha256,
                 ));
             }

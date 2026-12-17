@@ -139,7 +139,12 @@ fn r1_an_asserted_owner_never_holds_crew_admin_and_the_token_does() {
 
     // A token that is not the owner's proves nothing, whatever it claims to be.
     let stranger = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(b"guess") }, Some(501));
-    refused(&call(&engine, &stranger, "fleet.status", json!({}), None), ErrorCode::Forbidden, Some("unknown_owner_token"));
+    let reply = call(&engine, &stranger, "fleet.status", json!({}), None);
+    refused(&reply, ErrorCode::Forbidden, Some("unknown_owner_token"));
+    // Its receipt names no one: not the owner it failed to prove.
+    let caller = serde_json::to_value(&reply.receipt.caller).unwrap();
+    assert_eq!((&caller["kind"], &caller["id"]), (&json!("person"), &json!("unauthenticated")), "{caller}");
+    assert_eq!(receipts(dir.path(), "forbidden").last().unwrap()["id"], json!("unauthenticated"));
 }
 
 #[test]

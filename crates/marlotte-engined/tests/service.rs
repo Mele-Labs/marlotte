@@ -591,5 +591,46 @@ mod gated {
                 assert!(!log.contains(secret.as_str()), "no token or hash in fleet.log");
             }
         }
+
+        /// N5: the credential headers end to end over the socket, one at a time and both at once.
+        #[tokio::test]
+        async fn the_owner_and_binding_headers_reach_dispatch_over_the_socket_and_both_at_once_are_refused() {
+            let running = Running::start();
+            let token = std::fs::read_to_string(running.home.join("owner.token")).unwrap();
+            let post = |headers: String, body: &str| {
+                format!(
+                    "POST /v1/call HTTP/1.1\r\nHost: fleet\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            };
+            let register = r#"{"op":"crew.register","input":{"scope":{"ship":"marlotte"},"role":"first-mate","title":"First mate"},"idempotency_key":"n5"}"#;
+
+            // The owner's token, with the newline a file read leaves, proves the owner.
+            let owned = raw(&running.socket(), &post(format!("Marlotte-Owner: {token}\r\n"), register)).await;
+            let (status, body) = status_and_body(&owned);
+            assert_eq!((status, &body["ok"]), (200, &json!(true)), "{}", body["error"]);
+            let caller = &body["receipt"]["caller"];
+            assert_eq!((&caller["id"], &caller["authenticated"]), (&json!("owner"), &json!(true)));
+
+            // A binding token that matches nothing is checked by dispatch, refused, and receipted.
+            let roles = r#"{"op":"crew.roles","input":{}}"#;
+            let unknown = raw(&running.socket(), &post("Marlotte-Binding: not-a-binding\r\n".to_owned(), roles)).await;
+            let (status, body) = status_and_body(&unknown);
+            assert_eq!((status, &body["error"]["code"], &body["error"]["reason"]), (200, &json!("forbidden"), &json!("unknown_binding")));
+            assert!(body["receipt"]["id"].as_str().unwrap().starts_with("rc_"));
+
+            // Both at once: refused before dispatch, with no receipt.
+            let both = raw(
+                &running.socket(),
+                &post(format!("Marlotte-Owner: {token}\r\nMarlotte-Binding: not-a-binding\r\n"), roles),
+            )
+            .await;
+            let (status, body) = status_and_body(&both);
+            assert_eq!((status, &body["error"]["code"]), (400, &json!("bad_input")), "{body}");
+            assert!(body["error"]["message"].as_str().unwrap().starts_with("Send one of Marlotte-Caller, Marlotte-Owner or Marlotte-Binding"));
+            assert!(body.get("receipt").is_none());
+            assert!(!both.contains(token.trim()), "the token is not echoed");
+            running.stop().await;
+        }
     }
 }
