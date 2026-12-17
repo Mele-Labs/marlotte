@@ -79,6 +79,9 @@ pub enum Permission {
     VoyageRead,
     #[serde(rename = "voyage.write")]
     VoyageWrite,
+    /// Writing the owner-facing narrative. First mate's, by discipline until callers are authenticated (K6).
+    #[serde(rename = "narrative.write")]
+    NarrativeWrite,
     /// Registering roles and binding claims. Only the owner, proved by the owner token, holds it; an asserted
     /// caller never does.
     #[cfg(crew_messaging)]
@@ -95,7 +98,7 @@ pub enum Permission {
 }
 
 impl Permission {
-    pub const ALL: [Permission; 7] = [
+    pub const ALL: [Permission; 8] = [
         Permission::ReportsRead,
         Permission::ReportsWrite,
         Permission::EventsRead,
@@ -103,6 +106,7 @@ impl Permission {
         Permission::SettingsWrite,
         Permission::VoyageRead,
         Permission::VoyageWrite,
+        Permission::NarrativeWrite,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -114,6 +118,7 @@ impl Permission {
             Permission::SettingsWrite => "settings.write",
             Permission::VoyageRead => "voyage.read",
             Permission::VoyageWrite => "voyage.write",
+            Permission::NarrativeWrite => "narrative.write",
             #[cfg(crew_messaging)]
             Permission::CrewAdmin => "crew.admin",
             #[cfg(crew_messaging)]

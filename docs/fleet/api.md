@@ -86,9 +86,11 @@ An operation is a name, a version, a permission, a JSON Schema for its input and
 | `settings.get` | 1 | `settings.read` | The Engine's settings and their defaults |
 | `settings.set` | 1 | `settings.write` | Changes one setting |
 | `voyage.record` | 1, 2 | `voyage.write` | Appends one entry to a Voyage's journal. Version 2 adds the kind `return` |
-| `voyage.brief` | 1, 2 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB. Version 2 may name `return` in `last_kind` |
+| `voyage.brief` | 1, 2, 3 | `voyage.read` | A Voyage's current state, folded from its journal, in at most 8 KB. Version 2 may name `return` in `last_kind`. Version 3 adds `underway` |
 | `voyage.list` | 1 | `voyage.read` | Every Voyage, most recently recorded first |
 | `voyage.entries` | 1, 2 | `voyage.read` | A Voyage's entries in order, a page at a time. Version 2 adds `return` entries |
+| `narratives.record` | 1 | `narrative.write` | Appends the owner-facing line for the Ship or one Voyage |
+| `narratives.latest` | 1 | `voyage.read` | The newest narrative for a subject, and whether the journal has moved past it |
 
 Names are a plural noun and a verb. A change that would break a client adds a version (`reports.show` v2) and keeps the old one answering.
 
@@ -234,7 +236,7 @@ A sweep can get under the size limit partway through a report. A later sweep may
 
 ## Voyage journal
 
-A Voyage's journal is an append-only list of entries: the record of what was planned, assigned, decided, handed back, checked and accepted. The Engine keeps it in `fleet.sqlite` (schema 4) for the Voyage's life. No operation, retention sweep or setting changes or removes an entry; the store refuses an update, a delete or an insert that would replace one. A correction is a new entry that `supersedes` the old one. [A-009](../amendments/A-009-voyage-journal.md) records these guarantees.
+A Voyage's journal is an append-only list of entries: the record of what was planned, assigned, decided, handed back, checked and accepted. The Engine keeps it in `fleet.sqlite` (schema 4 and later) for the Voyage's life. No operation, retention sweep or setting changes or removes an entry; the store refuses an update, a delete or an insert that would replace one. A correction is a new entry that `supersedes` the old one. [A-009](../amendments/A-009-voyage-journal.md) records these guarantees.
 
 The Engine does not yet supervise this work. Every entry carries `trust: "asserted"`: the caller said it, and the caller's identity is asserted too (K6). Each entry also says how closely the Engine was involved, in `level`:
 
@@ -300,9 +302,9 @@ Each recorded entry emits `voyage.recorded`: version 2 of the event for a `retur
 
 `voyage.list { scope? }` returns `{ voyages }`, most recently recorded first. Each is a summary:
 
-`{ voyage, scope, title, goal?, status, level, entries, through, last_recorded_at }`
+`{ voyage, scope, title, goal?, status, level, entries, through, last_recorded_at, started?, waiting? }`
 
-`level` is the lowest of its entries' levels, `entries` how many there are, and `through` the highest `seq`.
+`level` is the lowest of its entries' levels, `entries` how many there are, and `through` the highest `seq`. `started` is true once any `assignment` has been recorded. `waiting` counts the live decisions still `requested` with `waiting_on` `owner`. Both were added without a new version: an Engine from before them leaves them out, and a client reads a missing field as unknown, never as `false` or 0.
 
 ### `voyage.brief`
 
@@ -318,9 +320,47 @@ Each recorded entry emits `voyage.recorded`: version 2 of the event for a `retur
 | `handoff?` | The newest handoff: `{ entry, caller, recorded_at, from, in_flight, next, questions }` |
 | `omitted` | `{ steps, assignments, decisions, handbacks }`: how many the brief left out |
 
+Version 3 adds `underway`: one row per open assignment in `assignments`, in the same order, while the Voyage's status is `open` or `held`; empty otherwise. Each row is `{ assignment, voyage, voyage_title, step, step_title?, role, state, since, waiting_on? }`. `state` is the first of these that holds:
+
+| `state` | When | `since` |
+|---|---|---|
+| `failed`, `held` | The current plan has the step at that status | The oldest plan in the unbroken run of plans with the step at that status |
+| `finished` | A live `handback` of the assignment has no `return` | That handback's `recorded_at` |
+| `blocked` | A step in the step's `needs` is not met. A need is met only when the current plan has it `done` and a live `acceptance` names an assignment for it. `waiting_on` lists the unmet ids | The start of the unbroken run, over plans and acceptances, in which a need has been unmet |
+| `running` | Otherwise | The newest of the assignment's `recorded_at` and its latest `return`'s |
+
+`since` is always an Engine `recorded_at`, never a client's clock. The rows count toward the 8 KB: the rest of the brief is fitted in what they leave, and a row whose assignment the fit leaves out goes with it.
+
 Text in a brief is cut on a character boundary and ends in `…`: titles and branches at 120 characters, questions, goals and outcomes at 280, names, labels and the handoff's `caller` at 80. When the brief is still over 8 KB, the section furthest over its share loses an item, counted in `omitted`, until it fits: the plan its last step, the others their oldest item. `voyage.entries` always has the whole entry.
 
 The desktop journal view reads `voyage.list` and `voyage.brief` at version 1, `voyage.entries` at version 2, and the event stream as `app:observer`, with `voyage.read` and `events.read` only. Its writes are the owner's answer, acceptance or send-back: `voyage.record` version 2 as `person:owner`, at level `recorded`, of a resolved `decision` that supersedes the requested one, an `acceptance`, or a `return` of the handback it showed, with an idempotency key it stores before it sends. An acceptance or a return applies only to the handback the owner was shown. If a newer live handback has arrived, a live `acceptance` names the assignment, or that handback was sent back, it records nothing and says so. It reads a return refused with `reason` `already_accepted`, or `bad_input` with `field` `body.handback`, the same way. An unknown outcome is looked up with `voyage.entries { voyage, key }` version 2 as `person:owner` before anything is sent again. An Engine without `voyage.entries` version 2 answers `unknown_op`, and the view, before it has read a journal, says the Engine is too old for it. The caller is asserted, not authenticated. Today a same-user socket grants every permission (K6), so this is the client's discipline, not yet the Engine's.
+
+## Narratives
+
+A narrative is the line the owner reads about the Ship or one Voyage: what First mate says is happening, in its own words. The Engine keeps every one in `fleet.sqlite` (schema 6) in the append-only `narratives` table; the store refuses an update, a delete or an insert that would replace one. Only the newest per subject is read. Its author is the caller, which is asserted, not authenticated (K6), until the authority store lands.
+
+### `narratives.record`
+
+`narratives.record { subject, title?, line, next?, basis_seq, plan_revision? }` needs `narrative.write` and an idempotency key, and returns `{ id, seq }`.
+
+| Field | Rule |
+|---|---|
+| `subject` | `ship`, or `voyage:<slug>` for a Voyage that exists (else `not_found`) |
+| `title` | The Ship only, 1 to 80 characters. The Ship's first narrative needs one; a later one without it keeps the last title |
+| `line` | 1 to 200 characters, not only spaces. The only prose, and the only part that can go stale |
+| `next` | `{ voyage, step }`: a pointer to the step to pick up next. For a Voyage subject it must be that Voyage. The step must be in the Voyage's current plan |
+| `basis_seq` | The journal `seq` the writer read up to. It must be no higher than the journal's newest and no lower than the subject's newest narrative's, else `stale_revision` with `current_revision` the journal's newest `seq` |
+| `plan_revision` | Required for a Voyage, refused for the Ship. It must equal the Voyage's current plan revision, else `stale_revision` with `current_revision` that revision. A Voyage with no plan is `bad_input` |
+
+A wrong shape is `bad_input` naming the field. The same key and input return the first narrative; the same key with another input is `refused` with `reason` `idempotency_key_reused`. Each recorded narrative emits `narrative.recorded`.
+
+### `narratives.latest`
+
+`narratives.latest { subject }` returns `{ narrative, stale, next }`, each null when there is none.
+
+- `narrative` is `{ id, seq, subject, title?, line, basis_seq, plan_revision?, caller, recorded_at }`. For the Ship, `title` is the newest title given.
+- `stale` is the first milestone in the journal after `basis_seq`, as `{ kind, entry, step?, voyage, recorded_at }`, or null while there is none. For the Ship every Voyage counts. Milestones are live entries only: a plan with a higher revision than the narrative's (for the Ship, any plan), an `acceptance`, a `return`, a `decision` resolved, and a `decision` requested with `waiting_on` `owner`. `step` is set for an acceptance and a return.
+- `next` is the narrative's pointer while that step is still `waiting` or `queued` in the current plan and no live assignment names it; otherwise null.
 
 ## Events
 
@@ -388,6 +428,7 @@ The Engine emits these now:
 | `report.expired` | `{ report, note }` |
 | `settings.changed` | `{ key, value, previous }`. Not emitted when the value is set to what it already is |
 | `voyage.recorded` | `{ entry, seq, voyage, kind, level, caller }`. The envelope's `voyage` is `{ kind: "voyage", id: <slug> }`. Read the entry with `voyage.entries`. Version 2, the same shape, is sent only for a `return`, the kind version 1 does not have |
+| `narrative.recorded` | `{ narrative, seq, subject, basis_seq, caller }`. For a Voyage subject the envelope's `voyage` names it. Read it with `narratives.latest` |
 
 ### Proposed Voyage events
 
@@ -452,7 +493,7 @@ A client that finds no socket starts `marlotte-fleetd` itself: from beside its o
 
 The login item sets `KeepAlive` to `{ SuccessfulExit = false }`, so launchd restarts the Engine only after it fails. A second instance exits successfully when the lock is held. This avoids repeated launches. A clean stop lasts until login or the next client start.
 
-**A store the Engine refuses keeps it down.** Before it moves `fleet.sqlite` to a newer schema, the Engine runs `PRAGMA integrity_check`, empties the store's log into the file, and copies the store with `VACUUM INTO` to `backups/fleet-schema<n>-<print>.sqlite`, named for the file's content. It flushes the copy and its folder, and checks the copy's integrity and schema. Then it applies every pending migration in one transaction. If any step fails it changes nothing, removes a copy that failed its check, and keeps a good one. When a copy of the same content is already there, from an earlier start that was refused, the Engine checks that copy and uses it instead of making another; if it no longer checks out, the migration is `refused` and the copy is left as it is. A refused migration names SQLite's message, never the migration's SQL. It refuses a store with a newer schema, and schema 3, which is kept for the qualified-read store ([A-005](../amendments/A-005-qualified-reads.md)), before it changes anything in it, its journal mode included. Each of these is `refused` with `reason` `migration_refused`, `schema_newer` or `schema_reserved`. The default build reserves schema 5 and refuses a store at 5 as `schema_newer`. Only the crew-messaging pilot, a build with `--cfg crew_messaging` whose contract is proposed in [A-010](../amendments/A-010-crew-messaging.md) and not accepted, goes to schema 5. It migrates no store that holds anything when it starts: it refuses one below 5 as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)); it makes an empty store at 5 directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
+**A store the Engine refuses keeps it down.** Before it moves `fleet.sqlite` to a newer schema, the Engine runs `PRAGMA integrity_check`, empties the store's log into the file, and copies the store with `VACUUM INTO` to `backups/fleet-schema<n>-<print>.sqlite`, named for the file's content. It flushes the copy and its folder, and checks the copy's integrity and schema. Then it applies every pending migration in one transaction. If any step fails it changes nothing, removes a copy that failed its check, and keeps a good one. When a copy of the same content is already there, from an earlier start that was refused, the Engine checks that copy and uses it instead of making another; if it no longer checks out, the migration is `refused` and the copy is left as it is. A refused migration names SQLite's message, never the migration's SQL. It refuses a store with a newer schema, and schema 3, which is kept for the qualified-read store ([A-005](../amendments/A-005-qualified-reads.md)), before it changes anything in it, its journal mode included. Each of these is `refused` with `reason` `migration_refused`, `schema_newer` or `schema_reserved`. Schema 6 adds the `narratives` table. The default build goes from 4 to 6, reserves schema 5 and refuses a store at 5 as `schema_reserved`. Only the crew-messaging pilot, a build with `--cfg crew_messaging` whose contract is proposed in [A-010](../amendments/A-010-crew-messaging.md) and not accepted, goes through schema 5, then 6. It migrates no store that holds anything when it starts: it refuses one below 6 as `upgrade_required`, naming `marlotte-fleetd upgrade --home <home>`, the only way to that schema ([recovery.md](recovery.md)); it makes an empty store at 6 directly. The Engine writes the reason to `fleet.refused` and exits 0, so the login item does not restart it into the same refusal and another backup. A client start reports that reason. Each client start tries the store again and is refused again, at the cost of an integrity check and, for a failed migration, a check of the copy it already has; it makes no new copy unless the store changed. The store opens again only once the cause is fixed, for example a new Engine or a repaired store. Any other failure to start exits 1, and launchd restarts it. See [A-009](../amendments/A-009-voyage-journal.md). To put a home back on its backup by hand, with no Engine running, follow [recovery.md](recovery.md).
 
 **After an update, the new app restarts the Engine when its binary changed.** While both bundles exist, the updater compares the sha256 of each one's `Contents/MacOS/marlotte-fleetd`, since a Nightly does not bump `version`. If they differ, the new app on its first healthy launch restarts the Engine as `marlotte engine restart` does:
 
@@ -585,6 +626,7 @@ cargo's and the script's output, and each step as it starts, go to stderr even u
 - `marlotte call catalogue.list` prints one row per operation: name, version, `reads` or `writes`, and the permission it needs. `--json` prints the full reply.
 - `marlotte engine status` with the Engine stopped prints `The Engine isn't running. Run marlotte reports list to start it. To keep it running after a restart: marlotte-fleetd install` and exits 2. When `marlotte-fleetd` cannot be found, it prints `The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH.` instead, with Home and Socket but no `install` hint, since installing would not help. Any other command that cannot start the Engine says the same sentence and exits 2.
 - `marlotte call <op> --op-version N` runs version N of an operation; the newest when left out.
+- A Voyage entry or a narrative is written with `marlotte call voyage.record` or `marlotte call narratives.record`, its input as `--input` JSON and an `--idempotency-key` the writer keeps, so a retry after an unknown outcome records it once.
 - Errors from the operating system are plain sentences, such as `Can't read /tmp/shot.png: permission denied.`, without `(os error N)`.
 
 

@@ -477,6 +477,13 @@ pub struct VoyageSummary {
     /// The `seq` of its newest entry.
     pub through: u64,
     pub last_recorded_at: String,
+    /// Whether any assignment has been recorded in it. `None` from an Engine before it: unknown, never false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<bool>,
+    /// How many live decisions are requested and waiting on the owner. `None` from an Engine before it: unknown,
+    /// never 0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<u32>,
 }
 
 /// `voyage.list` result, most recently recorded first.
@@ -580,6 +587,50 @@ pub struct BriefHandoff {
     pub recorded_at: String,
     #[serde(flatten)]
     pub body: HandoffBody,
+}
+
+/// `voyage.brief` version 3: version 2's brief and what is underway, one row per open assignment while the
+/// Voyage is open or held. Still at most [`BRIEF_MAX_BYTES`] in all.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BriefV3 {
+    #[serde(flatten)]
+    pub brief: Brief,
+    /// In the order of `assignments`, newest first, and only those `assignments` kept.
+    pub underway: Vec<BriefUnderway>,
+}
+
+/// One open assignment, folded to where it stands.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BriefUnderway {
+    pub assignment: String,
+    pub voyage: String,
+    pub voyage_title: String,
+    pub step: String,
+    /// The current plan's title for the step, when the plan has it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_title: Option<String>,
+    pub role: String,
+    pub state: UnderwayState,
+    /// An Engine `recorded_at`, never a client's time: when the assignment entered this state.
+    pub since: String,
+    /// For `blocked`, the ids of the steps it needs that are not yet done and accepted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting_on: Vec<String>,
+}
+
+/// Where an open assignment stands: the first that matches, in this order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UnderwayState {
+    /// The plan has its step failed.
+    Failed,
+    /// The plan has its step held.
+    Held,
+    /// A live handback that was not returned.
+    Finished,
+    /// A step it needs is not both done and accepted.
+    Blocked,
+    Running,
 }
 
 /// How many items each section left out to stay within the cap.

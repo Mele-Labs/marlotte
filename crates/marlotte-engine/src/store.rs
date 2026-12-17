@@ -28,10 +28,10 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 #[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
-/// The shipped migrations, then the crew-messaging pilot's schema 5. Only a `crew_messaging` build, for the dogfood
-/// Engine and disposable homes, takes a store to 5; a default build stays at 4 and refuses a store at 5.
+/// The shipped migrations, with the crew-messaging pilot's schema 5 in its place. Only a `crew_messaging` build, for
+/// the dogfood Engine and disposable homes, takes a store through 5; a default build skips 5 and refuses a store at 5.
 #[cfg(crew_messaging)]
-const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING)];
+const MIGRATIONS: &[(u32, &str)] = &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), SHIPPED[3]];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -142,7 +142,36 @@ CREATE TRIGGER voyage_entries_never_replaced BEFORE INSERT ON voyage_entries
 WHEN EXISTS (SELECT 1 FROM voyage_entries WHERE seq = NEW.seq OR id = NEW.id
              OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
 BEGIN SELECT RAISE(ABORT, 'Voyage entries are append-only.'); END;
-"#)];
+"#), (6, NARRATIVES)];
+
+/// Schema 6: First mate's narratives about the Ship or a Voyage. Additive and self-contained, so its number is
+/// the one place that changes if another schema 6 lands first. Append-only like `voyage_entries`: the newest per
+/// subject wins, and each keeps the writer's key and canonical call so a retry is recognised for as long as it exists.
+const NARRATIVES: &str = r#"
+CREATE TABLE narratives (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT NOT NULL UNIQUE,
+    subject TEXT NOT NULL,
+    caller_kind TEXT NOT NULL,
+    caller_id TEXT NOT NULL,
+    recorded_at INTEGER NOT NULL,
+    basis_seq INTEGER NOT NULL,
+    plan_revision INTEGER,
+    body TEXT NOT NULL,
+    key TEXT NOT NULL,
+    call TEXT NOT NULL,
+    UNIQUE (caller_kind, caller_id, key)
+);
+CREATE INDEX narratives_by_subject ON narratives (subject, seq);
+CREATE TRIGGER narratives_never_change BEFORE UPDATE ON narratives
+BEGIN SELECT RAISE(ABORT, 'Narratives are append-only.'); END;
+CREATE TRIGGER narratives_never_go BEFORE DELETE ON narratives
+BEGIN SELECT RAISE(ABORT, 'Narratives are append-only.'); END;
+CREATE TRIGGER narratives_never_replaced BEFORE INSERT ON narratives
+WHEN EXISTS (SELECT 1 FROM narratives WHERE seq = NEW.seq OR id = NEW.id
+             OR (caller_kind = NEW.caller_kind AND caller_id = NEW.caller_id AND key = NEW.key))
+BEGIN SELECT RAISE(ABORT, 'Narratives are append-only.'); END;
+"#;
 
 /// Schema 5, the crew-messaging pilot (crew-messaging plan, §3.13.6 and §3.14.6). Additive: no table before it
 /// changes. Roles, claims and bindings are never deleted; ending a binding sets `ended_at` once. Threads, messages
@@ -990,24 +1019,81 @@ mod tests {
     #[test]
     fn no_shipped_migration_takes_a_reserved_number() {
         assert!(SHIPPED.iter().all(|(to, _)| *to != 3 && *to != 5), "3 is A-005's, 5 the crew-messaging pilot's");
-        assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
+        let mut shipped = SHIPPED.iter();
+        let mut next = shipped.next();
+        for migration in MIGRATIONS {
+            if next == Some(migration) {
+                next = shipped.next();
+            }
+        }
+        assert_eq!(next, None, "every build runs every shipped migration, unchanged and in order");
     }
 
-    /// R12: a default build stays at 4 and refuses a store the crew-messaging build moved to 5, before it changes
-    /// anything in it, and says why.
+    /// R12: a default build skips 5 and refuses a store the crew-messaging build moved to 5, before it changes
+    /// anything in it, and says why. Since schema 6 that store is below LATEST, so it is refused as reserved.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_refuses_a_crew_messaging_store_as_newer() {
-        assert_eq!(LATEST, 4);
+    fn a_default_build_refuses_a_crew_messaging_store_at_5() {
+        assert_eq!(LATEST, 6);
         let dir = tempfile::tempdir().unwrap();
-        let path = store_at(dir.path(), LATEST);
+        let path = store_at(dir.path(), 4);
         Connection::open(&path).unwrap().pragma_update(None, "user_version", 5).unwrap();
         let before = std::fs::read(&path).unwrap();
         let error = open(&path).unwrap_err();
-        assert_eq!(error.details["reason"], "schema_newer", "{}", error.message);
-        assert!(error.message.contains("schema 5, newer than this Engine knows (4)"), "{}", error.message);
+        assert_eq!(error.details["reason"], "schema_reserved", "{}", error.message);
+        assert!(error.message.contains("schema 5, the number Marlotte keeps for the crew-messaging pilot"), "{}", error.message);
         assert_eq!(std::fs::read(&path).unwrap(), before, "the store is left exactly as it was");
         assert!(backups(dir.path()).is_empty());
+    }
+
+    /// A store at 4 moves to 6 with its journal intact, after a checked backup at 4 that a person can put back
+    /// (recovery.md). The new table is append-only from the start.
+    #[cfg(not(crew_messaging))]
+    #[test]
+    fn schema_4_moves_to_6_adding_an_append_only_narratives_table_after_a_backup_at_4() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 4);
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "INSERT INTO voyage_entries (id, voyage, kind, level, trust, caller_kind, caller_id, occurred_at,
+                     recorded_at, refs, body, key, call)
+                 VALUES ('ve_1', 'v', 'voyage', 'recorded', 'asserted', 'agent', 'a', 1, 1, '[]', '{}', 'k', '{}')",
+            )
+            .unwrap();
+        let conn = migrating(&path).unwrap();
+        assert_eq!(schema(&conn).unwrap(), 6);
+        let kept: i64 = conn.query_row("SELECT count(*) FROM voyage_entries", [], |row| row.get(0)).unwrap();
+        assert_eq!(kept, 1);
+
+        let made = backups(dir.path());
+        assert_eq!(made.len(), 1, "{made:?}");
+        assert!(made[0].file_name().unwrap().to_str().unwrap().starts_with("fleet-schema4-"), "{made:?}");
+        // The way back: the backup is the store at 4, whole, without the new table.
+        let backup = Connection::open(&made[0]).unwrap();
+        assert_eq!(schema(&backup).unwrap(), 4);
+        let tables: i64 = backup
+            .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'narratives'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(tables, 0);
+        let entries: i64 = backup.query_row("SELECT count(*) FROM voyage_entries", [], |row| row.get(0)).unwrap();
+        assert_eq!(entries, 1);
+
+        conn.execute(
+            "INSERT INTO narratives (id, subject, caller_kind, caller_id, recorded_at, basis_seq, body, key, call)
+             VALUES ('nr_1', 'ship', 'agent', 'a', 1, 1, '{}', 'k', '{}')",
+            [],
+        )
+        .unwrap();
+        for refused in [
+            "UPDATE narratives SET body = '{\"x\":1}'",
+            "DELETE FROM narratives",
+            "INSERT OR REPLACE INTO narratives (id, subject, caller_kind, caller_id, recorded_at, basis_seq, body, key, call)
+             VALUES ('nr_1', 'ship', 'agent', 'a', 2, 2, '{}', 'k2', '{}')",
+        ] {
+            let error = conn.execute(refused, []).unwrap_err().to_string();
+            assert!(error.contains("Narratives are append-only."), "{refused}: {error}");
+        }
     }
 
     #[test]

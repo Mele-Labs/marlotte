@@ -6,6 +6,7 @@
 #[allow(unexpected_cfgs)]
 mod caller;
 mod events;
+mod narrative;
 #[allow(unexpected_cfgs)]
 mod ops;
 mod protocol;
@@ -20,6 +21,10 @@ pub use events::{
     ControlMessage, Cursor, Event, EventsPage, EventsSince, EngineState, Gap, ReportCounts,
     ReportCreatedData, ReportExpiredData, ReportPrunedData, REPORT_CREATED, REPORT_EXPIRED,
     REPORT_PRUNED, SETTINGS_CHANGED,
+};
+pub use narrative::{
+    LatestNarrative, Narrative, NarrativeLatest, NarrativeRecordedData, NextStep, RecordNarrative, Stale, LINE_MAX_CHARS,
+    NARRATIVE_RECORDED, TITLE_MAX_CHARS,
 };
 pub use ops::*;
 pub use protocol::{Call, ErrorCode, EngineError, Receipt, Reply};
@@ -36,7 +41,7 @@ pub use voyage::{
     AcceptanceBody, AssignmentBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback,
     BriefHandoff, BriefPlan, BriefReturn, BriefVoyage, DecisionBody, DecisionStatus, Entry, EntryKind, EntryPage,
     EvidenceRef, HandbackBody, HandoffBody, Holder, Level, ListEntries, ListVoyages, Omitted, PlanBody,
-    PlanStep, RecordEntry, Recorded, RefKind, ReturnBody, StepStatus, WithoutReturn, Trust, VerificationBody, VoyageBody, VoyageList,
+    PlanStep, BriefV3, BriefUnderway, UnderwayState, RecordEntry, Recorded, RefKind, ReturnBody, StepStatus, WithoutReturn, Trust, VerificationBody, VoyageBody, VoyageList,
     VoyageRecordedData, VoyageStatus, VoyageSummary, BRIEF_MAX_BYTES, ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES,
     VOYAGE_RECORDED,
 };

@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use marlotte_engine_api::{
     catalogue, Call, Caller, Catalogue, CatalogueList, Cursor, Event, EventsPage, EventsSinceOp,
     EngineBuild, EngineError, EngineStatus, EngineStatusOp, NoInput, Operation, Permission, Receipt, Reply,
-    Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageBriefV2,
-    VoyageEntries, VoyageEntriesV2, VoyageListOp, VoyageRecord, VoyageRecordV2,
+    Ref, ReportsCreate, ReportsList, ReportsShow, SettingsGet, SettingsSet, VoyageBrief, VoyageBriefV2, VoyageBriefV3,
+    VoyageEntries, VoyageEntriesV2, VoyageListOp, VoyageRecord, VoyageRecordV2, NarrativesLatest, NarrativesRecord,
 };
 use rusqlite::{Connection, TransactionBehavior};
 use serde::de::DeserializeOwned;
@@ -22,7 +22,7 @@ use crate::clock::{rfc3339, unix, Clock, SystemClock};
 use crate::ids::ulid;
 use crate::retention::{self, Swept};
 use crate::store::{self, Internal};
-use crate::{events, journal, reports, settings};
+use crate::{events, journal, narratives, reports, settings};
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -124,9 +124,12 @@ fn operations() -> Vec<Op> {
         op_reading::<VoyageRecordV2>(journal::record),
         op::<VoyageBrief>(journal::brief_v1),
         op::<VoyageBriefV2>(journal::brief),
+        op::<VoyageBriefV3>(journal::brief_v3),
         op::<VoyageListOp>(journal::list),
         op::<VoyageEntries>(journal::entries_v1),
         op::<VoyageEntriesV2>(journal::entries),
+        op::<NarrativesRecord>(narratives::record),
+        op::<NarrativesLatest>(narratives::latest),
         #[cfg(voyage_offline)]
         op::<registry::List>(crew::list),
         #[cfg(voyage_offline)]

@@ -7,10 +7,11 @@ use serde_json::Value;
 
 use crate::caller::Permission;
 use crate::events::{Cursor, EventsPage, EventsSince, ReportCounts};
+use crate::narrative::{LatestNarrative, NarrativeLatest, RecordNarrative};
 use crate::reports::{Created, CreateReport, ListReports, ReportList, ReportShown, ShowReport};
 use crate::settings::{SetSetting, SettingChanged, Settings};
 use crate::voyage::{
-    Brief, BriefVoyage, EntryPage, ListEntries, ListVoyages, RecordEntry, RecordEntryV1, Recorded, VoyageList,
+    Brief, BriefV3, BriefVoyage, EntryPage, ListEntries, ListVoyages, RecordEntry, RecordEntryV1, Recorded, VoyageList,
     WithoutReturn,
 };
 
@@ -93,6 +94,10 @@ operation!(
     VoyageBriefV2, "voyage.brief", 2, Some(Permission::VoyageRead), false, BriefVoyage, Brief
 );
 operation!(
+    /// Version 2's brief and what is underway: one row per open assignment, with its state and since when.
+    VoyageBriefV3, "voyage.brief", 3, Some(Permission::VoyageRead), false, BriefVoyage, BriefV3
+);
+operation!(
     /// Voyages with their title, status and lowest level.
     VoyageListOp, "voyage.list", 1, Some(Permission::VoyageRead), false, ListVoyages, VoyageList
 );
@@ -104,6 +109,14 @@ operation!(
 operation!(
     /// A Voyage's entries in order, paged, every kind included.
     VoyageEntriesV2, "voyage.entries", 2, Some(Permission::VoyageRead), false, ListEntries, EntryPage
+);
+operation!(
+    /// Records First mate's narrative about the Ship or one Voyage. Needs an idempotency key.
+    NarrativesRecord, "narratives.record", 1, Some(Permission::NarrativeWrite), true, RecordNarrative, Recorded
+);
+operation!(
+    /// A subject's newest narrative and the first journal entry that outdates it.
+    NarrativesLatest, "narratives.latest", 1, Some(Permission::VoyageRead), false, LatestNarrative, NarrativeLatest
 );
 
 #[cfg(voyage_offline)]
@@ -177,9 +190,12 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<VoyageRecordV2>(),
             OpInfo::of::<VoyageBrief>(),
             OpInfo::of::<VoyageBriefV2>(),
+            OpInfo::of::<VoyageBriefV3>(),
             OpInfo::of::<VoyageListOp>(),
             OpInfo::of::<VoyageEntries>(),
             OpInfo::of::<VoyageEntriesV2>(),
+            OpInfo::of::<NarrativesRecord>(),
+            OpInfo::of::<NarrativesLatest>(),
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::List>(),
             #[cfg(voyage_offline)]

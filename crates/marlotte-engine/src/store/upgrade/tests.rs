@@ -40,6 +40,18 @@ fn home_at_previous() -> (tempfile::TempDir, PathBuf) {
     if previous() >= 4 {
         conn.execute_batch(&entry("ve_1", "k1")).unwrap();
     }
+    // In the crew build the store before the newest migration is at 5, where an Engine has made the owner row and
+    // its token file. Without them the upgraded Engine would replace the owner and announce it.
+    #[cfg(crew_messaging)]
+    if previous() >= 5 {
+        let token = "d".repeat(64);
+        conn.execute(
+            "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, ?1, 1)",
+            [hex(&Sha256::digest(token.as_bytes()))],
+        )
+        .unwrap();
+        fs::write(home.join(crate::registry::OWNER_TOKEN), token).unwrap();
+    }
     (dir, home)
 }
 

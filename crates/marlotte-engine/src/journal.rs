@@ -6,7 +6,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use marlotte_engine_api::{
-    AcceptanceBody, Body, Brief, BriefAssignment, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan,
+    AcceptanceBody, Body, Brief, BriefAssignment, BriefUnderway, BriefV3, PlanBody, PlanStep, StepStatus, UnderwayState,
+    VoyageStatus, BriefCheck, BriefDecision, BriefHandback, BriefHandoff, BriefPlan,
     BriefReturn, BriefVoyage, DecisionStatus, Entry, EntryKind, EntryPage, EngineError, EvidenceRef, HandbackBody,
     Level, ListEntries, ListVoyages, Omitted, Recorded, Ref, RefKind, ReturnBody, Trust, WithoutReturn, VoyageList, VoyageRecordedData, VoyageSummary, BRIEF_MAX_BYTES,
     ENTRY_MAX_BYTES, HANDOFF_MAX_BYTES, VOYAGE_RECORDED,
@@ -421,15 +422,25 @@ const CHECKS: usize = 3;
 
 /// `voyage.brief` version 1: `last_kind` is never `return`, a kind version 1 does not know.
 pub(crate) fn brief_v1(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<WithoutReturn<Brief>, EngineError> {
-    fold(ctx, input, false).map(WithoutReturn)
+    fold(ctx, input, false, false).map(|(brief, _)| WithoutReturn(brief))
 }
 
 /// `voyage.brief` version 2.
 pub(crate) fn brief(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<Brief, EngineError> {
-    fold(ctx, input, true)
+    fold(ctx, input, true, false).map(|(brief, _)| brief)
 }
 
-fn fold(ctx: &mut Ctx<'_>, input: BriefVoyage, returns: bool) -> Result<Brief, EngineError> {
+/// `voyage.brief` version 3: version 2 with what is underway.
+pub(crate) fn brief_v3(ctx: &mut Ctx<'_>, input: BriefVoyage) -> Result<BriefV3, EngineError> {
+    fold(ctx, input, true, true).map(|(brief, underway)| BriefV3 { brief, underway })
+}
+
+fn fold(
+    ctx: &mut Ctx<'_>,
+    input: BriefVoyage,
+    returns: bool,
+    with_underway: bool,
+) -> Result<(Brief, Vec<BriefUnderway>), EngineError> {
     let voyage = summary(ctx.db, &input.voyage)?;
     let all = all_entries(ctx.db, &input.voyage)?;
     let superseded: HashSet<&str> = all.iter().filter_map(|e| e.supersedes.as_deref()).collect();
@@ -565,6 +576,20 @@ fn fold(ctx: &mut Ctx<'_>, input: BriefVoyage, returns: bool) -> Result<Brief, E
         _ => None,
     });
 
+    let active = matches!(voyage.status, VoyageStatus::Open | VoyageStatus::Held);
+    let underway: Vec<BriefUnderway> = if with_underway && active {
+        let open: Vec<&Entry> = live
+            .iter()
+            .rev()
+            .filter(|e| matches!(e.body, Body::Assignment(_)))
+            .filter(|e| !about(&e.id).any(|a| matches!(a.body, Body::Acceptance(_))))
+            .take(ASSIGNMENTS)
+            .copied()
+            .collect();
+        open.into_iter().filter_map(|e| underway_row(&live, e, &voyage)).collect()
+    } else {
+        Vec::new()
+    };
     let mut brief = Brief {
         voyage: VoyageSummary {
             title: cut(&voyage.title, TITLE),
@@ -578,8 +603,99 @@ fn fold(ctx: &mut Ctx<'_>, input: BriefVoyage, returns: bool) -> Result<Brief, E
         handoff,
         omitted,
     };
-    fit(&mut brief)?;
-    Ok(brief)
+    // The rows ride along outside the brief's own sections, so the brief fits in what they leave.
+    let mut underway = underway;
+    fit(&mut brief, bytes_of(&underway)?)?;
+    let kept: HashSet<&str> = brief.assignments.iter().map(|a| a.entry.as_str()).collect();
+    underway.retain(|row| kept.contains(row.assignment.as_str()));
+    Ok((brief, underway))
+}
+
+fn bytes_of(value: &impl serde::Serialize) -> Result<usize, EngineError> {
+    Ok(serde_json::to_vec(value).internal()?.len())
+}
+
+/// The plan current at each point: the highest live revision among plans recorded so far.
+fn plan_at<'a>(live: &[&'a Entry], through: u64) -> Option<&'a PlanBody> {
+    live.iter()
+        .filter(|e| e.seq <= through)
+        .filter_map(|e| match &e.body {
+            Body::Plan(plan) => Some((plan.revision, e.seq, plan)),
+            _ => None,
+        })
+        .max_by_key(|(revision, seq, _)| (*revision, *seq))
+        .map(|(_, _, plan)| plan)
+}
+
+/// When `holds` last became true, over the points a plan or an acceptance was recorded: the start of the unbroken
+/// run it is in now. `None` when it does not hold now.
+fn run_start(live: &[&Entry], holds: impl Fn(u64) -> bool) -> Option<String> {
+    let mut since = None;
+    for e in live.iter().filter(|e| matches!(e.body, Body::Plan(_) | Body::Acceptance(_))) {
+        match (holds(e.seq), &since) {
+            (true, None) => since = Some(e.recorded_at.clone()),
+            (false, _) => since = None,
+            (true, Some(_)) => {}
+        }
+    }
+    since
+}
+
+/// Where one open assignment stands, by the first rule that matches: failed or held, finished, blocked, running.
+fn underway_row(live: &[&Entry], e: &Entry, voyage: &VoyageSummary) -> Option<BriefUnderway> {
+    let Body::Assignment(a) = &e.body else { return None };
+    let through = live.last().map_or(0, |last| last.seq);
+    let step_in = |plan: Option<&PlanBody>| plan.and_then(|p| p.steps.iter().find(|s| s.id == a.step)).cloned();
+    let step = step_in(plan_at(live, through));
+    let about: Vec<&&Entry> = about(live, &e.id).collect();
+    let returned = |handback: &str| {
+        about.iter().any(|r| matches!(&r.body, Body::Return(back) if back.handback == handback))
+    };
+    // The steps that are done and accepted as of `at`.
+    let met = |need: &str, at: u64| {
+        let done = step_in_id(plan_at(live, at), need).is_some_and(|s| s.status == StepStatus::Done);
+        done && live.iter().filter(|x| x.seq <= at).any(|x| match &x.body {
+            Body::Acceptance(acc) => acc.assignment.as_deref().is_some_and(|id| {
+                live.iter().any(|y| y.id == id && matches!(&y.body, Body::Assignment(b) if b.step == need))
+            }),
+            _ => false,
+        })
+    };
+
+    let (state, since, waiting_on) = if let Some(s) = step.as_ref().filter(|s| matches!(s.status, StepStatus::Failed | StepStatus::Held)) {
+        let status = s.status;
+        let since = run_start(live, |at| step_in(plan_at(live, at)).is_some_and(|s| s.status == status))
+            .unwrap_or_else(|| e.recorded_at.clone());
+        (if status == StepStatus::Failed { UnderwayState::Failed } else { UnderwayState::Held }, since, Vec::new())
+    } else if let Some(handback) = about.iter().find(|h| matches!(&h.body, Body::Handback(_)) && !returned(&h.id)) {
+        (UnderwayState::Finished, handback.recorded_at.clone(), Vec::new())
+    } else if let Some(unmet) = step
+        .as_ref()
+        .map(|s| s.needs.iter().filter(|n| !met(n, through)).cloned().collect::<Vec<_>>())
+        .filter(|unmet| !unmet.is_empty())
+    {
+        let blocked = |at: u64| step_in(plan_at(live, at)).is_some_and(|s| s.needs.iter().any(|n| !met(n, at)));
+        let since = run_start(live, blocked).unwrap_or_else(|| e.recorded_at.clone());
+        (UnderwayState::Blocked, since, unmet)
+    } else {
+        let latest = about.iter().find(|r| matches!(r.body, Body::Return(_))).map_or(e, |r| **r);
+        (UnderwayState::Running, latest.recorded_at.clone(), Vec::new())
+    };
+    Some(BriefUnderway {
+        assignment: e.id.clone(),
+        voyage: voyage.voyage.clone(),
+        voyage_title: cut(&voyage.title, TITLE),
+        step: cut(&a.step, LABEL),
+        step_title: step.map(|s| cut(&s.title, TITLE)),
+        role: cut(&a.holder.role, LABEL),
+        state,
+        since,
+        waiting_on: waiting_on.iter().map(|n| cut(n, LABEL)).collect(),
+    })
+}
+
+fn step_in_id<'a>(plan: Option<&'a PlanBody>, id: &str) -> Option<&'a PlanStep> {
+    plan.and_then(|p| p.steps.iter().find(|s| s.id == id))
 }
 
 /// The entries about an assignment, newest first.
@@ -596,11 +712,11 @@ fn about<'a>(live: &'a [&'a Entry], assignment: &'a str) -> impl Iterator<Item =
 /// Leaves items out of the brief until it is at most [`BRIEF_MAX_BYTES`]. Each time, it takes one item from the
 /// section furthest over its share of the budget (the proportions of the R1 brief), and counts it: the last plan
 /// step, or the oldest assignment, decision or handback.
-fn fit(brief: &mut Brief) -> Result<(), EngineError> {
+fn fit(brief: &mut Brief, reserved: usize) -> Result<(), EngineError> {
     fn bytes(value: &impl serde::Serialize) -> Result<f64, EngineError> {
         Ok(serde_json::to_vec(value).internal()?.len() as f64)
     }
-    while bytes(&*brief)? > BRIEF_MAX_BYTES as f64 {
+    while bytes(&*brief)? + reserved as f64 > BRIEF_MAX_BYTES as f64 {
         let steps = brief.plan.as_ref().map_or(0, |p| p.steps.len());
         let over = [
             (steps, bytes(&brief.plan)? / 400.0),
@@ -672,6 +788,7 @@ fn summary(db: &Connection, slug: &str) -> Result<VoyageSummary, EngineError> {
         .internal()?;
     let latest: marlotte_engine_api::VoyageBody = serde_json::from_str(&latest).internal()?;
     let scope = scope_of(db, slug)?.unwrap_or_else(|| "ship".to_owned());
+    let (started, waiting) = progress(db, slug)?;
     Ok(VoyageSummary {
         voyage: slug.to_owned(),
         scope,
@@ -686,7 +803,25 @@ fn summary(db: &Connection, slug: &str) -> Result<VoyageSummary, EngineError> {
         entries: count as u64,
         through: through as u64,
         last_recorded_at: rfc3339(last),
+        started: Some(started),
+        waiting: Some(waiting),
     })
+}
+
+/// Whether any assignment has been recorded, and how many live decisions are requested of the owner.
+fn progress(db: &Connection, slug: &str) -> Result<(bool, u32), EngineError> {
+    let all = all_entries(db, slug)?;
+    let superseded: HashSet<&str> = all.iter().filter_map(|e| e.supersedes.as_deref()).collect();
+    let started = all.iter().any(|e| matches!(e.body, Body::Assignment(_)));
+    let waiting = all
+        .iter()
+        .filter(|e| !superseded.contains(e.id.as_str()))
+        .filter(|e| {
+            matches!(&e.body, Body::Decision(d)
+                if d.status == DecisionStatus::Requested && d.waiting_on.as_deref() == Some("owner"))
+        })
+        .count();
+    Ok((started, waiting as u32))
 }
 
 /// The scope the Voyage's first entry fixed, or `None` when there is no such Voyage.
@@ -716,10 +851,22 @@ pub(crate) fn exists(db: &Connection, slug: &str) -> Result<(), EngineError> {
 const COLUMNS: &str =
     "id, seq, voyage, kind, level, trust, caller_kind, caller_id, occurred_at, recorded_at, supersedes, refs, body, key";
 
-fn all_entries(db: &Connection, slug: &str) -> Result<Vec<Entry>, EngineError> {
+pub(crate) fn all_entries(db: &Connection, slug: &str) -> Result<Vec<Entry>, EngineError> {
     db.prepare_cached(&format!("SELECT {COLUMNS} FROM voyage_entries WHERE voyage = ?1 ORDER BY seq"))
         .internal()?
         .query_map([slug], read_row)
+        .internal()?
+        .collect::<Result<Vec<_>, _>>()
+        .internal()?
+        .into_iter()
+        .collect()
+}
+
+/// Every Voyage's entries, in journal order.
+pub(crate) fn every_entry(db: &Connection) -> Result<Vec<Entry>, EngineError> {
+    db.prepare_cached(&format!("SELECT {COLUMNS} FROM voyage_entries ORDER BY seq"))
+        .internal()?
+        .query_map([], read_row)
         .internal()?
         .collect::<Result<Vec<_>, _>>()
         .internal()?
@@ -778,7 +925,7 @@ fn level_str(level: Level) -> &'static str {
     }
 }
 
-fn caller_label(kind: &str, id: &str) -> String {
+pub(crate) fn caller_label(kind: &str, id: &str) -> String {
     format!("{kind}:{id}")
 }
 

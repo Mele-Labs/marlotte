@@ -112,7 +112,7 @@ async fn the_status_names_the_build_the_binary_and_the_schema() {
     let build = status.build.expect("a build");
     assert_eq!((build.build.as_str(), build.channel.as_str()), ("dev", "dev"), "a binary outside Marlotte.app is a dev build");
     assert_eq!(status.fleetd_sha256.as_deref(), Some(sha256_hex(Path::new(ENGINED)).unwrap().as_str()));
-    assert_eq!(status.schema, Some(if cfg!(crew_messaging) { 5 } else { 4 }), "a default build stays at schema 4");
+    assert_eq!(status.schema, Some(6), "every build reaches schema 6, the narratives");
 }
 
 #[tokio::test]
@@ -248,7 +248,8 @@ fn an_engine_that_refuses_its_store_stays_down_instead_of_restarting() {
     assert!(!home.join("fleet.sock").exists());
 }
 
-/// R12: a default build stays down on a store the crew-messaging build moved to schema 5, and says why.
+/// R12: a default build stays down on a store the crew-messaging build left at schema 5, and says why. Since schema
+/// 6 that number is reserved rather than newer.
 #[cfg(not(crew_messaging))]
 #[test]
 fn a_default_build_stays_down_on_a_crew_messaging_store() {
@@ -264,7 +265,7 @@ fn a_default_build_stays_down_on_a_crew_messaging_store() {
         .unwrap();
     assert!(status.success(), "a refusal exits 0 so the login item does not restart it: {status}");
     let reason = std::fs::read_to_string(home.join(REFUSED_FILE)).unwrap();
-    assert!(reason.contains("schema 5, newer than this Engine knows"), "{reason}");
+    assert!(reason.contains("schema 5, the number Marlotte keeps for the crew-messaging pilot"), "{reason}");
     assert!(!home.join("fleet.sock").exists());
     let version: u32 = rusqlite::Connection::open(home.join("fleet.sqlite"))
         .unwrap()

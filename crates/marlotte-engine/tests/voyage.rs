@@ -928,3 +928,154 @@ fn a_handoff_from_a_caller_with_a_long_id_still_briefs() {
     assert!(size <= 8192, "{size} bytes");
     assert_eq!(brief.handoff.unwrap().caller.chars().count(), 80);
 }
+
+#[test]
+fn the_list_says_whether_any_assignment_has_been_recorded() {
+    let h = Harness::new();
+    let started = |h: &Harness| h.read("voyage.list", json!({}))["voyages"][0]["started"].clone();
+    h.put("v", voyage("r1"));
+    h.put("plan", json!({
+        "voyage": "r1", "kind": "plan", "level": "recorded",
+        "body": { "revision": 1, "steps": [{ "id": "engine", "title": "Engine", "role": "engine", "status": "running" }] },
+    }));
+    assert_eq!(started(&h), json!(false), "a plan alone, even running, is not started");
+    h.put("a1", assignment("r1", "engine"));
+    assert_eq!(started(&h), json!(true));
+    let (brief, _) = h.brief("r1");
+    assert_eq!(brief.voyage.started, Some(true), "the brief's summary carries it too");
+}
+
+#[test]
+fn a_summary_without_started_or_waiting_reads_as_unknown() {
+    let mut old = serde_json::to_value(h_summary()).unwrap();
+    old.as_object_mut().unwrap().remove("started");
+    old.as_object_mut().unwrap().remove("waiting");
+    let read: marlotte_engine::api::VoyageSummary = serde_json::from_value(old).unwrap();
+    assert_eq!((read.started, read.waiting), (None, None), "an older Engine's list is unknown, never false or 0");
+}
+
+fn h_summary() -> marlotte_engine::api::VoyageSummary {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    let list = h.read("voyage.list", json!({}));
+    serde_json::from_value(list["voyages"][0].clone()).unwrap()
+}
+
+#[test]
+fn the_list_counts_the_live_decisions_waiting_on_the_owner() {
+    let h = Harness::new();
+    let waiting = |h: &Harness| h.read("voyage.list", json!({}))["voyages"][0]["waiting"].clone();
+    h.put("v", voyage("r1"));
+    assert_eq!(waiting(&h), json!(0));
+    let asked = h.put("d1", decision("r1", "requested"));
+    h.put("d2", decision("r1", "requested"));
+    let mut elsewhere = decision("r1", "requested");
+    elsewhere["body"]["waiting_on"] = json!("engine");
+    h.put("d3", elsewhere);
+    assert_eq!(waiting(&h), json!(2), "only decisions waiting on the owner");
+    let mut resolved = superseding(decision("r1", "resolved"), &asked);
+    resolved["body"]["resolution"] = json!("6");
+    resolved["body"].as_object_mut().unwrap().remove("waiting_on");
+    h.put("d4", resolved);
+    assert_eq!(waiting(&h), json!(1), "a resolved decision no longer waits");
+}
+
+/// `voyage.brief` version 3's rows, by assignment.
+fn underway(h: &Harness, voyage: &str) -> Vec<Value> {
+    let mut call = Call::new("voyage.brief", json!({ "voyage": voyage }));
+    call.v = Some(3);
+    let reply = h.engine.dispatch(call, &owner());
+    assert!(reply.ok, "voyage.brief v3 failed: {:?}", reply.error);
+    let brief = reply.result.unwrap();
+    assert!(brief["assignments"].is_array(), "version 2's brief is all there");
+    brief["underway"].as_array().unwrap().clone()
+}
+
+fn staged(revision: u32, engine: &str, ui: &str) -> Value {
+    json!({
+        "voyage": "r1", "kind": "plan", "level": "recorded",
+        "body": { "revision": revision, "steps": [
+            { "id": "engine", "title": "Engine calls", "role": "engine", "status": engine },
+            { "id": "ui", "title": "The rail", "role": "desktop", "needs": ["engine"], "status": ui },
+        ]},
+    })
+}
+
+fn at(h: &Harness, minute: u8) -> String {
+    h.clock.set(time::macros::datetime!(2026-12-16 09:00:00 UTC) + time::Duration::minutes(minute.into()));
+    format!("2026-12-16T09:{minute:02}:00Z")
+}
+
+#[test]
+fn brief_3_folds_each_open_assignment_to_its_state_and_since() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    let t1 = at(&h, 1);
+    h.put("p1", staged(1, "running", "waiting"));
+    let t2 = at(&h, 2);
+    let engine = h.put("a-engine", assignment("r1", "engine"));
+    let mut ui = assignment("r1", "ui");
+    ui["body"]["holder"]["role"] = json!("desktop");
+    let ui = h.put("a-ui", ui);
+    let rows = underway(&h, "r1");
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["assignment"], json!(ui), "newest first");
+    assert_eq!(rows[0]["state"], json!("blocked"));
+    assert_eq!(rows[0]["waiting_on"], json!(["engine"]));
+    assert_eq!(rows[0]["since"], json!(t1), "blocked since the first plan");
+    assert_eq!(rows[0]["step_title"], json!("The rail"));
+    assert_eq!(rows[0]["role"], json!("desktop"));
+    assert_eq!(rows[0]["voyage_title"], json!("Voyage journal"));
+    assert_eq!(rows[1]["state"], json!("running"));
+    assert_eq!(rows[1]["since"], json!(t2), "since its assignment");
+
+    // Held: since the oldest plan of the unbroken held run.
+    let t3 = at(&h, 3);
+    h.put("p2", staged(2, "held", "waiting"));
+    at(&h, 4);
+    h.put("p3", staged(3, "held", "waiting"));
+    let rows = underway(&h, "r1");
+    assert_eq!((rows[1]["state"].clone(), rows[1]["since"].clone()), (json!("held"), json!(t3)));
+
+    // Finished: a handback that was not returned.
+    at(&h, 5);
+    h.put("p4", staged(4, "running", "waiting"));
+    let t6 = at(&h, 6);
+    let handback = h.put("hb", handback("r1", &engine));
+    assert_eq!((underway(&h, "r1")[1]["state"].clone(), underway(&h, "r1")[1]["since"].clone()), (json!("finished"), json!(t6)));
+
+    // Returned: running again, since the return.
+    let t7 = at(&h, 7);
+    h.put("ret", returning("r1", &engine, &handback));
+    let rows = underway(&h, "r1");
+    assert_eq!((rows[1]["state"].clone(), rows[1]["since"].clone()), (json!("running"), json!(t7)));
+
+    // Done in the plan but not accepted: ui is still blocked. Accepted: engine leaves, and ui runs.
+    at(&h, 8);
+    h.put("p5", staged(5, "done", "waiting"));
+    assert_eq!(underway(&h, "r1")[0]["state"], json!("blocked"), "done is not enough without an acceptance");
+    at(&h, 9);
+    h.put("acc", acceptance("r1", &engine));
+    let rows = underway(&h, "r1");
+    assert_eq!(rows.len(), 1, "an accepted assignment is no longer underway");
+    assert_eq!(rows[0]["state"], json!("running"));
+    assert_eq!(rows[0]["waiting_on"], Value::Null);
+
+    // A done Voyage has nothing underway.
+    let mut done = voyage("r1");
+    done["body"]["status"] = json!("done");
+    h.put("v-done", done);
+    assert!(underway(&h, "r1").is_empty());
+}
+
+#[test]
+fn brief_2_has_no_underway() {
+    let h = Harness::new();
+    h.put("v", voyage("r1"));
+    h.put("a", assignment("r1", "engine"));
+    let mut call = Call::new("voyage.brief", json!({ "voyage": "r1" }));
+    call.v = Some(2);
+    let brief = h.engine.dispatch(call, &owner()).result.unwrap();
+    assert!(brief.get("underway").is_none());
+    assert!(h.read("voyage.brief", json!({ "voyage": "r1" }))["underway"].is_array(), "no version means the newest");
+}

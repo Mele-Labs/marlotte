@@ -99,7 +99,7 @@ fn refused(conn: &Connection, sql: &str, says: &str) {
 }
 
 #[test]
-fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
+fn a_crew_messaging_build_takes_a_schema_4_store_to_6_keeping_every_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = schema_4_fixture(dir.path());
     let before = Connection::open(&path).unwrap();
@@ -107,9 +107,9 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
     let old_rows: Vec<Vec<String>> = old_tables.iter().map(|table| dump(&before, table)).collect();
     drop(before);
 
-    assert_eq!(LATEST, 5);
+    assert_eq!(LATEST, 6);
     let conn = open_upgrading(&path).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 5);
+    assert_eq!(schema(&conn).unwrap(), 6);
     for (table, rows) in old_tables.iter().zip(&old_rows) {
         assert_eq!(&dump(&conn, table), rows, "{table} kept as it was");
     }
@@ -126,7 +126,8 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_5_keeping_every_record() {
             assert!(dump(&conn, table).is_empty(), "{table} starts empty");
         }
     }
-    assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len(), "nothing else added: {new_tables:?}");
+    assert!(new_tables.contains(&"narratives".to_string()), "schema 6 made narratives");
+    assert_eq!(new_tables.len(), old_tables.len() + CREW_TABLES.len() + 1, "nothing else added: {new_tables:?}");
     let backups: Vec<_> = std::fs::read_dir(dir.path().join(BACKUPS)).unwrap().collect();
     assert_eq!(backups.len(), 1, "the schema 4 store was backed up before migrating");
 }
@@ -152,17 +153,17 @@ fn a_crew_engine_refuses_a_schema_4_store_and_changes_nothing() {
     assert_eq!(mode, "delete", "not even switched to WAL");
 }
 
-/// An empty store has nothing to back up, so a crew Engine makes it at schema 5 directly.
+/// An empty store has nothing to back up, so a crew Engine makes it at its latest schema directly.
 #[test]
-fn a_crew_engine_makes_a_new_store_at_schema_5() {
+fn a_crew_engine_makes_a_new_store_at_schema_6() {
     let dir = tempfile::tempdir().unwrap();
     let conn = open(&dir.path().join("fleet.sqlite")).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 5);
+    assert_eq!(schema(&conn).unwrap(), 6);
     assert!(!dir.path().join(BACKUPS).exists(), "nothing to back up");
     assert!(dir.path().join(crate::registry::OWNER_TOKEN).is_file());
     drop(conn);
-    // And a store already at 5 opens as before.
-    assert_eq!(schema(&open(&dir.path().join("fleet.sqlite")).unwrap()).unwrap(), 5);
+    // And a store already at 6 opens as before.
+    assert_eq!(schema(&open(&dir.path().join("fleet.sqlite")).unwrap()).unwrap(), 6);
 }
 
 #[test]
