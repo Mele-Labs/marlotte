@@ -23,7 +23,8 @@ const development=assignment?{node:process.execPath,home:native?process.env.CFG_
 const voyage = trial === 'voyage' && profile === 'test'
 const building = ['build-test', 'build'].includes(trial) && profile === 'test'
 const observing = ['operator', 'operator-test'].includes(trial) && profile === 'test'
-const sourceOnly = voyage || building || observing
+const journaling = trial === 'journal' && profile === 'test'
+const sourceOnly = voyage || building || observing || journaling
 const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
 const { STOCK_ZIP, PACK_TOOLS } = process.env
@@ -118,6 +119,25 @@ if (observing) {
   }
   for (const name of ['operator','agent-readiness']) emit(name+'.cjs',read(desktop+'/'+name+'.cjs'))
   if (silent) emit('build-test.cjs',read(desktop+'/tests/operator.cjs'))
+}
+if (journaling) {
+  // Read-only Voyage journal from one disposable Engine home, through its CLI.
+  const [cli, home, repo, voyage] = process.argv.slice(6)
+  for (const [file, dir] of [[cli, false], [home, true], ...(repo ? [[repo, true]] : [])]) {
+    const info = fs.lstatSync(file)
+    assert(path.isAbsolute(file) && fs.realpathSync(file) === file && info.uid === process.getuid() &&
+      (dir ? info.isDirectory() : info.isFile()))
+  }
+  assert(!(fs.lstatSync(home).mode & 0o077))
+  // Copy the CLI alone: with no Engine beside it and none on PATH, it can never start one.
+  const copy = path.join(out, 'marlotte')
+  fs.copyFileSync(cli, copy, fs.constants.COPYFILE_EXCL)
+  fs.chmodSync(copy, 0o700)
+  assert.equal(sha(read(copy)), sha(read(cli)))
+  buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage}}
+  // Refuses this Mac's own Engine home, here and again at run time.
+  createRequire(import.meta.url)('./journal.cjs').validate(buildPlan.journal)
+  emit('journal.cjs', read(desktop + '/journal.cjs'))
 }
 if (building) {
   const engine = process.argv[6]

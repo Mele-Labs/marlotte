@@ -15,7 +15,7 @@ if (process.argv.includes('--operator-view')) {
     }
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {
-    ...actions, buildPlan: true, operator: true,
+    ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),
     changed: (fn) => subscribe('voyage-changed', fn),
   })

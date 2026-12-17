@@ -1361,7 +1361,7 @@ main-host.development {
   border: 0;
 }
 .development .private h2 { margin: var(--desk-top) 0 var(--talk-space-12); }
-.development [data-return] {
+.development :is([data-return], [data-voyage-row]) {
   display: grid;
   grid-template-columns: var(--talk-space-24) minmax(0, 1fr) auto;
   gap: var(--talk-space-12);
@@ -1370,9 +1370,9 @@ main-host.development {
   padding: var(--talk-space-16) var(--talk-space-8);
   font-size: calc(var(--talk-space-15) * var(--scale));
 }
-.development [data-return] strong { font-weight: 600; }
-.development [data-return] small { display: block; margin-top: var(--talk-space-4); }
-.development [data-return] svg { color: var(--ink-2); justify-self: center; }
+.development :is([data-return], [data-voyage-row]) strong { font-weight: 600; }
+.development :is([data-return], [data-voyage-row]) small { display: block; margin-top: var(--talk-space-4); }
+.development :is([data-return], [data-voyage-row]) svg { color: var(--ink-2); justify-self: center; }
 .development :is(.private textarea, .composer, .prefs input, .prefs select) {
   border-color: var(--control-border);
 }
@@ -1452,7 +1452,7 @@ main-host.development {
 
 .development .talk { max-height: 100%; }
 .development .response .identity { justify-self: center; }
-.development [data-return] small { color: var(--ink-2); }
+.development :is([data-return], [data-voyage-row]) small { color: var(--ink-2); }
 .development .save-line { padding-bottom: var(--talk-space-8); }
 .development [data-link=settings] small { color: var(--ink-2); }
 .development .prefs:has(aside) {
@@ -1784,6 +1784,9 @@ main-host.development {
 .development .journey .face { width:2em; height:2em; }
 .development .journey p { margin:var(--talk-space-6) 0 var(--talk-space-12); }
 .development .journey :is(summary, .phase) { color:var(--primary); }
+.development .journey .phase[data-tone=quiet] { color:var(--muted); }
+.development .journey .phase[data-tone=attention] { color:var(--attention); }
+.development .journey .phase[data-tone=failure] { color:var(--failure); }
 .development .journey summary { cursor:pointer; }
 .development .journey details section { margin-block:var(--talk-space-16); }
 .development .journey-actions { display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-8); }
@@ -2082,4 +2085,25 @@ main-host.development {
 }
 @media (max-width: 36em) {
   .development [data-crew-role] small { display: block; }
+}
+
+/* The Voyage journal, read only. Rows follow the operator's step rows. */
+.development [data-journal] summary { padding-block: var(--talk-space-8); }
+.development [data-journal] details { grid-column: 2 / -1; min-width: 0; }
+.development [data-journal] article p { margin: var(--talk-space-6) 0 0; }
+.development [data-journal] article .phase { max-width: 12em; }
+.development [data-journal] article[data-decision] { grid-template-columns: minmax(0, 1fr); }
+.development [data-journal] [data-recommendation] { color: var(--ink-2); }
+.development [data-journal] :is(ul, h3) { margin-block: var(--talk-space-8) 0; }
+.development [data-journal] ul { padding-inline-start: var(--talk-space-16); }
+.development [data-journal] h3 { font-size: 1em; }
+.development [data-journal] li { margin-bottom: var(--talk-space-6); }
+.development [data-journal] [data-hash] { color: var(--muted); }
+.development [data-journal] :is([data-hash=changed], [data-hash=missing]) { color: var(--attention); }
+.development [data-journal] details p[data-outcome] { color: var(--ink); font-size: 1em; }
+.development [data-journal] [data-command] { display: block; width: fit-content; margin-top: var(--talk-space-4); }
+.development [data-journal] [data-hash]::before { content: "· "; }
+@media (max-width: 48em) {
+  .development [data-journal] article { grid-template-columns: auto minmax(0, 1fr); }
+  .development [data-journal] article .phase { grid-column: 2; max-width: none; }
 }

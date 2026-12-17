@@ -1,4 +1,5 @@
 import { messageBody } from '../components/presentation'
+import { journalHTML, journalRow, journalTitle, type JournalView } from '../components/journal'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -985,8 +986,9 @@ void start()
 
 type Port = {
   operator?: boolean
+  journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
-  observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | null>
+  observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
   read(): Promise<Journey | BuildJourney | null>
@@ -1115,12 +1117,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     home.hidden = true
     page.hidden = true
     path.removeAttribute('data-word')
-    path.textContent = port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
+    path.textContent = port?.journal ? voyageTitle + ' / Home' : port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
     for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
   }
-  let scroll = 0
+  let scroll = 0, voyageTitle = 'Voyage'
   function leave() {
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
@@ -1164,6 +1166,32 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
+      if (port.journal) {
+        const view = data && 'journal' in data ? data.journal : null
+        voyageTitle = journalTitle(view)
+        goal.hidden = context.hidden = true
+        entry.className = ''
+        entry.dataset.voyageRow = ''
+        entry.innerHTML = journalRow(view)
+        entry.setAttribute('aria-label', 'Open ' + voyageTitle)
+        entry.setAttribute('aria-describedby', 'journal-row-status')
+        entry.disabled = false
+        if (!pane.hidden) path.textContent = voyageTitle + ' / Home'
+        rail.hidden = menu.hidden = false
+        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
+        // Keep disclosures, focus and scroll across refreshes.
+        const opened = new Set(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => d.open ? d.dataset.evidence : '').filter(Boolean))
+        const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
+        const wasInside = pane.contains(document.activeElement)
+        const top = main.scrollTop
+        pane.innerHTML = journalHTML(view)
+        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]')) d.open = opened.has(d.dataset.evidence!)
+        const again = focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`)
+        if (again) again.focus({ preventScroll: true })
+        else if (wasInside) pane.focus({ preventScroll: true })
+        if (!pane.hidden) main.scrollTop = top
+        return
+      }
       const html = data && 'steps' in data ? crewUpdates(data) : ''
       returned = html && data && 'goal' in data ? { title: data.goal, html } : undefined
       crewPage.hidden = !returned
@@ -1182,6 +1210,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         pane.innerHTML = composeHTML()
         return
       }
+      if (data && 'journal' in data) return
       if (data && 'recovery' in data) {
         goal.textContent = 'Voyage supervision lost'
         context.textContent = 'Current progress unknown · Read only'
