@@ -203,7 +203,7 @@ cargo run -p marlotte-cli -- call catalogue.list --input '{}' # Verified
 cargo run -p marlotte-cli -- events follow                    # CI tests only
 ```
 
-`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, exit statuses and failures.
+`--json` prints each reply exactly as the Engine sent it, for agents. A command calls as `person:owner` unless `--caller` or `MARLOTTE_CALLER` names another caller, such as `agent:<id>`. In the crew-messaging build, `marlotte call` acts as a bound role instead when `--binding <file>` or `MARLOTTE_BINDING_FILE` names its token file, for every op, and refuses `--caller` alongside either. [docs/fleet/api.md](fleet/api.md#the-cli) records the original commands, exit statuses and failures.
 
 If no Engine answers, a command that needs a connection starts `marlotte-fleetd` in the background. It looks for the binary beside its own, then on `PATH`. An Engine started this way keeps running after the command ends. To stop it, run `marlotte engine stop`.
 

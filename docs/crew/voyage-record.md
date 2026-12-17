@@ -14,6 +14,8 @@ If you have no startup file, ask the owner where the crew's Engine is. Do not se
 
 Call with your own caller id: `agent:first-mate-claude` in Claude, `agent:first-mate-codex` in Codex, and so on for other roles and providers. The Engine accepts any id from the same macOS user and checks none of them (K6), so a borrowed id makes your reads and writes look like someone else's. The desktop shows the provider the caller id names, so a borrowed id also shows the wrong provider.
 
+Once you hold a bound role, call with its token file instead: `--binding <token file>` in place of `--caller "$ME"`, or `MARLOTTE_BINDING_FILE` set. The Engine then identifies you as the role, such as `agent:first-mate@marlotte`, and only that role's binding writes the owner-facing narrative. The two together are refused, so the identity changes once, when you switch. Idempotency keys are the caller's: look a key up under the identity that wrote it before retrying under the other.
+
 ## Read it cheaply
 
 ```sh

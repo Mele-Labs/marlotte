@@ -568,7 +568,7 @@ fn ledger(conn: &Connection, version: u32) -> Result<(), EngineError> {
 #[cfg(crew_messaging)]
 fn mismatch(id: u32, why: &str) -> EngineError {
     EngineError::refused("schema_mismatch", format!(
-        "fleet.sqlite's migration {id} is not this Engine's: {why}. It was made by another branch, so this Engine does not open it."
+        "fleet.sqlite's migration {id} is not this Engine's: {why}. It was changed outside this Engine or made by another branch, so this Engine does not open it."
     ))
     .with("migration", id)
 }

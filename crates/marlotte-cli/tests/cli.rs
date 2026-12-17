@@ -967,6 +967,87 @@ mod gated {
             assert_eq!(json_of(&text(&refused.stdout))["error"]["code"], json!("stale_revision"));
         }
 
+        /// Review 3, Minor 1: `--caller` with a binding, from `--binding` or from MARLOTTE_BINDING_FILE, is a usage
+        /// error, and nothing is sent. Before, the binding silently replaced the caller, and a retry with the same
+        /// key under the other identity recorded a second entry.
+        #[test]
+        fn call_refuses_caller_with_a_binding_and_records_nothing() {
+            let running = Running::start();
+            let file = bound(&running, "first-mate");
+            let path = as_role(&file);
+            let entry = r#"{"voyage":"r1","kind":"voyage","level":"recorded","body":{"title":"Voyage journal","status":"open"}}"#;
+            let asserted = ["--caller", "agent:first-mate-claude", "call", "voyage.record", "--input", entry, "--idempotency-key", "k1"];
+            running.ok(&asserted);
+
+            let mut by_flag = asserted.to_vec();
+            by_flag.extend(["--binding", path.as_str()]);
+            let mut by_env = running.command(&asserted);
+            by_env.env(BINDING_FILE, &path);
+            for (output, named) in [(running.run(&by_flag), "--binding"), (by_env.output().unwrap(), BINDING_FILE)] {
+                assert_eq!(output.status.code(), Some(64), "{named}: {}", text(&output.stderr));
+                let stderr = text(&output.stderr);
+                assert!(stderr.contains("--caller can't be used with a binding") && stderr.contains(named), "{stderr}");
+            }
+            let entries = json_of(&running.ok(&["--json", "call", "voyage.entries", "--input", r#"{"voyage":"r1"}"#]));
+            assert_eq!(entries["result"]["entries"].as_array().unwrap().len(), 1, "one entry, under the asserted caller: {entries}");
+
+            // Without --caller, the variable alone acts as the role, for every call.
+            let mut alone = running.command(&["--json", "call", "voyage.list", "--input", "{}"]);
+            let output = alone.env(BINDING_FILE, &path).output().unwrap();
+            assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        }
+
+        /// Review 3, Minor 2 and nits: a bad token file is a usage error naming the file and what named it, never its
+        /// contents. Missing, empty, a control byte, and more than 4 KiB.
+        #[test]
+        fn a_bad_token_file_is_a_usage_error_that_never_shows_its_contents() {
+            let running = Running::start();
+            let file = bound(&running, "first-mate");
+            let token = std::fs::read_to_string(&file).unwrap();
+            let dir = running.dir.path();
+            let write = |name: &str, bytes: &[u8]| {
+                let path = dir.join(name);
+                std::fs::write(&path, bytes).unwrap();
+                path
+            };
+            let control = write("control.token", format!("{}\u{7}SECRETPROBE", token.trim()).as_bytes());
+            let newline = write("newline.token", format!("{}\nSECRETPROBE", token.trim()).as_bytes());
+            let empty = write("empty.token", b"  \n");
+            let large = write("large.token", &[b'A'; 4097]);
+            let cases = [
+                (dir.join("missing.token"), "but there is no file there."),
+                (control, "which does not hold a token."),
+                (newline, "which does not hold a token."),
+                (empty, "which is empty."),
+                (large, "which is larger than 4 KiB"),
+            ];
+            for (path, says) in cases {
+                for by_env in [false, true] {
+                    let path = as_role(&path);
+                    let mut args = vec!["call", "voyage.list", "--input", "{}"];
+                    if !by_env {
+                        args.extend(["--binding", path.as_str()]);
+                    }
+                    let mut command = running.command(&args);
+                    if by_env {
+                        command.env(BINDING_FILE, &path);
+                    }
+                    let output = command.output().unwrap();
+                    let stderr = text(&output.stderr);
+                    let named = if by_env { BINDING_FILE } else { "--binding" };
+                    assert_eq!(output.status.code(), Some(64), "{path}: {stderr}");
+                    assert!(stderr.contains(&format!("{named} names {path}, {says}")), "{stderr}");
+                    for secret in ["SECRETPROBE", token.trim()] {
+                        assert!(!stderr.contains(secret) && !text(&output.stdout).contains(secret), "{path} leaked: {stderr}");
+                    }
+                }
+            }
+            // Exactly 4 KiB is still read; it is not a token, so the Engine refuses it.
+            let edge = as_role(&write("edge.token", &[b'A'; 4096]));
+            let output = running.run(&["--json", "call", "voyage.list", "--input", "{}", "--binding", edge.as_str()]);
+            assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+        }
+
         /// The role id a token file's binding holds, from `crew roles`.
         fn role_id(running: &Running, role: &str) -> String {
             let roles = json_of(&running.ok(&["--json", "crew", "roles"]));

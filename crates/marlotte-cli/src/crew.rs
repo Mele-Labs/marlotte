@@ -78,17 +78,22 @@ pub struct Holder {
 /// Whose token `marlotte call` sends.
 #[derive(Args)]
 pub struct CallHolder {
-    /// The token file of the role you hold, as crew claim made it. Else MARLOTTE_BINDING_FILE; else the call is
-    /// asserted, as MARLOTTE_CALLER.
+    /// The token file of the role you hold, as crew claim made it. Else MARLOTTE_BINDING_FILE: while it is set,
+    /// every call acts as its role. Else the call is asserted, as MARLOTTE_CALLER. Not with --caller.
     #[arg(long, value_name = "FILE")]
     binding: Option<PathBuf>,
 }
 
 /// The client `marlotte call` sends with: the role's token, when a binding file is named, or else an asserted
-/// caller as before.
+/// caller as before. `--caller` with a binding is refused: the binding would silently replace the caller, and a
+/// retry across the switch would land in another caller's idempotency keys and record twice.
 pub async fn for_call(ctx: &Ctx, holder: CallHolder) -> Result<EngineClient, Failure> {
     match binding_file(Holder { binding: holder.binding }) {
-        Some(path) => as_binding(ctx, &path).await,
+        Some(named) if ctx.caller.is_some() => Err(Failure::Usage(format!(
+            "--caller can't be used with a binding: {} names a token file, so the call acts as its role. Leave out --caller, or unset {BINDING_FILE_ENV}.",
+            named.by
+        ))),
+        Some(named) => as_binding(ctx, &named).await,
         None => ctx.connect().await,
     }
 }
@@ -251,9 +256,20 @@ pub async fn threads(ctx: &Ctx, verb: ThreadsVerb) -> Result<(), Failure> {
     }
 }
 
+/// A token file, and what named it, for errors.
+struct Named {
+    path: PathBuf,
+    by: &'static str,
+}
+
 /// The token file named by `--binding`, else by `MARLOTTE_BINDING_FILE`.
-fn binding_file(holder: Holder) -> Option<PathBuf> {
-    holder.binding.or_else(|| std::env::var_os(BINDING_FILE_ENV).filter(|v| !v.is_empty()).map(PathBuf::from))
+fn binding_file(holder: Holder) -> Option<Named> {
+    match holder.binding {
+        Some(path) => Some(Named { path, by: "--binding" }),
+        None => std::env::var_os(BINDING_FILE_ENV)
+            .filter(|v| !v.is_empty())
+            .map(|path| Named { path: PathBuf::from(path), by: BINDING_FILE_ENV }),
+    }
 }
 
 /// R9: a token file inside a provider's store (`~/.claude`, `~/.codex`, or where `CLAUDE_CONFIG_DIR` and
@@ -285,27 +301,48 @@ fn outside_provider_stores(path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// A file's token, trimmed.
-fn token(path: &Path) -> Result<String, Failure> {
-    let token = String::from_utf8(crate::read_file(&path.to_owned())?)
-        .map_err(|_| Failure::Usage(format!("{} does not hold a token.", path.display())))?;
-    match token.trim() {
-        "" => Err(Failure::Usage(format!("{} is empty.", path.display()))),
-        token => Ok(token.to_owned()),
+/// The most a token file may hold. A token is far smaller; the cap keeps a wrong path, such as `/dev/zero`, from
+/// being read without end.
+const TOKEN_FILE_MAX: u64 = 4096;
+
+/// A file's token, trimmed: visible ASCII only, so it can be sent as a header. Every failure is a usage error that
+/// names the file and what named it, and never shows what the file holds.
+fn token(named: &Named) -> Result<String, Failure> {
+    let path = &named.path;
+    let usage = |what: String| Failure::Usage(format!("{} names {}, {what}", named.by, path.display()));
+    let unreadable = |e: std::io::Error| {
+        usage(match e.kind() {
+            std::io::ErrorKind::NotFound => "but there is no file there.".to_owned(),
+            std::io::ErrorKind::PermissionDenied => "which can't be read: permission denied.".to_owned(),
+            _ if path.is_dir() => "which is a folder, not a file.".to_owned(),
+            _ => format!("which can't be read: {}.", crate::reason(&e)),
+        })
+    };
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(TOKEN_FILE_MAX + 1).read_to_end(&mut bytes))
+        .map_err(unreadable)?;
+    if bytes.len() as u64 > TOKEN_FILE_MAX {
+        return Err(usage("which is larger than 4 KiB, so it is not a token file.".to_owned()));
+    }
+    match std::str::from_utf8(&bytes).map(str::trim) {
+        Ok("") => Err(usage("which is empty.".to_owned())),
+        Ok(token) if token.bytes().all(|b| b.is_ascii_graphic()) => Ok(token.to_owned()),
+        _ => Err(usage("which does not hold a token.".to_owned())),
     }
 }
 
 /// A client that sends the role's token, when a binding file is named, or else the owner's.
 async fn as_holder(ctx: &Ctx, holder: Holder) -> Result<EngineClient, Failure> {
     match binding_file(holder) {
-        Some(path) => as_binding(ctx, &path).await,
+        Some(named) => as_binding(ctx, &named).await,
         None => as_owner(ctx).await,
     }
 }
 
-async fn as_binding(ctx: &Ctx, path: &Path) -> Result<EngineClient, Failure> {
-    outside_provider_stores(path)?;
-    let token = token(path)?;
+async fn as_binding(ctx: &Ctx, named: &Named) -> Result<EngineClient, Failure> {
+    outside_provider_stores(&named.path)?;
+    let token = token(named)?;
     Ok(ctx.connect().await?.with_binding_token(token))
 }
 
@@ -593,9 +630,9 @@ struct Unread<'a> {
 /// posted. Exits 0 when there is something to read, and non-zero, never reopening, when the role went to another
 /// session (R16).
 async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
-    let path = binding_file(args.holder)
+    let named = binding_file(args.holder)
         .ok_or_else(|| Failure::Usage(format!("crew wait needs the role's token file: --binding FILE or {BINDING_FILE_ENV}.")))?;
-    let client = as_binding(ctx, &path).await?;
+    let client = as_binding(ctx, &named).await?;
     let me = whoami(&client).await?;
     let mut cursor = crate::events::head(&client).await.map_err(given_away)?;
     let mut since = std::time::Instant::now();

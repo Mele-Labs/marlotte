@@ -475,6 +475,7 @@ fn a_ledger_missing_a_migration_or_past_the_schema_is_a_mismatch() {
     let error = refused_ledger("DELETE FROM schema_migrations WHERE id = 5", "schema_mismatch");
     assert_eq!(error.details["migration"], 5);
     assert!(error.message.contains("migration 5 is not this Engine's: the ledger has no row for it"), "{}", error.message);
+    assert!(error.message.contains("It was changed outside this Engine or made by another branch"), "{}", error.message);
 
     let error = refused_ledger("DELETE FROM schema_migrations WHERE id = 6", "schema_mismatch");
     assert_eq!(error.details["migration"], 6);
