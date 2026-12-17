@@ -43,7 +43,8 @@ function send(binding, op, input) {
   need(READS.has(op))
   need(digest(fs.readFileSync(binding.cli)) === binding.cliHash)
   return new Promise((resolve, reject) => {
-    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--input', JSON.stringify(input)], {
+    // Pinned to v1, so a newer brief or list never arrives unannounced.
+    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--op-version', '1', '--input', JSON.stringify(input)], {
       env: { MARLOTTE_FLEET_HOME: binding.home, PATH: '/usr/bin:/bin' },
       timeout: 5000, maxBuffer: 4 * 1024 * 1024,
     }, (error, stdout) => {
@@ -53,7 +54,7 @@ function send(binding, op, input) {
       if (error) return reject(Error('Unavailable'))
       try {
         const reply = JSON.parse(stdout)
-        need(reply.ok === true && reply.receipt?.op === op &&
+        need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === 1 &&
           reply.receipt.caller?.kind === 'app' && reply.receipt.caller.id === 'observer' &&
           reply.result && typeof reply.result === 'object')
         resolve(reply.result)
@@ -243,14 +244,10 @@ async function open(pkg, handle, broadcast, options = {}) {
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
-  // Reads for the Sitting's check that an answer is still wanted, as the observer.
-  const brief = async voyage => {
-    const b = await send(cfg, 'voyage.brief', { voyage })
-    need(Array.isArray(b.decisions) && Array.isArray(b.handbacks) && Array.isArray(b.assignments))
-    return b
-  }
-  const sitting = cfg.state === undefined ? undefined : require('./sitting.cjs').open(cfg, {
-    read: brief,
+  const Sitting = cfg.state === undefined ? undefined : require('./sitting.cjs')
+  const sitting = Sitting?.open(cfg, {
+    // The whole journal, as the observer, for the check that an answer is still wanted.
+    read: voyage => entries(cfg, voyage).catch(error => { throw error instanceof Unreachable ? new Sitting.Offline() : error }),
     // A new record is read back at once; any other change only redraws.
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded') void refresh(true) } },
   })
@@ -296,7 +293,11 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   if (sitting) handle('sitting-act', (sender, request) => {
     need(view?.state === 'ready')
-    sitting.act(request, view)
+    try { sitting.act(request, view) } catch (error) {
+      // Said to the owner, who can shorten it. Nothing was written down.
+      if (error instanceof Sitting.TooLong) return 'too-long'
+      throw error
+    }
     return true
   })
   await refresh()

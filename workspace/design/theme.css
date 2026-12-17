@@ -2117,14 +2117,14 @@ main-host.development {
   .development [data-journal] article[data-step] > div { display: contents; }
   .development [data-journal] article[data-step] > div > *,
   .development [data-journal] article[data-step] > details { grid-column: 2; order: 2; }
-  .development [data-journal] article[data-step] > [data-accept] { grid-column: 2; order: 3; }
   .development [data-journal] article[data-step] > div > strong { order: 0; }
   .development [data-journal] article[data-step] .step-number { grid-row: 1; order: 0; }
   .development [data-journal] article .phase { grid-column: 2; order: 1; max-width: none; justify-self: start; margin-top: var(--talk-space-4); }
 }
 
-/* The Sitting: an answer or an acceptance, under the question or the handback it belongs to. */
-.development [data-journal] [data-accept] { grid-column: 2 / -1; min-width: 0; }
+/* The Sitting: an answer or an acceptance, under the question or inside the handback it belongs to. */
+.development [data-journal] [data-accept] { min-width: 0; }
+.development [data-journal] [data-recommended] { margin-inline-start: var(--talk-space-4); color: var(--ink-2); font-size: .91em; }
 .development [data-journal] :is([data-answer], [data-accept] form) { display: grid; gap: var(--talk-space-8); margin-top: var(--talk-space-12); max-width: 40em; }
 .development [data-journal] [data-answer] fieldset { display: grid; gap: var(--talk-space-6); margin: 0; padding: 0; border: 0; }
 .development [data-journal] [data-answer] fieldset label { display: flex; gap: var(--talk-space-8); align-items: baseline; }

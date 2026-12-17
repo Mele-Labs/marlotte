@@ -2,7 +2,8 @@
 // node --test desktop/tests/sitting.cjs. The Sitting's write path against a fake
 // CLI that keeps a journal the way the Engine does: entries by idempotency key
 // per caller, a replay returns the first result, and a requested decision
-// leaves the brief once something supersedes it.
+// leaves the brief once something supersedes it. What is recorded joins the
+// journal, as the Engine's entries.
 // The host must write each action down before sending it, look an unseen
 // outcome up by its key before sending again, hold an action while the Engine
 // is away, and refuse every record but the two it may write.
@@ -40,8 +41,11 @@ fs.appendFileSync(join(home, 'calls.log'), JSON.stringify({ argv, op, key, calle
     ? fs.readFileSync(join(fs.readFileSync(join(home, 'state'), 'utf8'), 'pending.json'), 'utf8') : '' }) + '\\n')
 const mode = fs.existsSync(join(home, 'mode')) ? fs.readFileSync(join(home, 'mode'), 'utf8') : ''
 if (mode === 'down' || (mode === 'record-down' && op === 'voyage.record')) { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
+// The journal can't be read whole: an entry the host refuses.
+if (mode === 'entries-bad' && op === 'voyage.entries' && input.key === undefined) { console.log(JSON.stringify({ ok: true, result: { entries: [{ id: 'x' }] }, receipt: { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } })); process.exit(0) }
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
-const receipt = { id: 'r', op, v: 1, caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
+// Left unpinned, a call gets the newest version, as the Engine in review would give.
+const receipt = { id: 'r', op, v: Number(flag('--op-version') ?? 2), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' }
 const save = () => fs.writeFileSync(join(home, 'fixture.json'), JSON.stringify(data))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
@@ -49,14 +53,20 @@ else if (op === 'voyage.brief') result = data.briefs[input.voyage]
 else if (op === 'voyage.entries' && input.key !== undefined) result = { entries: data.recorded.filter(e => e.key === input.key && e.caller === caller) }
 else if (op === 'voyage.entries') result = { entries: data.entries[input.voyage].filter(x => input.after === undefined || x.seq > input.after) }
 else if (op === 'voyage.record') {
+  if (mode === 'superseded') {
+    console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'already_superseded', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
+    process.exit(1)
+  }
   if (mode === 'refuse') {
     console.log(JSON.stringify({ ok: false, error: { code: 'refused', reason: 'idempotency_key_reused', message: 'no' }, receipt: { ...receipt, outcome: 'refused' } }))
     process.exit(1)
   }
   let found = data.recorded.find(e => e.key === key && e.caller === caller)
   if (!found) {
-    found = { id: 've_r' + (data.recorded.length + 1), seq: 100 + data.recorded.length, key, caller, kind: input.kind, supersedes: input.supersedes }
+    const journal = data.entries[input.voyage]
+    found = { id: 've_r' + (data.recorded.length + 1), seq: Math.max(0, ...journal.map(x => x.seq)) + 1, key, caller, kind: input.kind, supersedes: input.supersedes }
     data.recorded.push(found)
+    journal.push({ ...found, voyage: input.voyage, body: input.body, level: input.level, trust: 'asserted', occurred_at: 'now', recorded_at: '2026-12-16T22:00:00Z' })
     const brief = data.briefs[input.voyage]
     brief.decisions = brief.decisions.filter(d => d.entry !== input.supersedes)
     if (input.kind === 'acceptance') brief.assignments = brief.assignments.filter(a => a.entry !== input.body.assignment)
@@ -182,7 +192,12 @@ test('an answer is written down with its key before it is sent, and recorded onc
   const html = journalHTML(v)
   assert.match(html, /<strong>Recorded\.<\/strong>/)
   assert.doesNotMatch(html, /Read only|[Vv]erified by you|[Ss]tarted|[Ss]topped/)
-  assert.equal(journalStatus(v), '1 waiting on you')
+  // The answered card keeps its shape: the question, its source line and the options in
+  // place, the chosen one checked; only the words and the button gave way to the outcome.
+  const card = html.match(new RegExp(`<article data-decision="${s.asked.id}">[\\s\\S]*?</article>`))[0]
+  assert.match(card, /<strong id="q-[^"]+">Publish a Nightly tonight\?<\/strong>.*data-source>.*<fieldset aria-labelledby="q-[^"]+" disabled>.*value="Wait for review" checked.*data-sitting-state="recorded"/s)
+  assert.doesNotMatch(card, /<textarea|<button|<ul>|data-said/)
+  assert.match(journalStatus(v), /^Last recorded /)
 })
 
 test('a double press sends once', async () => {
@@ -246,7 +261,8 @@ test('an answer made while the Engine is away is held, says so, and is recorded 
   const held = h.read()
   assert.equal(held.lost, 'unreachable')
   assert.equal(held.sitting[s.open.id].state, 'held')
-  assert.match(journalHTML(held), /Not recorded yet\.<\/strong> The Engine isn’t answering\. It will be recorded when the Engine answers\./)
+  assert.match(journalHTML(held), /Not recorded yet\.<\/strong> It will be sent when the connection is back\.<\/p>/)
+  assert.doesNotMatch(journalHTML(held), /data-sitting-state[^>]*>[^\n]*Engine/)
   assert.equal(s.records().length, 0)
   assert.equal(s.pending().actions[0].state, 'held', 'Held on disk, so a restart keeps it')
   s.mode('')
@@ -275,6 +291,7 @@ test('a decision someone else already answered records nothing', async () => {
   // Resolved elsewhere after this view was read.
   const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
   data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== s.asked.id)
+  data.entries['build-marlotte'].push(e('build-marlotte', 'decision', { question: s.asked.body.question, status: 'resolved', resolution: 'No', source: 'first mate' }, { supersedes: s.asked.id }))
   fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
   await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
   await h.port.sitting.idle()
@@ -342,4 +359,174 @@ test('Voyages are listed, and another one is shown in place', async () => {
   assert.equal(started.read().voyage.slug, 'second-voyage')
   assert.equal(await started.handlers['journal-choose'](null, 'build-marlotte'), true)
   assert.equal(started.read().voyage.slug, 'build-marlotte')
+})
+
+// Six steps, each with a handback. The brief keeps only the newest five handbacks.
+function crowded(s) {
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  const v = 'build-marlotte', journal = data.entries[v], brief = data.briefs[v]
+  const plan = journal.find(x => x.kind === 'plan')
+  const assigned = []
+  for (let i = 1; i <= 6; i++) {
+    plan.body.steps.push({ id: 's' + i, title: 'Step ' + i, status: 'running' })
+    const a = e(v, 'assignment', { step: 's' + i, holder: { role: 'desktop-implementer' } })
+    const b = e(v, 'handback', { assignment: a.id, outcome: 'Done ' + i, commits: [], claims: [] }, { caller: 'agent:desktop-implementer' })
+    journal.push(a, b)
+    assigned.push(a)
+    brief.assignments.push({ entry: a.id, step: 's' + i, holder: a.body.holder, level: 'recorded', last_kind: 'handback', last_recorded_at: at })
+    brief.handbacks.push({ entry: b.id, assignment: a.id, outcome: 'Done ' + i })
+  }
+  brief.plan.steps = plan.body.steps
+  brief.omitted.handbacks = brief.handbacks.length - 5
+  brief.handbacks = brief.handbacks.slice(-5)
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+  return assigned
+}
+
+test('an older handback the brief no longer lists can still be accepted', async () => {
+  const s = setup()
+  const [oldest] = crowded(s)
+  const h = await host(s)
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  assert(!data.briefs['build-marlotte'].handbacks.some(b => b.assignment === oldest.id), 'The brief left it out')
+  await h.act({ action: 'accept', target: oldest.id, judgment: 'Meets the brief.' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(s.records()[0].input.body.assignment, oldest.id)
+  assert.equal(h.read().sitting[oldest.id].state, 'recorded')
+  // And once accepted, a second acceptance is stale, checked against the journal.
+  const again = setup()
+  const [first] = crowded(again)
+  const h2 = await host(again)
+  const d2 = JSON.parse(fs.readFileSync(join(again.home, 'fixture.json'), 'utf8'))
+  d2.entries['build-marlotte'].push(e('build-marlotte', 'acceptance', { assignment: first.id, accepted_by: 'owner', judgment: 'Elsewhere.' }))
+  fs.writeFileSync(join(again.home, 'fixture.json'), JSON.stringify(d2))
+  await h2.act({ action: 'accept', target: first.id, judgment: 'Meets the brief.' })
+  await h2.port.sitting.idle()
+  assert.equal(again.records().length, 0)
+  assert.equal(h2.read().sitting[first.id].state, 'stale')
+})
+
+test('a long question and a full answer fit: the copied question is cut, the answer never', async () => {
+  const s = setup()
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  const long = 'Should the desktop record this? '.repeat(125).trim()
+  assert(Buffer.byteLength(long) > 3900)
+  data.entries['build-marlotte'].find(x => x.id === s.open.id).body.question = long
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+  const h = await host(s)
+  const answer = 'é'.repeat(1000)
+  assert.equal(Buffer.byteLength(answer), 2000)
+  await h.act({ action: 'answer', target: s.open.id, answer })
+  await h.settle()
+  const [record] = s.records()
+  assert(record, 'Recorded, not dropped')
+  assert.equal(record.input.body.resolution, answer)
+  assert(Buffer.byteLength(JSON.stringify(record.input)) <= 4096)
+  assert.match(record.input.body.question, /^Should the desktop record this\?.*…$/s)
+  assert.equal(record.input.supersedes, s.open.id, 'The whole question is still named by the entry it answers')
+  assert.equal(h.read().sitting[s.open.id].state, 'recorded')
+  // Words that can't fit even beside a short question are refused before anything is
+  // written down or sent, and said to the renderer, which keeps the form.
+  const escaped = '\u0001'.repeat(1000)
+  assert.equal(Buffer.byteLength(escaped), 1000)
+  const t = setup()
+  const h2 = await host(t)
+  assert.equal(await h2.act({ action: 'answer', target: t.open.id, answer: escaped }), 'too-long')
+  assert.equal(await h2.act({ action: 'accept', target: t.assigned.id, judgment: '"'.repeat(1990) + '\u0001'.repeat(10) }), 'too-long')
+  assert.equal(await h2.act({ action: 'accept', target: t.assigned.id, judgment: '"'.repeat(1900) + '\u0001'.repeat(10) }), true, 'An escaped judgment within the input is sent')
+  await h2.settle()
+  assert.equal(t.records().length, 1)
+  assert.equal(t.records()[0].input.kind, 'acceptance')
+  assert.equal(h2.read().sitting[t.open.id], undefined)
+  assert.throws(() => sitting.fit({ voyage: 'v', kind: 'acceptance', level: 'recorded', body: { assignment: 've_1', accepted_by: 'owner', judgment: '\u0001'.repeat(2000) } }), /Too long/)
+  // The host keeps the renderer's limit on the owner's words.
+  assert.throws(() => sitting.request({ action: 'answer', target: 've_1', answer: 'x'.repeat(2001) }), /Refused/)
+})
+
+test('a decision waiting on someone else is refused in the host', async () => {
+  const s = setup()
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  const theirs = e('build-marlotte', 'decision', { question: 'Which crate owns it?', status: 'requested', waiting_on: 'first-mate' })
+  data.entries['build-marlotte'].push(theirs)
+  data.briefs['build-marlotte'].decisions.push({ entry: theirs.id, question: theirs.body.question, waiting_on: 'first-mate' })
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+  const h = await host(s)
+  assert(h.read().decisions.some(d => d.entry === theirs.id), 'Shown, under other open decisions')
+  assert.doesNotMatch(journalHTML(h.read()), new RegExp(`data-sitting="${theirs.id}"`), 'No form for it')
+  await assert.rejects(async () => h.act({ action: 'answer', target: theirs.id, answer: 'Engine' }), /Refused/)
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert.equal(s.pending().actions.length, 0, 'Nothing written down')
+})
+
+test('a journal that can\'t be checked holds the answer as unchecked, not unreachable', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('entries-bad')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.port.sitting.idle()
+  assert.equal(s.records().length, 0)
+  assert.equal(h.read().sitting[s.open.id].state, 'unchecked')
+  assert.match(journalHTML(h.read()), /Not recorded yet\.<\/strong> Couldn’t check that it’s still open\. It will be tried again\./)
+  s.mode('')
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(h.read().sitting[s.open.id].state, 'recorded')
+})
+
+// Each form and option group is named by its question, each acceptance by its step.
+function names(html) {
+  const ids = new Map([...html.matchAll(/<(\w+) id="([^"]+)"[^>]*>([^<]*)</g)].map(m => [m[2], m[3]]))
+  return [...html.matchAll(/<(form|fieldset)\b([^>]*)>/g)].map(([, tag, attrs]) => {
+    const by = attrs.match(/aria-labelledby="([^"]+)"/)?.[1], label = attrs.match(/aria-label="([^"]+)"/)?.[1]
+    return { tag, name: by ? ids.get(by) : label }
+  })
+}
+
+test('every answer form and option group is named by its question, and each Accept by its step', async () => {
+  const s = setup()
+  const h = await host(s)
+  const html = journalHTML(h.read())
+  const forms = names(html)
+  assert.deepEqual(forms, [
+    { tag: 'form', name: 'Publish a Nightly tonight?' },
+    { tag: 'fieldset', name: 'Publish a Nightly tonight?' },
+    { tag: 'form', name: 'Which name for the home?' },
+    { tag: 'form', name: 'Accept the handback for Decide in the desktop' },
+  ])
+  const named = forms.filter(f => f.tag === 'form').map(f => f.name)
+  assert.equal(new Set(named).size, named.length, 'No two forms share a name')
+  // Accept sits inside the handback, after it, and the handback is open.
+  assert.match(html, /<details data-evidence="[^"]+" open><summary>Handback<\/summary>.*data-outcome>Sitting built\.<\/p>.*<div data-accept=.*<button[^>]*data-sitting-action="accept".*<\/details>/s)
+})
+
+test('the recommended option is marked when the recommendation names it', async () => {
+  const s = setup()
+  const data = JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8'))
+  data.entries['build-marlotte'].find(x => x.id === s.asked.id).body.recommendation = 'Wait for review'
+  data.entries['build-marlotte'].find(x => x.id === s.open.id).body.recommendation = 'Something new'
+  fs.writeFileSync(join(s.home, 'fixture.json'), JSON.stringify(data))
+  const h = await host(s)
+  const html = journalHTML(h.read())
+  assert.match(html, /value="Wait for review" data-draft> Wait for review <span data-recommended>Recommended<\/span>/)
+  assert.doesNotMatch(html, /Recommended: Wait for review/, 'Said on the option, not again as a line')
+  assert.match(html, /<p data-recommendation>Recommended: Something new<\/p>/, 'Kept as a line when it names no option')
+  assert.equal(html.match(/data-recommended>/g).length, 1)
+})
+
+test('every call is pinned to v1, and a second supersede refused by the Engine reads as stale', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('superseded')
+  await h.act({ action: 'answer', target: s.asked.id, answer: 'Yes' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[s.asked.id].state, 'stale')
+  assert.match(journalHTML(h.read()), /Not recorded\.<\/strong> This was already answered elsewhere\./)
+  assert.doesNotMatch(journalHTML(h.read()), new RegExp(`data-sitting="${s.asked.id}"`), 'Not offered again')
+  s.mode('')
+  const calls = s.calls()
+  assert(calls.length > 3)
+  for (const c of calls) assert.equal(c.argv[c.argv.indexOf('--op-version') + 1], '1', c.op)
+  assert(calls.every(c => c.argv.includes('--op-version')))
 })

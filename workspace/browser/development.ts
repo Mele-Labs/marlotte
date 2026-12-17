@@ -989,7 +989,8 @@ type Port = {
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
-  answer?(request: Record<string, string>): Promise<boolean>
+  // 'too-long' when the owner's words don't fit one record; nothing was sent.
+  answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
   observe(): Promise<{compose:true} | OperatorView | (RecoveryView & { recovery: true }) | { journal: JournalView } | null>
   buildPlan: boolean
   account(action: string, head: number): Promise<boolean>
@@ -1140,10 +1141,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     main.scrollTop = scroll
   }
   entry.onclick = rail.onclick = menu.onclick = visit
-  // The other Voyages, listed under the chosen one. Choosing one shows it in place.
-  const list = document.createElement('div')
-  list.dataset.voyageList = ''
-  if (port.journal) entry.after(list)
+  // The other Voyages, around the chosen one in the list's own order, so choosing
+  // one shows it in place and no row moves.
+  const above = document.createElement('div'), list = document.createElement('div')
+  above.dataset.voyageList = list.dataset.voyageList = ''
+  if (port.journal) { entry.before(above); entry.after(list) }
   // The owner's unsent words, by field, kept across redraws and a refused answer.
   const drafts = new Map<string, string | boolean>()
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
@@ -1156,10 +1158,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
   }
   if (port.operator) {
-    list.onclick = async event => {
+    above.onclick = list.onclick = async event => {
       const row = (event.target as Element).closest<HTMLButtonElement>('button[data-slug]:enabled')
       if (!row || !port.choose) return
-      for (const b of list.querySelectorAll('button')) b.disabled = true
+      for (const b of [...above.querySelectorAll('button'), ...list.querySelectorAll('button')]) b.disabled = true
       const ok = await port.choose(row.dataset.slug!).catch(() => false)
       await observe()
       if (ok) await visit()
@@ -1181,7 +1183,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         sit.disabled = true
         sit.textContent = accepting ? 'Accepting…' : 'Recording…'
         const request = { action: accepting ? 'accept' : 'answer', target: sit.dataset.sitting!, [accepting ? 'judgment' : 'answer']: words }
-        void port.answer(request).then(ok => { if (!ok) void observe() }).catch(() => void observe())
+        void port.answer(request).then(ok => {
+          // Too long to record with its question: said here, and the form given back as it was.
+          if (ok === 'too-long' && sit.isConnected) {
+            sit.disabled = false
+            sit.textContent = accepting ? 'Accept' : 'Record answer'
+            text.setCustomValidity('Too long to record. Shorten it.')
+            text.oninput = () => text.setCustomValidity('')
+            text.focus()
+            text.reportValidity()
+          } else if (ok !== true) void observe()
+        }).catch(() => void observe())
         return
       }
       const button = (event.target as Element).closest<HTMLButtonElement>('button[data-operator-action]:enabled')
@@ -1219,15 +1231,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         entry.innerHTML = journalRow(view)
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
         entry.dataset.slug = shown
-        const others = (view?.voyages ?? []).filter(v => v.slug !== shown)
-        list.replaceChildren(...others.map(v => {
+        const listed = view?.voyages ?? [], at = listed.findIndex(v => v.slug === shown)
+        const row = (v: (typeof listed)[number]) => {
           const b = document.createElement('button')
           b.dataset.voyageRow = ''
           b.dataset.slug = v.slug
           b.innerHTML = voyageRow(v)
           b.setAttribute('aria-label', 'Open ' + v.title)
           return b
-        }))
+        }
+        above.replaceChildren(...listed.slice(0, Math.max(at, 0)).map(row))
+        list.replaceChildren(...listed.slice(at + 1).map(row))
         entry.setAttribute('aria-label', 'Open ' + voyageTitle)
         entry.setAttribute('aria-describedby', 'journal-row-status')
         entry.disabled = false
@@ -1235,7 +1249,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         rail.hidden = menu.hidden = false
         for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
         // Keep disclosures, focus and scroll across refreshes.
-        const opened = new Set(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => d.open ? d.dataset.evidence : '').filter(Boolean))
+        // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
+        const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
         const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
         const wasInside = pane.contains(document.activeElement)
         const top = main.scrollTop
@@ -1247,7 +1262,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
         const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
         pane.innerHTML = journalHTML(view)
-        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]')) d.open = opened.has(d.dataset.evidence!)
+        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
+          if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
         for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
           const kept = drafts.get(field.id)
           if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
