@@ -28,6 +28,8 @@ export type Sitting = {
   said: string
   // For an accept or a send-back: the handback the owner was shown.
   handback?: string
+  // When it was written down. An accept kept without its handback is judged by it.
+  made?: string
   question?: string
   reason?: string
   // Unchecked for good: the journal is too long to check, so it won't be tried again.
@@ -171,7 +173,7 @@ function verification(a: Assignment): string {
   const checker = check && check.by !== check.ranBy ? by(check.by) : ''
   const state = check && check.exit !== 0 ? ['Verification failed', e(person(check.ranBy)), checker]
     : check ? ['Verified by ' + e(person(check.ranBy)) + ' at ' + commit(check.candidate), checker]
-    : [a.handback || a.accepted ? 'Awaiting verification' : '']
+    : [(a.handback && !a.handback.returned) || a.accepted ? 'Awaiting verification' : '']
   const accepted = a.accepted ? ['Accepted by ' + acceptor(a.accepted.acceptedBy),
     a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : []
   const returned = !a.accepted && a.handback?.returned ? ['Sent back'] : []
@@ -211,27 +213,41 @@ function evidence(a: Assignment, then = ''): string {
   </details>`
 }
 
-// Accept and Send back share the one form: both answer the same handback.
-function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
+// Where the owner stands on an assignment's handback: what they pressed, and whether
+// the form is offered. The card and "Waiting on you" read it the same way.
+function standing(a: Assignment, sitting?: Record<string, Sitting>) {
   const held = sitting?.[a.entry]
   // Pressed for an earlier handback. A send-back of it that was recorded says nothing
   // about a newer one. Any other outcome is still shown, with the owner's words.
   const earlier = !!held?.handback && held.handback !== a.handback?.entry
   const mine = earlier && held?.kind === 'return' && held.state === 'recorded' ? undefined : held
   const waiting = !!a.handback && !a.accepted && !a.handback.returned
-  if (!sitting || (!mine && !waiting)) return ''
   // An accept saved before the shown handback was kept names none, so it ends stale
-  // unsent. While the handback waits, it is offered again.
+  // unsent. While the handback waits, it is offered again. A handback recorded after
+  // the press is one the owner never saw, so their words aren't put back for it.
   const unkept = held?.kind === 'acceptance' && !held.handback
-  const open = !mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale')
+  const newer = earlier || (unkept && !!held?.made && !!a.handback?.at && Date.parse(a.handback.at) > Date.parse(held.made))
+  const open = !!sitting && waiting && (!mine || mine.state === 'refused' || ((earlier || unkept) && mine.state === 'stale'))
+  return { mine, waiting, unkept, newer, open }
+}
+
+// Accept and Send back share the one form: both answer the same handback.
+function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>): string {
+  const { mine, waiting, unkept, newer, open } = standing(a, sitting)
+  if (!sitting || (!mine && !waiting)) return ''
+  // Once the journal shows the owner's words, the card doesn't repeat them.
+  const shown = mine?.state === 'recorded' && (mine.kind === 'return' ? a.handback?.returned?.reason : a.accepted?.judgment) === mine.said
+  const words = unkept && !newer && open ? e(mine!.said) : ''
   const id = e(a.entry)
   return `<div data-accept="${id}">
-    ${mine ? outcome(mine, a.entry, true, earlier, unkept && waiting) : ''}
-    ${open && waiting ? `<form aria-label="Accept or send back the handback for ${e(title)}">
-      <label for="accept-${id}-text">Why you accept it or send it back</label>
-      <textarea id="accept-${id}-text" rows="2" data-draft></textarea>
-      <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
-      <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
+    ${mine ? outcome(mine, a.entry, !shown, newer, unkept && waiting) : ''}
+    ${open ? `<form aria-label="Accept or send back the handback for ${e(title)}">
+      <label for="accept-${id}-text">Your reason</label>
+      <textarea id="accept-${id}-text" rows="2" data-draft>${words}</textarea>
+      <div data-sitting-actions>
+        <button type="button" data-sitting="${id}" data-sitting-action="accept">Accept</button>
+        <button type="button" data-sitting="${id}" data-sitting-action="return">Send back</button>
+      </div>
     </form>` : ''}
   </div>`
 }
@@ -270,6 +286,7 @@ const refusal = new Map([
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
 // `again` is an accept never sent whose handback still waits on the owner.
+// Only a recorded accept or send-back is labelled as one; until then the words are just quoted.
 function outcome(p: Sitting, key: string, quote = true, newer = false, again = false): string {
   const said = '“' + e(p.said) + '”'
   const accept = p.kind === 'acceptance', back = p.kind === 'return'
@@ -281,12 +298,12 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
       : '<strong>Not recorded yet.</strong> Couldn’t check that it’s still open. It will be tried again.',
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
-    stale: '<strong>Not recorded.</strong> ' + (newer ? `A newer handback arrived, so this ${back ? 'send-back' : 'acceptance'} wasn’t recorded.`
-      : again ? 'Accept it again if you still mean it.'
+    stale: '<strong>Not recorded.</strong> ' + (newer ? 'A newer handback arrived first.'
+      : again ? 'Marlotte was updated before it was sent. Accept it again if you still mean it.'
       : accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.'),
   }[p.state]
   return `<p data-sitting-state="${p.state}"${p.final ? ' data-final' : ''} role="status" tabindex="-1">${text}</p>
-    ${quote ? quoted((accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p, key) : ''}`
+    ${quote ? quoted((p.state !== 'recorded' ? '' : accept ? 'Accepted: ' : back ? 'Sent back: ' : '') + said, p, key) : ''}`
 }
 
 // The owner's words as recorded. A long answer shows its first lines, the rest one press away.
@@ -387,7 +404,7 @@ export function journalStatus(v: JournalView | null): string {
   if (!v) return 'Reading the journal…'
   if (v.state === 'empty') return 'No Voyage recorded'
   if (v.state !== 'ready') return v.state === 'unreachable' ? 'Engine not answering'
-    : v.state === 'outdated' ? 'Engine too old for this desktop' : 'Couldn’t read the journal'
+    : v.state === 'outdated' ? 'Engine needs updating' : 'Couldn’t read the journal'
   if (v.lost) return (v.lost === 'unreachable' ? 'Connection lost' : 'Couldn’t read the latest journal') + ' · As of ' + when(v.read)
   return listedLine(v.voyage.status, v.voyage.recorded)
 }
@@ -397,7 +414,7 @@ export function journalHTML(v: JournalView | null): string {
     const body = !v ? 'Reading the journal…'
       : v.state === 'empty' ? 'No Voyage recorded for this Ship.'
       : v.state === 'unreachable' ? 'The Engine isn’t answering. Trying again…'
-      : v.state === 'outdated' ? 'This Engine is too old for this desktop. It needs an Engine with version 2 of voyage.entries.'
+      : v.state === 'outdated' ? 'The Engine is older than this version of Marlotte, so it can’t show the journal. Update the Engine and the journal appears here.'
       : 'Couldn’t read the journal.'
     return `<section class="journey" data-journal="${v?.state ?? 'loading'}" tabindex="-1" aria-labelledby="journal-title">
       <h1 id="journal-title">Voyage</h1><p role="status">${body}</p></section>`
@@ -408,8 +425,11 @@ export function journalHTML(v: JournalView | null): string {
   const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
+  // A handback that waits on the owner is judged in its step, beside its evidence; here it is named.
+  const handbacks = v.steps.map((s, i) => [s, i] as const).filter(([s]) => s.assignment && standing(s.assignment, sitting).open)
+    .map(([s, i]) => `<p data-waiting-handback><button type="button" data-open-handback="${e(s.assignment!.entry)}">Handback for step ${i + 1}, ${e(s.title)}</button></p>`).join('')
   const waiting = mine.map(d => decision(d, shared, sitting)).join('')
-    + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('')
+    + gone.map(([k, p]) => p.decision?.entry === k ? decision(p.decision, shared, sitting, true) : answered(k, p)).join('') + handbacks
   const lost = v.lost === 'unreachable' ? `<p data-lost role="status"><strong>Connection lost.</strong> Showing the journal as of ${when(v.read)}.</p>`
     : v.lost ? `<p data-lost role="status"><strong>Couldn’t read the latest journal.</strong> Showing it as of ${when(v.read)}.</p>` : ''
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
@@ -419,7 +439,7 @@ export function journalHTML(v: JournalView | null): string {
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <section data-waiting aria-labelledby="journal-waiting"><h2 id="journal-waiting">Waiting on you</h2>
       ${waiting || '<p>Nothing.</p>'}
-      ${sitting && waiting ? '<p class="journey-note" data-asserted>Your answers are recorded as yours on this app’s word. Answering doesn’t start or stop any work.</p>' : ''}
+      ${sitting && waiting ? '<p class="journey-note" data-asserted>What you record here is yours on this app’s word. It doesn’t start or stop any work.</p>' : ''}
     </section>
     <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan${v.revision === undefined ? '' : ' <small>Revision ' + e(String(v.revision)) + '</small>'}</h2>
       ${v.steps.length ? v.steps.map((s, i) => row(s, i, shared, sitting)).join('') : '<p>No plan recorded.</p>'}
@@ -442,10 +462,14 @@ export function journalRow(v: JournalView | null): string {
 
 // Home's one line for what waits on the owner in the Voyage shown, from the brief
 // already read. An answer the owner has given here no longer waits, unless it was refused.
+// A handback waits while the Voyage page offers it for Accept or Send back.
 export function journalWaiting(v: JournalView | null): string {
   if (v?.state !== 'ready') return ''
   const n = v.decisions.filter(d => yours(d) && (!v.sitting?.[d.entry] || v.sitting[d.entry].state === 'refused')).length
-  return n ? `${n} question${n === 1 ? ' waits' : 's wait'} on you in ${e(v.voyage.title)}` : ''
+  const h = v.steps.filter(s => s.assignment && standing(s.assignment, v.sitting).open).length
+  const said = [n ? `${n} question${n === 1 ? '' : 's'}` : '', h ? `${h} handback${h === 1 ? '' : 's'}` : ''].filter(Boolean)
+  if (!said.length) return ''
+  return `${said.join(' and ')} ${n + h === 1 ? 'waits' : 'wait'} on you in ${e(v.voyage.title)}`
 }
 
 // The other Voyages on Home, in the list's order, each a row like the chosen one.

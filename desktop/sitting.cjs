@@ -143,7 +143,8 @@ function open(binding, { read, changed }) {
     const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
     need(stored.version === 1 && Array.isArray(stored.actions))
     actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
-      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
+      // When it was written down: `at` moves with each change, so one saved before `made` was kept gives its last.
+      .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state, made: a.made ?? a.at,
         // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
@@ -254,7 +255,8 @@ function open(binding, { read, changed }) {
       permitted(input)
       // Written down, with its key, before anything is sent.
       actions = actions.filter(a => a.target !== r.target)
-      const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
+      const made = new Date().toISOString()
+      const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: made, made,
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       actions.push(action)
       save(actions)
@@ -275,7 +277,7 @@ function open(binding, { read, changed }) {
       return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {
         state: a.state, kind: a.input.kind,
         said: { decision: a.input.body.resolution, acceptance: a.input.body.judgment, return: a.input.body.reason }[a.input.kind],
-        ...(a.handback ? { handback: a.handback } : {}),
+        ...(a.handback ? { handback: a.handback } : {}), ...(a.made ? { made: a.made } : {}),
         question: a.input.body.question, ...(a.reason ? { reason: a.reason } : {}), ...(a.final ? { final: true } : {}), ...(a.shown ? { decision: a.shown } : {}),
       }]))
     },

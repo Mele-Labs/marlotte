@@ -1169,7 +1169,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     p.id = text.id + '-invalid'
     p.dataset.invalid = ''
     p.textContent = said
-    if (!note) text.after(p)
+    // Under the buttons, so it never moves one under the pointer.
+    if (!note) (text.form?.querySelector('[data-sitting-actions]') ?? text).after(p)
     text.setAttribute('aria-invalid', 'true')
     text.setAttribute('aria-describedby', p.id)
   }
@@ -1193,7 +1194,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (ok) await visit()
     }
     pane.onclick = event => {
-      const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled')
+      // A handback named under "Waiting on you" opens in its step, where it is judged.
+      const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
+      if (named) {
+        const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(named.dataset.openHandback!)}"]`)
+        if (!shown) return
+        shown.open = true
+        shown.scrollIntoView({ block: 'start' })
+        shown.querySelector<HTMLElement>(':scope > summary')!.focus({ preventScroll: true })
+        return
+      }
+      const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
       if (sit && port.answer) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
         // Accept and Send back share a form and its words; an answer has its own.
@@ -1208,16 +1219,22 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
           return
         }
         // The press shows at once, at the button's width, and can't be sent twice. Accept and
-        // Send back share the form, so neither can be pressed while one is in flight.
-        const buttons = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting]')]
+        // Send back share the form, so neither can be pressed while one is in flight. The
+        // pressed one keeps focus, so the redraw can put it on what became of the press;
+        // a disabled button would drop it to the page.
+        const others = [...form.querySelectorAll<HTMLButtonElement>('button[data-sitting]')].filter(b => b !== sit)
         sit.style.minWidth = sit.offsetWidth + 'px'
-        for (const b of buttons) b.disabled = true
+        for (const b of others) b.disabled = true
+        sit.setAttribute('aria-disabled', 'true')
+        text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
-            for (const b of buttons) b.disabled = false
+            for (const b of others) b.disabled = false
+            sit.removeAttribute('aria-disabled')
+            text.readOnly = false
             sit.textContent = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)

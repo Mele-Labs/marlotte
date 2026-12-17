@@ -453,13 +453,16 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   assert.equal(b.handback.returned, undefined)
 })
 
-test('an Engine without voyage.entries version 2 is named as too old, not as unreadable', async () => {
+test('an Engine without voyage.entries version 2 is named as needing an update, not as unreadable', async () => {
   fixture(); mode('old')
   const v = (await opened()).read().journal
   assert.deepEqual(Object.keys(v), ['state'])
   assert.equal(v.state, 'outdated')
-  assert.match(journalHTML(v), /role="status">This Engine is too old for this desktop\. It needs an Engine with version 2 of voyage\.entries\.</)
-  assert.equal(journalStatus(v), 'Engine too old for this desktop')
+  // In plain words, with what to do, and no method or version from inside the Engine.
+  const html = journalHTML(v)
+  assert.match(html, /role="status">The Engine is older than this version of Marlotte, so it can’t show the journal\. Update the Engine and the journal appears here\.</)
+  assert.doesNotMatch(html, /voyage\.entries|version 2|desktop/)
+  assert.equal(journalStatus(v), 'Engine needs updating')
   // Any other refusal is still just unreadable.
   mode('other')
   assert.equal((await opened()).read().journal.state, 'unavailable')
