@@ -18,11 +18,12 @@ There are no worktree operations. The [worktree requirements](../contracts/fleet
 
 ## Separate capabilities
 
-The catalogue below describes v1. Neither of the two separately authorized capabilities changes v1, grants access to an installed store or makes the other capability available.
+The catalogue below describes v1. Neither of these separately authorized capabilities changes v1, grants access to an installed store or makes the other capability available.
 
 - **Qualified reads.** For an explicitly enrolled store, authenticate one writer and bind scope, object and history to an independent witness. A matching event position alone cannot establish continuity. Hold ambiguous recovery. Resolve the exact authorized revision with its integrity evidence before disclosing it. The isolated format remains a proposal. See [A-005](../amendments/A-005-qualified-reads.md) for the complete Q2 requirements.
-- **Crew messaging, proposed.** Only a build with `--cfg crew_messaging` has it: role registration with per-role keys, an owner token, conversations between the owner and roles, and schema 5. No accepted contract covers it, and in that build asserted callers that name a registered role are refused on every operation. See [A-010](../amendments/A-010-crew-messaging.md) for the proposed contract and its open conflicts.
 - **Protected text interaction.** Submit one authenticated intent to its authorized recipient. The Engine binds a single release to the actual write. A missing confirmation leaves the outcome unresolved. Do not resend automatically. Interrupt the exact assignment and observe only authorized evidence. A local exit or Stop request cannot establish remote completion. See [A-006](../amendments/A-006-protected-interaction.md) for authorization, limits, durable receipts and recovery.
+
+A third capability is proposed, not authorized. **Crew messaging** is only in a build with `--cfg crew_messaging`: role registration with per-role keys, an owner token, conversations between the owner and roles, and schema 5. No accepted contract covers it. In that build, asserted callers that name a registered role are refused on every operation through `dispatch`, though not on the event stream. See [A-010](../amendments/A-010-crew-messaging.md) for the proposed contract and its open conflicts.
 
 ## Quality targets
 
