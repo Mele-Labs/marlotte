@@ -519,3 +519,56 @@ fn r11_a_restart_records_one_false_for_each_binding_left_listening_and_nothing_a
     assert_eq!(listening_events(dir.path()), after);
     drop(engine);
 }
+
+#[test]
+fn journal_assignment_delivery_read_and_reply_are_distinct_across_a_restart() {
+    let Crew { dir, engine, mate, engineer, .. } = crew_with_thread();
+    let voyage = "review";
+    record_voyage(&engine, &mate, voyage, "open", "review-open");
+    let work = json!({
+        "voyage": voyage, "kind": "assignment", "level": "recorded",
+        "body": {"step":"Review the change", "holder":{"role":"engineer"}}
+    });
+    let assignment = ok(call(&engine, &mate, "voyage.record", work, Some("review-assignment")));
+    let scope = json!({"scope":{"ship":SHIP, "voyage":voyage}});
+    let list = ok(call(&engine, &engineer, "threads.list", scope.clone(), None));
+    assert_eq!(list["threads"], json!([]), "a journal entry cannot deliver a request");
+    let asserted = Caller::socket(CallerKind::Agent, "first-mate-codex", Some(501));
+    let parties = json!([role(SHIP, "engineer")]);
+    refused(&open(&engine, &asserted, parties.clone(), Some(voyage), "unbound"), ErrorCode::Forbidden, None);
+    let opened = ok(open(&engine, &mate, parties, Some(voyage), "review-thread"));
+    let thread = &opened["thread"];
+    let request = json!({"thread":thread, "kind":"request", "body":format!("Review {}",assignment["id"])});
+    let sent = ok(call(&engine, &mate, "threads.post", request, Some("review-request")));
+    drop(engine);
+    let engine = Engine::open(dir.path()).unwrap();
+    let recover = || ok(read(&engine, &mate, json!({"thread":thread,"key":"review-request"})));
+    let first = recover();
+    assert_eq!(first["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(first["messages"][0]["message"], sent["message"]);
+    assert!(first["messages"][0]["states"][0]["delivered_at"].is_null());
+    let listed = ok(call(&engine, &engineer, "threads.list", scope, None));
+    assert_eq!(listed["threads"][0]["unread"], 1);
+    assert!(recover()["messages"][0]["states"][0]["delivered_at"].is_null());
+    ok(read(&engine, &engineer, json!({"thread":thread})));
+    let delivered = recover();
+    let state = &delivered["messages"][0]["states"][0];
+    let binding = binding_of(dir.path(), "engineer");
+    assert_eq!(state["delivered_binding"], binding);
+    assert!(state["delivered_at"].is_string() && state["read_at"].is_null());
+    let mark = json!({"thread":thread,"through":sent["message"]});
+    ok(call(&engine, &engineer, "threads.mark_read", mark, None));
+    let history = || ok(read(&engine, &mate, json!({"thread":thread})));
+    let marked = history();
+    assert!(marked["messages"][0]["states"][0]["read_at"].is_string());
+    assert_eq!(marked["messages"].as_array().unwrap().len(), 1);
+    let reply = json!({"thread":thread,"kind":"message","reply_to":sent["message"],"body":"Review received"});
+    let answer = ok(call(&engine, &engineer, "threads.post", reply.clone(), Some("review-ack")));
+    assert_eq!(answer, ok(call(&engine, &engineer, "threads.post", reply, Some("review-ack"))));
+    let end = history();
+    assert_eq!(end["messages"].as_array().unwrap().len(), 2);
+    let ack = &end["messages"][1];
+    assert_eq!(ack["reply_to"], sent["message"]);
+    assert_eq!(ack["from_binding"], binding);
+    assert_eq!(ack["message"], answer["message"]);
+}
