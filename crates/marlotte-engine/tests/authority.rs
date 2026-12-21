@@ -1375,3 +1375,70 @@ fn a_role_cannot_inherit_an_asserted_writers_entry_or_cached_reply() {
     assert_eq!(all["entries"].as_array().unwrap().len(), 1);
     assert_eq!(all["entries"][0]["id"],original["id"]);
 }
+
+#[test]
+fn only_the_owner_sees_the_claim_rules_and_neither_route_can_approve_changed_authority() {
+    for direct in [true,false] {
+        let h = Home::new();
+        let (_,_,fm) = h.crew("first-mate","fm");
+        let (role,holder,engineer) = h.crew("engineer","first");
+        let bind = hosted(&h,"engineer","candidate");
+        let observer = Caller::socket(marlotte_engine::api::CallerKind::App,"observer",Some(501));
+        let cards = |who: &Caller, state: &str| ok(h.call(who,"authority.requests",json!({"state":state}),None))["requests"].clone();
+        let shown = cards(&h.owner(),"pending")[0].clone();
+        let preview = &shown["facts"]["preview"];
+        assert_eq!(preview["role"], role);
+        assert!(preview["rules"].as_array().unwrap().iter().any(|r|r["capability"]=="voyage.write" && r["mode"]=="automatic"));
+        assert!(shown["facts"].get("rules_pin").is_none());
+        for who in [&observer,&engineer] {
+            let rows = cards(who,"pending");
+            assert_eq!(rows[0]["claim"],bind["claim"]);
+            assert!(rows[0]["facts"].get("preview").is_none());
+            assert!(rows[0]["facts"].get("rules_pin").is_none());
+        }
+        let row = h.row(&role,"voyage.write").unwrap().0;
+        h.owner_call("authority.set_mode",json!({"authorization":row,"mode":"notify","reason":"Tell me."}),"change");
+        assert_eq!(cards(&observer,"pending"),json!([]));
+        assert_eq!(cards(&h.owner(),"pending"),json!([]));
+        let old = cards(&h.owner(),"superseded");
+        assert_eq!(old[0]["request"],shown["request"]);
+        assert!(old[0].get("code").is_none());
+        let roster = ok(h.call(&h.owner(),"crew.roster",json!({"ship":SHIP}),None));
+        let entry = roster["roles"].as_array().unwrap().iter().find(|r|r["role"]["id"]==role).unwrap();
+        assert_eq!(entry["waiting_for_approval"],false);
+        let before = h.logged("authority.used");
+        refused(&h.call(&fm,"crew.bind",bind.clone(),Some("delegate")),ErrorCode::Refused,"request_changed");
+        assert_eq!(h.logged("authority.used"),before);
+        let answer = json!({"request":shown["request"],"answer":"allowed"});
+        let (op,input) = if direct {("crew.bind",bind)} else {("authority.decide",answer)};
+        refused(&h.call(&h.owner(),op,input,Some("approve")),ErrorCode::Refused,"request_changed");
+        assert_eq!(h.requests(&role,"superseded"),vec![shown["request"].as_str().unwrap()]);
+        let live: String = h.db().query_row("SELECT id FROM crew_binding WHERE role=?1 AND ended_at IS NULL",[&role],|r|r.get(0)).unwrap();
+        assert_eq!(live,holder);
+        let fresh = hosted(&h,"engineer","fresh");
+        let card = &cards(&h.owner(),"pending")[0];
+        assert!(card["facts"]["preview"]["rules"].as_array().unwrap().iter().any(|r|r["capability"]=="voyage.write" && r["mode"]=="notify"));
+        h.owner_call("crew.bind",fresh,"fresh");
+    }
+}
+
+#[test]
+fn new_role_preview_contains_only_the_defaults_the_binding_installs() {
+    let h = Home::new();
+    let reg = h.owner_call("crew.register",json!({"scope":{"ship":SHIP},"role":"first-mate","title":"Lead"}),"reg");
+    let claim = claim(&h,SHIP,"first-mate","new");
+    let cards = ok(h.call(&h.owner(),"authority.requests",json!({"state":"pending"}),None));
+    let rules = cards["requests"][0]["facts"]["preview"]["rules"].as_array().unwrap();
+    assert!(!rules.is_empty());
+    h.owner_call("crew.bind",claim,"approve");
+    let role = reg["role"].as_str().unwrap();
+    let count: i64 = h.db().query_row("SELECT COUNT(*) FROM authority_authorization WHERE role=?1",[role],|r|r.get(0)).unwrap();
+    assert_eq!(count as usize,rules.len());
+    for rule in rules {
+        let (_,scope,mode,held) = h.row(role,rule["capability"].as_str().unwrap()).unwrap();
+        assert_eq!(rule["new"],true);
+        assert_eq!(rule["scope"],scope);
+        assert_eq!(rule["mode"],mode);
+        assert_eq!(rule["held"],held);
+    }
+}

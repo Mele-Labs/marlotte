@@ -108,7 +108,7 @@ pub(crate) fn requests(
         )
         SELECT *, json_quote(effective) AS state_json FROM cards
         WHERE (NOT ?5 OR (kind='bind' AND effective='pending'))
-          AND (?6 IS NULL OR json_quote(effective)=?6)
+          AND (?6 IS NULL OR json_quote(effective)=?6 OR (kind='bind' AND effective='pending'))
         ORDER BY created_at, position",
             super::authority::CURRENT_HOLDER,
         ))
@@ -119,7 +119,32 @@ pub(crate) fn requests(
         .internal()?;
     let mut requests = Vec::new();
     while let Some(row) = rows.next().internal()? {
-        requests.push(card(row, owner, observer)?);
+        let mut item = card(row, owner, observer)?;
+        if item.kind == marlotte_engine_api::RequestKind::Bind {
+            let raw: Option<String> = row.get("facts").internal()?;
+            let facts = raw.as_deref().map(decode).transpose()?;
+            if let Some(serde_json::Value::Object(fields)) = &mut item.facts {
+                fields.remove("rules_pin");
+            }
+            if item.state == RequestState::Pending {
+                match super::authority::preview::current(ctx.db, &item.role.id, facts.as_ref(), now)? {
+                    Some(preview) if owner => {
+                        if let Some(fields) = &mut item.facts {
+                            fields["preview"] = preview;
+                        }
+                    }
+                    Some(_) => {}
+                    None if observer => continue,
+                    None => {
+                        item.state = RequestState::Superseded;
+                        item.code = None;
+                    }
+                }
+            }
+        }
+        if input.state.is_none_or(|s| s == item.state) {
+            requests.push(item);
+        }
     }
     Ok(RequestsShown {
         as_of: rfc3339(now),

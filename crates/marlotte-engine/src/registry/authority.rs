@@ -22,6 +22,7 @@ use crate::engine::Ctx;
 use crate::ids::ulid;
 use crate::store::{self, Internal};
 
+pub(crate) mod preview;
 use super::crew::role_ref;
 use super::sha256_hex;
 
@@ -1241,7 +1242,8 @@ pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &
     let Some(role) = role(db, role_id)? else { return Ok(()) };
     let (epoch, binding) = claim_holder(db, role_id)?;
     // A NULL binding in older requests does not prove that the role was vacant.
-    let facts = json!({"vacant": binding.is_none(), "hosted": hosted});
+    let pin = digest(&preview::rules(db, &role, ctx.now_unix())?);
+    let facts = json!({"vacant": binding.is_none(), "hosted": hosted, "rules_pin":pin});
     let now = ctx.now_unix();
     let id = format!("rq_{}", ulid(ctx.now));
     db.execute(
@@ -1363,6 +1365,14 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str, compare
         return Err(EngineError::refused("holder_changed", "The role's holder changed or could not be verified. Ask the session to claim again."));
     }
     let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
+    if preview::current(ctx.db, role_id, facts.as_ref(), ctx.now_unix())?.is_none() {
+        // A delegated call may have staged a use. Only the owner's refusal can commit cleanup.
+        if is_owner(ctx.caller) {
+            close(ctx, &req, "superseded", "engine")?;
+            ctx.keep = true;
+        }
+        return Err(EngineError::refused("request_changed", "The role's rules changed. Ask the session to claim again."));
+    }
     if facts.as_ref().and_then(|v| v.get("hosted")).and_then(Value::as_bool) != Some(true) {
         if !is_owner(ctx.caller) {
             return Err(escalation("Only the owner can bind a session without an attested launch."));

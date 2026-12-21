@@ -383,7 +383,7 @@ pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, Engine
             )
             .optional()
             .internal()?;
-        let claims = ctx
+        let candidates: Vec<PendingClaim> = ctx
             .db
             .prepare(&format!(
                 "SELECT id, token_sha256, provider, harness, label, claimed_at FROM crew_claim
@@ -408,6 +408,12 @@ pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, Engine
                 .collect()
             })
             .internal()?;
+        let mut claims = Vec::new();
+        for candidate in candidates {
+            if super::authority::preview::visible(ctx.db, &candidate.claim, &id, ctx.now_unix())? {
+                claims.push(candidate);
+            }
+        }
         roles.push(RoleShown { role: role_ref(&id, &title), ship, name, holder, claims });
     }
     let presets = input.presets.filter(|p| *p).map(|_| {

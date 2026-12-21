@@ -1,0 +1,70 @@
+//! Pin the standing rules a binding would inherit and the defaults it would create.
+//! The request stores only a fingerprint. Only an authenticated owner sees the preview.
+use super::*;
+
+pub(super) fn rules(db: &Connection, target: &RoleInfo, now: i64) -> Result<Value, EngineError> {
+    let rows = auths(
+        db,
+        "a.role=?1 AND a.kind='standing' AND a.revoked_at IS NULL",
+        [&target.id],
+    )?;
+    let mut rules = Vec::new();
+    for row in rows {
+        // Project only recognized conditions. Do not relay free-form reasons or unknown payloads.
+        let conditions = row.budget().map(|b| {
+            json!({
+                "provider":b.provider, "account":b.account,
+                "budget":{"unit":b.unit,"limit":b.limit,"period":b.period}
+            })
+        });
+        rules.push(json!({
+            "id":row.id, "capability":row.capability, "scope":row.scope, "mode":row.mode,
+            "source":row.source, "parent":row.parent, "delegable":row.delegable,
+            "held":row.held, "known":row.known(), "expired":row.expired(now),
+            "not_after":row.not_after.map(rfc3339), "conditions":conditions
+        }));
+    }
+    for (capability, scope, mode) in pending_defaults(db, target)? {
+        rules.push(
+            json!({"capability":capability,"scope":scope,"mode":mode,"source":"default",
+            "new":true,"delegable":false,"held":false,"expired":false,"known":true}),
+        );
+    }
+    rules.sort_by_cached_key(Value::to_string);
+    Ok(json!({"version":1,"role":target.id,"name":target.name,"ship":target.ship,"rules":rules}))
+}
+
+pub(crate) fn current(
+    db: &Connection,
+    role_id: &str,
+    facts: Option<&Value>,
+    now: i64,
+) -> Result<Option<Value>, EngineError> {
+    let Some(pin) = facts.and_then(|f| f["rules_pin"].as_str()) else {
+        return Ok(None);
+    };
+    let Some(target) = role(db, role_id)? else {
+        return Ok(None);
+    };
+    let preview = rules(db, &target, now)?;
+    Ok((digest(&preview) == pin).then_some(preview))
+}
+
+pub(crate) fn visible(
+    db: &Connection,
+    claim: &str,
+    role_id: &str,
+    now: i64,
+) -> Result<bool, EngineError> {
+    let ids = pending_requests(
+        db,
+        "kind='bind' AND claim=?1 AND role=?2",
+        params![claim, role_id],
+    )?;
+    let [id] = ids.as_slice() else {
+        return Ok(false);
+    };
+    let raw = request(db, id)?.and_then(|r| r.facts);
+    let facts = raw.as_deref().and_then(|s| serde_json::from_str(s).ok());
+    Ok(current(db, role_id, facts.as_ref(), now)?.is_some())
+}
