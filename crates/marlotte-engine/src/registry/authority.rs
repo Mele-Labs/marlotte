@@ -1235,15 +1235,15 @@ pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &
         }
     }
     let Some(role) = role(db, role_id)? else { return Ok(()) };
-    let epoch: i64 = db
-        .query_row("SELECT COALESCE(MAX(epoch), 0) FROM crew_binding WHERE role = ?1", [role_id], |r| r.get(0))
-        .internal()?;
+    let (epoch, binding) = claim_holder(db, role_id)?;
+    // A NULL binding in older requests does not prove that the role was vacant.
+    let facts = json!({"vacant": binding.is_none()});
     let now = ctx.now_unix();
     let id = format!("rq_{}", ulid(ctx.now));
     db.execute(
-        "INSERT INTO authority_request (id, kind, role, capability, scope, epoch, claim, session, reason, not_after, created_at)
-         VALUES (?1, 'bind', ?2, 'crew.bind', ?3, ?4, ?5, ?6, 'A session claimed the role.', ?7, ?8)",
-        params![id, role_id, format!("role:{role_id}"), epoch, claim, session.to_string(), now + DAY, now],
+        "INSERT INTO authority_request (id, kind, role, capability, scope, epoch, claim, session, reason, not_after, created_at, binding, facts)
+         VALUES (?1, 'bind', ?2, 'crew.bind', ?3, ?4, ?5, ?6, 'A session claimed the role.', ?7, ?8, ?9, ?10)",
+        params![id, role_id, format!("role:{role_id}"), epoch, claim, session.to_string(), now + DAY, now, binding, facts.to_string()],
     )
     .internal()?;
     let by = actor(ctx.caller);
@@ -1323,6 +1323,17 @@ fn no_looser(child: Option<&Budget>, parent: Option<&Budget>) -> bool {
     }
 }
 
+// Release changes the active holder without advancing the high-water epoch.
+fn claim_holder(db: &Connection, role: &str) -> Result<(i64, Option<String>), EngineError> {
+    db.query_row(
+        "SELECT COALESCE(MAX(epoch), 0), (SELECT id FROM crew_binding WHERE role = ?1 AND ended_at IS NULL)
+         FROM crew_binding WHERE role = ?1",
+        [role],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .internal()
+}
+
 /// Both approval paths run inside the binding transaction. Older stores can have
 /// pending claims whose corresponding request was already closed.
 pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Result<(), EngineError> {
@@ -1331,7 +1342,14 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Resu
         return Err(EngineError::refused("request_closed", "No single pending approval matches this claim. Ask the session to claim again."));
     };
     let req = request(ctx.db, id)?.ok_or_else(|| EngineError::internal("The pending claim request disappeared."))?;
-    check_deadline(ctx, &req)
+    check_deadline(ctx, &req)?;
+    let (epoch, binding) = claim_holder(ctx.db, role_id)?;
+    let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
+    let vacant = facts.as_ref().and_then(|f| f.get("vacant")).and_then(Value::as_bool);
+    if req.epoch != Some(epoch) || req.binding != binding || vacant != Some(binding.is_none()) {
+        return Err(EngineError::refused("holder_changed", "The role's holder changed or could not be verified. Ask the session to claim again."));
+    }
+    Ok(())
 }
 
 fn check_deadline(ctx: &mut Ctx<'_>, req: &Req) -> Result<(), EngineError> {
@@ -1819,12 +1837,6 @@ pub(crate) fn decide(ctx: &mut Ctx<'_>, input: Decide) -> Result<Decided, Engine
             RequestState::Declined
         }
         Answer::Allowed if req.kind == "bind" => {
-            let holder: i64 = db
-                .query_row("SELECT COALESCE(MAX(epoch), 0) FROM crew_binding WHERE role = ?1", [&req.role], |r| r.get(0))
-                .internal()?;
-            if req.epoch.is_some_and(|e| e != holder) {
-                return Err(EngineError::refused("holder_changed", "The role's holder changed after this claim. Look again."));
-            }
             let claim = req.claim.clone().ok_or_else(|| EngineError::internal("A bind request names no claim."))?;
             // The bind closes the claim's request as allowed.
             super::crew::bind_claim(ctx, &claim, None)?;

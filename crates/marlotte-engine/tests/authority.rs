@@ -1196,3 +1196,38 @@ fn legacy_roster_recovers_only_connection_times_supported_by_retained_events() {
     let next = ok(engine.dispatch(Call::new("crew.roster",json!({})),&owner));
     assert_eq!(next["roles"][0]["last_reconnect_at"],next["as_of"]);
 }
+
+#[test]
+fn release_withdraws_a_replacement_and_a_fresh_claim_can_fill_the_vacancy() {
+    let h = Home::new();
+    let (role, binding, holder) = h.crew("engineer", "first");
+    let bind = claim(&h, SHIP, "engineer", "second");
+    let request = h.requests(&role, "pending").pop().unwrap();
+    ok(h.call(&holder, "crew.release", json!({"binding":binding,"reason":"Done"}), Some("release")));
+    assert_eq!(h.requests(&role, "withdrawn"), vec![request.clone()]);
+    refused(&h.call(&h.owner(), "crew.bind", bind, Some("late")), ErrorCode::Refused, "stale_epoch");
+    let answer = json!({"request":request,"answer":"allowed"});
+    refused(&h.call(&h.owner(), "authority.decide", answer, Some("card")), ErrorCode::Refused, "request_closed");
+    h.owner_call("crew.bind", claim(&h, SHIP, "engineer", "third"), "fresh");
+}
+
+#[test]
+fn neither_approval_path_can_replace_a_different_holder_or_guess_legacy_vacancy() {
+    for fields in ["NULL, epoch, facts", "binding, epoch + 1, facts", "binding, epoch, NULL"] {
+        let h = Home::new();
+        let (role, _, _) = h.crew("engineer", "first");
+        let bind = claim(&h, SHIP, "engineer", "second");
+        let request = h.requests(&role, "pending").pop().unwrap();
+        // Cards are immutable. Insert a separate pending fixture with the old or stale facts.
+        let db = h.db();
+        db.execute("UPDATE authority_request SET state = 'superseded', decided_at = created_at WHERE id = ?1", [&request]).unwrap();
+        db.execute(&format!(
+            "INSERT INTO authority_request (id,kind,role,claim,created_at,not_after,binding,epoch,facts)
+             SELECT 'rq_legacy',kind,role,claim,created_at,not_after,{fields} FROM authority_request WHERE id = ?1"
+        ), [&request]).unwrap();
+        let request = "rq_legacy";
+        refused(&h.call(&h.owner(), "crew.bind", bind, Some("direct")), ErrorCode::Refused, "holder_changed");
+        let answer = json!({"request":request,"answer":"allowed"});
+        refused(&h.call(&h.owner(), "authority.decide", answer, Some("card")), ErrorCode::Refused, "holder_changed");
+    }
+}
