@@ -41,9 +41,17 @@ impl DesktopHost {
         Ok(Self { app, posts })
     }
 
-    pub async fn prepare(&self, role: String, start: Start) -> Result<Session, Outcome> {
+    pub fn scope(&self) -> (&str, &Path) {
+        (&self.app.ship, self.app.client.home())
+    }
+
+    pub fn verify(&self) -> Result<(), Outcome> {
         self.app.attempts.parent()?;
-        self.posts.verify()?;
+        self.posts.verify()
+    }
+
+    pub async fn prepare(&self, role: String, start: Start) -> Result<Session, Outcome> {
+        self.verify()?;
         Session::prepare_inner(self.app.clone(), role, start, Some(self.posts.clone())).await
     }
 }
