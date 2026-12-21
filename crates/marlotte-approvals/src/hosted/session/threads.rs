@@ -1,10 +1,12 @@
 //! Main-only capabilities. A caller can select an existing Voyage thread but
 //! cannot supply a client, credential, Ship or acting role.
+pub mod outbox;
 use super::{Gate, Session};
 use marlotte_engine_api::{MessageKind, PostMessage, ReadThread, Reply, RoleHolder, ThreadScope};
 use marlotte_engine_client::bound_thread::{
     BoundThread, Opening, SubscriptionError, ThreadError, ThreadTarget,
 };
+use outbox::Intent;
 use std::sync::{Arc, Mutex, Weak};
 
 #[derive(Default)]
@@ -81,6 +83,7 @@ where
 
 /// No raw client or reusable event source escapes the session.
 pub struct Conversation {
+    posts: Option<Arc<outbox::Store>>,
     gate: Arc<Mutex<Gate>>,
     route: Arc<BoundThread>,
 }
@@ -144,6 +147,7 @@ impl Session {
         let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
         gate.live_file()?;
         Ok(Conversation {
+            posts: self.posts.clone(),
             gate: self.gate.clone(),
             route: gate.routes.share(route),
         })
@@ -204,6 +208,55 @@ impl Conversation {
         self.fetch(None, None, Some(key.into())).await
     }
 
+    fn store(&self) -> Result<&outbox::Store, ThreadError> {
+        self.posts.as_deref().ok_or(ThreadError::Unconfirmed)
+    }
+
+    /// Revalidate the role at the Engine before exposing its private pending
+    /// messages to main. Never expose the directory or other threads.
+    pub async fn pending_posts(&self) -> Result<Vec<Intent>, ThreadError> {
+        if !self.listing().await?.ok {
+            return Err(ThreadError::InvalidSession);
+        }
+        let pending = self
+            .store()?
+            .pending(self.participants().0, self.route.thread())
+            .map_err(|_| ThreadError::Unconfirmed)?;
+        self.check()?;
+        Ok(pending)
+    }
+
+    /// Main acknowledges only after recording the outcome. Check the actual
+    /// message rather than trusting a claimed success or a matching key alone.
+    pub async fn acknowledge_post(&self, intent: &Intent) -> Result<(), ThreadError> {
+        if intent.thread != self.route.thread() {
+            return Err(ThreadError::WrongThread);
+        }
+        let result = self
+            .lookup(&intent.key)
+            .await?
+            .into_result::<marlotte_engine_api::ThreadsRead>()
+            .map_err(|_| ThreadError::Unconfirmed)?;
+        let [m] = result.messages.as_slice() else {
+            return Err(ThreadError::Unconfirmed);
+        };
+        if result.thread != intent.thread
+            || result.next_after.is_some()
+            || m.from != self.participants().0
+            || m.kind != intent.kind
+            || m.body != intent.body
+            || m.reply_to != intent.reply_to
+            || !m.refs.is_empty()
+            || m.corrects.is_some()
+        {
+            return Err(ThreadError::Unconfirmed);
+        }
+        self.check()?;
+        self.store()?
+            .clear(self.participants().0, intent)
+            .map_err(|_| ThreadError::Unconfirmed)
+    }
+
     /// A stopped in-flight post might have committed. Only recover with its
     /// original key and compare the saved intent before reporting success.
     pub async fn post(
@@ -213,16 +266,96 @@ impl Conversation {
         reply_to: Option<String>,
         key: &str,
     ) -> Result<Reply, ThreadError> {
-        let key = key.to_owned();
-        let route = self.route.clone();
-        let input = PostMessage {
-            thread: route.thread().into(),
-            body,
+        let intent = self.stage_post(body, kind, reply_to, key)?;
+        self.send_staged(&intent, false).await
+    }
+
+    /// Make an explicit send durable before attempting dispatch. No send on
+    /// reopen, including for an intent interrupted immediately after this call.
+    pub fn stage_post(
+        &self,
+        body: String,
+        kind: MessageKind,
+        reply_to: Option<String>,
+        key: &str,
+    ) -> Result<Intent, ThreadError> {
+        self.check()?;
+        if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(ThreadError::InvalidKey);
+        }
+        if body.trim().is_empty() || body.len() > 4096 {
+            return Err(ThreadError::Unconfirmed);
+        }
+        let intent = Intent {
+            thread: self.route.thread().into(),
+            key: key.into(),
             kind,
+            body,
             reply_to,
-            refs: vec![],
-            corrects: None,
         };
-        dispatch(&self.gate, async move { route.post(input, &key).await }).await
+        self.store()?
+            .stage(self.participants().0, intent.clone())
+            .map_err(|_| ThreadError::Unconfirmed)?;
+        Ok(intent)
+    }
+
+    /// Only an explicit retry of the exact pending message. A positive lookup
+    /// must be reconciled, never treated as another request to dispatch.
+    pub async fn retry_post(&self, intent: &Intent) -> Result<Reply, ThreadError> {
+        self.send_staged(intent, true).await
+    }
+
+    async fn send_staged(&self, intent: &Intent, retry: bool) -> Result<Reply, ThreadError> {
+        self.check()?;
+        if intent.thread != self.route.thread() {
+            return Err(ThreadError::WrongThread);
+        }
+        let store = self.posts.clone().ok_or(ThreadError::Unconfirmed)?;
+        let role = self.participants().0.to_owned();
+        let lock = store
+            .lock(&role, intent)
+            .map_err(|_| ThreadError::Unconfirmed)?;
+        if retry {
+            let found = self
+                .lookup(&intent.key)
+                .await?
+                .into_result::<marlotte_engine_api::ThreadsRead>()
+                .map_err(|_| ThreadError::Unconfirmed)?;
+            if found.thread != intent.thread
+                || found.next_after.is_some()
+                || !found.messages.is_empty()
+            {
+                return Err(ThreadError::Unconfirmed);
+            }
+        }
+        let intent = intent.clone();
+        let route = self.route.clone();
+        dispatch(&self.gate, async move {
+            let input = PostMessage {
+                thread: route.thread().into(),
+                body: intent.body.clone(),
+                kind: intent.kind,
+                reply_to: intent.reply_to.clone(),
+                refs: vec![],
+                corrects: None,
+            };
+            let reply = route.post(input, &intent.key).await?;
+            // Only a checked, key-bound definitive negative settles a refusal.
+            // Transport errors and revoked authority are always left pending.
+            if !reply.ok
+                && reply.error.as_ref().is_some_and(|e| {
+                    e.code.as_str() == "bad_input"
+                        || (e.code.as_str() == "refused"
+                            && e.details.get("reason").and_then(|r| r.as_str())
+                                == Some("idempotency_key_reused"))
+                })
+            {
+                store
+                    .clear_locked(&role, &intent, &lock)
+                    .map_err(|_| ThreadError::Unconfirmed)?;
+            }
+            Ok(reply)
+        })
+        .await
     }
 }

@@ -94,6 +94,7 @@ enum Command {
     Exit,
 }
 pub struct Session {
+    posts: Option<Arc<threads::outbox::Store>>,
     home: std::path::PathBuf,
     ship: String,
     role: String,
@@ -109,6 +110,7 @@ impl Session {
     /// The caller supplies trusted connector settings and the enrolled client.
     /// No credential, launch path or process ID is returned to the renderer.
     pub async fn prepare(app: Arc<Approvals>, role: String, start: Start) -> Result<Self, Outcome> {
+        let posts = threads::outbox::Store::open(&app, false).ok().map(Arc::new);
         let home = app.client.home().to_owned();
         let ship = app.ship.clone();
         let role_name = role.clone();
@@ -139,6 +141,7 @@ impl Session {
         // No suspension between acknowledgment and returning the only handle.
         accept.send(()).map_err(|_| Outcome::Unknown)?;
         Ok(Self {
+            posts,
             home,
             ship,
             role: role_name,

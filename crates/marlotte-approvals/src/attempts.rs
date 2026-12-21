@@ -25,7 +25,7 @@ fn request(id: &str) -> bool {
     })
 }
 
-fn checked(file: &File, directory: bool) -> Result<(), Outcome> {
+pub(crate) fn checked(file: &File, directory: bool) -> Result<(), Outcome> {
     let m = file.metadata().map_err(|_| Outcome::Storage)?;
     if m.uid() != rustix::process::geteuid().as_raw()
         || (if directory {
@@ -71,6 +71,11 @@ impl Attempts {
         };
         result.pending()?;
         Ok(result)
+    }
+
+    pub(crate) fn parent(&self) -> Result<&Path, Outcome> {
+        self.verify()?;
+        self.path.parent().ok_or(Outcome::Storage)
     }
 
     fn verify(&self) -> Result<(), Outcome> {

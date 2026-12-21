@@ -106,6 +106,7 @@ async fn exercise(with_timeout: bool) {
         )
         .unwrap(),
     );
+    app.enroll_posts().unwrap();
     let voyage = "crew-test";
     let record = json!({"voyage":voyage,"kind":"voyage","level":"recorded",
             "body":{"title":"Hosted","goal":"Exchange","status":"open"}});
@@ -156,6 +157,18 @@ async fn exercise(with_timeout: bool) {
         .await
         .unwrap();
     assert!(sent.ok);
+    let pending = from.pending_posts().await.unwrap();
+    assert_eq!(pending.len(), 1);
+    assert!(to.pending_posts().await.unwrap().is_empty());
+    let mut mismatch = pending[0].clone();
+    mismatch.body = "Different".into();
+    assert!(from.acknowledge_post(&mismatch).await.is_err());
+    assert!(from
+        .post("Different".into(), MessageKind::Request, None, "request-1")
+        .await
+        .is_err());
+    from.acknowledge_post(&pending[0]).await.unwrap();
+    assert!(from.pending_posts().await.unwrap().is_empty());
     let message = sent.result.unwrap()["message"].as_str().unwrap().to_owned();
     assert_eq!(
         tokio::time::timeout(Duration::from_secs(3), stream.next_hint())
@@ -210,6 +223,7 @@ async fn exercise(with_timeout: bool) {
         holder: e.clone(),
     };
     eng.invalidate();
+    assert!(to.pending_posts().await.is_err());
     assert!(matches!(
         stream.next_hint().await,
         Err(SubscriptionError::Closed)
@@ -251,6 +265,44 @@ async fn exercise(with_timeout: bool) {
     );
     forwarding.await.unwrap();
 
+    if !with_timeout {
+        // A different host process owns the session and exits without running
+        // destructors. Only the test parent owns the inert child's stdin.
+        use std::io::Write;
+        let mut inert = Command::new("/bin/cat")
+            .env_clear()
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut worker = Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .args(["--ignored", "--exact", "hosted_threads::crash_writer"])
+            .env("MARLOTTE_TEST_WRITER", "1")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let input = json!({"home":home.canonicalize().unwrap(),"state":root,"thread":id,
+            "claim":claim,"request":request,"pid":inert.id(),
+            "fixture":std::fs::read_to_string(home.join("private/owner.token")).unwrap()});
+        worker
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        assert_eq!(worker.wait().unwrap().code(), Some(37));
+        drop(inert.stdin.take());
+        assert!(inert.wait().unwrap().success());
+        app.hosting()
+            .await
+            .unwrap()
+            .reconcile_current_stopped_slot("engineer", &claim, &request, None)
+            .await
+            .unwrap();
+    }
+
     // Resume the exact holder and settle by the saved key without resending.
     let next = Session::prepare(app.clone(), "engineer".into(), resume())
         .await
@@ -268,6 +320,51 @@ async fn exercise(with_timeout: bool) {
         .conversation(voyage, "first-mate", id, &e)
         .await
         .unwrap();
+    let pending = fresh.pending_posts().await.unwrap();
+    if !with_timeout {
+        let lost = pending.iter().find(|p| p.key == "crash-key").unwrap();
+        assert_eq!(lost.body, "Before crash");
+        assert!(fresh.retry_post(lost).await.is_err());
+        fresh.acknowledge_post(lost).await.unwrap();
+        assert!(!fresh
+            .pending_posts()
+            .await
+            .unwrap()
+            .iter()
+            .any(|p| p.key == "crash-key"));
+        let messages = from.read_page(3, 10).await.unwrap().result.unwrap();
+        assert_eq!(messages["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(messages["messages"][0]["body"], "Before crash");
+        let unsent = pending.iter().find(|p| p.key == "unsent-key").unwrap();
+        let mut altered = unsent.clone();
+        altered.body = "changed".into();
+        assert!(fresh.retry_post(&altered).await.is_err());
+        assert!(fresh.retry_post(unsent).await.unwrap().ok);
+        assert!(fresh.retry_post(unsent).await.is_err());
+        fresh.acknowledge_post(unsent).await.unwrap();
+        let refusal = fresh
+            .post(
+                "Bad link".into(),
+                MessageKind::Message,
+                Some("absent".into()),
+                "refusal",
+            )
+            .await
+            .unwrap();
+        assert!(!refusal.ok);
+        assert!(!fresh
+            .pending_posts()
+            .await
+            .unwrap()
+            .iter()
+            .any(|p| p.key == "refusal"));
+        let page = from.read_page(4, 10).await.unwrap().result.unwrap();
+        assert_eq!(page["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(page["messages"][0]["body"], "Not sent yet");
+    }
+    let staged = pending.iter().find(|p| p.key == "held-key").unwrap();
+    assert_eq!(staged.body, "Held");
+    fresh.acknowledge_post(staged).await.unwrap();
     let held = fresh.lookup("held-key").await.unwrap().result.unwrap();
     assert_eq!(held["messages"].as_array().unwrap().len(), 1);
     assert_eq!(held["messages"][0]["body"], "Held");
@@ -319,4 +416,63 @@ async fn exercise(with_timeout: bool) {
     assert!(a.wait().unwrap().success() && c.wait().unwrap().success());
     assert_eq!(next.confirmed_exit().await, ea);
     assert_eq!(mate.confirmed_exit().await, ma);
+}
+
+#[tokio::test]
+#[ignore = "private helper invoked by exchange_and_stop"]
+async fn crash_writer() {
+    if std::env::var("MARLOTTE_TEST_WRITER").as_deref() != Ok("1") {
+        return;
+    }
+    let v: serde_json::Value = serde_json::from_reader(std::io::stdin().lock()).unwrap();
+    let field = |name: &str| v[name].as_str().unwrap();
+    let observer = EngineClient::at(field("home"));
+    let expected = holder(&observer, "engineer").await;
+    let app = Arc::new(
+        Approvals::open(
+            observer.with_owner_token(field("fixture")),
+            "fixture".into(),
+            std::path::Path::new(field("state")),
+        )
+        .unwrap(),
+    );
+    let session = Session::prepare(
+        app,
+        "engineer".into(),
+        Start::Resume {
+            holder: expected.clone(),
+            claim: field("claim").into(),
+            request: field("request").into(),
+        },
+    )
+    .await
+    .unwrap();
+    session
+        .record_process(Some(v["pid"].as_u64().unwrap().try_into().unwrap()))
+        .await
+        .unwrap();
+    session.activate().unwrap();
+    let route = session
+        .conversation("crew-test", "first-mate", field("thread"), &expected)
+        .await
+        .unwrap();
+    let response = route
+        .post(
+            "Before crash".into(),
+            MessageKind::Request,
+            None,
+            "crash-key",
+        )
+        .await
+        .unwrap();
+    assert!(response.ok);
+    route
+        .stage_post(
+            "Not sent yet".into(),
+            MessageKind::Message,
+            None,
+            "unsent-key",
+        )
+        .unwrap();
+    std::process::exit(37);
 }
