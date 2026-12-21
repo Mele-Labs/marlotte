@@ -653,6 +653,29 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     assert_eq!(prompt.claim().request(), request);
     assert_eq!(prompt.claim().labels(), ("fixture", "synthetic", "new"));
     assert!(!prompt.expires().is_empty());
+    let facts = prompt.display_facts();
+    assert_eq!(facts.as_object().unwrap().len(), 7);
+    assert_eq!(facts["ship"], prompt.ship());
+    assert_eq!(facts["role"]["id"], prompt.claim().role().0);
+    assert_eq!(facts["role"]["title"], prompt.claim().role().1);
+    assert_eq!(facts["labels"]["label"], "new");
+    assert_eq!(
+        facts["holder"]["binding"],
+        serde_json::json!(prompt.claim().holder())
+    );
+    assert_eq!(facts["expires"], prompt.expires());
+    assert_eq!(facts["canBind"], prompt.claim().can_bind());
+    assert_eq!(facts["preview"]["name"], "first-mate");
+    let rules = facts["preview"]["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), prompt.claim().preview().unwrap().rules.len());
+    assert!(rules
+        .iter()
+        .all(|r| r["new"].is_boolean() && r["known"] == true));
+    assert!(!facts.to_string().contains(&request));
+    assert!(!facts.to_string().contains(&claim));
+    if std::env::var_os("MARLOTTE_PRINT_SYNTHETIC_DISPLAY").is_some() {
+        println!("FIXTURE_DISPLAY={facts}");
+    }
     assert_eq!(prompt.finish(Button::Cancel).await, None);
     let prompt = active.present().await.unwrap();
     {

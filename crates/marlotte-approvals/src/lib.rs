@@ -93,6 +93,13 @@ impl Preview {
             {
                 return None;
             }
+            if r.capability == "external.paid_runs"
+                && !r.expired
+                && r.mode != Mode::Prohibited
+                && r.conditions.is_none()
+            {
+                return None;
+            }
             if let Some(c) = &r.conditions {
                 if r.capability != "external.paid_runs"
                     || c.provider.is_empty()
@@ -518,6 +525,11 @@ mod review_tests {
         let can = |row: &RequestShown| Claim(row.clone(), Preview::read(row)).can_bind();
         assert!(!can(&row));
         row.facts.as_mut().unwrap()["preview"]["rules"][0]["held"] = json!(false);
+        assert!(can(&row));
+        row.facts.as_mut().unwrap()["preview"]["rules"][0]["capability"] =
+            json!("external.paid_runs");
+        assert!(!can(&row));
+        row.facts.as_mut().unwrap()["preview"]["rules"][0]["mode"] = json!("prohibited");
         assert!(can(&row));
         row.facts.as_mut().unwrap()["preview"]["version"] = json!(2);
         assert!(!can(&row));

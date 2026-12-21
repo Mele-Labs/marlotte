@@ -147,6 +147,41 @@ impl Prompt<'_, '_> {
     pub fn expires(&self) -> &str {
         self.claim.0.not_after.as_deref().expect("validated")
     }
+    /// For the trusted main-process dialog only. Never serialize RequestShown
+    /// or accept the display copy back as authority. finish consumes the original.
+    pub fn display_facts(&self) -> serde_json::Value {
+        use serde_json::json;
+        let claim = self.claim();
+        let (provider, harness, label) = claim.labels();
+        let (id, title) = claim.role();
+        let holder = claim.holder().map(|binding| {
+            json!({
+                "binding": binding, "epoch": claim.0.epoch
+            })
+        });
+        let preview = claim.preview().map(|p| {
+            let rules: Vec<_> = p.rules.iter().map(|r| {
+                let conditions = r.conditions.as_ref().map(|c| json!({
+                    "provider": c.provider, "account": c.account,
+                    "budget": { "unit": c.budget.unit, "limit": c.budget.limit, "period": c.budget.period }
+                }));
+                json!({
+                    "id": r.id, "capability": r.capability, "scope": r.scope,
+                    "mode": r.mode, "source": r.source, "parent": r.parent,
+                    "delegable": r.delegable, "held": r.held, "expired": r.expired,
+                    "not_after": r.not_after, "conditions": conditions,
+                    "known": r.known, "new": r.new
+                })
+            }).collect();
+            json!({"version": p.version, "role": p.role, "ship": p.ship, "name": p.name, "rules": rules})
+        });
+        json!({
+            "ship": self.ship(), "role": {"id": id, "title": title},
+            "labels": {"provider": provider, "harness": harness, "label": label},
+            "holder": holder, "expires": self.expires(),
+            "canBind": claim.can_bind(), "preview": preview
+        })
+    }
     /// Only native button callbacks may consume this prompt. No default yes.
     pub async fn finish(self, button: Button) -> Option<Outcome> {
         let answer = match button {
