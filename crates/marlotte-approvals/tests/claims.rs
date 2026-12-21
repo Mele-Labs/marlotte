@@ -3,9 +3,7 @@
 #![allow(unexpected_cfgs)]
 #![cfg(crew_messaging)]
 use marlotte_approvals::{Approvals, Choice, Outcome};
-use marlotte_engine_api::{
-    Call, ClaimRole, CrewClaim, CrewRegister, RegisterRole, RequestState, Scope,
-};
+use marlotte_engine_api::{Call, ClaimRole, CrewClaim, RequestState, Scope};
 use marlotte_engine_client::EngineClient;
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
@@ -87,14 +85,7 @@ fn lose_reply(
     })
 }
 
-#[tokio::test]
-#[ignore = "requires the sibling crew daemon built from the same source"]
-async fn recover_by_reading_the_decision_and_never_resend() {
-    let dir = tempfile::Builder::new()
-        .prefix("ma-")
-        .tempdir_in("/tmp")
-        .unwrap();
-    let home = dir.path().join("fixture");
+async fn start_fixture(dir: &tempfile::TempDir, home: &std::path::Path) -> (Daemon, EngineClient) {
     let exe = std::env::current_exe().unwrap();
     let path = exe
         .parent()
@@ -106,13 +97,13 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         Command::new(path)
             .env_clear()
             .env("HOME", dir.path())
-            .env("MARLOTTE_FLEET_HOME", &home)
+            .env("MARLOTTE_FLEET_HOME", home)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .spawn()
             .unwrap(),
     );
-    let observer = EngineClient::at(&home);
+    let observer = EngineClient::at(home);
     for _ in 0..250 {
         if observer.is_running().await {
             break;
@@ -120,26 +111,59 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!(observer.is_running().await);
+    (server, observer)
+}
+
+#[tokio::test]
+#[ignore = "requires the sibling crew daemon built from the same source"]
+async fn recover_by_reading_the_decision_and_never_resend() {
+    let dir = tempfile::Builder::new()
+        .prefix("ma-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = dir.path().join("fixture");
+    let (server, observer) = start_fixture(&dir, &home).await;
     let owner = observer
         .clone()
         .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap());
-    let reg = RegisterRole {
-        scope: scope(),
-        role: "first-mate".into(),
-        title: "First mate".into(),
-    };
-    owner
-        .call(Call::of::<CrewRegister>(&reg).with_idempotency_key("register"))
-        .await
-        .unwrap()
-        .into_result::<CrewRegister>()
-        .unwrap();
     let state = tempfile::Builder::new().tempdir_in(dir.path()).unwrap();
     let root = state.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     Approvals::enroll(&root, "fixture").unwrap();
     let open = || Approvals::open(owner.clone(), "fixture".into(), &root).unwrap();
     let app = open();
+    use marlotte_approvals::enrollment::{Button as RoleButton, Review, Role};
+    let untrusted = Approvals::open(observer.clone(), "fixture".into(), &root).unwrap();
+    assert!(untrusted.review_role(Role::FirstMate).await.is_err());
+    let Review::Missing(cancel) = app.review_role(Role::FirstMate).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(cancel.ship(), "fixture");
+    assert_eq!(cancel.role(), Role::FirstMate);
+    assert_eq!(cancel.finish(RoleButton::Cancel).await.unwrap(), None);
+    let Review::Missing(first) = app.review_role(Role::FirstMate).await.unwrap() else {
+        panic!()
+    };
+    let second = open();
+    let Review::Missing(stale) = second.review_role(Role::FirstMate).await.unwrap() else {
+        panic!()
+    };
+    let created = first.finish(RoleButton::Register).await.unwrap().unwrap();
+    assert!(created.receipt.starts_with("rc_"));
+    assert_eq!(
+        stale.finish(RoleButton::Register).await,
+        Err(Outcome::Changed)
+    );
+    let Review::Existing(existing) = open().review_role(Role::FirstMate).await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(existing.id, created.role_id);
+    assert!(!existing.has_holder);
+    assert_eq!(existing.pending_claims, 0);
+    assert!(matches!(
+        app.review_role(Role::Engineer).await.unwrap(),
+        Review::Missing(_)
+    ));
     let code = outside(&observer, 'a').await;
     assert!(Approvals::open(observer.clone(), "fixture".into(), &root)
         .unwrap()
@@ -1199,4 +1223,141 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     assert!(second.outstanding().unwrap().contains(&replacing));
     assert_eq!(app.answer(card, Choice::Decline).await, Outcome::Offline);
     assert_eq!(app.reconcile(&id).await, Outcome::Unknown);
+}
+
+#[tokio::test]
+#[ignore = "requires the sibling crew daemon built from the same source"]
+async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
+    use marlotte_approvals::{
+        enrollment::{Button, Review, Role},
+        native::{NativeButton, Window},
+    };
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::Builder::new()
+        .prefix("ma-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = dir.path().join("fixture");
+    let (_server, observer) = start_fixture(&dir, &home).await;
+    let owner_at = |path: &std::path::Path| {
+        EngineClient::at(path)
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap())
+    };
+    let state = dir.path().join("attempts");
+    std::fs::create_dir(&state).unwrap();
+    std::fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let root = state.canonicalize().unwrap();
+    Approvals::enroll(&root, "fixture").unwrap();
+    let app = || Approvals::open(owner_at(&home), "fixture".into(), &root).unwrap();
+    let mut clients = Vec::new();
+    for role in [Role::FirstMate, Role::Engineer] {
+        let client = app();
+        if role == Role::Engineer {
+            // Sever the socket after registration committed, before reading the response.
+            let relay = dir.path().join("relay");
+            std::fs::create_dir(&relay).unwrap();
+            let lost = lose_reply(&relay, &observer, 4, 0);
+            let via = Approvals::open(owner_at(&relay), "fixture".into(), &root).unwrap();
+            let Review::Missing(prompt) = via.review_role(role).await.unwrap() else {
+                panic!()
+            };
+            assert_eq!(prompt.finish(Button::Register).await, Err(Outcome::Unknown));
+            lost.await.unwrap();
+        } else {
+            let Review::Missing(prompt) = client.review_role(role).await.unwrap() else {
+                panic!()
+            };
+            prompt.finish(Button::Register).await.unwrap().unwrap();
+        }
+        let Review::Existing(row) = client.review_role(role).await.unwrap() else {
+            panic!()
+        };
+        assert!(!row.has_holder && row.pending_claims == 0);
+        let token = format!("synthetic-{}", role.name());
+        let input = ClaimRole {
+            scope: scope(),
+            role: role.name().into(),
+            provider: "fixture".into(),
+            harness: "synthetic".into(),
+            label: "same display name".into(),
+            token_sha256: format!("{:x}", Sha256::digest(token.as_bytes())),
+        };
+        let claim = observer
+            .call(
+                Call::of::<CrewClaim>(&input)
+                    .with_idempotency_key(format!("claim-{}", role.name())),
+            )
+            .await
+            .unwrap()
+            .into_result::<CrewClaim>()
+            .unwrap();
+        let pending = client.outside().await.unwrap();
+        assert_eq!(pending.len(), 1);
+        let request = pending[0].request();
+        let mut window = Window::new(app());
+        let prompt = window.present(request).await.unwrap();
+        assert_eq!(prompt.claim.role().0, row.id);
+        assert_eq!(prompt.code, Some(claim.code.as_str()));
+        let ticket = prompt.ticket;
+        let result = window
+            .finish(ticket, NativeButton::CodesMatch)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            result,
+            Outcome::Closed {
+                state: RequestState::Allowed,
+                ..
+            }
+        ));
+        client.acknowledge(request, &result).await.unwrap();
+        let Review::Existing(current) = client.review_role(role).await.unwrap() else {
+            panic!()
+        };
+        assert!(current.has_holder && current.pending_claims == 0);
+        clients.push(observer.clone().with_binding_token(token));
+    }
+    let [mate, engineer] = clients.as_slice() else {
+        panic!()
+    };
+    let opened=mate.call(Call::new("threads.open",json!({"with":[{"ship":"fixture","role":"engineer"}],"scope":{"ship":"fixture"},"subject":"Fixture review"})).with_idempotency_key("open")).await.unwrap();
+    let sender = opened.receipt.caller.binding.clone().unwrap();
+    let thread = opened.result.unwrap()["thread"].clone();
+    let sent = mate
+        .call(
+            Call::new(
+                "threads.post",
+                json!({"thread":thread,"kind":"request","body":"Review this change"}),
+            )
+            .with_idempotency_key("assignment"),
+        )
+        .await
+        .unwrap();
+    let id = sent.result.unwrap()["message"].clone();
+    let read = || Call::new("threads.read", json!({"thread":thread}));
+    let received = engineer.call(read()).await.unwrap();
+    let recipient = received.receipt.caller.binding.clone().unwrap();
+    assert_ne!(sender, recipient);
+    let request = &received.result.unwrap()["messages"][0];
+    assert_eq!(request["message"], id);
+    assert_eq!(request["from_binding"], sender);
+    assert_eq!(request["states"][0]["delivered_binding"], recipient);
+    let reply = engineer
+        .call(
+            Call::new(
+                "threads.post",
+                json!({"thread":thread,"kind":"message","reply_to":id,"body":"Review received"}),
+            )
+            .with_idempotency_key("reply"),
+        )
+        .await
+        .unwrap();
+    assert!(reply.ok);
+    let messages = mate.call(read()).await.unwrap().result.unwrap();
+    let ack = &messages["messages"][1];
+    assert_eq!(ack["reply_to"], id);
+    assert_eq!(ack["from_binding"], recipient);
+    assert_eq!(ack["message"], reply.result.unwrap()["message"]);
 }
