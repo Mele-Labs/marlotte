@@ -193,7 +193,22 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         }
     ));
     assert_eq!(reopened.reconcile(&declined).await, outcome);
-    outside(&observer, 'd').await;
+    let entered = outside(&observer, 'd')
+        .await
+        .to_ascii_lowercase()
+        .replace('-', "");
+    let replacement = app.outside().await.unwrap().pop().unwrap();
+    let replacing = replacement.request().to_owned();
+    let decision = app.answer(replacement, Choice::Compare(entered)).await;
+    assert!(matches!(
+        decision,
+        Outcome::Closed {
+            state: RequestState::Allowed,
+            receipt: Some(_)
+        }
+    ));
+    assert_eq!(open().reconcile(&replacing).await, decision);
+    outside(&observer, 'e').await;
     let card = app.outside().await.unwrap().pop().unwrap();
     drop(server);
     assert_eq!(app.answer(card, Choice::Decline).await, Outcome::Offline);

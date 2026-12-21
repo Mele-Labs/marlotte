@@ -73,17 +73,25 @@ impl Approvals {
     ) -> Result<(O::Output, String), Outcome> {
         let mut call = Call::of::<O>(input);
         call.idempotency_key = key;
-        let lost = || {
-            if O::MUTATING {
-                Outcome::Unknown
-            } else {
-                Outcome::Offline
-            }
-        };
         let reply = timeout(Duration::from_secs(5), self.client.call(call))
             .await
-            .map_err(|_| lost())?
-            .map_err(|_| lost())?;
+            .map_err(|_| Self::lost::<O>())?
+            .map_err(|_| Self::lost::<O>())?;
+        Self::decode::<O>(reply)
+    }
+
+    fn lost<O: Operation>() -> Outcome {
+        if O::MUTATING {
+            Outcome::Unknown
+        } else {
+            Outcome::Offline
+        }
+    }
+
+    fn decode<O: Operation>(
+        reply: marlotte_engine_api::Reply,
+    ) -> Result<(O::Output, String), Outcome> {
+        let lost = Self::lost::<O>;
         let receipt = &reply.receipt;
         if receipt.op != O::NAME
             || receipt.v != Some(O::V)
@@ -96,10 +104,16 @@ impl Approvals {
         {
             return Err(lost());
         }
-        if !reply.ok && reply.error.is_some() && reply.result.is_none() {
+        if !reply.ok
+            && reply.result.is_none()
+            && reply
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code.as_str() == receipt.outcome)
+        {
             return Err(Outcome::Refused);
         }
-        if !reply.ok || receipt.outcome != "ok" {
+        if !reply.ok || reply.error.is_some() || receipt.outcome != "ok" {
             return Err(lost());
         }
         let id = receipt.id.clone();
@@ -205,7 +219,10 @@ impl Approvals {
                     })
             }
             Choice::Compare(code) => {
-                if Some(&code.to_ascii_uppercase()) != shown.code.as_ref() {
+                let Some(code) = comparison_code(&code) else {
+                    return Outcome::CodeMismatch;
+                };
+                if Some(&code) != shown.code.as_ref() {
                     return Outcome::CodeMismatch;
                 }
                 let input = BindClaim {
@@ -215,7 +232,9 @@ impl Approvals {
                 self.call::<CrewBind>(&input, key)
                     .await
                     .and_then(|(bound, id)| {
-                        if bound.replaced == shown.binding
+                        if !bound.binding.is_empty()
+                            && Some(&bound.binding) != bound.replaced.as_ref()
+                            && bound.replaced == shown.binding
                             && Some(i64::from(bound.epoch))
                                 == shown.epoch.and_then(|e| e.checked_add(1))
                         {
@@ -232,6 +251,70 @@ impl Approvals {
                 receipt: Some(receipt),
             },
             Err(e) => e,
+        }
+    }
+}
+
+fn comparison_code(code: &str) -> Option<String> {
+    let mut raw = code.to_ascii_uppercase();
+    if raw.len() == 9 && raw.as_bytes()[4] == b'-' {
+        raw.remove(4);
+    }
+    if raw.len() != 8 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    raw.insert(4, '-');
+    Some(raw)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marlotte_engine_api::{Caller, EngineError, ErrorCode, Receipt, Reply};
+
+    #[test]
+    fn comparison_has_exactly_eight_digits_and_only_an_optional_middle_hyphen() {
+        for good in ["abcd-abcd", "ABCDABCD"] {
+            assert_eq!(comparison_code(good).as_deref(), Some("ABCD-ABCD"));
+        }
+        for bad in [
+            "ABC-DABCD",
+            "ABCD--ABCD",
+            "abc",
+            "äbcdef1",
+            "abcD-ZBCD",
+            " ABCDABCD",
+        ] {
+            assert!(comparison_code(bad).is_none());
+        }
+    }
+
+    #[test]
+    fn contradictory_mutation_failures_stay_unknown() {
+        let mut caller = Caller::socket(CallerKind::Person, "owner", Some(501));
+        caller.authenticated = true;
+        for outcome in ["ok", "forbidden", "refused"] {
+            let receipt = Receipt {
+                id: "rc_fixture".into(),
+                op: CrewBind::NAME.into(),
+                v: Some(CrewBind::V),
+                caller: caller.clone(),
+                at: "2026-12-21T00:00:00Z".into(),
+                outcome: outcome.into(),
+                owner_channel: Some("file".into()),
+                authorization: None,
+                rule: None,
+            };
+            let failure = Reply::failure(EngineError::new(ErrorCode::Refused, "fixture"), receipt);
+            let expected = if outcome == "refused" {
+                Outcome::Refused
+            } else {
+                Outcome::Unknown
+            };
+            assert_eq!(
+                Approvals::decode::<CrewBind>(failure).unwrap_err(),
+                expected
+            );
         }
     }
 }
