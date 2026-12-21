@@ -14,9 +14,19 @@ const OPEN: u8 = 0;
 const STOPPED: u8 = 1;
 const SENT: u8 = 2;
 
+fn activate(gate: &AtomicU8) -> Result<(), Outcome> {
+    gate.compare_exchange(REGISTERED, OPEN, SeqCst, SeqCst)
+        .map(|_| ())
+        .map_err(|_| Outcome::Changed)
+}
+
 /// Dropping the host's sole stop handle is also a stop.
 pub struct Stop(Arc<AtomicU8>);
 impl Stop {
+    pub(super) fn activate(&self) -> Result<(), Outcome> {
+        activate(&self.0)
+    }
+
     /// False means dispatch already won. Reconcile by reading the receipt.
     pub fn invalidate(&self) -> bool {
         self.0
@@ -73,10 +83,7 @@ pub struct Prompt<'window, 'app> {
 impl<'a> Registered<'a> {
     /// Main calls this once, only after the host has accepted registration.
     pub fn activate(&self) -> Result<(), Outcome> {
-        self.gate
-            .compare_exchange(REGISTERED, OPEN, SeqCst, SeqCst)
-            .map(|_| ())
-            .map_err(|_| Outcome::Changed)
+        activate(&self.gate)
     }
     fn check(&self) -> Result<(), Outcome> {
         if self.gate.load(SeqCst) != OPEN {

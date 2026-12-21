@@ -1566,3 +1566,244 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
     assert!(!refused.ok);
     assert_eq!(json!(refused.error)["reason"], "binding_ended");
 }
+
+#[tokio::test]
+#[ignore = "requires the sibling crew daemon built from the same source"]
+async fn native_sessions_own_their_decisions_until_stop() {
+    use marlotte_approvals::{
+        enrollment::{Button as Add, Review, Role},
+        hosted::{
+            decision::Button,
+            session::{Session, Start},
+        },
+    };
+    use marlotte_engine_api::{CrewRoles, ListRoles};
+    use std::{os::unix::process::CommandExt, sync::Arc};
+    let dir = tempfile::Builder::new()
+        .prefix("ma-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let home = dir.path().join("fixture");
+    let (_daemon, observer) = start_fixture(&dir, &home).await;
+    let owner = EngineClient::at(home.canonicalize().unwrap())
+        .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap());
+    let state = tempfile::Builder::new().tempdir_in(dir.path()).unwrap();
+    let root = state.path().canonicalize().unwrap();
+    std::fs::set_permissions(&root, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    Approvals::enroll(&root, "fixture").unwrap();
+    let app = Arc::new(Approvals::open(owner, "fixture".into(), &root).unwrap());
+    for role in [Role::FirstMate, Role::Engineer] {
+        let Review::Missing(card) = app.review_role(role).await.unwrap() else {
+            panic!()
+        };
+        card.finish(Add::Register).await.unwrap().unwrap();
+    }
+    let launch = |role: Role| {
+        Session::prepare(
+            app.clone(),
+            role.name().into(),
+            Start::Fresh {
+                provider: "fixture".into(),
+                harness: "synthetic".into(),
+                label: "same".into(),
+            },
+        )
+    };
+    let child = || {
+        Command::new("/bin/cat")
+            .env_clear()
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let end = |mut c: Child| {
+        drop(c.stdin.take());
+        assert!(c.wait().unwrap().success());
+    };
+    // Poll exactly once, then leave the result uncollected while the worker publishes.
+    async fn wait_for_reply<F: std::future::Future>(f: &mut std::pin::Pin<Box<F>>) {
+        // Keep the receiver unpolled after the worker signals readiness.
+        struct Signal(tokio::sync::Notify);
+        impl std::task::Wake for Signal {
+            fn wake(self: Arc<Self>) {
+                self.0.notify_one();
+            }
+        }
+        let signal = Arc::new(Signal(tokio::sync::Notify::new()));
+        let waker = std::task::Waker::from(signal.clone());
+        assert!(f
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(&waker))
+            .is_pending());
+        tokio::time::timeout(Duration::from_secs(4), signal.0.notified())
+            .await
+            .unwrap();
+    }
+    let mut abandoned = Box::pin(launch(Role::Engineer));
+    wait_for_reply(&mut abandoned).await;
+    let hosting = app.hosting().await.unwrap();
+    let hosting = &hosting;
+    let slot = |present: bool| async move {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                let row = hosting.reservation("engineer").unwrap();
+                if row.is_some() == present {
+                    break row;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap()
+    };
+    let (_, lost) = slot(true).await.unwrap();
+    drop(abandoned);
+    slot(false).await;
+    assert!(matches!(
+        app.reconcile(&lost).await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+
+    // A lost registration acknowledgement must not let a live child activate,
+    // and must not abandon the process guard needed to settle its exit.
+    let pending = launch(Role::Engineer).await.unwrap();
+    let c = child();
+    let mut recording = Box::pin(pending.record_process(Some(c.id())));
+    wait_for_reply(&mut recording).await;
+    drop(recording);
+    assert!(pending.activate().is_err());
+    assert!(pending.present().await.is_err());
+    pending.invalidate();
+    end(c);
+    assert!(matches!(
+        pending.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+
+    // Also drop the receiver before the worker can send its acknowledgement.
+    let early = launch(Role::Engineer).await.unwrap();
+    let mut cancelled = Box::pin(early.record_process(None));
+    std::future::poll_fn(|cx| {
+        assert!(std::future::Future::poll(cancelled.as_mut(), cx).is_pending());
+        std::task::Poll::Ready(())
+    })
+    .await;
+    drop(cancelled);
+    assert!(matches!(
+        early.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+
+    let unused = launch(Role::Engineer).await.unwrap();
+    unused.invalidate();
+    unused.record_process(None).await.unwrap();
+    assert!(unused.activate().is_err());
+    assert!(matches!(
+        unused.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+
+    let (first, second) = tokio::join!(launch(Role::FirstMate), launch(Role::Engineer));
+    let (first, second) = (first.unwrap(), second.unwrap());
+    assert_ne!(first.claim(), second.claim());
+    assert!(first.activate().is_err());
+    assert!(first.present().await.is_err());
+    let (a, b) = (child(), child());
+    first.record_process(Some(a.id())).await.unwrap();
+    second.record_process(Some(b.id())).await.unwrap();
+    first.activate().unwrap();
+    second.activate().unwrap();
+    assert!(first.activate().is_err());
+    let old = first.present().await.unwrap();
+    assert_eq!(old.facts()["preview"]["name"], "first-mate");
+    assert!(first.present().await.is_err());
+    assert!(first.record_process(Some(a.id())).await.is_err());
+    let other = second.present().await.unwrap();
+    assert_eq!(other.facts()["preview"]["name"], "engineer");
+    first.invalidate();
+    first.invalidate();
+    end(a);
+    let exit = tokio::time::timeout(Duration::from_secs(3), first.confirmed_exit())
+        .await
+        .unwrap();
+    assert!(matches!(
+        exit,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+    assert_eq!(old.finish(Button::Bind).await, Err(Outcome::Changed));
+    assert_eq!(other.finish(Button::Cancel).await.unwrap(), None);
+    drop(second.present().await.unwrap());
+    let approved = second
+        .present()
+        .await
+        .unwrap()
+        .finish(Button::Bind)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        approved,
+        Outcome::Closed {
+            state: RequestState::Allowed,
+            receipt: Some(_),
+            ..
+        }
+    ));
+    let claim = second.claim().to_owned();
+    let request = second.request().to_owned();
+    app.acknowledge(&request, &approved).await.unwrap();
+    second.invalidate();
+    end(b);
+    assert_eq!(second.confirmed_exit().await, approved);
+    let roles = observer
+        .call(Call::of::<CrewRoles>(&ListRoles {
+            scope: Some(scope()),
+            presets: None,
+        }))
+        .await
+        .unwrap()
+        .into_result::<CrewRoles>()
+        .unwrap();
+    let holder = roles
+        .roles
+        .into_iter()
+        .find(|r| r.name == "engineer")
+        .unwrap()
+        .holder
+        .unwrap();
+    let resumed = Session::prepare(
+        app,
+        "engineer".into(),
+        Start::Resume {
+            claim,
+            request,
+            holder,
+        },
+    )
+    .await
+    .unwrap();
+    let c = child();
+    resumed.record_process(Some(c.id())).await.unwrap();
+    resumed.activate().unwrap();
+    assert!(resumed.present().await.is_err());
+    resumed.invalidate();
+    end(c);
+    assert_eq!(resumed.confirmed_exit().await, approved);
+}

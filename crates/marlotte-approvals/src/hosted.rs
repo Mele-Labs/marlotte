@@ -2,6 +2,7 @@
 //! A missing reply, lost window or broken socket is not evidence of exit.
 pub mod decision;
 mod pending;
+pub mod session;
 use crate::{Approvals, Outcome};
 use marlotte_engine_api::{
     AuthorityDecide, AuthorityRequests, CatalogueList, CrewClaimHosted, CrewRoles,
