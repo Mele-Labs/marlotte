@@ -122,6 +122,7 @@ pub enum Outcome {
     Unknown,
     /// What the Engine recorded. Do not infer which caller decided from the state.
     Closed {
+        request: String,
         state: RequestState,
         receipt: Option<String>,
     },
@@ -294,6 +295,7 @@ impl Approvals {
     pub async fn reconcile(&self, id: &str) -> Outcome {
         match self.find(id).await {
             Ok(row) if row.state != RequestState::Pending => Outcome::Closed {
+                request: row.request,
                 state: row.state,
                 receipt: row.receipt,
             },
@@ -308,13 +310,14 @@ impl Approvals {
 
     /// Discard a marker only after presentation and a matching terminal reread.
     pub async fn acknowledge(&self, id: &str, shown: &Outcome) -> Result<(), Outcome> {
-        if !matches!(shown, Outcome::Closed { .. }) || !self.attempts.pending()?.contains(id) {
+        if !matches!(shown, Outcome::Closed { request, .. } if request == id) {
             return Err(Outcome::Unknown);
         }
+        let marker = self.attempts.marker(id)?;
         if &self.reconcile(id).await != shown {
             return Err(Outcome::Unknown);
         }
-        self.attempts.clear(id)
+        self.attempts.clear(id, &marker)
     }
 
     /// Reserve before preflight so even a suspended second window cannot
@@ -327,11 +330,15 @@ impl Approvals {
         if shown.ship != self.ship {
             return Outcome::Changed;
         }
-        if let Choice::Compare(code) = &choice {
-            if comparison_code(code).as_ref() != shown.code.as_ref() || shown.code.is_none() {
-                return Outcome::CodeMismatch;
-            }
-        }
+        let choice = match choice {
+            Choice::Compare(code) => match comparison_code(&code) {
+                Some(canonical) if Some(&canonical) == shown.code.as_ref() => {
+                    Choice::Compare(canonical)
+                }
+                _ => return Outcome::CodeMismatch,
+            },
+            Choice::Decline => Choice::Decline,
+        };
         let reservation = match self.attempts.reserve(&shown.request) {
             Ok(file) => file,
             Err(e) => return e,
@@ -345,7 +352,11 @@ impl Approvals {
             return outcome;
         }
         if let Some(outcome) = preflight {
-            return self.attempts.clear(&shown.request).err().unwrap_or(outcome);
+            return self
+                .attempts
+                .clear(&shown.request, &reservation)
+                .err()
+                .unwrap_or(outcome);
         }
         let key = Some(format!("owner-card-{}", shown.request));
         let result = match choice {
@@ -391,12 +402,13 @@ impl Approvals {
         };
         match result {
             Ok((state, receipt)) => Outcome::Closed {
+                request: shown.request,
                 state,
                 receipt: Some(receipt),
             },
             Err(Outcome::Refused) => self
                 .attempts
-                .clear(&shown.request)
+                .clear(&shown.request, &reservation)
                 .err()
                 .unwrap_or(Outcome::Refused),
             Err(e) => e,
@@ -491,5 +503,31 @@ mod review_tests {
         assert!(!can(&row));
         row.facts = None;
         assert!(!can(&row));
+    }
+}
+
+#[cfg(test)]
+mod acknowledgment {
+    use super::*;
+    #[tokio::test]
+    async fn receiptless_expiry_cannot_acknowledge_a_different_request() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
+        Approvals::enroll(&base, "fixture").unwrap();
+        let app = Approvals::open(EngineClient::at(&base), "fixture".into(), &base).unwrap();
+        let a = "rq_01MACT9GYVKCJDC88FQSJQ7GS2";
+        let b = "rq_01MACT9GYVKCJDC88FQSJQ7GS3";
+        app.attempts.reserve(a).unwrap();
+        app.attempts.reserve(b).unwrap();
+        let expired = |id: &str| Outcome::Closed {
+            request: id.to_owned(),
+            state: RequestState::Expired,
+            receipt: None,
+        };
+        assert_ne!(expired(a), expired(b));
+        assert_eq!(app.acknowledge(b, &expired(a)).await, Err(Outcome::Unknown));
+        assert_eq!(app.outstanding().unwrap(), [a, b]);
     }
 }

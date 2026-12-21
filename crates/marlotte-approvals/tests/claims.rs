@@ -189,7 +189,8 @@ async fn recover_by_reading_the_decision_and_never_resend() {
             &result,
             Outcome::Closed {
                 state: RequestState::Allowed,
-                receipt: Some(_)
+                receipt: Some(_),
+                ..
             }
         ),
         "{result:?}"
@@ -199,6 +200,39 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         reopened.acknowledge(&id, &Outcome::Unknown).await,
         Err(Outcome::Unknown)
     );
+    // Suspend the read after the app opens the marker. Replacing that file
+    // must not let the old acknowledgment erase the replacement.
+    let relay = UnixListener::bind(relay_home.join("held.sock")).unwrap();
+    std::fs::rename(relay_home.join("held.sock"), relay_home.join("fleet.sock")).unwrap();
+    let held = Approvals::open(
+        EngineClient::at(&relay_home)
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
+        "fixture".into(),
+        &root,
+    )
+    .unwrap();
+    let marker = root.join("claim-attempts-v1-fixture").join(&id);
+    let replace = async {
+        let (mut from_app, _) = relay.accept().await.unwrap();
+        std::fs::rename(&marker, root.join("previous")).unwrap();
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&marker)
+            .unwrap();
+        let mut to_engine = UnixStream::connect(observer.socket_path()).await.unwrap();
+        copy_bidirectional(&mut from_app, &mut to_engine)
+            .await
+            .unwrap();
+    };
+    let check = async { tokio::join!(held.acknowledge(&id, &result), replace) };
+    let (attempt, _) = tokio::time::timeout(Duration::from_secs(5), check)
+        .await
+        .unwrap();
+    assert_eq!(attempt, Err(Outcome::Storage));
+    assert!(marker.exists());
     reopened.acknowledge(&id, &result).await.unwrap();
     assert!(open().outstanding().unwrap().is_empty());
     assert!(reopened.outside().await.unwrap().is_empty());
@@ -247,7 +281,8 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         decision,
         Outcome::Closed {
             state: RequestState::Allowed,
-            receipt: Some(_)
+            receipt: Some(_),
+            ..
         }
     ));
     assert_eq!(open().reconcile(&replacing).await, decision);

@@ -95,16 +95,7 @@ impl Attempts {
             if !request(name) {
                 return Err(Outcome::Storage);
             }
-            let file = File::from(
-                openat(
-                    &self.dir,
-                    name,
-                    OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                    Mode::empty(),
-                )
-                .map_err(|_| Outcome::Storage)?,
-            );
-            checked(&file, false)?;
+            self.marker(name)?;
             ids.insert(name.to_owned());
         }
         Ok(ids)
@@ -149,11 +140,32 @@ impl Attempts {
         Ok(())
     }
 
-    pub(super) fn clear(&self, id: &str) -> Result<(), Outcome> {
+    pub(super) fn marker(&self, id: &str) -> Result<File, Outcome> {
         if !request(id) {
             return Err(Outcome::Storage);
         }
         self.verify()?;
+        let file = File::from(
+            openat(
+                &self.dir,
+                id,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )
+            .map_err(|_| Outcome::Storage)?,
+        );
+        checked(&file, false)?;
+        Ok(file)
+    }
+
+    pub(super) fn clear(&self, id: &str, marker: &File) -> Result<(), Outcome> {
+        if !request(id) {
+            return Err(Outcome::Storage);
+        }
+        // Each client holds an independent descriptor. Serialize the final
+        // identity check and removal even if both windows saw the same receipt.
+        marker.try_lock().map_err(|_| Outcome::Storage)?;
+        self.still_reserved(id, marker)?;
         unlinkat(&self.dir, id, AtFlags::empty()).map_err(|_| Outcome::Storage)?;
         self.dir.sync_all().map_err(|_| Outcome::Storage)
     }
@@ -214,7 +226,7 @@ mod tests {
         symlink(&old, &a.path).unwrap();
         assert!(Attempts::open(&path, SHIP, false).is_err());
         assert!(a.still_reserved(ID, &held).is_err());
-        assert!(a.clear(ID).is_err());
+        assert!(a.clear(ID, &held).is_err());
         assert!(old.join(ID).exists());
         fs::remove_file(&a.path).unwrap();
         fs::rename(&old, &a.path).unwrap();
