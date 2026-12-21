@@ -65,6 +65,11 @@ fn card(row: &Row<'_>, owner: bool, observer: bool) -> Result<RequestShown, Engi
         result.conditions = fact("conditions")?;
         result.subject = fact("subject")?;
         result.subject_digest = optional("subject_digest")?;
+        if !owner {
+            if let Some(subject) = result.subject.as_mut() {
+                super::authority::hide_bind_code(subject);
+            }
+        }
         result.reason = optional("reason")?;
         result.decided_by = optional("decided_by")?;
         result.decided_at = time("decided_at")?;

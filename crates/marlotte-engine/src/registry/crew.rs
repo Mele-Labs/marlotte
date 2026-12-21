@@ -377,10 +377,13 @@ pub(crate) fn roles(ctx: &mut Ctx<'_>, input: ListRoles) -> Result<Roles, Engine
             .db
             .prepare(
                 "SELECT id, token_sha256, provider, harness, label, claimed_at FROM crew_claim
-                 WHERE role = ?1 AND state = 'pending' ORDER BY claimed_at, id",
+                 WHERE role = ?1 AND state = 'pending' AND EXISTS (
+                     SELECT 1 FROM authority_request q WHERE q.kind='bind' AND q.claim=crew_claim.id
+                       AND q.role=crew_claim.role AND q.state='pending' AND (q.not_after IS NULL OR q.not_after>?2)
+                 ) ORDER BY claimed_at, id",
             )
             .and_then(|mut stmt| {
-                stmt.query_map([&id], |r| {
+                stmt.query_map(rusqlite::params![id, ctx.now_unix()], |r| {
                     Ok(PendingClaim {
                         claim: r.get(0)?,
                         code: if owner { Some(code(&r.get::<_, String>(1)?)) } else { None },

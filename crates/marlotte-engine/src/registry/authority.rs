@@ -1896,6 +1896,16 @@ fn allow(ctx: &mut Ctx<'_>, req: &Req, input: &Decide, subject: Option<&Value>) 
     Ok(a.id)
 }
 
+/// A submitted comparison code is part of the exact stored input, but must not
+/// be relayed to the next holder via cards, history or the event stream.
+pub(crate) fn hide_bind_code(subject: &mut Value) {
+    if subject.get("op").and_then(Value::as_str) == Some("crew.bind") {
+        if let Some(input) = subject.get_mut("input").and_then(Value::as_object_mut) {
+            input.remove("code");
+        }
+    }
+}
+
 pub(crate) fn history(ctx: &mut Ctx<'_>, input: History) -> Result<HistoryPage, EngineError> {
     let mine = need_party(ctx, "authority.history")?;
     let role = match (&mine, &input.role) {
@@ -1905,7 +1915,7 @@ pub(crate) fn history(ctx: &mut Ctx<'_>, input: History) -> Result<HistoryPage, 
     };
     let since = input.since.as_deref().map(|t| parse_time("since", t)).transpose()?;
     let cursor = input.cursor.unwrap_or(0) as i64;
-    let entries: Vec<HistoryEntry> = ctx
+    let mut entries: Vec<HistoryEntry> = ctx
         .db
         .prepare(
             "SELECT seq, at, kind, role, capability, authorization, request, receipt, actor, data FROM authority_log
@@ -1930,6 +1940,13 @@ pub(crate) fn history(ctx: &mut Ctx<'_>, input: History) -> Result<HistoryPage, 
             .collect()
         })
         .internal()?;
+    if mine.is_some() {
+        for entry in &mut entries {
+            if let Some(subject) = entry.data.get_mut("subject") {
+                hide_bind_code(subject);
+            }
+        }
+    }
     let cursor = entries.last().map_or(input.cursor.unwrap_or(0), |e| e.seq);
     Ok(HistoryPage { entries, cursor })
 }

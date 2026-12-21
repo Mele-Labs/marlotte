@@ -1003,3 +1003,43 @@ fn request_cards_never_reuse_an_overdue_request_when_work_is_retried() {
         assert_eq!(cards["requests"][0]["request"], id);
     }
 }
+
+#[test]
+fn a_successor_cannot_recover_another_claim_code_in_nested_bind_inputs() {
+    let h = Home::new();
+    let (role, _, fm) = h.crew("first-mate", "fm");
+    h.crew("engineer", "previous");
+    let bind = claim(&h, SHIP, "engineer", "candidate");
+    let row = h.row(&role, "crew.bind").unwrap().0;
+    h.owner_call("authority.set_mode", json!({"authorization":row,"mode":"approval_required","reason":"Ask first."}), "mode");
+    refused(&h.call(&fm, "crew.bind", bind.clone(), Some("try")), ErrorCode::Refused, "approval_required");
+    let code = bind["code"].as_str().unwrap();
+    for op in ["authority.history", "authority.requests"] {
+        let read = |caller: &Caller| ok(h.call(caller, op, json!({}), None)).to_string();
+        assert!(read(&h.owner()).contains(code));
+        assert!(!read(&fm).contains(code));
+    }
+    h.owner_call("crew.bind", claim(&h, SHIP, "first-mate", "successor"), "switch");
+    let next = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"successor") }, Some(501));
+    for op in ["authority.history", "authority.requests"] {
+        let data = ok(h.call(&next, op, json!({}), None)).to_string();
+        assert!(data.contains(bind["claim"].as_str().unwrap()));
+        assert!(!data.contains(code));
+    }
+}
+
+#[test]
+fn a_delegated_binding_event_retains_the_claim_but_hides_the_submitted_code_from_crew() {
+    let h = Home::new();
+    let (_, _, fm) = h.crew("first-mate", "fm");
+    h.crew("engineer", "previous");
+    let bind = claim(&h, SHIP, "engineer", "candidate");
+    ok(h.call(&fm, "crew.bind", bind.clone(), Some("bind")));
+    let input = |caller: &Caller| {
+        let page = ok(h.call(caller, "events.since", json!({}), None));
+        let event = page["events"].as_array().unwrap().iter().find(|e| e["type"] == "authority.used" && e["data"]["op"] == "crew.bind").unwrap();
+        event["data"]["subject"]["input"].clone()
+    };
+    assert_eq!(input(&h.owner()), bind);
+    assert_eq!(input(&fm), json!({"claim":bind["claim"]}));
+}

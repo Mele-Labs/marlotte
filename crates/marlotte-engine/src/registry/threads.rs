@@ -527,6 +527,11 @@ impl Audience {
     /// `event` as this reader is shown it, when that differs: a pending claim's code goes to the owner only
     /// (review F2). A binding is not shown `crew.claimed` at all.
     pub fn redacted(&self, event: &marlotte_engine_api::Event) -> Option<marlotte_engine_api::Event> {
+        if *self != Audience::Owner && event.kind == "authority.used" && event.data.pointer("/subject/input/code").is_some() {
+            let mut redacted = event.clone();
+            super::authority::hide_bind_code(&mut redacted.data["subject"]);
+            return Some(redacted);
+        }
         if *self == Audience::Owner || event.kind != "crew.claimed" {
             return None;
         }

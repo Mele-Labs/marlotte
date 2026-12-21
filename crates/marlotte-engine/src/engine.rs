@@ -567,9 +567,9 @@ impl Engine {
             #[cfg(crew_messaging)]
             keep: false,
         };
-        // A claim can expire while waiting for the writer. Keep receipt arrival time unchanged.
+        // Claims and grants can expire while waiting for the writer. A binding can raise a request on any gated call. Keep receipt arrival time unchanged.
         #[cfg(crew_messaging)]
-        if matches!(op.name, "crew.bind" | "authority.decide") {
+        if caller.binding.is_some() || op.name.starts_with("crew.") || op.name.starts_with("authority.") {
             ctx.now = self.clock.now();
         }
         // A binding's call is checked against its role's authorizations in the transaction that would commit it.
@@ -847,6 +847,48 @@ mod tests {
             assert_eq!(reply.error.unwrap().details["reason"], json!("request_closed"));
             let n: i64 = engine.lock_db().query_row("SELECT COUNT(*) FROM crew_binding", [], |r| r.get(0)).unwrap();
             assert_eq!(n, 0);
+        }
+    }
+
+    #[cfg(crew_messaging)]
+    #[test]
+    fn waiting_for_the_writer_cannot_reveal_expired_claims_or_reuse_expired_approvals() {
+        use crate::registry::sha256_hex;
+        use marlotte_engine_api::{CallerKind, Credential};
+        use serde_json::json;
+        for op in ["crew.roles", "authority.requests", "settings.set"] {
+            let dir = tempfile::tempdir().unwrap();
+            let clock = Arc::new(crate::ManualClock::new(OffsetDateTime::now_utc()));
+            let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+            let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+            let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+            let session = Caller::socket(CallerKind::Agent, "session", Some(501));
+            let call = |op: &str, input: Value, caller: &Caller| engine.dispatch(Call::new(op, input).with_idempotency_key(op), caller);
+            let role = json!({"scope":{"ship":"marlotte"},"role":"first-mate","title":"First mate"});
+            assert!(call("crew.register", role, &owner).ok);
+            let claim = call("crew.claim", json!({
+                "scope":{"ship":"marlotte"}, "role":"first-mate", "provider":"Anthropic", "harness":"Claude Code",
+                "label":"test", "token_sha256":sha256_hex(b"fixture")
+            }), &session).result.unwrap();
+
+            let fm = Caller::presenting(Credential::Binding { token_sha256: sha256_hex(b"fixture") }, Some(501));
+            let settings = || call("settings.set", json!({"key":"retention.report_max_age_days","value":30}), &fm)
+                .error.unwrap().details["request"].clone();
+            let old = if op == "settings.set" {
+                assert!(call("crew.bind", json!({"claim":claim["claim"],"code":claim["code"]}), &owner).ok);
+                Some(settings())
+            } else {
+                None
+            };
+            *engine.before_write.lock().unwrap() = Some(Box::new(move || clock.advance(time::Duration::days(1))));
+            if let Some(old) = old {
+                let new = settings();
+                assert!(new.is_string() && old.is_string() && old != new);
+            } else if op == "crew.roles" {
+                assert_eq!(call(op, json!({}), &owner).result.unwrap()["roles"][0]["claims"], json!([]));
+            } else {
+                assert_eq!(call(op, json!({"state":"pending"}), &owner).result.unwrap()["requests"], json!([]));
+            }
         }
     }
 
