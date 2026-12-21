@@ -595,6 +595,10 @@ impl Engine {
         #[cfg(crew_messaging)]
         let attribution = ctx.attribution.clone();
         let outcome = ran.and_then(|result| {
+            #[cfg(crew_messaging)]
+            if op.mutating && (op.name.starts_with("authority.") || op.name == "crew.bind") {
+                crate::registry::preview::retire_changed(&mut ctx)?;
+            }
             #[allow(unused_mut)]
             let mut receipt = Receipt {
                 outcome: "ok".to_owned(),

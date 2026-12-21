@@ -1407,11 +1407,11 @@ fn only_the_owner_sees_the_claim_rules_and_neither_route_can_approve_changed_aut
         let entry = roster["roles"].as_array().unwrap().iter().find(|r|r["role"]["id"]==role).unwrap();
         assert_eq!(entry["waiting_for_approval"],false);
         let before = h.logged("authority.used");
-        refused(&h.call(&fm,"crew.bind",bind.clone(),Some("delegate")),ErrorCode::Refused,"request_changed");
+        refused(&h.call(&fm,"crew.bind",bind.clone(),Some("delegate")),ErrorCode::Refused,"request_closed");
         assert_eq!(h.logged("authority.used"),before);
         let answer = json!({"request":shown["request"],"answer":"allowed"});
         let (op,input) = if direct {("crew.bind",bind)} else {("authority.decide",answer)};
-        refused(&h.call(&h.owner(),op,input,Some("approve")),ErrorCode::Refused,"request_changed");
+        refused(&h.call(&h.owner(),op,input,Some("approve")),ErrorCode::Refused,if direct {"stale_epoch"} else {"request_closed"});
         assert_eq!(h.requests(&role,"superseded"),vec![shown["request"].as_str().unwrap()]);
         let live: String = h.db().query_row("SELECT id FROM crew_binding WHERE role=?1 AND ended_at IS NULL",[&role],|r|r.get(0)).unwrap();
         assert_eq!(live,holder);
@@ -1441,4 +1441,26 @@ fn new_role_preview_contains_only_the_defaults_the_binding_installs() {
         assert_eq!(rule["mode"],mode);
         assert_eq!(rule["held"],held);
     }
+}
+
+#[test]
+fn revoking_an_added_rule_cannot_revive_a_superseded_claim() {
+    let h = Home::new();
+    let (role, binding, holder) = h.crew("engineer","old");
+    let bind = claim(&h,SHIP,"engineer","new");
+    let id = h.requests(&role,"pending").pop().unwrap();
+    let grant = h.owner_call("authority.grant",json!({"role":role,"capability":"narrative.write",
+        "scope":format!("ship:{SHIP}"),"mode":"notify","reason":"Write a report."}),"grant");
+    let assert_closed = || {
+        assert_eq!(h.requests(&role,"superseded"),vec![id.clone()]);
+        let list = ok(h.call(&h.owner(),"authority.requests",json!({"state":"pending"}),None));
+        assert_eq!(list["requests"],json!([]));
+    };
+    assert_closed();
+    h.owner_call("authority.revoke", json!({"authorization":grant["authorization"]["id"],"reason":"Done."}),"undo");
+    assert_closed();
+    refused(&h.call(&h.owner(),"crew.bind",bind,Some("late")),ErrorCode::Refused,"stale_epoch");
+    refused(&h.call(&h.owner(),"authority.decide",json!({"request":id,"answer":"declined"}),Some("decline")),ErrorCode::Refused,"request_closed");
+    ok(h.call(&holder,"crew.release",json!({"binding":binding,"reason":"Done"}),Some("release")));
+    assert_closed();
 }

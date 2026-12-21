@@ -68,3 +68,22 @@ pub(crate) fn visible(
     let facts = raw.as_deref().and_then(|s| serde_json::from_str(s).ok());
     Ok(current(db, role_id, facts.as_ref(), now)?.is_some())
 }
+
+/// Close cards in the same transaction as the change, including cascades into
+/// other roles. Returning to an earlier set of rules must not revive a card.
+pub(crate) fn retire_changed(ctx: &mut Ctx<'_>) -> Result<(), EngineError> {
+    let ids = pending_requests(ctx.db, "kind='bind'", [])?;
+    for id in ids {
+        let Some(req) = request(ctx.db, &id)? else {
+            continue;
+        };
+        let facts = req
+            .facts
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok());
+        if current(ctx.db, &req.role, facts.as_ref(), ctx.now_unix())?.is_none() {
+            close(ctx, &req, "superseded", "engine")?;
+        }
+    }
+    Ok(())
+}

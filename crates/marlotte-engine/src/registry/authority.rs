@@ -1243,13 +1243,21 @@ pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &
     let (epoch, binding) = claim_holder(db, role_id)?;
     // A NULL binding in older requests does not prove that the role was vacant.
     let pin = digest(&preview::rules(db, &role, ctx.now_unix())?);
+    // Standing rules expire strictly after not_after. End the card at the first
+    // second its displayed eligibility could change, even without another write.
+    let next: Option<i64> = db.query_row(
+        "SELECT min(not_after) FROM authority_authorization WHERE role=?1 AND kind='standing'
+         AND revoked_at IS NULL AND not_after>=?2",
+        params![role_id,ctx.now_unix()], |r| r.get(0),
+    ).internal()?;
+    let deadline = (ctx.now_unix()+DAY).min(next.map_or(i64::MAX, |t| t.saturating_add(1)));
     let facts = json!({"vacant": binding.is_none(), "hosted": hosted, "rules_pin":pin});
     let now = ctx.now_unix();
     let id = format!("rq_{}", ulid(ctx.now));
     db.execute(
         "INSERT INTO authority_request (id, kind, role, capability, scope, epoch, claim, session, reason, not_after, created_at, binding, facts)
          VALUES (?1, 'bind', ?2, 'crew.bind', ?3, ?4, ?5, ?6, 'A session claimed the role.', ?7, ?8, ?9, ?10)",
-        params![id, role_id, format!("role:{role_id}"), epoch, claim, session.to_string(), now + DAY, now, binding, facts.to_string()],
+        params![id, role_id, format!("role:{role_id}"), epoch, claim, session.to_string(), deadline, now, binding, facts.to_string()],
     )
     .internal()?;
     let by = actor(ctx.caller);
