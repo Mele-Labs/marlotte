@@ -382,6 +382,28 @@ impl<'a> Hosting<'a> {
         expected_receipt: Option<&str>,
     ) -> Result<String, Outcome> {
         let file = Pending::published(self.0.client.home(), &self.0.ship, role, claim)?;
+        self.reconcile_locked(file, role, claim, request, expected_receipt, None)
+            .await
+    }
+
+    async fn reconcile_locked(
+        self,
+        file: Pending,
+        role: &str,
+        claim: &str,
+        request: &str,
+        expected_receipt: Option<&str>,
+        group: Option<u32>,
+    ) -> Result<String, Outcome> {
+        let check_group = || {
+            if let Some(expected) = group {
+                if file.recorded_group(&self.0.ship, role, claim, request)? != expected {
+                    return Err(Outcome::Changed);
+                }
+            }
+            Ok(())
+        };
+        check_group()?;
         file.require_stopped(&self.0.ship, role, claim, request)?;
         let receipt = match self.resolve(role, &file, Some((claim, request))).await {
             Err(Outcome::Closed {
@@ -397,6 +419,7 @@ impl<'a> Hosting<'a> {
         }
         // Keep the same credential lock through lookup and release. Release
         // rechecks both the process group and the reservation identifiers.
+        check_group()?;
         file.release(&self.0.ship, role, claim, request)?;
         Ok(receipt)
     }

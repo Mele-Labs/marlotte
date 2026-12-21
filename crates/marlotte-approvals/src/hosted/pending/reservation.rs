@@ -216,6 +216,19 @@ impl Pending {
         Ok(())
     }
 
+    pub(in crate::hosted) fn recorded_group(
+        &self,
+        ship: &str,
+        role: &str,
+        claim: &str,
+        request: &str,
+    ) -> Result<u32, Outcome> {
+        match self.process(ship, role, claim, request)? {
+            Process::Group(pid) => Ok(pid.as_raw_pid() as u32),
+            _ => Err(Outcome::Unknown),
+        }
+    }
+
     pub(in crate::hosted) fn require_stopped(
         &self,
         ship: &str,

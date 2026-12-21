@@ -217,6 +217,23 @@ impl NativeCrew {
             .receipt)
     }
     #[napi]
+    pub fn interrupted(&self, saved: Saved) -> napi::Result<Option<ExitProbe>> {
+        if saved.ship != self.host.scope().0
+            || !matches!(saved.role.as_str(), "first-mate" | "engineer")
+        {
+            return Err(fault(()));
+        }
+        saved.holder.checked()?;
+        Ok(self
+            .host
+            .interrupted(saved.role, saved.claim, saved.request)
+            .map_err(fault)?
+            .map(|probe| ExitProbe {
+                group: probe.group(),
+                probe: Lock::new(Some(probe)),
+            }))
+    }
+    #[napi]
     pub async fn prepare(&self, input: LaunchInput) -> napi::Result<Launch> {
         let LaunchInput {
             ship,
@@ -484,5 +501,36 @@ impl Decision {
             .acknowledge(&self.request, &out)
             .await
             .map_err(fault)
+    }
+}
+
+#[napi]
+pub struct ExitProbe {
+    group: u32,
+    probe: Lock<Option<marlotte_approvals::hosted::session::desktop::Interrupted>>,
+}
+
+#[napi]
+impl ExitProbe {
+    #[napi(getter)]
+    pub fn group(&self) -> u32 {
+        self.group
+    }
+
+    #[napi]
+    pub fn cancel(&self) -> napi::Result<()> {
+        self.probe.lock().map_err(fault)?.take();
+        Ok(())
+    }
+
+    #[napi]
+    pub async fn confirm_exit(&self) -> napi::Result<String> {
+        let guard = self
+            .probe
+            .lock()
+            .map_err(fault)?
+            .take()
+            .ok_or_else(|| fault(()))?;
+        guard.confirm_exit().await.map_err(fault)
     }
 }

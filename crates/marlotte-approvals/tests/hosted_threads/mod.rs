@@ -374,14 +374,17 @@ async fn exercise(case: Case) {
             .write_all(input.to_string().as_bytes())
             .unwrap();
         assert_eq!(worker.wait().unwrap().code(), Some(37));
+        let probe = || host.interrupted("engineer".into(), claim.clone(), request.clone());
+        let live = probe().unwrap().unwrap();
+        assert_eq!(live.group(), inert.id());
+        assert!(probe().is_err());
+        assert!(live.confirm_exit().await.is_err());
         drop(inert.stdin.take());
         assert!(inert.wait().unwrap().success());
-        app.hosting()
-            .await
-            .unwrap()
-            .reconcile_current_stopped_slot("engineer", &claim, &request, None)
-            .await
-            .unwrap();
+        let stopped = probe().unwrap().unwrap();
+        assert_eq!(stopped.group(), inert.id());
+        assert!(stopped.confirm_exit().await.unwrap().starts_with("rc_"));
+        assert!(probe().unwrap().is_none());
     }
 
     // Resume the exact holder and settle by the saved key without resending.

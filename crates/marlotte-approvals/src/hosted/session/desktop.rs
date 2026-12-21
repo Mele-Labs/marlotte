@@ -8,7 +8,67 @@ pub struct DesktopHost {
     posts: Arc<Store>,
 }
 
+/// Keeps the publication locked while trusted main checks the process group.
+/// Dropping the probe leaves the reservation intact.
+pub struct Interrupted {
+    app: Arc<Approvals>,
+    posts: Arc<Store>,
+    file: super::super::Pending,
+    role: String,
+    claim: String,
+    request: String,
+    group: u32,
+}
+impl Interrupted {
+    pub fn group(&self) -> u32 {
+        self.group
+    }
+
+    /// Explicit Resume only, after main independently observed ESRCH.
+    /// Native checks the group again before and after reading the receipt.
+    pub async fn confirm_exit(self) -> Result<String, Outcome> {
+        self.posts.verify()?;
+        let host = self.app.hosting().await?;
+        self.posts.verify()?;
+        host.reconcile_locked(
+            self.file,
+            &self.role,
+            &self.claim,
+            &self.request,
+            None,
+            Some(self.group),
+        )
+        .await
+    }
+}
+
 impl DesktopHost {
+    pub fn interrupted(
+        &self,
+        role: String,
+        claim: String,
+        request: String,
+    ) -> Result<Option<Interrupted>, Outcome> {
+        use super::super::Pending;
+        self.verify()?;
+        let home = self.app.client.home();
+        let ship = &self.app.ship;
+        if Pending::recorded(home, ship, &role)?.is_none() {
+            return Ok(None);
+        }
+        let file = Pending::published(home, ship, &role, &claim)?;
+        let group = file.recorded_group(ship, &role, &claim, &request)?;
+        Ok(Some(Interrupted {
+            app: self.app.clone(),
+            posts: self.posts.clone(),
+            file,
+            role,
+            claim,
+            request,
+            group,
+        }))
+    }
+
     /// All paths come from trusted main. Use the supervisor's canonical
     /// hostDir, repository and existing worktree root, never renderer input.
     /// Enrollment is separate. Missing state must not be silently recreated.
