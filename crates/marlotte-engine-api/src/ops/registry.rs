@@ -127,6 +127,23 @@ pub struct Claimed {
     pub code: String,
 }
 
+/// Owner channel only. The digest is computed in app main from its own
+/// launch credential. Never use the display code for recovery.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindHostedLaunch {
+    pub scope: Scope,
+    pub role: String,
+    pub token_sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HostedLaunch {
+    pub claim: String,
+    pub request: String,
+}
+
 /// Exact pending launch being retired by the trusted desktop host.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -232,6 +249,10 @@ operation!(
 operation!(
     /// Owner attestation for an explicit app launch. Never accept a credential hash supplied by a child.
     CrewClaimHosted, "crew.claim_hosted", 1, None, true, ClaimRole, Claimed
+);
+operation!(
+    /// Recover exact identifiers after a lost hosted claim reply. No launch or approval.
+    CrewLookupHosted, "crew.lookup_hosted", 1, None, false, FindHostedLaunch, HostedLaunch
 );
 operation!(
     /// App main reports the exit of its own pending hosted launch. Never releases a binding.

@@ -459,6 +459,41 @@ pub(crate) fn claim_hosted(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claime
     record_claim(ctx, input, true)
 }
 
+/// A lookup is never a second attempt. Resolve the original launch even after
+/// retirement, then read its effective outcome through authority.requests.
+pub(crate) fn lookup_hosted(
+    ctx: &mut Ctx<'_>,
+    input: marlotte_engine_api::FindHostedLaunch,
+) -> Result<marlotte_engine_api::HostedLaunch, EngineError> {
+    if !super::authority::is_owner(ctx.caller) {
+        return Err(super::authority::owner_only("crew.lookup_hosted"));
+    }
+    slug("scope.ship", &input.scope.ship)?;
+    slug("role", &input.role)?;
+    token_hash("token_sha256", &input.token_sha256)?;
+    let mut stmt = ctx.db.prepare(
+        "SELECT c.id,q.id,json_type(q.facts,'$.hosted') IS 'true'
+         FROM crew_claim c JOIN crew_role r ON r.id=c.role
+         JOIN authority_request q ON q.claim=c.id
+         WHERE r.ship=?1 AND r.name=?2 AND c.token_sha256=?3
+           AND q.kind='bind' AND q.role=c.role LIMIT 2"
+    ).internal()?;
+    let mut rows = stmt.query(params![input.scope.ship, input.role, input.token_sha256]).internal()?;
+    let missing = || EngineError::not_found("No unique hosted launch was found. The launch outcome remains unknown.");
+    let row = rows.next().internal()?.ok_or_else(missing)?;
+    if !row.get::<_,bool>(2).internal()? {
+        return Err(missing());
+    }
+    let ids = marlotte_engine_api::HostedLaunch {
+        claim: row.get(0).internal()?,
+        request: row.get(1).internal()?,
+    };
+    if rows.next().internal()?.is_some() {
+        return Err(missing());
+    }
+    Ok(ids)
+}
+
 fn record_claim(ctx: &mut Ctx<'_>, input: ClaimRole, hosted: bool) -> Result<Claimed, EngineError> {
     slug("scope.ship", &input.scope.ship)?;
     slug("role", &input.role)?;

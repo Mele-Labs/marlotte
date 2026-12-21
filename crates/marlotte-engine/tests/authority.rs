@@ -1616,3 +1616,65 @@ fn hosted_exit_preserves_unknown_provenance_obsolete_previews_and_stale_holders(
         assert!(h.requests(&role, "withdrawn").is_empty());
     }
 }
+
+#[test]
+fn lookup_hosted_needs_the_full_identity_and_discloses_no_digest() {
+    let h = Home::new();
+    let (_, _, agent) = h.crew("engineer", "old");
+    let owner = h.owner();
+    let op = "crew.lookup_hosted";
+    let digest = sha256_hex(b"new");
+    let input = json!({"scope":{"ship":SHIP},"role":"engineer","token_sha256":digest});
+    let lookup = |who:&Caller, query:Value| {
+        let reply = h.call(who, op, query, None);
+        assert!(!json!(&reply).to_string().contains(&digest));
+        reply
+    };
+    assert!(!lookup(&owner, input.clone()).ok);
+    let launch = hosted(&h,"engineer","new");
+    let card = launch_exit(&h,"engineer",&launch);
+    let ids = json!({"claim":launch["claim"],"request":card["request"]});
+    let fake = Caller::socket(marlotte_engine::api::CallerKind::Person,"owner",Some(501));
+    let app = Caller::socket(marlotte_engine::api::CallerKind::App,"observer",Some(501));
+    for who in [&fake,&app,&agent] {
+        assert!(!lookup(who,input.clone()).ok);
+    }
+    for (field,wrong) in [
+        ("scope",json!({"ship":"other"})),
+        ("role",json!("other")),
+        ("token_sha256",json!(format!("{}{}", &digest[..8], "a".repeat(56)))),
+        ("token_sha256",launch["code"].clone()),
+    ] {
+        let mut q = input.clone();
+        q[field] = wrong;
+        assert!(!lookup(&owner,q).ok);
+    }
+    assert_eq!(ok(lookup(&owner,input.clone())),ids);
+    let later = hosted(&h,"engineer","later");
+    assert_eq!(ok(lookup(&owner,input.clone())),ids);
+    h.owner_call("crew.bind",later,"approved");
+    assert_eq!(ok(lookup(&owner,input.clone())),ids);
+    let outside = claim(&h,SHIP,"engineer","outside");
+    let mut other = input.clone();
+    other["token_sha256"] = json!(sha256_hex(b"outside"));
+    assert!(!lookup(&owner,other).ok);
+    h.owner_call("crew.bind",outside,"outside-bind");
+    let Home {dir,clock,engine}=h;
+    drop(engine);
+    let reopened=Engine::open_with_clock(dir.path(),clock).unwrap();
+    assert_eq!(ok(reopened.dispatch(Call::new(op,input),&owner)),ids);
+}
+
+#[test]
+fn lookup_hosted_does_not_choose_between_duplicate_requests() {
+    let h = Home::new();
+    h.crew("engineer","old");
+    let launch=hosted(&h,"engineer","a");
+    let db = h.db();
+    db.execute("INSERT INTO authority_request (id,kind,role,claim,created_at,not_after,binding,epoch,facts)
+        SELECT 'rq_extra',kind,role,claim,created_at,not_after,binding,epoch,facts
+        FROM authority_request WHERE claim=?1",[launch["claim"].as_str().unwrap()]).unwrap();
+    let query=json!({"scope":{"ship":SHIP},"role":"engineer","token_sha256":sha256_hex(b"a")});
+    let reply=h.call(&h.owner(),"crew.lookup_hosted",query,None);
+    assert!(!reply.ok && reply.result.is_none());
+}
