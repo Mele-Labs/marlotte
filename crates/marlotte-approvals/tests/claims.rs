@@ -1700,6 +1700,30 @@ async fn native_sessions_own_their_decisions_until_stop() {
         }
     ));
 
+    // Exchange the published file for a byte-identical private copy after
+    // registration. Restoring the original cannot reactivate a failed gate.
+    let swapped = launch(Role::Engineer).await.unwrap();
+    let c = child();
+    swapped.record_process(Some(c.id())).await.unwrap();
+    let file = home
+        .join("bindings")
+        .join(format!("{}.token", swapped.claim()));
+    let held = file.with_extension("held");
+    std::fs::rename(&file, &held).unwrap();
+    std::fs::copy(&held, &file).unwrap();
+    assert_eq!(swapped.activate(), Err(Outcome::Storage));
+    std::fs::rename(&held, &file).unwrap();
+    assert_eq!(swapped.activate(), Err(Outcome::Changed));
+    assert!(swapped.present().await.is_err());
+    end(c);
+    assert!(matches!(
+        swapped.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+
     // A lost registration acknowledgement must not let a live child activate,
     // and must not abandon the process guard needed to settle its exit.
     let pending = launch(Role::Engineer).await.unwrap();
@@ -1819,6 +1843,29 @@ async fn native_sessions_own_their_decisions_until_stop() {
         .unwrap()
         .holder
         .unwrap();
+    // A resumed launch has no approval prompt. It still verifies the
+    // original private file when a second name appears after registration.
+    let linked = Session::prepare(
+        app.clone(),
+        "engineer".into(),
+        Start::Resume {
+            claim: claim.clone(),
+            request: request.clone(),
+            holder: holder.clone(),
+        },
+    )
+    .await
+    .unwrap();
+    let c = child();
+    linked.record_process(Some(c.id())).await.unwrap();
+    let alias = home.join("test-alias");
+    std::fs::hard_link(home.join("bindings").join(format!("{claim}.token")), &alias).unwrap();
+    assert_eq!(linked.activate(), Err(Outcome::Storage));
+    std::fs::remove_file(alias).unwrap();
+    assert_eq!(linked.activate(), Err(Outcome::Changed));
+    end(c);
+    assert_eq!(linked.confirmed_exit().await, approved);
+
     let resumed = Session::prepare(
         app,
         "engineer".into(),

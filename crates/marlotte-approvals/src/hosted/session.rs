@@ -61,6 +61,9 @@ struct Gate {
     active: bool,
     submitted: bool,
     spawned: bool,
+    // Only the worker retains the lock. Activation must check its original
+    // open file even if a replacement has the same name and permissions.
+    publication: std::sync::Weak<super::Pending>,
     stop: Option<Stop>,
     pending: Option<Slot>,
 }
@@ -151,6 +154,18 @@ impl Session {
         let mut gate = self.gate.lock().map_err(|_| Outcome::Unknown)?;
         if gate.active || gate.stopped || !gate.spawned || self.send.is_closed() {
             return Err(Outcome::Changed);
+        }
+        if let Err(e) = gate
+            .publication
+            .upgrade()
+            .ok_or(Outcome::Changed)
+            .and_then(|file| file.verify())
+        {
+            gate.stopped = true;
+            if let Some(stop) = &gate.stop {
+                stop.invalidate();
+            }
+            return Err(e);
         }
         if let Some(stop) = &gate.stop {
             stop.activate()?;
@@ -256,6 +271,7 @@ async fn run(
     let Some(Command::Record(pid, ack)) = rx.recv().await else {
         return Err(Outcome::Unknown);
     };
+    let publication = Arc::downgrade(published.0.lock.as_ref().ok_or(Outcome::Changed)?);
     let (mut process, stop) = match pid {
         Some(pid) if !published.0.resumed => {
             let (registered, stop) = published.register_for_review(pid)?;
@@ -266,6 +282,7 @@ async fn run(
     };
     {
         let mut g = gate.lock().map_err(|_| Outcome::Unknown)?;
+        g.publication = publication;
         g.stop = stop;
         if g.stopped {
             if let Some(s) = &g.stop {

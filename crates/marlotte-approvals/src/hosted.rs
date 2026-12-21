@@ -21,7 +21,7 @@ pub struct HostedExit<'a> {
     input: WithdrawHosted,
     // Keep the credential locked until the local host relinquishes its guard.
     // Legacy track() has no local credential and cannot assert this exclusion.
-    lock: Option<Pending>,
+    lock: Option<std::sync::Arc<Pending>>,
     resumed: bool,
 }
 
@@ -234,7 +234,7 @@ impl<'a> Launch<'a> {
             &guard.input.request,
         )?;
         let (path, file) = self.file.publish(&guard.input.claim)?;
-        guard.lock = Some(file);
+        guard.lock = Some(file.into());
         Ok((path, Published(guard)))
     }
 }
@@ -356,7 +356,7 @@ impl<'a> Hosting<'a> {
                 claim: claim.into(),
                 request: request.into(),
             },
-            lock: Some(file),
+            lock: Some(file.into()),
             resumed: true,
         }))
     }
@@ -508,7 +508,7 @@ impl<'a> Hosting<'a> {
         if let Some((claim, request)) = expected {
             file.require_reservation(&self.0.ship, role, claim, request)?;
         }
-        guard.lock = Some(file);
+        guard.lock = Some(file.into());
         Ok(guard)
     }
 
