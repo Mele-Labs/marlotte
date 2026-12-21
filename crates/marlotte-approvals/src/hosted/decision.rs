@@ -191,6 +191,14 @@ impl Prompt<'_, '_> {
     }
     /// Only native button callbacks may consume this prompt. No default yes.
     pub async fn finish(self, button: Button) -> Option<Outcome> {
+        self.finish_checked(button, || Ok(())).await
+    }
+
+    pub(super) async fn finish_checked(
+        self,
+        button: Button,
+        check: impl FnOnce() -> Result<(), Outcome>,
+    ) -> Option<Outcome> {
         let answer = match button {
             Button::Cancel => return None,
             Button::Decline => Answer::Declined,
@@ -202,6 +210,7 @@ impl Prompt<'_, '_> {
         Some(
             app.submit(self.claim.0, Submission::Decide(answer), || {
                 live.check()?;
+                check()?;
                 live.gate
                     .compare_exchange(OPEN, SENT, SeqCst, SeqCst)
                     .map(|_| ())

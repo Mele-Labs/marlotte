@@ -89,7 +89,7 @@ impl Store {
         store.verify()?;
         Ok(store)
     }
-    fn verify(&self) -> Result<(), Outcome> {
+    pub(in crate::hosted::session) fn verify(&self) -> Result<(), Outcome> {
         checked(&self.base, true)?;
         same(&self.base, self.path.parent().ok_or(Outcome::Storage)?)?;
         checked(&self.dir, true)?;

@@ -9,6 +9,7 @@ use marlotte_engine_api::RoleHolder;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot, OwnedMutexGuard};
 
+pub mod desktop;
 pub mod threads;
 
 pub enum Start {
@@ -59,6 +60,8 @@ impl Drop for Review {
 
 #[derive(Default)]
 struct Gate {
+    // Desktop launches require the enrolled outbox throughout the session.
+    required_posts: Option<Arc<threads::outbox::Store>>,
     stopped: bool,
     active: bool,
     submitted: bool,
@@ -73,6 +76,16 @@ struct Gate {
 }
 
 impl Gate {
+    fn check_store(&mut self) -> Result<(), Outcome> {
+        if let Some(store) = &self.required_posts {
+            if let Err(e) = store.verify() {
+                self.invalidate();
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
     fn invalidate(&mut self) {
         self.stopped = true;
         if let Some(stop) = &self.stop {
@@ -110,17 +123,31 @@ impl Session {
     /// The caller supplies trusted connector settings and the enrolled client.
     /// No credential, launch path or process ID is returned to the renderer.
     pub async fn prepare(app: Arc<Approvals>, role: String, start: Start) -> Result<Self, Outcome> {
-        let posts = threads::outbox::Store::open(&app, false).ok().map(Arc::new);
+        Self::prepare_inner(app, role, start, None).await
+    }
+
+    async fn prepare_inner(
+        app: Arc<Approvals>,
+        role: String,
+        start: Start,
+        required_posts: Option<Arc<threads::outbox::Store>>,
+    ) -> Result<Self, Outcome> {
+        let posts = required_posts
+            .clone()
+            .or_else(|| threads::outbox::Store::open(&app, false).ok().map(Arc::new));
         let home = app.client.home().to_owned();
         let ship = app.ship.clone();
         let role_name = role.clone();
-        let gate = Arc::new(Mutex::new(Gate::default()));
+        let gate = Arc::new(Mutex::new(Gate {
+            required_posts: required_posts.clone(),
+            ..Gate::default()
+        }));
         let control = gate.clone();
         let (send, rx) = mpsc::channel(1);
         let (ready, wait) = oneshot::channel();
         let (accept, accepted) = oneshot::channel();
         let task = tokio::spawn(async move {
-            let result = prepare(&app, &role, start).await;
+            let result = prepare(&app, &role, start, required_posts.as_deref()).await;
             let (claim, request, published) = match result {
                 Ok(value) => value,
                 Err(e) => return e,
@@ -193,6 +220,7 @@ impl Session {
             gate.invalidate();
             return Err(e);
         }
+        gate.check_store()?;
         if let Some(stop) = &gate.stop {
             stop.activate()?;
         }
@@ -212,7 +240,8 @@ impl Session {
             .try_lock_owned()
             .map_err(|_| Outcome::Changed)?;
         {
-            let g = self.gate.lock().map_err(|_| Outcome::Unknown)?;
+            let mut g = self.gate.lock().map_err(|_| Outcome::Unknown)?;
+            g.check_store()?;
             if !g.active || g.stopped || g.stop.is_none() {
                 return Err(Outcome::Changed);
             }
@@ -246,8 +275,12 @@ async fn prepare<'a>(
     app: &'a Approvals,
     role: &str,
     start: Start,
+    required: Option<&threads::outbox::Store>,
 ) -> Result<(String, String, Published<'a>), Outcome> {
     let host = app.hosting().await?;
+    if let Some(store) = required {
+        store.verify()?;
+    }
     let (claim, request, published) = match start {
         Start::Fresh {
             provider,
@@ -269,7 +302,8 @@ async fn prepare<'a>(
             (claim, request, published)
         }
     };
-    if !matches!(super::Hosting(app).reservation(role),Ok(Some((ref c, ref r))) if c==&claim && r==&request)
+    if required.is_some_and(|store| store.verify().is_err())
+        || !matches!(super::Hosting(app).reservation(role),Ok(Some((ref c, ref r))) if c==&claim && r==&request)
     {
         if let Ok(guard) = published.never_spawned() {
             let _ = guard.confirmed_exit().await;
@@ -339,7 +373,7 @@ async fn run(
                 let slot = Arc::new(Mutex::new(Some(answer)));
                 {
                     let mut g = gate.lock().map_err(|_| Outcome::Unknown)?;
-                    if g.stopped {
+                    if g.stopped || g.check_store().is_err() {
                         let _ = tx.send(Err(Outcome::Changed));
                         continue;
                     }
@@ -351,7 +385,12 @@ async fn run(
                     _exclusive: permit,
                 }));
                 if let Ok((button, reply)) = receive.await {
-                    let _ = reply.send(prompt.finish(button).await);
+                    let result = prompt
+                        .finish_checked(button, || {
+                            gate.lock().map_err(|_| Outcome::Unknown)?.check_store()
+                        })
+                        .await;
+                    let _ = reply.send(result);
                 }
                 gate.lock().map_err(|_| Outcome::Unknown)?.pending = None;
             }

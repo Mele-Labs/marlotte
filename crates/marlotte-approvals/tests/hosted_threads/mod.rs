@@ -3,7 +3,7 @@ use marlotte_approvals::{
     enrollment::{Button as Add, Review, Role},
     hosted::{
         decision::Button,
-        session::{Session, Start},
+        session::{desktop::DesktopHost, Session, Start},
     },
 };
 use marlotte_engine_api::{CrewRoles, ListRoles, MessageKind, RoleHolder};
@@ -11,22 +11,22 @@ use marlotte_engine_client::bound_thread::{SubscriptionError, ThreadWake};
 use serde_json::json;
 use std::{os::unix::process::CommandExt, sync::Arc};
 
-async fn start(app: &Arc<Approvals>, role: Role) -> (Session, Child, Outcome) {
+async fn pending(app: &Arc<Approvals>, host: &DesktopHost, role: Role) -> (Session, Child) {
     let Review::Missing(card) = app.review_role(role).await.unwrap() else {
         panic!()
     };
     card.finish(Add::Register).await.unwrap().unwrap();
-    let session = Session::prepare(
-        app.clone(),
-        role.name().into(),
-        Start::Fresh {
-            provider: "fixture".into(),
-            harness: "synthetic".into(),
-            label: "same label".into(),
-        },
-    )
-    .await
-    .unwrap();
+    let session = host
+        .prepare(
+            role.name().into(),
+            Start::Fresh {
+                provider: "fixture".into(),
+                harness: "synthetic".into(),
+                label: "same label".into(),
+            },
+        )
+        .await
+        .unwrap();
     let child = Command::new("/bin/cat")
         .env_clear()
         .process_group(0)
@@ -36,6 +36,11 @@ async fn start(app: &Arc<Approvals>, role: Role) -> (Session, Child, Outcome) {
         .unwrap();
     session.record_process(Some(child.id())).await.unwrap();
     session.activate().unwrap();
+    (session, child)
+}
+
+async fn start(app: &Arc<Approvals>, host: &DesktopHost, role: Role) -> (Session, Child, Outcome) {
+    let (session, child) = pending(app, host, role).await;
     let approved = session
         .present()
         .await
@@ -76,16 +81,29 @@ async fn holder(observer: &EngineClient, name: &str) -> RoleHolder {
 #[tokio::test]
 #[ignore = "requires sibling crew daemon, disposable home and inert children"]
 async fn exchange_and_stop() {
-    exercise(false).await
+    exercise(Case::Exchange).await
 }
 
 #[tokio::test]
 #[ignore = "slow, withholds the daemon reply past the real client deadline"]
 async fn timeout_after_commit() {
-    exercise(true).await
+    exercise(Case::Timeout).await
 }
 
-async fn exercise(with_timeout: bool) {
+#[tokio::test]
+#[ignore = "requires sibling crew daemon, disposable home and inert child"]
+async fn changed_store_during_review() {
+    exercise(Case::Review).await
+}
+
+enum Case {
+    Exchange,
+    Timeout,
+    Review,
+}
+
+async fn exercise(case: Case) {
+    let with_timeout = matches!(case, Case::Timeout);
     let dir = tempfile::Builder::new()
         .prefix("ma-")
         .tempdir_in("/tmp")
@@ -106,7 +124,56 @@ async fn exercise(with_timeout: bool) {
         )
         .unwrap(),
     );
+    let parent = root.parent().unwrap();
+    let repo = parent.join("project");
+    let worktrees = parent.join("worktrees");
+    std::fs::create_dir(&repo).unwrap();
+    std::fs::create_dir(&worktrees).unwrap();
+    let open = || DesktopHost::open(app.clone(), &root, &repo, &worktrees);
+    assert!(open().is_err());
     app.enroll_posts().unwrap();
+    let host = open().unwrap();
+    if matches!(case, Case::Review) {
+        let (session, mut child) = pending(&app, &host, Role::Engineer).await;
+        let sheet = session.present().await.unwrap();
+        let folder = root.join("thread-posts-v1-fixture");
+        std::fs::rename(&folder, root.join("saved")).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            .unwrap();
+        assert!(matches!(
+            sheet.finish(Button::Bind).await,
+            Ok(Some(Outcome::Storage))
+        ));
+        assert!(session.present().await.is_err());
+        let rows = observer
+            .call(Call::of::<CrewRoles>(&ListRoles {
+                scope: Some(scope()),
+                presets: None,
+            }))
+            .await
+            .unwrap()
+            .into_result::<CrewRoles>()
+            .unwrap()
+            .roles;
+        assert!(rows
+            .iter()
+            .find(|r| r.name == "engineer")
+            .unwrap()
+            .holder
+            .is_none());
+        drop(child.stdin.take());
+        assert!(child.wait().unwrap().success());
+        assert!(matches!(
+            session.confirmed_exit().await,
+            Outcome::Closed {
+                state: RequestState::Withdrawn,
+                receipt: Some(_),
+                ..
+            }
+        ));
+        return;
+    }
     let voyage = "crew-test";
     let record = json!({"voyage":voyage,"kind":"voyage","level":"recorded",
             "body":{"title":"Hosted","goal":"Exchange","status":"open"}});
@@ -117,8 +184,8 @@ async fn exercise(with_timeout: bool) {
         .await
         .unwrap();
     assert!(recorded.ok);
-    let (mate, mut a, ma) = start(&app, Role::FirstMate).await;
-    let (eng, mut b, ea) = start(&app, Role::Engineer).await;
+    let (mate, mut a, ma) = start(&app, &host, Role::FirstMate).await;
+    let (eng, mut b, ea) = start(&app, &host, Role::Engineer).await;
     let m = holder(&observer, "first-mate").await;
     let e = holder(&observer, "engineer").await;
     assert!(mate
@@ -137,7 +204,7 @@ async fn exercise(with_timeout: bool) {
         .conversation("other", "first-mate", id, &e)
         .await
         .is_err());
-    let previous = eng.messaging(&e);
+    let previous = eng.desktop_messaging(&e).unwrap();
     let to = previous
         .conversation(voyage, "first-mate", id)
         .await
@@ -260,9 +327,7 @@ async fn exercise(with_timeout: bool) {
             .await
             .is_err()
     );
-    assert!(Session::prepare(app.clone(), "engineer".into(), resume())
-        .await
-        .is_err());
+    assert!(host.prepare("engineer".into(), resume()).await.is_err());
     let mut server = UnixStream::connect(&socket).await.unwrap();
     let forwarding = tokio::spawn(async move {
         let _ = copy_bidirectional(&mut incoming, &mut server).await;
@@ -315,9 +380,7 @@ async fn exercise(with_timeout: bool) {
     }
 
     // Resume the exact holder and settle by the saved key without resending.
-    let next = Session::prepare(app.clone(), "engineer".into(), resume())
-        .await
-        .unwrap();
+    let next = host.prepare("engineer".into(), resume()).await.unwrap();
     let mut c = Command::new("/bin/cat")
         .env_clear()
         .process_group(0)
@@ -452,6 +515,13 @@ async fn exercise(with_timeout: bool) {
         assert_eq!(page["messages"][0]["body"], "Timed");
         assert_eq!(page["messages"][0]["seq"], 4);
     }
+    // A restored mode cannot revive handles that observed loss of protection.
+    let folder = root.join("thread-posts-v1-fixture");
+    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o750)).unwrap();
+    assert!(fresh.identity().is_err());
+    std::fs::set_permissions(&folder, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    assert!(fresh.identity().is_err());
+    assert!(next.desktop_messaging(&e).is_err());
     next.invalidate();
     mate.invalidate();
     drop(a.stdin.take());

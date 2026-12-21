@@ -22,10 +22,10 @@ impl SessionThreads {
     pub fn new(
         session: &marlotte_approvals::hosted::session::Session,
         holder: &marlotte_engine_api::RoleHolder,
-    ) -> Self {
-        Self {
-            access: session.messaging(holder),
-        }
+    ) -> napi::Result<Self> {
+        Ok(Self {
+            access: session.desktop_messaging(holder).map_err(fault)?,
+        })
     }
 }
 #[napi]
@@ -63,7 +63,7 @@ pub struct ThreadEndpoint {
     route: Arc<Conversation>,
 }
 impl ThreadEndpoint {
-    pub fn new(route: Arc<Conversation>) -> Self {
+    fn new(route: Arc<Conversation>) -> Self {
         Self { route }
     }
 }

@@ -37,6 +37,8 @@ impl Gate {
         if self.stopped || !self.active {
             return Err(ThreadError::InvalidSession);
         }
+        self.check_store()
+            .map_err(|_| ThreadError::InvalidSession)?;
         match self.publication.upgrade() {
             Some(file) if file.verify().is_ok() => Ok(file),
             _ => {
@@ -89,6 +91,17 @@ pub struct Conversation {
 }
 
 impl Session {
+    /// The desktop bridge cannot reuse a legacy session prepared without
+    /// the supervisor's protected root and its enrolled post store.
+    pub fn desktop_messaging(&self, holder: &RoleHolder) -> Result<Messaging, ThreadError> {
+        let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
+        gate.required_posts
+            .as_ref()
+            .ok_or(ThreadError::InvalidSession)?;
+        gate.live_file()?;
+        Ok(self.messaging(holder))
+    }
+
     /// Pin the host's expected holder without retaining the launch owner.
     /// Each operation still verifies the live publication and Engine binding.
     pub fn messaging(&self, holder: &RoleHolder) -> Messaging {
