@@ -1,0 +1,19 @@
+[package]
+name = "marlotte-approvals"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Owner decisions in the desktop main process"
+
+[lints]
+workspace = true
+
+[dependencies]
+marlotte-engine-api = { path = "../marlotte-engine-api" }
+marlotte-engine-client = { path = "../marlotte-engine-client" }
+tokio = { version = "1", default-features = false, features = ["time"] }
+
+[dev-dependencies]
+tempfile = { version = "3", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "macros", "io-util", "net"] }

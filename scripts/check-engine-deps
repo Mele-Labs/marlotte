@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined"}
-APP = {"marlotte", "marlotte-app"}
+APP = {"marlotte", "marlotte-app", "marlotte-approvals"}
 ENGINE_ONLY = {"marlotte-engine", "marlotte-engined"}
 CLI = {"marlotte-cli"}
 UNCHECKED = {"marlotte-delivery"}

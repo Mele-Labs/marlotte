@@ -1,0 +1,237 @@
+//! App main only. No renderer operation names, paths, credentials or caller identities.
+//! The native host supplies an enrolled client and retains every card handle.
+#![allow(unexpected_cfgs)]
+#![cfg(crew_messaging)]
+
+use marlotte_engine_api::{
+    Answer, AuthorityDecide, AuthorityRequests, BindClaim, Call, CallerKind, CrewBind, Decide,
+    ListAuthorityRequests, Operation, RequestKind, RequestShown, RequestState,
+};
+use marlotte_engine_client::EngineClient;
+use std::time::Duration;
+use tokio::time::timeout;
+
+pub struct Approvals {
+    client: EngineClient,
+    ship: String,
+}
+
+/// Non-clonable and never deserialized from a renderer.
+pub struct Claim(RequestShown);
+
+pub enum Choice {
+    Decline,
+    /// The code the owner read in the outside session. Never autofill it.
+    Compare(String),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Offline,
+    Changed,
+    CodeMismatch,
+    Refused,
+    Unknown,
+    /// What the Engine recorded. Do not infer which caller decided from the state.
+    Closed {
+        state: RequestState,
+        receipt: Option<String>,
+    },
+}
+
+impl Claim {
+    pub fn request(&self) -> &str {
+        &self.0.request
+    }
+    /// Untrusted labels for presentation as literal text, never as authority.
+    pub fn labels(&self) -> (&str, &str, &str) {
+        let s = self.0.session.as_ref().expect("checked at collection");
+        (
+            s["provider"].as_str().unwrap(),
+            s["harness"].as_str().unwrap(),
+            s["label"].as_str().unwrap(),
+        )
+    }
+    pub fn role(&self) -> (&str, &str) {
+        (&self.0.role.id, self.0.role.title.as_deref().unwrap_or(""))
+    }
+    pub fn holder(&self) -> Option<&str> {
+        self.0.binding.as_deref()
+    }
+}
+
+impl Approvals {
+    pub fn new(client: EngineClient, ship: String) -> Self {
+        Self { client, ship }
+    }
+
+    // Private and typed. No autostart, retry, raw errors or raw receipts across the app boundary.
+    async fn call<O: Operation>(
+        &self,
+        input: &O::Input,
+        key: Option<String>,
+    ) -> Result<(O::Output, String), Outcome> {
+        let mut call = Call::of::<O>(input);
+        call.idempotency_key = key;
+        let lost = || {
+            if O::MUTATING {
+                Outcome::Unknown
+            } else {
+                Outcome::Offline
+            }
+        };
+        let reply = timeout(Duration::from_secs(5), self.client.call(call))
+            .await
+            .map_err(|_| lost())?
+            .map_err(|_| lost())?;
+        let receipt = &reply.receipt;
+        if receipt.op != O::NAME
+            || receipt.v != Some(O::V)
+            || receipt.id.is_empty()
+            || receipt.caller.kind != CallerKind::Person
+            || receipt.caller.id != "owner"
+            || !receipt.caller.authenticated
+            || receipt.caller.binding.is_some()
+            || receipt.owner_channel.as_deref() != Some("file")
+        {
+            return Err(lost());
+        }
+        if !reply.ok && reply.error.is_some() && reply.result.is_none() {
+            return Err(Outcome::Refused);
+        }
+        if !reply.ok || receipt.outcome != "ok" {
+            return Err(lost());
+        }
+        let id = receipt.id.clone();
+        Ok((reply.into_result::<O>().map_err(|_| lost())?, id))
+    }
+
+    async fn requests(&self, state: Option<RequestState>) -> Result<Vec<RequestShown>, Outcome> {
+        let input = ListAuthorityRequests {
+            ship: Some(self.ship.clone()),
+            state,
+        };
+        let (page, _) = self.call::<AuthorityRequests>(&input, None).await?;
+        if page
+            .requests
+            .iter()
+            .any(|r| r.ship != self.ship || state.is_some_and(|s| s != r.state))
+        {
+            return Err(Outcome::Offline);
+        }
+        Ok(page.requests)
+    }
+
+    /// Outside claims only. Hosted launches require a separate live host handle.
+    pub async fn outside(&self) -> Result<Vec<Claim>, Outcome> {
+        let pending = self.requests(Some(RequestState::Pending)).await?;
+        Ok(pending
+            .into_iter()
+            .filter(|r| {
+                r.kind == RequestKind::Bind
+                    && r.claim.is_some()
+                    && r.epoch.is_some()
+                    && r.capability.as_deref() == Some("crew.bind")
+                    && r.facts.as_ref().is_some_and(|f| {
+                        f["hosted"].as_bool() == Some(false)
+                            && f["vacant"].as_bool() == Some(r.binding.is_none())
+                    })
+                    && r.code.is_some()
+                    && r.session.as_ref().is_some_and(|s| {
+                        ["provider", "harness", "label"]
+                            .iter()
+                            .all(|k| s[*k].is_string())
+                    })
+            })
+            .map(Claim)
+            .collect())
+    }
+
+    async fn find(&self, id: &str) -> Result<RequestShown, Outcome> {
+        let mut matches = self
+            .requests(None)
+            .await?
+            .into_iter()
+            .filter(|r| r.request == id && r.kind == RequestKind::Bind);
+        let card = matches.next().ok_or(Outcome::Unknown)?;
+        if matches.next().is_some() {
+            return Err(Outcome::Unknown);
+        }
+        Ok(card)
+    }
+
+    /// Read only, including after restart. A pending or missing row proves no outcome.
+    pub async fn reconcile(&self, id: &str) -> Outcome {
+        match self.find(id).await {
+            Ok(row) if row.state != RequestState::Pending => Outcome::Closed {
+                state: row.state,
+                receipt: row.receipt,
+            },
+            _ => Outcome::Unknown,
+        }
+    }
+
+    /// App main journals the request id before entering this call. Consume the shown card,
+    /// compare all facts again and submit at most once. Never replay on an uncertain result.
+    pub async fn answer(&self, claim: Claim, choice: Choice) -> Outcome {
+        let shown = claim.0;
+        if shown.ship != self.ship {
+            return Outcome::Changed;
+        }
+        match self.find(&shown.request).await {
+            Ok(row) if row == shown => {}
+            Ok(_) => return Outcome::Changed,
+            Err(e) => return e,
+        }
+        let key = Some(format!("owner-card-{}", shown.request));
+        let result = match choice {
+            Choice::Decline => {
+                let input = Decide {
+                    request: shown.request.clone(),
+                    answer: Answer::Declined,
+                    once: false,
+                    head: None,
+                    conditions: None,
+                };
+                self.call::<AuthorityDecide>(&input, key)
+                    .await
+                    .and_then(|(answer, id)| {
+                        if answer.request == shown.request && answer.state == RequestState::Declined
+                        {
+                            Ok((RequestState::Declined, id))
+                        } else {
+                            Err(Outcome::Unknown)
+                        }
+                    })
+            }
+            Choice::Compare(code) => {
+                if Some(&code.to_ascii_uppercase()) != shown.code.as_ref() {
+                    return Outcome::CodeMismatch;
+                }
+                let input = BindClaim {
+                    claim: shown.claim.unwrap(),
+                    code,
+                };
+                self.call::<CrewBind>(&input, key)
+                    .await
+                    .and_then(|(bound, id)| {
+                        if bound.replaced == shown.binding
+                            && Some(i64::from(bound.epoch))
+                                == shown.epoch.and_then(|e| e.checked_add(1))
+                        {
+                            Ok((RequestState::Allowed, id))
+                        } else {
+                            Err(Outcome::Unknown)
+                        }
+                    })
+            }
+        };
+        match result {
+            Ok((state, receipt)) => Outcome::Closed {
+                state,
+                receipt: Some(receipt),
+            },
+            Err(e) => e,
+        }
+    }
+}

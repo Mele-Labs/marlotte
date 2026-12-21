@@ -3793,6 +3793,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "marlotte-approvals"
+version = "0.1.0"
+dependencies = [
+ "marlotte-engine-api",
+ "marlotte-engine-client",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "marlotte-cli"
 version = "0.1.0"
 dependencies = [
