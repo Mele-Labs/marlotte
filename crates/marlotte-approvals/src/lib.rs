@@ -11,7 +11,10 @@ use marlotte_engine_client::EngineClient;
 use std::time::Duration;
 use tokio::time::timeout;
 
+mod attempts;
+
 pub struct Approvals {
+    attempts: attempts::Attempts,
     client: EngineClient,
     ship: String,
 }
@@ -111,6 +114,7 @@ pub enum Choice {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Offline,
+    Storage,
     Changed,
     CodeMismatch,
     ReviewRequired,
@@ -154,8 +158,22 @@ impl Claim {
 }
 
 impl Approvals {
-    pub fn new(client: EngineClient, ship: String) -> Self {
-        Self { client, ship }
+    /// Run once during enrollment, never as a fallback when reopen fails.
+    pub fn enroll(state: &std::path::Path, ship: &str) -> Result<(), Outcome> {
+        attempts::Attempts::open(state, ship, true).map(drop)
+    }
+
+    pub fn open(
+        client: EngineClient,
+        ship: String,
+        state: &std::path::Path,
+    ) -> Result<Self, Outcome> {
+        let attempts = attempts::Attempts::open(state, &ship, false)?;
+        Ok(Self {
+            client,
+            ship,
+            attempts,
+        })
     }
 
     // Private and typed. No autostart, retry, raw errors or raw receipts across the app boundary.
@@ -232,10 +250,12 @@ impl Approvals {
     /// Outside claims only. Hosted launches require a separate live host handle.
     pub async fn outside(&self) -> Result<Vec<Claim>, Outcome> {
         let pending = self.requests(Some(RequestState::Pending)).await?;
+        let outstanding = self.attempts.pending()?;
         Ok(pending
             .into_iter()
             .filter(|r| {
-                r.kind == RequestKind::Bind
+                !outstanding.contains(&r.request)
+                    && r.kind == RequestKind::Bind
                     && r.claim.is_some()
                     && r.epoch.is_some()
                     && r.capability.as_deref() == Some("crew.bind")
@@ -281,8 +301,24 @@ impl Approvals {
         }
     }
 
-    /// App main journals the request id before entering this call. Consume the shown card,
-    /// compare all facts again and submit at most once. Never replay on an uncertain result.
+    /// Enumerate interrupted answers even when offline. Reconcile each by read only.
+    pub fn outstanding(&self) -> Result<Vec<String>, Outcome> {
+        Ok(self.attempts.pending()?.into_iter().collect())
+    }
+
+    /// Discard a marker only after presentation and a matching terminal reread.
+    pub async fn acknowledge(&self, id: &str, shown: &Outcome) -> Result<(), Outcome> {
+        if !matches!(shown, Outcome::Closed { .. }) || !self.attempts.pending()?.contains(id) {
+            return Err(Outcome::Unknown);
+        }
+        if &self.reconcile(id).await != shown {
+            return Err(Outcome::Unknown);
+        }
+        self.attempts.clear(id)
+    }
+
+    /// Reserve before preflight so even a suspended second window cannot
+    /// send on the basis of an earlier read. No recovery path calls answer.
     pub async fn answer(&self, claim: Claim, choice: Choice) -> Outcome {
         if matches!(choice, Choice::Compare(_)) && !claim.can_bind() {
             return Outcome::ReviewRequired;
@@ -291,10 +327,25 @@ impl Approvals {
         if shown.ship != self.ship {
             return Outcome::Changed;
         }
-        match self.find(&shown.request).await {
-            Ok(row) if row == shown => {}
-            Ok(_) => return Outcome::Changed,
+        if let Choice::Compare(code) = &choice {
+            if comparison_code(code).as_ref() != shown.code.as_ref() || shown.code.is_none() {
+                return Outcome::CodeMismatch;
+            }
+        }
+        let reservation = match self.attempts.reserve(&shown.request) {
+            Ok(file) => file,
             Err(e) => return e,
+        };
+        let preflight = match self.find(&shown.request).await {
+            Ok(row) if row == shown => None,
+            Ok(_) => Some(Outcome::Changed),
+            Err(e) => Some(e),
+        };
+        if let Err(outcome) = self.attempts.still_reserved(&shown.request, &reservation) {
+            return outcome;
+        }
+        if let Some(outcome) = preflight {
+            return self.attempts.clear(&shown.request).err().unwrap_or(outcome);
         }
         let key = Some(format!("owner-card-{}", shown.request));
         let result = match choice {
@@ -318,12 +369,6 @@ impl Approvals {
                     })
             }
             Choice::Compare(code) => {
-                let Some(code) = comparison_code(&code) else {
-                    return Outcome::CodeMismatch;
-                };
-                if Some(&code) != shown.code.as_ref() {
-                    return Outcome::CodeMismatch;
-                }
                 let input = BindClaim {
                     claim: shown.claim.unwrap(),
                     code,
@@ -349,6 +394,11 @@ impl Approvals {
                 state,
                 receipt: Some(receipt),
             },
+            Err(Outcome::Refused) => self
+                .attempts
+                .clear(&shown.request)
+                .err()
+                .unwrap_or(Outcome::Refused),
             Err(e) => e,
         }
     }

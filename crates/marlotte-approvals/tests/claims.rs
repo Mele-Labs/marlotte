@@ -92,10 +92,15 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .unwrap()
         .into_result::<CrewRegister>()
         .unwrap();
-    let open = || Approvals::new(owner.clone(), "fixture".into());
+    let state = tempfile::Builder::new().tempdir_in(dir.path()).unwrap();
+    let root = state.path().canonicalize().unwrap();
+    std::fs::set_permissions(&root, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    Approvals::enroll(&root, "fixture").unwrap();
+    let open = || Approvals::open(owner.clone(), "fixture".into(), &root).unwrap();
     let app = open();
     let code = outside(&observer, 'a').await;
-    assert!(Approvals::new(observer.clone(), "fixture".into())
+    assert!(Approvals::open(observer.clone(), "fixture".into(), &root)
+        .unwrap()
         .outside()
         .await
         .is_err());
@@ -158,11 +163,13 @@ async fn recover_by_reading_the_decision_and_never_resend() {
                 .is_err()
         );
     });
-    let bridged = Approvals::new(
+    let bridged = Approvals::open(
         EngineClient::at(&relay_home)
             .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
         "fixture".into(),
-    );
+        &root,
+    )
+    .unwrap();
     let card = bridged.outside().await.unwrap().pop().unwrap();
     let id = card.request().to_string();
     assert_eq!(
@@ -173,7 +180,9 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .await
         .unwrap()
         .unwrap();
+    drop(bridged);
     let reopened = open();
+    assert_eq!(reopened.outstanding().unwrap(), [id.clone()]);
     let result = reopened.reconcile(&id).await;
     assert!(
         matches!(
@@ -186,6 +195,12 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         "{result:?}"
     );
     assert_eq!(reopened.reconcile(&id).await, result);
+    assert_eq!(
+        reopened.acknowledge(&id, &Outcome::Unknown).await,
+        Err(Outcome::Unknown)
+    );
+    reopened.acknowledge(&id, &result).await.unwrap();
+    assert!(open().outstanding().unwrap().is_empty());
     assert!(reopened.outside().await.unwrap().is_empty());
     outside(&observer, 'c').await;
     let next = reopened.outside().await.unwrap().pop().unwrap();
@@ -197,7 +212,16 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .iter()
         .all(|r| !r.new && r.id.is_some()));
     let declined = next.request().to_string();
-    let outcome = reopened.answer(next, Choice::Decline).await;
+    let other = open();
+    let duplicate = other.outside().await.unwrap().pop().unwrap();
+    let (left, right) = tokio::join!(
+        reopened.answer(next, Choice::Decline),
+        other.answer(duplicate, Choice::Decline)
+    );
+    let outcome = match (left, right) {
+        (Outcome::Unknown, closed) | (closed, Outcome::Unknown) => closed,
+        pair => panic!("expected exactly one reservation, got {pair:?}"),
+    };
     assert!(matches!(
         outcome,
         Outcome::Closed {
@@ -206,6 +230,12 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         }
     ));
     assert_eq!(reopened.reconcile(&declined).await, outcome);
+    assert_eq!(
+        other.acknowledge(&declined, &result).await,
+        Err(Outcome::Unknown)
+    );
+    assert_eq!(other.outstanding().unwrap(), [declined.clone()]);
+    other.acknowledge(&declined, &outcome).await.unwrap();
     let entered = outside(&observer, 'd')
         .await
         .to_ascii_lowercase()
