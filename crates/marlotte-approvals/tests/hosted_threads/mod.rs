@@ -204,7 +204,20 @@ async fn exercise(case: Case) {
         .conversation("other", "first-mate", id, &e)
         .await
         .is_err());
+    let revoked = eng.desktop_messaging(&e).unwrap();
+    let stale = revoked
+        .conversation(voyage, "first-mate", id)
+        .await
+        .unwrap();
+    let listener = stale.begin_events().unwrap().open().await.unwrap();
+    eng.revoke_threads();
+    assert!(revoked.holder().is_err());
+    assert!(stale.identity().is_err());
+    assert!(stale.begin_events().is_err());
+    assert!(stale.listing().await.is_err());
+    assert!(listener.identity().is_err());
     let previous = eng.desktop_messaging(&e).unwrap();
+    assert!(revoked.holder().is_err());
     assert_eq!(
         previous.holder().unwrap(),
         ("fixture", "engineer", e.binding.as_str(), e.epoch)

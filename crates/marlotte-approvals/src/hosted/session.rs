@@ -69,6 +69,7 @@ struct Gate {
     // Only the worker retains the lock. Activation must check its original
     // open file even if a replacement has the same name and permissions.
     publication: std::sync::Weak<super::Pending>,
+    generation: Arc<()>,
     routes: threads::Routes,
     writes: Arc<tokio::sync::RwLock<()>>,
     stop: Option<Stop>,

@@ -365,6 +365,11 @@ impl Launch {
         Ok(true)
     }
     #[napi]
+    pub fn revoke_threads(&self) -> napi::Result<bool> {
+        self.get()?.revoke_threads();
+        Ok(true)
+    }
+    #[napi]
     pub fn threads(&self, holder: Holder) -> napi::Result<SessionThreads> {
         SessionThreads::new(self.get()?.as_ref(), &holder.checked()?)
     }

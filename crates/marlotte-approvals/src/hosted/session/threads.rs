@@ -33,6 +33,16 @@ impl Routes {
 }
 
 impl Gate {
+    fn current_file(
+        &mut self,
+        generation: &Arc<()>,
+    ) -> Result<Arc<super::super::Pending>, ThreadError> {
+        if !Arc::ptr_eq(&self.generation, generation) {
+            return Err(ThreadError::InvalidSession);
+        }
+        self.live_file()
+    }
+
     fn live_file(&mut self) -> Result<Arc<super::super::Pending>, ThreadError> {
         if self.stopped || !self.active {
             return Err(ThreadError::InvalidSession);
@@ -52,14 +62,19 @@ impl Gate {
 // Dispatch belongs to the host even if its caller drops the reply future.
 // Keep the publication locked through completion. The caller retains its
 // original key and intent for reconciliation, including after a timeout.
-async fn dispatch<F>(gate: &Arc<Mutex<Gate>>, write: F) -> Result<Reply, ThreadError>
+async fn dispatch<F>(
+    gate: &Arc<Mutex<Gate>>,
+    generation: &Arc<()>,
+    write: F,
+) -> Result<Reply, ThreadError>
 where
     F: std::future::Future<Output = Result<Reply, ThreadError>> + Send + 'static,
 {
+    let generation = generation.clone();
     let gate = gate.clone();
     let (file, permit) = {
         let mut state = gate.lock().map_err(|_| ThreadError::InvalidSession)?;
-        let file = state.live_file()?;
+        let file = state.current_file(&generation)?;
         let permit = state
             .writes
             .clone()
@@ -71,11 +86,11 @@ where
         let (_file, _permit) = (file, permit);
         gate.lock()
             .map_err(|_| ThreadError::InvalidSession)?
-            .live_file()?;
+            .current_file(&generation)?;
         let result = write.await;
         gate.lock()
             .map_err(|_| ThreadError::Unconfirmed)?
-            .live_file()
+            .current_file(&generation)
             .map_err(|_| ThreadError::Unconfirmed)?;
         result
     })
@@ -86,6 +101,7 @@ where
 /// No raw client or reusable event source escapes the session.
 pub struct Conversation {
     posts: Option<Arc<outbox::Store>>,
+    generation: Arc<()>,
     gate: Arc<Mutex<Gate>>,
     route: Arc<BoundThread>,
 }
@@ -99,13 +115,27 @@ impl Session {
             .as_ref()
             .ok_or(ThreadError::InvalidSession)?;
         gate.live_file()?;
-        Ok(self.messaging(holder))
+        Ok(self.pinned(holder, gate.generation.clone()))
     }
 
     /// Pin the host's expected holder without retaining the launch owner.
     /// Each operation still verifies the live publication and Engine binding.
     pub fn messaging(&self, holder: &RoleHolder) -> Messaging {
+        let gate = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        self.pinned(holder, gate.generation.clone())
+    }
+
+    /// Lose all thread capabilities on an unverified supervisor observation.
+    /// A later successful check can issue new handles, never revive old ones.
+    pub fn revoke_threads(&self) {
+        let mut gate = self.gate.lock().unwrap_or_else(|e| e.into_inner());
+        gate.generation = Arc::new(());
+        gate.routes.stop();
+    }
+
+    fn pinned(&self, holder: &RoleHolder, generation: Arc<()>) -> Messaging {
         Messaging {
+            generation,
             gate: self.gate.clone(),
             posts: self.posts.clone(),
             home: self.home.clone(),
@@ -148,6 +178,7 @@ impl Session {
 /// Session-scoped access. No worker sender, strong publication reference,
 /// reusable credential or authority to keep the host alive after Stop.
 pub struct Messaging {
+    generation: Arc<()>,
     gate: Arc<Mutex<Gate>>,
     posts: Option<Arc<outbox::Store>>,
     home: std::path::PathBuf,
@@ -164,13 +195,13 @@ impl Messaging {
         self.gate
             .lock()
             .map_err(|_| ThreadError::InvalidSession)?
-            .live_file()?;
+            .current_file(&self.generation)?;
         Ok((&self.ship, &self.role, &self.binding, self.epoch))
     }
 
     fn thread_client(&self) -> Result<marlotte_engine_client::EngineClient, ThreadError> {
         let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
-        gate.live_file()?
+        gate.current_file(&self.generation)?
             .binding_client(&self.home)
             .map_err(|_| ThreadError::InvalidSession)
     }
@@ -200,10 +231,9 @@ impl Messaging {
         let client = self.thread_client()?;
         let prepared = client.prepare_thread(self.target(voyage, peer)).await?;
         let key = key.to_owned();
-        dispatch(
-            &self.gate,
-            async move { prepared.open(subject, &key).await },
-        )
+        dispatch(&self.gate, &self.generation, async move {
+            prepared.open(subject, &key).await
+        })
         .await
     }
 
@@ -220,8 +250,9 @@ impl Messaging {
         target.thread = Some(thread.into());
         let route = client.bound_thread(target).await?;
         let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
-        gate.live_file()?;
+        gate.current_file(&self.generation)?;
         Ok(Conversation {
+            generation: self.generation.clone(),
             posts: self.posts.clone(),
             gate: self.gate.clone(),
             route: gate.routes.share(route),
@@ -234,7 +265,7 @@ impl Conversation {
         self.gate
             .lock()
             .map_err(|_| ThreadError::InvalidSession)?
-            .live_file()?;
+            .current_file(&self.generation)?;
         Ok(())
     }
 
@@ -250,7 +281,8 @@ impl Conversation {
 
     pub fn begin_events(&self) -> Result<Opening, SubscriptionError> {
         let mut gate = self.gate.lock().map_err(|_| SubscriptionError::Closed)?;
-        gate.live_file().map_err(SubscriptionError::Engine)?;
+        gate.current_file(&self.generation)
+            .map_err(SubscriptionError::Engine)?;
         self.route.begin_events()
     }
 
@@ -431,7 +463,7 @@ impl Conversation {
         }
         let intent = intent.clone();
         let route = self.route.clone();
-        dispatch(&self.gate, async move {
+        dispatch(&self.gate, &self.generation, async move {
             let input = PostMessage {
                 thread: route.thread().into(),
                 body: intent.body.clone(),
