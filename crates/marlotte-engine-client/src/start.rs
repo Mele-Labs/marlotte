@@ -62,6 +62,9 @@ impl EngineClient {
         if let Some(too_long) = self.socket_too_long() {
             return Err(failed(too_long));
         }
+        if let Some(reason) = self.linked_home() {
+            return Err(failed(reason));
+        }
         if self.is_running().await {
             return Ok(Started::AlreadyRunning);
         }
@@ -142,7 +145,22 @@ impl EngineClient {
         let Some(engined) = engined else {
             return Some(ENGINED_NOT_FOUND.to_owned());
         };
-        refusal(&self.home, is_standard_home(&self.home), engined)
+        self.linked_home().or_else(|| refusal(&self.home, is_standard_home(&self.home), engined))
+    }
+
+    // Reject the same linked homes as the crew daemon before opening fleet.log.
+    #[allow(unexpected_cfgs)]
+    fn linked_home(&self) -> Option<String> {
+        #[cfg(crew_messaging)]
+        {
+            let path: PathBuf = self.home.components().collect();
+            match std::fs::symlink_metadata(path) {
+                Ok(info) if info.is_dir() => (),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                _ => return Some("Choose a real Engine home directory, not a link or file.".into()),
+            }
+        }
+        None
     }
 
     fn socket_too_long(&self) -> Option<String> {
@@ -189,6 +207,7 @@ fn open_log(home: &Path, log: &Path) -> std::io::Result<File> {
 }
 
 #[cfg(test)]
+#[allow(unexpected_cfgs)]
 mod tests {
     use super::*;
 
@@ -225,6 +244,19 @@ mod tests {
             error.to_string(),
             "The Engine isn't running and can't start: marlotte-fleetd is neither beside marlotte nor on PATH."
         );
+    }
+
+    #[cfg(crew_messaging)]
+    #[tokio::test]
+    async fn crew_autostart_refuses_a_linked_home_before_opening_the_log() {
+        let dir = short_home();
+        let link = dir.path().join("h");
+        let target = dir.path().join("target");
+        std::fs::create_dir(&target).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let error = EngineClient::at(&link).start_if_missing(Some(&dir.path().join("absent"))).await.unwrap_err();
+        assert!(error.to_string().contains("real Engine home"));
+        assert!(!target.join("fleet.log").exists());
     }
 
     #[test]
