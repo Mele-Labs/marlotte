@@ -1474,7 +1474,6 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
             .unwrap(),
         ThreadWake::Posted(3)
     );
-    drop(resumed);
     let sent_page = engineer
         .call(Call::new(
             "threads.read",
@@ -1524,4 +1523,46 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
     assert_eq!(ack["reply_to"], id);
     assert_eq!(ack["from_binding"], recipient);
     assert_eq!(ack["message"], reply.result.unwrap()["message"]);
+
+    // Keep the listener open while the owner replaces this exact holder.
+    // A later fetch must not silently switch the old route to the successor.
+    let code = outside(&observer, 'a').await;
+    let active = app();
+    let waiting = active.outside().await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    let request = waiting[0].request();
+    let mut window = Window::new(app());
+    let prompt = window.present(request).await.unwrap();
+    assert_eq!(prompt.code, Some(code.as_str()));
+    assert_eq!(prompt.claim.holder(), Some(sender.as_str()));
+    let ticket = prompt.ticket;
+    let outcome = window
+        .finish(ticket, NativeButton::CodesMatch)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        Outcome::Closed {
+            state: RequestState::Allowed,
+            ..
+        }
+    ));
+    active.acknowledge(request, &outcome).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(deadline, resumed.next_hint())
+            .await
+            .unwrap(),
+        Err(ThreadError::InvalidSession)
+    );
+    assert_eq!(resumed.next_hint().await, Err(ThreadError::InvalidSession));
+    let refused = route
+        .read(marlotte_engine_api::ReadThread {
+            thread: route.thread().into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+    assert!(!refused.ok);
+    assert_eq!(json!(refused.error)["reason"], "binding_ended");
 }
