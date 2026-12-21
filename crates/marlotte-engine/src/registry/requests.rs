@@ -94,13 +94,13 @@ pub(crate) fn requests(
     // even before a write has recorded the expiry. Never expose stale legacy claims as actionable.
     let mut stmt = ctx
         .db
-        .prepare(
+        .prepare(&format!(
             "WITH cards AS (
             SELECT q.*, q.rowid AS position, r.ship, r.title, json_quote(q.kind) AS kind_json,
                    CASE WHEN q.mode IS NOT NULL THEN json_quote(q.mode) END AS mode_json,
                    CASE WHEN ?1 AND c.state='pending' THEN c.token_sha256 END AS pending_hash,
                    CASE WHEN q.state='pending' AND
-                     (q.not_after<=?2 OR (q.kind='bind' AND c.state IS NOT 'pending'))
+                     (q.not_after<=?2 OR (q.kind='bind' AND (c.state IS NOT 'pending' OR NOT {})))
                      THEN 'expired' ELSE q.state END AS effective
             FROM authority_request q JOIN crew_role r ON r.id=q.role
             LEFT JOIN crew_claim c ON c.id=q.claim AND c.role=q.role
@@ -110,7 +110,8 @@ pub(crate) fn requests(
         WHERE (NOT ?5 OR (kind='bind' AND effective='pending'))
           AND (?6 IS NULL OR json_quote(effective)=?6)
         ORDER BY created_at, position",
-        )
+            super::authority::CURRENT_HOLDER,
+        ))
         .internal()?;
     let filter = input.state.map(|state| serde_json::json!(state).to_string());
     let mut rows = stmt

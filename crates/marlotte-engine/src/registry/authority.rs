@@ -797,7 +797,7 @@ fn close(ctx: &mut Ctx<'_>, req: &Req, state: &str, by: &str) -> Result<(), Engi
 }
 
 fn pending_requests(conn: &Connection, filter: &str, args: impl rusqlite::Params) -> Result<Vec<String>, EngineError> {
-    conn.prepare(&format!("SELECT id FROM authority_request WHERE state = 'pending' AND {filter} ORDER BY rowid"))
+    conn.prepare(&format!("SELECT id FROM authority_request WHERE state = 'pending' AND ({filter}) ORDER BY rowid"))
         .and_then(|mut stmt| stmt.query_map(args, |r| r.get(0))?.collect())
         .internal()
 }
@@ -1334,6 +1334,14 @@ fn claim_holder(db: &Connection, role: &str) -> Result<(i64, Option<String>), En
     .internal()
 }
 
+/// Shared by the role list, roster, approval cards and both approval paths.
+/// The request alias is q. Missing pre-upgrade observations always fail closed.
+pub(crate) const CURRENT_HOLDER: &str = "(
+    q.epoch IS (SELECT COALESCE(MAX(epoch), 0) FROM crew_binding WHERE role=q.role)
+    AND q.binding IS (SELECT id FROM crew_binding WHERE role=q.role AND ended_at IS NULL)
+    AND json_type(q.facts, '$.vacant') IS CASE WHEN q.binding IS NULL THEN 'true' ELSE 'false' END
+)";
+
 /// Both approval paths run inside the binding transaction. Older stores can have
 /// pending claims whose corresponding request was already closed.
 pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Result<(), EngineError> {
@@ -1343,10 +1351,11 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Resu
     };
     let req = request(ctx.db, id)?.ok_or_else(|| EngineError::internal("The pending claim request disappeared."))?;
     check_deadline(ctx, &req)?;
-    let (epoch, binding) = claim_holder(ctx.db, role_id)?;
-    let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
-    let vacant = facts.as_ref().and_then(|f| f.get("vacant")).and_then(Value::as_bool);
-    if req.epoch != Some(epoch) || req.binding != binding || vacant != Some(binding.is_none()) {
+    let current: bool = ctx.db.query_row(
+        &format!("SELECT {CURRENT_HOLDER} FROM authority_request q WHERE q.id = ?1"),
+        [id], |row| row.get(0),
+    ).internal()?;
+    if !current {
         return Err(EngineError::refused("holder_changed", "The role's holder changed or could not be verified. Ask the session to claim again."));
     }
     Ok(())
@@ -1387,7 +1396,9 @@ pub(crate) fn on_bound(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, replaced: 
 pub(crate) fn on_binding_ended(ctx: &mut Ctx<'_>, binding: &str) -> Result<(), EngineError> {
     let db = ctx.db;
     let now = ctx.now_unix();
-    for id in pending_requests(db, "binding = ?1", [binding])? {
+    // Older replacement requests did not record the holder's binding.
+    let affected = "binding = ?1 OR (kind = 'bind' AND role = (SELECT role FROM crew_binding WHERE id = ?1))";
+    for id in pending_requests(db, affected, [binding])? {
         if let Some(req) = request(db, &id)? {
             close(ctx, &req, "withdrawn", "engine")?;
         }

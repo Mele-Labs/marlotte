@@ -1215,7 +1215,7 @@ fn release_withdraws_a_replacement_and_a_fresh_claim_can_fill_the_vacancy() {
 fn neither_approval_path_can_replace_a_different_holder_or_guess_legacy_vacancy() {
     for fields in ["NULL, epoch, facts", "binding, epoch + 1, facts", "binding, epoch, NULL"] {
         let h = Home::new();
-        let (role, _, _) = h.crew("engineer", "first");
+        let (role, binding, holder) = h.crew("engineer", "first");
         let bind = claim(&h, SHIP, "engineer", "second");
         let request = h.requests(&role, "pending").pop().unwrap();
         // Cards are immutable. Insert a separate pending fixture with the old or stale facts.
@@ -1225,9 +1225,22 @@ fn neither_approval_path_can_replace_a_different_holder_or_guess_legacy_vacancy(
             "INSERT INTO authority_request (id,kind,role,claim,created_at,not_after,binding,epoch,facts)
              SELECT 'rq_legacy',kind,role,claim,created_at,not_after,{fields} FROM authority_request WHERE id = ?1"
         ), [&request]).unwrap();
+        let check = || {
+            let cards = ok(h.call(&h.owner(), "authority.requests", json!({"state":"pending"}), None));
+            assert_eq!(cards["requests"], json!([]));
+            let roles = ok(h.call(&h.owner(), "crew.roles", json!({}), None));
+            assert_eq!(roles["roles"][0]["claims"], json!([]));
+            let roster = ok(h.call(&h.owner(), "crew.roster", json!({"ship":SHIP}), None));
+            assert_eq!(roster["roles"][0]["waiting_for_approval"], false);
+        };
+        check();
         let request = "rq_legacy";
         refused(&h.call(&h.owner(), "crew.bind", bind, Some("direct")), ErrorCode::Refused, "holder_changed");
         let answer = json!({"request":request,"answer":"allowed"});
         refused(&h.call(&h.owner(), "authority.decide", answer, Some("card")), ErrorCode::Refused, "holder_changed");
+        ok(h.call(&holder, "crew.release", json!({"binding":binding,"reason":"Done"}), Some("release")));
+        check();
+        assert_eq!(h.requests(&role, "withdrawn"), vec![request]);
+        h.owner_call("crew.bind", claim(&h, SHIP, "engineer", "fresh"), "fresh");
     }
 }
