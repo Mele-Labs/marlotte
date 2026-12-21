@@ -229,6 +229,20 @@ impl Conversation {
     /// Main acknowledges only after recording the outcome. Check the actual
     /// message rather than trusting a claimed success or a matching key alone.
     pub async fn acknowledge_post(&self, intent: &Intent) -> Result<(), ThreadError> {
+        self.settle(intent, None).await
+    }
+
+    /// Explicit confirmation that main has recorded a conflict, not a send.
+    /// A stale or unrelated message ID must never clear a pending body.
+    pub async fn acknowledge_conflict(
+        &self,
+        intent: &Intent,
+        existing_message: &str,
+    ) -> Result<(), ThreadError> {
+        self.settle(intent, Some(existing_message)).await
+    }
+
+    async fn settle(&self, intent: &Intent, conflict: Option<&str>) -> Result<(), ThreadError> {
         if intent.thread != self.route.thread() {
             return Err(ThreadError::WrongThread);
         }
@@ -243,13 +257,19 @@ impl Conversation {
         if result.thread != intent.thread
             || result.next_after.is_some()
             || m.from != self.participants().0
-            || m.kind != intent.kind
-            || m.body != intent.body
-            || m.reply_to != intent.reply_to
-            || !m.refs.is_empty()
-            || m.corrects.is_some()
+            || m.message.is_empty()
         {
             return Err(ThreadError::Unconfirmed);
+        }
+        let matches = m.kind == intent.kind
+            && m.body == intent.body
+            && m.reply_to == intent.reply_to
+            && m.refs.is_empty()
+            && m.corrects.is_none();
+        match conflict {
+            None if matches => {}
+            Some(id) if !matches && id == m.message => {}
+            _ => return Err(ThreadError::Unconfirmed),
         }
         self.check()?;
         self.store()?

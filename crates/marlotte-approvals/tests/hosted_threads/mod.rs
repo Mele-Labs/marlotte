@@ -191,6 +191,8 @@ async fn exercise(with_timeout: bool) {
         .await
         .unwrap();
     assert!(reply.ok);
+    let posted = to.pending_posts().await.unwrap().pop().unwrap();
+    to.acknowledge_post(&posted).await.unwrap();
     let recovered = to.lookup("reply-1").await.unwrap().result.unwrap();
     assert_eq!(
         recovered["messages"][0]["message"],
@@ -322,6 +324,21 @@ async fn exercise(with_timeout: bool) {
         .unwrap();
     let pending = fresh.pending_posts().await.unwrap();
     if !with_timeout {
+        let conflict = pending.iter().find(|p| p.key == "reply-1").unwrap();
+        assert!(fresh.acknowledge_post(conflict).await.is_err());
+        assert!(fresh.retry_post(conflict).await.is_err());
+        assert!(fresh.acknowledge_conflict(conflict, "other").await.is_err());
+        let original = recovered["messages"][0]["message"].as_str().unwrap();
+        fresh
+            .acknowledge_conflict(conflict, original)
+            .await
+            .unwrap();
+        assert!(!fresh
+            .pending_posts()
+            .await
+            .unwrap()
+            .iter()
+            .any(|p| p.key == "reply-1"));
         let lost = pending.iter().find(|p| p.key == "crash-key").unwrap();
         assert_eq!(lost.body, "Before crash");
         assert!(fresh.retry_post(lost).await.is_err());
@@ -472,6 +489,14 @@ async fn crash_writer() {
             MessageKind::Message,
             None,
             "unsent-key",
+        )
+        .unwrap();
+    route
+        .stage_post(
+            "Conflicting draft".into(),
+            MessageKind::Request,
+            None,
+            "reply-1",
         )
         .unwrap();
     std::process::exit(37);
