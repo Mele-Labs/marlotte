@@ -20,6 +20,7 @@ pub struct HostedExit<'a> {
     // Keep the credential locked until the local host relinquishes its guard.
     // Legacy track() has no local credential and cannot assert this exclusion.
     lock: Option<Pending>,
+    resumed: bool,
 }
 
 impl Approvals {
@@ -83,6 +84,7 @@ impl<'a> Hosting<'a> {
         Ok(HostedExit {
             app: self.0,
             lock: None,
+            resumed: false,
             input: WithdrawHosted {
                 scope: Scope {
                     ship: self.0.ship.clone(),
@@ -112,7 +114,12 @@ impl HostedExit<'_> {
                 return e;
             }
         }
-        let result = self.withdraw().await;
+        let result = if self.resumed {
+            // Resume never creates a request, so it cannot withdraw one.
+            self.app.reconcile(request).await
+        } else {
+            self.withdraw().await
+        };
         if let Some(file) = published {
             if terminal(&result, request) {
                 if let Err(e) = file.release(&self.app.ship, role, claim, request) {
@@ -266,6 +273,87 @@ impl<'a> Hosting<'a> {
             }
         }
         Ok(Launch { guard, file, shown })
+    }
+
+    /// Reuse the exact binding previously recorded by trusted main. The
+    /// historical grant alone is insufficient. Verify current possession
+    /// through a separate binding-only client before reserving a new process.
+    /// Main must still recheck identity on spawn and before each turn.
+    pub async fn resume(
+        self,
+        role: &str,
+        claim: &str,
+        request: &str,
+        expected: &marlotte_engine_api::RoleHolder,
+    ) -> Result<Published<'a>, Outcome> {
+        use marlotte_engine_api::{Call, CallerKind, CrewRoles, ListRoles, Operation};
+        let home = self.0.client.home();
+        let file = Pending::published(home, &self.0.ship, role, claim)?;
+        match self.resolve(role, &file, Some((claim, request))).await {
+            Err(Outcome::Closed {
+                state: RequestState::Allowed,
+                receipt: Some(id),
+                ..
+            }) if !id.is_empty() => {}
+            Err(Outcome::Offline) => return Err(Outcome::Offline),
+            _ => return Err(Outcome::Changed),
+        }
+        let scope = Scope {
+            ship: self.0.ship.clone(),
+        };
+        let query = ListRoles {
+            scope: Some(scope.clone()),
+            presets: None,
+        };
+        let client = file.binding_client(home)?;
+        let reply = tokio::time::timeout(
+            std::time::Duration::from_secs(5),
+            client.call(Call::of::<CrewRoles>(&query)),
+        )
+        .await
+        .map_err(|_| Outcome::Offline)?
+        .map_err(|_| Outcome::Offline)?;
+        let r = &reply.receipt;
+        if !reply.ok
+            || reply.error.is_some()
+            || r.outcome != "ok"
+            || r.op != CrewRoles::NAME
+            || r.v != Some(CrewRoles::V)
+            || r.id.is_empty()
+            || r.owner_channel.is_some()
+            || r.caller.authenticated
+            || r.caller.kind != CallerKind::Agent
+            || r.caller.id != format!("{role}@{}", self.0.ship)
+            || expected.binding.is_empty()
+            || r.caller.binding.as_ref() != Some(&expected.binding)
+            || r.caller.epoch != Some(expected.epoch)
+        {
+            return Err(Outcome::Changed);
+        }
+        let rows = reply
+            .into_result::<CrewRoles>()
+            .map_err(|_| Outcome::Unknown)?;
+        let mut matched = rows
+            .roles
+            .iter()
+            .filter(|r| r.name == role && r.ship == self.0.ship);
+        if matched.next().and_then(|r| r.holder.as_ref()) != Some(expected)
+            || matched.next().is_some()
+        {
+            return Err(Outcome::Changed);
+        }
+        file.reserve_resume(&self.0.ship, role, claim, request)?;
+        Ok(Published(HostedExit {
+            app: self.0,
+            input: WithdrawHosted {
+                scope,
+                role: role.into(),
+                claim: claim.into(),
+                request: request.into(),
+            },
+            lock: Some(file),
+            resumed: true,
+        }))
     }
 
     /// A local recovery hint, never evidence of a running or stopped child.
@@ -463,6 +551,7 @@ impl<'a> Hosting<'a> {
                 app: self.0,
                 input,
                 lock: None,
+                resumed: false,
             },
             row,
         ))

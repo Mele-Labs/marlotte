@@ -867,6 +867,90 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     assert!(saved.is_file());
     assert_eq!(direct.reconcile(&approval).await, receipt);
 
+    let holder = owner
+        .call(Call::of::<CrewRoles>(&ListRoles::default()))
+        .await
+        .unwrap()
+        .into_result::<CrewRoles>()
+        .unwrap()
+        .roles
+        .into_iter()
+        .find(|row| row.ship == "fixture" && row.name == "first-mate")
+        .unwrap()
+        .holder
+        .unwrap();
+    for invalid in [
+        marlotte_engine_api::RoleHolder {
+            epoch: holder.epoch + 1,
+            ..holder.clone()
+        },
+        marlotte_engine_api::RoleHolder {
+            binding: "bd_other".into(),
+            ..holder.clone()
+        },
+        marlotte_engine_api::RoleHolder {
+            harness: "other".into(),
+            ..holder.clone()
+        },
+    ] {
+        assert!(matches!(
+            hosting()
+                .await
+                .unwrap()
+                .resume("first-mate", &id, &approval, &invalid)
+                .await,
+            Err(Outcome::Changed)
+        ));
+    }
+    assert!(hosting()
+        .await
+        .unwrap()
+        .resume("first-mate", &id, &request, &holder)
+        .await
+        .is_err());
+    let resume = || async {
+        hosting()
+            .await
+            .unwrap()
+            .resume("first-mate", &id, &approval, &holder)
+            .await
+    };
+    let ready = resume().await.unwrap();
+    assert_eq!(ready.request(), approval);
+    duplicate().await;
+    let mut child = cat(0);
+    let running = ready.spawned(child.id()).unwrap();
+    assert!(resume().await.is_err());
+    drop(running);
+    assert!(resume().await.is_err());
+    // An earlier acknowledgment names the same grant, never proof the
+    // resumed process stopped.
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .acknowledge_stopped("first-mate", &id, &approval, &receipt)
+            .await,
+        Err(Outcome::Unknown)
+    );
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    hosting()
+        .await
+        .unwrap()
+        .acknowledge_stopped("first-mate", &id, &approval, &receipt)
+        .await
+        .unwrap();
+    let no_child = resume().await.unwrap().never_spawned().unwrap();
+    assert_eq!(no_child.confirmed_exit().await, receipt);
+    let mut child = cat(0);
+    let live = resume().await.unwrap().spawned(child.id()).unwrap();
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    assert_eq!(live.confirmed_exit().await, receipt);
+    assert_eq!(direct.reconcile(&approval).await, receipt);
+    assert!(saved.is_file());
+
     // Insert a separate overdue claim into this disposable daemon only.
     // Never edit the existing immutable request or advance the system clock.
     use sha2::{Digest, Sha256};
@@ -956,6 +1040,47 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .await
         .unwrap()
         .launch("first-mate", "fixture", "synthetic", "new")
+        .await
+        .unwrap();
+    assert_ne!(next.request(), key);
+    assert!(matches!(resume().await, Err(Outcome::Unknown)));
+    let replacement = next.request().to_owned();
+    let (_, new_launch) = next.publish().await.unwrap();
+    let replacement_guard = new_launch.never_spawned().unwrap();
+    let replace = Decide {
+        request: replacement,
+        ..allow
+    };
+    assert!(
+        owner
+            .call(
+                Call::of::<AuthorityDecide>(&replace)
+                    .with_idempotency_key("replacement-after-resume")
+            )
+            .await
+            .unwrap()
+            .ok
+    );
+    assert!(matches!(
+        replacement_guard.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Allowed,
+            ..
+        }
+    ));
+    assert_eq!(direct.reconcile(&approval).await, receipt);
+    assert!(matches!(resume().await, Err(Outcome::Changed)));
+
+    let next = direct
+        .hosting()
+        .await
+        .unwrap()
+        .launch(
+            "first-mate",
+            "fixture",
+            "synthetic",
+            "pending after replacement",
+        )
         .await
         .unwrap();
     assert_ne!(next.request(), key);

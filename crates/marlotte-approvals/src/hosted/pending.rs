@@ -59,6 +59,48 @@ impl Pending {
         Self::slot(home, ship, role, create, None)
     }
 
+    // Read only the already pinned credential. Never pass a token to the
+    // supervisor, renderer, logs or a caller-supplied endpoint.
+    pub(super) fn binding_client(
+        &self,
+        home: &Path,
+    ) -> Result<marlotte_engine_client::EngineClient, Outcome> {
+        self.verify()?;
+        if !self.is_published() || self.path != home.join("bindings") {
+            return Err(Outcome::Storage);
+        }
+        let mut token = [0; 64];
+        self.file.read_exact_at(&mut token, 0).map_err(storage)?;
+        if format!("{:x}", Sha256::digest(token)) != self.digest {
+            return Err(Outcome::Changed);
+        }
+        Ok(marlotte_engine_client::EngineClient::at(home)
+            .with_binding_token(std::str::from_utf8(&token).map_err(storage)?))
+    }
+
+    pub(super) fn reserve_resume(
+        &self,
+        ship: &str,
+        role: &str,
+        claim: &str,
+        request: &str,
+    ) -> Result<(), Outcome> {
+        let _exclusive = self.transition()?;
+        let pending = format!("pending-v1.{ship}.{role}.token");
+        if !matches!(
+            rustix::fs::statat(
+                &self.dir,
+                pending.as_str(),
+                rustix::fs::AtFlags::SYMLINK_NOFOLLOW
+            ),
+            Err(Errno::NOENT)
+        ) || read_reservation(&self.dir, &reservation_name(ship, role))?.is_some()
+        {
+            return Err(Outcome::Unknown);
+        }
+        self.reserve(ship, role, claim, request)
+    }
+
     pub(super) fn is_published(&self) -> bool {
         self.name.starts_with("cl_")
     }
