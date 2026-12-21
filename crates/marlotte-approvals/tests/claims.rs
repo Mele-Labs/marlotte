@@ -1894,3 +1894,5 @@ async fn native_sessions_own_their_decisions_until_stop() {
     end(c);
     assert_eq!(resumed.confirmed_exit().await, approved);
 }
+
+mod hosted_threads;

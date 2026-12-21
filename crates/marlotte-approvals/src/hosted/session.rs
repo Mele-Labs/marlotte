@@ -9,6 +9,8 @@ use marlotte_engine_api::RoleHolder;
 use std::sync::{Arc, Mutex};
 use tokio::sync::{mpsc, oneshot, OwnedMutexGuard};
 
+pub mod threads;
+
 pub enum Start {
     Fresh {
         provider: String,
@@ -64,8 +66,23 @@ struct Gate {
     // Only the worker retains the lock. Activation must check its original
     // open file even if a replacement has the same name and permissions.
     publication: std::sync::Weak<super::Pending>,
+    routes: threads::Routes,
+    writes: Arc<tokio::sync::RwLock<()>>,
     stop: Option<Stop>,
     pending: Option<Slot>,
+}
+
+impl Gate {
+    fn invalidate(&mut self) {
+        self.stopped = true;
+        if let Some(stop) = &self.stop {
+            stop.invalidate();
+        }
+        self.routes.stop();
+        if let Some(slot) = self.pending.take() {
+            slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+        }
+    }
 }
 
 enum Command {
@@ -77,6 +94,9 @@ enum Command {
     Exit,
 }
 pub struct Session {
+    home: std::path::PathBuf,
+    ship: String,
+    role: String,
     claim: String,
     request: String,
     gate: Arc<Mutex<Gate>>,
@@ -89,6 +109,9 @@ impl Session {
     /// The caller supplies trusted connector settings and the enrolled client.
     /// No credential, launch path or process ID is returned to the renderer.
     pub async fn prepare(app: Arc<Approvals>, role: String, start: Start) -> Result<Self, Outcome> {
+        let home = app.client.home().to_owned();
+        let ship = app.ship.clone();
+        let role_name = role.clone();
         let gate = Arc::new(Mutex::new(Gate::default()));
         let control = gate.clone();
         let (send, rx) = mpsc::channel(1);
@@ -116,6 +139,9 @@ impl Session {
         // No suspension between acknowledgment and returning the only handle.
         accept.send(()).map_err(|_| Outcome::Unknown)?;
         Ok(Self {
+            home,
+            ship,
+            role: role_name,
             claim,
             request,
             gate,
@@ -161,10 +187,7 @@ impl Session {
             .ok_or(Outcome::Changed)
             .and_then(|file| file.verify())
         {
-            gate.stopped = true;
-            if let Some(stop) = &gate.stop {
-                stop.invalidate();
-            }
+            gate.invalidate();
             return Err(e);
         }
         if let Some(stop) = &gate.stop {
@@ -177,13 +200,7 @@ impl Session {
     /// An already dispatched decision still needs reconciliation.
     pub fn invalidate(&self) {
         let mut gate = self.gate.lock().unwrap_or_else(|e| e.into_inner());
-        gate.stopped = true;
-        if let Some(stop) = &gate.stop {
-            stop.invalidate();
-        }
-        if let Some(slot) = gate.pending.take() {
-            slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-        }
+        gate.invalidate();
     }
     pub async fn present(&self) -> Result<Review, Outcome> {
         let permit = self
@@ -295,10 +312,14 @@ async fn run(
         match command {
             Command::Record(..) => continue,
             Command::Exit => {
+                // Stop already excludes new writes. Wait behind calls admitted
+                // before Stop, including calls whose JS receiver disappeared.
+                let writes = gate.lock().map_err(|_| Outcome::Unknown)?.writes.clone();
+                let _drained = writes.write().await;
                 return Ok(match process {
                     Process::Review(live) => live.confirmed_exit().await,
                     Process::NoReview(guard) => guard.confirmed_exit().await,
-                })
+                });
             }
             Command::Present(permit, tx) => {
                 let Process::Review(live) = &mut process else {

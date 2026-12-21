@@ -90,9 +90,44 @@ mod enabled {
         }
     }
 
+    /// One explicit open for a verified pair. Retain the original key and
+    /// identical intent for reconciliation if no confirmed receipt arrives.
+    pub struct PreparedThread {
+        client: EngineClient,
+        target: ThreadTarget,
+    }
+    impl PreparedThread {
+        pub async fn open(self, subject: String, key: &str) -> Result<Reply, ThreadError> {
+            use marlotte_engine_api::{OpenThread, RoleName, ThreadsOpen, With};
+            check_key(key)?;
+            let input = OpenThread {
+                scope: self.target.scope.clone(),
+                subject,
+                with: vec![With::Role(RoleName {
+                    ship: self.target.scope.ship.clone(),
+                    role: self.target.peer.clone(),
+                })],
+            };
+            self.target
+                .checked(
+                    &self.client,
+                    Call::of::<ThreadsOpen>(&input).with_idempotency_key(key.to_owned()),
+                )
+                .await
+        }
+    }
+    fn check_key(key: &str) -> Result<(), ThreadError> {
+        if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(ThreadError::InvalidKey);
+        }
+        Ok(())
+    }
+
     impl EngineClient {
-        /// No mutation, message fetch or read acknowledgement during discovery.
-        pub async fn bound_thread(&self, target: ThreadTarget) -> Result<BoundThread, ThreadError> {
+        async fn verified_parties(
+            &self,
+            target: &ThreadTarget,
+        ) -> Result<(String, String), ThreadError> {
             if !matches!(&self.caller,Some((header,value)) if *header==BINDING_HEADER && !value.is_empty())
                 || target.role == target.peer
                 || target.epoch == 0
@@ -147,6 +182,27 @@ mod enabled {
             if peer_id == role_id {
                 return Err(ThreadError::InvalidSession);
             }
+            Ok((role_id, peer_id))
+        }
+
+        /// Validate before the host's last Stop check. No mutation here.
+        pub async fn prepare_thread(
+            &self,
+            target: ThreadTarget,
+        ) -> Result<PreparedThread, ThreadError> {
+            if target.thread.is_some() {
+                return Err(ThreadError::WrongThread);
+            }
+            self.verified_parties(&target).await?;
+            Ok(PreparedThread {
+                client: self.clone(),
+                target,
+            })
+        }
+
+        /// No mutation, message fetch or read acknowledgement during discovery.
+        pub async fn bound_thread(&self, target: ThreadTarget) -> Result<BoundThread, ThreadError> {
+            let (role_id, peer_id) = self.verified_parties(&target).await?;
             let listed = target
                 .checked(
                     self,
@@ -234,9 +290,7 @@ mod enabled {
             if input.thread != self.thread {
                 return Err(ThreadError::WrongThread);
             }
-            if key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(ThreadError::InvalidKey);
-            }
+            check_key(key)?;
             self.target
                 .checked(
                     &self.client,
