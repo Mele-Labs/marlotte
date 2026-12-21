@@ -212,6 +212,10 @@ operation!(
     CrewClaim, "crew.claim", 1, None, true, ClaimRole, Claimed
 );
 operation!(
+    /// Owner attestation for an explicit app launch. Never accept a credential hash supplied by a child.
+    CrewClaimHosted, "crew.claim_hosted", 1, None, true, ClaimRole, Claimed
+);
+operation!(
     /// Binds a pending claim whose code matches, ending and revoking the role's previous binding in the same commit.
     CrewBind, "crew.bind", 1, Some(Permission::CrewBind), true, BindClaim, Bound
 );

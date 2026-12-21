@@ -178,6 +178,8 @@ fn operations() -> Vec<Op> {
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::CrewClaim>(crate::registry::claim),
         #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewClaimHosted>(crate::registry::claim_hosted),
+        #[cfg(crew_messaging)]
         op::<marlotte_engine_api::CrewBind>(crate::registry::bind),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::CrewRelease>(crate::registry::release),

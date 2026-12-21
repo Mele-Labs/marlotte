@@ -614,6 +614,8 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("crew.claim".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
+            ("crew.claim_hosted".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
             ("crew.bind".into(), 1, json!("crew.bind")),
             #[cfg(crew_messaging)]
             ("crew.release".into(), 1, Value::Null),

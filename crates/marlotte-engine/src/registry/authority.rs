@@ -256,7 +256,7 @@ fn escalation(message: impl Into<String>) -> EngineError {
     EngineError::refused("escalation_requires_owner", message)
 }
 
-fn owner_only(op: &str) -> EngineError {
+pub(crate) fn owner_only(op: &str) -> EngineError {
     EngineError::new(ErrorCode::Forbidden, format!("Only the owner can call {op}.")).with("reason", "owner_only")
 }
 
@@ -1217,6 +1217,12 @@ pub(crate) fn gate(ctx: &mut Ctx<'_>, op: &str, input: &Value, expected: Option<
             ctx.keep = true;
             return Err(escalation("Only the owner binds First mate."));
         }
+        // Never raise a secondary delegation prompt for an outside claim.
+        if op == "crew.bind" {
+            if let (Some(claim), Some(target)) = (input.get("claim").and_then(Value::as_str), scope.strip_prefix("role:")) {
+                check_claim(ctx, claim, target, false)?;
+            }
+        }
     }
     let subject = json!({ "op": op, "input": input });
     let allowed = check(ctx, &role, capability, &scope, &subject, None, None, &[], expected.as_deref())?;
@@ -1227,7 +1233,7 @@ pub(crate) fn gate(ctx: &mut Ctx<'_>, op: &str, input: &Value, expected: Option<
 // Crew hooks
 
 /// A claim raises a `bind` request, superseding the role's pending one.
-pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &Value) -> Result<(), EngineError> {
+pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &Value, hosted: bool) -> Result<(), EngineError> {
     let db = ctx.db;
     for id in pending_requests(db, "role = ?1 AND kind = 'bind'", [role_id])? {
         if let Some(req) = request(db, &id)? {
@@ -1237,7 +1243,7 @@ pub(crate) fn on_claim(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, session: &
     let Some(role) = role(db, role_id)? else { return Ok(()) };
     let (epoch, binding) = claim_holder(db, role_id)?;
     // A NULL binding in older requests does not prove that the role was vacant.
-    let facts = json!({"vacant": binding.is_none()});
+    let facts = json!({"vacant": binding.is_none(), "hosted": hosted});
     let now = ctx.now_unix();
     let id = format!("rq_{}", ulid(ctx.now));
     db.execute(
@@ -1344,7 +1350,7 @@ pub(crate) const CURRENT_HOLDER: &str = "(
 
 /// Both approval paths run inside the binding transaction. Older stores can have
 /// pending claims whose corresponding request was already closed.
-pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Result<(), EngineError> {
+pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str, compared: bool) -> Result<(), EngineError> {
     let ids = pending_requests(ctx.db, "kind = 'bind' AND claim = ?1 AND role = ?2", params![claim, role_id])?;
     let [id] = ids.as_slice() else {
         return Err(EngineError::refused("request_closed", "No single pending approval matches this claim. Ask the session to claim again."));
@@ -1357,6 +1363,15 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Resu
     ).internal()?;
     if !current {
         return Err(EngineError::refused("holder_changed", "The role's holder changed or could not be verified. Ask the session to claim again."));
+    }
+    let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
+    if facts.as_ref().and_then(|v| v.get("hosted")).and_then(Value::as_bool) != Some(true) {
+        if !is_owner(ctx.caller) {
+            return Err(escalation("Only the owner can bind a session without an attested launch."));
+        }
+        if !compared {
+            return Err(EngineError::refused("code_required", "Compare the session code and use crew.bind for an outside session."));
+        }
     }
     Ok(())
 }

@@ -441,6 +441,19 @@ pub(crate) fn register(ctx: &mut Ctx<'_>, input: RegisterRole) -> Result<Registe
 }
 
 pub(crate) fn claim(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claimed, EngineError> {
+    record_claim(ctx, input, false)
+}
+
+/// Only app main on an explicit owner launch may attest its own generated credential.
+/// An ordinary claim, even one submitted by the owner, has no launch attestation.
+pub(crate) fn claim_hosted(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claimed, EngineError> {
+    if !super::authority::is_owner(ctx.caller) {
+        return Err(super::authority::owner_only("crew.claim_hosted"));
+    }
+    record_claim(ctx, input, true)
+}
+
+fn record_claim(ctx: &mut Ctx<'_>, input: ClaimRole, hosted: bool) -> Result<Claimed, EngineError> {
     slug("scope.ship", &input.scope.ship)?;
     slug("role", &input.role)?;
     text("provider", &input.provider)?;
@@ -492,7 +505,7 @@ pub(crate) fn claim(ctx: &mut Ctx<'_>, input: ClaimRole) -> Result<Claimed, Engi
         &ClaimedData { claim: id.clone(), role: role_ref(&role, &title), code: code.clone(), provider: input.provider, label: input.label },
     )?;
     // The claim is also a `bind` request for the owner to answer (A-011).
-    super::authority::on_claim(ctx, &role, &id, &session)?;
+    super::authority::on_claim(ctx, &role, &id, &session, hosted)?;
     Ok(Claimed { claim: id, code })
 }
 
@@ -501,7 +514,7 @@ pub(crate) fn bind(ctx: &mut Ctx<'_>, input: BindClaim) -> Result<Bound, EngineE
 }
 
 /// Binds a pending claim: from `crew.bind`, which checks the code the session showed, or from the owner's yes to
-/// the claim's `bind` request, which needs none. A role's first binding creates its default authorizations.
+/// an attested launch request, which needs none. A role's first binding creates its default authorizations.
 pub(crate) fn bind_claim(ctx: &mut Ctx<'_>, claim: &str, code: Option<&str>) -> Result<Bound, EngineError> {
     let input = (claim, code);
     let found: Option<(String, String, String, String, String, String, String)> = ctx
@@ -538,7 +551,7 @@ pub(crate) fn bind_claim(ctx: &mut Ctx<'_>, claim: &str, code: Option<&str>) -> 
     }
     // A role binding another can't give it more than it holds itself (A-011, Delegation).
     super::authority::check_binder(ctx, &role)?;
-    super::authority::check_claim(ctx, claim, &role)?;
+    super::authority::check_claim(ctx, claim, &role, code.is_some())?;
     let now = ctx.now_unix();
     let live: Option<String> = ctx
         .db

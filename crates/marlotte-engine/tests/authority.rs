@@ -277,6 +277,14 @@ fn set_mode_replaces_the_row_and_revoke_cascades_to_what_was_delegated_from_it()
     let _ = ux_caller;
 }
 
+fn hosted(h: &Home, name: &str, token: &str) -> Value {
+    let claim = h.owner_call("crew.claim_hosted", json!({
+        "scope":{"ship":SHIP}, "role":name, "provider":"Anthropic", "harness":"Claude Code",
+        "label": name, "token_sha256":sha256_hex(token.as_bytes()),
+    }), &format!("hosted-{token}"));
+    json!({"claim":claim["claim"],"code":claim["code"]})
+}
+
 /// A session's claim on `name` in `ship`, as `crew.bind` takes it.
 fn claim(h: &Home, ship: &str, name: &str, token: &str) -> Value {
     let session = Caller::socket(marlotte_engine::api::CallerKind::Agent, "session", Some(501));
@@ -1009,7 +1017,7 @@ fn a_successor_cannot_recover_another_claim_code_in_nested_bind_inputs() {
     let h = Home::new();
     let (role, _, fm) = h.crew("first-mate", "fm");
     h.crew("engineer", "previous");
-    let bind = claim(&h, SHIP, "engineer", "candidate");
+    let bind = hosted(&h, "engineer", "candidate");
     let row = h.row(&role, "crew.bind").unwrap().0;
     h.owner_call("authority.set_mode", json!({"authorization":row,"mode":"approval_required","reason":"Ask first."}), "mode");
     refused(&h.call(&fm, "crew.bind", bind.clone(), Some("try")), ErrorCode::Refused, "approval_required");
@@ -1033,7 +1041,7 @@ fn a_delegated_binding_event_retains_the_claim_but_hides_the_submitted_code_from
     let h = Home::new();
     let (_, _, fm) = h.crew("first-mate", "fm");
     h.crew("engineer", "previous");
-    let bind = claim(&h, SHIP, "engineer", "candidate");
+    let bind = hosted(&h, "engineer", "candidate");
     ok(h.call(&fm, "crew.bind", bind.clone(), Some("bind")));
     let input = |caller: &Caller| {
         let page = ok(h.call(caller, "events.since", json!({}), None));
@@ -1243,4 +1251,34 @@ fn neither_approval_path_can_replace_a_different_holder_or_guess_legacy_vacancy(
         assert_eq!(h.requests(&role, "withdrawn"), vec![request]);
         h.owner_call("crew.bind", claim(&h, SHIP, "engineer", "fresh"), "fresh");
     }
+}
+
+#[test]
+fn identical_labels_never_attest_an_outside_session_or_skip_its_code() {
+    let h = Home::new();
+    let (_, _, fm) = h.crew("first-mate", "fm");
+    let (role, _, _) = h.crew("engineer", "first");
+    let bind = claim(&h, SHIP, "engineer", "second");
+    let request = h.requests(&role, "pending").pop().unwrap();
+    let input = json!({"scope":{"ship":SHIP}, "role":"engineer", "provider":"Anthropic", "harness":"Claude Code",
+        "label":"engineer", "token_sha256":sha256_hex(b"other")});
+    let fake = Caller::socket(marlotte_engine::api::CallerKind::Person, "owner", Some(501));
+    for who in [&fm, &fake] {
+        assert!(!h.call(who, "crew.claim_hosted", input.clone(), Some("impersonate")).ok);
+    }
+    let before = h.logged("authority.used");
+    refused(&h.call(&fm, "crew.bind", bind.clone(), Some("delegate")), ErrorCode::Refused, "escalation_requires_owner");
+    assert_eq!(h.logged("authority.used"), before);
+    let answer = json!({"request":request,"answer":"allowed"});
+    refused(&h.call(&h.owner(), "authority.decide", answer, Some("card")), ErrorCode::Refused, "code_required");
+    let wrong = json!({"claim":bind["claim"],"code":"wrong"});
+    refused(&h.call(&h.owner(), "crew.bind", wrong, Some("wrong")), ErrorCode::Refused, "code_mismatch");
+    assert_eq!(h.requests(&role, "pending"), vec![request]);
+    h.owner_call("crew.bind", bind, "direct");
+    ok(h.call(&fm, "crew.bind", hosted(&h, "engineer", "third"), Some("hosted")));
+    let hosted_fm = hosted(&h, "first-mate", "new-fm");
+    refused(&h.call(&fm, "crew.bind", hosted_fm, Some("self")), ErrorCode::Refused, "escalation_requires_owner");
+    let card = ok(h.call(&h.owner(), "authority.requests", json!({"state":"pending"}), None));
+    assert_eq!(card["requests"][0]["facts"]["hosted"], true);
+    h.owner_call("authority.decide", json!({"request":card["requests"][0]["request"], "answer":"allowed"}), "launch");
 }
