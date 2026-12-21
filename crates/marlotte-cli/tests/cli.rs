@@ -917,11 +917,12 @@ mod gated {
         }
 
         // The disposable test Engine stands in for the app. No CLI path has owner credentials.
-        fn fixture_owner(running: &Running, op: &str, input: Value, key: &str) {
+        fn fixture_owner(running: &Running, op: &str, input: Value, key: &str) -> Value {
             let token_sha256 = marlotte_engine_client::sha256_hex(&running.home.join("private/owner.token")).unwrap();
             let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
             let reply = running.engine.dispatch(Call::new(op, input).with_idempotency_key(key), &owner);
             assert!(reply.ok, "{:?}", reply.error);
+            reply.result.unwrap()
         }
 
         fn register(running: &Running, role: &str) {
@@ -998,7 +999,14 @@ mod gated {
                 "--provider","fixture","--harness","fixture","--label","fixture"]));
             let bind = |claim: Value| running.command(&["--json","crew","bind",claim["result"]["claim"].as_str().unwrap(),
                 "--code",claim["result"]["code"].as_str().unwrap()]).env(BINDING_FILE,&fm).output().unwrap();
-            let result = bind(claim("design"));
+            let outside = bind(claim("design"));
+            assert!(!outside.status.success());
+            assert!(text(&outside.stdout).contains("escalation_requires_owner"));
+            let hosted = fixture_owner(&running, "crew.claim_hosted", json!({
+                "scope":{"ship":"marlotte"}, "role":"design", "provider":"fixture",
+                "harness":"fixture", "label":"fixture", "token_sha256":"a".repeat(64)
+            }), "launch-design");
+            let result = bind(json!({"result":hosted}));
             assert!(result.status.success(), "{}",text(&result.stdout));
             assert_eq!(json_of(&text(&result.stdout))["receipt"]["caller"], reg["receipt"]["caller"]);
             let refused = bind(claim("first-mate"));

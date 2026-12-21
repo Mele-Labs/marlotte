@@ -865,7 +865,7 @@ fn a_giver_never_sets_a_child_above_its_own_rule_or_binds_a_stronger_role() {
         (role,)
     };
     h.owner_call("authority.grant", json!({ "role": strong, "capability": "app.settings", "scope": "app", "mode": "automatic", "reason": "x" }), "strong-app");
-    refused(&h.call(&first_mate, "crew.bind", claim(&h, SHIP, "strong", "strong-token"), Some("bind-strong")), ErrorCode::Refused, "escalation_requires_owner");
+    refused(&h.call(&first_mate, "crew.bind", hosted(&h, "strong", "strong-token"), Some("bind-strong")), ErrorCode::Refused, "escalation_requires_owner");
 }
 
 #[test]
@@ -1281,4 +1281,31 @@ fn identical_labels_never_attest_an_outside_session_or_skip_its_code() {
     let card = ok(h.call(&h.owner(), "authority.requests", json!({"state":"pending"}), None));
     assert_eq!(card["requests"][0]["facts"]["hosted"], true);
     h.owner_call("authority.decide", json!({"request":card["requests"][0]["request"], "answer":"allowed"}), "launch");
+}
+
+#[test]
+fn the_default_socket_label_cannot_reserve_or_replay_an_owner_launch_key() {
+    let h = Home::new();
+    h.crew("engineer", "old");
+    let fake = Caller::socket(marlotte_engine::api::CallerKind::Person, "owner", Some(501));
+    let owner = h.owner();
+    let input = |token: &str| json!({"scope":{"ship":SHIP}, "role":"engineer", "provider":"fixture",
+        "harness":"fixture", "label":"fixture", "token_sha256":sha256_hex(token.as_bytes())});
+    let launch = |who: &Caller| h.call(who, "crew.claim_hosted", input("hosted"), Some("same"));
+    let first = launch(&owner);
+    assert!(first.ok);
+    assert!(!launch(&fake).ok);
+    assert_eq!(launch(&owner).receipt.id, first.receipt.id);
+    // Simulate a pre-split authenticated reply and retry both identities.
+    assert_eq!(h.db().execute("UPDATE idempotency SET caller_kind='person' WHERE key='same'", []).unwrap(), 1);
+    assert!(!launch(&fake).ok);
+    assert_eq!(launch(&owner).receipt.id, first.receipt.id);
+    let outside = || h.call(&fake, "crew.claim", input("outside"), Some("same"));
+    let other = outside();
+    assert!(other.ok);
+    assert_eq!(outside().receipt.id, other.receipt.id);
+    assert_eq!(launch(&owner).receipt.id, first.receipt.id);
+    let reserved = h.call(&fake, "crew.claim", input("reserve"), Some("new"));
+    assert!(reserved.ok);
+    assert!(h.call(&owner, "crew.claim_hosted", input("new"), Some("new")).ok);
 }

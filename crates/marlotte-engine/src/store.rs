@@ -1010,6 +1010,12 @@ fn idempotency_id(caller: &Caller) -> (&str, &str) {
     if let Some(binding) = &caller.binding {
         return ("binding", binding);
     }
+    // The default socket label and the authenticated owner both display as person:owner.
+    // Neither can reserve or replay the other's keys. Keep both separate from legacy rows.
+    #[cfg(crew_messaging)]
+    if caller.kind.as_str() == "person" && caller.id == "owner" {
+        return (if caller.authenticated { "authenticated_owner" } else { "asserted_owner" }, "owner");
+    }
     (caller.kind.as_str(), &caller.id)
 }
 
@@ -1028,13 +1034,13 @@ pub(crate) fn remembered(
     caller: &Caller,
     key: &str,
 ) -> Result<Option<Remembered>, EngineError> {
-    let row = conn
+    let (kind, id) = idempotency_id(caller);
+    let read = |kind: &str| conn
         .prepare_cached(
             "SELECT op, v, call, reply FROM idempotency
              WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
         )
         .and_then(|mut stmt| {
-            let (kind, id) = idempotency_id(caller);
             stmt.query_row(params![kind, id, key], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -1045,7 +1051,18 @@ pub(crate) fn remembered(
             })
             .optional()
         })
-        .internal()?;
+        .internal();
+    let row = read(kind)?;
+    #[cfg(crew_messaging)]
+    let row = if row.is_none() && matches!(kind, "authenticated_owner" | "asserted_owner") {
+        // Before the split these shared a key space. The stored receipt records which caller acted.
+        match read("person")? {
+            Some(old) if serde_json::from_str::<Reply>(&old.3).internal()?.receipt.caller.authenticated == caller.authenticated => Some(old),
+            _ => None,
+        }
+    } else {
+        row
+    };
     row.map(|(op, v, call, reply)| {
         Ok(Remembered {
             op,

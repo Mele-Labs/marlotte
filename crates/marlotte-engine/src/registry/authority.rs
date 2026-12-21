@@ -719,7 +719,6 @@ struct Req {
     mode: Option<String>,
     authorization: Option<String>,
     binding: Option<String>,
-    epoch: Option<i64>,
     claim: Option<String>,
     facts: Option<String>,
     conditions: Option<String>,
@@ -732,7 +731,7 @@ struct Req {
 
 fn request(conn: &Connection, id: &str) -> Result<Option<Req>, EngineError> {
     conn.query_row(
-        "SELECT id, kind, role, capability, scope, mode, authorization, binding, epoch, claim, facts, conditions,
+        "SELECT id, kind, role, capability, scope, mode, authorization, binding, claim, facts, conditions,
                 subject, subject_digest, reason, not_after, state
          FROM authority_request WHERE id = ?1",
         [id],
@@ -746,15 +745,14 @@ fn request(conn: &Connection, id: &str) -> Result<Option<Req>, EngineError> {
                 mode: r.get(5)?,
                 authorization: r.get(6)?,
                 binding: r.get(7)?,
-                epoch: r.get(8)?,
-                claim: r.get(9)?,
-                facts: r.get(10)?,
-                conditions: r.get(11)?,
-                subject: r.get(12)?,
-                subject_digest: r.get(13)?,
-                reason: r.get(14)?,
-                not_after: r.get(15)?,
-                state: r.get(16)?,
+                claim: r.get(8)?,
+                facts: r.get(9)?,
+                conditions: r.get(10)?,
+                subject: r.get(11)?,
+                subject_digest: r.get(12)?,
+                reason: r.get(13)?,
+                not_after: r.get(14)?,
+                state: r.get(15)?,
             })
         },
     )
