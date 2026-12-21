@@ -1492,3 +1492,127 @@ fn a_pre_preview_card_stays_superseded_on_decline_or_release() {
         assert!(h.requests(&role,"superseded").contains(&"rq_old".to_string()));
     }
 }
+
+fn launch_exit(h: &Home, role: &str, launch: &Value) -> Value {
+    let cards = ok(h.call(&h.owner(), "authority.requests", json!({"ship":SHIP,"state":"pending"}), None));
+    let row = cards["requests"].as_array().unwrap().iter().find(|r| r["claim"] == launch["claim"]).unwrap();
+    json!({"scope":{"ship":SHIP}, "role":role, "claim":launch["claim"], "request":row["request"]})
+}
+
+#[test]
+fn hosted_exit_authenticates_matches_and_replays_without_disturbing_the_holder() {
+    let h = Home::new();
+    let (role, holder, agent) = h.crew("engineer", "old");
+    let launch = hosted(&h, "engineer", "next");
+    let input = launch_exit(&h, "engineer", &launch);
+    let op = "crew.withdraw_hosted";
+    let fake = Caller::socket(marlotte_engine::api::CallerKind::Person, "owner", Some(501));
+    for who in [&fake, &agent] {
+        assert!(!h.call(who, op, input.clone(), Some("end")).ok);
+    }
+    let owner = h.owner();
+    for field in ["scope", "role", "claim", "request"] {
+        let mut wrong = input.clone();
+        wrong[field] = if field == "scope" { json!({"ship":"other"}) } else { json!("other") };
+        refused(&h.call(&owner, op, wrong, Some(field)), ErrorCode::Refused, "request_closed");
+    }
+    let before = h.logged("authority.request_closed");
+    let end = || h.call(&owner, op, input.clone(), Some("end"));
+    let reply = end();
+    assert!(reply.ok, "{:?}", reply.error);
+    assert_eq!(reply.result.unwrap(), json!({"claim":input["claim"],"request":input["request"],"state":"withdrawn"}));
+    assert_eq!(end().receipt.id, reply.receipt.id);
+    assert!(!h.call(&fake, op, input.clone(), Some("end")).ok);
+    assert_eq!(h.logged("authority.request_closed"), before + 1);
+    let cards = ok(h.call(&owner, "authority.requests", json!({"state":"withdrawn"}), None));
+    let closed = &cards["requests"][0];
+    assert_eq!(closed["request"], input["request"]);
+    assert_eq!(closed["receipt"], reply.receipt.id);
+    assert_eq!(closed["decided_by"], "engine");
+    assert!(closed.get("code").is_none());
+    refused(&h.call(&owner, op, input.clone(), Some("again")), ErrorCode::Refused, "request_closed");
+    assert!(!h.call(&owner, "crew.bind", launch, Some("direct")).ok);
+    let allow = json!({"request":input["request"],"answer":"allowed"});
+    refused(&h.call(&owner, "authority.decide", allow, Some("late")), ErrorCode::Refused, "request_closed");
+    assert_eq!(h.requests(&role, "withdrawn").len(), 1);
+    let live: String = h.db().query_row("SELECT id FROM crew_binding WHERE role=?1 AND ended_at IS NULL", [role], |r| r.get(0)).unwrap();
+    assert_eq!(live, holder);
+}
+
+#[test]
+fn hosted_exit_cannot_close_an_outside_or_replacement_claim() {
+    let h = Home::new();
+    let (role, _, _) = h.crew("engineer", "initial");
+    let outside = claim(&h, SHIP, "engineer", "outside");
+    let exit = |v, key| refused(&h.call(&h.owner(), "crew.withdraw_hosted", v, Some(key)), ErrorCode::Refused, "request_closed");
+    exit(launch_exit(&h, "engineer", &outside), "outside-exit");
+    h.owner_call("crew.bind", outside, "normal");
+    let old = launch_exit(&h, "engineer", &hosted(&h, "engineer", "a"));
+    let new = launch_exit(&h, "engineer", &hosted(&h, "engineer", "b"));
+    exit(old.clone(), "old");
+    let mut mixed = old;
+    mixed["request"] = new["request"].clone();
+    exit(mixed, "mixed");
+    assert_eq!(h.requests(&role, "pending"), [new["request"].as_str().unwrap()]);
+}
+
+#[test]
+fn hosted_exit_observes_deadline_equality() {
+    let h = Home::new();
+    let (role, _, _) = h.crew("engineer", "old");
+    let exit = launch_exit(&h, "engineer", &hosted(&h, "engineer", "expired"));
+    h.clock.advance(time::Duration::days(1));
+    refused(&h.call(&h.owner(), "crew.withdraw_hosted", exit, Some("end")), ErrorCode::Refused, "request_closed");
+    assert_eq!(h.requests(&role, "expired").len(), 1);
+    assert!(h.requests(&role, "withdrawn").is_empty());
+}
+
+#[test]
+fn hosted_exit_and_approval_have_one_winner() {
+    let h = Home::new();
+    let (role, _, _) = h.crew("engineer", "old");
+    let owner = h.owner();
+    let exit = launch_exit(&h, "engineer", &hosted(&h, "engineer", "racing"));
+    let allow = json!({"request":exit["request"],"answer":"allowed"});
+    let barrier = std::sync::Barrier::new(2);
+    let (a,b) = std::thread::scope(|s| {
+        let left = s.spawn(|| { barrier.wait(); h.call(&owner, "crew.withdraw_hosted", exit.clone(), Some("end")) });
+        barrier.wait();
+        let right = h.call(&owner, "authority.decide", allow, Some("approve"));
+        (left.join().unwrap(),right)
+    });
+    assert_ne!(a.ok,b.ok, "{:?} {:?}",a.error,b.error);
+    let (winner, loser, state) = if a.ok { (a,b,"withdrawn") } else { (b,a,"allowed") };
+    refused(&loser, ErrorCode::Refused, "request_closed");
+    assert!(h.requests(&role, state).iter().any(|id| id == &exit["request"]));
+    let rows = ok(h.call(&owner, "authority.requests", json!({}), None));
+    let row = rows["requests"].as_array().unwrap().iter().find(|r| r["request"]==exit["request"]).unwrap();
+    assert_eq!(row["receipt"], winner.receipt.id);
+}
+
+
+
+#[test]
+fn hosted_exit_preserves_unknown_provenance_obsolete_previews_and_stale_holders() {
+    for (fields, reason, state) in [
+        ("epoch,json_remove(facts,'$.hosted')", "request_closed", "pending"),
+        ("epoch,json_remove(facts,'$.rules_pin')", "request_changed", "superseded"),
+        ("epoch+1,facts", "request_closed", "pending"),
+    ] {
+        let h = Home::new();
+        let (role, _, _) = h.crew("engineer", "current");
+        let mut input = launch_exit(&h, "engineer", &hosted(&h, "engineer", "later"));
+        let db = h.db();
+        let id = input["request"].as_str().unwrap();
+        db.execute("UPDATE authority_request SET state='superseded', decided_at=created_at WHERE id=?1", [id]).unwrap();
+        db.execute(&format!(
+            "INSERT INTO authority_request (id,kind,role,claim,created_at,not_after,binding,epoch,facts)
+             SELECT 'rq_old',kind,role,claim,created_at,not_after,binding,{fields}
+             FROM authority_request WHERE id=?1"
+        ), [id]).unwrap();
+        input["request"] = json!("rq_old");
+        refused(&h.call(&h.owner(), "crew.withdraw_hosted", input, Some("end")), ErrorCode::Refused, reason);
+        assert!(h.requests(&role, state).contains(&"rq_old".to_string()));
+        assert!(h.requests(&role, "withdrawn").is_empty());
+    }
+}

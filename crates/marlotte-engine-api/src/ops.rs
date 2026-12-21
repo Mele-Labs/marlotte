@@ -234,6 +234,8 @@ pub fn catalogue() -> Catalogue {
             #[cfg(crew_messaging)]
             OpInfo::of::<CrewClaimHosted>(),
             #[cfg(crew_messaging)]
+            OpInfo::of::<CrewWithdrawHosted>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<CrewBind>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<CrewRelease>(),

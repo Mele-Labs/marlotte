@@ -1356,6 +1356,39 @@ pub(crate) const CURRENT_HOLDER: &str = "(
     AND json_type(q.facts, '$.vacant') IS CASE WHEN q.binding IS NULL THEN 'true' ELSE 'false' END
 )";
 
+/// A host exit is not an owner declining a role. Only app main can report
+/// its own attested launch. The current binding is never released here.
+pub(crate) fn withdraw_hosted(
+    ctx: &mut Ctx<'_>,
+    input: marlotte_engine_api::WithdrawHosted,
+) -> Result<marlotte_engine_api::HostedWithdrawn, EngineError> {
+    if !is_owner(ctx.caller) {
+        return Err(owner_only("crew.withdraw_hosted"));
+    }
+    let closed = || EngineError::refused("request_closed", "No matching hosted session is awaiting approval.");
+    let req = request(ctx.db, &input.request)?.ok_or_else(closed)?;
+    if req.kind != "bind" || req.state != "pending" || req.claim.as_ref() != Some(&input.claim) {
+        return Err(closed());
+    }
+    // Mirror the request reader: an old or unverified holder is not pending.
+    let current: Option<bool> = ctx.db.query_row(
+        &format!("SELECT {CURRENT_HOLDER} FROM authority_request q
+            JOIN crew_claim c ON c.id=q.claim AND c.role=q.role
+            JOIN crew_role r ON r.id=q.role
+            WHERE q.id=?1 AND r.ship=?2 AND r.name=?3 AND c.state='pending'
+              AND json_type(q.facts,'$.hosted')='true'"),
+        params![req.id, input.scope.ship, input.role], |r| r.get(0),
+    ).optional().internal()?;
+    let Some(current) = current else { return Err(closed()) };
+    check_deadline(ctx, &req)?;
+    if !current {
+        return Err(closed());
+    }
+    verify_preview(ctx, &req)?;
+    close(ctx, &req, "withdrawn", "engine")?;
+    Ok(marlotte_engine_api::HostedWithdrawn { request: req.id, claim: input.claim, state: RequestState::Withdrawn })
+}
+
 /// Both approval paths run inside the binding transaction. Older stores can have
 /// pending claims whose corresponding request was already closed.
 pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str, compared: bool) -> Result<(), EngineError> {

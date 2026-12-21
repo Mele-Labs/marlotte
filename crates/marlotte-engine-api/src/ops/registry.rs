@@ -127,6 +127,24 @@ pub struct Claimed {
     pub code: String,
 }
 
+/// Exact pending launch being retired by the trusted desktop host.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WithdrawHosted {
+    pub scope: Scope,
+    /// The role name in this Ship.
+    pub role: String,
+    pub claim: String,
+    pub request: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HostedWithdrawn {
+    pub request: String,
+    pub claim: String,
+    pub state: super::RequestState,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct BindClaim {
@@ -214,6 +232,10 @@ operation!(
 operation!(
     /// Owner attestation for an explicit app launch. Never accept a credential hash supplied by a child.
     CrewClaimHosted, "crew.claim_hosted", 1, None, true, ClaimRole, Claimed
+);
+operation!(
+    /// App main reports the exit of its own pending hosted launch. Never releases a binding.
+    CrewWithdrawHosted, "crew.withdraw_hosted", 1, None, true, WithdrawHosted, HostedWithdrawn
 );
 operation!(
     /// Binds a pending claim whose code matches, ending and revoking the role's previous binding in the same commit.
