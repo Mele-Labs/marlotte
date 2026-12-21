@@ -89,10 +89,6 @@ pub struct CallHolder {
 /// retry across the switch would land in another caller's idempotency keys and record twice.
 pub async fn for_call(ctx: &Ctx, holder: CallHolder) -> Result<EngineClient, Failure> {
     match binding_file(Holder { binding: holder.binding }) {
-        Some(named) if ctx.caller.is_some() => Err(Failure::Usage(format!(
-            "--caller can't be used with a binding: {} names a token file, so the call acts as its role. Leave out --caller, or unset {BINDING_FILE_ENV}.",
-            named.by
-        ))),
         Some(named) => as_binding(ctx, &named).await,
         None => ctx.connect().await,
     }
@@ -366,6 +362,12 @@ async fn as_holder(ctx: &Ctx, holder: Holder) -> Result<EngineClient, Failure> {
 }
 
 async fn as_binding(ctx: &Ctx, named: &Named) -> Result<EngineClient, Failure> {
+    if ctx.caller.is_some() {
+        return Err(Failure::Usage(format!(
+            "--caller can't be used with a binding: {} names a token file, so the call acts as its role. Leave out --caller, or unset {BINDING_FILE_ENV}.",
+            named.by
+        )));
+    }
     outside_provider_stores(&named.path)?;
     let checked = check_binding_path(ctx.client()?.home(), &named.path)?;
     let token = token(named, checked)?;

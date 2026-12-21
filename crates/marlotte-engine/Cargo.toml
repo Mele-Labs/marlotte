@@ -24,5 +24,8 @@ time = { version = "0.3", default-features = false, features = ["std", "formatti
 [target.'cfg(all(unix, d22_desktop, build_voyage))'.dependencies]
 sha2 = { version = "=0.10.9", default-features = false }
 
+[target.'cfg(crew_messaging)'.dependencies]
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
+
 [dev-dependencies]
 tempfile = { version = "3", default-features = false }

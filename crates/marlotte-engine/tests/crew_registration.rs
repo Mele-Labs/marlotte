@@ -27,7 +27,7 @@ fn home() -> (TempDir, Engine) {
 }
 
 fn owner_token(home: &Path) -> String {
-    fs::read_to_string(home.join("owner.token")).unwrap()
+    fs::read_to_string(home.join("private/owner.token")).unwrap()
 }
 
 fn owner(home: &Path) -> Caller {
@@ -150,13 +150,13 @@ fn r1_an_asserted_owner_never_holds_crew_roles_and_the_token_does() {
 #[test]
 fn the_owner_token_is_the_owners_alone_and_matches_the_row() {
     let (dir, _engine) = home();
-    let file = dir.path().join("owner.token");
+    let file = dir.path().join("private/owner.token");
     assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     let token = owner_token(dir.path());
     assert_eq!(token.len(), 64);
     assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
     assert_eq!(owner_row(dir.path()), Some(sha256_hex(token.as_bytes())));
-    let leftovers: Vec<_> = fs::read_dir(dir.path())
+    let leftovers: Vec<_> = fs::read_dir(dir.path().join("private"))
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .filter(|name| name.starts_with("owner.token."))
@@ -170,7 +170,7 @@ fn r10_a_start_that_stopped_before_the_token_was_written_replaces_the_row_once()
     drop(Engine::open(dir.path()).unwrap());
     let old = owner_token(dir.path());
     // The migration committed the row, and the start stopped before owner.token was written.
-    fs::remove_file(dir.path().join("owner.token")).unwrap();
+    fs::remove_file(dir.path().join("private/owner.token")).unwrap();
 
     let engine = Engine::open(dir.path()).unwrap();
     let new = owner_token(dir.path());
@@ -192,7 +192,7 @@ fn r10_a_token_file_the_row_does_not_match_is_replaced() {
     let dir = tempfile::tempdir().unwrap();
     drop(Engine::open(dir.path()).unwrap());
     let old = owner_token(dir.path());
-    fs::write(dir.path().join("owner.token"), "0".repeat(64)).unwrap();
+    fs::write(dir.path().join("private/owner.token"), "0".repeat(64)).unwrap();
 
     let engine = Engine::open(dir.path()).unwrap();
     let new = owner_token(dir.path());
@@ -210,7 +210,7 @@ fn s4_a_store_upgraded_before_the_owner_row_existed_gets_one_on_its_next_start()
     drop(Engine::open(dir.path()).unwrap());
     // A store taken to schema 5 by a build that wrote no owner: no row, no file.
     Connection::open(dir.path().join("fleet.sqlite")).unwrap().execute("DELETE FROM crew_owner", []).unwrap();
-    fs::remove_file(dir.path().join("owner.token")).unwrap();
+    fs::remove_file(dir.path().join("private/owner.token")).unwrap();
     assert_eq!(owner_row(dir.path()), None);
 
     let engine = Engine::open(dir.path()).unwrap();
@@ -246,7 +246,7 @@ fn s4_a_token_file_an_editor_gave_a_trailing_newline_is_still_the_owners() {
     let dir = tempfile::tempdir().unwrap();
     drop(Engine::open(dir.path()).unwrap());
     let token = owner_token(dir.path());
-    fs::write(dir.path().join("owner.token"), format!("{token}\n")).unwrap();
+    fs::write(dir.path().join("private/owner.token"), format!("{token}\n")).unwrap();
 
     let engine = Engine::open(dir.path()).unwrap();
     // Compared without printing: a failure must not show a token.
@@ -265,9 +265,9 @@ fn s4_every_replacement_of_the_owner_token_is_kept_with_its_time_and_reason_and_
     assert_eq!(replacements(dir.path()), (vec![], vec![]), "the first token is made, not replaced");
 
     // The file lost, a different file, then the row lost.
-    fs::remove_file(dir.path().join("owner.token")).unwrap();
+    fs::remove_file(dir.path().join("private/owner.token")).unwrap();
     drop(Engine::open(dir.path()).unwrap());
-    fs::write(dir.path().join("owner.token"), "0".repeat(64)).unwrap();
+    fs::write(dir.path().join("private/owner.token"), "0".repeat(64)).unwrap();
     drop(Engine::open(dir.path()).unwrap());
     Connection::open(dir.path().join("fleet.sqlite")).unwrap().execute("DELETE FROM crew_owner", []).unwrap();
     drop(Engine::open(dir.path()).unwrap());
@@ -301,10 +301,10 @@ fn s4_every_replacement_of_the_owner_token_is_kept_with_its_time_and_reason_and_
 fn a_home_where_the_token_cannot_be_written_does_not_open() {
     let dir = tempfile::tempdir().unwrap();
     drop(Engine::open(dir.path()).unwrap());
-    fs::remove_file(dir.path().join("owner.token")).unwrap();
+    fs::remove_file(dir.path().join("private/owner.token")).unwrap();
     // A folder where the file belongs: the rename fails, so the Engine refuses to open rather than run owner-less.
-    fs::create_dir(dir.path().join("owner.token")).unwrap();
-    fs::write(dir.path().join("owner.token/keep"), "x").unwrap();
+    fs::create_dir(dir.path().join("private/owner.token")).unwrap();
+    fs::write(dir.path().join("private/owner.token/keep"), "x").unwrap();
     let error = Engine::open(dir.path()).err().expect("opened without an owner token");
     assert_eq!(error.code, ErrorCode::Internal);
     assert!(error.message.contains("owner.token"), "{}", error.message);
@@ -743,4 +743,84 @@ fn r14_an_ended_token_is_refused_on_every_operation_and_a_claim_needs_none() {
     }
     let (claim_id, _) = claim(&engine, "first-mate", "token-c");
     assert!(claim_id.starts_with("cl_"));
+}
+
+#[test]
+fn already_current_stores_finish_the_private_move_on_upgrade_or_open() {
+    for explicit in [true, false] {
+        let (dir, engine) = home();
+        drop(engine);
+        let home = dir.path();
+        let private = home.join("private/owner.token");
+        let legacy = home.join("owner.token");
+        let original = owner_row(home);
+        fs::rename(&private, &legacy).unwrap();
+        fs::remove_dir(home.join("private")).unwrap();
+        if explicit {
+            use marlotte_engine::upgrade::{upgrade, Upgrade};
+            assert!(matches!(upgrade(home).unwrap(), Upgrade::Current(7)));
+        } else {
+            drop(Engine::open(home).unwrap());
+        }
+        assert!(!legacy.exists());
+        assert_eq!(fs::metadata(home.join("private")).unwrap().permissions().mode() & 0o777, 0o700);
+        assert_eq!(fs::metadata(&private).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(Some(sha256_hex(owner_token(home).as_bytes())) == original);
+        assert!(replacements(home).0.is_empty());
+        drop(Engine::open(home).unwrap());
+        assert!(replacements(home).0.is_empty());
+    }
+}
+
+#[test]
+fn interrupted_moves_and_reupgrades_prefer_only_the_file_matching_the_store() {
+    for stale in ["neither", "private", "legacy"] {
+        let (dir, engine) = home();
+        drop(engine);
+        let home = dir.path();
+        let private = home.join("private/owner.token");
+        let legacy = home.join("owner.token");
+        let original = owner_row(home);
+        fs::copy(&private, &legacy).unwrap();
+        if stale == "private" { fs::write(&private, "0".repeat(64)).unwrap(); }
+        if stale == "legacy" { fs::write(&legacy, "0".repeat(64)).unwrap(); }
+        drop(Engine::open(home).unwrap());
+        assert!(!legacy.exists());
+        assert!(Some(sha256_hex(owner_token(home).as_bytes())) == original);
+        assert!(replacements(home).0.is_empty());
+    }
+}
+
+#[test]
+fn unsafe_owner_paths_stop_startup_without_rotating_or_retiring_the_legacy_file() {
+    for bad in ["directory-link","file-link","legacy-link","permissions","hard-link","private-mode"] {
+        let (dir, engine) = home();
+        drop(engine);
+        let home = dir.path();
+        let private = home.join("private/owner.token");
+        let legacy = home.join("owner.token");
+        let original = owner_row(home);
+        fs::copy(&private,&legacy).unwrap();
+        match bad {
+            "directory-link" => {
+                fs::rename(home.join("private"),home.join("elsewhere")).unwrap();
+                std::os::unix::fs::symlink(home.join("elsewhere"),home.join("private")).unwrap();
+            }
+            "file-link" => {
+                fs::remove_file(&private).unwrap();
+                std::os::unix::fs::symlink(&legacy,&private).unwrap();
+            }
+            "legacy-link" => {
+                fs::remove_file(&legacy).unwrap();
+                std::os::unix::fs::symlink(&private,&legacy).unwrap();
+            }
+            "hard-link" => fs::hard_link(&private,home.join("alias")).unwrap(),
+            "permissions" => fs::set_permissions(&private,fs::Permissions::from_mode(0o644)).unwrap(),
+            _ => fs::set_permissions(home.join("private"),fs::Permissions::from_mode(0o755)).unwrap(),
+        }
+        assert!(Engine::open(home).is_err(), "{bad}");
+        assert!(legacy.exists());
+        assert!(owner_row(home)==original);
+        assert!(replacements(home).0.is_empty());
+    }
 }

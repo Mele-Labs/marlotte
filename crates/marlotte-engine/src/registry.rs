@@ -3,7 +3,7 @@
 //! In the default build the module is empty: nothing outside the crew build hashes a token.
 //!
 //! The Engine keeps no token, only the hex sha256 of its text. The owner's token is made when schema 5 is applied
-//! and written to `<home>/owner.token` (0600) after that commit. A binding's token is made by the session that
+//! and written to `<home>/private/owner.token` (0600) after that commit. A binding's token is made by the session that
 //! claims, which sends only its hash; the owner's bind makes it the role's credential and ends the one before it in
 //! the same commit.
 

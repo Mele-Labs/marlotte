@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 /// The HTTP header that names the caller, as `kind:id`.
 pub const CALLER_HEADER: &str = "Marlotte-Caller";
 
-/// The HTTP header that carries the owner token from `<home>/owner.token` (crew-messaging plan §3.13.3).
+/// The HTTP header that carries the owner token from `<home>/private/owner.token` (crew-messaging plan §3.13.3).
 #[cfg(crew_messaging)]
 pub const OWNER_HEADER: &str = "Marlotte-Owner";
 

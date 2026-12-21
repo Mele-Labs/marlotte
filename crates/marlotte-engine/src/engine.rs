@@ -846,7 +846,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let clock = Arc::new(crate::ManualClock::new(OffsetDateTime::now_utc()));
             let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
-            let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+            let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
             let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
             let session = Caller::socket(CallerKind::Agent, "session", Some(501));
             let call = |op: &str, input: Value, caller: &Caller| engine.dispatch(Call::new(op, input).with_idempotency_key(op), caller);
@@ -879,7 +879,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let clock = Arc::new(crate::ManualClock::new(OffsetDateTime::now_utc()));
             let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
-            let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+            let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
             let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
             let session = Caller::socket(CallerKind::Agent, "session", Some(501));
             let call = |op: &str, input: Value, caller: &Caller| engine.dispatch(Call::new(op, input).with_idempotency_key(op), caller);
@@ -923,7 +923,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
-        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
         let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
         let call = |engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str| {
@@ -980,7 +980,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
-        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
         let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
         let call = |caller: &Caller, op: &str, input: Value, key: &str| {
@@ -1049,7 +1049,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
-        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
         let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
         let call = |caller: &Caller, op: &str, input: Value, key: &str| {
@@ -1116,7 +1116,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let engine = Engine::open(dir.path()).unwrap();
-        let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+        let owner_token = fs::read_to_string(dir.path().join("private/owner.token")).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
         let session = Caller::socket(marlotte_engine_api::CallerKind::Agent, "session", Some(501));
         let call = |engine: &Engine, caller: &Caller, op: &str, input: Value, key: &str| {

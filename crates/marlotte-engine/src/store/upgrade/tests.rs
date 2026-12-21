@@ -59,7 +59,8 @@ fn home_at(from: u32) -> (tempfile::TempDir, PathBuf) {
     if from >= 5 {
         let token = crate::registry::new_token().unwrap();
         crate::registry::insert_owner(&conn, &token).unwrap();
-        fs::write(home.join(crate::registry::OWNER_TOKEN), &token).unwrap();
+        fs::write(home.join("owner.token"), &token).unwrap();
+        std::fs::set_permissions(home.join("owner.token"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     }
     (dir, home)
 }

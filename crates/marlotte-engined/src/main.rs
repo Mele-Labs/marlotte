@@ -205,7 +205,7 @@ fn run() -> ExitCode {
             if let Some(reason) = engine.owner_replaced() {
                 // The reason only: never the token or its hash. Kept in the store too, as crew.owner_replaced.
                 log(format!(
-                    "The owner token in {} was replaced ({reason}). Clients holding the old one must read owner.token again.",
+                    "The owner token in {} was replaced ({reason}). Reopen the app to use the new owner credential.",
                     home.display()
                 ));
             }

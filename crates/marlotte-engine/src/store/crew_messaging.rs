@@ -370,7 +370,8 @@ fn schema_5_fixture(dir: &Path) -> PathBuf {
     let h = |c: char| c.to_string().repeat(64);
     // The owner row and its token beside the store, as the Engine's start settled them.
     let token = crate::registry::new_token().unwrap();
-    std::fs::write(dir.join(crate::registry::OWNER_TOKEN), &token).unwrap();
+    std::fs::write(dir.join("owner.token"), &token).unwrap();
+    std::fs::set_permissions(dir.join("owner.token"), std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
     conn.execute_batch(&format!(
         "INSERT INTO crew_owner (singleton, token_sha256, made_at) VALUES (1, '{o}', 1);
          INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)

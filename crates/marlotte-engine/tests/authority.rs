@@ -36,7 +36,7 @@ impl Home {
     }
 
     fn owner(&self) -> Caller {
-        let token = fs::read_to_string(self.path().join("owner.token")).unwrap();
+        let token = fs::read_to_string(self.path().join("private/owner.token")).unwrap();
         Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.as_bytes()) }, Some(501))
     }
 

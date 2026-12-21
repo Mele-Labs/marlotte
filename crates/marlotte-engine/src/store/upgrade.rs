@@ -93,6 +93,12 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<Upgrade, String> {
         let conn = read_only(&store)?;
         let version = known(&conn).map_err(|e| format!("{} Nothing was changed.", e.message))?;
         if version == LATEST {
+            // A schema-7 store can still have the credential in the legacy location.
+            #[cfg(crew_messaging)]
+            {
+                drop(conn);
+                super::open_with(&store, true).map_err(|e| e.message)?;
+            }
             return Ok(Upgrade::Current(version));
         }
         // 1. The store's own integrity check, before anything is written.

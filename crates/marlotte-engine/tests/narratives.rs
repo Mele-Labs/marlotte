@@ -64,7 +64,7 @@ impl Harness {
 /// Engine resolves it to `first-mate@marlotte` with the role's grants. An asserted caller holds no
 /// `narrative.write`.
 fn first_mate(engine: &Engine, home: &std::path::Path) -> Caller {
-    let token = std::fs::read_to_string(home.join("owner.token")).unwrap();
+    let token = std::fs::read_to_string(home.join("private/owner.token")).unwrap();
     let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.trim().as_bytes()) }, Some(501));
     let ok = |caller: &Caller, op: &str, input: Value, key: &str| {
         let reply = engine.dispatch(Call::new(op, input).with_idempotency_key(key), caller);

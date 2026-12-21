@@ -22,7 +22,7 @@ fn home() -> (TempDir, Engine) {
 }
 
 fn owner(home: &Path) -> Caller {
-    let token = fs::read_to_string(home.join("owner.token")).unwrap();
+    let token = fs::read_to_string(home.join("private/owner.token")).unwrap();
     Caller::presenting(Credential::Owner { token_sha256: sha256_hex(token.trim().as_bytes()) }, Some(501))
 }
 

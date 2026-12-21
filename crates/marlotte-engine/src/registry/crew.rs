@@ -1,9 +1,8 @@
 //! Crew registration's owner token, credential checks and operations; see [`super`].
 
+mod owner_files;
+
 use std::collections::HashMap;
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use marlotte_engine_api::{
@@ -23,7 +22,8 @@ use crate::store::Internal;
 use super::sha256_hex;
 
 /// The owner token's file in the home.
-pub(crate) const OWNER_TOKEN: &str = "owner.token";
+#[cfg(test)]
+pub(crate) const OWNER_TOKEN: &str = "private/owner.token";
 
 /// At most this many refusal receipts a minute for one presented token, and for all tokens of one pool together
 /// (K5). Past either, the call is still refused, without a receipt. Each pool has its own total, so a flood of
@@ -51,7 +51,7 @@ pub(crate) fn insert_owner(tx: &Connection, token: &str) -> rusqlite::Result<()>
     .map(drop)
 }
 
-/// After the store is open at schema 5: writes the token the migration made, or, when the owner row is missing
+/// After migration, including starts already at schema 7: writes the token the migration made, or, when the owner row is missing
 /// (a store upgraded before it existed), `owner.token` is missing, or they disagree (a start that stopped between
 /// the commit and the file, or a file someone changed), makes a new token, replaces the row and writes the file.
 /// The old hash is gone from that commit on. Without a matching row and file the Engine does not open, so a store
@@ -62,19 +62,33 @@ pub(crate) fn insert_owner(tx: &Connection, token: &str) -> rusqlite::Result<()>
 /// from another home or edited by hand. It does not stop code running as the same macOS user, which can read the
 /// token or delete the file and restart the Engine to be given a new one (K6 stays open).
 pub(crate) fn settle_owner(conn: &Connection, home: &Path, made: Option<String>) -> Result<Option<&'static str>, EngineError> {
+    let files = owner_files::OwnerFiles::open(home)?;
+    let private = files.private()?;
+    let legacy = files.legacy()?;
     if let Some(token) = made {
-        return write_token(home, &token).map(|()| None);
+        files.install(token.as_bytes())?;
+        files.finish()?;
+        return Ok(None);
     }
     let row: Option<String> = conn
         .query_row("SELECT token_sha256 FROM crew_owner WHERE singleton = 1", [], |r| r.get(0))
         .optional()
         .internal()?;
-    let reason = match (&row, fs::read(home.join(OWNER_TOKEN))) {
-        (Some(row), Ok(file)) if sha256_hex(file.trim_ascii()) == *row => return Ok(None),
-        (None, _) => "no_row",
-        (Some(_), Err(_)) => "no_file",
-        (Some(_), Ok(_)) => "mismatch",
-    };
+    // The database identifies the current owner, including after a rollback.
+    // A matching private file wins if a prior move stopped before cleanup.
+    if let Some(expected) = &row {
+        let matches = |file: &[u8]| sha256_hex(file.trim_ascii()) == *expected;
+        if private.as_deref().is_some_and(matches) {
+            files.finish()?;
+            return Ok(None);
+        }
+        if let Some(file) = legacy.as_deref().filter(|file| matches(file)) {
+            files.install(file.trim_ascii())?;
+            files.finish()?;
+            return Ok(None);
+        }
+    }
+    let reason = if row.is_none() { "no_row" } else if private.is_none() && legacy.is_none() { "no_file" } else { "mismatch" };
     let token = new_token()?;
     let now = time::OffsetDateTime::now_utc();
     let tx = conn.unchecked_transaction().internal()?;
@@ -87,24 +101,9 @@ pub(crate) fn settle_owner(conn: &Connection, home: &Path, made: Option<String>)
     tx.execute("INSERT INTO crew_owner_replaced (at, reason) VALUES (?1, ?2)", params![unix(now), reason]).internal()?;
     crate::events::emit(&tx, now, CREW_OWNER_REPLACED, 1, None, &OwnerReplacedData { reason: reason.to_owned() })?;
     tx.commit().internal()?;
-    write_token(home, &token).map(|()| Some(reason))
-}
-
-/// Writes `owner.token`, readable by the owner alone, through a new file renamed into place, then syncs the home.
-fn write_token(home: &Path, token: &str) -> Result<(), EngineError> {
-    let fail = |e: std::io::Error| EngineError::internal(format!("The Engine could not write {}: {e}.", home.join(OWNER_TOKEN).display()));
-    let staged = home.join(format!("{OWNER_TOKEN}.{}", ulid(time::OffsetDateTime::now_utc())));
-    let written = (|| {
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600).open(&staged)?;
-        file.write_all(token.as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&staged, home.join(OWNER_TOKEN))?;
-        File::open(home)?.sync_all()
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&staged);
-    }
-    written.map_err(fail)
+    files.install(token.as_bytes())?;
+    files.finish()?;
+    Ok(Some(reason))
 }
 
 /// A presented credential that proves nothing, and the receipt's caller.
@@ -147,7 +146,7 @@ pub(crate) fn resolve(conn: &Connection, caller: &Caller) -> Result<Option<Calle
                 // The receipt names no one: a token that failed to prove the owner is not the owner.
                 return Err(refused(
                     "unknown_owner_token",
-                    "That owner token is not this Engine's. Read it again from owner.token in the Engine's home.".to_owned(),
+                    "That owner token is not this Engine's. Reopen the app to reconnect.".to_owned(),
                     Caller { id: "unauthenticated".to_owned(), ..caller.clone() },
                     token_sha256,
                 ));

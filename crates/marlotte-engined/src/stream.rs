@@ -385,7 +385,7 @@ mod tests {
             let _ = stopped.await;
         }));
         let at = EngineClient::at(&home);
-        let owner = at.clone().with_owner_token(std::fs::read_to_string(home.join("owner.token")).unwrap());
+        let owner = at.clone().with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap());
         bind(&at, &owner, "token-old").await;
         let head = engine.read_events(None, Some(5000)).unwrap().next_cursor;
 

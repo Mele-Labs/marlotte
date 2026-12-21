@@ -918,7 +918,7 @@ mod gated {
 
         // The disposable test Engine stands in for the app. No CLI path has owner credentials.
         fn fixture_owner(running: &Running, op: &str, input: Value, key: &str) {
-            let token_sha256 = marlotte_engine_client::sha256_hex(&running.home.join("owner.token")).unwrap();
+            let token_sha256 = marlotte_engine_client::sha256_hex(&running.home.join("private/owner.token")).unwrap();
             let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
             let reply = running.engine.dispatch(Call::new(op, input).with_idempotency_key(key), &owner);
             assert!(reply.ok, "{:?}", reply.error);
@@ -1017,6 +1017,23 @@ mod gated {
                 "--provider","fixture","--harness","fixture","--label","fixture"]);
             assert_eq!(output.status.code(), Some(64));
             assert_eq!(std::fs::read_dir(elsewhere).unwrap().count(), 0);
+        }
+
+        #[test]
+        fn an_explicit_caller_cannot_be_overridden_by_a_crew_or_thread_binding() {
+            let dir = short_dir();
+            let home = dir.path().join("absent");
+            for args in [&["crew","roles"][..], &["crew","wait"], &["threads","list"], &["crew","bind","cl_x","--code","test"]] {
+                for by_env in [true, false] {
+                    let mut cmd = marlotte(&home, &["--caller", "app:observer"]);
+                    cmd.args(args);
+                    if by_env { cmd.env(BINDING_FILE,"fixture"); } else { cmd.args(["--binding","fixture"]); }
+                    let out = cmd.output().unwrap();
+                    assert_eq!(out.status.code(), Some(64), "{}",text(&out.stderr));
+                    assert!(text(&out.stderr).contains("--caller can't be used with a binding"));
+                    assert!(!home.exists());
+                }
+            }
         }
 
         fn as_role(file: &Path) -> String {

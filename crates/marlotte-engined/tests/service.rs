@@ -574,8 +574,8 @@ mod gated {
         async fn s4_a_start_that_replaces_the_owner_token_says_so_in_fleet_log_without_the_token() {
             let (_dir, home) = short_home();
             drop(Engine::open(&home).unwrap());
-            let old = std::fs::read_to_string(home.join("owner.token")).unwrap();
-            std::fs::remove_file(home.join("owner.token")).unwrap();
+            let old = std::fs::read_to_string(home.join("private/owner.token")).unwrap();
+            std::fs::remove_file(home.join("private/owner.token")).unwrap();
 
             let client = EngineClient::at(&home);
             let Started::Spawned { pid } = client.start_if_missing(Some(Path::new(ENGINED))).await.unwrap() else {
@@ -583,7 +583,7 @@ mod gated {
             };
             let _daemon = Daemon(pid);
             let log = std::fs::read_to_string(home.join("fleet.log")).unwrap();
-            let new = std::fs::read_to_string(home.join("owner.token")).unwrap();
+            let new = std::fs::read_to_string(home.join("private/owner.token")).unwrap();
             assert!(new != old, "a new token");
             assert!(log.contains("was replaced (no_file)."), "the reason is logged");
             let hashes = [old.as_str(), new.as_str()].map(|t| marlotte_engine::registry::sha256_hex(t.as_bytes()));
@@ -596,7 +596,7 @@ mod gated {
         #[tokio::test]
         async fn the_owner_and_binding_headers_reach_dispatch_over_the_socket_and_both_at_once_are_refused() {
             let running = Running::start();
-            let token = std::fs::read_to_string(running.home.join("owner.token")).unwrap();
+            let token = std::fs::read_to_string(running.home.join("private/owner.token")).unwrap();
             let post = |headers: String, body: &str| {
                 format!(
                     "POST /v1/call HTTP/1.1\r\nHost: fleet\r\n{headers}Content-Length: {}\r\n\r\n{body}",
@@ -654,7 +654,7 @@ mod gated {
         }
 
         fn owner(running: &Running) -> EngineClient {
-            running.client().with_owner_token(std::fs::read_to_string(running.home.join("owner.token")).unwrap())
+            running.client().with_owner_token(std::fs::read_to_string(running.home.join("private/owner.token")).unwrap())
         }
 
         async fn listening(running: &Running) -> Vec<Value> {
