@@ -3798,6 +3798,8 @@ version = "0.1.0"
 dependencies = [
  "marlotte-engine-api",
  "marlotte-engine-client",
+ "serde",
+ "serde_json",
  "tempfile",
  "tokio",
 ]

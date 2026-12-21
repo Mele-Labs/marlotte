@@ -101,6 +101,13 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .is_err());
     let card = app.outside().await.unwrap().pop().unwrap();
     assert_eq!(card.role().1, "First mate");
+    let preview = card.preview().unwrap();
+    assert_eq!(preview.name, "first-mate");
+    assert!(card.can_bind());
+    assert!(preview
+        .rules
+        .iter()
+        .any(|r| r.new && r.capability == "narrative.write"));
     assert_eq!(card.labels(), ("fixture", "synthetic", "local test"));
     let old = card.request().to_string();
     assert_eq!(
@@ -183,6 +190,12 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     outside(&observer, 'c').await;
     let next = reopened.outside().await.unwrap().pop().unwrap();
     assert!(next.holder().is_some());
+    assert!(next
+        .preview()
+        .unwrap()
+        .rules
+        .iter()
+        .all(|r| !r.new && r.id.is_some()));
     let declined = next.request().to_string();
     let outcome = reopened.answer(next, Choice::Decline).await;
     assert!(matches!(

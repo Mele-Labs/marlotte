@@ -17,7 +17,90 @@ pub struct Approvals {
 }
 
 /// Non-clonable and never deserialized from a renderer.
-pub struct Claim(RequestShown);
+pub struct Claim(RequestShown, Option<Preview>);
+
+use marlotte_engine_api::{Mode, Source, BUDGET_PERIODS, CAPABILITIES};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preview {
+    version: u32,
+    role: String,
+    ship: String,
+    pub name: String,
+    pub rules: Vec<Standing>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Standing {
+    pub id: Option<String>,
+    pub capability: String,
+    pub scope: String,
+    pub mode: Mode,
+    pub source: Source,
+    pub parent: Option<String>,
+    pub delegable: bool,
+    pub held: bool,
+    pub expired: bool,
+    pub not_after: Option<String>,
+    pub conditions: Option<Paid>,
+    known: bool,
+    #[serde(default)]
+    pub new: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Paid {
+    pub provider: String,
+    pub account: Option<String>,
+    pub budget: Budget,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Budget {
+    pub unit: String,
+    pub limit: i64,
+    pub period: String,
+}
+
+impl Preview {
+    fn read(row: &RequestShown) -> Option<Self> {
+        let preview: Self =
+            serde_json::from_value(row.facts.as_ref()?.get("preview")?.clone()).ok()?;
+        if preview.version != 1
+            || preview.role != row.role.id
+            || preview.ship != row.ship
+            || preview.name.is_empty()
+        {
+            return None;
+        }
+        for r in &preview.rules {
+            if !r.known
+                || !CAPABILITIES.contains(&r.capability.as_str())
+                || r.scope.is_empty()
+                || r.new != r.id.is_none()
+                || (r.new && r.source != Source::Default)
+            {
+                return None;
+            }
+            if let Some(c) = &r.conditions {
+                if r.capability != "external.paid_runs"
+                    || c.provider.is_empty()
+                    || c.budget.unit.is_empty()
+                    || c.budget.limit < 0
+                    || !BUDGET_PERIODS.contains(&c.budget.period.as_str())
+                {
+                    return None;
+                }
+            }
+        }
+        Some(preview)
+    }
+}
 
 pub enum Choice {
     Decline,
@@ -30,6 +113,7 @@ pub enum Outcome {
     Offline,
     Changed,
     CodeMismatch,
+    ReviewRequired,
     Refused,
     Unknown,
     /// What the Engine recorded. Do not infer which caller decided from the state.
@@ -40,6 +124,15 @@ pub enum Outcome {
 }
 
 impl Claim {
+    /// A missing or incompatible preview permits decline only.
+    pub fn preview(&self) -> Option<&Preview> {
+        self.1.as_ref()
+    }
+    pub fn can_bind(&self) -> bool {
+        self.preview()
+            .is_some_and(|p| !p.rules.iter().any(|r| r.held))
+    }
+
     pub fn request(&self) -> &str {
         &self.0.request
     }
@@ -157,7 +250,10 @@ impl Approvals {
                             .all(|k| s[*k].is_string())
                     })
             })
-            .map(Claim)
+            .map(|row| {
+                let preview = Preview::read(&row);
+                Claim(row, preview)
+            })
             .collect())
     }
 
@@ -188,6 +284,9 @@ impl Approvals {
     /// App main journals the request id before entering this call. Consume the shown card,
     /// compare all facts again and submit at most once. Never replay on an uncertain result.
     pub async fn answer(&self, claim: Claim, choice: Choice) -> Outcome {
+        if matches!(choice, Choice::Compare(_)) && !claim.can_bind() {
+            return Outcome::ReviewRequired;
+        }
         let shown = claim.0;
         if shown.ship != self.ship {
             return Outcome::Changed;
