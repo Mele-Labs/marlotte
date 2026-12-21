@@ -444,6 +444,56 @@ fn a_request_names_only_a_row_with_its_own_capability_and_scope() {
     ));
 }
 
+#[test]
+fn the_card_cannot_relabel_a_capability_even_when_scope_matches() {
+    let h = Home::new();
+    let (fm, _, caller) = h.crew("first-mate", "fm-token");
+    let read = h.row(&fm, "voyage.read").unwrap();
+    let write = h.row(&fm, "voyage.write").unwrap();
+    assert_eq!(read.1, write.1);
+    for kind in ["mode", "grant"] {
+        let input = json!({ "kind": kind, "capability": "voyage.read", "scope": read.1,
+            "authorization": write.0, "mode": "notify", "reason": "Change read notices." });
+        let reply = h.call(&caller, "authority.request", input, Some(kind));
+        assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    }
+    assert!(h.requests(&fm, "pending").is_empty());
+    assert_eq!(h.row(&fm, "voyage.write").unwrap(), write);
+    let asked = ok(h.call(
+        &caller,
+        "authority.request",
+        json!({ "kind": "mode", "capability": "voyage.read", "scope": read.1,
+            "authorization": read.0, "mode": "notify", "reason": "Change read notices." }),
+        Some("read"),
+    ));
+    let answer = h.owner_call("authority.decide", json!({ "request": asked["request"], "answer": "allowed" }), "approve");
+    let after = h.row(&fm, "voyage.read").unwrap();
+    assert_eq!(answer["authorization"], after.0);
+    assert_eq!(after.1, read.1);
+    assert_eq!(after.2, "notify");
+    assert_eq!(h.row(&fm, "voyage.write").unwrap(), write);
+}
+
+#[test]
+fn a_one_time_merge_approval_cannot_be_replaced_by_a_standing_request() {
+    let h = Home::new();
+    let (fm, binding, caller) = h.crew("first-mate", "fm-token");
+    let standing = h.row(&fm, "external.merge").unwrap();
+    let operation = merge(&binding, "h1", passing("h1", "p1", "consequential", json!([])));
+    let asked = refused(&h.call(&caller, "authority.use", operation.clone(), Some("ask")), ErrorCode::Refused, "approval_required");
+    let answer = h.owner_call("authority.decide", json!({ "request": asked["request"], "answer": "allowed", "once": true, "head": "h1" }), "once");
+    for kind in ["grant", "mode"] {
+        let input = json!({ "kind": kind, "capability": "external.merge", "scope": standing.1,
+            "authorization": answer["authorization"], "mode": "notify", "reason": "Change notices." });
+        let reply = h.call(&caller, "authority.request", input, Some(kind));
+        assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput));
+    }
+    assert!(h.requests(&fm, "pending").is_empty());
+    assert_eq!(h.row(&fm, "external.merge").unwrap(), standing);
+    let used = ok(h.call(&caller, "authority.use", operation, Some("use")));
+    assert_eq!(used["authorization"], answer["authorization"]);
+}
+
 // ---- External merges and Land ----
 
 #[test]
