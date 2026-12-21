@@ -199,6 +199,23 @@ impl Pending {
         Ok(())
     }
 
+    pub(in crate::hosted) fn require_leader(
+        &self,
+        ship: &str,
+        role: &str,
+        claim: &str,
+        request: &str,
+        child: u32,
+    ) -> Result<(), Outcome> {
+        let Process::Group(pid) = self.process(ship, role, claim, request)? else {
+            return Err(Outcome::Changed);
+        };
+        if pid.as_raw_pid() as u32 != child || pid == getpgrp() || getpgid(Some(pid)) != Ok(pid) {
+            return Err(Outcome::Changed);
+        }
+        Ok(())
+    }
+
     pub(in crate::hosted) fn require_stopped(
         &self,
         ship: &str,

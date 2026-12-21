@@ -107,6 +107,11 @@ impl Preview {
     }
 }
 
+enum Submission {
+    Decide(Answer),
+    Compare(String),
+}
+
 pub enum Choice {
     Decline,
     /// The exact code confirmed in a trusted native comparison. No renderer input.
@@ -335,12 +340,21 @@ impl Approvals {
         let choice = match choice {
             Choice::Compare(code) => match comparison_code(&code) {
                 Some(canonical) if Some(&canonical) == shown.code.as_ref() => {
-                    Choice::Compare(canonical)
+                    Submission::Compare(canonical)
                 }
                 _ => return Outcome::CodeMismatch,
             },
-            Choice::Decline => Choice::Decline,
+            Choice::Decline => Submission::Decide(Answer::Declined),
         };
+        self.submit(shown, choice, || Ok(())).await
+    }
+
+    async fn submit(
+        &self,
+        shown: RequestShown,
+        choice: Submission,
+        dispatch: impl FnOnce() -> Result<(), Outcome>,
+    ) -> Outcome {
         let reservation = match self.attempts.reserve(&shown.request) {
             Ok(file) => file,
             Err(e) => return e,
@@ -353,7 +367,7 @@ impl Approvals {
         if let Err(outcome) = self.attempts.still_reserved(&shown.request, &reservation) {
             return outcome;
         }
-        if let Some(outcome) = preflight {
+        if let Some(outcome) = preflight.or_else(|| dispatch().err()) {
             return self
                 .attempts
                 .clear(&shown.request, &reservation)
@@ -362,10 +376,14 @@ impl Approvals {
         }
         let key = Some(format!("owner-card-{}", shown.request));
         let result = match choice {
-            Choice::Decline => {
+            Submission::Decide(answer) => {
+                let expected = match answer {
+                    Answer::Allowed => RequestState::Allowed,
+                    Answer::Declined => RequestState::Declined,
+                };
                 let input = Decide {
                     request: shown.request.clone(),
-                    answer: Answer::Declined,
+                    answer,
                     once: false,
                     head: None,
                     conditions: None,
@@ -373,15 +391,14 @@ impl Approvals {
                 self.call::<AuthorityDecide>(&input, key)
                     .await
                     .and_then(|(answer, id)| {
-                        if answer.request == shown.request && answer.state == RequestState::Declined
-                        {
-                            Ok((RequestState::Declined, id))
+                        if answer.request == shown.request && answer.state == expected {
+                            Ok((expected, id))
                         } else {
                             Err(Outcome::Unknown)
                         }
                     })
             }
-            Choice::Compare(code) => {
+            Submission::Compare(code) => {
                 let input = BindClaim {
                     claim: shown.claim.unwrap(),
                     code,

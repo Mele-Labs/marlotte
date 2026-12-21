@@ -619,7 +619,22 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     };
     let mut leader = cat(0);
     let mut member = cat(leader.id() as i32);
-    let active = published.spawned(leader.id()).unwrap();
+    use marlotte_approvals::hosted::decision::Button;
+    let (mut active, stop) = published.register_for_review(leader.id()).unwrap();
+    assert!(matches!(active.present().await, Err(Outcome::Changed)));
+    active.activate().unwrap();
+    assert_eq!(active.activate(), Err(Outcome::Changed));
+    let prompt = active.present().await.unwrap();
+    assert_eq!(prompt.ship(), "fixture");
+    assert_eq!(prompt.claim().request(), request);
+    assert_eq!(prompt.claim().labels(), ("fixture", "synthetic", "new"));
+    assert!(!prompt.expires().is_empty());
+    assert_eq!(prompt.finish(Button::Cancel).await, None);
+    let prompt = active.present().await.unwrap();
+    assert!(stop.invalidate());
+    assert_eq!(prompt.finish(Button::Bind).await, Some(Outcome::Changed));
+    assert!(matches!(active.present().await, Err(Outcome::Changed)));
+    assert!(!direct.outstanding().unwrap().contains(&request));
     let reopened = Approvals::open(
         EngineClient::at(home.canonicalize().unwrap())
             .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
@@ -771,6 +786,40 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         hosting().await.unwrap().reservation("first-mate").unwrap(),
         None
     );
+    // Closing the owner prompt leaves the claim pending. A separate explicit
+    // decline ends only that request and survives a later Stop.
+    let launch = hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "decline")
+        .await
+        .unwrap();
+    let declined = launch.request().to_string();
+    let (_, published) = launch.publish().await.unwrap();
+    let mut declined_child = cat(0);
+    let (mut review, stop) = published.register_for_review(declined_child.id()).unwrap();
+    review.activate().unwrap();
+    drop(review.present().await.unwrap());
+    let result = review
+        .present()
+        .await
+        .unwrap()
+        .finish(Button::Decline)
+        .await
+        .unwrap();
+    assert!(matches!(
+        &result,
+        Outcome::Closed {
+            state: RequestState::Declined,
+            receipt: Some(_),
+            ..
+        }
+    ));
+    assert!(!stop.invalidate());
+    direct.acknowledge(&declined, &result).await.unwrap();
+    drop(declined_child.stdin.take());
+    assert!(declined_child.wait().unwrap().success());
+    assert_eq!(review.confirmed_exit().await, result);
     // A prior grant must remain intact on reopen. No fresh decision is made.
     let approved_launch = hosting()
         .await
@@ -782,16 +831,23 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     let approval = approved_launch.request().to_owned();
     let (saved, published) = approved_launch.publish().await.unwrap();
     let mut child = cat(0);
-    let active = published.spawned(child.id()).unwrap();
-    let allow = Decide {
-        request: approval.clone(),
-        ..decide
+    let (mut active, stop) = published.register_for_review(child.id()).unwrap();
+    active.activate().unwrap();
+    let prompt = active.present().await.unwrap();
+    assert!(prompt.claim().can_bind());
+    let closed = prompt.finish(Button::Bind).await.unwrap();
+    assert!(!stop.invalidate());
+    assert!(matches!(active.present().await, Err(Outcome::Changed)));
+    assert_eq!(direct.reconcile(&approval).await, closed);
+    direct.acknowledge(&approval, &closed).await.unwrap();
+    let Outcome::Closed {
+        state: RequestState::Allowed,
+        receipt: Some(receipt),
+        ..
+    } = closed
+    else {
+        panic!("expected approved receipt")
     };
-    let response = owner
-        .call(Call::of::<AuthorityDecide>(&allow).with_idempotency_key("approve-before-reopen"))
-        .await
-        .unwrap();
-    assert!(response.ok);
     drop(active);
     assert_eq!(
         hosting()
@@ -803,7 +859,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         Some(Outcome::Closed {
             request: approval.clone(),
             state: RequestState::Allowed,
-            receipt: Some(response.receipt.id)
+            receipt: Some(receipt)
         })
     );
     assert!(saved.is_file());
@@ -1049,7 +1105,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     let replacement_guard = new_launch.never_spawned().unwrap();
     let replace = Decide {
         request: replacement,
-        ..allow
+        ..decide
     };
     assert!(
         owner

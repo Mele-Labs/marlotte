@@ -1,6 +1,7 @@
 //! App main only. Keep the guard with the child, never with a renderer.
 //! A missing reply, lost window or broken socket is not evidence of exit.
 mod pending;
+pub mod decision;
 use crate::{Approvals, Outcome};
 use marlotte_engine_api::{
     CatalogueList, CrewClaimHosted, CrewWithdrawHosted, NoInput, OpInfo, Reply, RequestKind,
