@@ -139,6 +139,7 @@ fn marlotte_at(program: &Path, home: &Path, args: &[&str]) -> Command {
         .env("TZ", "UTC")
         .env("NO_COLOR", "1")
         .env_remove("MARLOTTE_CALLER")
+        .env_remove("MARLOTTE_BINDING_FILE")
         .env_remove("COLUMNS")
         .stdin(Stdio::null());
     command
@@ -915,17 +916,107 @@ mod gated {
             serde_json::from_str(stdout.trim()).unwrap_or_else(|e| panic!("{e}: {stdout}"))
         }
 
-        /// Registers `role` on Ship marlotte as the owner, then claims and binds it through the CLI, returning the
-        /// token file `crew claim` wrote.
+        // The disposable test Engine stands in for the app. No CLI path has owner credentials.
+        fn fixture_owner(running: &Running, op: &str, input: Value, key: &str) {
+            let token_sha256 = marlotte_engine_client::sha256_hex(&running.home.join("owner.token")).unwrap();
+            let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
+            let reply = running.engine.dispatch(Call::new(op, input).with_idempotency_key(key), &owner);
+            assert!(reply.ok, "{:?}", reply.error);
+        }
+
+        fn register(running: &Running, role: &str) {
+            fixture_owner(running, "crew.register", json!({"scope":{"ship":"marlotte"},"role":role,"title":role}), &format!("register-{role}"));
+        }
+
+        /// Only the claim goes through the CLI. Registration and approval belong to the fixture app.
         fn bound(running: &Running, role: &str) -> PathBuf {
-            running.ok(&["crew", "register", "--ship", "marlotte", "--role", role, "--title", role]);
+            register(running, role);
             let claimed = json_of(&running.ok(&[
                 "--json", "crew", "claim", "--ship", "marlotte", "--role", role, "--provider", "Anthropic", "--harness",
                 "Claude Code", "--label", "test session",
             ]));
             let (claim, code) = (claimed["result"]["claim"].as_str().unwrap(), claimed["result"]["code"].as_str().unwrap());
-            running.ok(&["crew", "bind", claim, "--code", code]);
+            fixture_owner(running, "crew.bind", json!({"claim":claim,"code":code}), &format!("bind-{claim}"));
             running.home.join("bindings").join(format!("{claim}.token"))
+        }
+
+        #[test]
+        fn crew_and_threads_require_a_binding_before_connecting() {
+            let dir = short_dir();
+            let home = dir.path().join("absent");
+            for args in [
+                &["crew", "register", "--ship", "marlotte", "--role", "design", "--title", "Design"][..],
+                &["crew", "bind", "cl_pending", "--code", "test"],
+                &["crew", "roles"],
+                &["crew", "release", "bd_test", "--reason", "test"],
+                &["crew", "wait"],
+                &["threads", "open", "--ship", "marlotte", "--with", "owner", "--subject", "test"],
+                &["threads", "post", "th_test", "--body", "hello"],
+                &["threads", "list"],
+                &["threads", "read", "th_test"],
+                &["threads", "mark-read", "th_test", "--through", "ms_test"],
+            ] {
+                let out = marlotte(&home, args).env(BINDING_FILE, "").output().unwrap();
+                assert_eq!(out.status.code(), Some(64), "{args:?}: {}", text(&out.stderr));
+                assert!(text(&out.stderr).contains("--binding"), "{args:?}: {}", text(&out.stderr));
+                assert!(!home.exists());
+            }
+        }
+
+        #[test]
+        fn reserved_files_and_aliases_cannot_be_used_as_role_credentials() {
+            let dir = short_dir();
+            let home = dir.path().join("fixture");
+            std::fs::create_dir_all(home.join("private")).unwrap();
+            let private = home.join("private/fixture");
+            std::fs::write(&private, "FIXTURE").unwrap();
+            let link = dir.path().join("link");
+            let hard = dir.path().join("hard");
+            std::os::unix::fs::symlink(&private, &link).unwrap();
+            let fixture = dir.path().join("fixture-role");
+            std::fs::write(&fixture, "FIXTURE").unwrap();
+            std::fs::hard_link(&fixture, &hard).unwrap();
+            for path in [home.join("owner.token"), home.join("PRIVATE/OWNER.TOKEN"), home.join("fleet.sqlite-wal"), private, link, hard] {
+                for args in [&["crew","roles"][..], &["call","crew.roles","--input","{}"]] {
+                    let out = marlotte(&home, args).env(BINDING_FILE, &path).output().unwrap();
+                    assert_eq!(out.status.code(),Some(64));
+                    assert!(text(&out.stderr).contains("regular role token"));
+                    assert!(!text(&out.stderr).contains("FIXTURE"));
+                }
+            }
+        }
+
+        #[test]
+        fn register_and_bind_use_the_acting_role_even_on_the_owners_machine() {
+            let running = Running::start();
+            let fm = bound(&running, "first-mate");
+            let role = as_role(&fm);
+            let reg = json_of(&running.ok(&["--json","crew","register","--ship","marlotte","--role","design","--title","Design","--binding",&role]));
+            assert_eq!(reg["receipt"]["caller"]["id"], "first-mate@marlotte");
+            assert!(reg["receipt"]["caller"]["binding"].is_string());
+            let claim = |name: &str| json_of(&running.ok(&["--json","crew","claim","--ship","marlotte","--role",name,
+                "--provider","fixture","--harness","fixture","--label","fixture"]));
+            let bind = |claim: Value| running.command(&["--json","crew","bind",claim["result"]["claim"].as_str().unwrap(),
+                "--code",claim["result"]["code"].as_str().unwrap()]).env(BINDING_FILE,&fm).output().unwrap();
+            let result = bind(claim("design"));
+            assert!(result.status.success(), "{}",text(&result.stdout));
+            assert_eq!(json_of(&text(&result.stdout))["receipt"]["caller"], reg["receipt"]["caller"]);
+            let refused = bind(claim("first-mate"));
+            assert!(!refused.status.success());
+            assert!(text(&refused.stdout).contains("escalation_requires_owner"));
+        }
+
+        #[test]
+        fn claim_bootstrap_never_writes_through_a_linked_binding_directory() {
+            let running = Running::start();
+            register(&running, "design");
+            let elsewhere = running.dir.path().join("elsewhere");
+            std::fs::create_dir(&elsewhere).unwrap();
+            std::os::unix::fs::symlink(&elsewhere, running.home.join("bindings")).unwrap();
+            let output = running.run(&["crew","claim","--ship","marlotte","--role","design",
+                "--provider","fixture","--harness","fixture","--label","fixture"]);
+            assert_eq!(output.status.code(), Some(64));
+            assert_eq!(std::fs::read_dir(elsewhere).unwrap().count(), 0);
         }
 
         fn as_role(file: &Path) -> String {
@@ -1050,7 +1141,7 @@ mod gated {
 
         /// The role id a token file's binding holds, from `crew roles`.
         fn role_id(running: &Running, role: &str) -> String {
-            let roles = json_of(&running.ok(&["--json", "crew", "roles"]));
+            let roles = json_of(&running.ok(&["--json", "call", "crew.roles", "--input", "{}"]));
             let found = roles["result"]["roles"].as_array().unwrap().iter().find(|r| r["name"] == role).cloned();
             found.unwrap()["role"]["id"].as_str().unwrap().to_owned()
         }
@@ -1102,7 +1193,7 @@ mod gated {
         #[test]
         fn a_claim_writes_a_private_token_file_and_never_prints_the_token() {
             let running = Running::start();
-            running.ok(&["crew", "register", "--ship", "marlotte", "--role", "engineer", "--title", "Engineer"]);
+            register(&running, "engineer");
             let output = running.run(&[
                 "crew", "claim", "--ship", "marlotte", "--role", "engineer", "--provider", "Anthropic", "--harness",
                 "Claude Code", "--label", "test session",
@@ -1120,7 +1211,7 @@ mod gated {
             let (stdout, stderr) = (text(&output.stdout), text(&output.stderr));
             assert!(!stdout.contains(&token) && !stderr.contains(&token), "the token is never printed");
             assert!(stdout.contains(&format!("Token file: {}", file.display())), "{stdout}");
-            assert!(stdout.contains("marlotte crew bind cl_"), "{stdout}");
+            assert!(stdout.contains("compare this code in Marlotte") && !stdout.contains("marlotte crew bind"), "{stdout}");
 
             // A refused claim, for a role that does not exist, leaves no token file behind.
             let refused = running.run(&[
@@ -1147,7 +1238,7 @@ mod gated {
             std::fs::copy(&file, &codex).unwrap();
             let link = running.dir.path().join("link.token");
             std::os::unix::fs::symlink(&inside, &link).unwrap();
-            let roles = json_of(&running.ok(&["--json", "crew", "roles"]));
+            let roles = json_of(&running.ok(&["--json", "call", "crew.roles", "--input", "{}"]));
             let binding = roles["result"]["roles"][0]["holder"]["binding"].as_str().unwrap().to_owned();
 
             let release = |path: &Path, by_env: bool| {
@@ -1181,13 +1272,13 @@ mod gated {
                 assert_eq!(output.status.code(), Some(64), "{variable}: {}", text(&output.stderr));
                 assert!(text(&output.stderr).contains(&format!("inside ${variable}, a provider's store")), "{}", text(&output.stderr));
             }
-            let roles = json_of(&running.ok(&["--json", "crew", "roles"]));
+            let roles = json_of(&running.ok(&["--json", "call", "crew.roles", "--input", "{}"]));
             assert_eq!(roles["result"]["roles"][0]["holder"]["binding"], json!(binding), "nothing was released");
 
             // The same token from its own file is used.
             let output = release(&file, false);
             assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
-            let roles = json_of(&running.ok(&["--json", "crew", "roles"]));
+            let roles = json_of(&running.ok(&["--json", "call", "crew.roles", "--input", "{}"]));
             assert!(roles["result"]["roles"][0]["holder"].is_null(), "released: {roles}");
         }
 
@@ -1330,7 +1421,7 @@ mod gated {
                 "Codex", "--label", "new session",
             ]));
             let (claim, code) = (replacement["result"]["claim"].as_str().unwrap(), replacement["result"]["code"].as_str().unwrap());
-            running.ok(&["crew", "bind", claim, "--code", code]);
+            fixture_owner(&running, "crew.bind", json!({"claim":claim,"code":code}), &format!("bind-{claim}"));
             let (code, stdout, stderr) = output_within(wait);
             assert_eq!(code, Some(1), "{stdout}");
             assert_eq!(stderr, "This role was given to another session.\n");

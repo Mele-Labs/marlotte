@@ -1,13 +1,13 @@
 //! `marlotte crew …` and `marlotte threads …`: roles, the sessions that hold them, and the threads between them
 //! (crew-messaging plan §3.13 and §3.14). Built only under `--cfg crew_messaging`.
 //!
-//! A command acts as the role whose token file `--binding` names, or `MARLOTTE_BINDING_FILE`; without one, as the
-//! owner, with the owner token in the Engine's home. A token is read from its file and sent as a header. It is never
+//! Claiming a role bootstraps its binding. Other crew and thread commands require a role token from
+//! `--binding` or `MARLOTTE_BINDING_FILE`. A token is read from its file and sent as a header. It is never
 //! printed, and a token file inside a provider's own store is refused before anything is sent.
 
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -39,11 +39,11 @@ const REOPEN_AFTER: Duration = Duration::from_millis(250);
 
 #[derive(Subcommand)]
 pub enum CrewVerb {
-    /// Add a role to a Ship. Owner only.
+    /// Add a role to a Ship. Requires the role's permission.
     Register(RegisterArgs),
     /// Ask to hold a role. Makes a token file and prints a code for the owner to check.
     Claim(ClaimArgs),
-    /// Give a role to the session that claimed it, once its code matches. Owner only.
+    /// Give a role to the session that claimed it, once its code matches. Requires the role's permission.
     Bind(BindArgs),
     /// List roles, who holds each, and claims waiting for the owner.
     Roles(RolesArgs),
@@ -70,7 +70,7 @@ pub enum ThreadsVerb {
 /// Whose token a command sends.
 #[derive(Args)]
 pub struct Holder {
-    /// The token file of the role you hold, as `crew claim` made it. Else MARLOTTE_BINDING_FILE; else you act as the owner.
+    /// The token file of the role you hold, as `crew claim` made it. Required unless MARLOTTE_BINDING_FILE is set.
     #[arg(long, value_name = "FILE")]
     binding: Option<PathBuf>,
 }
@@ -100,6 +100,8 @@ pub async fn for_call(ctx: &Ctx, holder: CallHolder) -> Result<EngineClient, Fai
 
 #[derive(Args)]
 pub struct RegisterArgs {
+    #[command(flatten)]
+    holder: Holder,
     #[arg(long)]
     ship: String,
     /// A lowercase name, unique in the Ship, such as ux-principal.
@@ -128,6 +130,8 @@ pub struct ClaimArgs {
 
 #[derive(Args)]
 pub struct BindArgs {
+    #[command(flatten)]
+    holder: Holder,
     /// The claim, cl_….
     claim: String,
     /// The code the session printed.
@@ -301,13 +305,31 @@ fn outside_provider_stores(path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Refuse reserved Engine files even when a flag or environment variable names one.
+/// Check aliases before reading. The host sandbox remains responsible for confinement.
+fn check_binding_path(home: &Path, path: &Path) -> Result<Option<std::fs::Metadata>, Failure> {
+    let metadata = std::fs::metadata(path).ok();
+    let private = home.join("private");
+    let resolved_private = std::fs::canonicalize(&private).ok();
+    let resolved = std::fs::canonicalize(path).ok();
+    let reserved = [Some(path), resolved.as_deref()].into_iter().flatten().any(|p| {
+        let name = p.file_name().unwrap_or_default().as_encoded_bytes().to_ascii_lowercase();
+        name == b"owner.token" || name.starts_with(b"owner.token.") || name.starts_with(b"fleet.sqlite")
+            || p.starts_with(&private) || resolved_private.as_ref().is_some_and(|dir| p.starts_with(dir))
+    });
+    if reserved || metadata.as_ref().is_some_and(|m| !m.is_file() || m.nlink() != 1) {
+        return Err(Failure::Usage("Use a regular role token file outside the Engine's private files.".into()));
+    }
+    Ok(metadata)
+}
+
 /// The most a token file may hold. A token is far smaller; the cap keeps a wrong path, such as `/dev/zero`, from
 /// being read without end.
 const TOKEN_FILE_MAX: u64 = 4096;
 
 /// A file's token, trimmed: visible ASCII only, so it can be sent as a header. Every failure is a usage error that
 /// names the file and what named it, and never shows what the file holds.
-fn token(named: &Named) -> Result<String, Failure> {
+fn token(named: &Named, checked: Option<std::fs::Metadata>) -> Result<String, Failure> {
     let path = &named.path;
     let usage = |what: String| Failure::Usage(format!("{} names {}, {what}", named.by, path.display()));
     let unreadable = |e: std::io::Error| {
@@ -319,9 +341,12 @@ fn token(named: &Named) -> Result<String, Failure> {
         })
     };
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(TOKEN_FILE_MAX + 1).read_to_end(&mut bytes))
-        .map_err(unreadable)?;
+    let file = std::fs::File::open(path).map_err(unreadable)?;
+    let actual = file.metadata().map_err(unreadable)?;
+    if !checked.is_some_and(|m| m.dev() == actual.dev() && m.ino() == actual.ino() && actual.nlink() == 1) {
+        return Err(usage("which changed before it could be read.".to_owned()));
+    }
+    file.take(TOKEN_FILE_MAX + 1).read_to_end(&mut bytes).map_err(unreadable)?;
     if bytes.len() as u64 > TOKEN_FILE_MAX {
         return Err(usage("which is larger than 4 KiB, so it is not a token file.".to_owned()));
     }
@@ -332,26 +357,19 @@ fn token(named: &Named) -> Result<String, Failure> {
     }
 }
 
-/// A client that sends the role's token, when a binding file is named, or else the owner's.
+/// Require the role before opening a connection, even on a machine with a local owner.
 async fn as_holder(ctx: &Ctx, holder: Holder) -> Result<EngineClient, Failure> {
     match binding_file(holder) {
         Some(named) => as_binding(ctx, &named).await,
-        None => as_owner(ctx).await,
+        None => Err(Failure::Usage(format!("This command needs a role. Use --binding FILE or set {BINDING_FILE_ENV}."))),
     }
 }
 
 async fn as_binding(ctx: &Ctx, named: &Named) -> Result<EngineClient, Failure> {
     outside_provider_stores(&named.path)?;
-    let token = token(named)?;
+    let checked = check_binding_path(ctx.client()?.home(), &named.path)?;
+    let token = token(named, checked)?;
     Ok(ctx.connect().await?.with_binding_token(token))
-}
-
-async fn as_owner(ctx: &Ctx) -> Result<EngineClient, Failure> {
-    let client = ctx.connect().await?;
-    let path = client.home().join("owner.token");
-    let token = std::fs::read_to_string(&path)
-        .map_err(|_| Failure::Usage(format!("Only the owner can do this, with the owner token at {}.", path.display())))?;
-    Ok(client.with_owner_token(token))
 }
 
 /// Sends a call, saying in plain words when the token's role went to another session.
@@ -398,7 +416,7 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 async fn register(ctx: &Ctx, args: RegisterArgs) -> Result<(), Failure> {
-    let client = as_owner(ctx).await?;
+    let client = as_holder(ctx, args.holder).await?;
     let input = marlotte_engine_api::RegisterRole { scope: Scope { ship: args.ship.clone() }, role: args.role.clone(), title: args.title };
     let call = Call::of::<CrewRegister>(&input).with_idempotency_key(format!("register-{}-{}", args.ship, args.role));
     let reply = send(ctx, &client, call).await?;
@@ -416,6 +434,10 @@ async fn claim(ctx: &Ctx, args: ClaimArgs) -> Result<(), Failure> {
         .mode(0o700)
         .create(&folder)
         .map_err(|e| Failure::Failed(format!("{} could not be made: {e}.", folder.display())))?;
+    if !std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir() && m.mode() & 0o077 == 0) {
+        return Err(Failure::Usage("The role token folder must be a private directory, not a link.".into()));
+    }
+    outside_provider_stores(&folder)?;
     // The token is written before the claim is sent, so a lost reply loses no token.
     let mut secret = [0u8; 32];
     getrandom::getrandom(&mut secret).map_err(|e| Failure::Client(format!("No token could be made: {e}.")))?;
@@ -453,14 +475,14 @@ async fn claim(ctx: &Ctx, args: ClaimArgs) -> Result<(), Failure> {
     let file = folder.join(format!("{}.token", claimed.claim));
     std::fs::rename(&pending, &file).map_err(|e| Failure::Failed(format!("The token file could not be named: {e}.")))?;
     if !ctx.json {
-        out::line(&format!("Claim {}. Ask the owner to approve it: marlotte crew bind {} --code {}", claimed.code, claimed.claim, claimed.code));
+        out::line(&format!("Claim {}. Ask the owner to compare this code in Marlotte before approving the claim.", claimed.code));
         out::line(&format!("Token file: {}", file.display()));
     }
     Ok(())
 }
 
 async fn bind(ctx: &Ctx, args: BindArgs) -> Result<(), Failure> {
-    let client = as_owner(ctx).await?;
+    let client = as_holder(ctx, args.holder).await?;
     let input = marlotte_engine_api::BindClaim { claim: args.claim.clone(), code: args.code };
     let call = Call::of::<CrewBind>(&input).with_idempotency_key(format!("bind-{}", args.claim));
     let reply = send(ctx, &client, call).await?;
