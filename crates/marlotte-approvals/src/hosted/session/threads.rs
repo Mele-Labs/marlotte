@@ -163,6 +163,12 @@ impl Conversation {
         Ok(())
     }
 
+    /// Main uses this verified identity to construct the desktop route.
+    pub fn identity(&self) -> Result<(&ThreadTarget, &str), ThreadError> {
+        self.check()?;
+        Ok((self.route.target(), self.route.thread()))
+    }
+
     pub fn participants(&self) -> (&str, &str) {
         self.route.participants()
     }

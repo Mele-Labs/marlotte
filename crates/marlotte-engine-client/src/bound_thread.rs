@@ -238,6 +238,12 @@ mod enabled {
     }
 
     impl BoundThread {
+        /// Launch identity verified at attachment. The selected thread is
+        /// returned separately because discovery may have omitted its ID.
+        pub fn target(&self) -> &ThreadTarget {
+            &self.target
+        }
+
         pub fn thread(&self) -> &str {
             &self.thread
         }

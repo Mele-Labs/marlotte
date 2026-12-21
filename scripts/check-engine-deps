@@ -8,7 +8,8 @@
 
 - Every workspace member is classified below. A new crate fails the check until it is.
 
-Reads `cargo metadata --locked` unless --metadata names a saved copy.
+Reads `cargo metadata --locked --features marlotte-crew-bridge/node` unless --metadata names a saved copy.
+The saved graph must also include the desktop bridge feature.
 
 What it cannot see. A pass means only that no declared dependency breaks these rules.
 - Only dependency edges in Cargo's resolve graph: not build.rs output, `#[link]`, dlopen,
@@ -26,7 +27,7 @@ import subprocess
 import sys
 
 ENGINE = {"marlotte-engine-api", "marlotte-engine", "marlotte-engine-client", "marlotte-engined"}
-APP = {"marlotte", "marlotte-app", "marlotte-approvals"}
+APP = {"marlotte", "marlotte-app", "marlotte-approvals", "marlotte-crew-bridge"}
 ENGINE_ONLY = {"marlotte-engine", "marlotte-engined"}
 CLI = {"marlotte-cli"}
 UNCHECKED = {"marlotte-delivery"}
@@ -34,14 +35,14 @@ UNCHECKED = {"marlotte-delivery"}
 
 def ui_toolkit(name):
     # gpui today; Tauri and its webview and windowing crates if the app moves to it (K1).
-    return name.startswith(("gpui", "tauri")) or name in {"wry", "tao"} or name in APP
+    return name.startswith(("gpui", "tauri")) or name in {"wry", "tao", "napi", "napi-sys"} or name in APP
 
 
 if len(sys.argv) == 3 and sys.argv[1] == "--metadata":
     meta = json.load(open(sys.argv[2]))
 else:
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked"], check=True, capture_output=True, text=True
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--features", "marlotte-crew-bridge/node"], check=True, capture_output=True, text=True
     ).stdout
     meta = json.loads(out)
 
@@ -49,6 +50,9 @@ names = {p["id"]: p["name"] for p in meta["packages"]}
 nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
 members = {names[i]: i for i in meta["workspace_members"]}
 problems = []
+bridge = members.get("marlotte-crew-bridge")
+if bridge and "node" not in nodes[bridge]["features"]:
+    problems.append("marlotte-crew-bridge: inspect the graph with --features marlotte-crew-bridge/node")
 
 for need in ENGINE | APP | CLI:
     if need not in members:
