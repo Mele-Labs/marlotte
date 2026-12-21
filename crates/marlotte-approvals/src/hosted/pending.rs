@@ -59,6 +59,10 @@ impl Pending {
         Self::slot(home, ship, role, create, None)
     }
 
+    pub(super) fn is_published(&self) -> bool {
+        self.name.starts_with("cl_")
+    }
+
     fn binding_name(claim: &str) -> Result<String, Outcome> {
         if !claim.strip_prefix("cl_").is_some_and(|id| {
             id.len() == 26
@@ -80,13 +84,12 @@ impl Pending {
         Self::slot(home, ship, role, false, Some(Self::binding_name(claim)?))
     }
 
-    fn slot(
+    fn directory(
         home: &Path,
         ship: &str,
         role: &str,
         create: bool,
-        binding: Option<String>,
-    ) -> Result<Self, Outcome> {
+    ) -> Result<Option<File>, Outcome> {
         if !slug(ship)
             || !slug(role)
             || !home.is_absolute()
@@ -111,12 +114,42 @@ impl Pending {
                 Err(_) => return Err(Outcome::Storage),
             }
         }
-        let dir = File::from(openat(&base, "bindings", flags, Mode::empty()).map_err(storage)?);
+        let dir = match openat(&base, "bindings", flags, Mode::empty()) {
+            Ok(fd) => File::from(fd),
+            Err(Errno::NOENT) if !create => return Ok(None),
+            Err(_) => return Err(Outcome::Storage),
+        };
         safe(&dir)?;
+        Ok(Some(dir))
+    }
+
+    fn slot(
+        home: &Path,
+        ship: &str,
+        role: &str,
+        create: bool,
+        binding: Option<String>,
+    ) -> Result<Self, Outcome> {
+        let dir = Self::directory(home, ship, role, create)?.ok_or(Outcome::Storage)?;
         let name = binding.unwrap_or_else(|| format!("pending-v1.{ship}.{role}.token"));
         let path = home.join("bindings");
         if create {
+            let slot = reservation_name(ship, role);
+            if read_reservation(&dir, &slot)?.is_some() {
+                return Err(Outcome::Unknown);
+            }
             let mut staged = Self::stage(dir, path)?;
+            let _exclusive = match staged.transition() {
+                Ok(guard) => guard,
+                Err(e) => {
+                    staged.discard()?;
+                    return Err(e);
+                }
+            };
+            if read_reservation(&staged.dir, &slot)?.is_some() {
+                staged.discard()?;
+                return Err(Outcome::Unknown);
+            }
             if let Err(e) = staged.install(name) {
                 if e == Outcome::Unknown {
                     staged.discard()?;
@@ -185,6 +218,16 @@ impl Pending {
         })
     }
 
+    // Serialize just the local namespace transition. Otherwise an interrupted
+    // contender could leave a second pending file between checking the
+    // reservation and installing its own slot. Never hold this across an RPC.
+    pub(super) fn transition(&self) -> Result<File, Outcome> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let guard = File::from(openat(&self.dir, ".", flags, Mode::empty()).map_err(storage)?);
+        guard.try_lock().map_err(|_| Outcome::Unknown)?;
+        Ok(guard)
+    }
+
     fn install(&mut self, target: String) -> Result<(), Outcome> {
         self.verify()?;
         renameat_with(
@@ -244,6 +287,9 @@ impl Pending {
         Ok((self.path.join(&self.name), self))
     }
 }
+
+mod reservation;
+use reservation::{read_reservation, reservation_name};
 
 #[cfg(test)]
 mod tests {

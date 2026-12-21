@@ -613,6 +613,21 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     )
     .unwrap();
     let hosting = || reopened.hosting();
+    let duplicate = || async {
+        assert!(matches!(
+            hosting()
+                .await
+                .unwrap()
+                .launch("first-mate", "fixture", "synthetic", "duplicate")
+                .await,
+            Err(Outcome::Unknown)
+        ));
+    };
+    assert_eq!(
+        hosting().await.unwrap().reservation("first-mate").unwrap(),
+        Some((claim.clone(), request.clone()))
+    );
+    duplicate().await;
     assert!(matches!(
         hosting()
             .await
@@ -622,6 +637,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         Err(Outcome::Unknown)
     ));
     drop(active);
+    duplicate().await;
     assert!(hosting()
         .await
         .unwrap()
@@ -708,6 +724,10 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         Err(Outcome::Changed)
     ));
     assert!(path.is_file());
+    assert_eq!(
+        hosting().await.unwrap().reservation("first-mate").unwrap(),
+        None
+    );
     // A prior grant must remain intact on reopen. No fresh decision is made.
     let approved_launch = hosting()
         .await
@@ -743,6 +763,17 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     );
     assert!(saved.is_file());
     // A different valid credential under the recorded name is never accepted.
+    duplicate().await;
+    let stale = direct.reconcile(&request).await;
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .acknowledge_stopped("first-mate", &claim, &request, &stale)
+            .await,
+        Err(Outcome::Changed)
+    );
+    duplicate().await;
     let swap = saved.with_extension("hold");
     std::fs::rename(&saved, &swap).unwrap();
     std::fs::rename(&path, &saved).unwrap();
@@ -756,6 +787,29 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     ));
     std::fs::rename(&saved, &path).unwrap();
     std::fs::rename(&swap, &saved).unwrap();
+    let receipt = direct.reconcile(&approval).await;
+    let wrong = Outcome::Closed {
+        request: approval.clone(),
+        state: RequestState::Allowed,
+        receipt: Some("rc_wrong".into()),
+    };
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .acknowledge_stopped("first-mate", &id, &approval, &wrong)
+            .await,
+        Err(Outcome::Changed)
+    );
+    duplicate().await;
+    hosting()
+        .await
+        .unwrap()
+        .acknowledge_stopped("first-mate", &id, &approval, &receipt)
+        .await
+        .unwrap();
+    assert!(saved.is_file());
+    assert_eq!(direct.reconcile(&approval).await, receipt);
 
     let next = direct
         .hosting()

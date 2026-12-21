@@ -103,6 +103,27 @@ impl HostedExit<'_> {
     /// Use only for confirmed child exit or failed spawn. Never release an
     /// established binding. Unknown delivery is reconciled by read only.
     pub async fn confirmed_exit(self) -> Outcome {
+        let published = self.lock.as_ref().filter(|f| f.is_published());
+        let role = &self.input.role;
+        let claim = &self.input.claim;
+        let request = &self.input.request;
+        if let Some(file) = published {
+            if let Err(e) = file.require_reservation(&self.app.ship, role, claim, request) {
+                return e;
+            }
+        }
+        let result = self.withdraw().await;
+        if let Some(file) = published {
+            if terminal(&result, request) {
+                if let Err(e) = file.release(&self.app.ship, role, claim, request) {
+                    return e;
+                }
+            }
+        }
+        result
+    }
+
+    async fn withdraw(&self) -> Outcome {
         if let Some(file) = &self.lock {
             if let Err(e) = file.verify() {
                 return e;
@@ -129,6 +150,11 @@ impl HostedExit<'_> {
     }
 }
 
+fn terminal(result: &Outcome, expected: &str) -> bool {
+    matches!(result, Outcome::Closed {request, state, receipt:Some(id)}
+        if request==expected && *state!=RequestState::Pending && !id.is_empty())
+}
+
 /// Candidate held privately until main has saved the launch identifiers.
 /// A read after a restart can never reconstruct this single-use handoff.
 pub struct Launch<'a> {
@@ -151,6 +177,13 @@ impl<'a> Launch<'a> {
             return Err(Outcome::Changed);
         }
         let mut guard = self.guard;
+        let _exclusive = self.file.transition()?;
+        self.file.reserve(
+            &guard.app.ship,
+            &guard.input.role,
+            &guard.input.claim,
+            &guard.input.request,
+        )?;
         let (path, file) = self.file.publish(&guard.input.claim)?;
         guard.lock = Some(file);
         Ok((path, guard))
@@ -198,11 +231,47 @@ impl<'a> Hosting<'a> {
         Ok(Launch { guard, file, shown })
     }
 
+    /// A local recovery hint, never evidence of a running or stopped child.
+    /// A missing reservation does not exclude an unpublished pending file.
+    pub fn reservation(&self, role: &str) -> Result<Option<(String, String)>, Outcome> {
+        Pending::recorded(self.0.client.home(), &self.0.ship, role)
+    }
+
+    /// Main has independently established the process group is gone and
+    /// already observed a terminal receipt. Reconcile under the credential
+    /// lock before freeing just this role slot. No Engine mutation or release
+    /// of the role binding. A stale receipt cannot free a newer generation.
+    pub async fn acknowledge_stopped(
+        self,
+        role: &str,
+        claim: &str,
+        request: &str,
+        shown: &Outcome,
+    ) -> Result<(), Outcome> {
+        if !terminal(shown, request) {
+            return Err(Outcome::Unknown);
+        }
+        let file = Pending::published(self.0.client.home(), &self.0.ship, role, claim)?;
+        file.require_reservation(&self.0.ship, role, claim, request)?;
+        if self
+            .resolve(role, &file, Some((claim, request)))
+            .await
+            .err()
+            .as_ref()
+            != Some(shown)
+        {
+            return Err(Outcome::Changed);
+        }
+        file.release(&self.0.ship, role, claim, request)
+    }
+
     /// Read only. The caller must establish the fate of the original child
     /// independently before reporting an exit. Absence does not mean failure.
     pub async fn recover_launch(self, role: &str) -> Result<HostedExit<'a>, Outcome> {
         let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
-        self.recover_file(role, file, None).await
+        let recorded = self.reservation(role)?;
+        let expected = recorded.as_ref().map(|(c, r)| (c.as_str(), r.as_str()));
+        self.recover_file(role, file, expected).await
     }
 
     /// Reopen a published launch using only the identifiers saved by app main
@@ -226,6 +295,9 @@ impl<'a> Hosting<'a> {
         expected: Option<(&str, &str)>,
     ) -> Result<HostedExit<'a>, Outcome> {
         let (mut guard, _) = self.resolve(role, &file, expected).await?;
+        if let Some((claim, request)) = expected {
+            file.require_reservation(&self.0.ship, role, claim, request)?;
+        }
         guard.lock = Some(file);
         Ok(guard)
     }
@@ -247,8 +319,13 @@ impl<'a> Hosting<'a> {
             return Err(Outcome::Unknown);
         }
         let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
-        if self.resolve(role, &file, None).await.err().as_ref() != Some(shown) {
+        let recorded = self.reservation(role)?;
+        let expected = recorded.as_ref().map(|(c, r)| (c.as_str(), r.as_str()));
+        if self.resolve(role, &file, expected).await.err().as_ref() != Some(shown) {
             return Err(Outcome::Changed);
+        }
+        if let Some((claim, request)) = expected {
+            file.release(&self.0.ship, role, claim, request)?;
         }
         file.discard()
     }
