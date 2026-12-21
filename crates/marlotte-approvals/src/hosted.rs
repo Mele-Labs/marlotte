@@ -108,7 +108,7 @@ impl HostedExit<'_> {
         let claim = &self.input.claim;
         let request = &self.input.request;
         if let Some(file) = published {
-            if let Err(e) = file.require_reservation(&self.app.ship, role, claim, request) {
+            if let Err(e) = file.require_stopped(&self.app.ship, role, claim, request) {
                 return e;
             }
         }
@@ -163,6 +163,43 @@ pub struct Launch<'a> {
     shown: marlotte_engine_api::RequestShown,
 }
 
+/// Only the original main process sees a published launch. Recovery cannot
+/// fill in a missing group or assert that no child was spawned.
+pub struct Published<'a>(HostedExit<'a>);
+
+impl<'a> Published<'a> {
+    pub fn request(&self) -> &str {
+        self.0.request()
+    }
+
+    /// The detached child PID from the trusted spawn callback, before
+    /// comparison or work. Never accept a PID from a renderer or child.
+    pub fn spawned(self, pid: u32) -> Result<HostedExit<'a>, Outcome> {
+        self.record(Some(pid))
+    }
+
+    /// Only for a cancelled start before spawn or a definitive spawn failure.
+    pub fn never_spawned(self) -> Result<HostedExit<'a>, Outcome> {
+        self.record(None)
+    }
+
+    fn record(self, pid: Option<u32>) -> Result<HostedExit<'a>, Outcome> {
+        let guard = self.0;
+        guard
+            .lock
+            .as_ref()
+            .ok_or(Outcome::Unknown)?
+            .record_process(
+                &guard.app.ship,
+                &guard.input.role,
+                &guard.input.claim,
+                &guard.input.request,
+                pid,
+            )?;
+        Ok(guard)
+    }
+}
+
 impl<'a> Launch<'a> {
     pub fn claim(&self) -> &str {
         &self.guard.input.claim
@@ -172,7 +209,7 @@ impl<'a> Launch<'a> {
     }
 
     /// Call only after durable host bookkeeping, before spawning exactly once.
-    pub async fn publish(self) -> Result<(std::path::PathBuf, HostedExit<'a>), Outcome> {
+    pub async fn publish(self) -> Result<(std::path::PathBuf, Published<'a>), Outcome> {
         if self.guard.app.find(self.request()).await? != self.shown {
             return Err(Outcome::Changed);
         }
@@ -186,7 +223,7 @@ impl<'a> Launch<'a> {
         )?;
         let (path, file) = self.file.publish(&guard.input.claim)?;
         guard.lock = Some(file);
-        Ok((path, guard))
+        Ok((path, Published(guard)))
     }
 }
 
@@ -252,7 +289,7 @@ impl<'a> Hosting<'a> {
             return Err(Outcome::Unknown);
         }
         let file = Pending::published(self.0.client.home(), &self.0.ship, role, claim)?;
-        file.require_reservation(&self.0.ship, role, claim, request)?;
+        file.require_stopped(&self.0.ship, role, claim, request)?;
         if self
             .resolve(role, &file, Some((claim, request)))
             .await
@@ -275,7 +312,7 @@ impl<'a> Hosting<'a> {
             Ok(file) => file,
             Err(e) => return e,
         };
-        if let Err(e) = file.require_reservation(&self.0.ship, role, claim, request) {
+        if let Err(e) = file.require_stopped(&self.0.ship, role, claim, request) {
             return e;
         }
         let expected = Some((claim, request));

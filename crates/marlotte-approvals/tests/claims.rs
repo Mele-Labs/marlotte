@@ -593,7 +593,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .clear_unpublished("first-mate", &terminal)
         .await
         .unwrap();
-    // Host disappears after publication but before spawning any child.
+    // The host loses its launch guard with a process still in the group.
     let next = direct
         .hosting()
         .await
@@ -604,7 +604,22 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     let claim = next.claim().to_owned();
     let request = next.request().to_owned();
     assert_ne!(request, key);
-    let (path, active) = next.publish().await.unwrap();
+    let (path, published) = next.publish().await.unwrap();
+    use std::os::unix::process::CommandExt;
+    // The second process shares the leader's group. Both block on private
+    // pipes so we can deterministically reap the leader first.
+    let cat = |group| {
+        Command::new("/bin/cat")
+            .env_clear()
+            .process_group(group)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap()
+    };
+    let mut leader = cat(0);
+    let mut member = cat(leader.id() as i32);
+    let active = published.spawned(leader.id()).unwrap();
     let reopened = Approvals::open(
         EngineClient::at(home.canonicalize().unwrap())
             .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
@@ -636,7 +651,27 @@ async fn recover_by_reading_the_decision_and_never_resend() {
             .await,
         Err(Outcome::Unknown)
     ));
-    drop(active);
+    assert_eq!(active.confirmed_exit().await, Outcome::Unknown);
+    drop(leader.stdin.take());
+    assert!(leader.wait().unwrap().success());
+    let orphan = hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", &claim, &request)
+        .await
+        .unwrap();
+    assert_eq!(orphan.confirmed_exit().await, Outcome::Unknown);
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .finalize_expired_exit("first-mate", &claim, &request)
+            .await,
+        Outcome::Unknown
+    );
+    duplicate().await;
+    drop(member.stdin.take());
+    assert!(member.wait().unwrap().success());
     assert_eq!(
         hosting()
             .await
@@ -745,7 +780,9 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .unwrap();
     let id = approved_launch.claim().to_owned();
     let approval = approved_launch.request().to_owned();
-    let (saved, active) = approved_launch.publish().await.unwrap();
+    let (saved, published) = approved_launch.publish().await.unwrap();
+    let mut child = cat(0);
+    let active = published.spawned(child.id()).unwrap();
     let allow = Decide {
         request: approval.clone(),
         ..decide
@@ -796,6 +833,17 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     std::fs::rename(&saved, &path).unwrap();
     std::fs::rename(&swap, &saved).unwrap();
     let receipt = direct.reconcile(&approval).await;
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .acknowledge_stopped("first-mate", &id, &approval, &receipt)
+            .await,
+        Err(Outcome::Unknown)
+    );
+    duplicate().await;
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
     let wrong = Outcome::Closed {
         request: approval.clone(),
         state: RequestState::Allowed,
@@ -856,7 +904,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     fixture_file(format!("{OLD_CLAIM}.token"), synthetic.as_bytes());
     fixture_file(
         "hosted-v1.fixture.first-mate.ids".into(),
-        format!("{OLD_CLAIM} {OLD_REQUEST}\n").as_bytes(),
+        format!("{OLD_CLAIM} {OLD_REQUEST}\nunused\n").as_bytes(),
     );
     let expired = hosting()
         .await
