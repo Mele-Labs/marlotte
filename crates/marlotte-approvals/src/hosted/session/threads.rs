@@ -89,24 +89,17 @@ pub struct Conversation {
 }
 
 impl Session {
-    fn thread_client(&self) -> Result<marlotte_engine_client::EngineClient, ThreadError> {
-        let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
-        gate.live_file()?
-            .binding_client(&self.home)
-            .map_err(|_| ThreadError::InvalidSession)
-    }
-
-    fn target(&self, voyage: &str, peer: &str, holder: &RoleHolder) -> ThreadTarget {
-        ThreadTarget {
-            scope: ThreadScope {
-                ship: self.ship.clone(),
-                voyage: Some(voyage.into()),
-            },
+    /// Pin the host's expected holder without retaining the launch owner.
+    /// Each operation still verifies the live publication and Engine binding.
+    pub fn messaging(&self, holder: &RoleHolder) -> Messaging {
+        Messaging {
+            gate: self.gate.clone(),
+            posts: self.posts.clone(),
+            home: self.home.clone(),
+            ship: self.ship.clone(),
             role: self.role.clone(),
-            peer: peer.into(),
             binding: holder.binding.clone(),
             epoch: holder.epoch,
-            thread: None,
         }
     }
 
@@ -119,10 +112,70 @@ impl Session {
         subject: String,
         key: &str,
     ) -> Result<Reply, ThreadError> {
+        self.messaging(holder)
+            .open_thread(voyage, peer, subject, key)
+            .await
+    }
+
+    /// Trusted host metadata, never a renderer request. The binding must match
+    /// both the pinned credential and the current holder in the Engine.
+    pub async fn conversation(
+        &self,
+        voyage: &str,
+        peer: &str,
+        thread: &str,
+        holder: &RoleHolder,
+    ) -> Result<Conversation, ThreadError> {
+        self.messaging(holder)
+            .conversation(voyage, peer, thread)
+            .await
+    }
+}
+
+/// Session-scoped access. No worker sender, strong publication reference,
+/// reusable credential or authority to keep the host alive after Stop.
+pub struct Messaging {
+    gate: Arc<Mutex<Gate>>,
+    posts: Option<Arc<outbox::Store>>,
+    home: std::path::PathBuf,
+    ship: String,
+    role: String,
+    binding: String,
+    epoch: u32,
+}
+
+impl Messaging {
+    fn thread_client(&self) -> Result<marlotte_engine_client::EngineClient, ThreadError> {
+        let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
+        gate.live_file()?
+            .binding_client(&self.home)
+            .map_err(|_| ThreadError::InvalidSession)
+    }
+
+    fn target(&self, voyage: &str, peer: &str) -> ThreadTarget {
+        ThreadTarget {
+            scope: ThreadScope {
+                ship: self.ship.clone(),
+                voyage: Some(voyage.into()),
+            },
+            role: self.role.clone(),
+            peer: peer.into(),
+            binding: self.binding.clone(),
+            epoch: self.epoch,
+            thread: None,
+        }
+    }
+
+    /// Explicit creation only. Discovery never opens a thread as a side effect.
+    pub async fn open_thread(
+        &self,
+        voyage: &str,
+        peer: &str,
+        subject: String,
+        key: &str,
+    ) -> Result<Reply, ThreadError> {
         let client = self.thread_client()?;
-        let prepared = client
-            .prepare_thread(self.target(voyage, peer, holder))
-            .await?;
+        let prepared = client.prepare_thread(self.target(voyage, peer)).await?;
         let key = key.to_owned();
         dispatch(
             &self.gate,
@@ -138,10 +191,9 @@ impl Session {
         voyage: &str,
         peer: &str,
         thread: &str,
-        holder: &RoleHolder,
     ) -> Result<Conversation, ThreadError> {
         let client = self.thread_client()?;
-        let mut target = self.target(voyage, peer, holder);
+        let mut target = self.target(voyage, peer);
         target.thread = Some(thread.into());
         let route = client.bound_thread(target).await?;
         let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;

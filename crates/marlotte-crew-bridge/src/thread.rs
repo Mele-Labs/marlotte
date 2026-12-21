@@ -11,6 +11,51 @@ use std::sync::Mutex as Lock;
 fn fault<T>(_: T) -> napi::Error {
     napi::Error::from_reason("Thread unavailable")
 }
+/// The main process receives this only from an enrolled native launch.
+/// Looking up an existing thread cannot create one. Keep the original key
+/// and exact arguments for reconciliation if an explicit open loses its reply.
+#[napi]
+pub struct SessionThreads {
+    access: marlotte_approvals::hosted::session::threads::Messaging,
+}
+impl SessionThreads {
+    pub fn new(
+        session: &marlotte_approvals::hosted::session::Session,
+        holder: &marlotte_engine_api::RoleHolder,
+    ) -> Self {
+        Self {
+            access: session.messaging(holder),
+        }
+    }
+}
+#[napi]
+impl SessionThreads {
+    #[napi]
+    pub async fn conversation(
+        &self,
+        voyage: String,
+        peer: String,
+        thread: String,
+    ) -> napi::Result<ThreadEndpoint> {
+        let route = self
+            .access
+            .conversation(&voyage, &peer, &thread)
+            .await
+            .map_err(fault)?;
+        Ok(ThreadEndpoint::new(Arc::new(route)))
+    }
+    #[napi]
+    pub async fn open_thread(
+        &self,
+        voyage: String,
+        peer: String,
+        subject: String,
+        key: String,
+    ) -> napi::Result<String> {
+        encoded(self.access.open_thread(&voyage, &peer, subject, &key).await)
+    }
+}
+
 /// Constructible only by the native session owner. Clones of the same
 /// conversation share its cancellation and one event subscription slot.
 #[napi]

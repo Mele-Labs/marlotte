@@ -137,8 +137,9 @@ async fn exercise(with_timeout: bool) {
         .conversation("other", "first-mate", id, &e)
         .await
         .is_err());
-    let to = eng
-        .conversation(voyage, "first-mate", id, &e)
+    let previous = eng.messaging(&e);
+    let to = previous
+        .conversation(voyage, "first-mate", id)
         .await
         .unwrap();
     let copy = eng
@@ -225,6 +226,14 @@ async fn exercise(with_timeout: bool) {
         holder: e.clone(),
     };
     eng.invalidate();
+    assert!(previous
+        .conversation(voyage, "first-mate", id)
+        .await
+        .is_err());
+    assert!(previous
+        .open_thread(voyage, "first-mate", "Late".into(), "late-open")
+        .await
+        .is_err());
     assert!(to.pending_posts().await.is_err());
     assert!(matches!(
         stream.next_hint().await,
@@ -318,6 +327,23 @@ async fn exercise(with_timeout: bool) {
         .unwrap();
     next.record_process(Some(c.id())).await.unwrap();
     next.activate().unwrap();
+    // Resuming the very same holder cannot reactivate a stopped host's
+    // retained access or its previously verified endpoint.
+    assert!(previous
+        .conversation(voyage, "first-mate", id)
+        .await
+        .is_err());
+    assert!(previous
+        .open_thread(voyage, "first-mate", "Late".into(), "late-open")
+        .await
+        .is_err());
+    assert!(to.identity().is_err());
+    assert!(to.listing().await.is_err());
+    assert!(next
+        .messaging(&e)
+        .conversation(voyage, "first-mate", id)
+        .await
+        .is_ok());
     let fresh = next
         .conversation(voyage, "first-mate", id, &e)
         .await
