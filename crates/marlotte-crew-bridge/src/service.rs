@@ -33,6 +33,7 @@ pub struct NativeCrew {
     repo: PathBuf,
     worktrees: PathBuf,
     pending: Lock<Option<(u32, Role)>>,
+    opening: Lock<Option<std::fs::File>>,
 }
 impl NativeCrew {
     /// Only the trusted native bootstrap supplies the enrolled owner client.
@@ -50,6 +51,7 @@ impl NativeCrew {
             repo: repo.into(),
             worktrees: worktrees.into(),
             pending: Lock::new(None),
+            opening: Lock::new(None),
         })
     }
     async fn card(&self, role: Role) -> napi::Result<Card> {
@@ -160,6 +162,18 @@ impl NativeCrew {
             && self.worktrees.as_os_str() == worktrees.as_str()
             && self.host.verify().is_ok()
     }
+    /// One registry per enrolled Ship. Main retains this service through
+    /// settlement. No caller-supplied lock path or early unlock operation.
+    #[napi]
+    pub fn reserve_openings(&self) -> napi::Result<bool> {
+        let mut lease = self.opening.lock().map_err(fault)?;
+        if lease.is_some() {
+            return Err(fault(()));
+        }
+        *lease = Some(self.host.opening_lease().map_err(fault)?);
+        Ok(true)
+    }
+
     /// Read only. Unknown outcomes retain their marker and cannot be acknowledged.
     #[napi]
     pub async fn pending_decisions(&self) -> napi::Result<Vec<Decision>> {

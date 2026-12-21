@@ -50,6 +50,12 @@ impl DesktopHost {
         self.posts.verify()
     }
 
+    /// Hold for the lifetime of the single main-process opening registry.
+    pub fn opening_lease(&self) -> Result<std::fs::File, Outcome> {
+        self.verify()?;
+        self.posts.opening_lease()
+    }
+
     pub async fn prepare(&self, role: String, start: Start) -> Result<Session, Outcome> {
         self.verify()?;
         Session::prepare_inner(self.app.clone(), role, start, Some(self.posts.clone())).await
@@ -102,6 +108,11 @@ mod tests {
             assert!(DesktopHost::open(app_for(other), &root, &repo, &work).is_err());
         }
         let host = open().unwrap();
+        let lease = host.opening_lease().unwrap();
+        let other = open().unwrap();
+        assert!(other.opening_lease().is_err());
+        drop(lease);
+        drop(other.opening_lease().unwrap());
         fs::rename(&posts, root.join("saved")).unwrap();
         assert!(open().is_err());
         assert!(!posts.exists());

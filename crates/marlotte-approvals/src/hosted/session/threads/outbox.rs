@@ -98,6 +98,18 @@ impl Store {
         }
         same(&self.dir, &self.path)
     }
+    // Independent opens contend across processes. Posts lock individual
+    // records only. No record lock is held while obtaining this lease.
+    pub(in crate::hosted::session) fn opening_lease(&self) -> Result<File, Outcome> {
+        self.verify()?;
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let lock = File::from(openat(&self.base, ".", flags, Mode::empty()).map_err(storage)?);
+        lock.try_lock().map_err(storage)?;
+        self.verify()?;
+        same(&lock, self.path.parent().ok_or(Outcome::Storage)?)?;
+        Ok(lock)
+    }
+
     fn load(&self, id: &str) -> Result<(File, Record), Outcome> {
         self.verify()?;
         let mut file = File::from(
