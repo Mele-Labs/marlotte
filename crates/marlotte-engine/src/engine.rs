@@ -206,6 +206,8 @@ fn operations() -> Vec<Op> {
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityHistory>(crate::registry::history),
         #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityRequests>(crate::registry::requests),
+        #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityUse>(crate::registry::use_external),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityOutcome>(crate::registry::outcome),

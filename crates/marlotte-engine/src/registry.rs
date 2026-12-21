@@ -19,6 +19,10 @@ mod authority;
 #[cfg(crew_messaging)]
 pub(crate) use authority::*;
 #[cfg(crew_messaging)]
+mod requests;
+#[cfg(crew_messaging)]
+pub(crate) use requests::requests;
+#[cfg(crew_messaging)]
 mod threads;
 #[cfg(crew_messaging)]
 pub(crate) use threads::*;

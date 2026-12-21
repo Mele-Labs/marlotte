@@ -766,6 +766,12 @@ fn request(conn: &Connection, id: &str) -> Result<Option<Req>, EngineError> {
 fn close(ctx: &mut Ctx<'_>, req: &Req, state: &str, by: &str) -> Result<(), EngineError> {
     let db = ctx.db;
     let now = ctx.now_unix();
+    // A later replacement or withdrawal cannot change an already elapsed deadline.
+    let (state, by) = if req.not_after.is_some_and(|deadline| now >= deadline) {
+        ("expired", "engine")
+    } else {
+        (state, by)
+    };
     db.execute(
         "UPDATE authority_request SET state = ?2, decided_by = ?3, decided_at = ?4, receipt = ?5 WHERE id = ?1 AND state = 'pending'",
         params![req.id, state, by, now, ctx.receipt],
@@ -841,7 +847,11 @@ fn raise(ctx: &mut Ctx<'_>, role: &RoleInfo, ask: Ask<'_>) -> Result<String, Eng
                 .optional()
                 .internal()?;
             if let Some(open) = open {
-                return Ok(open);
+                let req = request(db, &open)?.ok_or_else(|| EngineError::internal("The pending request disappeared."))?;
+                if req.not_after.is_none_or(|deadline| now < deadline) {
+                    return Ok(open);
+                }
+                close(ctx, &req, "expired", "engine")?;
             }
         }
     }

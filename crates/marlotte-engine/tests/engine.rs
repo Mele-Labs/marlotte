@@ -642,6 +642,8 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("authority.history".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
+            ("authority.requests".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
             ("authority.use".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
             ("authority.outcome".into(), 1, Value::Null),

@@ -919,3 +919,87 @@ fn a_ship_row_covers_a_voyage_only_while_there_is_one_ship() {
     h.owner_call("authority.grant", json!({ "role": fm, "capability": "voyage.write", "scope": "voyage:two-ships", "mode": "automatic", "reason": "x" }), "voy");
     ok(h.call(&first_mate, "voyage.record", record("two-ships", "open"), Some("three")));
 }
+
+#[test]
+fn request_cards_respect_audience_scope_order_and_the_engine_deadline() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm");
+    let (ux, _, designer) = h.crew("design", "ux");
+    let bind = claim(&h, SHIP, "design", "new-ux");
+    let asked = ok(h.call(
+        &first_mate,
+        "authority.request",
+        json!({ "kind": "mode", "capability": "app.settings", "scope": "app", "mode": "notify",
+            "authorization": h.row(&fm, "app.settings").unwrap().0, "reason": "Let me set the theme." }),
+        Some("ask"),
+    ));
+    let read = |who: &Caller, state: &str, ship: &str| {
+        ok(h.call(who, "authority.requests", json!({"state": state, "ship": ship}), None))["requests"].clone()
+    };
+    let owner = h.owner();
+    let cards = read(&owner, "pending", SHIP);
+    assert_eq!(cards.as_array().unwrap().len(), 2);
+    assert_eq!(cards[0]["role"]["id"], ux);
+    assert_eq!(cards[0]["code"], bind["code"]);
+    assert_eq!(cards[0]["session"]["label"], "design");
+    assert_eq!(cards[1]["request"], asked["request"]);
+    assert_eq!(cards[1]["mode"], "notify");
+    assert_eq!(read(&first_mate, "pending", SHIP), json!([cards[1]]));
+    let theirs = read(&designer, "pending", SHIP);
+    assert_eq!(theirs.as_array().unwrap().len(), 1);
+    assert!(theirs[0].get("code").is_none());
+    assert_eq!(read(&owner, "pending", "other"), json!([]));
+    let observer = Caller::socket(marlotte_engine::api::CallerKind::App, "observer", Some(501));
+    let visible = read(&observer, "pending", SHIP);
+    assert_eq!(visible.as_array().unwrap().len(), 1);
+    assert_eq!(visible[0]["claim"], bind["claim"]);
+    assert!(visible[0].get("code").is_none());
+    assert!(!visible.to_string().contains(&sha256_hex(b"new-ux")));
+    assert!(!h.call(&observer, "authority.decide", json!({"request":cards[0]["request"],"answer":"allowed"}), Some("fake")).ok);
+    h.clock.advance(time::Duration::days(1));
+    assert_eq!(read(&owner, "pending", SHIP), json!([]));
+    let expired = read(&owner, "expired", SHIP);
+    assert_eq!(expired.as_array().unwrap().len(), 2);
+    assert!(expired[0].get("code").is_none());
+    assert_eq!(read(&observer, "expired", SHIP), json!([]));
+    assert_eq!(h.requests(&ux, "pending").len(), 1, "read did not mutate storage");
+}
+
+#[test]
+fn request_cards_recover_replacement_and_decision_receipts_without_replaying() {
+    let h = Home::new();
+    let (_, _, _) = h.crew("first-mate", "original");
+    let older = claim(&h, SHIP, "first-mate", "second");
+    let newer = claim(&h, SHIP, "first-mate", "third");
+    let cards = || ok(h.call(&h.owner(), "authority.requests", json!({}), None))["requests"].clone();
+    let before = cards();
+    assert_eq!(before[1]["claim"], older["claim"]);
+    assert_eq!(before[1]["state"], "superseded");
+    assert!(before[1].get("code").is_none());
+    assert_eq!(before[2]["claim"], newer["claim"]);
+    let reply = h.call(&h.owner(), "authority.decide", json!({"request":before[2]["request"],"answer":"declined"}), Some("decline"));
+    assert!(reply.ok);
+    let after = cards();
+    assert_eq!(after[2]["state"], "declined");
+    assert!(after[2].get("code").is_none());
+    assert!(after[2]["receipt"].is_string());
+    assert_eq!(after[2]["receipt"], json!(reply)["receipt"]["id"]);
+}
+
+#[test]
+fn request_cards_never_reuse_an_overdue_request_when_work_is_retried() {
+    let h = Home::new();
+    let (_, _, fm) = h.crew("first-mate", "original");
+    let ask = |key| {
+        let reply = h.call(&fm, "settings.set", json!({"key":"retention.report_max_age_days","value":30}), Some(key));
+        refused(&reply, ErrorCode::Refused, "approval_required")["request"].clone()
+    };
+    let first = ask("first");
+    h.clock.advance(time::Duration::days(1));
+    let second = ask("retry");
+    assert_ne!(first, second);
+    for (state, id) in [("expired", first), ("pending", second)] {
+        let cards = ok(h.call(&h.owner(), "authority.requests", json!({"state":state}), None));
+        assert_eq!(cards["requests"][0]["request"], id);
+    }
+}
