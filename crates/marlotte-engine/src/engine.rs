@@ -565,6 +565,11 @@ impl Engine {
             #[cfg(crew_messaging)]
             keep: false,
         };
+        // A claim can expire while waiting for the writer. Keep receipt arrival time unchanged.
+        #[cfg(crew_messaging)]
+        if matches!(op.name, "crew.bind" | "authority.decide") {
+            ctx.now = self.clock.now();
+        }
         // A binding's call is checked against its role's authorizations in the transaction that would commit it.
         #[cfg(crew_messaging)]
         let gated = crate::registry::gate(&mut ctx, op.name, &input, pre);
@@ -808,6 +813,39 @@ mod tests {
             served,
             listed.iter().map(|(name, v)| (name.as_str(), *v)).collect::<Vec<_>>()
         );
+    }
+
+    #[cfg(crew_messaging)]
+    #[test]
+    fn a_claim_expiring_while_waiting_for_the_writer_is_refused_on_both_routes() {
+        use crate::registry::sha256_hex;
+        use marlotte_engine_api::{CallerKind, Credential};
+        use serde_json::json;
+        for direct in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let clock = Arc::new(crate::ManualClock::new(OffsetDateTime::now_utc()));
+            let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
+            let owner_token = fs::read_to_string(dir.path().join("owner.token")).unwrap();
+            let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(owner_token.as_bytes()) }, Some(501));
+            let session = Caller::socket(CallerKind::Agent, "session", Some(501));
+            let call = |op: &str, input: Value, caller: &Caller| engine.dispatch(Call::new(op, input).with_idempotency_key(op), caller);
+            let role = json!({"scope":{"ship":"marlotte"},"role":"first-mate","title":"First mate"});
+            assert!(call("crew.register", role, &owner).ok);
+            let claim = call("crew.claim", json!({
+                "scope":{"ship":"marlotte"}, "role":"first-mate", "provider":"Anthropic", "harness":"Claude Code",
+                "label":"test", "token_sha256":sha256_hex(b"fixture")
+            }), &session).result.unwrap();
+            let request: String = engine.lock_db().query_row("SELECT id FROM authority_request WHERE kind='bind'", [], |r| r.get(0)).unwrap();
+            *engine.before_write.lock().unwrap() = Some(Box::new(move || clock.advance(time::Duration::days(1))));
+            let reply = if direct {
+                call("crew.bind", json!({"claim":claim["claim"],"code":claim["code"]}), &owner)
+            } else {
+                call("authority.decide", json!({"request":request,"answer":"allowed"}), &owner)
+            };
+            assert_eq!(reply.error.unwrap().details["reason"], json!("request_closed"));
+            let n: i64 = engine.lock_db().query_row("SELECT COUNT(*) FROM crew_binding", [], |r| r.get(0)).unwrap();
+            assert_eq!(n, 0);
+        }
     }
 
     /// R13, with the order forced: a bind from another Engine on the same store commits after this call resolved

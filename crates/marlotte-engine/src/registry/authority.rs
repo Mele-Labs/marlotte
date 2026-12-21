@@ -771,6 +771,14 @@ fn close(ctx: &mut Ctx<'_>, req: &Req, state: &str, by: &str) -> Result<(), Engi
         params![req.id, state, by, now, ctx.receipt],
     )
     .internal()?;
+    // A closed card must not leave its claim available to the direct binding path.
+    if req.kind == "bind" && matches!(state, "expired" | "withdrawn" | "superseded") {
+        db.execute(
+            "UPDATE crew_claim SET state = 'expired', decided_at = ?2 WHERE id = ?1 AND state = 'pending'",
+            params![req.claim, now],
+        )
+        .internal()?;
+    }
     let Some(role) = role(db, &req.role)? else { return Ok(()) };
     log(
         db,
@@ -1305,6 +1313,30 @@ fn no_looser(child: Option<&Budget>, parent: Option<&Budget>) -> bool {
     }
 }
 
+/// Both approval paths run inside the binding transaction. Older stores can have
+/// pending claims whose corresponding request was already closed.
+pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str) -> Result<(), EngineError> {
+    let ids = pending_requests(ctx.db, "kind = 'bind' AND claim = ?1 AND role = ?2", params![claim, role_id])?;
+    let [id] = ids.as_slice() else {
+        return Err(EngineError::refused("request_closed", "No single pending approval matches this claim. Ask the session to claim again."));
+    };
+    let req = request(ctx.db, id)?.ok_or_else(|| EngineError::internal("The pending claim request disappeared."))?;
+    check_deadline(ctx, &req)
+}
+
+fn check_deadline(ctx: &mut Ctx<'_>, req: &Req) -> Result<(), EngineError> {
+    if req.state == "pending" && req.not_after.is_some_and(|deadline| ctx.now_unix() >= deadline) {
+        // A delegated bind may have staged a use or consumed a one-time grant in the gate.
+        // Roll it all back on refusal. The owner can still close the expired request.
+        if is_owner(ctx.caller) {
+            close(ctx, req, "expired", "engine")?;
+            ctx.keep = true;
+        }
+        return Err(EngineError::refused("request_closed", format!("The request {} expired.", req.id)));
+    }
+    Ok(())
+}
+
 /// After a bind commits its binding: the claim's request is allowed, the replaced binding's pending requests are
 /// withdrawn and its unused one-time allowances revoked, and a role's first binding creates its defaults.
 pub(crate) fn on_bound(ctx: &mut Ctx<'_>, role_id: &str, claim: &str, replaced: Option<&str>) -> Result<(), EngineError> {
@@ -1750,11 +1782,7 @@ pub(crate) fn decide(ctx: &mut Ctx<'_>, input: Decide) -> Result<Decided, Engine
     let Some(req) = request(db, &input.request)? else {
         return Err(EngineError::not_found(format!("There is no request {}.", input.request)));
     };
-    if req.state == "pending" && req.not_after.is_some_and(|t| now > t) {
-        close(ctx, &req, "expired", "engine")?;
-        ctx.keep = true;
-        return Err(EngineError::refused("request_closed", format!("The request {} expired.", req.id)));
-    }
+    check_deadline(ctx, &req)?;
     if req.state != "pending" {
         return Err(EngineError::refused("request_closed", format!("The request {} is already {}.", req.id, req.state)));
     }

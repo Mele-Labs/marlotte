@@ -523,6 +523,7 @@ pub(crate) fn bind_claim(ctx: &mut Ctx<'_>, claim: &str, code: Option<&str>) -> 
     }
     // A role binding another can't give it more than it holds itself (A-011, Delegation).
     super::authority::check_binder(ctx, &role)?;
+    super::authority::check_claim(ctx, claim, &role)?;
     let now = ctx.now_unix();
     let live: Option<String> = ctx
         .db

@@ -494,6 +494,49 @@ fn a_one_time_merge_approval_cannot_be_replaced_by_a_standing_request() {
     assert_eq!(used["authorization"], answer["authorization"]);
 }
 
+#[test]
+fn both_binding_routes_expire_together_at_the_deadline_without_displacing_the_holder() {
+    for direct in [true, false] {
+        let h = Home::new();
+        let (role, holder, _) = h.crew("first-mate", "original");
+        let bind = claim(&h, SHIP, "first-mate", "replacement");
+        let request = h.requests(&role, "pending").pop().unwrap();
+        h.clock.advance(time::Duration::days(1));
+        let decide = json!({ "request": request, "answer": "allowed" });
+        let (op, body) = if direct { ("crew.bind", bind.clone()) } else { ("authority.decide", decide.clone()) };
+        refused(&h.call(&h.owner(), op, body, Some("late")), ErrorCode::Refused, "request_closed");
+        assert_eq!(h.requests(&role, "expired"), vec![request]);
+        refused(&h.call(&h.owner(), "crew.bind", bind, Some("again")), ErrorCode::Refused, "stale_epoch");
+        refused(&h.call(&h.owner(), "authority.decide", decide, Some("again-card")), ErrorCode::Refused, "request_closed");
+        let live: String = h.db().query_row("SELECT id FROM crew_binding WHERE role = ?1 AND ended_at IS NULL", [&role], |r| r.get(0)).unwrap();
+        assert_eq!(live, holder);
+    }
+}
+
+#[test]
+fn an_expired_delegated_bind_never_records_a_successful_use() {
+    let h = Home::new();
+    let (_, _, fm) = h.crew("first-mate", "fm");
+    let (role, _, _) = h.crew("engineer", "old");
+    let bind = claim(&h, SHIP, "engineer", "next");
+    let before = h.logged("authority.used");
+    h.clock.advance(time::Duration::days(2));
+    refused(&h.call(&fm, "crew.bind", bind.clone(), Some("late")), ErrorCode::Refused, "request_closed");
+    assert_eq!(h.logged("authority.used"), before);
+    refused(&h.call(&h.owner(), "crew.bind", bind, Some("owner-late")), ErrorCode::Refused, "request_closed");
+    assert_eq!(h.requests(&role, "expired").len(), 1);
+}
+
+#[test]
+fn a_closed_request_cannot_be_bound_even_if_a_legacy_claim_is_still_pending() {
+    let h = Home::new();
+    let (role, _, _) = h.crew("first-mate", "original");
+    let bind = claim(&h, SHIP, "first-mate", "replacement");
+    let request = h.requests(&role, "pending").pop().unwrap();
+    h.db().execute("UPDATE authority_request SET state = 'expired', decided_by = 'engine', decided_at = not_after WHERE id = ?1", [request]).unwrap();
+    refused(&h.call(&h.owner(), "crew.bind", bind, Some("retry")), ErrorCode::Refused, "request_closed");
+}
+
 // ---- External merges and Land ----
 
 #[test]
