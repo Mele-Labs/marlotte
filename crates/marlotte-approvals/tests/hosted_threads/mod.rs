@@ -205,6 +205,10 @@ async fn exercise(case: Case) {
         .await
         .is_err());
     let previous = eng.desktop_messaging(&e).unwrap();
+    assert_eq!(
+        previous.holder().unwrap(),
+        ("fixture", "engineer", e.binding.as_str(), e.epoch)
+    );
     let to = previous
         .conversation(voyage, "first-mate", id)
         .await
@@ -293,6 +297,7 @@ async fn exercise(case: Case) {
         holder: e.clone(),
     };
     eng.invalidate();
+    assert!(previous.holder().is_err());
     assert!(previous
         .conversation(voyage, "first-mate", id)
         .await

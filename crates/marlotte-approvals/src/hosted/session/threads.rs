@@ -158,6 +158,16 @@ pub struct Messaging {
 }
 
 impl Messaging {
+    /// The immutable launch pin. A caller can compare a persisted opening
+    /// before retry. Engine authorization still runs on every dispatch.
+    pub fn holder(&self) -> Result<(&str, &str, &str, u32), ThreadError> {
+        self.gate
+            .lock()
+            .map_err(|_| ThreadError::InvalidSession)?
+            .live_file()?;
+        Ok((&self.ship, &self.role, &self.binding, self.epoch))
+    }
+
     fn thread_client(&self) -> Result<marlotte_engine_client::EngineClient, ThreadError> {
         let mut gate = self.gate.lock().map_err(|_| ThreadError::InvalidSession)?;
         gate.live_file()?

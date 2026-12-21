@@ -31,6 +31,12 @@ impl SessionThreads {
 #[napi]
 impl SessionThreads {
     #[napi]
+    pub fn holder(&self) -> napi::Result<String> {
+        let (ship, role, binding, epoch) = self.access.holder().map_err(fault)?;
+        Ok(json!({ "ship":ship, "role":role, "binding":binding, "epoch":epoch }).to_string())
+    }
+
+    #[napi]
     pub async fn conversation(
         &self,
         voyage: String,
