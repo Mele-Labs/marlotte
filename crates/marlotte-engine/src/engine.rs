@@ -208,6 +208,10 @@ fn operations() -> Vec<Op> {
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityRequests>(crate::registry::requests),
         #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityDone>(crate::registry::done),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewRoster>(crate::registry::roster),
+        #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityUse>(crate::registry::use_external),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::AuthorityOutcome>(crate::registry::outcome),
@@ -683,6 +687,11 @@ impl Engine {
         crate::registry::Audience::of(&self.lock_db(), caller)
     }
 
+    #[cfg(crew_messaging)]
+    pub(crate) fn has_listener(&self, binding: &str) -> bool {
+        self.streams.lock().unwrap_or_else(PoisonError::into_inner).contains_key(binding)
+    }
+
     /// Counts a binding's event stream opening (`open`) or closing. When its count goes from 0 to 1 or from 1 to 0
     /// the Engine records `crew.listening`. Nothing else records it: no heartbeat, no timer.
     #[cfg(crew_messaging)]
@@ -706,7 +715,17 @@ impl Engine {
             streams.remove(binding);
         }
         if changed {
-            let event = crate::registry::record_listening(&mut conn, self.clock.now(), binding, open)?;
+            let event = match crate::registry::record_listening(&mut conn, self.clock.now(), binding, open) {
+                Ok(event) => event,
+                Err(error) => {
+                    // A failed open will never be closed by the stream handler.
+                    // A failed close still means the socket is gone.
+                    if open {
+                        streams.remove(binding);
+                    }
+                    return Err(error);
+                }
+            };
             self.notify(&[event]);
         }
         Ok(())

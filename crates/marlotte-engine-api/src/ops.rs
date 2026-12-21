@@ -262,6 +262,10 @@ pub fn catalogue() -> Catalogue {
             #[cfg(crew_messaging)]
             OpInfo::of::<AuthorityRequests>(),
             #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityDone>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewRoster>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<AuthorityUse>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<AuthorityOutcome>(),

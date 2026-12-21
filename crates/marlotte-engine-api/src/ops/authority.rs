@@ -627,3 +627,99 @@ operation!(
     /// Requests visible to this caller, oldest first. Only the owner sees a pending claim code.
     AuthorityRequests, "authority.requests", 1, None, false, ListAuthorityRequests, RequestsShown
 );
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListDone {
+    pub ship: Option<String>,
+    /// Inclusive RFC 3339 lower bound on use time. Re-read outstanding external uses to reconcile them.
+    pub since: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityState {
+    Succeeded,
+    Failed,
+    AwaitingOutcome,
+    Unknown,
+}
+
+/// A notify-mode use, identified by its receipt. An external use is not proof of success.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DoneEntry {
+    pub ship: String,
+    pub at: String,
+    pub role: Ref,
+    pub op: String,
+    pub capability: String,
+    pub scope: String,
+    pub receipt: String,
+    pub state: ActivityState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_use: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct DoneList {
+    pub as_of: String,
+    pub entries: Vec<DoneEntry>,
+}
+
+operation!(
+    /// Notify-mode uses for the owner or the caller's own role, with current outcomes.
+    AuthorityDone, "authority.done", 1, None, false, ListDone, DoneList
+);
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ListRoster {
+    pub ship: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RosterState {
+    Unheld,
+    WaitingForApproval,
+    Listening,
+    NotListening,
+}
+
+/// A standing rule, not a grant or a guarantee that an operation will be allowed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RosterRule {
+    pub capability: String,
+    pub scope: String,
+    pub mode: Mode,
+    pub held: bool,
+    pub expired: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RosterEntry {
+    pub role: Ref,
+    pub name: String,
+    pub ship: String,
+    pub holder: Option<crate::RoleHolder>,
+    pub state: RosterState,
+    /// A replacement claim can coexist with a listening holder.
+    pub waiting_for_approval: bool,
+    pub listening: bool,
+    pub since: Option<String>,
+    pub last_reconnect_at: Option<String>,
+    /// Hidden outside the owner and this role. Empty means no current standing rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Vec<RosterRule>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct RosterList {
+    pub as_of: String,
+    pub roles: Vec<RosterEntry>,
+}
+
+operation!(
+    /// Binding state, independently of assignment progress and harness activity.
+    CrewRoster, "crew.roster", 1, None, false, ListRoster, RosterList
+);

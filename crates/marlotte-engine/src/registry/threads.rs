@@ -573,6 +573,17 @@ pub(crate) fn record_listening(
         )
         .internal()?;
     let tx = conn.transaction().internal()?;
+    // The event log is swept. Keep transition times with the same commit as
+    // the event so a quiet binding survives retention and an unclean restart.
+    let key = |field: &str| format!("crew.{binding}.{field}");
+    let at = crate::clock::unix(now);
+    if listening && crate::store::meta(&tx, &key("opened"))? == 1 {
+        crate::store::set_meta(&tx, &key("reconnect"), at)?;
+    }
+    // A close, including startup repair of a legacy stream, proves a prior open.
+    crate::store::set_meta(&tx, &key("opened"), 1)?;
+    crate::store::set_meta(&tx, &key("listening"), i64::from(listening))?;
+    crate::store::set_meta(&tx, &key("changed"), at)?;
     let data = marlotte_engine_api::ListeningData { role: role_ref(&role, &title), binding: binding.to_owned(), listening };
     let event = crate::events::emit(&tx, now, marlotte_engine_api::CREW_LISTENING, 1, None, &data)?;
     tx.commit().internal()?;
@@ -581,7 +592,7 @@ pub(crate) fn record_listening(
 
 /// On start, no stream is open: records `listening: false` once for each binding last recorded as listening.
 pub(crate) fn nobody_listening(conn: &mut Connection, now: time::OffsetDateTime) -> Result<(), EngineError> {
-    let listening: Vec<String> = conn
+    let mut listening: Vec<String> = conn
         .prepare(
             "SELECT json_extract(data, '$.binding') FROM events
              WHERE seq IN (SELECT MAX(seq) FROM events WHERE type = 'crew.listening' GROUP BY json_extract(data, '$.binding'))
@@ -590,6 +601,16 @@ pub(crate) fn nobody_listening(conn: &mut Connection, now: time::OffsetDateTime)
         )
         .and_then(|mut stmt| stmt.query_map([], |r| r.get(0))?.collect())
         .internal()?;
+    // Include streams whose last event was swept. Retain event order for older stores.
+    let swept: Vec<String> = conn.prepare(
+        "SELECT b.id FROM crew_binding b JOIN meta m ON m.key='crew.' || b.id || '.listening'
+         WHERE m.value=1 ORDER BY b.rowid"
+    ).and_then(|mut stmt| stmt.query_map([], |r| r.get(0))?.collect()).internal()?;
+    for binding in swept {
+        if !listening.contains(&binding) {
+            listening.push(binding);
+        }
+    }
     for binding in listening {
         record_listening(conn, now, &binding, false)?;
     }

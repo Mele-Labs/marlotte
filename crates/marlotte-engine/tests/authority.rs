@@ -1043,3 +1043,117 @@ fn a_delegated_binding_event_retains_the_claim_but_hides_the_submitted_code_from
     assert_eq!(input(&h.owner()), bind);
     assert_eq!(input(&fm), json!({"claim":bind["claim"]}));
 }
+
+#[test]
+fn roster_distinguishes_a_replacement_claim_from_a_holder_and_tracks_stream_transitions() {
+    let h = Home::new();
+    let owner = h.owner();
+    let observer = Caller::socket(marlotte_engine::api::CallerKind::App, "observer", Some(501));
+    let roster = |c: &Caller| ok(h.call(c, "crew.roster", json!({"ship":SHIP}), None))["roles"][0].clone();
+    h.owner_call("crew.register", json!({"scope":{"ship":SHIP},"role":"design","title":"Design"}), "register");
+    assert_eq!(roster(&owner)["state"], "unheld");
+    let initial = claim(&h, SHIP, "design", "initial");
+    assert_eq!(roster(&owner)["state"], "waiting_for_approval");
+    let bound = h.owner_call("crew.bind", initial, "first");
+    let binding = bound["binding"].as_str().unwrap();
+    assert_eq!(roster(&owner)["state"], "not_listening");
+    assert!(roster(&owner)["since"].is_string());
+    h.engine.listening(binding, true).unwrap();
+    h.engine.listening(binding, true).unwrap();
+    h.engine.listening(binding, false).unwrap();
+    let pending = claim(&h, SHIP, "design", "replacement");
+    let row = roster(&observer);
+    assert_eq!(row["state"], "listening");
+    assert_eq!(row["waiting_for_approval"], true);
+    assert_eq!(row["holder"]["binding"], binding);
+    assert!(row["last_reconnect_at"].is_null());
+    assert!(row.get("rules").is_none());
+    assert!(!row.to_string().contains(pending["code"].as_str().unwrap()));
+    assert!(roster(&owner)["rules"].as_array().unwrap().iter().any(|r|r["mode"]=="prohibited"));
+    h.engine.listening(binding, false).unwrap();
+    let closed = roster(&owner);
+    h.clock.advance(time::Duration::seconds(5));
+    h.engine.listening(binding, true).unwrap();
+    let reopened = roster(&owner);
+    assert_ne!(closed["since"], reopened["since"]);
+    assert_eq!(reopened["last_reconnect_at"], reopened["since"]);
+    h.db().execute("DELETE FROM events", []).unwrap();
+    assert_eq!(roster(&owner), reopened);
+    h.owner_call("crew.bind", pending, "replace");
+    assert_eq!(roster(&owner)["state"], "not_listening");
+    assert!(roster(&owner)["last_reconnect_at"].is_null());
+    assert_eq!(ok(h.call(&owner, "crew.roster", json!({"ship":"other"}), None))["roles"], json!([]));
+}
+
+#[test]
+fn roster_resets_a_stream_after_a_crash_even_after_event_retention() {
+    let h = Home::new();
+    let (_, binding, _) = h.crew("first-mate", "fm");
+    h.engine.listening(&binding, true).unwrap();
+    h.engine.listening(&binding, false).unwrap();
+    h.engine.listening(&binding, true).unwrap();
+    let owner = h.owner();
+    let before = ok(h.call(&owner,"crew.roster",json!({}),None))["roles"][0].clone();
+    h.db().execute("DELETE FROM events", []).unwrap();
+    drop(h.engine);
+    h.clock.advance(time::Duration::seconds(10));
+    let engine = Engine::open_with_clock(h.dir.path(), h.clock.clone()).unwrap();
+    let result = ok(engine.dispatch(Call::new("crew.roster",json!({})),&owner));
+    let after = &result["roles"][0];
+    assert_eq!(after["listening"],false);
+    assert_eq!(after["since"],result["as_of"]);
+    assert_eq!(after["last_reconnect_at"],before["last_reconnect_at"]);
+}
+
+#[test]
+fn done_is_notify_only_scoped_and_distinguishes_a_permitted_merge_from_its_outcome() {
+    let h = Home::new();
+    let (fm, binding, mate) = h.crew("first-mate", "fm");
+    let (_, _, other) = h.crew("design", "ux");
+    let owner = h.owner();
+    let read = |c: &Caller, input| ok(h.call(c,"authority.done",input,None))["entries"].clone();
+    ok(h.call(&mate,"voyage.record",record("notify","open"),Some("open")));
+    assert_eq!(read(&owner,json!({})),json!([]));
+    ok(h.call(&mate,"voyage.record",record("notify","done"),Some("done")));
+    h.clock.advance(time::Duration::seconds(2));
+    let used = ok(h.call(&mate,"authority.use",merge(&binding,"h0",passing("h0","p0","routine",json!([]))),Some("merge")));
+    let entries = read(&owner,json!({"ship":SHIP}));
+    assert_eq!(entries.as_array().unwrap().len(),2);
+    assert_eq!(entries[1]["state"],"succeeded");
+    assert_eq!(entries[0]["state"],"awaiting_outcome");
+    assert_eq!(entries[0]["role"]["id"],fm);
+    assert_eq!(entries[0]["external_use"],used["use"]);
+    assert!(entries[0].get("subject").is_none());
+    assert_eq!(read(&mate,json!({})),entries);
+    assert_eq!(read(&other,json!({})),json!([]));
+    assert_eq!(read(&owner,json!({"ship":"other"})),json!([]));
+    assert_eq!(read(&owner,json!({"since":entries[0]["at"]})),json!([entries[0]]));
+    let observer = Caller::socket(marlotte_engine::api::CallerKind::App,"observer",Some(501));
+    assert!(!h.call(&observer,"authority.done",json!({}),None).ok);
+    h.clock.advance(time::Duration::minutes(15));
+    assert_eq!(read(&owner,json!({}))[0]["state"],"unknown");
+    h.owner_call("authority.outcome",json!({"use":used["use"],"outcome":"failed"}),"failed");
+    let reconciled = read(&owner,json!({}));
+    assert_eq!(reconciled[0]["state"],"failed");
+    assert_eq!(reconciled[0]["receipt"],entries[0]["receipt"]);
+}
+
+#[test]
+fn failed_listener_writes_do_not_leave_a_phantom_listener_or_false_since_time() {
+    let h = Home::new();
+    let (_, binding, _) = h.crew("first-mate", "fixture");
+    let roster = || ok(h.call(&h.owner(), "crew.roster", json!({}), None))["roles"][0].clone();
+    let db = h.db();
+    let fail = || db.execute_batch("CREATE TRIGGER fail_listen BEFORE INSERT ON events WHEN NEW.type='crew.listening'
+        BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;").unwrap();
+    fail();
+    assert!(h.engine.listening(&binding, true).is_err());
+    assert_eq!(roster()["listening"], false);
+    db.execute_batch("DROP TRIGGER fail_listen").unwrap();
+    h.engine.listening(&binding, true).unwrap();
+    assert_eq!(roster()["listening"], true);
+    fail();
+    assert!(h.engine.listening(&binding, false).is_err());
+    assert_eq!(roster()["listening"], false);
+    assert!(roster()["since"].is_null());
+}

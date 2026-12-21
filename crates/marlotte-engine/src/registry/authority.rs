@@ -2394,3 +2394,6 @@ pub(crate) fn usage(ctx: &mut Ctx<'_>, input: RecordUsage) -> Result<UsageRecord
     }
     Ok(UsageRecorded { total, limit: budget.limit, hold: false, request: None })
 }
+
+mod desktop;
+pub(crate) use desktop::{done, roster};

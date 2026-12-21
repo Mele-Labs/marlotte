@@ -554,6 +554,7 @@ pub(crate) fn bind_claim(ctx: &mut Ctx<'_>, claim: &str, code: Option<&str>) -> 
     ctx.db
         .execute("UPDATE crew_claim SET state = 'bound', decided_at = ?2 WHERE id = ?1", params![claim, now])
         .internal()?;
+    crate::store::set_meta(ctx.db, &format!("crew.{id}.changed"), now)?;
     super::authority::on_bound(ctx, &role, claim, live.as_deref())?;
     ctx.emit(CREW_BOUND, &BoundData { role: role_ref(&role, &title), binding: id.clone(), epoch, replaced: live.clone() })?;
     Ok(Bound { binding: id, epoch, replaced: live })
