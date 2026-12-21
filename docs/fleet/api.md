@@ -300,7 +300,7 @@ Each recorded entry emits `voyage.recorded`: version 2 of the event for a `retur
 
 `caller` is `kind:id`. `key` is the idempotency key it was recorded with, so a caller can find its own entry after an unknown outcome with `voyage.entries { voyage, key }` before it tries again. Keys are per caller, so `key` finds only an entry the calling caller wrote; another caller's key finds nothing.
 
-In a crew build a Voyage writer is the particular binding, even when the displayed role stays the same. An authenticated owner and an ordinary socket caller displaying `person:owner` also have separate keys. Earlier entries without proof of the writer remain visible in normal history. When the original reply is no longer available and a matching old label is ambiguous, a keyed read omits the entry and a repeat is refused with `writer_unverified`. Inspect the history before deciding whether new work is needed. A narrative uses the role-wide rule below.
+In a crew build a Voyage writer is the particular binding, even when the displayed role stays the same. An authenticated owner and an ordinary socket caller displaying `person:owner` also have separate keys. Earlier entries without proof of the writer remain visible in normal history. A keyed read always omits entries with ambiguous old labels. A retry can return the original cached reply. Once that reply is unavailable the retry is refused with `writer_unverified`. Inspect the history before deciding whether new work is needed. A narrative uses the role-wide rule below.
 
 `voyage.list { scope? }` returns `{ voyages }`, most recently recorded first. Each is a summary:
 
