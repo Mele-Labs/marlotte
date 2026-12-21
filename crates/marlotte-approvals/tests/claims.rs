@@ -45,6 +45,47 @@ async fn outside(client: &EngineClient, seed: char) -> String {
         .code
 }
 
+fn lose_after_two_reads(
+    relay_home: &std::path::Path,
+    observer: &EngineClient,
+    reconcile: bool,
+) -> tokio::task::JoinHandle<()> {
+    let listener = UnixListener::bind(relay_home.join("fleet.sock")).unwrap();
+    let socket = observer.socket_path();
+    tokio::spawn(async move {
+        for _ in 0..2 {
+            let (mut from_app, _) = listener.accept().await.unwrap();
+            let mut to_engine = UnixStream::connect(&socket).await.unwrap();
+            copy_bidirectional(&mut from_app, &mut to_engine)
+                .await
+                .unwrap();
+        }
+        let (mut from_app, _) = listener.accept().await.unwrap();
+        let mut to_engine = UnixStream::connect(&socket).await.unwrap();
+        let (mut read, mut write) = to_engine.split();
+        let mut first = [0u8; 1];
+        tokio::select! {
+            _ = copy(&mut from_app, &mut write) => panic!("connection ended before the reply"),
+            result = read.read_exact(&mut first) => { result.unwrap(); }
+        }
+        drop(from_app);
+        if reconcile {
+            // Only a read produces the request page the client requires.
+            let (mut from_app, _) = listener.accept().await.unwrap();
+            let mut to_engine = UnixStream::connect(&socket).await.unwrap();
+            copy_bidirectional(&mut from_app, &mut to_engine)
+                .await
+                .unwrap();
+        }
+        // No automatic second write, even if the reply vanished.
+        assert!(
+            tokio::time::timeout(Duration::from_millis(150), listener.accept())
+                .await
+                .is_err()
+        );
+    })
+}
+
 #[tokio::test]
 #[ignore = "requires the sibling crew daemon built from the same source"]
 async fn recover_by_reading_the_decision_and_never_resend() {
@@ -137,32 +178,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     // disposable daemon starts to answer the mutation. No request bytes are logged.
     let relay_home = dir.path().join("relay");
     std::fs::create_dir(&relay_home).unwrap();
-    let listener = UnixListener::bind(relay_home.join("fleet.sock")).unwrap();
-    let socket = observer.socket_path();
-    let relay = tokio::spawn(async move {
-        for _ in 0..2 {
-            let (mut from_app, _) = listener.accept().await.unwrap();
-            let mut to_engine = UnixStream::connect(&socket).await.unwrap();
-            copy_bidirectional(&mut from_app, &mut to_engine)
-                .await
-                .unwrap();
-        }
-        let (mut from_app, _) = listener.accept().await.unwrap();
-        let mut to_engine = UnixStream::connect(&socket).await.unwrap();
-        let (mut read, mut write) = to_engine.split();
-        let mut first = [0u8; 1];
-        tokio::select! {
-            _ = copy(&mut from_app, &mut write) => panic!("connection ended before the reply"),
-            result = read.read_exact(&mut first) => { result.unwrap(); }
-        }
-        drop(from_app);
-        // No automatic second write, even if the reply vanished.
-        assert!(
-            tokio::time::timeout(Duration::from_millis(150), listener.accept())
-                .await
-                .is_err()
-        );
-    });
+    let relay = lose_after_two_reads(&relay_home, &observer, false);
     let bridged = Approvals::open(
         EngineClient::at(&relay_home)
             .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
@@ -364,6 +380,90 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     restarted.acknowledge(read).await.unwrap();
     assert_eq!(restarted.acknowledge(read).await, Err(Outcome::Changed));
     assert!(!restarted.outstanding().unwrap().contains(&request));
+    // An outside session cannot be mistaken for a hosted one. Use the
+    // temporary daemon's authenticated channel for both calls.
+    use marlotte_engine_api::{BindClaim, CrewBind, CrewClaimHosted};
+    let attested = ClaimRole {
+        scope: scope(),
+        role: "first-mate".into(),
+        provider: "fixture".into(),
+        harness: "synthetic".into(),
+        label: "exits".into(),
+        token_sha256: "1".repeat(64),
+    };
+    let relay_home = dir.path().join("hosted-exit");
+    std::fs::create_dir(&relay_home).unwrap();
+    let interrupted = Approvals::open(
+        EngineClient::at(&relay_home)
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
+        "fixture".into(),
+        &root,
+    )
+    .unwrap();
+    // Forward catalogue and exact card lookup. Lose withdrawal reply.
+    let relay = lose_after_two_reads(&relay_home, &observer, true);
+    let hosting = interrupted.hosting().await.unwrap();
+
+    let launch = owner
+        .call(Call::of::<CrewClaimHosted>(&attested).with_idempotency_key("child"))
+        .await
+        .unwrap();
+    assert!(app.outside().await.unwrap().is_empty());
+    let guard = hosting.track("first-mate", launch).await.unwrap();
+    let id = guard.request().to_owned();
+    let mut child = Command::new("/usr/bin/true").env_clear().spawn().unwrap();
+    assert!(child.wait().unwrap().success());
+    let end = guard.confirmed_exit().await;
+    tokio::time::timeout(Duration::from_secs(3), relay)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        matches!(&end,Outcome::Closed{state:RequestState::Withdrawn,request,receipt:Some(_)} if request==&id)
+    );
+    assert_eq!(open().reconcile(&id).await, end);
+
+    let mut other = attested.clone();
+    other.token_sha256 = "2".repeat(64);
+    let outside_reply = owner
+        .call(Call::of::<CrewClaim>(&other).with_idempotency_key("not-hosted"))
+        .await
+        .unwrap();
+    assert!(app
+        .hosting()
+        .await
+        .unwrap()
+        .track("first-mate", outside_reply)
+        .await
+        .is_err());
+
+    // An explicit owner approval can win the race. Exit must discover
+    // the winning receipt and leave the new binding alone.
+    other.token_sha256 = "3".repeat(64);
+    let launch = owner
+        .call(Call::of::<CrewClaimHosted>(&other).with_idempotency_key("won"))
+        .await
+        .unwrap();
+    let body = launch.result.as_ref().unwrap();
+    let bind = BindClaim {
+        claim: body["claim"].as_str().unwrap().into(),
+        code: body["code"].as_str().unwrap().into(),
+    };
+    let guard = app
+        .hosting()
+        .await
+        .unwrap()
+        .track("first-mate", launch)
+        .await
+        .unwrap();
+    let approved = owner
+        .call(Call::of::<CrewBind>(&bind).with_idempotency_key("ok"))
+        .await
+        .unwrap();
+    assert!(approved.ok);
+    assert!(
+        matches!(guard.confirmed_exit().await, Outcome::Closed{state:RequestState::Allowed,receipt:Some(id),..} if id==approved.receipt.id)
+    );
     outside(&observer, 'e').await;
     let card = app.outside().await.unwrap().pop().unwrap();
     let pending = second.present(card.request()).await.unwrap().ticket;

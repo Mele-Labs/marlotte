@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 mod attempts;
+pub mod hosted;
 pub mod native;
 
 pub struct Approvals {
