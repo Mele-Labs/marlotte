@@ -3,6 +3,10 @@
 #![allow(unexpected_cfgs)]
 #[cfg(crew_messaging)]
 pub use enabled::*;
+#[cfg(crew_messaging)]
+mod subscription;
+#[cfg(crew_messaging)]
+pub use subscription::{Opening, Subscription, SubscriptionError};
 
 #[cfg(crew_messaging)]
 mod enabled {
@@ -38,6 +42,7 @@ mod enabled {
     }
 
     pub struct BoundThread {
+        pub(super) events: super::subscription::Events,
         client: EngineClient,
         target: ThreadTarget,
         role_id: String,
@@ -166,6 +171,7 @@ mod enabled {
                 return Err(ThreadError::Ambiguous);
             }
             Ok(BoundThread {
+                events: Default::default(),
                 client: self.clone(),
                 target,
                 role_id,
@@ -331,6 +337,62 @@ mod enabled {
                     }
                 }
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::super::SubscriptionError;
+        use super::*;
+        use std::{sync::Arc, time::Duration};
+        use tokio::{net::UnixListener, time::timeout};
+
+        #[tokio::test]
+        async fn stop_while_authenticating_does_not_cancel_the_next_attempt() {
+            let dir = tempfile::tempdir().unwrap();
+            let client = EngineClient::at(dir.path()).with_binding_token("fixture");
+            let socket = UnixListener::bind(client.socket_path()).unwrap();
+            let route = Arc::new(BoundThread {
+                client,
+                events: Default::default(),
+                target: ThreadTarget {
+                    scope: ThreadScope {
+                        ship: "test".into(),
+                        voyage: Some("test".into()),
+                    },
+                    role: "engineer".into(),
+                    peer: "mate".into(),
+                    binding: "fixture".into(),
+                    epoch: 1,
+                    thread: None,
+                },
+                role_id: "a".into(),
+                peer_id: "b".into(),
+                thread: "th_test".into(),
+            });
+            let first = route.begin_events().unwrap();
+            let task = tokio::spawn(first.open());
+            // Accept the connection but never answer the identity lookup.
+            let (_stalled, _) = timeout(Duration::from_secs(2), socket.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(matches!(route.begin_events(), Err(SubscriptionError::Busy)));
+            route.stop_events();
+            let second = route.begin_events().unwrap();
+            assert!(matches!(
+                timeout(Duration::from_secs(2), task)
+                    .await
+                    .unwrap()
+                    .unwrap(),
+                Err(SubscriptionError::Closed)
+            ));
+            assert!(matches!(route.begin_events(), Err(SubscriptionError::Busy)));
+            drop(second);
+            let third = route.begin_events().unwrap();
+            route.stop_events();
+            assert!(matches!(third.open().await, Err(SubscriptionError::Closed)));
+            assert!(route.begin_events().is_ok());
         }
     }
 }
