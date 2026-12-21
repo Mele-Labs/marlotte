@@ -1073,6 +1073,15 @@ async fn recover_by_reading_the_decision_and_never_resend() {
             .await,
         Err(Outcome::Unknown)
     );
+    let (saved_claim, saved_request) = (&id, &approval);
+    let recover = |expected| async move {
+        hosting()
+            .await
+            .unwrap()
+            .reconcile_current_stopped_slot("first-mate", saved_claim, saved_request, expected)
+            .await
+    };
+    assert_eq!(recover(None).await, Err(Outcome::Unknown));
     drop(child.stdin.take());
     assert!(child.wait().unwrap().success());
     hosting()
@@ -1081,6 +1090,28 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .acknowledge_stopped("first-mate", &id, &approval, &receipt)
         .await
         .unwrap();
+
+    // Lost host after a confirmed failed spawn. A terminal receipt is
+    // recoverable even if the desktop did not persist a copy.
+    drop(resume().await.unwrap().never_spawned().unwrap());
+    assert_eq!(recover(Some("rc_wrong")).await, Err(Outcome::Changed));
+    assert!(resume().await.is_err());
+    let Outcome::Closed {
+        receipt: Some(original),
+        ..
+    } = &receipt
+    else {
+        panic!()
+    };
+    assert_eq!(recover(None).await.as_ref(), Ok(original));
+    assert_eq!(recover(None).await, Err(Outcome::Changed));
+    // The same approval cannot clear a subsequent live generation.
+    let mut next = cat(0);
+    drop(resume().await.unwrap().spawned(next.id()).unwrap());
+    assert_eq!(recover(Some(original)).await, Err(Outcome::Unknown));
+    drop(next.stdin.take());
+    assert!(next.wait().unwrap().success());
+    assert_eq!(recover(Some(original)).await.as_ref(), Ok(original));
     let no_child = resume().await.unwrap().never_spawned().unwrap();
     assert_eq!(no_child.confirmed_exit().await, receipt);
     let mut child = cat(0);

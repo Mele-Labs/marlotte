@@ -367,6 +367,40 @@ impl<'a> Hosting<'a> {
         Pending::recorded(self.0.client.home(), &self.0.ship, role)
     }
 
+    /// Startup recovery only, serialized before any new launch for this role.
+    /// Never call from a process callback. Resumes share the same approval,
+    /// so the receipt cannot identify a particular process generation.
+    /// Reconcile the current slot only after main has independently
+    /// established exit. This releases only its stopped reservation. The
+    /// returned receipt records a past approval, never permission to spawn.
+    /// Resume must still verify the saved holder, binding and epoch.
+    pub async fn reconcile_current_stopped_slot(
+        self,
+        role: &str,
+        claim: &str,
+        request: &str,
+        expected_receipt: Option<&str>,
+    ) -> Result<String, Outcome> {
+        let file = Pending::published(self.0.client.home(), &self.0.ship, role, claim)?;
+        file.require_stopped(&self.0.ship, role, claim, request)?;
+        let receipt = match self.resolve(role, &file, Some((claim, request))).await {
+            Err(Outcome::Closed {
+                request: id,
+                state: RequestState::Allowed,
+                receipt: Some(rc),
+            }) if id == request && !rc.is_empty() => rc,
+            Err(Outcome::Closed { .. }) | Ok(_) => return Err(Outcome::Changed),
+            Err(e) => return Err(e),
+        };
+        if expected_receipt.is_some_and(|expected| expected != receipt) {
+            return Err(Outcome::Changed);
+        }
+        // Keep the same credential lock through lookup and release. Release
+        // rechecks both the process group and the reservation identifiers.
+        file.release(&self.0.ship, role, claim, request)?;
+        Ok(receipt)
+    }
+
     /// Main has independently established the process group is gone and
     /// already observed a terminal receipt. Reconcile under the credential
     /// lock before freeing just this role slot. No Engine mutation or release
