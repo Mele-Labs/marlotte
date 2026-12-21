@@ -8,8 +8,9 @@ pub use enabled::*;
 mod enabled {
     use crate::EngineClient;
     use marlotte_engine_api::{
-        Call, CallerKind, CrewRoles, ListRoles, ListThreads, PostMessage, ReadThread, Reply, Scope,
-        ThreadScope, ThreadsList, ThreadsPost, ThreadsRead, BINDING_HEADER,
+        Call, CallerKind, ControlMessage, CrewRoles, Cursor, ListRoles, ListThreads, PostMessage,
+        ReadThread, Reply, Scope, ThreadPostedData, ThreadScope, ThreadsList, ThreadsPost,
+        ThreadsRead, BINDING_HEADER, THREAD_POSTED,
     };
     use sha2::{Digest, Sha256};
 
@@ -224,6 +225,94 @@ mod enabled {
                     Call::of::<ThreadsPost>(&input).with_idempotency_key(key),
                 )
                 .await
+        }
+    }
+    /// A hint is never delivery evidence. Read through the bound route to obtain messages.
+    #[derive(Debug, PartialEq, Eq)]
+    pub enum ThreadWake {
+        Posted(u64),
+        CatchUp,
+    }
+
+    /// One subscription per active binding and thread. Drop it on Stop or route change.
+    /// Global cursors are opaque and distinct from per-thread message sequences.
+    pub struct ThreadListener {
+        stream: Option<crate::EventStream>,
+        thread: String,
+        sender: String,
+        recipient: String,
+        cursor: Option<Cursor>,
+    }
+
+    impl BoundThread {
+        /// Subscribe before the initial catch-up. On disconnect revalidate the route,
+        /// resume from the previous cursor, then catch up from the last consumed message.
+        pub async fn listen(&self, cursor: Option<Cursor>) -> Result<ThreadListener, ThreadError> {
+            let stream = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                self.client.events(cursor),
+            )
+            .await
+            .map_err(|_| ThreadError::Unconfirmed)?
+            .map_err(|_| ThreadError::Unconfirmed)?;
+            Ok(ThreadListener {
+                stream: Some(stream),
+                thread: self.thread.clone(),
+                sender: self.peer_id.clone(),
+                recipient: self.role_id.clone(),
+                cursor,
+            })
+        }
+    }
+
+    impl ThreadListener {
+        pub fn cursor(&self) -> Option<Cursor> {
+            self.cursor
+        }
+
+        /// No raw event, label, body or credential crosses this boundary.
+        pub async fn next_hint(&mut self) -> Result<ThreadWake, ThreadError> {
+            loop {
+                let stream = self.stream.as_mut().ok_or(ThreadError::InvalidSession)?;
+                match stream.next().await {
+                    Some(Ok(crate::StreamItem::Control(ControlMessage::Gap(gap)))) => {
+                        self.cursor = Some(gap.resume_cursor);
+                        return Ok(ThreadWake::CatchUp);
+                    }
+                    Some(Ok(crate::StreamItem::Event(event))) => {
+                        self.cursor = Some(event.cursor);
+                        if event.kind != THREAD_POSTED || event.data["thread"] != self.thread {
+                            continue;
+                        }
+                        if event.v != 1 {
+                            return Ok(ThreadWake::CatchUp);
+                        }
+                        let Ok(data) = serde_json::from_value::<ThreadPostedData>(event.data)
+                        else {
+                            return Ok(ThreadWake::CatchUp);
+                        };
+                        if data.from == self.recipient {
+                            continue;
+                        }
+                        if data.from != self.sender
+                            || data.to.len() != 1
+                            || data.to[0] != self.recipient
+                            || data.seq == 0
+                        {
+                            return Ok(ThreadWake::CatchUp);
+                        }
+                        return Ok(ThreadWake::Posted(data.seq));
+                    }
+                    Some(Err(crate::ClientError::Closed { code: 1008, .. })) => {
+                        self.stream = None;
+                        return Err(ThreadError::InvalidSession);
+                    }
+                    _ => {
+                        self.stream = None;
+                        return Err(ThreadError::Unconfirmed);
+                    }
+                }
+            }
         }
     }
 }

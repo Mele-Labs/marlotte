@@ -1435,6 +1435,57 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
         sent.result.unwrap()["message"]
     );
 
+    use marlotte_engine_client::bound_thread::ThreadWake;
+    let mut listener = route.listen(None).await.unwrap();
+    let send = |thread: &str, key: &str| {
+        Call::of::<marlotte_engine_api::ThreadsPost>(&post(thread)).with_idempotency_key(key)
+    };
+    assert!(engineer.call(send(&other, "sibling")).await.unwrap().ok);
+    assert!(
+        engineer
+            .call(send(route.thread(), "selected"))
+            .await
+            .unwrap()
+            .ok
+    );
+    let deadline = Duration::from_secs(3);
+    // Both our own post and the sibling's post have sequence 1. Neither may wake us.
+    assert_eq!(
+        tokio::time::timeout(deadline, listener.next_hint())
+            .await
+            .unwrap()
+            .unwrap(),
+        ThreadWake::Posted(2)
+    );
+    let cursor = listener.cursor().unwrap();
+    drop(listener);
+    assert!(
+        engineer
+            .call(send(route.thread(), "while-away"))
+            .await
+            .unwrap()
+            .ok
+    );
+    let mut resumed = route.listen(Some(cursor)).await.unwrap();
+    assert_eq!(
+        tokio::time::timeout(deadline, resumed.next_hint())
+            .await
+            .unwrap()
+            .unwrap(),
+        ThreadWake::Posted(3)
+    );
+    drop(resumed);
+    let sent_page = engineer
+        .call(Call::new(
+            "threads.read",
+            json!({"thread":route.thread(),"key":"while-away"}),
+        ))
+        .await
+        .unwrap();
+    let state = &sent_page.result.unwrap()["messages"][0]["states"][0];
+    assert!(state["party"].is_string());
+    assert!(state.get("delivered_at").is_none() && state.get("read_at").is_none());
+
     let opened=mate.call(Call::new("threads.open",json!({"with":[{"ship":"fixture","role":"engineer"}],"scope":{"ship":"fixture"},"subject":"Fixture review"})).with_idempotency_key("open")).await.unwrap();
     let sender = opened.receipt.caller.binding.clone().unwrap();
     let thread = opened.result.unwrap()["thread"].clone();
