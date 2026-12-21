@@ -17,6 +17,9 @@ pub struct Hosting<'a>(&'a Approvals);
 pub struct HostedExit<'a> {
     app: &'a Approvals,
     input: WithdrawHosted,
+    // Keep the credential locked until the local host relinquishes its guard.
+    // Legacy track() has no local credential and cannot assert this exclusion.
+    lock: Option<Pending>,
 }
 
 impl Approvals {
@@ -79,6 +82,7 @@ impl<'a> Hosting<'a> {
         }
         Ok(HostedExit {
             app: self.0,
+            lock: None,
             input: WithdrawHosted {
                 scope: Scope {
                     ship: self.0.ship.clone(),
@@ -99,6 +103,11 @@ impl HostedExit<'_> {
     /// Use only for confirmed child exit or failed spawn. Never release an
     /// established binding. Unknown delivery is reconciled by read only.
     pub async fn confirmed_exit(self) -> Outcome {
+        if let Some(file) = &self.lock {
+            if let Err(e) = file.verify() {
+                return e;
+            }
+        }
         let key = format!("exit-{}", self.input.claim);
         if let Ok((result, id)) = self
             .app
@@ -141,8 +150,10 @@ impl<'a> Launch<'a> {
         if self.guard.app.find(self.request()).await? != self.shown {
             return Err(Outcome::Changed);
         }
-        let path = self.file.publish(&self.guard.input.claim)?;
-        Ok((path, self.guard))
+        let mut guard = self.guard;
+        let (path, file) = self.file.publish(&guard.input.claim)?;
+        guard.lock = Some(file);
+        Ok((path, guard))
     }
 }
 
@@ -178,7 +189,7 @@ impl<'a> Hosting<'a> {
             Err(e) => return Err(e),
         };
         // Read through the same route for success and interrupted delivery.
-        let (guard, shown) = self.resolve(role, &file).await?;
+        let (guard, shown) = self.resolve(role, &file, None).await?;
         if let Some(reply) = issued {
             if guard.input.claim != reply.claim || shown.code.as_ref() != Some(&reply.code) {
                 return Err(Outcome::Changed);
@@ -191,7 +202,32 @@ impl<'a> Hosting<'a> {
     /// independently before reporting an exit. Absence does not mean failure.
     pub async fn recover_launch(self, role: &str) -> Result<HostedExit<'a>, Outcome> {
         let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
-        self.resolve(role, &file).await.map(|(guard, _)| guard)
+        self.recover_file(role, file, None).await
+    }
+
+    /// Reopen a published launch using only the identifiers saved by app main
+    /// before publication. No new claim, credential, approval or spawn. A free
+    /// lock does not establish that a detached process or its group exited.
+    /// An Allowed result is historical and cannot authorize resumption.
+    pub async fn recover_published(
+        self,
+        role: &str,
+        claim: &str,
+        request: &str,
+    ) -> Result<HostedExit<'a>, Outcome> {
+        let file = Pending::published(self.0.client.home(), &self.0.ship, role, claim)?;
+        self.recover_file(role, file, Some((claim, request))).await
+    }
+
+    async fn recover_file(
+        self,
+        role: &str,
+        file: Pending,
+        expected: Option<(&str, &str)>,
+    ) -> Result<HostedExit<'a>, Outcome> {
+        let (mut guard, _) = self.resolve(role, &file, expected).await?;
+        guard.lock = Some(file);
+        Ok(guard)
     }
 
     /// Acknowledge a previously observed terminal launch that was never
@@ -211,7 +247,7 @@ impl<'a> Hosting<'a> {
             return Err(Outcome::Unknown);
         }
         let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
-        if self.resolve(role, &file).await.err().as_ref() != Some(shown) {
+        if self.resolve(role, &file, None).await.err().as_ref() != Some(shown) {
             return Err(Outcome::Changed);
         }
         file.discard()
@@ -221,6 +257,7 @@ impl<'a> Hosting<'a> {
         &self,
         role: &str,
         file: &Pending,
+        expected: Option<(&str, &str)>,
     ) -> Result<(HostedExit<'a>, marlotte_engine_api::RequestShown), Outcome> {
         let query = FindHostedLaunch {
             scope: Scope {
@@ -234,6 +271,9 @@ impl<'a> Hosting<'a> {
             .call::<CrewLookupHosted>(&query, None)
             .await
             .map_err(|_| Outcome::Unknown)?;
+        if expected.is_some_and(|pair| pair != (ids.claim.as_str(), ids.request.as_str())) {
+            return Err(Outcome::Changed);
+        }
         let row = self.0.find(&ids.request).await?;
         file.verify()?;
         if row.claim.as_ref() != Some(&ids.claim)
@@ -258,7 +298,14 @@ impl<'a> Hosting<'a> {
             claim: ids.claim,
             request: ids.request,
         };
-        Ok((HostedExit { app: self.0, input }, row))
+        Ok((
+            HostedExit {
+                app: self.0,
+                input,
+                lock: None,
+            },
+            row,
+        ))
     }
 }
 

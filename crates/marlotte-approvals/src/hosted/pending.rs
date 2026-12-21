@@ -56,6 +56,37 @@ fn hash(file: &File) -> Result<String, Outcome> {
 
 impl Pending {
     pub(super) fn open(home: &Path, ship: &str, role: &str, create: bool) -> Result<Self, Outcome> {
+        Self::slot(home, ship, role, create, None)
+    }
+
+    fn binding_name(claim: &str) -> Result<String, Outcome> {
+        if !claim.strip_prefix("cl_").is_some_and(|id| {
+            id.len() == 26
+                && id
+                    .bytes()
+                    .all(|c| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&c))
+        }) {
+            return Err(Outcome::Storage);
+        }
+        Ok(format!("{claim}.token"))
+    }
+
+    pub(super) fn published(
+        home: &Path,
+        ship: &str,
+        role: &str,
+        claim: &str,
+    ) -> Result<Self, Outcome> {
+        Self::slot(home, ship, role, false, Some(Self::binding_name(claim)?))
+    }
+
+    fn slot(
+        home: &Path,
+        ship: &str,
+        role: &str,
+        create: bool,
+        binding: Option<String>,
+    ) -> Result<Self, Outcome> {
         if !slug(ship)
             || !slug(role)
             || !home.is_absolute()
@@ -82,7 +113,7 @@ impl Pending {
         }
         let dir = File::from(openat(&base, "bindings", flags, Mode::empty()).map_err(storage)?);
         safe(&dir)?;
-        let name = format!("pending-v1.{ship}.{role}.token");
+        let name = binding.unwrap_or_else(|| format!("pending-v1.{ship}.{role}.token"));
         let path = home.join("bindings");
         if create {
             let mut staged = Self::stage(dir, path)?;
@@ -207,17 +238,10 @@ impl Pending {
         self.dir.sync_all().map_err(storage)
     }
 
-    pub(super) fn publish(mut self, claim: &str) -> Result<PathBuf, Outcome> {
-        if !claim.strip_prefix("cl_").is_some_and(|id| {
-            id.len() == 26
-                && id
-                    .bytes()
-                    .all(|c| b"0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(&c))
-        }) {
-            return Err(Outcome::Storage);
-        }
-        self.install(format!("{claim}.token")).map_err(storage)?;
-        Ok(self.path.join(&self.name))
+    pub(super) fn publish(mut self, claim: &str) -> Result<(PathBuf, Self), Outcome> {
+        let name = Self::binding_name(claim)?;
+        self.install(name).map_err(storage)?;
+        Ok((self.path.join(&self.name), self))
     }
 }
 
@@ -231,6 +255,39 @@ mod tests {
         let base = dir.path().canonicalize().unwrap();
         std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
         (dir, base)
+    }
+
+    #[test]
+    fn abrupt_exit_after_rename_releases_only_the_file_lock() {
+        const KEY: &str = "MARLOTTE_TEST_PUBLISH_THEN_EXIT";
+        if let Some(path) = std::env::var_os(KEY) {
+            let candidate = Pending::open(Path::new(&path), "ship", "mate", true).unwrap();
+            let (_path, _locked) = candidate.publish(ID).unwrap();
+            std::process::exit(23);
+        }
+        let (_tmp, base) = fixture();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .env_clear()
+            .env(KEY, &base)
+            .args([
+                "--exact",
+                "hosted::pending::tests::abrupt_exit_after_rename_releases_only_the_file_lock",
+            ])
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(23));
+        assert!(Pending::open(&base, "ship", "mate", false).is_err());
+        let open = || Pending::published(&base, "ship", "mate", ID);
+        let recovered = open().unwrap();
+        assert!(matches!(open(), Err(Outcome::Unknown)));
+        let digest = recovered.digest.clone();
+        drop(recovered);
+        assert_eq!(open().unwrap().digest, digest);
+        let file = base.join("bindings").join(format!("{ID}.token"));
+        let old = file.with_extension("old");
+        std::fs::rename(&file, &old).unwrap();
+        symlink(&old, &file).unwrap();
+        assert!(matches!(open(), Err(Outcome::Storage)));
     }
 
     #[test]

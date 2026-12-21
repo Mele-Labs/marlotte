@@ -593,6 +593,170 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .clear_unpublished("first-mate", &terminal)
         .await
         .unwrap();
+    // Host disappears after publication but before spawning any child.
+    let next = direct
+        .hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "new")
+        .await
+        .unwrap();
+    let claim = next.claim().to_owned();
+    let request = next.request().to_owned();
+    assert_ne!(request, key);
+    let (path, active) = next.publish().await.unwrap();
+    let reopened = Approvals::open(
+        EngineClient::at(home.canonicalize().unwrap())
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
+        "fixture".into(),
+        &root,
+    )
+    .unwrap();
+    let hosting = || reopened.hosting();
+    assert!(matches!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &claim, &request)
+            .await,
+        Err(Outcome::Unknown)
+    ));
+    drop(active);
+    assert!(hosting()
+        .await
+        .unwrap()
+        .recover_launch("first-mate")
+        .await
+        .is_err());
+    assert!(hosting()
+        .await
+        .unwrap()
+        .recover_published("other", &claim, &request)
+        .await
+        .is_err());
+    assert!(matches!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &claim, &key)
+            .await,
+        Err(Outcome::Changed)
+    ));
+    assert!(hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", "../bad", &request)
+        .await
+        .is_err());
+    let recovered = hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", &claim, &request)
+        .await
+        .unwrap();
+    assert_eq!(recovered.request(), request);
+    assert!(matches!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &claim, &request)
+            .await,
+        Err(Outcome::Unknown)
+    ));
+    drop(recovered); // Reading and then closing does not withdraw.
+    let recovered = hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", &claim, &request)
+        .await
+        .unwrap();
+    // Losing the recorded path after a successful read must fence the write.
+    let displaced = path.with_extension("displaced");
+    std::fs::rename(&path, &displaced).unwrap();
+    assert_eq!(recovered.confirmed_exit().await, Outcome::Storage);
+    std::fs::rename(&displaced, &path).unwrap();
+    let recovered = hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", &claim, &request)
+        .await
+        .unwrap();
+    let end = recovered.confirmed_exit().await;
+    assert!(matches!(
+        &end,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            receipt: Some(_),
+            ..
+        }
+    ));
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &claim, &request)
+            .await
+            .err(),
+        Some(end)
+    );
+    assert!(matches!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &claim, &key)
+            .await,
+        Err(Outcome::Changed)
+    ));
+    assert!(path.is_file());
+    // A prior grant must remain intact on reopen. No fresh decision is made.
+    let approved_launch = hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "approved")
+        .await
+        .unwrap();
+    let id = approved_launch.claim().to_owned();
+    let approval = approved_launch.request().to_owned();
+    let (saved, active) = approved_launch.publish().await.unwrap();
+    let allow = Decide {
+        request: approval.clone(),
+        ..decide
+    };
+    let response = owner
+        .call(Call::of::<AuthorityDecide>(&allow).with_idempotency_key("approve-before-reopen"))
+        .await
+        .unwrap();
+    assert!(response.ok);
+    drop(active);
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &id, &approval)
+            .await
+            .err(),
+        Some(Outcome::Closed {
+            request: approval.clone(),
+            state: RequestState::Allowed,
+            receipt: Some(response.receipt.id)
+        })
+    );
+    assert!(saved.is_file());
+    // A different valid credential under the recorded name is never accepted.
+    let swap = saved.with_extension("hold");
+    std::fs::rename(&saved, &swap).unwrap();
+    std::fs::rename(&path, &saved).unwrap();
+    assert!(matches!(
+        hosting()
+            .await
+            .unwrap()
+            .recover_published("first-mate", &id, &approval)
+            .await,
+        Err(Outcome::Changed)
+    ));
+    std::fs::rename(&saved, &path).unwrap();
+    std::fs::rename(&swap, &saved).unwrap();
+
     let next = direct
         .hosting()
         .await
