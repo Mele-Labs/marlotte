@@ -616,6 +616,8 @@ pub(crate) fn release(ctx: &mut Ctx<'_>, input: ReleaseBinding) -> Result<Releas
     if ended_at.is_some() {
         return Err(EngineError::refused("binding_ended", format!("The binding {} has already ended.", input.binding)));
     }
+    // A card already superseded before the release must retain that outcome.
+    super::authority::preview::retire_changed(ctx)?;
     let now = ctx.now_unix();
     ctx.db
         .execute("UPDATE crew_binding SET ended_at = ?2, end_reason = 'released' WHERE id = ?1", params![input.binding, now])

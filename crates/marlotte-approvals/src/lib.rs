@@ -417,3 +417,29 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn held_or_unrecognized_previews_never_enable_approval() {
+        let mut row:RequestShown = serde_json::from_value(json!({
+            "request":"rq_example","ship":"fixture","role":{"kind":"role","id":"cr_example","title":"Engineer"},
+            "kind":"bind","state":"pending","created_at":"2026-12-21T00:00:00Z",
+            "facts":{"preview":{"version":1,"role":"cr_example","name":"engineer","ship":"fixture","rules":[{
+                "id":"au_example","capability":"voyage.read","scope":"ship:fixture","mode":"automatic",
+                "source":"migrated","held":true,"expired":false,"known":true,"delegable":false
+            }]}}
+        })).unwrap();
+        let can = |row: &RequestShown| Claim(row.clone(), Preview::read(row)).can_bind();
+        assert!(!can(&row));
+        row.facts.as_mut().unwrap()["preview"]["rules"][0]["held"] = json!(false);
+        assert!(can(&row));
+        row.facts.as_mut().unwrap()["preview"]["version"] = json!(2);
+        assert!(!can(&row));
+        row.facts = None;
+        assert!(!can(&row));
+    }
+}

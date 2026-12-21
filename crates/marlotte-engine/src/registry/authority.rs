@@ -1372,15 +1372,7 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str, compare
     if !current {
         return Err(EngineError::refused("holder_changed", "The role's holder changed or could not be verified. Ask the session to claim again."));
     }
-    let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
-    if preview::current(ctx.db, role_id, facts.as_ref(), ctx.now_unix())?.is_none() {
-        // A delegated call may have staged a use. Only the owner's refusal can commit cleanup.
-        if is_owner(ctx.caller) {
-            close(ctx, &req, "superseded", "engine")?;
-            ctx.keep = true;
-        }
-        return Err(EngineError::refused("request_changed", "The role's rules changed. Ask the session to claim again."));
-    }
+    let facts = verify_preview(ctx, &req)?;
     if facts.as_ref().and_then(|v| v.get("hosted")).and_then(Value::as_bool) != Some(true) {
         if !is_owner(ctx.caller) {
             return Err(escalation("Only the owner can bind a session without an attested launch."));
@@ -1390,6 +1382,20 @@ pub(crate) fn check_claim(ctx: &mut Ctx<'_>, claim: &str, role_id: &str, compare
         }
     }
     Ok(())
+}
+
+// A decline must not change an already superseded claim into a declined one.
+fn verify_preview(ctx: &mut Ctx<'_>, req: &Req) -> Result<Option<Value>, EngineError> {
+    let facts: Option<Value> = req.facts.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
+    if preview::current(ctx.db, &req.role, facts.as_ref(), ctx.now_unix())?.is_none() {
+        // A delegated call may have staged a use. Only the owner's refusal can commit cleanup.
+        if is_owner(ctx.caller) {
+            close(ctx, req, "superseded", "engine")?;
+            ctx.keep = true;
+        }
+        return Err(EngineError::refused("request_changed", "The role's rules changed. Ask the session to claim again."));
+    }
+    Ok(facts)
 }
 
 fn check_deadline(ctx: &mut Ctx<'_>, req: &Req) -> Result<(), EngineError> {
@@ -1872,6 +1878,9 @@ pub(crate) fn decide(ctx: &mut Ctx<'_>, input: Decide) -> Result<Decided, Engine
     let mut authorization = None;
     let state = match input.answer {
         Answer::Declined => {
+            if req.kind == "bind" {
+                verify_preview(ctx, &req)?;
+            }
             if let Some(claim) = &req.claim {
                 decline_claim(db, claim, now)?;
             }

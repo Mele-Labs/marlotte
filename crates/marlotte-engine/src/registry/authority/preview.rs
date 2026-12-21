@@ -72,7 +72,10 @@ pub(crate) fn visible(
 /// Close cards in the same transaction as the change, including cascades into
 /// other roles. Returning to an earlier set of rules must not revive a card.
 pub(crate) fn retire_changed(ctx: &mut Ctx<'_>) -> Result<(), EngineError> {
-    let ids = pending_requests(ctx.db, "kind='bind'", [])?;
+    let filter = format!(
+        "kind='bind' AND id IN (SELECT id FROM authority_request q WHERE {CURRENT_HOLDER})"
+    );
+    let ids = pending_requests(ctx.db, &filter, [])?;
     for id in ids {
         let Some(req) = request(ctx.db, &id)? else {
             continue;

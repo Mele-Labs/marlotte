@@ -1464,3 +1464,31 @@ fn revoking_an_added_rule_cannot_revive_a_superseded_claim() {
     ok(h.call(&holder,"crew.release",json!({"binding":binding,"reason":"Done"}),Some("release")));
     assert_closed();
 }
+
+#[test]
+fn a_pre_preview_card_stays_superseded_on_decline_or_release() {
+    for decline in [true,false] {
+        let h = Home::new();
+        let (role, binding, holder) = h.crew("engineer","old");
+        claim(&h,SHIP,"engineer","new");
+        let request = h.requests(&role,"pending").pop().unwrap();
+        let db = h.db();
+        db.execute("UPDATE authority_request SET state='superseded', decided_at=created_at WHERE id=?1", [&request]).unwrap();
+        db.execute("INSERT INTO authority_request (id,kind,role,claim,created_at,not_after,binding,epoch,facts)
+             SELECT 'rq_old',kind,role,claim,created_at,not_after,binding,epoch,json_remove(facts,'$.rules_pin')
+             FROM authority_request WHERE id=?1", [&request]).unwrap();
+        let read = || {
+            let cards = ok(h.call(&h.owner(),"authority.requests",json!({"state":"superseded"}),None));
+            assert!(cards["requests"].as_array().unwrap().iter().any(|c|c["request"]=="rq_old" && c.get("code").is_none()));
+        };
+        read();
+        if decline {
+            let answer=json!({"request":"rq_old","answer":"declined"});
+            refused(&h.call(&h.owner(),"authority.decide",answer,Some("answer")),ErrorCode::Refused,"request_changed");
+        } else {
+            ok(h.call(&holder,"crew.release",json!({"binding":binding,"reason":"Done"}),Some("release")));
+        }
+        read();
+        assert!(h.requests(&role,"superseded").contains(&"rq_old".to_string()));
+    }
+}
