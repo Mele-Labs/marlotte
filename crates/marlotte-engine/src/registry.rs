@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 #[cfg(crew_messaging)]
 mod crew;
 #[cfg(crew_messaging)]
+pub use crew::check_home;
+#[cfg(crew_messaging)]
 pub(crate) use crew::*;
 #[cfg(crew_messaging)]
 mod authority;

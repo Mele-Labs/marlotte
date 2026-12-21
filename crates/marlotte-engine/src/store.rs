@@ -632,7 +632,7 @@ pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static
 
 /// The migration step of `marlotte-fleetd upgrade`, once its backup has verified: the one way a store that holds
 /// anything moves past 4, or from 5 or 6, to [`LATEST`] (plan §3.13.7, A-011).
-#[cfg(crew_messaging)]
+#[cfg(all(test, crew_messaging))]
 pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
     open_with(path, true).map(|(conn, _)| conn)
 }

@@ -21,6 +21,17 @@ use crate::store::Internal;
 
 use super::sha256_hex;
 
+/// Check the selected home before chmod, lock acquisition, or opening the store.
+/// Parent aliases such as macOS /tmp are permitted. The selected directory itself must be real.
+pub fn check_home(home: &Path) -> Result<(), EngineError> {
+    let path: std::path::PathBuf = home.components().collect();
+    match std::fs::symlink_metadata(path) {
+        Ok(info) if info.is_dir() => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(EngineError::internal("Choose a real Engine home directory, not a link or file.")),
+    }
+}
+
 /// The owner token's file in the home.
 #[cfg(test)]
 pub(crate) const OWNER_TOKEN: &str = "private/owner.token";

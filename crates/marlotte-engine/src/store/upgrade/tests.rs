@@ -702,8 +702,30 @@ fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
         let tables = super::tables(&read_only(&home.join(STORE)).unwrap()).unwrap();
         assert!(!tables.iter().any(|t| t.starts_with("authority_")), "{from}: {tables:?}");
 
-        // And upgrading again takes it back to 7.
+        // Simulate the restored schema-6 Engine making a new legacy file because
+        // the old one is gone. The private file belongs to the pre-rollback store.
+        let private = home.join("private/owner.token");
+        let legacy = home.join("owner.token");
+        assert!(!legacy.exists());
+        assert!(private.is_file());
+        let mut restored_hash = None;
+        if from == 6 {
+            let token = crate::registry::new_token().unwrap();
+            let hash = crate::registry::sha256_hex(token.as_bytes());
+            let restored = Connection::open(home.join(STORE)).unwrap();
+            restored.execute("UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1", [&hash]).unwrap();
+            std::fs::write(&legacy, token).unwrap();
+            std::fs::set_permissions(&legacy, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
+            restored_hash = Some(hash);
+        }
         assert!(matches!(upgrade(&home).unwrap(), Upgrade::Upgraded { from: f, to: LATEST, .. } if f == from), "{from}");
         assert_eq!(version(&home.join(STORE)), LATEST);
+        assert!(!legacy.exists());
+        if let Some(expected) = restored_hash {
+            assert!(crate::registry::sha256_hex(&std::fs::read(&private).unwrap()) == expected);
+            let db = read_only(&home.join(STORE)).unwrap();
+            let live: i64 = db.query_row("SELECT count(*) FROM authority_authorization WHERE held=0", [], |r|r.get(0)).unwrap();
+            assert_eq!(live, 0, "re-upgrade must not silently reactivate grants");
+        }
     }
 }

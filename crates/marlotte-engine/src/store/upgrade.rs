@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use super::{integrity, known, open_upgrading, schema, LATEST};
+use super::{integrity, known, schema, LATEST};
 use crate::ids::ulid;
 
 /// The store's file in a home.
@@ -41,7 +41,7 @@ const STOPPED: &str = "Upgrade stopped: the backup did not verify. Nothing was c
 /// What `upgrade` did.
 #[derive(Debug)]
 pub enum Upgrade {
-    /// The store was already at this schema. Nothing was done.
+    /// The schema was current. The private owner file was still reconciled.
     Current(u32),
     /// The backup verified and the store moved from `from` to `to`.
     Upgraded { from: u32, to: u32, backup: PathBuf, manifest: PathBuf },
@@ -77,14 +77,21 @@ struct Faults {
 }
 
 pub fn upgrade(home: &Path) -> Result<Upgrade, String> {
+    upgrade_reporting(home).map(|(result, _)| result)
+}
+
+/// Also return the audited replacement reason, when reconciliation rotated the credential.
+pub fn upgrade_reporting(home: &Path) -> Result<(Upgrade, Option<&'static str>), String> {
     upgrade_with(home, &Faults::default())
 }
 
 pub fn rollback(home: &Path, backup: &Path, export: &Path) -> Result<Rollback, String> {
+    crate::registry::check_home(home).map_err(|e| e.message)?;
     rollback_with(home, backup, export, &Faults::default())
 }
 
-fn upgrade_with(home: &Path, faults: &Faults) -> Result<Upgrade, String> {
+fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'static str>), String> {
+    crate::registry::check_home(home).map_err(|e| e.message)?;
     let store = home.join(STORE);
     if !store.is_file() {
         return Err(format!("There is no store at {}. Nothing was changed.", store.display()));
@@ -94,12 +101,9 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<Upgrade, String> {
         let version = known(&conn).map_err(|e| format!("{} Nothing was changed.", e.message))?;
         if version == LATEST {
             // A schema-7 store can still have the credential in the legacy location.
-            #[cfg(crew_messaging)]
-            {
-                drop(conn);
-                super::open_with(&store, true).map_err(|e| e.message)?;
-            }
-            return Ok(Upgrade::Current(version));
+            drop(conn);
+            let (_, reason) = super::open_with(&store, true).map_err(|e| e.message)?;
+            return Ok((Upgrade::Current(version), reason));
         }
         // 1. The store's own integrity check, before anything is written.
         match integrity(&conn) {
@@ -149,10 +153,10 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<Upgrade, String> {
         .map_err(|e| format!("Upgrade stopped: the manifest could not be written ({e}). The store was not changed."))?;
 
     // 7. The migration, under the Engine's own rules: one transaction, refused on any failure.
-    open_upgrading(&store).map_err(|e| {
+    let (_, reason) = super::open_with(&store, true).map_err(|e| {
         format!("{} The verified backup and its manifest are in {}; run upgrade again once the cause is fixed.", e.message, dir.display())
     })?;
-    Ok(Upgrade::Upgraded { from, to: LATEST, backup, manifest })
+    Ok((Upgrade::Upgraded { from, to: LATEST, backup, manifest }, reason))
 }
 
 /// `VACUUM INTO` a fresh file, synced. A failure removes whatever part of it was written.

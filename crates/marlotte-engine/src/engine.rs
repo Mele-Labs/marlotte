@@ -346,6 +346,8 @@ impl Engine {
     /// As [`Engine::open`], reading the time from `clock`.
     pub fn open_with_clock(home: impl Into<PathBuf>, clock: Arc<dyn Clock>) -> Result<Self, EngineError> {
         let home = home.into();
+        #[cfg(crew_messaging)]
+        crate::registry::check_home(&home)?;
         DirBuilder::new().recursive(true).mode(0o700).create(&home).internal()?;
         fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).internal()?;
         #[allow(unused_mut)]

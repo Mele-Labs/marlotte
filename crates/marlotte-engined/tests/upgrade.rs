@@ -169,3 +169,42 @@ fn a_refusal_that_had_to_make_the_lock_says_so() {
     assert!(!said.contains("Nothing was changed."), "{said}");
     assert!(said.contains("fleet.lock") && said.contains("Nothing else was changed;"), "{said}");
 }
+
+#[test]
+fn current_schema_reports_private_reconciliation_and_credential_replacement() {
+    let (_dir, home) = short_home();
+    drop(marlotte_engine::Engine::open(&home).unwrap());
+    let file = home.join("private/owner.token");
+    let legacy = home.join("owner.token");
+    std::fs::rename(&file, &legacy).unwrap();
+    let upgrade = || fleetd(&["upgrade", "--home", home.to_str().unwrap()]);
+    let moved = upgrade();
+    assert!(moved.status.success());
+    assert!(text(&moved.stdout).contains("private directory"));
+    assert!(!text(&moved.stdout).contains("Nothing was changed"));
+    assert!(!legacy.exists() && file.is_file());
+    std::fs::write(&file, "0".repeat(64)).unwrap();
+    let replaced = upgrade();
+    assert!(replaced.status.success());
+    for output in [&replaced.stdout, &replaced.stderr] {
+        assert!(text(output).contains("replaced (mismatch)"));
+        assert!(!text(output).contains(&"0".repeat(64)));
+    }
+}
+
+#[test]
+fn a_linked_home_is_rejected_before_lock_chmod_or_store_open() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, home) = short_home();
+    let target = dir.path().join("target");
+    std::fs::create_dir(&target).unwrap();
+    std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(target.join("fleet.sqlite"), b"untouched").unwrap();
+    std::os::unix::fs::symlink(&target, &home).unwrap();
+    let before = snapshot(&target);
+    assert!(marlotte_engine::Engine::open(&home).is_err());
+    assert!(marlotte_engine::upgrade::upgrade(&home).is_err());
+    assert!(!fleetd(&["upgrade","--home",home.to_str().unwrap()]).status.success());
+    assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_same(&snapshot(&target), &before, "linked home untouched");
+}

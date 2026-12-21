@@ -61,13 +61,23 @@ fn main() -> ExitCode {
             }
         },
         #[cfg(crew_messaging)]
-        ["upgrade", "--home", home] => stopped(home, |home| match upgrade::upgrade(home)? {
-            Upgrade::Current(schema) => Ok(format!("The store is already at schema {schema}. Nothing was changed.")),
-            Upgrade::Upgraded { from, to, backup, manifest } => Ok(format!(
-                "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}",
-                backup.display(),
-                manifest.display()
-            )),
+        ["upgrade", "--home", home] => stopped(home, |home| {
+            let (result, replacement) = upgrade::upgrade_reporting(home)?;
+            let mut message = match result {
+                Upgrade::Current(schema) => format!("The store is already at schema {schema}."),
+                Upgrade::Upgraded { from, to, backup, manifest } => format!(
+                    "Upgraded the store from schema {from} to {to}.\nBackup: {}\nManifest: {}",
+                    backup.display(), manifest.display()
+                ),
+            };
+            if let Some(reason) = replacement {
+                let notice = format!("The owner token was replaced ({reason}). Reopen the app to reconnect.");
+                log(&notice);
+                message.push_str(&format!("\n{notice}"));
+            } else {
+                message.push_str("\nThe owner credential is in the private directory.");
+            }
+            Ok(message)
         }),
         #[cfg(crew_messaging)]
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
@@ -115,6 +125,10 @@ fn main() -> ExitCode {
 #[cfg(crew_messaging)]
 fn stopped(home: &str, step: impl FnOnce(&Path) -> Result<String, String>) -> ExitCode {
     let home = Path::new(home);
+    if let Err(error) = marlotte_engine::registry::check_home(home) {
+        eprintln!("{}", error.message);
+        return ExitCode::FAILURE;
+    }
     let lock = Instance::lock_path(home);
     // A home holds its store or the lock an Engine took on it. Anything else is left as it was, lock and all.
     let lock_existed = lock.is_file();
@@ -174,6 +188,11 @@ fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(crew_messaging)]
+    if let Err(error) = marlotte_engine::registry::check_home(&home) {
+        log(error.message);
+        return ExitCode::FAILURE;
+    }
     let instance = match Instance::acquire(&home) {
         Ok(Some(instance)) => instance,
         Ok(None) => {
