@@ -12,6 +12,7 @@ use std::time::Duration;
 use tokio::time::timeout;
 
 mod attempts;
+pub mod native;
 
 pub struct Approvals {
     attempts: attempts::Attempts,
@@ -107,7 +108,7 @@ impl Preview {
 
 pub enum Choice {
     Decline,
-    /// The code the owner read in the outside session. Never autofill it.
+    /// The exact code confirmed in a trusted native comparison. No renderer input.
     Compare(String),
 }
 

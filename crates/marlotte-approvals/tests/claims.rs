@@ -182,7 +182,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .unwrap();
     drop(bridged);
     let reopened = open();
-    assert_eq!(reopened.outstanding().unwrap(), [id.clone()]);
+    assert_eq!(reopened.outstanding().unwrap(), std::slice::from_ref(&id));
     let result = reopened.reconcile(&id).await;
     assert!(
         matches!(
@@ -268,7 +268,10 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         other.acknowledge(&declined, &result).await,
         Err(Outcome::Unknown)
     );
-    assert_eq!(other.outstanding().unwrap(), [declined.clone()]);
+    assert_eq!(
+        other.outstanding().unwrap(),
+        std::slice::from_ref(&declined)
+    );
     other.acknowledge(&declined, &outcome).await.unwrap();
     let entered = outside(&observer, 'd')
         .await
@@ -286,9 +289,93 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         }
     ));
     assert_eq!(open().reconcile(&replacing).await, decision);
+    use marlotte_approvals::native::{NativeButton, Window};
+    let expected = outside(&observer, 'f').await;
+    let request = app
+        .outside()
+        .await
+        .unwrap()
+        .pop()
+        .unwrap()
+        .request()
+        .to_owned();
+    let mut first = Window::new(open());
+    let mut second = Window::new(open());
+    let prompt = first.present(&request).await.unwrap();
+    assert_eq!(prompt.ship, "fixture");
+    assert_eq!(prompt.code, Some(expected.as_str()));
+    assert_eq!(
+        prompt.claim.labels(),
+        ("fixture", "synthetic", "local test")
+    );
+    assert!(prompt.claim.holder().is_some());
+    let stale = prompt.ticket;
+    let other_ticket = second.present(&request).await.unwrap().ticket;
+    assert_eq!(
+        second.finish(stale, NativeButton::Decline).await,
+        Err(Outcome::Changed)
+    );
+    assert_eq!(
+        second.finish(other_ticket, NativeButton::Cancel).await,
+        Ok(None)
+    );
+    assert_eq!(
+        second.finish(other_ticket, NativeButton::CodesMatch).await,
+        Err(Outcome::Changed)
+    );
+    let replacement = first.present(&request).await.unwrap().ticket;
+    assert_eq!(
+        first.finish(stale, NativeButton::CodesMatch).await,
+        Err(Outcome::Changed)
+    );
+    first.dismiss();
+    assert_eq!(
+        first.finish(replacement, NativeButton::Decline).await,
+        Err(Outcome::Changed)
+    );
+    let valid = first.present(&request).await.unwrap().ticket;
+    let closed = first
+        .finish(valid, NativeButton::CodesMatch)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(matches!(
+        closed,
+        Outcome::Closed {
+            state: RequestState::Allowed,
+            ..
+        }
+    ));
+    assert_eq!(
+        first.finish(valid, NativeButton::CodesMatch).await,
+        Err(Outcome::Changed)
+    );
+    drop(first);
+    let mut restarted = Window::new(open());
+    let recovery = restarted.recover(&request).await.unwrap();
+    assert_eq!(recovery.request, request);
+    assert_eq!(recovery.outcome, &closed);
+    let read = recovery.ticket.unwrap();
+    assert_eq!(
+        restarted.finish(read, NativeButton::Decline).await,
+        Err(Outcome::Changed)
+    );
+    assert_eq!(restarted.acknowledge(valid).await, Err(Outcome::Changed));
+    restarted.acknowledge(read).await.unwrap();
+    assert_eq!(restarted.acknowledge(read).await, Err(Outcome::Changed));
+    assert!(!restarted.outstanding().unwrap().contains(&request));
     outside(&observer, 'e').await;
     let card = app.outside().await.unwrap().pop().unwrap();
+    let pending = second.present(card.request()).await.unwrap().ticket;
     drop(server);
+    let offline = second.recover(&replacing).await.unwrap();
+    assert_eq!(offline.outcome, &Outcome::Unknown);
+    assert!(offline.ticket.is_none());
+    assert_eq!(
+        second.finish(pending, NativeButton::Decline).await,
+        Err(Outcome::Changed)
+    );
+    assert!(second.outstanding().unwrap().contains(&replacing));
     assert_eq!(app.answer(card, Choice::Decline).await, Outcome::Offline);
     assert_eq!(app.reconcile(&id).await, Outcome::Unknown);
 }
