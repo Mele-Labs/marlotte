@@ -6,6 +6,12 @@
 const unavailable = () => new Error('Thread session unavailable.')
 const positive = n => Number.isSafeInteger(n) && n > 0
 
+// Cleanup is best-effort. A failed close cannot make callbacks live again or
+// prevent the route from learning that the binding ended.
+function cleanup(action) {
+  try { Promise.resolve(action()).catch(() => {}) } catch {}
+}
+
 function nativeThreadSession(endpoint) {
   let active = null
   let pending = null
@@ -41,8 +47,7 @@ function nativeThreadSession(endpoint) {
       if (pending === close) pending = null
       if (active?.close === close) active = null
       signal.removeEventListener('abort', close)
-      if (stream) stream.close()
-      else opening?.cancel()
+      cleanup(() => stream ? stream.close() : opening?.cancel())
     }
     function lost(reason) {
       if (closed) return
@@ -71,7 +76,10 @@ function nativeThreadSession(endpoint) {
       signal.addEventListener('abort', close, { once: true })
       if (signal.aborted) throw unavailable()
       stream = await opening.open()
-      if (closed) { stream.close(); throw unavailable() }
+      // Native open returns null only for a definitively invalid session.
+      // An unconfirmed failure rejects and remains eligible for resume.
+      if (stream === null) { lost('binding_ended'); throw unavailable() }
+      if (closed) { cleanup(() => stream.close()); throw unavailable() }
       const { thread, binding, epoch } = JSON.parse(stream.identity())
       if (thread !== route.thread || binding !== route.binding || epoch !== route.epoch) throw unavailable()
       const handle = Object.freeze({ thread, binding, epoch, close })
