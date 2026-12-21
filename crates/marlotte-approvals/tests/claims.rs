@@ -631,8 +631,19 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     assert!(!prompt.expires().is_empty());
     assert_eq!(prompt.finish(Button::Cancel).await, None);
     let prompt = active.present().await.unwrap();
-    assert!(stop.invalidate());
-    assert_eq!(prompt.finish(Button::Bind).await, Some(Outcome::Changed));
+    {
+        let answer = prompt.finish(Button::Bind);
+        tokio::pin!(answer);
+        // Pause the current-thread runtime at the first pending socket read.
+        tokio::select! {
+            biased;
+            _ = &mut answer => panic!("expected a pending preflight"),
+            _ = std::future::ready(()) => {}
+        }
+        assert!(direct.outstanding().unwrap().contains(&request));
+        assert!(stop.invalidate());
+        assert_eq!(answer.await, Some(Outcome::Changed));
+    }
     assert!(matches!(active.present().await, Err(Outcome::Changed)));
     assert!(!direct.outstanding().unwrap().contains(&request));
     let reopened = Approvals::open(
@@ -786,6 +797,32 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         hosting().await.unwrap().reservation("first-mate").unwrap(),
         None
     );
+    // A missing leader independently blocks a queued native click, even if
+    // the supervisor's Stop notification has not yet arrived.
+    let gone = hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "gone")
+        .await
+        .unwrap();
+    let gone_request = gone.request().to_owned();
+    let (_, published) = gone.publish().await.unwrap();
+    let mut child = cat(0);
+    let (mut review, still_open) = published.register_for_review(child.id()).unwrap();
+    review.activate().unwrap();
+    let prompt = review.present().await.unwrap();
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    assert_eq!(prompt.finish(Button::Bind).await, Some(Outcome::Changed));
+    assert!(!direct.outstanding().unwrap().contains(&gone_request));
+    assert!(still_open.invalidate());
+    assert!(matches!(
+        review.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
     // Closing the owner prompt leaves the claim pending. A separate explicit
     // decline ends only that request and survives a later Stop.
     let launch = hosting()

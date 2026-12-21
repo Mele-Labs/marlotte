@@ -1,11 +1,11 @@
 //! App main only. Keep the guard with the child, never with a renderer.
 //! A missing reply, lost window or broken socket is not evidence of exit.
-mod pending;
 pub mod decision;
+mod pending;
 use crate::{Approvals, Outcome};
 use marlotte_engine_api::{
-    CatalogueList, CrewClaimHosted, CrewWithdrawHosted, NoInput, OpInfo, Reply, RequestKind,
-    RequestState, Scope, WithdrawHosted,
+    AuthorityDecide, AuthorityRequests, CatalogueList, CrewClaimHosted, CrewRoles,
+    CrewWithdrawHosted, NoInput, OpInfo, Reply, RequestKind, RequestState, Scope, WithdrawHosted,
 };
 use marlotte_engine_api::{ClaimRole, CrewLookupHosted, FindHostedLaunch};
 use pending::Pending;
@@ -39,6 +39,9 @@ fn compatible(operations: &[OpInfo]) -> bool {
         OpInfo::of::<CrewClaimHosted>(),
         OpInfo::of::<CrewWithdrawHosted>(),
         OpInfo::of::<CrewLookupHosted>(),
+        OpInfo::of::<AuthorityDecide>(),
+        OpInfo::of::<AuthorityRequests>(),
+        OpInfo::of::<CrewRoles>(),
     ] {
         let mut entries = operations
             .iter()
@@ -565,24 +568,28 @@ mod tests {
 
     #[test]
     fn hosting_requires_all_operations_at_the_expected_version_and_shape() {
-        let claim = OpInfo::of::<CrewClaimHosted>();
-        let exit = OpInfo::of::<CrewWithdrawHosted>();
-        assert!(!compatible(std::slice::from_ref(&claim)));
-        assert!(!compatible(std::slice::from_ref(&exit)));
-        let lookup = OpInfo::of::<CrewLookupHosted>();
-        assert!(!compatible(&[claim.clone(), exit.clone()]));
-        assert!(compatible(&[claim.clone(), exit.clone(), lookup.clone()]));
-        assert!(!compatible(&[
-            claim.clone(),
-            exit.clone(),
-            exit.clone(),
-            lookup.clone()
-        ]));
-        let mut changed = exit.clone();
-        changed.v += 1;
-        assert!(!compatible(&[claim.clone(), changed, lookup.clone()]));
-        let mut changed = exit;
-        changed.mutating = false;
-        assert!(!compatible(&[claim, changed, lookup]));
+        let all = vec![
+            OpInfo::of::<CrewClaimHosted>(),
+            OpInfo::of::<CrewWithdrawHosted>(),
+            OpInfo::of::<CrewLookupHosted>(),
+            OpInfo::of::<AuthorityDecide>(),
+            OpInfo::of::<AuthorityRequests>(),
+            OpInfo::of::<CrewRoles>(),
+        ];
+        assert!(compatible(&all));
+        for index in 0..all.len() {
+            let mut missing = all.clone();
+            missing.remove(index);
+            assert!(!compatible(&missing));
+            let mut repeated = all.clone();
+            repeated.push(all[index].clone());
+            assert!(!compatible(&repeated));
+            let mut wrong = all.clone();
+            wrong[index].v += 1;
+            assert!(!compatible(&wrong));
+            let mut wrong = all.clone();
+            wrong[index].mutating = !wrong[index].mutating;
+            assert!(!compatible(&wrong));
+        }
     }
 }
