@@ -45,15 +45,16 @@ async fn outside(client: &EngineClient, seed: char) -> String {
         .code
 }
 
-fn lose_after_two_reads(
+fn lose_reply(
     relay_home: &std::path::Path,
     observer: &EngineClient,
-    reconcile: bool,
+    before: usize,
+    after: usize,
 ) -> tokio::task::JoinHandle<()> {
     let listener = UnixListener::bind(relay_home.join("fleet.sock")).unwrap();
     let socket = observer.socket_path();
     tokio::spawn(async move {
-        for _ in 0..2 {
+        for _ in 0..before {
             let (mut from_app, _) = listener.accept().await.unwrap();
             let mut to_engine = UnixStream::connect(&socket).await.unwrap();
             copy_bidirectional(&mut from_app, &mut to_engine)
@@ -69,7 +70,7 @@ fn lose_after_two_reads(
             result = read.read_exact(&mut first) => { result.unwrap(); }
         }
         drop(from_app);
-        if reconcile {
+        for _ in 0..after {
             // Only a read produces the request page the client requires.
             let (mut from_app, _) = listener.accept().await.unwrap();
             let mut to_engine = UnixStream::connect(&socket).await.unwrap();
@@ -178,7 +179,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     // disposable daemon starts to answer the mutation. No request bytes are logged.
     let relay_home = dir.path().join("relay");
     std::fs::create_dir(&relay_home).unwrap();
-    let relay = lose_after_two_reads(&relay_home, &observer, false);
+    let relay = lose_reply(&relay_home, &observer, 2, 0);
     let bridged = Approvals::open(
         EngineClient::at(&relay_home)
             .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
@@ -401,7 +402,7 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     )
     .unwrap();
     // Forward catalogue and exact card lookup. Lose withdrawal reply.
-    let relay = lose_after_two_reads(&relay_home, &observer, true);
+    let relay = lose_reply(&relay_home, &observer, 2, 1);
     let hosting = interrupted.hosting().await.unwrap();
 
     let launch = owner
@@ -464,6 +465,150 @@ async fn recover_by_reading_the_decision_and_never_resend() {
     assert!(
         matches!(guard.confirmed_exit().await, Outcome::Closed{state:RequestState::Allowed,receipt:Some(id),..} if id==approved.receipt.id)
     );
+    // Drop the launch reply, then allow exactly two reads (full lookup
+    // and card) plus a final card check before publication.
+    let endpoint = tempfile::Builder::new().tempdir_in(dir.path()).unwrap();
+    let route = endpoint.path().canonicalize().unwrap();
+    std::fs::set_permissions(&route, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let relay = lose_reply(&route, &observer, 1, 3);
+    let relayed = Approvals::open(
+        EngineClient::at(&route)
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
+        "fixture".into(),
+        &root,
+    )
+    .unwrap();
+    let launch = relayed
+        .hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "launch")
+        .await
+        .unwrap();
+    let original = launch.request().to_owned();
+    let path = route
+        .join("bindings")
+        .join(format!("{}.token", launch.claim()));
+    let (published, guard) = launch.publish().await.unwrap();
+    assert_eq!(published, path);
+    assert_eq!(guard.request(), original);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 64);
+    tokio::time::timeout(Duration::from_secs(3), relay)
+        .await
+        .unwrap()
+        .unwrap();
+    // The new credential authenticates only the role once approved.
+    use marlotte_engine_api::{Answer, AuthorityDecide, CrewRoles, Decide, ListRoles};
+    let decide = Decide {
+        request: original,
+        answer: Answer::Allowed,
+        once: false,
+        head: None,
+        conditions: None,
+    };
+    let binding = observer
+        .clone()
+        .with_binding_token(std::fs::read_to_string(path).unwrap());
+    let roles = || binding.call(Call::of::<CrewRoles>(&ListRoles::default()));
+    assert!(!roles().await.unwrap().ok);
+    assert!(
+        owner
+            .call(Call::of::<AuthorityDecide>(&decide).with_idempotency_key("allow-launch"))
+            .await
+            .unwrap()
+            .ok
+    );
+    let granted = roles().await.unwrap();
+    assert!(
+        granted.ok
+            && !granted.receipt.caller.authenticated
+            && granted.receipt.caller.binding.is_some()
+    );
+    assert!(granted.receipt.owner_channel.is_none());
+
+    // Only one main instance can issue a launch for the role. A reopen
+    // after loss of the original guard can reconcile but cannot publish.
+    let direct = Approvals::open(
+        EngineClient::at(home.canonicalize().unwrap())
+            .with_owner_token(std::fs::read_to_string(home.join("private/owner.token")).unwrap()),
+        "fixture".into(),
+        &root,
+    )
+    .unwrap();
+    let first = direct
+        .hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "other")
+        .await
+        .unwrap();
+    let key = first.request().to_owned();
+    assert!(matches!(
+        direct
+            .hosting()
+            .await
+            .unwrap()
+            .launch("first-mate", "fixture", "synthetic", "second")
+            .await,
+        Err(Outcome::Unknown)
+    ));
+    assert!(matches!(
+        direct
+            .hosting()
+            .await
+            .unwrap()
+            .recover_launch("first-mate")
+            .await,
+        Err(Outcome::Unknown)
+    ));
+    drop(first);
+    let recovered = direct
+        .hosting()
+        .await
+        .unwrap()
+        .recover_launch("first-mate")
+        .await
+        .unwrap();
+    assert_eq!(recovered.request(), key);
+    assert!(matches!(
+        recovered.confirmed_exit().await,
+        Outcome::Closed {
+            state: RequestState::Withdrawn,
+            ..
+        }
+    ));
+    assert!(roles().await.unwrap().ok);
+    let terminal = direct.reconcile(&key).await;
+    assert!(direct
+        .hosting()
+        .await
+        .unwrap()
+        .clear_unpublished("first-mate", &end)
+        .await
+        .is_err());
+    direct
+        .hosting()
+        .await
+        .unwrap()
+        .clear_unpublished("first-mate", &terminal)
+        .await
+        .unwrap();
+    let next = direct
+        .hosting()
+        .await
+        .unwrap()
+        .launch("first-mate", "fixture", "synthetic", "new")
+        .await
+        .unwrap();
+    assert_ne!(next.request(), key);
+    drop(next);
+    assert!(direct
+        .hosting()
+        .await
+        .unwrap()
+        .clear_unpublished("first-mate", &terminal)
+        .await
+        .is_err());
     outside(&observer, 'e').await;
     let card = app.outside().await.unwrap().pop().unwrap();
     let pending = second.present(card.request()).await.unwrap().ticket;

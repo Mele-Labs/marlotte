@@ -1,10 +1,13 @@
 //! App main only. Keep the guard with the child, never with a renderer.
 //! A missing reply, lost window or broken socket is not evidence of exit.
+mod pending;
 use crate::{Approvals, Outcome};
 use marlotte_engine_api::{
     CatalogueList, CrewClaimHosted, CrewWithdrawHosted, NoInput, OpInfo, Reply, RequestKind,
     RequestState, Scope, WithdrawHosted,
 };
+use marlotte_engine_api::{ClaimRole, CrewLookupHosted, FindHostedLaunch};
+use pending::Pending;
 
 /// Created before a launch. An older Engine cannot safely host.
 pub struct Hosting<'a>(&'a Approvals);
@@ -30,6 +33,7 @@ fn compatible(operations: &[OpInfo]) -> bool {
     for required in [
         OpInfo::of::<CrewClaimHosted>(),
         OpInfo::of::<CrewWithdrawHosted>(),
+        OpInfo::of::<CrewLookupHosted>(),
     ] {
         let mut entries = operations
             .iter()
@@ -116,23 +120,172 @@ impl HostedExit<'_> {
     }
 }
 
+/// Candidate held privately until main has saved the launch identifiers.
+/// A read after a restart can never reconstruct this single-use handoff.
+pub struct Launch<'a> {
+    guard: HostedExit<'a>,
+    file: Pending,
+    shown: marlotte_engine_api::RequestShown,
+}
+
+impl<'a> Launch<'a> {
+    pub fn claim(&self) -> &str {
+        &self.guard.input.claim
+    }
+    pub fn request(&self) -> &str {
+        self.guard.request()
+    }
+
+    /// Call only after durable host bookkeeping, before spawning exactly once.
+    pub async fn publish(self) -> Result<(std::path::PathBuf, HostedExit<'a>), Outcome> {
+        if self.guard.app.find(self.request()).await? != self.shown {
+            return Err(Outcome::Changed);
+        }
+        let path = self.file.publish(&self.guard.input.claim)?;
+        Ok((path, self.guard))
+    }
+}
+
+impl<'a> Hosting<'a> {
+    /// Main chooses the role and trusted connector labels. No token, digest,
+    /// launch key, binding path or claimed identity is accepted from the child.
+    pub async fn launch(
+        self,
+        role: &str,
+        provider: &str,
+        harness: &str,
+        label: &str,
+    ) -> Result<Launch<'a>, Outcome> {
+        let file = Pending::open(self.0.client.home(), &self.0.ship, role, true)?;
+        let input = ClaimRole {
+            scope: Scope {
+                ship: self.0.ship.clone(),
+            },
+            role: role.into(),
+            provider: provider.into(),
+            harness: harness.into(),
+            label: label.into(),
+            token_sha256: file.digest.clone(),
+        };
+        let key = format!("host-{}", &file.digest[..32]);
+        let issued = match self.0.call::<CrewClaimHosted>(&input, Some(key)).await {
+            Ok((claimed, _)) => Some(claimed),
+            Err(Outcome::Unknown) => None,
+            Err(Outcome::Refused) => {
+                file.discard()?;
+                return Err(Outcome::Refused);
+            }
+            Err(e) => return Err(e),
+        };
+        // Read through the same route for success and interrupted delivery.
+        let (guard, shown) = self.resolve(role, &file).await?;
+        if let Some(reply) = issued {
+            if guard.input.claim != reply.claim || shown.code.as_ref() != Some(&reply.code) {
+                return Err(Outcome::Changed);
+            }
+        }
+        Ok(Launch { guard, file, shown })
+    }
+
+    /// Read only. The caller must establish the fate of the original child
+    /// independently before reporting an exit. Absence does not mean failure.
+    pub async fn recover_launch(self, role: &str) -> Result<HostedExit<'a>, Outcome> {
+        let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
+        self.resolve(role, &file).await.map(|(guard, _)| guard)
+    }
+
+    /// Acknowledge a previously observed terminal launch that was never
+    /// published. Re-read it under the file lock. Never erase an allowed
+    /// binding, an unknown outcome, or a later attempt for the same role.
+    pub async fn clear_unpublished(self, role: &str, shown: &Outcome) -> Result<(), Outcome> {
+        if !matches!(
+            shown,
+            Outcome::Closed {
+                state: RequestState::Withdrawn
+                    | RequestState::Declined
+                    | RequestState::Expired
+                    | RequestState::Superseded,
+                ..
+            }
+        ) {
+            return Err(Outcome::Unknown);
+        }
+        let file = Pending::open(self.0.client.home(), &self.0.ship, role, false)?;
+        if self.resolve(role, &file).await.err().as_ref() != Some(shown) {
+            return Err(Outcome::Changed);
+        }
+        file.discard()
+    }
+
+    async fn resolve(
+        &self,
+        role: &str,
+        file: &Pending,
+    ) -> Result<(HostedExit<'a>, marlotte_engine_api::RequestShown), Outcome> {
+        let query = FindHostedLaunch {
+            scope: Scope {
+                ship: self.0.ship.clone(),
+            },
+            role: role.into(),
+            token_sha256: file.digest.clone(),
+        };
+        let (ids, _) = self
+            .0
+            .call::<CrewLookupHosted>(&query, None)
+            .await
+            .map_err(|_| Outcome::Unknown)?;
+        let row = self.0.find(&ids.request).await?;
+        file.verify()?;
+        if row.claim.as_ref() != Some(&ids.claim)
+            || row.facts.as_ref().and_then(|f| f["hosted"].as_bool()) != Some(true)
+        {
+            return Err(Outcome::Unknown);
+        }
+        if row.state != RequestState::Pending {
+            return Err(Outcome::Closed {
+                request: row.request,
+                state: row.state,
+                receipt: row.receipt,
+            });
+        }
+        let preview = crate::Preview::read(&row).ok_or(Outcome::ReviewRequired)?;
+        if preview.name != role || row.code.is_none() {
+            return Err(Outcome::Changed);
+        }
+        let input = WithdrawHosted {
+            scope: query.scope,
+            role: query.role,
+            claim: ids.claim,
+            request: ids.request,
+        };
+        Ok((HostedExit { app: self.0, input }, row))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn hosting_requires_both_operations_at_the_expected_version_and_shape() {
+    fn hosting_requires_all_operations_at_the_expected_version_and_shape() {
         let claim = OpInfo::of::<CrewClaimHosted>();
         let exit = OpInfo::of::<CrewWithdrawHosted>();
         assert!(!compatible(std::slice::from_ref(&claim)));
         assert!(!compatible(std::slice::from_ref(&exit)));
-        assert!(compatible(&[claim.clone(), exit.clone()]));
-        assert!(!compatible(&[claim.clone(), exit.clone(), exit.clone()]));
+        let lookup = OpInfo::of::<CrewLookupHosted>();
+        assert!(!compatible(&[claim.clone(), exit.clone()]));
+        assert!(compatible(&[claim.clone(), exit.clone(), lookup.clone()]));
+        assert!(!compatible(&[
+            claim.clone(),
+            exit.clone(),
+            exit.clone(),
+            lookup.clone()
+        ]));
         let mut changed = exit.clone();
         changed.v += 1;
-        assert!(!compatible(&[claim.clone(), changed]));
+        assert!(!compatible(&[claim.clone(), changed, lookup.clone()]));
         let mut changed = exit;
         changed.mutating = false;
-        assert!(!compatible(&[claim, changed]));
+        assert!(!compatible(&[claim, changed, lookup]));
     }
 }
