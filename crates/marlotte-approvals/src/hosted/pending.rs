@@ -83,51 +83,96 @@ impl Pending {
         let dir = File::from(openat(&base, "bindings", flags, Mode::empty()).map_err(storage)?);
         safe(&dir)?;
         let name = format!("pending-v1.{ship}.{role}.token");
-        let mode = if create {
-            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL
-        } else {
-            OFlags::RDONLY
-        };
-        let mut file = File::from(
+        let path = home.join("bindings");
+        if create {
+            let mut staged = Self::stage(dir, path)?;
+            if let Err(e) = staged.install(name) {
+                if e == Outcome::Unknown {
+                    staged.discard()?;
+                }
+                return Err(e);
+            }
+            return Ok(staged);
+        }
+        let file = File::from(
             openat(
                 &dir,
                 name.as_str(),
-                mode | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
-                Mode::RUSR | Mode::WUSR,
+                OFlags::RDONLY | OFlags::CLOEXEC | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+                Mode::empty(),
             )
-            .map_err(|e| {
-                if e == Errno::EXIST {
-                    Outcome::Unknown
-                } else {
-                    Outcome::Storage
-                }
-            })?,
+            .map_err(storage)?,
         );
         file.try_lock().map_err(|_| Outcome::Unknown)?;
-        if create {
-            let mut secret = [0u8; 32];
-            getrandom::getrandom(&mut secret).map_err(storage)?;
-            let mut text = [0u8; 64];
-            const HEX: &[u8] = b"0123456789abcdef";
-            for (pair, b) in text.as_chunks_mut::<2>().0.iter_mut().zip(secret) {
-                pair[0] = HEX[(b >> 4) as usize];
-                pair[1] = HEX[(b & 15) as usize];
-            }
-            file.write_all(&text)
-                .and_then(|_| file.sync_all())
-                .and_then(|_| dir.sync_all())
-                .map_err(storage)?;
-        }
         let digest = hash(&file)?;
         let pending = Self {
             dir,
-            path: home.join("bindings"),
+            path,
             name,
             file,
             digest,
         };
         pending.verify()?;
         Ok(pending)
+    }
+
+    // An interrupted write can only leave an inert, uniquely named scratch
+    // file. Never consult it during recovery. The permanent slot appears
+    // atomically only after the complete credential is locked and synced.
+    fn stage(dir: File, path: PathBuf) -> Result<Self, Outcome> {
+        let mut nonce = [0u8; 16];
+        getrandom::getrandom(&mut nonce).map_err(storage)?;
+        let name = format!(".launch-{:032x}.tmp", u128::from_be_bytes(nonce));
+        let mut secret = [0u8; 32];
+        getrandom::getrandom(&mut secret).map_err(storage)?;
+        let mut text = [0u8; 64];
+        const HEX: &[u8] = b"0123456789abcdef";
+        for (pair, b) in text.as_chunks_mut::<2>().0.iter_mut().zip(secret) {
+            pair[0] = HEX[(b >> 4) as usize];
+            pair[1] = HEX[(b & 15) as usize];
+        }
+        let digest = format!("{:x}", Sha256::digest(text));
+        let mut file = File::from(
+            openat(
+                &dir,
+                name.as_str(),
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+                Mode::RUSR | Mode::WUSR,
+            )
+            .map_err(storage)?,
+        );
+        file.try_lock().map_err(storage)?;
+        file.write_all(&text)
+            .and_then(|_| file.sync_all())
+            .map_err(storage)?;
+        Ok(Self {
+            dir,
+            path,
+            name,
+            file,
+            digest,
+        })
+    }
+
+    fn install(&mut self, target: String) -> Result<(), Outcome> {
+        self.verify()?;
+        renameat_with(
+            &self.dir,
+            self.name.as_str(),
+            &self.dir,
+            target.as_str(),
+            RenameFlags::NOREPLACE,
+        )
+        .map_err(|e| {
+            if e == Errno::EXIST {
+                Outcome::Unknown
+            } else {
+                Outcome::Storage
+            }
+        })?;
+        self.name = target;
+        self.dir.sync_all().map_err(storage)?;
+        self.verify()
     }
 
     pub(super) fn verify(&self) -> Result<(), Outcome> {
@@ -171,19 +216,7 @@ impl Pending {
         }) {
             return Err(Outcome::Storage);
         }
-        self.verify()?;
-        let target = format!("{claim}.token");
-        renameat_with(
-            &self.dir,
-            self.name.as_str(),
-            &self.dir,
-            target.as_str(),
-            RenameFlags::NOREPLACE,
-        )
-        .map_err(storage)?;
-        self.dir.sync_all().map_err(storage)?;
-        self.name = target;
-        self.verify()?;
+        self.install(format!("{claim}.token")).map_err(storage)?;
         Ok(self.path.join(&self.name))
     }
 }
@@ -199,6 +232,35 @@ mod tests {
         std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o700)).unwrap();
         (dir, base)
     }
+
+    #[test]
+    fn interrupted_stage_or_changed_bytes_cannot_occupy_the_role() {
+        let (_dir, base) = fixture();
+        let bindings = base.join("bindings");
+        std::fs::create_dir(&bindings).unwrap();
+        std::fs::set_permissions(&bindings, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let stage = || Pending::stage(File::open(&bindings).unwrap(), bindings.clone()).unwrap();
+        let crash = stage();
+        crash.file.set_len(17).unwrap();
+        drop(crash);
+        let mut altered = stage();
+        let mut first = [0];
+        altered.file.read_exact_at(&mut first, 0).unwrap();
+        altered
+            .file
+            .write_all_at(if first[0] == b'a' { b"b" } else { b"a" }, 0)
+            .unwrap();
+        let slot = "pending-v1.ship.mate.token";
+        assert_eq!(altered.install(slot.into()), Err(Outcome::Storage));
+        assert!(!bindings.join(slot).exists());
+        let winner = Pending::open(&base, "ship", "mate", true).unwrap();
+        assert_eq!(winner.file.metadata().unwrap().len(), 64);
+        assert!(Pending::open(&base, "ship", "mate", false).is_err());
+        let mut other = stage();
+        assert_eq!(other.install(slot.into()), Err(Outcome::Unknown));
+        winner.verify().unwrap();
+    }
+
     #[test]
     fn no_overwrite_or_second_publisher() {
         let (_dir, base) = fixture();
