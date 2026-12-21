@@ -3,6 +3,7 @@
 //! and the `marlotte` CLI link this crate and `marlotte-engine-api`, never the store, so neither
 //! compiles SQLite. The design is `docs/fleet/api.md`.
 
+pub mod bound_thread;
 mod bundle;
 mod error;
 mod lifecycle;

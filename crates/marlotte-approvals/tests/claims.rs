@@ -1345,6 +1345,96 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
     let [mate, engineer] = clients.as_slice() else {
         panic!()
     };
+    // Discover by authenticated role and exact Voyage, before any message fetch.
+    use marlotte_engine_client::bound_thread::{ThreadError, ThreadTarget};
+    let voyage = mate
+        .call(
+            Call::new(
+                "voyage.record",
+                json!({
+                    "voyage":"crew-test","kind":"voyage","level":"recorded",
+                    "body":{"title":"Review","goal":"Exchange a request","status":"open"}
+                }),
+            )
+            .with_idempotency_key("fixture-voyage"),
+        )
+        .await
+        .unwrap();
+    assert!(voyage.ok);
+    let thread_scope = json!({"ship":"fixture","voyage":"crew-test"});
+    let open = |key: &str| {
+        Call::new("threads.open",json!({
+        "with":[{"ship":"fixture","role":"engineer"}],"scope":thread_scope,"subject":"Review"
+    })).with_idempotency_key(key)
+    };
+    let first = mate.call(open("first")).await.unwrap();
+    let expected = first.result.unwrap()["thread"].as_str().unwrap().to_owned();
+    let mut target = ThreadTarget {
+        scope: serde_json::from_value(thread_scope.clone()).unwrap(),
+        role: "first-mate".into(),
+        peer: "engineer".into(),
+        binding: first.receipt.caller.binding.unwrap(),
+        epoch: first.receipt.caller.epoch.unwrap(),
+        thread: None,
+    };
+    assert!(matches!(
+        observer.bound_thread(target.clone()).await,
+        Err(ThreadError::InvalidSession)
+    ));
+    assert!(matches!(
+        engineer.bound_thread(target.clone()).await,
+        Err(ThreadError::Unconfirmed)
+    ));
+    let route = mate.bound_thread(target.clone()).await.unwrap();
+    assert_eq!(route.thread(), expected);
+    let other = mate.call(open("second")).await.unwrap().result.unwrap()["thread"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(matches!(
+        mate.bound_thread(target.clone()).await,
+        Err(ThreadError::Ambiguous)
+    ));
+    target.thread = Some(expected);
+    let route = mate.bound_thread(target).await.unwrap();
+    assert_eq!(
+        route.listing().await.unwrap().result.unwrap()["threads"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let wrong = marlotte_engine_api::ReadThread {
+        thread: other.clone(),
+        ..Default::default()
+    };
+    assert!(matches!(
+        route.read(wrong).await,
+        Err(ThreadError::WrongThread)
+    ));
+    let post = |id: &str| {
+        serde_json::from_value(json!({"thread":id,"kind":"message","body":"Review"})).unwrap()
+    };
+    assert!(matches!(
+        route.post(post(&other), "work").await,
+        Err(ThreadError::WrongThread)
+    ));
+    assert!(matches!(
+        route.post(post(route.thread()), "").await,
+        Err(ThreadError::InvalidKey)
+    ));
+    let sent = route.post(post(route.thread()), "work").await.unwrap();
+    assert!(sent.ok);
+    let recovery = marlotte_engine_api::ReadThread {
+        thread: route.thread().into(),
+        key: Some("work".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        route.read(recovery).await.unwrap().result.unwrap()["messages"][0]["message"],
+        sent.result.unwrap()["message"]
+    );
+
     let opened=mate.call(Call::new("threads.open",json!({"with":[{"ship":"fixture","role":"engineer"}],"scope":{"ship":"fixture"},"subject":"Fixture review"})).with_idempotency_key("open")).await.unwrap();
     let sender = opened.receipt.caller.binding.clone().unwrap();
     let thread = opened.result.unwrap()["thread"].clone();
