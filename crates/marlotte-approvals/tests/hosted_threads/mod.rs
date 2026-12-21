@@ -284,6 +284,56 @@ async fn exercise(case: Case) {
         reply.result.unwrap()["message"]
     );
     assert_eq!(recovered["messages"][0]["reply_to"], message);
+    // Force a definitive refusal after the sender has lost verification.
+    // A cancelled recipient of the reply cannot know the outcome. Keep
+    // the exact pending intent for explicit conflict reconciliation.
+    let socket = observer.socket_path();
+    let saved = home.join("delayed.sock");
+    std::fs::rename(&socket, &saved).unwrap();
+    let relay = UnixListener::bind(&socket).unwrap();
+    let task = tokio::spawn(async move {
+        from.post(
+            "Another body".into(),
+            MessageKind::Request,
+            None,
+            "request-1",
+        )
+        .await
+    });
+    let (mut incoming, _) = tokio::time::timeout(Duration::from_secs(3), relay.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    drop(relay);
+    std::fs::rename(&saved, &socket).unwrap();
+    mate.revoke_threads();
+    let mut server = UnixStream::connect(&socket).await.unwrap();
+    let forward = tokio::spawn(async move {
+        let _ = copy_bidirectional(&mut incoming, &mut server).await;
+    });
+    assert!(matches!(
+        task.await.unwrap(),
+        Err(marlotte_engine_client::bound_thread::ThreadError::Unconfirmed)
+    ));
+    forward.await.unwrap();
+    let from = mate.conversation(voyage, "engineer", id, &m).await.unwrap();
+    let left = from.pending_posts().await.unwrap();
+    assert_eq!(left.len(), 1, "late refusal lost its pending intent");
+    assert_eq!(left[0].body, "Another body");
+    from.acknowledge_conflict(&left[0], &message).await.unwrap();
+    assert!(from.pending_posts().await.unwrap().is_empty());
+
+    let denied = from
+        .post(
+            "Another body".into(),
+            MessageKind::Request,
+            None,
+            "request-1",
+        )
+        .await
+        .unwrap();
+    assert!(!denied.ok);
+    assert!(from.pending_posts().await.unwrap().is_empty());
     // Hold a real post between client and daemon, then lose its caller.
     // Only this disposable socket is moved. Restore it before testing exit.
     let socket = observer.socket_path();

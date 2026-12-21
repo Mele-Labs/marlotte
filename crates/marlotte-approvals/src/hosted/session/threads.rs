@@ -62,13 +62,13 @@ impl Gate {
 // Dispatch belongs to the host even if its caller drops the reply future.
 // Keep the publication locked through completion. The caller retains its
 // original key and intent for reconciliation, including after a timeout.
-async fn dispatch<F>(
+async fn dispatch<F, T: Send + 'static>(
     gate: &Arc<Mutex<Gate>>,
     generation: &Arc<()>,
     write: F,
-) -> Result<Reply, ThreadError>
+) -> Result<T, ThreadError>
 where
-    F: std::future::Future<Output = Result<Reply, ThreadError>> + Send + 'static,
+    F: std::future::Future<Output = Result<T, ThreadError>> + Send + 'static,
 {
     let generation = generation.clone();
     let gate = gate.clone();
@@ -463,7 +463,7 @@ impl Conversation {
         }
         let intent = intent.clone();
         let route = self.route.clone();
-        dispatch(&self.gate, &self.generation, async move {
+        let (reply, intent, lock) = dispatch(&self.gate, &self.generation, async move {
             let input = PostMessage {
                 thread: route.thread().into(),
                 body: intent.body.clone(),
@@ -473,22 +473,28 @@ impl Conversation {
                 corrects: None,
             };
             let reply = route.post(input, &intent.key).await?;
-            // Only a checked, key-bound definitive negative settles a refusal.
-            // Transport errors and revoked authority are always left pending.
-            if !reply.ok
-                && reply.error.as_ref().is_some_and(|e| {
-                    e.code.as_str() == "bad_input"
-                        || (e.code.as_str() == "refused"
-                            && e.details.get("reason").and_then(|r| r.as_str())
-                                == Some("idempotency_key_reused"))
-                })
-            {
-                store
-                    .clear_locked(&role, &intent, &lock)
-                    .map_err(|_| ThreadError::Unconfirmed)?;
-            }
-            Ok(reply)
+            Ok((reply, intent, lock))
         })
-        .await
+        .await?;
+        // Settle in the receiving future only. If it was dropped, or the
+        // launch lost verification during dispatch, recovery still owns the intent.
+        let mut gate = self.gate.lock().map_err(|_| ThreadError::Unconfirmed)?;
+        gate.current_file(&self.generation)
+            .map_err(|_| ThreadError::Unconfirmed)?;
+        // Only a checked, key-bound definitive negative settles a refusal.
+        // Transport errors and revoked authority are always left pending.
+        if !reply.ok
+            && reply.error.as_ref().is_some_and(|e| {
+                e.code.as_str() == "bad_input"
+                    || (e.code.as_str() == "refused"
+                        && e.details.get("reason").and_then(|r| r.as_str())
+                            == Some("idempotency_key_reused"))
+            })
+        {
+            store
+                .clear_locked(&role, &intent, &lock)
+                .map_err(|_| ThreadError::Unconfirmed)?;
+        }
+        Ok(reply)
     }
 }
