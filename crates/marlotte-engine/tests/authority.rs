@@ -412,6 +412,38 @@ fn an_allowed_request_with_no_subject_grants_a_standing_row_and_a_declined_one_g
     ok(h.call(&first_mate, "settings.set", json!({ "key": "retention.report_max_age_days", "value": 30 }), Some("set")));
 }
 
+#[test]
+fn a_request_names_only_a_row_with_its_own_capability_and_scope() {
+    let h = Home::new();
+    let (fm, _, first_mate) = h.crew("first-mate", "fm-token");
+    let (settings, settings_scope, settings_mode, _) = h.row(&fm, "app.settings").unwrap();
+    let (_, voyage_scope, _, _) = h.row(&fm, "voyage.read").unwrap();
+    assert_ne!(settings_scope, voyage_scope);
+    // The card would read as one capability or scope while allowing it replaced another row.
+    for (i, (kind, capability, scope)) in [
+        ("mode", "voyage.read", voyage_scope.as_str()),
+        ("grant", "voyage.read", voyage_scope.as_str()),
+        ("mode", "app.settings", voyage_scope.as_str()),
+        ("grant", "app.settings", voyage_scope.as_str()),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let input = json!({ "kind": kind, "capability": capability, "scope": scope, "mode": "notify", "authorization": settings, "reason": "x" });
+        let reply = h.call(&first_mate, "authority.request", input.clone(), Some(&format!("mismatch{i}")));
+        assert_eq!(reply.error.as_ref().map(|e| e.code), Some(ErrorCode::BadInput), "{input}: {reply:?}");
+    }
+    assert!(h.requests(&fm, "pending").is_empty());
+    assert_eq!(h.row(&fm, "app.settings").unwrap(), (settings.clone(), settings_scope.clone(), settings_mode, false));
+    // Naming the row with its own capability and scope still asks.
+    ok(h.call(
+        &first_mate,
+        "authority.request",
+        json!({ "kind": "mode", "capability": "app.settings", "scope": settings_scope, "mode": "notify", "authorization": settings, "reason": "x" }),
+        Some("match"),
+    ));
+}
+
 // ---- External merges and Land ----
 
 #[test]

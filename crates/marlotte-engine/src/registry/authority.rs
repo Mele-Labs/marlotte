@@ -1708,8 +1708,19 @@ pub(crate) fn ask(ctx: &mut Ctx<'_>, input: RequestAuthority) -> Result<Requeste
     }
     check_conditions(&input.capability, &input.scope, input.conditions.as_ref(), false)?;
     if let Some(id) = &input.authorization {
-        if auth(ctx.db, id)?.is_none_or(|a| a.role != me.id) {
+        let Some(a) = auth(ctx.db, id)?.filter(|a| a.role == me.id) else {
             return Err(EngineError::bad_input("authorization", format!("{id} is not one of this role's authorizations.")));
+        };
+        // The owner's card shows the request's capability and scope, and allowing it replaces the named row: they
+        // must be that row's, or the owner approves one thing and changes another.
+        if a.capability != input.capability || a.scope != input.scope {
+            return Err(EngineError::bad_input(
+                "authorization",
+                format!("{id} is {} on {}, not what this request names.", a.capability, a.scope),
+            ));
+        }
+        if a.one_time() {
+            return Err(EngineError::bad_input("authorization", "A one-time authorization can't be replaced, only revoked."));
         }
     }
     let request = raise(
