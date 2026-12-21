@@ -6,7 +6,7 @@ pub use enabled::*;
 #[cfg(crew_messaging)]
 mod subscription;
 #[cfg(crew_messaging)]
-pub use subscription::{Opening, Subscription, SubscriptionError};
+pub use subscription::{EventStop, Opening, Subscription, SubscriptionError};
 
 #[cfg(crew_messaging)]
 mod enabled {
@@ -185,6 +185,10 @@ mod enabled {
         pub fn thread(&self) -> &str {
             &self.thread
         }
+        pub(super) fn holder(&self) -> (&str, u32) {
+            (&self.target.binding, self.target.epoch)
+        }
+
         pub fn participants(&self) -> (&str, &str) {
             (&self.role_id, &self.peer_id)
         }
@@ -371,6 +375,7 @@ mod enabled {
                 thread: "th_test".into(),
             });
             let first = route.begin_events().unwrap();
+            let stop = first.stop_handle();
             let task = tokio::spawn(first.open());
             // Accept the connection but never answer the identity lookup.
             let (_stalled, _) = timeout(Duration::from_secs(2), socket.accept())
@@ -378,8 +383,9 @@ mod enabled {
                 .unwrap()
                 .unwrap();
             assert!(matches!(route.begin_events(), Err(SubscriptionError::Busy)));
-            route.stop_events();
+            stop.cancel();
             let second = route.begin_events().unwrap();
+            stop.cancel();
             assert!(matches!(
                 timeout(Duration::from_secs(2), task)
                     .await

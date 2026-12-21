@@ -3,7 +3,7 @@
 use super::{BoundThread, ThreadError, ThreadListener, ThreadWake};
 use futures_util::future::{AbortHandle, AbortRegistration, Abortable};
 use marlotte_engine_api::Cursor;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SubscriptionError {
@@ -88,7 +88,28 @@ impl BoundThread {
     }
 }
 
+/// A pending desktop request can be cancelled before its open future resolves.
+/// Keeping this handle does not keep a route or its binding credential alive.
+pub struct EventStop {
+    route: Weak<BoundThread>,
+    id: Arc<()>,
+}
+impl EventStop {
+    pub fn cancel(&self) {
+        if let Some(route) = self.route.upgrade() {
+            route.events.stop(Some(&self.id));
+        }
+    }
+}
+
 impl Opening {
+    pub fn stop_handle(&self) -> EventStop {
+        EventStop {
+            route: Arc::downgrade(&self.stream.route),
+            id: self.stream.id.clone(),
+        }
+    }
+
     pub async fn open(self) -> Result<Subscription, SubscriptionError> {
         let result = Abortable::new(self.stream.route.listen(self.cursor), self.registration).await;
         self.stream.restore(
@@ -117,6 +138,22 @@ impl Drop for Reading<'_> {
 }
 
 impl Subscription {
+    /// Metadata checked by the Engine during open, never echoed from a desktop request.
+    pub fn identity(&self) -> Result<(&str, &str, u32), SubscriptionError> {
+        if !self
+            .route
+            .events
+            .0
+            .lock()
+            .expect("event state")
+            .owns(&self.id)
+        {
+            return Err(SubscriptionError::Closed);
+        }
+        let (binding, epoch) = self.route.holder();
+        Ok((self.route.thread(), binding, epoch))
+    }
+
     pub fn close(&self) {
         self.route.events.stop(Some(&self.id));
     }
