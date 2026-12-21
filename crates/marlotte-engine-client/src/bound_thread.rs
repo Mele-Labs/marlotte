@@ -61,6 +61,8 @@ mod enabled {
             let c = &receipt.caller;
             if receipt.op != op
                 || receipt.v != v
+                || c.authenticated
+                || receipt.owner_channel.is_some()
                 || c.kind != CallerKind::Agent
                 || c.id != format!("{}@{}", self.role, self.scope.ship)
                 || c.binding.as_ref() != Some(&self.binding)
@@ -104,7 +106,13 @@ mod enabled {
                         presets: None,
                     }),
                 )
-                .await?
+                .await?;
+            if roles.error.as_ref().is_some_and(|e| {
+                e.details.get("reason").and_then(|v| v.as_str()) == Some("binding_ended")
+            }) {
+                return Err(ThreadError::InvalidSession);
+            }
+            let roles = roles
                 .into_result::<CrewRoles>()
                 .map_err(|_| ThreadError::Unconfirmed)?
                 .roles;
@@ -248,6 +256,16 @@ mod enabled {
         /// Subscribe before the initial catch-up. On disconnect revalidate the route,
         /// resume from the previous cursor, then catch up from the last consumed message.
         pub async fn listen(&self, cursor: Option<Cursor>) -> Result<ThreadListener, ThreadError> {
+            // A route may outlive the connection or a role assignment.
+            // Pin the original thread even if discovery was once unambiguous.
+            // Check only metadata here. Delivery begins with the caller's
+            // catch-up read after the listener is open.
+            let mut target = self.target.clone();
+            target.thread = Some(self.thread.clone());
+            let verified = self.client.bound_thread(target).await?;
+            if verified.participants() != self.participants() {
+                return Err(ThreadError::WrongThread);
+            }
             let stream = tokio::time::timeout(
                 std::time::Duration::from_secs(10),
                 self.client.events(cursor),

@@ -1426,6 +1426,8 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
         mate.bound_thread(target.clone()).await,
         Err(ThreadError::Ambiguous)
     ));
+    // The original route stays pinned when a sibling thread is added.
+    drop(route.listen(None).await.unwrap());
     target.thread = Some(expected);
     let route = mate.bound_thread(target).await.unwrap();
     assert_eq!(
@@ -1587,6 +1589,13 @@ async fn empty_ship_to_two_independent_session_bindings_and_an_engine_reply() {
         Err(ThreadError::InvalidSession)
     );
     assert_eq!(resumed.next_hint().await, Err(ThreadError::InvalidSession));
+    // Neither a fresh connection nor an old event cursor authorizes reuse.
+    for point in [None, Some(cursor)] {
+        assert!(matches!(
+            route.listen(point).await,
+            Err(ThreadError::InvalidSession)
+        ));
+    }
     let refused = route
         .read(marlotte_engine_api::ReadThread {
             thread: route.thread().into(),
