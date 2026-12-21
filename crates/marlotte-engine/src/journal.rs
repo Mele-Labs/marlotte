@@ -66,6 +66,22 @@ pub(crate) fn record(ctx: &mut Ctx<'_>, input: Value) -> Result<Recorded, Engine
     record_at(ctx, input, 2)
 }
 
+// A Voyage key identifies its writer even after the dispatch cache expires.
+// Use internal kinds no wire caller can assert. Keep the display id and key
+// verbatim. Narratives intentionally have a different, role-wide key.
+fn writer_kind(caller: &marlotte_engine_api::Caller) -> String {
+    #[cfg(crew_messaging)]
+    {
+        if let Some(binding) = &caller.binding {
+            return format!("binding/{binding}");
+        }
+        if caller.kind.as_str() == "person" && caller.id == "owner" {
+            return if caller.authenticated { "authenticated_owner" } else { "asserted_owner" }.to_owned();
+        }
+    }
+    caller.kind.as_str().to_owned()
+}
+
 fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, EngineError> {
     let Some((key, call)) = ctx.key else {
         return Err(EngineError::bad_input(
@@ -80,11 +96,12 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
         ));
     }
     let caller = ctx.caller;
+    let writer = writer_kind(caller);
     let first: Option<(String, i64, String)> = ctx
         .db
         .query_row(
             "SELECT id, seq, call FROM voyage_entries WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3",
-            params![caller.kind.as_str(), caller.id, key],
+            params![writer, caller.id, key],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
@@ -97,6 +114,22 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
             ));
         }
         return Ok(Recorded { id, seq: seq as u64 });
+    }
+
+    // Pre-split entries prove only the display label. Never infer that today's
+    // holder wrote one, or make a duplicate on an ambiguous retry.
+    if writer != caller.kind.as_str() {
+        let ambiguous: bool = ctx.db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM voyage_entries WHERE caller_kind = ?1 AND caller_id = ?2 AND key = ?3)",
+            params![caller.kind.as_str(), caller.id, key],
+            |row| row.get(0),
+        ).internal()?;
+        if ambiguous {
+            return Err(EngineError::refused(
+                "writer_unverified",
+                "An older entry has this key but its writer cannot be verified. Review the Voyage history before recording more work.",
+            ));
+        }
     }
 
     let size = serde_json::to_vec(&input).internal()?.len();
@@ -240,7 +273,7 @@ fn record_at(ctx: &mut Ctx<'_>, mut input: Value, v: u32) -> Result<Recorded, En
             voyage,
             head.kind.as_str(),
             level_str(head.level),
-            caller.kind.as_str(),
+            writer,
             caller.id,
             occurred_at,
             ctx.now_unix(),
@@ -373,7 +406,7 @@ fn entries_at(ctx: &mut Ctx<'_>, input: ListEntries, returns: bool) -> Result<En
                 input.kind.map(EntryKind::as_str),
                 input.key,
                 limit + 1,
-                ctx.caller.kind.as_str(),
+                writer_kind(ctx.caller),
                 ctx.caller.id,
                 returns,
             ],
@@ -952,7 +985,12 @@ fn level_str(level: Level) -> &'static str {
 }
 
 pub(crate) fn caller_label(kind: &str, id: &str) -> String {
-    format!("{kind}:{id}")
+    let display = match kind {
+        "authenticated_owner" | "asserted_owner" => "person",
+        k if k.starts_with("binding/") => "agent",
+        _ => kind,
+    };
+    format!("{display}:{id}")
 }
 
 /// A Voyage's slug: lowercase letters, digits and hyphens, at most 64, starting with a letter or digit.

@@ -1309,3 +1309,69 @@ fn the_default_socket_label_cannot_reserve_or_replay_an_owner_launch_key() {
     assert!(reserved.ok);
     assert!(h.call(&owner, "crew.claim_hosted", input("new"), Some("new")).ok);
 }
+
+#[test]
+fn voyage_keys_follow_the_writer_while_narrative_keys_follow_the_role() {
+    let h = Home::new();
+    let (_, _, first) = h.crew("first-mate", "old");
+    let write = |who: &Caller| h.call(who, "voyage.record", record("writer", "open"), Some("start"));
+    let find = |who: &Caller| ok(h.call(who, "voyage.entries", json!({"voyage":"writer","key":"start"}), None))["entries"].clone();
+    let original = ok(write(&first));
+    let story = |who: &Caller| h.call(who, "narratives.record",
+        json!({"subject":"ship","title":"Work","line":"First day.","basis_seq":original["seq"]}), Some("story"));
+    let first_story = story(&first);
+    assert!(first_story.ok, "{:?}", first_story.error);
+    h.db().execute("DELETE FROM idempotency", []).unwrap();
+    assert_eq!(ok(write(&first)), original);
+    assert_eq!(find(&first)[0]["caller"], "agent:first-mate@marlotte");
+    h.owner_call("crew.bind", claim(&h, SHIP, "first-mate", "next"), "replace");
+    refused(&write(&first), ErrorCode::Forbidden, "binding_ended");
+    let next = Caller::presenting(Credential::Binding {token_sha256:sha256_hex(b"next")}, Some(501));
+    assert_eq!(find(&next), json!([]));
+    let second_story = story(&next);
+    assert!(second_story.ok);
+    assert_eq!(second_story.result, first_story.result);
+    assert_ne!(second_story.receipt.id, first_story.receipt.id);
+    assert_ne!(second_story.receipt.caller.binding, first_story.receipt.caller.binding);
+    let second = ok(write(&next));
+    assert_ne!(second, original);
+    assert_eq!(find(&next)[0]["id"], second["id"]);
+    assert_eq!(find(&next)[0]["key"], "start");
+    let fake = Caller::socket(marlotte_engine::api::CallerKind::Agent, "first-mate@marlotte", Some(501));
+    refused(&write(&fake), ErrorCode::Forbidden, "role_registered");
+}
+
+#[test]
+fn voyage_keys_distinguish_the_default_socket_label_from_the_owner_after_cache_pruning() {
+    let h = Home::new();
+    let owner = h.owner();
+    let other = Caller::socket(marlotte_engine::api::CallerKind::Person, "owner", Some(501));
+    let write = |who: &Caller| ok(h.call(who, "voyage.record", record("split", "open"), Some("same")));
+    let a = write(&owner);
+    let b = write(&other);
+    assert_ne!(a,b);
+    h.db().execute("DELETE FROM idempotency", []).unwrap();
+    for (who, expected) in [(&owner, a), (&other,b)] {
+        assert_eq!(write(who), expected);
+        let rows = ok(h.call(who,"voyage.entries",json!({"voyage":"split","key":"same"}),None));
+        assert_eq!(rows["entries"].as_array().unwrap().len(), 1);
+        assert_eq!(rows["entries"][0]["id"], expected["id"]);
+        assert_eq!(rows["entries"][0]["caller"], "person:owner");
+    }
+}
+
+#[test]
+fn a_role_cannot_inherit_an_asserted_writers_entry_or_cached_reply() {
+    let h = Home::new();
+    let asserted = Caller::socket(marlotte_engine::api::CallerKind::Agent, "first-mate@marlotte", Some(501));
+    let write = |who: &Caller| h.call(who, "voyage.record", record("legacy", "open"), Some("key"));
+    let original = ok(write(&asserted));
+    let (_, _, fm) = h.crew("first-mate", "first");
+    refused(&write(&asserted), ErrorCode::Forbidden, "role_registered");
+    refused(&write(&fm), ErrorCode::Refused, "writer_unverified");
+    let filtered = ok(h.call(&fm, "voyage.entries", json!({"voyage":"legacy","key":"key"}), None));
+    assert_eq!(filtered["entries"],json!([]));
+    let all = ok(h.call(&fm,"voyage.entries",json!({"voyage":"legacy"}),None));
+    assert_eq!(all["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(all["entries"][0]["id"],original["id"]);
+}

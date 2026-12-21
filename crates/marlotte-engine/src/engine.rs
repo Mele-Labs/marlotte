@@ -462,6 +462,12 @@ impl Engine {
         if let Some(permission) = op.permission.filter(|p| !caller.grants.allows(*p)) {
             return refuse(&conn, receipt, EngineError::forbidden(op.name, permission.as_str()), now);
         }
+        // Registration can invalidate an asserted label after a successful
+        // call. A cached reply must not bypass the in-transaction guard.
+        #[cfg(crew_messaging)]
+        if let Err(error) = crate::registry::not_a_registered_role(&conn, caller, op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
         let key = call.idempotency_key.as_deref().filter(|_| op.mutating);
         // Crew callers may enter through separate local connections. Resolve
         // their cached replies only after acquiring the writer transaction.
