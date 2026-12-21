@@ -637,6 +637,14 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         Err(Outcome::Unknown)
     ));
     drop(active);
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .finalize_expired_exit("first-mate", &claim, &request)
+            .await,
+        Outcome::Changed
+    );
     duplicate().await;
     assert!(hosting()
         .await
@@ -810,6 +818,90 @@ async fn recover_by_reading_the_decision_and_never_resend() {
         .unwrap();
     assert!(saved.is_file());
     assert_eq!(direct.reconcile(&approval).await, receipt);
+
+    // Insert a separate overdue claim into this disposable daemon only.
+    // Never edit the existing immutable request or advance the system clock.
+    use sha2::{Digest, Sha256};
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    const OLD_CLAIM: &str = "cl_01MACKCQ04NVXESGFTP49H496H";
+    const OLD_REQUEST: &str = "rq_01MACT9GYVKCJDC88FQSJQ7GS2";
+    let synthetic = "a1".repeat(32);
+    let hash = format!("{:x}", Sha256::digest(synthetic.as_bytes()));
+    let sql = format!("BEGIN;
+      INSERT INTO crew_claim(id,role,provider,harness,label,token_sha256,claimed_by,claimed_at)
+      SELECT '{OLD_CLAIM}',role,provider,harness,label,'{hash}',claimed_by,claimed_at-90000
+        FROM crew_claim WHERE id='{id}';
+      INSERT INTO authority_request(id,kind,role,claim,created_at,not_after,binding,epoch,facts,session,capability)
+      SELECT '{OLD_REQUEST}',kind,role,'{OLD_CLAIM}',created_at-90000,created_at-3600,binding,epoch,facts,session,capability
+        FROM authority_request WHERE id='{approval}';
+      COMMIT;");
+    assert!(Command::new("sqlite3")
+        .args(["-batch", "-bail", "-init", "/dev/null"])
+        .arg(home.join("fleet.sqlite"))
+        .arg(sql)
+        .status()
+        .unwrap()
+        .success());
+    let fixture_file = |name: String, bytes: &[u8]| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(home.join("bindings").join(name))
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+    };
+    fixture_file(format!("{OLD_CLAIM}.token"), synthetic.as_bytes());
+    fixture_file(
+        "hosted-v1.fixture.first-mate.ids".into(),
+        format!("{OLD_CLAIM} {OLD_REQUEST}\n").as_bytes(),
+    );
+    let expired = hosting()
+        .await
+        .unwrap()
+        .recover_published("first-mate", OLD_CLAIM, OLD_REQUEST)
+        .await
+        .err()
+        .unwrap();
+    assert!(matches!(
+        expired,
+        Outcome::Closed {
+            state: RequestState::Expired,
+            receipt: None,
+            ..
+        }
+    ));
+    duplicate().await;
+    assert_eq!(
+        hosting()
+            .await
+            .unwrap()
+            .finalize_expired_exit("first-mate", OLD_CLAIM, &approval)
+            .await,
+        Outcome::Changed
+    );
+    duplicate().await;
+    let decided = hosting()
+        .await
+        .unwrap()
+        .finalize_expired_exit("first-mate", OLD_CLAIM, OLD_REQUEST)
+        .await;
+    assert!(matches!(
+        decided,
+        Outcome::Closed {
+            state: RequestState::Expired,
+            receipt: Some(_),
+            ..
+        }
+    ));
+    assert_eq!(direct.reconcile(OLD_REQUEST).await, decided);
+    assert_eq!(direct.reconcile(&approval).await, receipt);
+    assert_eq!(
+        hosting().await.unwrap().reservation("first-mate").unwrap(),
+        None
+    );
 
     let next = direct
         .hosting()

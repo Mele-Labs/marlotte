@@ -265,6 +265,52 @@ impl<'a> Hosting<'a> {
         file.release(&self.0.ship, role, claim, request)
     }
 
+    /// Only after independent confirmation of exit. A read can report expiry
+    /// before the Engine has recorded a receipt. Ask the existing owner-only
+    /// exit operation to finalize that deadline. Always read back the exact
+    /// result before releasing the reservation. Never run this on startup
+    /// merely because a credential lock is available.
+    pub async fn finalize_expired_exit(self, role: &str, claim: &str, request: &str) -> Outcome {
+        let file = match Pending::published(self.0.client.home(), &self.0.ship, role, claim) {
+            Ok(file) => file,
+            Err(e) => return e,
+        };
+        if let Err(e) = file.require_reservation(&self.0.ship, role, claim, request) {
+            return e;
+        }
+        let expected = Some((claim, request));
+        match self.resolve(role, &file, expected).await {
+            Err(Outcome::Closed {
+                state: RequestState::Expired,
+                receipt: None,
+                ..
+            }) => {}
+            Err(e) => return e,
+            Ok(_) => return Outcome::Changed,
+        }
+        let input = WithdrawHosted {
+            scope: Scope {
+                ship: self.0.ship.clone(),
+            },
+            role: role.into(),
+            claim: claim.into(),
+            request: request.into(),
+        };
+        let _ = self
+            .0
+            .call::<CrewWithdrawHosted>(&input, Some(format!("exit-{claim}")))
+            .await;
+        match self.resolve(role, &file, expected).await {
+            Err(result) if terminal(&result, request) => {
+                if let Err(e) = file.release(&self.0.ship, role, claim, request) {
+                    return e;
+                }
+                result
+            }
+            _ => Outcome::Unknown,
+        }
+    }
+
     /// Read only. The caller must establish the fate of the original child
     /// independently before reporting an exit. Absence does not mean failure.
     pub async fn recover_launch(self, role: &str) -> Result<HostedExit<'a>, Outcome> {
