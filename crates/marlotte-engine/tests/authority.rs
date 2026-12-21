@@ -1157,3 +1157,42 @@ fn failed_listener_writes_do_not_leave_a_phantom_listener_or_false_since_time() 
     assert_eq!(roster()["listening"], false);
     assert!(roster()["since"].is_null());
 }
+
+#[test]
+fn done_pages_are_stable_when_a_new_use_shares_the_same_second() {
+    let h = Home::new();
+    let (_, _, mate) = h.crew("first-mate", "fm");
+    let add = |key: &str| ok(h.call(&mate, "voyage.record", record(key,"done"), Some(key)));
+    for i in 0..101 {
+        add(&format!("use{i}"));
+    }
+    let first = ok(h.call(&mate, "authority.done", json!({}), None));
+    assert_eq!(first["entries"].as_array().unwrap().len(),100);
+    assert!(first["cursor"].is_number());
+    add("later");
+    let second = ok(h.call(&mate, "authority.done", json!({"cursor":first["cursor"]}), None));
+    assert_eq!(second["entries"].as_array().unwrap().len(),1);
+    assert_eq!(second["entries"][0]["scope"], "voyage:use0");
+    assert!(second.get("cursor").is_none());
+}
+
+#[test]
+fn legacy_roster_recovers_only_connection_times_supported_by_retained_events() {
+    let h = Home::new();
+    let (_, binding, _) = h.crew("first-mate", "fm");
+    for open in [true, false, true, false] {
+        h.clock.advance(time::Duration::seconds(5));
+        h.engine.listening(&binding, open).unwrap();
+    }
+    let owner = h.owner();
+    let before = ok(h.call(&owner,"crew.roster",json!({}),None));
+    h.db().execute("DELETE FROM meta WHERE key LIKE 'crew.%'", []).unwrap();
+    drop(h.engine);
+    let engine = Engine::open_with_clock(h.dir.path(), h.clock.clone()).unwrap();
+    let after = ok(engine.dispatch(Call::new("crew.roster",json!({})),&owner));
+    assert_eq!(after,before);
+    h.clock.advance(time::Duration::seconds(5));
+    engine.listening(&binding,true).unwrap();
+    let next = ok(engine.dispatch(Call::new("crew.roster",json!({})),&owner));
+    assert_eq!(next["roles"][0]["last_reconnect_at"],next["as_of"]);
+}

@@ -25,9 +25,9 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
         .collect();
     #[cfg(not(crew_messaging))]
     assert!(crew.is_empty(), "{crew:?}");
-    // A `crew_messaging` build serves crew registration, and none of the offline host's operations.
+    // A `crew_messaging` build serves crew registration and the roster, and none of the offline host's operations.
     #[cfg(crew_messaging)]
-    assert_eq!(crew, ["crew.roles", "crew.register", "crew.claim", "crew.bind", "crew.release"]);
+    assert_eq!(crew, ["crew.roles", "crew.register", "crew.claim", "crew.bind", "crew.release", "crew.roster"]);
     for op in [
         "list",
         "set",

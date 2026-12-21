@@ -631,6 +631,8 @@ operation!(
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ListDone {
+    /// Continue before this log position with the same filters. Newer uses cannot shift a page.
+    pub cursor: Option<u64>,
     pub ship: Option<String>,
     /// Inclusive RFC 3339 lower bound on use time. Re-read outstanding external uses to reconcile them.
     pub since: Option<String>,
@@ -662,6 +664,9 @@ pub struct DoneEntry {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DoneList {
+    /// Absent at the end of the matching history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<u64>,
     pub as_of: String,
     pub entries: Vec<DoneEntry>,
 }

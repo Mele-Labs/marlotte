@@ -1,5 +1,5 @@
 //! A-011 desktop reads. Neither an asserted app identity nor a display name confers authority.
-use super::{auths, need_party, outcome_as_of, parse_time};
+use super::{auths, need_party, outcome_as_of, parse_time, PAGE};
 use crate::{
     clock::rfc3339,
     engine::Ctx,
@@ -14,6 +14,11 @@ use rusqlite::{params, OptionalExtension};
 
 pub(crate) fn done(ctx: &mut Ctx<'_>, input: ListDone) -> Result<DoneList, EngineError> {
     let role = need_party(ctx, "authority.done")?.map(|r| r.id);
+    let before = input
+        .cursor
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| EngineError::bad_input("cursor", "Expected a log position."))?;
     let since = input
         .since
         .as_deref()
@@ -25,18 +30,28 @@ pub(crate) fn done(ctx: &mut Ctx<'_>, input: ListDone) -> Result<DoneList, Engin
     let mut stmt = ctx
         .db
         .prepare(
-            "SELECT l.at, r.ship, l.data, u.id, rc.outcome FROM authority_log l
+            "SELECT l.at, r.ship, l.data, u.id, rc.outcome, l.seq FROM authority_log l
          JOIN crew_role r ON r.id=l.role
          LEFT JOIN receipts rc ON rc.id=l.receipt
          LEFT JOIN authority_use u ON u.receipt=l.receipt AND u.role=l.role
          WHERE l.kind='authority.used' AND json_extract(l.data,'$.rule.mode')='notify'
            AND (?1 IS NULL OR r.ship=?1) AND (?2 IS NULL OR l.role=?2) AND (?3 IS NULL OR l.at>=?3)
-         ORDER BY l.at DESC,l.seq DESC",
+           AND (?4 IS NULL OR l.seq<?4)
+         ORDER BY l.seq DESC LIMIT ?5",
         )
         .internal()?;
-    let mut rows = stmt.query(params![input.ship, role, since]).internal()?;
+    let mut rows = stmt
+        .query(params![input.ship, role, since, before, PAGE + 1])
+        .internal()?;
     let mut entries = Vec::new();
+    let mut last = None;
+    let mut cursor = None;
     while let Some(row) = rows.next().internal()? {
+        if entries.len() == PAGE as usize {
+            cursor = last;
+            break;
+        }
+        last = Some(row.get(5).internal()?);
         let data: AuthorityUsedData =
             serde_json::from_str(&row.get::<_, String>(2).internal()?).internal()?;
         let external_use: Option<String> = row.get(3).internal()?;
@@ -67,6 +82,7 @@ pub(crate) fn done(ctx: &mut Ctx<'_>, input: ListDone) -> Result<DoneList, Engin
         });
     }
     Ok(DoneList {
+        cursor,
         as_of: rfc3339(now),
         entries,
     })

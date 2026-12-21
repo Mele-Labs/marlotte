@@ -592,6 +592,27 @@ pub(crate) fn record_listening(
 
 /// On start, no stream is open: records `listening: false` once for each binding last recorded as listening.
 pub(crate) fn nobody_listening(conn: &mut Connection, now: time::OffsetDateTime) -> Result<(), EngineError> {
+    // Older builds kept only events. A close proves an earlier open even
+    // if its matching open was swept. Never infer an unavailable timestamp.
+    let tx = conn.transaction().internal()?;
+    tx.execute_batch(
+        "WITH legacy AS (
+             SELECT b.id AS binding, e.seq, e.at, json_extract(e.data,'$.listening') AS opened,
+                    row_number() OVER (PARTITION BY b.id ORDER BY e.seq) AS position
+             FROM events e JOIN crew_binding b ON b.id=json_extract(e.data,'$.binding')
+             WHERE e.type='crew.listening' AND b.ended_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM meta WHERE key='crew.'||b.id||'.opened')
+         ), latest AS (
+             SELECT binding, max(seq) AS last_seq,
+                    max(CASE WHEN opened=1 AND position>1 THEN seq END) AS reconnect_seq
+             FROM legacy GROUP BY binding
+         )
+         INSERT OR IGNORE INTO meta(key,value)
+         SELECT 'crew.'||binding||'.opened',1 FROM latest
+         UNION ALL SELECT 'crew.'||binding||'.changed',at FROM latest JOIN events ON seq=last_seq
+         UNION ALL SELECT 'crew.'||binding||'.reconnect',at FROM latest JOIN events ON seq=reconnect_seq;"
+    ).internal()?;
+    tx.commit().internal()?;
     let mut listening: Vec<String> = conn
         .prepare(
             "SELECT json_extract(data, '$.binding') FROM events
