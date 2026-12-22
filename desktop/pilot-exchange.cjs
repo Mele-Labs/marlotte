@@ -61,4 +61,35 @@ function exchange(turn,child,current,timeout=5000) {
     })
   })
 }
-module.exports={exchange}
+// Capture the original account observation before the picker opens. Main
+// supplies the driver, which owns its fixed arguments and sandbox. Matching
+// a profile is only a veto, never a work grant or a billing decision.
+function profiledDriver(panel,provider,plan,run) {
+  const same=panel.profileCheck(provider)
+  const need=ok=>{if(ok!==true)throw Error('Proposal profile unavailable')}
+  need(typeof same==='function' && same(plan))
+  const context=Object.freeze({binary:plan.binary,cwd:plan.cwd,env:Object.freeze({...plan.env})})
+  let used=false
+  const driver=async turn=>{
+    need(!used)
+    used=true
+    const check=()=>need(!turn.signal.aborted && same(context))
+    check()
+    const guarded=Object.freeze({
+      signal:turn.signal,
+      push:bytes=>turn.push(bytes),
+      send:write=>turn.send(line=>{
+        // Assignment confirmation and source revalidation can outlive
+        // the account check. No await between this check and stdin.
+        check()
+        write(line)
+      }),
+    })
+    const result=await run(guarded,context)
+    check()
+    return result
+  }
+  driver.assertProfile=()=>need(same(context))
+  return Object.freeze(driver)
+}
+module.exports={exchange,profiledDriver}

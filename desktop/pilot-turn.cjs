@@ -228,6 +228,8 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       finished=true
       need(sent && exit?.code===0 && exit.signal===null)
       await pin.confirm()
+      // A profile can change while the Engine reconfirms the assignment.
+      driver.assertProfile?.()
       return turn.close(exit)
     })),
     // Local sample only. The proposal function is supplied by trusted main,

@@ -541,7 +541,7 @@ test('private replay recovery rejects holes, corrupt rows and false Engine ackno
   assert.equal(restore().waiting,-1)
 })
 
-for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','early','missing-ready','invalid-ready','extra-ready','before-selection','directory-change','replaced','stale-assignment','stale-answer']){
+for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','early','missing-ready','invalid-ready','extra-ready','before-selection','directory-change','replaced','stale-assignment','stale-answer','profile-picker','profile-send','profile-return','profile-confirm','profile-clean']){
   test('one-shot proposal via worker pipes · '+mode,{timeout:6000},async t=>{
     const f=fixture(t),{enrolledReview}=require('../pilot-turn.cjs')
     const {connector}=require('../text-connector.cjs')
@@ -551,11 +551,13 @@ for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','canc
     const source=join(f.root,'review-policy.cjs')
     const {original}=require('../pilot-menu.cjs')
     fs.writeFileSync(source,original)
-    let checks=0,previews=0,prompts=0,child,work
+    let checks=0,previews=0,prompts=0,child,work,connected=true
     const journal={pinAssignment(){
       return {...f.pin(),watchWorkspace(valid){assert.ok(valid())},
         async confirm(){
           checks++
+          if(mode==='profile-send' && checks===1)connected=false
+          if(mode==='profile-confirm' && checks===2)connected=false
           if(mode==='directory-change' && checks===1){
             fs.renameSync(cwd,cwd+'-old')
             fs.mkdirSync(cwd,{mode:0o700})
@@ -573,17 +575,26 @@ for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','canc
     }}
     work=enrolledReview(journal,f.choice,{...f.options,task:'Review the sample visibility rule'})
     const stream=connector.session({isolatedWorktree:cwd})
-    const result=work.exchange({relative:'review-policy.cjs',text:original},stream,
-      turn=>run(turn,cwd,mode,c=>{
+    const execute=async turn=>{
+      const exit=await run(turn,cwd,mode,c=>{
         child=c
         if(mode==='cancel')c.once('spawn',()=>work.stop())
-      }),
+      })
+      if(mode==='profile-return')connected=false
+      return exit
+    }
+    const driver=mode.startsWith('profile-')
+      ? require('../pilot-exchange.cjs').profiledDriver({profileCheck:()=>()=>connected},'claude',
+          {binary:'fixture',cwd,env:{}},execute)
+      : execute
+    const result=work.exchange({relative:'review-policy.cjs',text:original},stream,driver,
       async()=>{
+        if(mode==='profile-picker')connected=false
         if(mode==='before-selection')fs.writeFileSync(source,'changed')
         return {canceled:false,filePaths:[source]}
       },
       async(_,p)=>{prompts++;return {response:p.buttons[1]==='Check once'?0:1}})
-    if(mode==='clean'){
+    if(mode==='clean'||mode==='profile-clean'){
       assert.equal((await result).check,'not-run')
       assert.equal(previews,1)
       assert.ok(prompts>=2)
@@ -594,9 +605,9 @@ for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','canc
       const slot=fs.readdirSync(f.host).find(n=>n.startsWith('pilot-'))
       assert.deepEqual(fs.readdirSync(join(f.host,slot)),[])
     }
-    if(mode==='before-selection')assert.equal(child,undefined)
+    if(mode==='before-selection'||mode==='profile-picker')assert.equal(child,undefined)
     else assert.ok(child.exitCode!==null || child.signalCode!==null)
-    if(['directory-change','replaced','stale-assignment','cancel','early','missing-ready','invalid-ready','extra-ready'].includes(mode))
+    if(['profile-send','directory-change','replaced','stale-assignment','cancel','early','missing-ready','invalid-ready','extra-ready'].includes(mode))
       assert.equal(child.stdin.bytesWritten,0)
     else if(child)assert.ok(child.stdin.bytesWritten>0)
     assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)

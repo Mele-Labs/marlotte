@@ -167,6 +167,22 @@ for (const provider of ['claude','codex']) {
     assert.equal(host.profileCheck(provider),null)
     assert.equal(await act('check'),true)
     const same = host.profileCheck(provider)
+    const {profiledDriver} = require('../pilot-exchange.cjs')
+    let writes=0,starts=0
+    const driver = profiledDriver(host,provider,plan,async (turn,context)=>{
+      starts++
+      assert.deepEqual(context,plan)
+      assert.ok(Object.isFrozen(context) && Object.isFrozen(context.env))
+      await turn.send(()=>writes++)
+      return {code:0,signal:null}
+    })
+    assert.throws(()=>profiledDriver(host,provider,{...plan,env:{}},()=>{}))
+    const turn = {signal:new AbortController().signal,send:write=>write('synthetic')}
+    await driver(turn)
+    assert.equal(writes,1)
+    await assert.rejects(driver(turn))
+    assert.equal(starts,1)
+    const pending = profiledDriver(host,provider,plan,async turn=>turn.send(()=>writes++))
     assert.equal(same(plan),true)
     for (const delta of [{binary:'/other'},{cwd:profile.home},{env:{}},
       {env:{...env,HOME:'/shared'}},{env:{...env,[key]:profile.home}},
@@ -177,6 +193,8 @@ for (const provider of ['claude','codex']) {
     assert.equal(await act('disconnect'),true)
     assert.equal(await act('check'),true)
     assert.equal(same(plan),false)
+    await assert.rejects(pending(turn))
+    assert.equal(writes,1)
     const replacement = host.profileCheck(provider)
     assert.equal(replacement(plan),true)
     fs.writeFileSync(path.join(profile.config,'changed'),'')
