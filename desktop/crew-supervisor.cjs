@@ -375,6 +375,25 @@ function hostedFile(o, fleetReal) {
   return file
 }
 
+// Pin the private binding by filesystem identity only. Do not open it.
+function bindingStamp(o) {
+  const file = hostedFile(o, checkedHome(o))
+  const st = fs.lstatSync(file, { bigint: true })
+  return [st.dev, st.ino, st.ctimeNs].join(':')
+}
+
+function checkedHome(o) {
+  need(typeof o.fleetHome === 'string' && isAbsolute(o.fleetHome), 'fleet-home')
+  let isDaily, fleetReal
+  try {
+    need(fs.statSync(o.fleetHome).isDirectory(), 'fleet-home')
+    isDaily = daily(o.fleetHome, o.mac)
+    fleetReal = fs.realpathSync(o.fleetHome)
+  } catch (error) { if (error instanceof Refused) throw error; throw new Refused('fleet-home') }
+  need(!isDaily, 'daily-home')
+  return fleetReal
+}
+
 // The role's token: <fleet home>/bindings/<name>.token, never owner.token.
 // Checked by name only; the host does not open it. Returns its real path: the
 // folder's real path and the name, so a missing token still has one.
@@ -628,14 +647,7 @@ function preflight(o) {
   checkPath(o.path)
   need(typeof o.role === 'string' && o.role.length <= 64 && NAME.test(o.role), 'role')
   stage('checkOptions')(o)
-  need(typeof o.fleetHome === 'string' && isAbsolute(o.fleetHome), 'fleet-home')
-  let isDaily, fleetReal
-  try {
-    need(fs.statSync(o.fleetHome).isDirectory(), 'fleet-home')
-    isDaily = daily(o.fleetHome, o.mac)
-    fleetReal = fs.realpathSync(o.fleetHome)
-  } catch (error) { if (error instanceof Refused) throw error; throw new Refused('fleet-home') }
-  need(!isDaily, 'daily-home')
+  const fleetReal = checkedHome(o)
   const tokenReal = checkBindingFile(o, fleetReal)
   need(typeof o.ship === 'string' && NAME.test(o.ship), 'ship')
   need(typeof o.verify === 'function', 'verify')
@@ -741,7 +753,7 @@ function supervisor(options) {
   }
 
   // The reply to crew.roles, read as one identity.
-  function classify(reply) {
+  function classify(reply, preparing) {
     if (!reply || typeof reply !== 'object' || typeof reply.ok !== 'boolean') return { identity: 'engine-not-reached' }
     if (!reply.ok) {
       const why = reply.error && reply.error.reason
@@ -766,14 +778,15 @@ function supervisor(options) {
     // replacement reuses the display name and reports the same holder.
     const roleId = role.role?.id
     if (o.onVerified) {
-      if (known?.roleId && known.roleId !== roleId) return { identity: 'given-away', why: 'moved' }
+      if ((o.expectedRoleId && o.expectedRoleId !== roleId) || (known?.roleId && known.roleId !== roleId)) return { identity: 'given-away', why: 'moved' }
       if (role.role?.kind !== 'role' || typeof roleId !== 'string' || !/^cr_[A-Za-z0-9_-]{1,64}$/.test(roleId) ||
         !/^bd_[A-Za-z0-9_-]{1,64}$/.test(binding) || epoch < 1 || epoch > 0xffffffff ||
         roles.some(r => r !== role && (r?.role?.id === roleId || r?.holder?.binding === binding)) ||
         caller.kind !== 'agent' || caller.id !== o.role + '@' + o.ship || receipt.op !== 'crew.roles' ||
         receipt.v !== 1 || receipt.outcome !== 'ok' || !receipt.id || reply.error ||
         roles.filter(r => r && r.name === o.role && r.ship === o.ship).length !== 1) return { identity: 'not-bound', why: 'refused' }
-      o.onVerified(holder)
+      if (preparing) return { identity: 'bound', roleId, holder }
+      o.onVerified(holder, roleId)
     }
     known = { binding, epoch, roleId: o.onVerified ? roleId : undefined }
     return { identity: 'bound' }
@@ -787,7 +800,7 @@ function supervisor(options) {
     return { identity: 'given-away', why: 'moved' }
   }
 
-  async function probe() {
+  async function probe(preparing = false) {
     if (o.hostedClaim !== undefined) {
       try { hostedFile(o, o.fleetHome) }
       catch { return { identity: 'not-bound', why: 'not-a-file' } }
@@ -803,7 +816,7 @@ function supervisor(options) {
       reply = await Promise.race([o.verify({ bindingFile: o.bindingFile, fleetHome: o.fleetHome }), timeout])
     } catch { return { identity: 'engine-not-reached' } } finally { clearTimeout(timer) }
     if (reply === late) return { identity: 'engine-not-reached', why: 'timeout' }
-    return classify(reply)
+    return classify(reply, preparing)
   }
 
   // For a change seen after the running check may have asked: that check
@@ -965,7 +978,42 @@ function supervisor(options) {
   }
 
   // `resume`, optional: the id of this role's earlier session to continue.
+  let resuming = false, cancelResume = false
   function start({ resume } = {}) {
+    if (child || resuming) return { refused: 'busy' }
+    if (resume !== undefined && o.hostedClaim !== undefined) {
+      resuming = true
+      cancelResume = false
+      return resumeHosted(resume).finally(() => { resuming = false })
+    }
+    return launch(resume)
+  }
+
+  // Before a provider sees the private session ID, verify the saved
+  // appointment with its role credential. This probe cannot activate a
+  // handle or announce a bound session. Launch repeats filesystem checks.
+  async function resumeHosted(resume) {
+    if (!o.onVerified || !o.resumeCurrent) return { refused: 'identity' }
+    let roleId = o.expectedRoleId, stamp
+    try {
+      stamp = bindingStamp(o)
+      if (o.preparedStamp !== undefined && stamp !== o.preparedStamp) return { refused: 'identity' }
+      if (o.expectedBinding) {
+        const result = await probe(true)
+        if (result.identity !== 'bound' || !result.roleId ||
+            cancelResume || o.resumeCurrent(result.roleId, result.holder) !== true) return { refused: 'identity' }
+        roleId = result.roleId
+        known = { ...o.expectedBinding, roleId }
+      } else if (!o.preparedStamp || !roleId || o.resumeCurrent(roleId) !== true) {
+        // Move here creates a new claim. It cannot move a conversation
+        // across registrations or invent a missing historical ID.
+        return { refused: 'identity' }
+      }
+    } catch { return { refused: 'identity' } }
+    return launch(resume, stamp)
+  }
+
+  function launch(resume, stamp) {
     if (child) return { refused: 'busy' }
     let plan
     try { plan = preflight({ ...o, resume }) } catch (error) {
@@ -1004,6 +1052,7 @@ function supervisor(options) {
       // Validation may have preceded asynchronous claim or resume work.
       // Recheck the trusted executable pins immediately before spawning.
       if (o.checkLaunch && o.checkLaunch() !== true) throw Error('Launch refused')
+      if (stamp && (cancelResume || bindingStamp(o) !== stamp)) throw Error('Binding changed')
       c = o.spawn(plan.binary, plan.argv, { cwd: plan.cwd, env: plan.env, shell: false, detached: true, stdio: Array(o.offline && o.offline.mode !== 'turns' ? 4 : 3).fill('pipe') })
     } catch {
       // ENOEXEC and the like throw here, before any process exists.
@@ -1199,6 +1248,7 @@ function supervisor(options) {
   // SIGKILL it after another `grace`, then settle after one more at most.
   // Resolves with how it ended.
   function stop() {
+    if (resuming) cancelResume = true
     if (!child) return Promise.resolve(ended)
     const p = new Promise(r => run.waiters.push(r))
     if (run.stopping || run.done || run.refused || run.settling) return p
@@ -1234,4 +1284,4 @@ function supervisor(options) {
   }
 }
 
-module.exports = { reserveWorktree, INHERIT, GRACE, BRIEFING, supervisor, preflight, redact, Refused, need, readSmall, ownedPrivateDir }
+module.exports = { bindingStamp, reserveWorktree, INHERIT, GRACE, BRIEFING, supervisor, preflight, redact, Refused, need, readSmall, ownedPrivateDir }

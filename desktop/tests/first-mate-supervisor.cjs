@@ -1927,3 +1927,50 @@ test('hosted verification pins the role registration and rejects ambiguous ident
   assert.equal(await h.s.recheck(),'given-away')
   assert.equal(verified,1)
 })
+
+test('hosted resume verifies the saved registration before exposing the conversation to spawn', {skip:process.platform!=='darwin'}, async () => {
+  const hostedClaim = 'cl_resumecheck', resume = '00000000-0000-4000-8000-0000000000f1'
+  const bindingFile = join(t.fleet,'bindings',hostedClaim+'.token')
+  fs.writeFileSync(bindingFile,'synthetic',{mode:0o600,flag:'wx'})
+  try {
+    for(const mode of ['replacement','legacy','moved','owner','ambiguous','epoch','unreachable','stop','refused','file-change','same']){
+      let launches = 0, activations = 0
+      const h = harness({ hostedClaim, bindingFile, offline:{mode:'turns'},
+        expectedRoleId: mode==='legacy' ? undefined : 'cr_fm',
+        expectedBinding:{binding:'bd_fm1',epoch:1},
+        onVerified(){activations++},registerChild:()=>true,onProcess:()=>true,
+        resumeCurrent:(id,holder)=>id==='cr_fm' && holder.binding==='bd_fm1' && mode!=='refused',
+        spawn(binary,argv){launches++;assert.ok(argv.includes(resume));throw Error('stop at spawn')}
+      })
+      const reply=h.reply, row=reply.result.roles[0]
+      reply.receipt.caller.id='first-mate@'+SHIP
+      if(mode==='replacement')row.role.id='cr_other'
+      if(mode==='moved')row.holder.binding='bd_other'
+      if(mode==='owner')reply.receipt.caller.authenticated=true
+      if(mode==='ambiguous')reply.result.roles.push({...row})
+      if(mode==='epoch')row.holder.epoch=reply.receipt.caller.epoch=2
+      if(mode==='unreachable')h.reply=Error('offline')
+      if(mode==='file-change')h.reply=()=>{
+        fs.writeFileSync(bindingFile+'.replacement','replacement',{flag:'wx',mode:0o600})
+        fs.renameSync(bindingFile+'.replacement',bindingFile)
+        return reply
+      }
+      const wait=Promise.withResolvers()
+      if(mode==='stop')h.reply=()=>wait.promise
+      const pending=h.s.start({resume})
+      if(mode==='stop'){
+        assert.deepEqual(h.s.start({resume}),{refused:'busy'})
+        await h.s.stop()
+        wait.resolve(reply)
+      }
+      const out=await pending
+      const allowed=mode==='legacy'||mode==='same'
+      assert.equal(out.refused,allowed||mode==='file-change'?'spawn':'identity',mode)
+      assert.equal(launches,allowed?1:0,mode)
+      assert.equal(activations,0)
+      assert.equal(h.calls.length,1)
+      assert.equal(h.s.identity,null)
+      assert.ok(!fs.existsSync(t.lock))
+    }
+  } finally {fs.unlinkSync(bindingFile)}
+})

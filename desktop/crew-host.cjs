@@ -286,7 +286,14 @@ function open(cfg, options = {}) {
       text(session, 128) && /^[A-Za-z0-9_-]+$/.test(session) &&
       text(claim, 67) && /^cl_[A-Za-z0-9_-]+$/.test(claim) &&
       text(request, 67) && /^rq_[A-Za-z0-9_-]+$/.test(request))
-    return { version, ship, role, session, claim, request, holder: holderOf(row.holder) }
+    // Optional on pre-pin v1 records. A successful authenticated resume
+    // upgrades one when the new session is verified. Never infer it by name.
+    const holder = holderOf(row.holder)
+    if (Object.hasOwn(row.holder, 'roleId')) {
+      need(typeof row.holder.roleId === 'string' && /^cr_[A-Za-z0-9_-]{1,64}$/.test(row.holder.roleId))
+      holder.roleId = row.holder.roleId
+    }
+    return { version, ship, role, session, claim, request, holder }
   }
   function privateFolder() {
     storage?.()
@@ -317,7 +324,7 @@ function open(cfg, options = {}) {
   function remember(r, h) {
     if (r.hosted !== h || !h.active || h.invalid || !h.session || !h.holder || h.saved) return
     const row = checkpoint(r.name, { version: 1, ship: cfg.ship, role: r.name, session: h.session,
-      claim: h.claim, request: h.request, holder: h.holder })
+      claim: h.claim, request: h.request, holder: { ...h.holder, roleId: h.roleId } })
     privateFolder()
     writeJson(file(r.name, 'hosted-session.json'), row)
     h.saved = true
@@ -497,10 +504,27 @@ function open(cfg, options = {}) {
       checkLaunch: hosted ? o.hosting?.checkLaunch : undefined,
       hostedClaim: hosted ? r.claim : undefined,
       expectedBinding: r.hosted?.expected,
-      onVerified: hosted ? holder => {
+      expectedRoleId: r.hosted?.roleId,
+      preparedStamp: r.hosted?.preparedStamp,
+      resumeCurrent: hosted ? (id, holder) => {
+        const h = r.hosted, seat = listed(r.name)
+        if (closed || r.cancelStart || r.sup !== s || !h || h.invalid ||
+            roster.state !== 'ready' || seat?.id !== id || (h.roleId && h.roleId !== id)) return false
+        if (!holder) return !h.expected && !!h.roleId
+        const saved = r.saved?.holder
+        return !!saved && seat.holder?.binding === holder.binding && seat.holder.epoch === holder.epoch &&
+          ['binding','epoch','provider','harness','label','since'].every(k => saved[k] === holder[k])
+      } : undefined,
+      onVerified: hosted ? (holder, roleId) => {
         const h = r.hosted
         if (r.sup !== s || !h?.active || h.invalid) return
-        try { h.holder = holderOf(holder); h.handle.verified?.(h.holder); remember(r, h) }
+        try {
+          need(typeof roleId === 'string' && /^cr_[A-Za-z0-9_-]{1,64}$/.test(roleId) && (!h.roleId || h.roleId === roleId))
+          h.roleId = roleId
+          h.holder = holderOf(holder)
+          h.handle.verified?.(h.holder)
+          remember(r, h)
+        }
         catch { abortStart(r, s); throw Error('Unavailable') }
       } : undefined,
       registerChild: hosted ? pid => r.sup === s && register(r, pid) : undefined,
@@ -727,6 +751,15 @@ function open(cfg, options = {}) {
       r.preparing = iso()
       changed()
       try {
+        if (resume && move) {
+          // A new claim cannot authenticate the previous appointment.
+          // Confirm the same registered role before even requesting a move.
+          const prior = reading
+          await refresh()
+          if (closed || r.cancelStart || read <= prior || read !== reading || roster.state !== 'ready' || !r.saved?.holder.roleId ||
+              r.saved.session !== resume || listed(r.name)?.id !== r.saved.holder.roleId)
+            return { refused: 'identity' }
+        }
         const saved = resume && !move ? r.saved : undefined
         if (resume && !move) need(saved && saved.session === resume)
         const handle = await o.hosting.prepare({ ship: cfg.ship, role: r.name, provider: PROVIDER, harness: HARNESS, label: LABEL, move, resume: !!resume,
@@ -751,10 +784,26 @@ function open(cfg, options = {}) {
         }
         if (saved) need(claim === saved.claim && request === saved.request &&
           expected.binding === saved.holder.binding && expected.epoch === saved.holder.epoch)
-        r.hosted = { handle, claim, request, fresh,
+        r.hosted = { handle, claim, request, fresh, roleId: resume ? r.saved?.holder.roleId : undefined,
           expected: expected && { binding: expected.binding, epoch: expected.epoch } }
         r.claim = claim
-        claimed(r)
+        if (resume) {
+          const stamp = () => require('./crew-supervisor.cjs').bindingStamp({
+            fleetHome: cfg.home, hostedClaim: claim, bindingFile: join(cfg.home, 'bindings', claim + '.token'),
+          })
+          try { r.hosted.preparedStamp = stamp() }
+          catch { await unused(r); return { refused: 'identity' } }
+          // A registration can be replaced while the native claim is being
+          // prepared. A stale or superseded read cannot release the session.
+          await claimed(r)
+          let sameFile = false
+          try { sameFile = r.hosted.preparedStamp === stamp() } catch { /* no longer verifiable */ }
+          if (!sameFile || read <= r.needs || read !== reading || roster.state !== 'ready' ||
+              (move && listed(r.name)?.id !== r.hosted.roleId)) {
+            await unused(r)
+            return { refused: 'identity' }
+          }
+        } else claimed(r)
       } catch { return unavailable(r) }
       if (closed || r.cancelStart) {
         await unused(r)
@@ -1056,12 +1105,12 @@ function open(cfg, options = {}) {
   let reading = 0, read = 0
   function reread(r) {
     r.needs = reading
-    if (!closed) void refresh()
+    if (!closed) return refresh()
   }
   // Our own new claim is in no roster read before it.
   function claimed(r) {
     r.awaiting = true
-    reread(r)
+    return reread(r)
   }
   // Remembers the binding this session was verified with, to tell it later
   // from a replacement's.

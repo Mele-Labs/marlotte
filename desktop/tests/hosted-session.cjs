@@ -22,6 +22,12 @@ async function setup(t, options = {}) {
       if (options.block?.(input)) return { refused: 'may-still-run' }
       await options.ready
       const claim = 'cl_' + input.role, request = 'rq_' + input.role
+      if (input.resume) {
+        fs.mkdirSync(join(dir, 'bindings'), { recursive: true, mode: 0o700 })
+        const file = join(dir, 'bindings', claim + '.token')
+        fs.writeFileSync(file, 'synthetic', {mode: 0o600})
+        options.prepared?.(file)
+      }
       return {
         ...input, claim, request,
         expectedBinding: input.resume ? { binding: 'bd_saved', epoch: 1 } : undefined,
@@ -42,6 +48,7 @@ async function setup(t, options = {}) {
     const s = {
       state: 'starting', pid: options.pid ?? 777,
       async start() {
+        if (options.checkResume && !options.checkResume(o)) return { refused:'identity' }
         if (options.start?.refused) { s.state = 'refused'; return options.start }
         if (options.spawnFailure) return { ok: true }
         if (!(await o.registerChild(s.pid))) { s.stop(); return { refused: 'hosting-unavailable' } }
@@ -53,7 +60,7 @@ async function setup(t, options = {}) {
       },
       identity(identity) { o.onEvent({ kind: 'identity', identity }) },
       verify() { o.onVerified({ binding, epoch: 1, provider: 'Anthropic', harness: 'Claude Code',
-        label: 'Marlotte on this Mac', since: '2026-12-17T12:00:00Z' }) },
+        label: 'Marlotte on this Mac', since: '2026-12-17T12:00:00Z' }, 'cr_' + o.role) },
       init(session = 'saved') { if (!options.delayVerify) s.verify(); o.onEvent({ kind: 'init', mode: 'default', session }) },
       result(usage) { o.onEvent({ kind: 'result', outcome: 'done', usage }) },
       ask() { o.onEvent({ kind: 'permission', id: 'read', tool: 'Read', fields: [] }) },
@@ -82,7 +89,7 @@ async function setup(t, options = {}) {
     registrationTimeout: options.registrationTimeout,
     hosting: options.missing ? undefined : hosting, supervisor, leader: () => 'birth',
     kill(pid, signal) { if (options.kill) return options.kill(pid, signal); throw Object.assign(Error(), { code: 'ESRCH' }) },
-    exec: async args => { commands.push(args); return { ok: true, result: { roles } } },
+    exec: async args => { commands.push(args); options.reading?.(); return { ok: true, result: { roles } } },
     ...(options.now ? { now: options.now } : {}),
   })
   t.after(async () => {
@@ -439,6 +446,7 @@ test('only a verified init and matching holder together create a private checkpo
   assert.equal(fs.statSync(file).mode & 0o777, 0o600)
   assert.deepEqual(Object.keys(row).sort(), ['claim', 'holder', 'request', 'role', 'session', 'ship', 'version'])
   assert.equal(row.holder.binding, 'bd_saved')
+  assert.equal(row.holder.roleId, 'cr_first-mate')
   assert.equal(row.session, 'conversation-1')
   assert.doesNotMatch(JSON.stringify(host.view()), /conversation-1|bd_saved|cl_first-mate|rq_first-mate/)
   await act('stop')
@@ -1259,4 +1267,85 @@ test('an ordinary role message checks the observer again after the binding probe
   assert.equal((await host.act({action:'send',role:'first-mate',text:'private'})).refused,'identity')
   assert.ok(probed)
   assert.ok(!host.view().roles[0].thread.some(row=>row.kind==='you'))
+})
+
+test('Resume checks the saved holder against the current seat and upgrades an older checkpoint privately',async t=>{
+  const first=await setup(t)
+  await first.act('start')
+  first.children[0].spawn();first.children[0].init()
+  await first.host.close()
+  const name='first-mate.hosted-session.json'
+  const original=JSON.parse(fs.readFileSync(join(first.dir,name)))
+  const id=original.holder.roleId
+  for(const mode of ['same','different-id','different-holder','older','move','move-older']){
+    const saved=structuredClone(original)
+    if(mode.endsWith('older'))delete saved.holder.roleId
+    const roster=reviewRoster()
+    if(mode==='different-id'||mode==='move')roster[0].role.id='cr_replaced'
+    const options={roster,record:JSON.stringify(saved),checkResume:o=>{
+      assert.equal(o.expectedRoleId,saved.holder.roleId)
+      const holder={...original.holder}
+      if(mode==='different-holder')holder.since='2026-12-18T00:00:00Z'
+      return o.resumeCurrent(id,holder)
+    }}
+    const again=await setup(t,options)
+    const out=await again.act(mode.startsWith('move')?'claim':'resume')
+    const checkpoint=()=>JSON.parse(fs.readFileSync(join(again.dir,name)))
+    if(mode==='same'||mode==='older'){
+      assert.equal(out.ok,true,mode)
+      assert.deepEqual(checkpoint(),saved)
+      again.children[0].spawn();again.children[0].init()
+      assert.equal(checkpoint().holder.roleId,id)
+    }else{
+      assert.equal(out.refused,'identity',mode)
+      assert.deepEqual(checkpoint(),saved)
+      assert.deepEqual(again.registrations,mode.startsWith('move')?[]:[null])
+    }
+    assert.ok(!JSON.stringify(again.host.view()).includes(id))
+  }
+})
+
+test('Move here refuses a registration replaced during native preparation before constructing the child',async t=>{
+  const roster=reviewRoster()
+  const options={roster}
+  const {act,children,log,registrations,dir}=await setup(t,options)
+  await act('start')
+  children[0].spawn();children[0].init()
+  await act('stop')
+  const file=join(dir,'first-mate.hosted-session.json')
+  const original=fs.readFileSync(file)
+  const gate=Promise.withResolvers()
+  options.ready=gate.promise
+  const moving=act('claim')
+  await tick()
+  assert.equal(log.at(-1),'move')
+  roster[0].role.id='cr_replacement'
+  gate.resolve()
+  assert.equal((await moving).refused,'identity')
+  assert.equal(children.length,1)
+  assert.deepEqual(registrations,[777,null])
+  assert.equal(log.at(-1),'finish')
+  assert.deepEqual(fs.readFileSync(file),original)
+})
+
+for (const mode of ['resume','claim']) test(mode+' rejects binding file replacement during the post-prepare roster read',async t=>{
+  const options={roster:reviewRoster()}
+  const {act,children,registrations,log}=await setup(t,options)
+  await act('start')
+  children[0].spawn();children[0].init()
+  await act('stop')
+  let replaced=false
+  options.prepared=file=>{
+    options.reading=()=>{
+      delete options.reading
+      fs.writeFileSync(file+'.replacement','replacement',{mode:0o600,flag:'wx'})
+      fs.renameSync(file+'.replacement',file)
+      replaced=true
+    }
+  }
+  assert.equal((await act(mode)).refused,'identity')
+  assert.ok(replaced)
+  assert.equal(children.length,1)
+  assert.deepEqual(registrations,[777,null])
+  assert.equal(log.at(-1),'finish')
 })
