@@ -1,7 +1,11 @@
 //! One instance per trusted native window in app main. Drop on window close.
 //! The renderer must never receive the prompt, its ticket, or a way to submit
 //! a decision. Only a native button callback can finish a prompt.
+use crate::enrollment::Role;
 use crate::{comparison_code, Approvals, Choice, Claim, Outcome};
+use marlotte_engine_api::{
+    AuthorityDecide, AuthorityRequests, CatalogueList, CrewBind, NoInput, OpInfo,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -56,6 +60,23 @@ fn display_code(claim: &Claim) -> Option<&str> {
     (claim.can_bind() && comparison_code(code).as_deref() == Some(code)).then_some(code)
 }
 
+// External approval needs a different set of operations from hosted launch.
+// Compare the whole operation description, including version and schemas.
+fn comparison_supported(operations: &[OpInfo]) -> bool {
+    [
+        OpInfo::of::<AuthorityRequests>(),
+        OpInfo::of::<AuthorityDecide>(),
+        OpInfo::of::<CrewBind>(),
+    ]
+    .iter()
+    .all(|expected| {
+        let mut matches = operations
+            .iter()
+            .filter(|op| op.name == expected.name && op.v == expected.v);
+        matches.next() == Some(expected) && matches.next().is_none()
+    })
+}
+
 impl Window {
     pub fn new(client: Approvals) -> Self {
         Self {
@@ -68,9 +89,34 @@ impl Window {
         self.active = None;
     }
 
+    /// For a native entry point opened from one specific enrolled role.
+    /// Both the role and ID must come from the trusted host's roster read.
+    /// A failed or interrupted lookup must also invalidate any older prompt.
+    pub async fn present_for_role(
+        &mut self,
+        role: Role,
+        role_id: &str,
+        request: &str,
+    ) -> Result<Prompt<'_>, Outcome> {
+        self.dismiss();
+        let (catalogue, _) = self.client.call::<CatalogueList>(&NoInput {}, None).await?;
+        if !comparison_supported(&catalogue.operations) {
+            return Err(Outcome::ReviewRequired);
+        }
+        self.select(request, Some((role, role_id))).await
+    }
+
     /// A selection is only a hint. Read all facts from this window's own client.
     pub async fn present(&mut self, request: &str) -> Result<Prompt<'_>, Outcome> {
         self.dismiss();
+        self.select(request, None).await
+    }
+
+    async fn select(
+        &mut self,
+        request: &str,
+        selected: Option<(Role, &str)>,
+    ) -> Result<Prompt<'_>, Outcome> {
         let mut rows = self
             .client
             .outside()
@@ -80,6 +126,21 @@ impl Window {
         let claim = rows.next().ok_or(Outcome::Changed)?;
         if rows.next().is_some() {
             return Err(Outcome::Changed);
+        }
+        if let Some((role, id)) = selected {
+            if claim.0.role.kind != "role"
+                || claim.role() != (id, role.title())
+                || !id.starts_with("cr_")
+                || id.len() <= 3
+            {
+                return Err(Outcome::Changed);
+            }
+            if claim
+                .preview()
+                .is_none_or(|preview| preview.name != role.name())
+            {
+                return Err(Outcome::ReviewRequired);
+            }
         }
         let ticket = Ticket::new()?;
         let Active::Compare(_, claim) =
@@ -157,5 +218,31 @@ impl Window {
             unreachable!()
         };
         self.client.acknowledge(&request, &outcome).await
+    }
+}
+
+#[cfg(test)]
+mod comparison_tests {
+    use super::*;
+
+    #[test]
+    fn require_exact_external_operations_even_when_hosting_is_present() {
+        let full = marlotte_engine_api::catalogue().operations;
+        assert!(comparison_supported(&full));
+        for item in [
+            OpInfo::of::<CrewBind>(),
+            OpInfo::of::<AuthorityRequests>(),
+            OpInfo::of::<AuthorityDecide>(),
+        ] {
+            let mut ops = full.clone();
+            ops.retain(|op| op != &item);
+            assert!(!comparison_supported(&ops));
+            let mut altered = item.clone();
+            altered.mutating = !altered.mutating;
+            ops.push(altered);
+            assert!(!comparison_supported(&ops));
+            ops.push(item);
+            assert!(!comparison_supported(&ops));
+        }
     }
 }
