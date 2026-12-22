@@ -115,7 +115,7 @@ Each is needed before the step named.
 | | Decision | Recommendation | Needed before |
 |---|---|---|---|
 | 1 | Accept this amendment for the `crew_messaging` build only | Accept. Default builds and Nightly wait for A-010's P1 to P6 | Implementation |
-| 2 | Settle what the pilot stands on. The code follows A-011, whose text is marked Accepted on another branch, is missing from this one, and takes effect only once A-010 is accepted. A-010 is still Proposed | Land the A-011 text first. State that A-010 and A-011 govern the pilot build now and that promotion still needs P1 to P6 | Implementation |
+| 2 | Settle what the pilot stands on. The [authority store](../fleet/api.md#crew-authority) implements parts of [A-011](../amendments/A-011-delegated-authority.md). Its guarantees await A-010 acceptance and pilot promotion. A-010 is still proposed | State that A-010 and A-011 govern the pilot build now and that promotion still needs P1 to P6 | Implementation |
 | 3 | Accept that the limit binds the role and not the process while K6 is open | Accept for supervised use on the owner's own Mac. Require P5 before any wider claim | First use |
 | 4 | Accept that a replacement session can read the role's earlier conversation | Accept. For a private subject, register a new role | First use |
 | 5 | Use the present code before P3. It is 32 bits and derived from the claimant's own hash | Accept for the trial if the owner compares the whole claim id as well, which the Engine makes. Require P3 before promotion | First use |
@@ -127,7 +127,7 @@ No schema, stored format or existing operation changes. The limit writes ordinar
 
 ### Shortest safe route to first use
 
-1. Land the A-011 text and record decisions 1 and 2.
+1. Record owner decisions 1 and 2 before implementing the three operations outside tests.
 2. Move the three operations from test code into the `crew_messaging` build, with their existing tests. Add them to `docs/fleet/api.md` and show that the default build lists none of them.
 3. Get an independent review. The change touches authority.
 4. Run the whole sequence on a disposable Engine with synthetic sessions, including a restart, a lost reply and a replacement.
