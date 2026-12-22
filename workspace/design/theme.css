@@ -2955,3 +2955,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-repeat-syntax] [role=status]:not(:empty) { font-weight:600; }
 .development [data-repeat-syntax] small { color:var(--ink-2); }
 .development [data-repeat-syntax] button { background:var(--selection); padding-inline:var(--talk-space-12); border-radius:var(--talk-space-8); }
+
+.development [data-case-results] summary { cursor:pointer; color:var(--primary); padding-block:var(--talk-space-8); }
+.development [data-case-results] ul { padding:0; margin:0; }
+.development [data-case-results] li { display:flex; justify-content:space-between; gap:var(--talk-space-12); padding-block:var(--talk-space-8); border-top:var(--talk-rule) solid var(--divider); overflow-wrap:anywhere; }
+.development [data-case-results] strong { flex:none; font-weight:500; color:var(--ink-2); }
+.development [data-case-results] [data-changed] strong { color:var(--attention); }

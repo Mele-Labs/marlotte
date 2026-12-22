@@ -3,8 +3,8 @@ const test = require('node:test')
 const assert = require('node:assert/strict')
 const { suites } = require('../pilot-suites.cjs')
 const { summary } = require('./fixture-suites.cjs')
-const pass = { name:'Session', passed:2, failed:0, identities:'two' }
-const fail = { ...pass, passed:1, failed:1 }
+const pass = { name:'Session', passed:2, failed:0, identities:'two', outcomes:'11' }
+const fail = { ...pass, passed:1, failed:1, outcomes:'10' }
 function fixture() {
   const pin = { assignment:'a', report:'h', checks:['c'] }
   const f = { current:pin, approvals:0, launches:0, approve:()=>true, execute:()=>[fail] }
@@ -19,7 +19,7 @@ test('failure remains visible after cancellation, interruption and invalid resul
   assert.ok(await f.run())
   const result = () => {
     assert.equal(f.view().runs,1)
-    assert.deepEqual(f.view().latest,[{name:'Session',passed:1,failed:1}])
+    assert.deepEqual(f.view().latest,[fail])
     assert.deepEqual(f.view().original,[pass])
   }
   result()
@@ -86,7 +86,12 @@ test('withdrawal while running aborts the recipe and a late result stays hidden'
 
 test('the runner rejects partial TAP, skipped cases and inconsistent exit codes',()=>{
   const tap = 'ok 1 - first\nnot ok 2 - second\n# tests 2\n# pass 1\n# fail 1\n# skipped 0\n# cancelled 0\n# todo 0\n'
-  assert.equal(summary(tap,1,'session',2).failed,1)
+  const one=summary(tap,1,'session',2)
+  const two=summary(tap.replace('not ok 2','ok 2').replace('ok 1','not ok 1'),1,'session',2)
+  assert.equal(one.failed,1)
+  assert.equal(one.identities,two.identities)
+  assert.deepEqual([one.outcomes,two.outcomes],['10','01'])
+  assert.throws(()=>summary(tap.replace('first','first # SKIP disabled'),1,'session',2))
   assert.throws(()=>summary(tap,0,'session',2))
   for (const bad of [tap.slice(12),tap.replace('skipped 0','skipped 1'),tap.replace('ok 2','ok 1')])
     assert.throws(()=>summary(bad,1,'session',2))
@@ -105,9 +110,10 @@ test('recovery keeps failures, refuses gaps, conflicting records and changed log
   const cfg={home,repo,pilot:{ship,...require('../crew-state.cjs').stage({home,repo,ship})}}
   let log=sha('failure')
   const recipe={pin:{assignment:'a',commits:['rev']},binary:sha('node'),runner:sha('recipe'),
-    archiveHash:sha('source'),original:[pass],localLogs:()=>[log]}
+    archiveHash:sha('source'),original:[pass],localLogs:()=>[log],verifiedLog:()=>log}
   const h=history(cfg,recipe)
   assert.throws(()=>h.save(1,[{...fail,identities:'other'}]))
+  for(const outcomes of [undefined,'1','00','11','0x']) assert.throws(()=>h.save(1,[{...fail,outcomes}]))
   h.save(1,[fail])
   assert.throws(()=>h.save(1,[pass]))
   assert.deepEqual(history(cfg,recipe).read([]).latest,[fail])
@@ -123,6 +129,7 @@ test('recovery keeps failures, refuses gaps, conflicting records and changed log
   assert.equal(h.read([record]).recorded,1)
   fs.renameSync(h.local(1),join(base,'aside'))
   assert.deepEqual(h.read([record]).latest,[fail])
+  assert.throws(()=>history(cfg,{...recipe,verifiedLog:()=>sha('other')}).read([record]))
   for(const edit of [{exit:0},{candidate:'other'},{refs:[ref]}])
     assert.throws(()=>h.read([{...record,...edit}]))
   assert.throws(()=>history(cfg,{...recipe,binary:sha('new')}).read([record]))

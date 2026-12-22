@@ -21,12 +21,7 @@ function history(cfg, recipe) {
   function receipt(run,results,logs) {
     need(Array.isArray(results) && results.length===original.length && Array.isArray(logs) &&
       logs.length===original.length && logs.every(x=>/^[a-f0-9]{64}$/.test(x)))
-    const latest = results.map(({name,passed,failed,identities},i)=>{
-      const prev = original[i]
-      need(name===prev.name && identities===prev.identities && Number.isSafeInteger(passed) &&
-        Number.isSafeInteger(failed) && passed>=0 && failed>=0 && passed+failed===prev.passed+prev.failed)
-      return {name,passed,failed,identities}
-    })
+    const latest = Array.from(results,(row,i)=>require('./pilot-suites.cjs').checkedResult(row,original[i]))
     return {version:1,key,run,latest,logs}
   }
   function read(records) {
@@ -48,7 +43,8 @@ function history(cfg, recipe) {
           ref.id===join(cfg.repo,'comparison-'+ref.sha256+'.json'))
         row = readRecord(ref.id,ref)
         need(row && logs.length===original.length && logs.every((r,i)=>
-          r.sha256===row.logs[i] && r.id===join(cfg.repo,'suite-'+r.sha256+'.log')))
+          r.sha256===row.logs[i] && r.id===join(cfg.repo,'suite-'+r.sha256+'.log') &&
+          recipe.verifiedLog(r.id,row.latest[i])===r.sha256))
         need(c.exit===(row.latest.some(r=>r.failed)?1:0))
       }
       if (!c || names.includes(prefix+run+'.json')) {

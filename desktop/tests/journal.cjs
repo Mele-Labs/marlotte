@@ -1375,3 +1375,20 @@ test('multi-file review distinguishes a different failure on rerun and hides all
     assert.equal(snapshot().localChange,undefined)
   } finally {await port.close()}
 })
+
+test('equal suite scores surface changed cases first and escape test titles',async()=>{
+  fixture({entries}); mode('')
+  const {read,port}=await opened()
+  try {
+    const view=structuredClone(read().journal)
+    const files=view.steps.find(s=>s.id==='r1').assignment.files
+    const suite={name:'Example',passed:2,failed:1}
+    files.suites={original:[{...suite,outcomes:'110'}],latest:[{...suite,outcomes:'101'}],
+      labels:[['unchanged','<img src=x>','fixed']],runs:1,recorded:1}
+    const page=()=>stepHTML(view,'r1')
+    assert.match(page(),/2 of 3 passed · 2 changed.*&lt;img src=x&gt;.*Pass → Fail.*fixed.*Fail → Pass.*unchanged/s)
+    assert.doesNotMatch(page(),/<img src=x>|Same results/)
+    files.suites.state='missing'
+    assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;/)
+  } finally {await port.close()}
+})

@@ -11,9 +11,9 @@ type Source = { level: Level | null; by?: string; agent?: boolean; at?: string }
 type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
-type SuiteResult = { name: string; passed: number; failed: number }
+type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
 type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
-type Replay = { changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+type Replay = { labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
@@ -280,6 +280,29 @@ function changeList(s: Replay): string {
     (rest.length ? '<section data-uncited><h3>Outside this replay</h3>' + rest.map(file).join('') + '</section>' : '') + '</details>'
 }
 
+function caseResults(s: Replay): string {
+  const labelsBySuite=s.labels
+  if (!labelsBySuite || s.state==='running') return ''
+  const groups=s.original.map((suite,i)=>{
+    const labels=labelsBySuite[i], before=suite.outcomes, after=s.latest?.[i]?.outcomes
+    if (!labels || !before || before.length!==labels.length || (s.latest && after?.length!==labels.length)) return ''
+    const state=(bit:string)=>bit==='1'?'Pass':'Fail'
+    let changes=0
+    const cases=labels.map((name,j)=>{
+      const changed=!!after && before[j]!==after[j]
+      if (changed) changes++
+      const result=changed && after ? state(before[j])+' → '+state(after[j]) : state(before[j])
+      return {changed,failed:(after ?? before)[j]==='0',html:'<li'+(changed?' data-changed':'')+'><span>'+e(name)+'</span><strong>'+result+'</strong></li>'}
+    })
+    const now=s.latest?.[i] ?? suite
+    const count=now.passed+' of '+labels.length+' passed'
+    const comparison=!after ? '' : changes ? ' · '+changes+' changed since original' : ' · Same results'
+    return '<details data-case-results><summary>'+e(suite.name)+' · '+count+comparison+'</summary><ul>'+
+      cases.sort((a,b)=>Number(b.changed)-Number(a.changed) || Number(b.failed)-Number(a.failed)).map(x=>x.html).join('')+'</ul></details>'
+  })
+  return groups.every(Boolean) ? groups.join('') : ''
+}
+
 function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
   if (!s) return ''
   if (s.state === 'missing') return '<section data-suite-review><h3>Saved test results</h3><p role="status">Replay evidence is missing or changed. Results unavailable.</p></section>'
@@ -297,11 +320,12 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     : i === s.index ? '<span data-running-suite>Running</span>' : 'Finished'
   const rows = s.original.map((r,i) => '<tr><th scope="row">' + e(r.name) + '</th><td>' + result(r) +
     '</td>' + (running ? '<td>' + progress(i) + '</td>' : latest ? '<td>' + result(latest[i]) + '</td>' : '') + '</tr>')
+  const cases=caseResults(s)
   return changeList(s) + '<section data-suite-review><h3>Tests on revision ' + e(s.changes?.to ?? '563da5b') + '</h3><div role="status">' +
     (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
-    '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
+    (cases || '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
     (running ? '<th scope="col">In progress</th>' : latest ? '<th scope="col">Run ' + s.runs + '</th>' : '') +
-    '</tr></thead><tbody>' + rows.join('') + '</tbody></table>' +
+    '</tr></thead><tbody>' + rows.join('') + '</tbody></table>') +
     (outside ? '<small>' + outside + ' files outside this replay · Native checks and scripts</small>' : '') +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
     (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +

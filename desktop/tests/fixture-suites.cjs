@@ -18,7 +18,7 @@ const suites = [
   ['Crew state','crew-state',24],
   ['Agent transport','agent-transport',36],
 ]
-function summary(stdout, code, name, expected) {
+function summary(stdout, code, name, expected, labels) {
   const cases = [...stdout.matchAll(/^(not ok|ok) (\d+) - (.+)$/gm)]
   need(cases.length === expected && cases.every((m,i) => Number(m[2]) === i+1))
   const failed = cases.filter(m => m[1] === 'not ok').length
@@ -26,9 +26,13 @@ function summary(stdout, code, name, expected) {
   for (const [kind,n] of Object.entries({tests:expected,pass:passed,fail:failed,skipped:0,cancelled:0,todo:0}))
     need(stdout.split('\n').filter(line => line === '# '+kind+' '+n).length === 1)
   need(code === (failed ? 1 : 0))
-  return { name, passed, failed, identities: sha(JSON.stringify(cases.map(m => m[3]))) }
+  const titles = cases.map(m => m[3])
+  need(titles.every(t=>t.length<=512 && !/\s# (?:SKIP|TODO)\b/i.test(t)))
+  labels?.push(titles)
+  return { name, passed, failed, identities: sha(JSON.stringify(titles)),
+    outcomes: cases.map(m=>m[1]==='ok'?'1':'0').join('') }
 }
-async function execute({ base, node, binary, archive, signal, confirm, save, progress }) {
+async function execute({ base, node, binary, archive, signal, confirm, save, progress, labels }) {
   need(/^\/private\/tmp\/d21-crew-[\w-]+$/.test(base) && fs.realpathSync(base) === base)
   need(sha(archive) === archiveHash)
   const work = fs.mkdtempSync(join(base,'suite-'))
@@ -53,7 +57,7 @@ async function execute({ base, node, binary, archive, signal, confirm, save, pro
       code = 1
     }
     signal.throwIfAborted()
-    const row = summary(stdout,code,name,count)
+    const row = summary(stdout,code,name,count,labels)
     save(slug,stdout,row)
     results.push(row)
   }
@@ -62,8 +66,10 @@ async function execute({ base, node, binary, archive, signal, confirm, save, pro
 }
 const names = ['hosted-session','crew-state','agent-transport']
 function localLogs(base,run,rows) {
-  return names.map((suite,i)=>{
-    const fd = fs.openSync(join(base,'run-'+run+'-'+suite+'.log'),
+  return names.map((suite,i)=>verifiedLog(join(base,'run-'+run+'-'+suite+'.log'),rows[i]))
+}
+function verifiedLog(path,r) {
+    const fd = fs.openSync(path,
       fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
     try {
       const st = fs.fstatSync(fd,{bigint:true})
@@ -71,11 +77,9 @@ function localLogs(base,run,rows) {
       const bytes = Buffer.alloc(Number(st.size))
       assert.equal(fs.readSync(fd,bytes,0,bytes.length,0),bytes.length)
       assert.equal(fs.fstatSync(fd,{bigint:true}).ctimeNs,st.ctimeNs)
-      const r = rows[i]
       assert.deepEqual(summary(bytes.toString(),r.failed?1:0,r.name,r.passed+r.failed),r)
       return sha(bytes)
     } finally { fs.closeSync(fd) }
-  })
 }
 
 // Called only by the test bootstrap. All inputs originate in the fixed
@@ -84,7 +88,9 @@ function replay(base,trusted,launched,boundary=async()=>{}) {
   need(/^\/private\/tmp\/d21-crew-[\w-]+$/.test(base) && fs.realpathSync(base)===base)
   need(trusted.runner===sha(fs.readFileSync(__filename)) && trusted.archiveHash===archiveHash)
   need(trusted.pin.commits.length===1 && trusted.pin.commits[0]===candidate)
-  return { ...trusted,...require('./pilot-suite-history.cjs'),controller:require('./pilot-suites.cjs').suites,
+  need(trusted.labels.length===trusted.original.length && trusted.labels.every((titles,i)=>
+    sha(JSON.stringify(titles))===trusted.original[i].identities))
+  return { ...trusted,verifiedLog,...require('./pilot-suite-history.cjs'),controller:require('./pilot-suites.cjs').suites,
     localLogs:(run,rows)=>localLogs(base,run,rows),async execute(signal,confirm,progress,run) {
       const archive=fs.readFileSync(join(base,'snapshot.tar'))
       need(sha(archive)===archiveHash)

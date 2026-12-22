@@ -47,7 +47,8 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
     commits:[candidate]},refs,'report').id
   const pin = {voyage:slug,revision:1,step:'identity',assignment,report,commits:[candidate],files:pairs(refs),checks:[]}
   const groups = [[0,5],[1,2,6],[3,4,7]]
-  const original = await execute({base,node,binary,archive,signal:new AbortController().signal,confirm:()=>{},
+  const labels = []
+  const original = await execute({labels,base,node,binary,archive,signal:new AbortController().signal,confirm:()=>{},
     save(suite,stdout,row) {
       assert.equal(row.failed,0)
       const log = suite+'.log'
@@ -64,7 +65,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   for (const file of ['fixture-pilot','fixture-suites','suite-exercise'])
     fs.copyFileSync(join(__dirname,file+'.cjs'),join(src,file+'.cjs'))
   const capture = process.env.SUITE_CAPTURE === '1'
-  const trusted = {node,binary,pin,original,changes:comparison(paths,groups),archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
+  const trusted = {node,binary,pin,original,labels,changes:comparison(paths,groups),archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
   const entry = fs.readFileSync(join(__dirname,'review-window.cjs'),'utf8')
     .replace('.install(pkg.base)', ()=>'.install(pkg.base,'+JSON.stringify(trusted)+')')
   fs.writeFileSync(join(src,'exercise.cjs'),entry,{flag:'wx'})
@@ -238,6 +239,12 @@ async function drive({win,run,click,until,visible,shot,base}) {
     await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
     assert.equal(await run('document.body.innerText.includes("4 checks passed")'),false)
     await shot('restored')
+    assert.equal(await run(section+'.querySelectorAll("[data-case-results] li").length'),140)
+    await click('[data-case-results] summary')
+    await run('document.querySelector("[data-case-results]").scrollIntoView({block:"start",behavior:"instant"})')
+    assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'),true)
+    await shot('cases')
+    await click('[data-case-results] summary')
     const repo = join(base,'repo')
     const path = join(repo,fs.readdirSync(repo).find(n=>n.startsWith('suite-') && n.endsWith('.log')))
     const contents = fs.readFileSync(path)
@@ -249,6 +256,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
         await click(compare)
         await until(()=>says('Results unavailable'),'invalid replay')
         assert.equal(await visible(button),false)
+        assert.equal(await run('document.querySelectorAll("[data-case-results]").length'),0)
         assert.equal(await says('140 of 140 passed'),false)
         if (missing) {
           await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
@@ -276,13 +284,20 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await shot('running')
   for(let i=0;i<300 && !await says('Local run 1');i++) await new Promise(r=>setTimeout(r,100))
   assert.ok(await says('140 of 140 passed'))
-  assert.deepEqual(await run('Array.from('+section+'.querySelectorAll("tbody tr"),r=>Array.from(r.cells,c=>c.textContent))'),
-    [['Hosted session','80 passed','80 passed'],['Crew state','24 passed','24 passed'],['Agent transport','36 passed','36 passed']])
+  assert.deepEqual(await run('Array.from('+section+'.querySelectorAll("[data-case-results] summary"),r=>r.textContent)'),
+    ['Hosted session · 80 of 80 passed · Same results','Crew state · 24 of 24 passed · Same results',
+      'Agent transport · 36 of 36 passed · Same results'])
   assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'),true)
   assert.equal(launches,1)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
   await shot('results')
-  await pause(4000)
+  await pause(3500)
+  if (capture) {
+    await click('[data-case-results] summary')
+    await run('document.querySelector("[data-case-results]").scrollIntoView({block:"start",behavior:"instant"})')
+    await pause(3700)
+    await click('[data-case-results] summary')
+  }
   clearInterval(timer)
   if (process.argv.includes('--crash-after-run')) process.kill(process.pid,'SIGKILL')
   if (inline) await click('[data-plan] [data-open-step="identity"]')

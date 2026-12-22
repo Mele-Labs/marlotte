@@ -15,6 +15,16 @@ async function approve(sender, signal) {
   })
   return decision.response === 1 && !signal.aborted && !win.isDestroyed() && win.webContents === sender
 }
+// A suite score alone cannot identify a different failure at the same count.
+function checkedResult(row, original) {
+  const {name,passed,failed,identities,outcomes} = row
+  if (identities!==original.identities || name!==original.name ||
+      !Number.isSafeInteger(passed) || !Number.isSafeInteger(failed) || passed<0 || failed<0 ||
+      passed+failed!==original.passed+original.failed || typeof outcomes!=='string' ||
+      outcomes.length!==passed+failed || /[^01]/.test(outcomes) ||
+      outcomes.split('1').length-1!==passed) throw Error('Incomplete suite result')
+  return {name,passed,failed,identities,outcomes}
+}
 function suites(recipe, current, refresh, notify, ask = approve, history) {
   const { original, pin } = recipe
   let ticket, active, last, completed, runs = 0
@@ -53,7 +63,7 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
     missing = !restore()
     if (missing) return { original, state:'missing', runs:0 }
     if (!active && !ticket) ticket = 'suites-' + randomUUID()
-    return { ticket, changes:recipe.changes, original, runs, recorded, latest: completed, ...last }
+    return { ticket, changes:recipe.changes, labels:recipe.labels, original, runs, recorded, latest: completed, ...last }
   }
   async function run(sender, key) {
     if (!ticket || key !== ticket || active || !valid() || !restore()) return false
@@ -84,11 +94,7 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
       }, next)
       await confirm()
       if (!Array.isArray(results) || results.length !== original.length) throw Error()
-      const latest = Array.from(results, ({name, passed, failed, identities}, i) => {
-        if (identities !== original[i].identities || name !== original[i].name || !Number.isSafeInteger(passed) || !Number.isSafeInteger(failed) ||
-            passed < 0 || failed < 0 || passed + failed !== original[i].passed + original[i].failed) throw Error()
-        return { name, passed, failed }
-      })
+      const latest = Array.from(results,(row,i)=>checkedResult(row,original[i]))
       history?.save(next,results)
       runs++
       completed = latest
@@ -105,4 +111,4 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
   }
   return { project, run, update, invalidate, busy: () => !!active }
 }
-module.exports = { suites }
+module.exports = { suites, checkedResult }
