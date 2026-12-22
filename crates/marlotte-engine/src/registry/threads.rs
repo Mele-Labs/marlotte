@@ -637,3 +637,6 @@ pub(crate) fn nobody_listening(conn: &mut Connection, now: time::OffsetDateTime)
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod guarded_post;
