@@ -15,6 +15,7 @@
 //! | `replace-during-post` | `ARMED`. A second session is bound just before the next new guarded post commits |
 //! | `replace` | `REPLACED <entry>`. A second session is bound now |
 //! | `answer` | `ANSWERED <message>`. The holder read the owner's last request and posted [`ANSWER`] in reply |
+//! | `restart` | `REOPENED <entry>`. Drop the Engine, reopen its store and subscribe again |
 //! | `finish` | `DONE {"owner":n,"engineer":n,"replaced":bool}`, the messages stored from each, and the test ends |
 //!
 //! `answer` is `REFUSED answer` unless the owner's last request succeeded and is unanswered. The holder is replaced
@@ -167,15 +168,47 @@ impl Harness {
 
 fn serve(pipe: &mut Pipe) {
     let mut harness = Harness::new();
+    let mut notifier = notify(&harness.f.engine);
+    (pipe.write)(format!("SEAT {}", harness.f.seat()));
+    for _ in 0..LINES {
+        let line = (pipe.read)();
+        if matches!(line.trim(), "finish" | "restart") {
+            if let Some(stop) = notifier.take() {
+                stop(&harness.f.engine);
+            }
+            if line.trim() == "finish" {
+                return (pipe.write)(format!("DONE {}", harness.done()));
+            }
+            let before = harness.f.seat();
+            let count = harness.f.messages();
+            drop(harness.f.engine);
+            // Only this test's fresh TempDir. Remove the generated file unread,
+            // as in Fixture::another, and restore the synthetic owner identity.
+            std::fs::remove_file(harness.f.dir.path().join("private/owner.token")).unwrap();
+            let engine = Engine::open(harness.f.dir.path()).unwrap().serving::<PostToHolder>(post_to_holder);
+            harness.f.engine = authority::with_messaging_limits(engine);
+            harness.f.know_owner();
+            assert_eq!(harness.f.seat(), before);
+            assert_eq!(harness.f.messages(), count);
+            notifier = notify(&harness.f.engine);
+            (pipe.write)(format!("REOPENED {}", harness.f.seat()));
+            continue;
+        }
+        (pipe.write)(harness.line(line.trim()));
+    }
+    panic!("the owner sent more than {LINES} lines");
+}
+
+fn notify(engine: &Engine) -> Option<impl FnOnce(&Engine)> {
     // The Electron rehearsal uses real post-commit notifications. Only a
     // thread id crosses the test pipe. No hint is a message or a receipt.
-    let notifier = if std::env::var("MARLOTTE_GUARDED_POST").as_deref() == Ok("1")
+    if std::env::var("MARLOTTE_GUARDED_POST").as_deref() == Ok("1")
         && std::env::var("MARLOTTE_DIALOGUE_WAKE").as_deref() == Ok("1")
     {
         // Never wait for a pipe reader while holding the Engine store lock.
         // The bounded script permits at most one notification per command.
         let (to, from) = channel::<String>();
-        let subscription = harness.f.engine.subscribe(move |event| {
+        let subscription = engine.subscribe(move |event| {
             if event.kind == "thread.posted" && event.data["to"] == json!(["owner"]) {
                 to.send(event.data["thread"].as_str().unwrap().to_owned()).unwrap();
             }
@@ -186,23 +219,13 @@ fn serve(pipe: &mut Pipe) {
                 std::io::stdout().flush().unwrap();
             }
         });
-        Some((subscription, worker))
+        Some(move |engine: &Engine| {
+            engine.unsubscribe(subscription.id);
+            worker.join().unwrap();
+        })
     } else {
         None
-    };
-    (pipe.write)(format!("SEAT {}", harness.f.seat()));
-    for _ in 0..LINES {
-        let line = (pipe.read)();
-        if line.trim() == "finish" {
-            if let Some((subscription, worker)) = notifier {
-                harness.f.engine.unsubscribe(subscription.id);
-                worker.join().unwrap();
-            }
-            return (pipe.write)(format!("DONE {}", harness.done()));
-        }
-        (pipe.write)(harness.line(line.trim()));
     }
-    panic!("the owner sent more than {LINES} lines");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -313,8 +336,10 @@ fn a_lost_reply_and_a_restart_leave_one_post_and_one_answer() {
         // The owner process drops this reply and ends. The Engineer answers before the next one starts.
         let lost = owner.post(&view, "draft-1");
         assert_eq!(lost["ok"], true, "{lost}");
+        assert!(owner.say("restart").starts_with("REOPENED "));
         let answer = owner.say("answer").strip_prefix("ANSWERED ").unwrap().to_owned();
 
+        assert!(owner.say("restart").starts_with("REOPENED "));
         let restarted = owner.attach();
         assert_eq!((&restarted.thread, &restarted.expected), (&view.thread, &view.expected));
         let found = owner.read("threads.read", json!({"thread":restarted.thread,"key":"draft-1"}));

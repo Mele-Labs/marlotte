@@ -33,7 +33,7 @@ async function run() {
     if (line.startsWith('WAKE ')) {
       wakes++
       if (connected) events.emit('posted',line.slice(5))
-    } else if (/^(SEAT|RESULT|ANSWERED|DONE|REFUSED) /.test(line)) {
+    } else if (/^(SEAT|REOPENED|RESULT|ANSWERED|DONE|REFUSED) /.test(line)) {
       const next = waiting.shift()
       assert.ok(next,'Unexpected Engine line')
       next(line)
@@ -186,14 +186,19 @@ async function run() {
     assert.equal(lookups,2)
     assert.equal(posts,2)
     assert.equal(wakes,1)
-    // Deliberately drop the second hint. A new subscription must fetch
-    // committed history even when the dropped hint never arrives again.
+    // The desktop stays open. Drop the actual disposable Engine before
+    // the response and again after its notification misses the desktop.
+    // Only the connection signals are injected here.
+    await evaluate(field+'.focus()')
+    await wc.insertText('Can you confirm the merge order?')
     connected = false
     events.emit('connection',false)
     assert.equal(await evaluate('window.offlineVoyage.crew.read().then(r=>r.state)'),'unavailable')
+    assert.deepEqual(JSON.parse(await ask('restart','REOPENED ')),seat)
     await ask('answer','ANSWERED ')
     for (let n=0;wakes<2 && n<100;n++) await sleep(10)
     assert.equal(wakes,2)
+    assert.deepEqual(JSON.parse(await ask('restart','REOPENED ')),seat)
     connected = true
     events.emit('connection',true)
     await until(box+'?.querySelectorAll("[data-exchange] p").length===4','missed reply on reconnect')
@@ -201,8 +206,7 @@ async function run() {
     await until(box+'.innerText.includes("Merge the API change first")','follow-up response')
     const finalRect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
     fs.writeFileSync(join(base,'reconnected.png'),(await wc.capturePage(finalRect)).toPNG())
-    await evaluate(field+'.focus()')
-    await wc.insertText('Can you confirm the merge order?')
+    assert.equal(await evaluate(field+'.value'),'Can you confirm the merge order?')
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until('!'+box+'.querySelector("[data-keep-draft]").hidden','unknown confirmation')
     assert.equal(lookups,3)
@@ -239,7 +243,7 @@ async function run() {
     assert.equal(events.listenerCount('posted'),0)
     assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3,replaced:false})
     assert.equal((await exited)[0],0)
-    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, reconnect and focus recovery')
+    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, two Engine reopens, reconnect and focus recovery')
   } finally {
     host?.close()
     win?.destroy()
