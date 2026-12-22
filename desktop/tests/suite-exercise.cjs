@@ -7,7 +7,7 @@ const cp = require('node:child_process')
 const { once } = require('node:events')
 const { candidate, execute, sha, archiveHash } = require('./fixture-suites.cjs')
 
-async function stage({base,repo,env,slug,cli,home,electron,call,record,dir}) {
+async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart}) {
   const archive = cp.execFileSync('/usr/bin/git',['archive',candidate,'desktop'],{maxBuffer:64*1024*1024})
   assert.equal(sha(archive),archiveHash)
   const node = fs.realpathSync(process.execPath), binary = sha(fs.readFileSync(node))
@@ -44,13 +44,58 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir}) {
   for (const file of ['fixture-pilot','fixture-suites','suite-exercise'])
     fs.copyFileSync(join(__dirname,file+'.cjs'),join(src,file+'.cjs'))
   const capture = process.env.SUITE_CAPTURE === '1'
+  const trusted = {node,binary,pin,original,archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
   const entry = fs.readFileSync(join(__dirname,'review-window.cjs'),'utf8')
-    .replace('.install(pkg.base)', '.install(pkg.base,'+JSON.stringify({node,binary,pin,original})+')')
+    .replace('.install(pkg.base)', '.install(pkg.base,'+JSON.stringify(trusted)+')')
   fs.writeFileSync(join(src,'exercise.cjs'),entry,{flag:'wx'})
   const before = call('voyage.entries',{voyage:slug}).entries
   assert.equal(before.length,7)
-  const child = cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',
-    '--suite-replay','--phone-review',...(capture ? ['--capture-suites'] : [])],{env,stdio:'inherit',timeout:90000})
+  function launch(profile, ...extra) {
+    return cp.spawn(electron,['--user-data-dir='+dir(profile),join(src,'exercise.cjs'),'--build-marlotte',
+      '--suite-replay','--phone-review',...extra],{env,stdio:'inherit',timeout:90000})
+  }
+  const recovery = process.env.SUITE_RECOVERY === '1'
+  const args = capture ? ['--capture-suites'] : []
+  if (recovery) {
+    fs.writeFileSync(join(base,'run-1-hosted-session.log'),'unfinished',{flag:'wx'})
+    assert.deepEqual(await once(launch('profile',...args,'--crash-after-run'),'exit'),[null,'SIGKILL'])
+    assert.deepEqual(call('voyage.entries',{voyage:slug}).entries,before)
+    assert.deepEqual(await once(launch('local','--check-local'),'exit'),[0,null])
+    const cfg = require(join(src,'package.json')).buildPlan.journal
+    const {history,command} = require('../pilot-suite-history.cjs')
+    const store = history(cfg,{...trusted,localLogs:(run,rows)=>localLogs(base,run,rows)})
+    const interrupted = fs.readdirSync(base).find(n=>n.startsWith('interrupted-'))
+    assert.equal(fs.readFileSync(join(base,interrupted,'run-1-hosted-session.log'),'utf8'),'unfinished')
+    const saved = store.read([])
+    assert.equal(saved.runs,1)
+    const {row,hash} = require('../pilot-evidence.cjs').readRecord(store.local(1),null)
+    assert.deepEqual(row.latest,original)
+    const name = 'comparison-'+hash+'.json'
+    fs.writeFileSync(join(repo,name),JSON.stringify(row),{flag:'wx'})
+    const logs = names.map((suite,i)=>{
+      const bytes = fs.readFileSync(join(base,'run-1-'+suite+'.log'))
+      assert.equal(sha(bytes),row.logs[i])
+      const result = require('./fixture-suites.cjs').summary(bytes.toString(),0,original[i].name,original[i].passed)
+      assert.deepEqual(result,original[i])
+      const path = 'suite-'+row.logs[i]+'.log'
+      fs.writeFileSync(join(repo,path),bytes,{flag:'wx'})
+      return ref(path)
+    })
+    const append = () => write('verification',{assignment,candidate,command,exit_code:0,
+      run_by:'first-mate-codex',independent:false},[ref(name),...logs],'suite-repeat-'+hash)
+    const recorded = append()
+    assert.deepEqual(append(),recorded)
+    assert.equal(recorded.seq,8)
+    const persisted = call('voyage.entries',{voyage:slug}).entries
+    assert.equal(persisted.length,8)
+    assert.deepEqual(persisted.slice(0,7),before)
+    // Withhold the local fallback. Only the Engine and its references remain.
+    fs.renameSync(store.local(1),join(base,'saved-local.json'))
+    await restart()
+    assert.deepEqual(call('voyage.entries',{voyage:slug}).entries,persisted)
+    console.log('PASS · one idempotent comparison persisted through Engine restart')
+  }
+  const child = recovery ? launch('restored','--check-engine') : launch('profile',...args)
   let replaced = false
   const stopped = once(child,'exit')
   const trigger = join(base,'run-2-hosted-session.log')
@@ -67,9 +112,9 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir}) {
   assert.equal(code,0)
   const after = call('voyage.entries',{voyage:slug}).entries
   assert.ok(replaced)
-  assert.equal(after.length,8)
+  assert.equal(after.length,recovery?9:8)
   assert.deepEqual(after.slice(0,7),before)
-  assert.equal(after[7].kind,'assignment')
+  assert.equal(after.at(-1).kind,'assignment')
   assert.ok(!fs.existsSync(join(base,'run-2-crew-state.log')))
   assert.deepEqual(paths.map(ref),refs)
   const repeats = original.map(({name},i) => {
@@ -85,24 +130,48 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir}) {
   console.log('PASS · saved source and seven original Engine entries unchanged')
 }
 
+const names = ['hosted-session','crew-state','agent-transport']
+function localLogs(base,run,rows) {
+  return names.map((suite,i)=>{
+    const fd = fs.openSync(join(base,'run-'+run+'-'+suite+'.log'),
+      fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
+    try {
+      const st = fs.fstatSync(fd,{bigint:true})
+      assert.ok(st.isFile() && st.nlink===1n && st.uid===BigInt(process.getuid()) && st.size<=1048576n)
+      const bytes = Buffer.alloc(Number(st.size))
+      assert.equal(fs.readSync(fd,bytes,0,bytes.length,0),bytes.length)
+      assert.equal(fs.fstatSync(fd,{bigint:true}).ctimeNs,st.ctimeNs)
+      const r = rows[i]
+      assert.deepEqual(require('./fixture-suites.cjs').summary(bytes.toString(),r.failed?1:0,r.name,r.passed+r.failed),r)
+      return sha(bytes)
+    } finally { fs.closeSync(fd) }
+  })
+}
 let asks = 0, launches = 0
 function install(base, trusted) {
   const { dialog, BrowserWindow, app } = require('electron')
   assert.equal(app.isPackaged,false)
+  assert.equal(trusted.runner,sha(fs.readFileSync(join(__dirname,'fixture-suites.cjs'))))
   const journal = require('./journal.cjs')
   const open = journal.open
   dialog.showMessageBox = async (win,options) => {
     assert.equal(win.webContents.getURL(),'development://local/index.html')
     assert.deepEqual(options.buttons,['Cancel','Allow once'])
     assert.equal(options.defaultId,0)
-    return {response:++asks === 1 ? 0 : 1}
+    return {response:++asks === 1 && !process.argv.includes('--check-engine') ? 0 : 1}
   }
   // Simulate focus for the isolated test only.
   BrowserWindow.prototype.isFocused = () => true
-  const suites = { ...trusted, async execute(signal,confirm,progress) {
+  const suites = { ...trusted, localLogs:(run,rows)=>localLogs(base,run,rows), async execute(signal,confirm,progress,run) {
     const archive = fs.readFileSync(join(base,'snapshot.tar'))
     assert.equal(sha(archive),archiveHash)
-    const run = ++launches
+    // Only after approval, preserve incomplete attempts outside the next run.
+    const leftovers = fs.readdirSync(base).filter(n=>names.some(s=>n==='run-'+run+'-'+s+'.log'))
+    if (leftovers.length) {
+      const interrupted = fs.mkdtempSync(join(base,'interrupted-'))
+      for (const n of leftovers) fs.renameSync(join(base,n),join(interrupted,n))
+    }
+    launches++
     const boundary = async () => {
       if (run === 2 && fs.existsSync(join(base,'run-2-hosted-session.log'))) {
         for (let i=0;i<100 && !fs.existsSync(join(base,'replaced'));i++) await new Promise(done=>setTimeout(done,50))
@@ -111,7 +180,7 @@ function install(base, trusted) {
       await confirm()
     }
     return execute({...trusted,base,archive,signal,confirm:boundary,progress,save(name,log) {
-      fs.writeFileSync(join(base,'run-'+run+'-'+name+'.log'),log,{flag:'wx'})
+      fs.writeFileSync(join(base,'run-'+run+'-'+name+'.log'),log,{flag:'wx',flush:true})
     }})
   }}
   journal.open = (pkg,handle,broadcast,options) => open(pkg,handle,broadcast,{...options,suites})
@@ -141,6 +210,48 @@ async function drive({win,run,click,until,visible,shot,base}) {
   const button = '[data-suite-review] button'
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')
   await until(()=>visible(button),'test action')
+  if (process.argv.includes('--check-local')) {
+    assert.ok(await says('Local run 1'))
+    assert.ok(await says('140 of 140 passed'))
+    assert.equal(asks+launches,0)
+    await shot('local')
+    console.log('PASS · result restored after forced exit before Engine import')
+    return
+  }
+  const restoring = process.argv.includes('--check-engine')
+  if (restoring) {
+    assert.ok(await says('Engine record · Run 1'))
+    assert.ok(await says('140 of 140 passed'))
+    assert.equal(asks+launches,0)
+    await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
+    assert.equal(await run('document.body.innerText.includes("4 checks passed")'),false)
+    await shot('restored')
+    const repo = join(base,'repo')
+    const path = join(repo,fs.readdirSync(repo).find(n=>n.startsWith('suite-') && n.endsWith('.log')))
+    const contents = fs.readFileSync(path)
+    const compare = '[data-file-review] button'
+    for (const missing of [false,true]) {
+      if (missing) fs.renameSync(path,path+'.aside')
+      else fs.appendFileSync(path,'changed')
+      try {
+        await click(compare)
+        await until(()=>says('Results unavailable'),'invalid replay')
+        assert.equal(await visible(button),false)
+        assert.equal(await says('140 of 140 passed'),false)
+        if (missing) {
+          await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
+          await shot('missing')
+        }
+      } finally {
+        if (missing) fs.renameSync(path+'.aside',path)
+        else fs.writeFileSync(path,contents)
+      }
+      await click(compare)
+      await until(()=>says('Engine record · Run 1'),'restored comparison')
+    }
+    assert.equal(asks+launches,0)
+    console.log('PASS · Engine only, altered and missing logs refused, no automatic execution')
+  } else {
   await pause(2200)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
   await pause(1800)
@@ -159,6 +270,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await shot('results')
   await pause(4000)
   clearInterval(timer)
+  if (process.argv.includes('--crash-after-run')) process.kill(process.pid,'SIGKILL')
   const saved = join(base,'snapshot.tar')
   const bytes = fs.readFileSync(saved)
   try {
@@ -180,11 +292,12 @@ async function drive({win,run,click,until,visible,shot,base}) {
   } finally {fs.writeFileSync(source,content)}
   await click('[data-file-review] button')
   await until(()=>visible(button),'restored input')
+  }
   await click(button)
   await until(()=>says('Running saved tests'),'second attempt')
   await until(async()=>!await run('!!document.querySelector("[data-suite-review]")'),'withdrawn during run')
-  assert.equal(launches,2)
-  assert.equal(asks,4)
+  assert.equal(launches,restoring?1:2)
+  assert.equal(asks,restoring?1:4)
   assert.ok(fs.existsSync(join(base,'replaced')))
   console.log('PASS · cancel, 140 test outcomes, altered archive and source refused, reassignment stopped remaining suites')
 }

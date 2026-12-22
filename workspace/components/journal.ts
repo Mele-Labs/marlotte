@@ -12,7 +12,7 @@ type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: '
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
 type SuiteResult = { name: string; passed: number; failed: number }
-type Replay = { index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+type Replay = { recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
@@ -263,6 +263,7 @@ function phase(s: Step): string {
 // follows it: Accept and Send back, so the handback is read before it is judged.
 function suiteEvidence(s?: Replay): string {
   if (!s) return ''
+  if (s.state === 'missing') return '<section data-suite-review><h3>Saved test results</h3><p role="status">Replay evidence is missing or changed. Results unavailable.</p></section>'
   const result = (r: SuiteResult) => r.failed ? r.failed + ' failed' : r.passed + ' passed'
   const latest = s.latest
   const total = s.original.reduce((sum,r) => sum+r.passed+r.failed,0)
@@ -270,8 +271,8 @@ function suiteEvidence(s?: Replay): string {
   const stage = s.index === undefined ? '' : ' · ' + (s.index+1) + ' of ' + s.original.length + ' · ' + e(s.original[s.index].name)
   const status = s.state === 'confirming' ? 'Waiting for approval…' : s.state === 'running' ? 'Running saved tests' + stage :
     s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
-  const completed = latest ? 'Local run ' + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run'
-  return '<section data-suite-review><h3>Tests on the saved revision</h3><div role="status">' +
+  const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run'
+  return '<section data-suite-review><h3>Tests on revision 563da5b</h3><div role="status">' +
     (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
     (latest ? '<small>Original → Last completed run</small>' : '') +
     '<ul>' + s.original.map((r,i) => '<li><span>' + e(r.name) + '</span><span>' +
@@ -308,7 +309,7 @@ function fileEvidence(a: Assignment): string {
           (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
   })
   const run = a.files?.run
-  return suiteEvidence(a.files?.suites) + '<section data-file-review><h3>Files by recorded check</h3>' +
+  return suiteEvidence(a.files?.suites) + '<section data-file-review><h3>' + (a.files?.suites ? 'Files cited by each test suite' : 'Files by recorded check') + '</h3>' +
     '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
     ' match the recorded version</p>' +
     (a.files && !['confirming','running'].includes(a.files.suites?.state ?? '') ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files again</button>' +
@@ -356,7 +357,7 @@ function receipts(a: Assignment, recorded = false, showFiles = false): string {
   const notes = h?.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''
   const reporter = h?.by && h.by !== a.holder.role ? 'From ' + e(person(h.by)) + ' · ' : ''
   return `${h ? `<p data-outcome>${e(h.outcome)}</p><p class="journey-note">${reporter}${when(h.at)}</p>` : ''}
-    ${result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, summary] : [summary, ...flags]) + '</p>' : ''}
+    ${showFiles && a.files?.suites ? (flags.length ? '<p data-proof-summary>' + meta(flags) + '</p>' : '') : result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, summary] : [summary, ...flags]) + '</p>' : ''}
     ${showFiles ? fileEvidence(a) : ''}
     ${listed.length || checks || notes ? '<details data-checks data-evidence="checks-' + e(a.entry) + '"><summary>Inspect evidence</summary>' +
       (notes ? '<p class="journey-note">Crew notes</p>' + notes : '') +
@@ -865,9 +866,10 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const shared = sharedSource(records(v))
   const shown = status(s)
   const from = source(a ?? s)
-  const state = a ? verification(a) : ''
+  const state = a?.files?.suites && verification(a) === 'Awaiting verification'
+    ? 'Independent review pending' : a ? verification(a) : ''
   const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
-  const review = a && standing(a, v.sitting).waiting ? 'Awaiting acceptance' : ''
+  const review = a && standing(a, v.sitting).waiting ? (a.files?.suites ? 'Not accepted yet' : 'Awaiting acceptance') : ''
   return `<section class="journey" data-journal="ready" data-view="step" tabindex="-1" aria-labelledby="step-title">
     <h1 id="step-title" tabindex="-1">${e(s.title)}</h1>
     ${s.outcome ? '<section data-requirement><h2>Required outcome</h2><p class="voyage-goal">' + e(s.outcome) + '</p></section>' : ''}

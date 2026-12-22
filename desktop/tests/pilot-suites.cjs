@@ -91,3 +91,67 @@ test('the runner rejects partial TAP, skipped cases and inconsistent exit codes'
   for (const bad of [tap.slice(12),tap.replace('skipped 0','skipped 1'),tap.replace('ok 2','ok 1')])
     assert.throws(()=>summary(bad,1,'session',2))
 })
+
+test('recovery keeps failures, refuses gaps, conflicting records and changed logs',t=>{
+  const fs=require('node:fs'), {join}=require('node:path')
+  const {history,command}=require('../pilot-suite-history.cjs')
+  const {sha}=require('../pilot-evidence.cjs')
+  const base=fs.mkdtempSync('/private/tmp/d21-crew-')
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}))
+  const home=join(base,'home'),repo=join(base,'repo'),ship='demo'
+  for(const dir of [home,repo,join(base,'home.crew-hosts',ship),join(base,'home.crew-worktrees',ship,'engineer')])
+    fs.mkdirSync(dir,{recursive:true,mode:0o700})
+  require('./fixture-enroll.cjs').enroll({home,repo,ship})
+  const cfg={home,repo,pilot:{ship,...require('../crew-state.cjs').stage({home,repo,ship})}}
+  let log=sha('failure')
+  const recipe={pin:{assignment:'a',commits:['rev']},binary:sha('node'),runner:sha('recipe'),
+    archiveHash:sha('source'),original:[pass],localLogs:()=>[log]}
+  const h=history(cfg,recipe)
+  assert.throws(()=>h.save(1,[{...fail,identities:'other'}]))
+  h.save(1,[fail])
+  assert.throws(()=>h.save(1,[pass]))
+  assert.deepEqual(history(cfg,recipe).read([]).latest,[fail])
+  log=sha('changed')
+  assert.throws(()=>h.read([]))
+  log=sha('failure')
+  const {row,hash}=JSON.parse(fs.readFileSync(h.local(1)))
+  const id=join(repo,'comparison-'+hash+'.json')
+  fs.writeFileSync(id,JSON.stringify(row))
+  const ref={kind:'file',hash:'matches',id,sha256:hash}
+  const record={command,independent:false,candidate:'rev',exit:1,refs:[ref,
+    {...ref,id:join(repo,'suite-'+log+'.log'),sha256:log}]}
+  assert.equal(h.read([record]).recorded,1)
+  fs.renameSync(h.local(1),join(base,'aside'))
+  assert.deepEqual(h.read([record]).latest,[fail])
+  for(const edit of [{exit:0},{candidate:'other'},{refs:[ref]}])
+    assert.throws(()=>h.read([{...record,...edit}]))
+  assert.throws(()=>history(cfg,{...recipe,binary:sha('new')}).read([record]))
+  h.save(2,[pass])
+  assert.throws(()=>h.read([]))
+  fs.appendFileSync(h.local(2),'x')
+  assert.throws(()=>h.read([record]))
+})
+
+test('failed persistence cannot publish success and recovery changes trigger refresh',async()=>{
+  const pin={assignment:'a'}
+  let missing=false
+  const runner=suites({pin,original:[pass],execute:()=>[pass]},()=>pin,async()=>true,()=>{},()=>true,{
+    read(){ if(missing) throw Error(); return {runs:0,recorded:0} },
+    save(){ throw Error() }
+  })
+  const view=()=>runner.project({assignment:{entry:'a'}})
+  await runner.run({},view().ticket)
+  assert.equal(view().state,'unavailable')
+  assert.equal(view().latest,undefined)
+  missing=true
+  assert.ok(runner.update())
+  assert.equal(view().state,'missing')
+  assert.equal(runner.update(),false)
+  missing=false
+  assert.ok(runner.update())
+  missing=true
+  assert.equal(view().state,'missing')
+  missing=false
+  assert.ok(runner.update())
+  assert.ok(view().ticket)
+})

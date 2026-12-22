@@ -506,18 +506,23 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   // Only a disposable main-process harness can supply a fixed suite runner.
   // Match the exact Engine entries and every recorded input before offering it.
-  const suites = cfg.pilot && options.suites && require('./pilot-suites.cjs').suites(options.suites, () => {
+  const history = cfg.pilot && options.suites && require('./pilot-suite-history.cjs').history(cfg,options.suites)
+  const recorded = () => view?.steps?.[0]?.assignment?.checks.filter(c =>
+    c.command === require('./pilot-suite-history.cjs').command).reverse() ?? []
+  const suites = history && require('./pilot-suites.cjs').suites(options.suites, () => {
     if (closed || pinned || preview || view?.state !== 'ready' || view.voyage.status !== 'open' ||
         view.voyage.slug !== cfg.voyage || view.steps.length !== 1) return
     const [row] = view.steps
     const a = row.assignment
     if (!fileOffer(view,row) || a.accepted || a.handback.returned) return
     const refs = item => item.refs.map(r => [r.id, r.sha256])
-    if ([a.handback,...a.checks].some(item => item.refs.some(r => r.kind !== 'file' || !r.label || r.hash !== 'matches'))) return
+    const checks = a.checks.filter(c => c.command !== require('./pilot-suite-history.cjs').command)
+    if ([a.handback,...checks].some(item => item.refs.some(r => r.kind !== 'file' || !r.label || r.hash !== 'matches'))) return
     return { voyage: view.voyage.slug, revision: view.revision, step: row.id, assignment: a.entry,
       report: a.handback.entry, commits: a.handback.commits, files: refs(a.handback),
-      checks: a.checks.map(c => [c.entry,c.candidate,c.command,c.exit,refs(c)]) }
-  }, () => refresh(true), () => { if (!closed) broadcast('voyage-changed') })
+      checks: checks.map(c => [c.entry,c.candidate,c.command,c.exit,refs(c)]) }
+  }, () => refresh(true), () => { if (!closed) broadcast('voyage-changed') }, undefined,
+  {read: () => history.read(recorded()), save: history.save})
   function eligibility(v) {
     return v?.state === 'ready' ? v.steps.map(row => consistentReports.has(row.assignment)) : []
   }
@@ -548,10 +553,10 @@ async function open(pkg, handle, broadcast, options = {}) {
       !isDeepStrictEqual(eligibility(view), eligibility(next))
     view = next
     if (lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)) lastFiles = undefined
-    suites?.update()
+    const replayChanged = suites?.update()
     proof?.project(view)
     revalidate()
-    if (changed) broadcast('voyage-changed')
+    if (changed || replayChanged) broadcast('voyage-changed')
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
     timer = setTimeout(refresh, poll)

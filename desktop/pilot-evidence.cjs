@@ -14,13 +14,14 @@ function readRecord(file,ref) {
   let bytes
   try {
     const st=fs.fstatSync(fd,{bigint:true})
+    if(ref===null && (st.mode & 0o077n)!==0n)return
     if(!st.isFile() || st.nlink!==1n || st.uid!==BigInt(process.getuid()) || st.size>4096n)return
     const buffer=Buffer.alloc(4097)
     const n=fs.readSync(fd,buffer,0,buffer.length,0)
     if(BigInt(n)!==st.size || fs.fstatSync(fd,{bigint:true}).ctimeNs!==st.ctimeNs)return
     bytes=buffer.subarray(0,n)
   } finally { fs.closeSync(fd) }
-  if(sha(bytes)!==ref.sha256)return
+  if(ref!==null && sha(bytes)!==ref.sha256)return
   const x=JSON.parse(bytes.toString('utf8'))
   if(!bytes.equals(Buffer.from(JSON.stringify(x))))return
   return x
@@ -208,4 +209,4 @@ function evidence(cfg) {
     }
   }
 }
-module.exports={evidence,pending,repeatCommand,name,command,workerCommand,sha}
+module.exports={readRecord,evidence,pending,repeatCommand,name,command,workerCommand,sha}

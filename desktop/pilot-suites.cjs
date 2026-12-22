@@ -15,7 +15,7 @@ async function approve(sender, signal) {
   })
   return decision.response === 1 && !signal.aborted && !win.isDestroyed() && win.webContents === sender
 }
-function suites(recipe, current, refresh, notify, ask = approve) {
+function suites(recipe, current, refresh, notify, ask = approve, history) {
   const { original, pin } = recipe
   let ticket, active, last, completed, runs = 0
   const valid = () => isDeepStrictEqual(current(), pin)
@@ -25,22 +25,45 @@ function suites(recipe, current, refresh, notify, ask = approve) {
     last = completed = undefined
     runs = 0
   }
+  let recorded = 0
+  function restore() {
+    if (!history) return true
+    try {
+      const saved = history.read()
+      if (saved.runs < runs || saved.recorded < recorded) throw Error()
+      runs = saved.runs
+      recorded = saved.recorded
+      completed = saved.latest
+      return true
+    } catch {
+      ticket = undefined
+      active?.abort()
+      return false
+    }
+  }
+  let missing = false
   function update() {
-    if (!valid()) invalidate()
+    const before = [missing,runs,recorded]
+    if (!valid()) { invalidate(); missing = false }
+    else missing = !restore()
+    return !isDeepStrictEqual(before,[missing,runs,recorded])
   }
   function project(row) {
     if (row.assignment?.entry !== pin.assignment || !valid()) return
+    missing = !restore()
+    if (missing) return { original, state:'missing', runs:0 }
     if (!active && !ticket) ticket = 'suites-' + randomUUID()
-    return { ticket, original, runs, latest: completed, ...last }
+    return { ticket, original, runs, recorded, latest: completed, ...last }
   }
   async function run(sender, key) {
-    if (!ticket || key !== ticket || active || !valid()) return false
+    if (!ticket || key !== ticket || active || !valid() || !restore()) return false
     ticket = undefined
+    const next = runs + 1
     const controller = new AbortController()
     active = controller
     const { signal } = controller
     const confirm = async () => {
-      if (signal.aborted || !valid() || !await refresh() || signal.aborted || !valid()) throw Error()
+      if (signal.aborted || !valid() || !await refresh() || signal.aborted || !valid() || runs + 1 !== next) throw Error()
     }
     last = { state: 'confirming' }
     notify()
@@ -58,7 +81,7 @@ function suites(recipe, current, refresh, notify, ask = approve) {
             index < 0 || index >= original.length) throw Error()
         last = { state: 'running', index }
         notify()
-      })
+      }, next)
       await confirm()
       if (!Array.isArray(results) || results.length !== original.length) throw Error()
       const latest = Array.from(results, ({name, passed, failed, identities}, i) => {
@@ -66,6 +89,7 @@ function suites(recipe, current, refresh, notify, ask = approve) {
             passed < 0 || failed < 0 || passed + failed !== original[i].passed + original[i].failed) throw Error()
         return { name, passed, failed }
       })
+      history?.save(next,results)
       runs++
       completed = latest
       last = { state: 'done' }

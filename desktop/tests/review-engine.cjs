@@ -47,7 +47,16 @@ async function exercise(bin,electron) {
     for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
     assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
     if (process.env.SUITE_FIXTURE === '1') {
-      await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir})
+      const restart = async () => {
+        daemon.kill('SIGTERM')
+        await stopped
+        assert.equal(daemon.exitCode,0)
+        daemon=start()
+        stopped=once(daemon,'exit')
+        for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
+        assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+      }
+      await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart})
       return
     }
     record('voyage',{title:'Private change review',goal:'Keep source on the assigned step',status:'open'},'pilot-voyage')
