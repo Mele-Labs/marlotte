@@ -2499,3 +2499,6 @@ mod messaging_scope;
 
 #[cfg(test)]
 mod messaging_limit;
+
+#[cfg(test)]
+pub(super) use messaging_limit::{assert_messaging_role, with_messaging_limits};

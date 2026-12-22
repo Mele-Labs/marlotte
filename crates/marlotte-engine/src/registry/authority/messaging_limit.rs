@@ -238,15 +238,19 @@ fn claiming(name: &str, label: &str) -> Value {
 
 /// Asserts that `rules` lets a role use threads in its Ship and nothing else.
 fn only_messaging(name: &str, rules: &Value) {
+    only_messaging_in(name, SHIP, rules);
+}
+
+fn only_messaging_in(name: &str, ship: &str, rules: &Value) {
     let rules = rules.as_array().unwrap();
     let mut listed: Vec<_> = rules.iter().map(|r| r["capability"].as_str().unwrap()).collect();
-    let mut wanted: Vec<_> = defaults(name, SHIP).into_iter().map(|(capability, _, _)| capability).collect();
+    let mut wanted: Vec<_> = defaults(name, ship).into_iter().map(|(capability, _, _)| capability).collect();
     listed.sort_unstable();
     wanted.sort_unstable();
     assert_eq!(listed, wanted, "every default is accounted for");
     let open: Vec<_> = rules.iter().filter(|r| r["mode"] != "prohibited").collect();
     assert_eq!(open.len(), 1);
-    assert_eq!((&open[0]["capability"], &open[0]["scope"], &open[0]["mode"]), (&json!("threads"), &json!("ship:fixture"), &json!("automatic")));
+    assert_eq!((&open[0]["capability"], &open[0]["scope"], &open[0]["mode"]), (&json!("threads"), &json!(format!("ship:{ship}")), &json!("automatic")));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -498,3 +502,15 @@ fn a_racing_claim_is_either_refused_for_or_shown_the_limit() {
 }
 
 mod menu;
+
+/// Compose both test operations with the guarded composer on one disposable Engine.
+pub(in crate::registry) fn with_messaging_limits(engine: Engine) -> Engine {
+    engine.serving::<menu::Preview>(menu::preview).serving::<Limit>(limit)
+}
+
+pub(in crate::registry) fn assert_messaging_role(db: &Connection, id: &str) {
+    let target = role(db, id).unwrap().unwrap();
+    let live = auths(db, "a.role = ?1 AND a.revoked_at IS NULL", [id]).unwrap();
+    let rules = live.iter().map(|a| json!({"capability":a.capability,"scope":a.scope,"mode":a.mode})).collect();
+    only_messaging_in(&target.name, &target.ship, &rules);
+}

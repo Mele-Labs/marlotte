@@ -13,7 +13,7 @@ use super::*;
 // ---------------------------------------------------------------------------------------------------------------
 // The proposed read
 
-struct Preview;
+pub(super) struct Preview;
 
 impl Operation for Preview {
     const NAME: &'static str = "authority.preview_messaging_limit";
@@ -31,7 +31,7 @@ struct Asked {
 }
 
 /// The [`proposal`] and its pin, or the reason [`limit`] would refuse the role now and nothing to confirm.
-fn preview(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
+pub(super) fn preview(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
     if !is_owner(ctx.caller) {
         return Err(owner_only(Preview::NAME));
     }

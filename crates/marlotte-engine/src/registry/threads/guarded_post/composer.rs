@@ -71,9 +71,19 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let f = Fixture::new();
+        let mut f = Fixture::new();
+        f.engine = authority::with_messaging_limits(f.engine);
         f.register(SHIP, "engineer");
+        // Restrict before claiming, just as the owner menu must. Neither
+        // operation is added to the set accepted from the dialogue pipe.
+        let role = f.seat()["role"]["id"].clone();
+        let preview = f.ok(&f.owner, "authority.preview_messaging_limit", json!({"role":role}), "");
+        let input = json!({"role":role,"pin":preview["pin"]});
+        let limited = f.ok(&f.owner, "authority.limit_to_messaging", input, "limit-engineer");
+        assert_eq!(limited["first_binding"], preview["proposal"]["after"]);
         let holder = f.hold("first");
+        authority::assert_messaging_role(&f.db(), role.as_str().unwrap());
+        assert_eq!(why(&send(&f.engine, &holder, "voyage.list", json!({}), "")), "prohibited");
         Self { f, holder, posted: HashMap::new(), unanswered: None, answers: 0, armed: false, replaced: false }
     }
 
@@ -145,6 +155,9 @@ impl Harness {
     }
 
     fn done(&self) -> Value {
+        // Recheck even when a replacement won the race against the post.
+        authority::assert_messaging_role(&self.f.db(), self.f.seat()["role"]["id"].as_str().unwrap());
+        assert_eq!(why(&send(&self.f.engine, &self.holder, "voyage.list", json!({}), "")), "prohibited");
         let owner = self.f.count("SELECT count(*) FROM crew_message WHERE from_party = 'owner'");
         let engineer = self.f.messages() - owner;
         assert_eq!((owner as usize, engineer as usize), (self.posted.len(), self.answers));
