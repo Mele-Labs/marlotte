@@ -34,7 +34,16 @@ function verify(cfg,assignment,check) {
     const {prompts,parses,aborted,hidden,unchanged,released}=x
     if(![prompts,parses].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=999) ||
        ![aborted,hidden,unchanged,released].every(b=>typeof b==='boolean'))return
-    return {prompts,parses,aborted,hidden,unchanged,released,
+    let replay
+    if(x.trial!==undefined) {
+      const {recipe,cases}=x.trial
+      if(!Array.isArray(cases)||cases.length!==6||cases.some(v=>typeof v!=='boolean'))return
+      const journal=require('./journal.cjs')
+      if(recipe!==journal.trialRecipe())return
+      const fresh=journal.assignmentTrial()
+      replay={previous:cases,current:fresh.cases}
+    }
+    return {...(replay?{replay}:{}),prompts,parses,aborted,hidden,unchanged,released,
       passed:prompts===3 && parses===2 && aborted && hidden && unchanged && released}
   } catch { return }
 }

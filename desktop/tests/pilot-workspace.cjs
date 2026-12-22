@@ -333,6 +333,19 @@ test('saved observations bind the exact revision and record, and a refresh drops
   write({candidate:check.candidate,inputs})
   assert.ok(report.run(view,report.project(view).ticket))
   assert.equal(report.project(view).result.passed,true)
+  const trial=require('../journal.cjs').assignmentTrial()
+  assert.deepEqual(trial.cases,[true,true,true,true,true,true])
+  function repeat(trial){
+    write({candidate:check.candidate,inputs,trial})
+    assert.ok(report.run(view,report.project(view).ticket))
+    return report.project(view)
+  }
+  const previous=[false,...trial.cases.slice(1)]
+  assert.deepEqual(repeat({...trial,cases:previous}).result.replay,{previous,current:trial.cases})
+  assert.equal(repeat({...trial,recipe:sha('other build')}).unavailable,true)
+  assert.equal(repeat({...trial,cases:[true]}).unavailable,true)
+  assert.equal(repeat({...trial,cases:[1,...previous.slice(1)]}).unavailable,true)
+  assert.equal(repeat(undefined).result.replay,undefined)
   inputs.driver[0][1]=sha('substituted')
   write({candidate:check.candidate,inputs})
   assert.ok(report.run(view,report.project(view).ticket))

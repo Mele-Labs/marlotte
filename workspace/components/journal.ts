@@ -61,7 +61,7 @@ export type JournalView =
       revision?: number
       steps: Step[]
       observation?: { step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
-        result?: { prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
+        result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
       localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
@@ -258,7 +258,7 @@ function phase(s: Step): string {
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
 // follows it: Accept and Send back, so the handback is read before it is judged.
-function evidence(a: Assignment, then = '', earlier = false): string {
+function evidence(a: Assignment, then = '', earlier = false, recorded = false): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
   const id = e(`evidence-${a.entry}`)
@@ -266,14 +266,14 @@ function evidence(a: Assignment, then = '', earlier = false): string {
   return `<section data-evidence="${e(a.entry)}"${earlier ? ' data-prior' : ''} aria-labelledby="${id}"><h2 id="${id}" tabindex="-1">${earlier ? 'Earlier result' : h ? 'What the crew reported' : 'Evidence'}</h2>
     ${earlier ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state ? `<p data-verification>${state}</p>` : ''}
-    ${receipts(a)}
+    ${receipts(a, recorded)}
     ${then}
   </section>`
 }
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
 // Who accepted is said once, in the verification line above; here only the reason.
-function receipts(a: Assignment): string {
+function receipts(a: Assignment, recorded = false): string {
   const h = a.handback
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([applies(a, c) ? '' : 'Other or unconfirmed revision', e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
@@ -288,6 +288,7 @@ function receipts(a: Assignment): string {
   const result = count ? (failed ? count === 1 ? '1 check failed' : failed + ' of ' + count + ' checks failed'
     : count === 1 ? '1 check passed' : count + ' checks passed') : ''
   const files = [...(h?.refs ?? []), ...a.checks.flatMap(c => c.refs)]
+  const historical = recorded || files.some(r => r.hash === 'changed' || r.hash === 'missing')
   const flags = [count < a.checks.length ? 'Checks kept for reference' : '',
     files.some(r => r.hash === 'changed') ? 'Evidence changed' : '',
     files.some(r => r.hash === 'missing') ? 'Evidence missing' : '',
@@ -295,7 +296,7 @@ function receipts(a: Assignment): string {
   const notes = h?.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''
   const reporter = h?.by && h.by !== a.holder.role ? 'From ' + e(person(h.by)) + ' · ' : ''
   return `${h ? `<p data-outcome>${e(h.outcome)}</p><p class="journey-note">${reporter}${when(h.at)}</p>` : ''}
-    ${result || flags.length ? '<p data-proof-summary>' + meta([result, ...flags]) + '</p>' : ''}
+    ${result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, result && 'Original run · ' + result] : [result, ...flags]) + '</p>' : ''}
     ${listed.length || checks || notes ? '<details data-checks data-evidence="checks-' + e(a.entry) + '"><summary>Inspect evidence</summary>' +
       (notes ? '<p class="journey-note">Crew notes</p>' + notes : '') +
       (listed.length ? '<ul>' + listed.join('') + '</ul>' : '') + (checks ? '<ul>' + checks + '</ul>' : '') + '</details>' : ''}
@@ -731,6 +732,15 @@ function localReview(v: Ready, s: Step) {
 function recordedCheck(o: NonNullable<Ready['observation']>) {
   const r = o.result
   const line = (ok:boolean, yes:string, no:string) => '<li>' + (ok ? yes : no) + '</li>'
+  const rules = ['Current assignment keeps access','Previous assignment loses access','Replacement starts a separate review',
+    'Revised plan invalidates the review','Offline access is refused','Duplicate steps block access']
+  const replay = r?.replay
+  const count = replay?.current.filter(Boolean).length
+  const changed = replay?.current.some((v,i) => v !== replay.previous[i])
+  const fresh = replay ? '<h3>Assignment checks · Run ' + o.runs + ' · ' + count + ' of 6 passed</h3>' +
+    '<details' + (count === 6 && !changed ? '' : ' open') + '><summary>Compare original → latest</summary><ul>' +
+    rules.map((rule,i) => '<li>' + rule + ' · ' + (replay.previous[i] ? 'Passed' : 'Failed') +
+      ' → ' + (replay.current[i] ? 'Passed' : 'Failed') + '</li>').join('') + '</ul></details>' : ''
   const outcome = o.unavailable ? 'Evidence changed or unavailable. No result.' :
     r ? '<strong>Recheck ' + o.runs + ' · ' + (r.passed ? 'Passed' : 'Failed') + (o.original === r.passed ? ' · Same result' : ' · Result changed') + '</strong>' +
       (r.passed ? '<p>The late approval didn’t start a third check.</p>' : '') +
@@ -740,11 +750,15 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
       line(r.hidden,'Private comparison hidden.','Private comparison still visible.') +
       line(r.unchanged,'Original file unchanged.','Original file changed.') +
       line(r.released,'Workspace released.','Workspace still reserved.') + '</ul>' : ''
+  const record = r && !o.unavailable ? '<details' + (r.passed && o.original ? '' : ' open') +
+    '><summary>Saved session · ' + (r.passed ? 'Passed' : 'Failed') + '</summary>' + outcome + '</details>' : outcome
   return '<section data-recorded-check><h2>Late approval after reassignment</h2>' +
-    '<p>Recorded test · ' + (o.original ? 'Passed' : 'Failed') + '</p>' +
-    '<div role="status">' + outcome + '</div>' +
-    '<button type="button" data-recheck="' + e(o.ticket) + '">Recheck saved evidence</button>' +
-    '<p class="journey-note">Checks the recorded observations. No new session starts.</p></section>'
+    '<div role="status">' + fresh + (r && !replay ? '<p>No repeatable assignment tests were recorded.</p>' : '') +
+    (!r && !o.unavailable ? '<p>Original session · ' + (o.original ? 'Passed' : 'Failed') + '</p>' : '') +
+    (o.unavailable ? outcome : '') + '</div>' +
+    '<button type="button" data-recheck="' + e(o.ticket) + '">Run checks again</button>' +
+    '<p class="journey-note">Checks the record and repeats any saved assignment tests. No crew session starts.</p>' +
+    (o.unavailable ? '' : record) + '</section>'
 }
 
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
@@ -781,7 +795,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const shown = status(s)
   const from = source(a ?? s)
   const state = a ? verification(a) : ''
-  const proof = a ? evidence(a, accept(a, s.title, v.sitting)) : ''
+  const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
   const review = a && standing(a, v.sitting).waiting ? 'Awaiting acceptance' : ''
   return `<section class="journey" data-journal="ready" data-view="step" tabindex="-1" aria-labelledby="step-title">
     <h1 id="step-title" tabindex="-1">${e(s.title)}</h1>
@@ -814,7 +828,7 @@ export function reviewHTML(v: JournalView | null): string {
         <p data-assignment>${holder(a.holder)}</p></div>
         ${shown ? `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>` : ''}</div>
       ${state ? `<p data-verification>${state}</p>` : ''}
-      <div data-receipts>${a.handback ? '<h3>What the crew reported</h3>' : ''}${receipts(a)}</div>
+      <div data-receipts>${a.handback ? '<h3>What the crew reported</h3>' : ''}${receipts(a, v.observation?.step === a.step)}</div>
       ${waiting && dest && v.sitting ? `<button type="button" data-review-action ${dest?.earlier ? 'data-open-handback="' + e(a.entry) : 'data-open-step="' + e(dest.id)}">Review ${dest?.earlier ? 'earlier work for ' : ''}step ${n + 1}</button>` : ''}
     </article>`
   }

@@ -356,6 +356,42 @@ function validate(cfg) {
   return cfg
 }
 
+function reviewKey({closed,view,wanted,cfg,enrollment,consistent},step,entry,role) {
+  if (closed || view?.state !== 'ready' || view.lost || view.partial || view.omitted ||
+      view.voyage.status !== 'open' || (wanted && wanted !== view.voyage.slug) ||
+      !Number.isSafeInteger(view.revision)) return
+  const matches = view.steps.filter(row => row.id === step)
+  if (matches.length !== 1) return
+  const row = matches[0], a = row.assignment
+  if (row.status !== 'running' || !consistent.has(a) || a.entry !== entry || a.holder.role !== role ||
+      a.step !== step || a.changed || a.unknown || a.accepted || a.handback) return
+  return digest(JSON.stringify([cfg.home,enrollment?.ship,view.voyage.slug,view.voyage.scope,
+    view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
+}
+
+// Fixed in-memory transitions. Neither live assignments nor source are inputs.
+// Use a separate consistency map so no fixture can authorize a real review.
+function trialRecipe() {
+  return digest(JSON.stringify([process.versions.electron??'',process.versions.node,
+    process.versions.v8,String(digest),String(reviewKey),String(assignmentTrial)]))
+}
+function assignmentTrial() {
+  const assignment={entry:'one',step:'edit',holder:{role:'engineer'}}
+  const row={id:'edit',title:'Review',status:'running',assignment}
+  const next={...assignment,entry:'two'}
+  const view={state:'ready',revision:1,voyage:{slug:'test',scope:'ship',status:'open'},steps:[row]}
+  const context={closed:false,wanted:'test',view,cfg:{home:'fixture'},enrollment:{ship:'demo'},
+    consistent:new WeakMap([[assignment,true],[next,true]])}
+  const key=(changes={},entry='one')=>reviewKey({...context,view:{...view,...changes}},'edit',entry,'engineer')
+  const original=key()
+  const swapped={steps:[{...row,assignment:next}]}
+  const replacement=key(swapped,'two')
+  const cases=[!!original && original===key(),key(swapped)===undefined,
+    !!replacement && replacement!==original,key({revision:2})!==original,
+    key({lost:'unreachable'})===undefined,key({steps:[row,row]})===undefined]
+  return {recipe:trialRecipe(),cases}
+}
+
 async function open(pkg, handle, broadcast, options = {}) {
   const cfg = validate({ ...pkg.buildPlan.journal })
   const enrollment = cfg.pilot ?? cfg.crew
@@ -403,17 +439,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     pinned = undefined
     old?.controller.abort()
   }
-  function assignmentKey(step, entry, role) {
-    if (closed || view?.state !== 'ready' || view.lost || view.partial || view.omitted ||
-        view.voyage.status !== 'open' || (wanted && wanted !== view.voyage.slug) ||
-        !Number.isSafeInteger(view.revision)) return
-    const matches = view.steps.filter(row => row.id === step)
-    if (matches.length !== 1) return
-    const row = matches[0], a = row.assignment
-    if (row.status !== 'running' || !consistent.has(a) || a.entry !== entry || a.holder.role !== role ||
-        a.step !== step || a.changed || a.unknown || a.accepted || a.handback) return
-    return digest(JSON.stringify([cfg.home,enrollment?.ship,view.voyage.slug,view.voyage.scope,
-      view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
+  function assignmentKey(step,entry,role) {
+    return reviewKey({closed,view,wanted,cfg,enrollment,consistent},step,entry,role)
   }
   function pinAssignment(step, entry, role, valid = () => true, retaining) {
     const key = assignmentKey(step,entry,role)
@@ -616,4 +643,4 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
 }
 
-module.exports = { open, observe, validate, checker, daily }
+module.exports = { trialRecipe, assignmentTrial, open, observe, validate, checker, daily }
