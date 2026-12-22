@@ -18,6 +18,8 @@ const suites = [
   ['Crew state','crew-state',24],
   ['Agent transport','agent-transport',36],
 ]
+const argsFor = slug => ['--test','--test-reporter=tap','desktop/tests/'+slug+'.cjs']
+const settings = { PATH:'/usr/bin:/bin', TZ:'UTC', LANG:'C' }
 function summary(stdout, code, name, expected, labels) {
   const cases = [...stdout.matchAll(/^(not ok|ok) (\d+) - (.+)$/gm)]
   need(cases.length === expected && cases.every((m,i) => Number(m[2]) === i+1))
@@ -36,7 +38,7 @@ async function execute({ base, node, binary, archive, signal, confirm, save, pro
   need(/^\/private\/tmp\/d21-crew-[\w-]+$/.test(base) && fs.realpathSync(base) === base)
   need(sha(archive) === archiveHash)
   const work = fs.mkdtempSync(join(base,'suite-'))
-  const env = { HOME: work, TMPDIR: work, PATH:'/usr/bin:/bin', TZ:'UTC', LANG:'C' }
+  const env = { HOME: work, TMPDIR: work, ...settings }
   const opts = { env, cwd:work, timeout:30000, maxBuffer:1024*1024, signal }
   const unpack = exec('/usr/bin/tar',['-xf','-','-C',work],opts)
   unpack.child.stdin.end(archive)
@@ -47,10 +49,9 @@ async function execute({ base, node, binary, archive, signal, confirm, save, pro
     signal.throwIfAborted()
     need(fs.realpathSync(node) === node && sha(fs.readFileSync(node)) === binary)
     progress?.(results.length)
-    const file = 'desktop/tests/'+slug+'.cjs'
     let stdout, code = 0
     try {
-      ;({stdout} = await exec(node,['--test','--test-reporter=tap',file],opts))
+      ;({stdout} = await exec(node,argsFor(slug),opts))
     } catch (err) {
       if (err.code !== 1 || err.killed || err.signal) throw err
       stdout = err.stdout
@@ -90,7 +91,10 @@ function replay(base,trusted,launched,boundary=async()=>{}) {
   need(trusted.pin.commits.length===1 && trusted.pin.commits[0]===candidate)
   need(trusted.labels.length===trusted.original.length && trusted.labels.every((titles,i)=>
     sha(JSON.stringify(titles))===trusted.original[i].identities))
-  return { ...trusted,verifiedLog,...require('./pilot-suite-history.cjs'),controller:require('./pilot-suites.cjs').suites,
+  const inputs = { candidate, archiveHash, binary:trusted.binary, runner:trusted.runner,
+    runtime:trusted.runtime, timezone:settings.TZ, locale:settings.LANG,
+    commands:suites.map(([,slug])=>['node',...argsFor(slug)].join(' ')) }
+  return { ...trusted,inputs,verifiedLog,...require('./pilot-suite-history.cjs'),controller:require('./pilot-suites.cjs').suites,
     localLogs:(run,rows)=>localLogs(base,run,rows),async execute(signal,confirm,progress,run) {
       const archive=fs.readFileSync(join(base,'snapshot.tar'))
       need(sha(archive)===archiveHash)

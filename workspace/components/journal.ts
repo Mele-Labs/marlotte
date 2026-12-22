@@ -13,7 +13,8 @@ type Holder = { role: string; alias?: string; provider?: string; harness?: strin
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
 type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
 type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
-type Replay = { labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
+type Replay = { inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
@@ -303,6 +304,17 @@ function caseResults(s: Replay): string {
   return groups.every(Boolean) ? groups.join('') : ''
 }
 
+function replayInputs(input?: ReplayInputs): string {
+  if (!input) return ''
+  const fields = [['Revision',input.candidate],['Source archive',input.archiveHash],
+    ['Node executable',input.binary],['Test runner',input.runner]]
+  return '<details data-replay-inputs><summary>What will run?</summary>' +
+    '<p>Node '+e(input.runtime)+' runs these commands in order in a fresh copy of desktop/ from the saved revision. Time zone '+e(input.timezone)+' · Locale '+e(input.locale)+'.</p>' +
+    '<ol>'+input.commands.map(c=>'<li><code>'+e(c)+'</code></li>').join('')+'</ol>' +
+    '<details><summary>Revision and SHA-256 hashes</summary><dl>'+fields.map(([name,value])=>
+      '<dt>'+name+'</dt><dd><code>'+e(value)+'</code></dd>').join('')+'</dl></details></details>'
+}
+
 function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
   if (!s) return ''
   if (s.state === 'missing') return '<section data-suite-review><h3>Saved test results</h3><p role="status">Replay evidence is missing or changed. Results unavailable.</p></section>'
@@ -313,7 +325,8 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
   const stage = s.index === undefined ? '' : ' · ' + (s.index+1) + ' of ' + s.original.length + ' · ' + e(s.original[s.index].name)
   const status = s.state === 'confirming' ? 'Waiting for approval…' : s.state === 'running' ? 'Running saved tests' + stage :
     s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
-  const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run · ' + s.original.reduce((n,r)=>n+r.passed,0) + ' of ' + total + ' passed'
+  const original = 'Original run · ' + s.original.reduce((n,r)=>n+r.passed,0) + ' of ' + total + ' passed'
+  const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : original
   const outside = s.changes?.files.filter(f=>f.suite<0).length
   const running = s.state === 'running'
   const progress = (i:number) => s.index === undefined || i > s.index ? 'Queued'
@@ -321,12 +334,13 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
   const rows = s.original.map((r,i) => '<tr><th scope="row">' + e(r.name) + '</th><td>' + result(r) +
     '</td>' + (running ? '<td>' + progress(i) + '</td>' : latest ? '<td>' + result(latest[i]) + '</td>' : '') + '</tr>')
   const cases=caseResults(s)
-  return changeList(s) + '<section data-suite-review><h3>Tests on revision ' + e(s.changes?.to ?? '563da5b') + '</h3><div role="status">' +
-    (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
+  const revision = s.inputs?.candidate.slice(0,7) ?? s.changes?.to
+  return changeList(s) + '<section data-suite-review><h3>' + (revision ? 'Tests on revision '+e(revision) : 'Saved tests') + '</h3><div role="status">' +
+    (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p>' + (latest ? '<small>'+original+'</small>' : '') + '</div>' +
     (cases || '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
     (running ? '<th scope="col">In progress</th>' : latest ? '<th scope="col">Run ' + s.runs + '</th>' : '') +
     '</tr></thead><tbody>' + rows.join('') + '</tbody></table>') +
-    (outside ? '<small>' + outside + ' files outside this replay · Native checks and scripts</small>' : '') +
+    (outside ? '<small>' + outside + (outside===1 ? ' file' : ' files') + ' outside this replay</small>' : '') + replayInputs(s.inputs) +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
     (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
       '">Check file hashes</button>' + (files.run ? '<small role="status">File check ' + files.run +
@@ -335,7 +349,7 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
 
 function fileEvidence(a: Assignment, compact = false): string {
   const files = a.handback?.refs.filter(r => r.kind === 'file') ?? []
-  if (files.length < 2) return ''
+  if (files.length < 2) return suiteEvidence(a.files?.suites,a.files)
   const matches = files.filter(r => r.hash === 'matches').length
   const current = a.changed || a.unknown ? [] : a.checks.filter(c => applies(a,c))
   // A shared digest is evidence of a citation, never of test coverage.

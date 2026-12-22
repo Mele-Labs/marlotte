@@ -63,7 +63,7 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
     missing = !restore()
     if (missing) return { original, state:'missing', runs:0 }
     if (!active && !ticket) ticket = 'suites-' + randomUUID()
-    return { ticket, changes:recipe.changes, labels:recipe.labels, original, runs, recorded, latest: completed, ...last }
+    return { ticket, inputs:recipe.inputs, changes:recipe.changes, labels:recipe.labels, original, runs, recorded, latest: completed, ...last }
   }
   async function run(sender, key) {
     if (!ticket || key !== ticket || active || !valid() || !restore()) return false

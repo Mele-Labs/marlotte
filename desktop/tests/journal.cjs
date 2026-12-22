@@ -1418,7 +1418,13 @@ test('equal suite scores surface changed cases first and escape test titles',asy
     const page=()=>stepHTML(view,'r1')
     assert.match(page(),/2 of 3 passed · 2 changed.*&lt;img src=x&gt;.*Pass → Fail.*fixed.*Fail → Pass.*unchanged/s)
     assert.doesNotMatch(page(),/<img src=x>|Same results/)
+    assert.doesNotMatch(page(),/563da5b|data-replay-inputs/)
+    assert.match(page(),/Original run · 2 of 3 passed/)
+    files.suites.inputs={candidate:'abcd1234',runtime:'v24',timezone:'UTC',locale:'C',
+      commands:['node <script>'],binary:'binary',archiveHash:'archive',runner:'runner'}
+    assert.match(page(),/Tests on revision abcd123.*What will run.*node &lt;script&gt;/s)
+    assert.doesNotMatch(page(),/<script>/)
     files.suites.state='missing'
-    assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;/)
+    assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;|data-replay-inputs/)
   } finally {await port.close()}
 })

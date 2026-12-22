@@ -65,7 +65,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   for (const file of ['fixture-pilot','fixture-suites','suite-exercise'])
     fs.copyFileSync(join(__dirname,file+'.cjs'),join(src,file+'.cjs'))
   const capture = process.env.SUITE_CAPTURE === '1'
-  const trusted = {node,binary,pin,original,labels,changes:comparison(paths,groups),archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
+  const trusted = {node,runtime:process.version,binary,pin,original,labels,changes:comparison(paths,groups),archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
   const entry = fs.readFileSync(join(__dirname,'review-window.cjs'),'utf8')
     .replace('.install(pkg.base)', ()=>'.install(pkg.base,'+JSON.stringify(trusted)+')')
   fs.writeFileSync(join(src,'exercise.cjs'),entry,{flag:'wx'})
@@ -152,8 +152,9 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
 }
 
 const {names,localLogs,replay} = require('./fixture-suites.cjs')
-let asks = 0, launches = 0
-function install(base, trusted) {
+let asks = 0, launches = 0, trusted
+function install(base, recipe) {
+  trusted = recipe
   const { dialog, BrowserWindow, app } = require('electron')
   assert.equal(app.isPackaged,false)
   assert.equal(trusted.runner,sha(fs.readFileSync(join(__dirname,'fixture-suites.cjs'))))
@@ -223,6 +224,18 @@ async function drive({win,run,click,until,visible,shot,base}) {
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')
   await until(()=>visible(button),'test action')
   assert.equal(await workKey(),reviewed)
+  const details = '[data-replay-inputs]'
+  await click(details+' summary')
+  await click(details+' details summary')
+  const inputs = await run('document.querySelector("[data-replay-inputs]").innerText')
+  for (const value of [candidate,archiveHash,trusted.binary,trusted.runner,trusted.runtime,...trusted.pin.checks.map(c=>c[2])])
+    assert.ok(inputs.includes(value),value)
+  assert.ok(!inputs.includes(base) && !inputs.includes(trusted.node))
+  await run('document.querySelector("[data-replay-inputs]").scrollIntoView({block:"start",behavior:"instant"})')
+  assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'))
+  await shot('inputs')
+  await pause(4100)
+  await click(details+' summary')
   if (process.argv.includes('--check-local')) {
     assert.ok(await says('Local run 1'))
     assert.ok(await says('140 of 140 passed'))
@@ -290,6 +303,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'),true)
   assert.equal(launches,1)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
+  assert.ok(await says('Original run · 140 of 140 passed'))
   await shot('results')
   await pause(3500)
   if (capture) {
