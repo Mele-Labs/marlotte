@@ -1974,3 +1974,102 @@ test('hosted resume verifies the saved registration before exposing the conversa
     }
   } finally {fs.unlinkSync(bindingFile)}
 })
+
+// Use only the disabled connector's parser with a synthetic launch plan.
+// The child reads to EOF before replying, so this also exercises stdin close.
+for (const scenario of ['clean','late','partial','stderr','exit','hang','silent','held-pipe','late-identity','lost-role','route','stop-during-probe','no-receiver']) {
+  test('single-use private answer / '+scenario,{skip:process.platform!=='darwin',timeout:9000},async()=>{
+    const hostedClaim='cl_single'
+    const bindingFile=join(t.fleet,'bindings',hostedClaim+'.token')
+    fs.writeFileSync(bindingFile,'synthetic',{mode:0o600,flag:'wx'})
+    const received=[],events=[]
+    const connector={...require('../claude-connector.cjs').connector,session:require('../text-connector.cjs').connector.session}
+    let launched,exited=false,finalChecks=0,worker,lateRead=false,activationsAfterExit=0
+    const pending=Promise.withResolvers(), entered=Promise.withResolvers(), done=Promise.withResolvers()
+    const opts=options({connector,hostedClaim,bindingFile,offline:{mode:'turns'},grace:350,
+      registerChild:()=>true,onProcess:event=>{
+        if(event==='exit'){
+          exited=true
+          if(scenario==='late-identity')pending.resolve()
+        }
+        return true
+      },
+      onVerified(){if(exited)activationsAfterExit++},
+      verify:async()=>{
+        const reply=bound()
+        reply.receipt.caller.id='first-mate@'+SHIP
+        if(lateRead && !exited)await pending.promise
+        else if(exited){
+          finalChecks++
+          if(scenario==='lost-role')reply.result.roles[0].role.id='cr_replacement'
+          if(scenario==='stop-during-probe'){entered.resolve();await pending.promise}
+        }
+        return reply
+      },
+      onEvent:e=>{events.push(e);if(e.kind==='ended')done.resolve(e)},
+      spawn(){
+        const body=`
+          const session_id='one',text='private-answer'
+          process.stdin.resume()
+          process.stdin.once('end',()=>{
+            if(process.argv[1]==='silent'){setInterval(()=>{},500);return}
+            if(process.argv[1]==='held-pipe'){
+              const descendant=require('node:child_process').spawn(process.execPath,['-e','setTimeout(()=>{},800)'],
+                {detached:true,stdio:['ignore',1,'ignore']})
+              descendant.unref()
+            }
+            const write=x=>process.stdout.write(JSON.stringify({...x,session_id})+'\\n')
+            write({type:'system',subtype:'init',model:'fixture',permissionMode:'default',
+              cwd:process.cwd(),apiKeySource:'none',tools:[],plugins:[],mcp_servers:[]})
+            write({type:'assistant',message:{content:[{type:'text',text}]}})
+            write({type:'result',subtype:'success',is_error:false,result:text})
+            const mode=process.argv[1]
+            if(mode==='hang')setInterval(()=>{},500)
+            else setTimeout(()=>{
+              if(mode==='late')write({type:'other'})
+              if(mode==='partial')process.stdout.write('{')
+              if(mode==='stderr')process.stderr.write(text)
+              if(mode==='exit')process.exitCode=1
+            },40)
+          })
+        `
+        worker=spawn(process.execPath,['-e',body,scenario],{cwd:t.fm,env:{},detached:true,stdio:'pipe'})
+        launched=worker.pid
+        live.push(launched)
+        return worker
+      }})
+    const s=require('../crew-supervisor.cjs').supervisor(opts)
+    try {
+      assert.deepEqual(await s.start(),{ok:true})
+      const current=()=>scenario!=='route'||!exited
+      assert.deepEqual(await s.send('one',current),{refused:'connector'})
+      if(scenario==='no-receiver'){await s.stop();return}
+      const outcome=await s.send('one',current,value=>received.push({value,exited}))
+      assert.equal(outcome.ok,true)
+      if(scenario==='late-identity'){
+        lateRead=true
+        await s.recheck()
+      }
+      if(scenario==='stop-during-probe'){
+        await entered.promise
+        const stopping=s.stop()
+        pending.resolve()
+        await stopping
+      }
+      const end=await done.promise
+      assert.equal(activationsAfterExit,0)
+      const accepted=scenario==='clean'||scenario==='late-identity'
+      assert.deepEqual(received,[{value:accepted?'private-answer':undefined,exited:true}])
+      assert.equal(events.filter(e=>e.kind==='result').length,accepted?1:0)
+      assert.doesNotMatch(JSON.stringify(events),/private-answer/)
+      assert.equal(end.outcome,accepted?undefined:'unknown')
+      if(accepted)assert.equal(finalChecks,1)
+      if(scenario==='held-pipe')assert.equal(end.may_still_be_running,true)
+      if(scenario==='stderr')assert.equal(end.detail,undefined)
+    } finally {
+      pending.resolve()
+      await s.stop()
+      fs.unlinkSync(bindingFile)
+    }
+  })
+}

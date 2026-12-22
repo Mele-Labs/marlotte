@@ -38,16 +38,8 @@
 //                  was not a plain 0
 // The assistant text is never an event, so unproven words reach no window.
 //
-// Before this can be wired (none of it is done here):
-//   - Lifecycle, in the shared supervisor. It asks takeFinal() when the result
-//     arrives, while the child is still running, so this connector would give
-//     it nothing. It needs to close stdin after the one message or its result,
-//     keep the receiver until exit and stdout close, call end(), and only then
-//     takeFinal(). Its finish() also runs when the drain timer expires with
-//     stdout still open: that is not a clean end. The other connectors have
-//     no end(), so the call has to be optional.
-//   - Turn state. The supervisor clears run.turn at the result. A child that
-//     then fails to exit cleanly must still report an unknown outcome.
+// The shared supervisor supports the single-use end() lifecycle in
+// offline turns only. Launch remains disabled. Outstanding work:
 //   - Identity. The supervisor needs an Engine home, a role token and a
 //     verified binding, and puts a briefing before an unbound message. This
 //     process should hold none of those.

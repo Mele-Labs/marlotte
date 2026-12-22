@@ -45,6 +45,9 @@
 //                    decline(id) -> line       the answer to a request the
 //                                              host does not serve
 //                    interrupt() -> { line } or { refused }
+//                    end({code,signal})        optional for offline one-shot
+//                                              streams. No answer before
+//                                              exit, EOF and a fresh binding.
 //                    expire() -> [id]          every open request, now stale
 //                  Events with a meaning here: refused { reason } (the child
 //                  is killed at once), declined { id }, permission { id }
@@ -801,6 +804,7 @@ function supervisor(options) {
   }
 
   async function probe(preparing = false) {
+    const origin = run
     if (o.hostedClaim !== undefined) {
       try { hostedFile(o, o.fleetHome) }
       catch { return { identity: 'not-bound', why: 'not-a-file' } }
@@ -816,7 +820,9 @@ function supervisor(options) {
       reply = await Promise.race([o.verify({ bindingFile: o.bindingFile, fleetHome: o.fleetHome }), timeout])
     } catch { return { identity: 'engine-not-reached' } } finally { clearTimeout(timer) }
     if (reply === late) return { identity: 'engine-not-reached', why: 'timeout' }
-    return classify(reply, preparing)
+    // An outstanding roster read must not activate a one-shot role after
+    // its process has left. The final probe verifies without activation.
+    return classify(reply, preparing || (origin?.single && (origin.exited || origin.done)))
   }
 
   // For a change seen after the running check may have asked: that check
@@ -834,11 +840,14 @@ function supervisor(options) {
 
   function check() {
     if (checking) return checking
+    const origin = run
     checking = probe().then(after).catch(() => ({ identity: 'engine-not-reached' })).then(next => {
       checking = undefined
+      if (origin?.single && origin !== run) return 'not-bound'
       const changed = next.identity !== identity || next.label !== undefined || (next.identity !== 'bound' && next.why !== undefined && next.why !== why)
       why = next.why
       identity = next.identity
+      if (run?.single && identity!=='bound') run.single.invalid=true
       if (changed) emit({ kind: 'identity', ...next })
       // Given to another session mid-turn: stopped as for quit.
       if (identity === 'given-away' && child && run.turn && !run.done && !run.stopping && !run.refused) stop()
@@ -878,6 +887,19 @@ function supervisor(options) {
         if (!e.blocks.length) continue
       }
       if (e.kind === 'permission') { run.turn = true; watch() }
+      if (e.kind === 'result' && run.single) {
+        // The connector still owns the text. A terminal row is provisional
+        // until the stream ends. Keep the turn, watch and receiver alive.
+        if (duplicate || run.single.event) run.single.invalid = true
+        run.single.event = e
+        if (!run.exited && !run.single.deadline) {
+          const origin = run
+          origin.single.deadline = setTimeout(() => {
+            if (run === origin && !origin.done && !origin.exited) void stop()
+          },o.grace)
+        }
+        continue
+      }
       if (e.kind === 'result') {
         // Some children reply to the shutdown interrupt even while idle.
         // Only an outstanding turn can finish during shutdown.
@@ -922,8 +944,41 @@ function supervisor(options) {
     return 'interrupt'
   }
 
-  function finish() {
+  // A clean result for a single-use connector is private until the whole
+  // group is gone. Probe without reactivating a worker that already exited.
+  async function finishSingle() {
+    const {single,child:c} = run
+    clearTimeout(single.deadline)
+    clearTimeout(single.timeout)
+    unwatch()
+    const receive = run.receive
+    run.receive = undefined
+    let answer
+    try {
+      const clean = run.closed && run.exited && absent(run.pid) && c.stdout.readableEnded &&
+        c.stderr.readableEnded && c.stdin.writableFinished && !run.stderrBytes && !run.pipeError
+      if (clean && !run.refused && !run.stopping && !single.invalid &&
+          stream.end({code:run.code,signal:run.signal}).length===0 &&
+          run.code===0 && run.signal===null && !stream.refused && single.event?.outcome==='done' &&
+          !single.event.beforeInit && identity==='bound') {
+        if (checking) await checking
+        const fresh = await probe(true)
+        if (fresh.identity==='bound' && identity==='bound' && !single.invalid && !run.stopping && !single.cancelled &&
+            single.stillBound()===true && !single.cancelled) {
+          answer = stream.takeFinal(single.event)
+        }
+      }
+    } catch { /* The receiver gets no unverified answer. */ }
+    if (typeof answer==='string' && answer.length) {
+      run.turn=false
+    } else answer=undefined
+    try { receive(answer) } catch { /* Receiver failure must not strand custody. */ }
+    if (answer!==undefined) emit(single.event)
+  }
+
+  async function finish() {
     if (run.done) return
+    if (run.single) await finishSingle()
     run.done = true
     run.started?.resolve({ refused: 'stopped' })
     unwatch()
@@ -1038,6 +1093,8 @@ function supervisor(options) {
       putFiles(plan.files)
       next = o.connector.session({ resume, ...(o.offline?.mode === 'turns' ? { isolatedWorktree: plan.worktree } : {}) })
       need(next !== null && typeof next === 'object' && SESSION.every(m => typeof next[m] === 'function'), 'connector')
+      if (next.end !== undefined) need(o.offline?.mode==='turns' && typeof next.end==='function' &&
+        typeof next.takeFinal==='function' && typeof o.onVerified==='function','connector')
     } catch (error) {
       for (const l of locks) release(l.file, l.body.nonce)
       if (!(error instanceof Refused)) throw error
@@ -1099,7 +1156,7 @@ function supervisor(options) {
       run.spawnError = true; run.exited = true; run.closed = true
       settle()
     })
-    for (const s of [c.stdin, c.stdout, c.stderr]) s.on('error', () => {})
+    for (const s of [c.stdin, c.stdout, c.stderr]) s.on('error', () => { origin.pipeError=true })
     // Retain early protocol bytes with normal pipe backpressure. Never
     // interpret a child request until registration and activation succeed.
     if (hosted) c.stdout.pause()
@@ -1107,6 +1164,7 @@ function supervisor(options) {
     c.stderr.on('data', data => {
       if (!current()) return
       run.stderrBytes += data.length
+      if (stream.end) return // Even the last line can echo private source or a reply.
       const joined = Buffer.concat([run.stderr, data])
       run.stderr = joined.length > STDERR_TAIL ? joined.subarray(joined.length - STDERR_TAIL) : joined
     })
@@ -1193,11 +1251,21 @@ function supervisor(options) {
     if (sameRecipient && !sameRecipient(now)) return { refused: 'recipient' }
     if (receive && (!stillBound || o.offline?.mode !== 'turns' || typeof receive !== 'function' ||
         typeof stream.takeFinal !== 'function')) return { refused: 'connector' }
+    if (stream.end && (!receive || !stillBound || now!=='bound' || run.exited || run.settling))
+      return { refused: 'connector' }
     const r = stream.send(now === 'bound' ? text : BRIEFING + text)
     if (!r.line) return r
     if (!write(r.line)) return { refused: 'closed' }
     run.receive = receive
     run.turn = true
+    if (stream.end) {
+      // As in the offline pipe exchange, a worker that never replies has
+      // at most five seconds total. A provisional result also starts the exit grace.
+      run.single = {stillBound,timeout:setTimeout(()=>{
+        if (run===me && !me.done && !me.exited) void stop()
+      },Math.min(5000,2*o.grace))}
+      try { child.stdin.end() } catch { run.pipeError=true; void stop(); return {refused:'closed'} }
+    }
     watch()
     set('working')
     return { ok: true }
@@ -1254,6 +1322,7 @@ function supervisor(options) {
     if (resuming) cancelResume = true
     if (!child) return Promise.resolve(ended)
     const p = new Promise(r => run.waiters.push(r))
+    if (run.single) run.single.cancelled=true
     if (run.stopping || run.done || run.refused || run.settling) return p
     run.stopping = true
     if (o.registerChild && !run.opened) child.stdout.resume()
