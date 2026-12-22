@@ -247,6 +247,8 @@ test('a turn: words, a permission card with command and reason, Allow once, and 
   await h.act({ role: 'first-mate', action: 'start' })
   approve('first-mate')
   await until(() => role(h).status === 'idle')
+  for (const text of ['x'.repeat(32769),'bad\0input','bad\ud800'])
+    await assert.rejects(h.act({role:'first-mate',action:'send',text}))
   assert.deepEqual(await h.act({ role: 'first-mate', action: 'send', text: 'scenario turn' }), { ok: true })
   const card = await until(() => role(h).thread.find(i => i.kind === 'card' && i.state === 'waiting'))
   assert.equal(role(h).status, 'waiting')

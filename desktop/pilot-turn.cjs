@@ -6,6 +6,13 @@ const { randomUUID } = require('node:crypto')
 const { review, reopen } = require('./pilot-review.cjs')
 const need = ok => { if (!ok) throw Error('Pilot turn unavailable') }
 
+class OversizedProposal extends Error {
+  constructor(bytes) {
+    super('Pilot turn unavailable')
+    this.bytes = bytes
+  }
+}
+
 function pilotTurn(options, stream, show) {
   const { task, current } = options
   need(typeof task === 'string' && task.trim() && task.isWellFormed() && !task.includes('\0'))
@@ -30,7 +37,8 @@ function pilotTurn(options, stream, show) {
     JSON.stringify({id,task,source:group ? change.source.map(s=>s.text) : change.source.text})
   // Trusted fixture supplies a fresh, no-tools protocol stream. Never take
   // the adapter or its limits from a renderer or the proposed change.
-  need(Buffer.byteLength(request) <= 4096)
+  const size = Buffer.byteLength(request)
+  if (size > 4096) throw new OversizedProposal(size)
   const { line } = stream.send(request)
   need(line && valid())
   return Object.freeze({
@@ -188,7 +196,18 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
         parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal,count:items.length
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
-      const turn = pilotTurn({...bound,relative:chosen.relative,preview,expectedSource},stream,show)
+      let turn
+      try { turn = pilotTurn({...bound,relative:chosen.relative,preview,expectedSource},stream,show) }
+      catch (error) {
+        if (!(error instanceof OversizedProposal) || !bound.current()) throw error
+        // Only the local owner sees the count. Never expose source or paths.
+        const notify = show ?? ((win,opts)=>require('electron').dialog.showMessageBox(win,opts))
+        await notify(bound.parent,{type:'info',message:'Assignment too large to send',
+          detail:'The instruction, selected source and request format use '+error.bytes.toLocaleString('en-US')+
+            ' of 4,096 UTF-8 bytes. Nothing was sent. Shorten the assignment or select a smaller change.',
+          buttons:['Close'],defaultId:0,cancelId:0,signal:pin.signal})
+        return {status:'denied'}
+      }
       let started=false,sent=false,finished=false
       const exchange = Object.freeze({
         signal:pin.signal,

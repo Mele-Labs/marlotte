@@ -745,3 +745,27 @@ test('Crew starts and reopens the three-file example with separate approvals and
   assert.equal(previews,2)
   paths.forEach((p,i)=>assert.equal(fs.readFileSync(p,'utf8'),sources[i][1]))
 })
+
+test('oversized assignment reports encoded size before any worker or stream receives source',async t=>{
+  const f=fixture(t)
+  const inputs=['one.cjs','two.cjs'].map(relative=>({relative,text:'// '+'é'.repeat(1000)+'\n'}))
+  const filePaths=inputs.map(({relative,text})=>{
+    const file=join(f.root,relative)
+    fs.writeFileSync(file,text)
+    return file
+  })
+  let touched=false
+  const pin={...f.pin(),watchWorkspace:valid=>assert.ok(valid()),confirm:async()=>{}}
+  const task='Keep "private" words intact'
+  const work=require('../pilot-turn.cjs').enrolledReview({pinAssignment:()=>pin},f.choice,{...f.options,task})
+  const dialogs=[]
+  const result=await work.exchange(inputs,{send(){touched=true}},()=>{touched=true},
+    async()=>({canceled:false,filePaths}),async(_,p)=>dialogs.push(p))
+  assert.equal(result.status,'denied')
+  assert.equal(touched,false)
+  assert.ok(pin.signal.aborted)
+  assert.equal(dialogs.length,1)
+  assert.deepEqual(dialogs[0].buttons,['Close'])
+  assert.match(dialogs[0].detail,/4,\d{3} of 4,096 UTF-8 bytes\. Nothing was sent/)
+  assert.doesNotMatch(dialogs[0].detail,/private|é|\.cjs/)
+})

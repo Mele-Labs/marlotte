@@ -2350,6 +2350,31 @@ type CrewPort = {
   quit(): Promise<unknown>
   changed(fn: () => void): () => void
 }
+// Match crew-host's string length cap. A native maxlength would lose pasted
+// text. Keep the entire draft so the owner can decide what to remove.
+function crewDraftWarning(text: string) {
+  if (text.length > 32768) return 'Message too long. Shorten it to send. '+text.length.toLocaleString('en-US')+' / 32,768'
+  if (/\0|\p{Cs}/u.test(text)) return 'Message contains an invalid character. Edit it before sending.'
+  return ''
+}
+
+function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = field.disabled) {
+  const form = field.closest('form')!
+  const warning = crewDraftWarning(field.value)
+  const button = form.querySelector<HTMLButtonElement>('[data-crew-action=send]')!
+  button.disabled = blocked || !!warning
+  const line = form.querySelector<HTMLElement>('[data-crew-said]')!
+  if (warning) {
+    field.setAttribute('aria-invalid','true')
+    line.id = field.id+'-warning'
+    field.setAttribute('aria-errormessage',line.id)
+  } else {
+    field.removeAttribute('aria-invalid')
+    field.removeAttribute('aria-errormessage')
+  }
+  if (line.textContent !== (warning || said)) line.textContent = warning || said
+}
+
 // A Voyage keeps the selected Ship conversation in place. It never injects
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
@@ -2445,7 +2470,7 @@ function voyageComposer(port: CrewPort) {
             refresh()
           }
           const send = () => {
-            if (!active() || !field.value.trim() || get()?.pending || get()?.text !== field.value ||
+            if (!active() || !field.value.trim() || crewDraftWarning(field.value) || get()?.pending || get()?.text !== field.value ||
               box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.disabled) return
             const draft = get()!
             draft.pending = true
@@ -2491,13 +2516,10 @@ function voyageComposer(port: CrewPort) {
     field.readOnly = !!draft?.pending
     field.placeholder = ready.length > 1 ? 'Message '+r.title+' · @ to switch' : 'Message '+r.title+'…'
     const busy = r.composer !== undefined || r.status !== 'idle'
-    const button = host.querySelector<HTMLButtonElement>('[data-crew-action=send]')!
-    button.disabled = busy || !field.value.trim() || !!draft?.pending
+    updateCrewDraft(field,draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
     const status = (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : busy ? 'Working' : 'Available')
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) state.textContent = status
-    const error = host.querySelector<HTMLElement>('[data-crew-said]')!
-    if (error.textContent !== (draft?.error ?? '')) error.textContent = draft?.error ?? ''
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
     const recent = r.thread.filter(i=>(i.kind === 'role' || i.kind === 'you') &&
       i.topic?.workKey===workKey && i.topic.conversation===r.conversation).slice(-6)
@@ -2626,9 +2648,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
     const next = document.createElement('div')
     next.innerHTML = crewComposer(mate, said.get(firstMate) ?? '')
-    if (prev) return compose(prev, next.firstElementChild!)
-    next.querySelector('textarea')!.value = drafts.get(firstMate) ?? ''
-    ask.append(next.firstElementChild!)
+    if (prev) compose(prev, next.firstElementChild!)
+    else {
+      next.querySelector('textarea')!.value = drafts.get(firstMate) ?? ''
+      ask.append(next.firstElementChild!)
+    }
+    updateCrewDraft(ask.querySelector('textarea')!,said.get(firstMate) ?? '')
   }
   function render() {
     if (pane.hidden) return
@@ -2670,6 +2695,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const draft = drafts.get(draftKey(r.name)) ?? (origin && r.name === firstMate ?
         'For Voyage ' + origin.slug + ', what is in progress, what is blocked, and what needs my attention?' : '')
       if (field.value !== draft && document.activeElement !== field) field.value = draft
+      updateCrewDraft(field,said.get(r.name) ?? '')
     }
     if (bottom) main.scrollTop = main.scrollHeight
     if (answered) {
@@ -2850,7 +2876,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
-    if (!text.trim() || (pane.contains(field) && origin?.setup)) return
+    if (!text.trim() || crewDraftWarning(text) || (pane.contains(field) && origin?.setup)) return
     // Words written for the role never pass to the local session, or back, or to
     // the session that replaced it, on one press: the first says where they would
     // go now. A refusal from the host changes none of this.
@@ -2945,6 +2971,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const r = role(name)
     if (!field.value.trim()) writtenFor.delete(key)
     else if (r && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
+    updateCrewDraft(field,said.get(name) ?? '')
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
   }

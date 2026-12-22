@@ -172,6 +172,20 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
       check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'AR Architecture Working', 'IN Inspector Unstaffed', 'EB Engine builder Stopped']), states)
+      const over='🛳'.repeat(16384)+'x'
+      await field.fill(over)
+      await field.press('Enter')
+      check('Home keeps a message over the crew limit without dispatch',await field.inputValue()===over &&
+        await page.locator('[data-home-ask] [data-crew-action=send]').isDisabled() && !(await pressed(page)).acts.length)
+      await page.locator('#home-crew-first-mate').click()
+      const full=page.locator('[data-crew-page=first-mate] textarea')
+      await full.waitFor()
+      await full.press('Enter')
+      check('conversation restores the full draft and explains the limit',await full.inputValue()===over &&
+        (await page.locator('[data-crew-page=first-mate] [data-crew-said]').innerText()).includes('32,768') && !(await pressed(page)).acts.length)
+      await full.fill(over.slice(0,-1))
+      check('correcting the draft enables Send at the exact boundary',await page.locator('[data-crew-page=first-mate] [data-crew-action=send]').isEnabled() && !await full.getAttribute('aria-invalid'))
+      await goHome(page)
       await field.fill('Half a message')
       await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'architecture' ? { ...r, status: 'idle', busy: false } : r) }) })
       await page.waitForFunction(() => document.querySelector('#home-crew-architecture').innerText.includes('Available'))
@@ -480,6 +494,16 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         (await exchange.locator('p').allTextContents()).join('|')==='YouCan I resume the session?|First mateThe last check passed. Reopening is still untested.')
       check('a busy recipient becomes writable when idle', await inline.isEditable())
       check('First mate is ready inline without a suggested message', await inline.inputValue() === '' && await inline.getAttribute('data-crew-composer') === 'first-mate')
+      const oversized='x'.repeat(32769)
+      await inline.fill(oversized)
+      await inline.press('Enter')
+      check('Voyage refuses oversized text before dispatch',await inline.inputValue()===oversized &&
+        await chat.locator('[data-crew-action=send]').isDisabled() && await inline.getAttribute('aria-invalid')==='true' && !(await pressed(page)).acts.length)
+      await pick.selectOption({label:'Engineer'})
+      check('size warning stays with the intended recipient',await inline.inputValue()==='' && !(await chat.locator('[data-crew-said]').innerText()))
+      await pick.selectOption({label:'First mate'})
+      check('returning restores the full unsent text and warning',await inline.inputValue()===oversized &&
+        (await chat.locator('[data-crew-said]').innerText()).includes('32,768'))
       await inline.fill('Keep this')
       await inline.dispatchEvent('keydown', { key: 'Enter', repeat: true })
       await inline.press('Shift+Enter')

@@ -1069,7 +1069,7 @@ function open(cfg, options = {}) {
         return { ok: true }
       case 'stop-again': { const out = stopAgain(r); await r.hosted?.ending; changed(); return out }
       case 'send': {
-        need(text(request.text, 32 * 1024) && request.text.trim())
+        need(text(request.text, 32 * 1024) && request.text.trim() && request.text.isWellFormed() && !request.text.includes('\0'))
         if (!s) return { refused: 'state' }
         const addressed = request.conversation !== undefined
         const scoped = request.workKey !== undefined
