@@ -94,3 +94,13 @@ The command prints the evidence folder. Compare `socket-down.png` and `socket-re
 Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffmpeg on PATH. The test captures only the hidden 390 × 844 Electron window and writes `voyage.mp4` in the printed evidence folder. It pauses at each verified state for readability. The recording shows the scripted fault cases with injected connection signals. Use the separate socket check above for transport evidence.
 
 **Sent** means the owner message is in the Engine. **Delivered** means the assigned session fetched it. **Marked read** means the role explicitly acknowledged through that message. **Replied** needs a direct link from an answer to that request. None proves acceptance of the task. Fetch and read markers refresh when history is checked, including on window focus. A reply notification also triggers a history check.
+
+## Verify automatic pickup in a Voyage
+
+Run `scripts/check-voyage-dialogue --pickup /absolute/path/to/Electron` with the same local prerequisites as the socket check. The isolated Engineer watches the Engine with its own client. It reads structured facts about three files. The test sends no answer command and the Engineer never runs the message as code.
+
+1. The first case removes a name still in use and adds another with no test. Verify that the Engineer identifies both problems.
+2. The second case updates the caller and the test. Verify the clean reply, then stop the listener after the worker posts but before it checks the saved reply.
+3. Reopen the store. Expect two requests, two linked replies and no unread work. Inspect `review.png` in the printed folder.
+
+This tests a deterministic worker. It does not establish that a live provider can pick up an assignment or review source.

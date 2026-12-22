@@ -23,29 +23,39 @@ const record = process.env.MARLOTTE_DIALOGUE_RECORD === '1'
 const deadline = setTimeout(()=>{console.error('Electron dialogue timed out');app.exit(1)},record ? 55000 : 25000)
 
 async function run() {
-  const socket = process.env.MARLOTTE_DIALOGUE_SOCKET === '1'
-  const test = socket ? 'a_lost_connection_resumes_with_the_answer_posted_while_it_was_down' :
+  const pickup = process.env.MARLOTTE_DIALOGUE_SOCKET === '--pickup'
+  const socket = pickup || process.env.MARLOTTE_DIALOGUE_SOCKET === '--socket'
+  const test = pickup ? 'an_engineer_finds_and_answers_requests_by_itself' :
+    socket ? 'a_lost_connection_resumes_with_the_answer_posted_while_it_was_down' :
     'a_lost_reply_and_a_restart_leave_one_post_and_one_answer'
-  const mode = socket ? {MARLOTTE_SOCKET_REHEARSAL:'1'} : {MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1'}
+  const mode = pickup ? {MARLOTTE_ENGINEER_REHEARSAL:'1'} : socket ? {MARLOTTE_SOCKET_REHEARSAL:'1'} : {MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1'}
   const engine = spawn(binary,[test,'--nocapture','--test-threads=1'],
     {env:{...mode,TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:record ? 53000 : 23000})
   const exited = once(engine,'exit')
   const events = new EventEmitter()
   const waiting = [], transitions = [], sent = [], answers = [], links = new Map()
   let posts = 0, wakes = 0, actions = 0, host, win, connected = true
+  // These signals only synchronize fault injection. They never refresh the window.
+  const worker = []
+  async function expectWorker(expected) {
+    for (let i=0;i<200 && !worker.length;i++) await sleep(20)
+    assert.equal(worker.shift(),expected)
+  }
   const lines = createInterface({input:engine.stdout})
   engine.once('close',()=>{
     while (waiting.length) waiting.shift()('Engine closed before replying')
   })
   lines.on('line',line=>{
-    if (socket && (line === 'CONNECTED' || line.startsWith('DISCONNECTED '))) {
+    if (pickup && line.startsWith('ENGINEER ')) {
+      worker.push(line.slice(9))
+    } else if (socket && (line === 'CONNECTED' || line.startsWith('DISCONNECTED '))) {
       connected = line === 'CONNECTED'
       transitions.push(line)
       events.emit('connection',connected)
     } else if (line.startsWith('WAKE ')) {
       wakes++
       if (connected) events.emit('posted',line.slice(5))
-    } else if (line === 'INTERRUPTED' || /^(SEAT|REOPENED|RESULT|OBSERVED|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
+    } else if (line === 'INTERRUPTED' || /^(HOLDING|SEAT|REOPENED|RESULT|OBSERVED|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
       const next = waiting.shift()
       assert.ok(next,'Unexpected Engine line')
       next(line)
@@ -214,11 +224,11 @@ async function run() {
       }
     }
     await evaluate(field+'.focus()')
-    await wc.insertText('Which checks block the desktop change?')
+    if (!pickup) await wc.insertText('Which checks block the desktop change?')
     if (socket) {
       const send = async count => {
         await click('[data-voyage-contact] [data-crew-action=send]')
-        await until(box+'.querySelectorAll("[data-exchange] p").length==='+count+' && '+field+'?.value===""','socket send')
+        await until(box+'.querySelectorAll("[data-exchange] p").length'+(pickup?">=":"===")+count+' && '+field+'?.value===""','socket send')
         assert.deepEqual(await lastAction,{ok:true})
       }
       const capture = async name => {
@@ -226,6 +236,46 @@ async function run() {
         fs.writeFileSync(join(base,name+'.png'),(await wc.capturePage(bounds)).toPNG())
       }
       assert.deepEqual(transitions,['CONNECTED'])
+      if (pickup) {
+        // Only the owner uses the composer. The worker observes the Engine independently.
+        const review = async (fixed,count)=>{
+          await evaluate(field+'.focus()')
+          await wc.insertText(JSON.stringify({review:1,files:[
+            {path:'history.ts',adds:['listCompleted'],removes:['listOld']},
+            {path:'rail.ts',uses:[fixed?'listCompleted':'listOld']},
+            {path:'history.test.ts',tests:fixed?['listCompleted']:[]}
+          ]}))
+          await send(count-1)
+          await until(box+'.querySelectorAll("[data-exchange] p").length==='+count,'independent pickup')
+          await until(box+'.querySelectorAll("[data-delivery]").length==='+count/2+
+            ' && Array.from('+box+'.querySelectorAll("[data-delivery]")).every(e=>e.innerText==="Replied")','linked receipts')
+          return evaluate('Array.from('+box+'.querySelectorAll("[data-exchange] p")).at(-1).innerText')
+        }
+        await expectWorker('WAITING')
+        const problems = await review(false,2)
+        assert.match(problems,/rail.ts still uses listOld, which history.ts removes/)
+        assert.match(problems,/No file tests listCompleted/)
+        await expectWorker('WAITING')
+        await ask('hold before-confirm','HOLDING before-confirm')
+        assert.match(await review(true,4),/Files reviewed: 3. No removed name is still used, and every added name has a test/)
+        await expectWorker('HELD before-confirm '+sent[1])
+        await ask('interrupt','INTERRUPTED')
+        await expectWorker('LOST')
+        await until(box+'.innerText.includes("Connection lost. Sending is paused.")','pickup outage')
+        assert.deepEqual(JSON.parse(await ask('reopen','REOPENED ')),seat)
+        await expectWorker('WAITING')
+        await until(field+' && '+box+'.querySelectorAll("[data-exchange] p").length===4','pickup recovery')
+        assert.deepEqual(transitions,['CONNECTED','DISCONNECTED 1001','CONNECTED'])
+        assert.deepEqual([actions,posts,wakes],[2,2,2])
+        assert.equal(new Set(sent).size,2)
+        assert.deepEqual([...links.values()],sent)
+        await capture('review')
+        host.close()
+        assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:false})
+        assert.equal((await exited)[0],0)
+        console.log('PASS two independent pickups, broken and fixed three-file cases, linked replies in Electron')
+        return
+      }
       await send(1)
       answers.push(await ask('answer','ANSWERED '))
       await until(box+'.querySelectorAll("[data-exchange] p").length===2','first socket reply')
