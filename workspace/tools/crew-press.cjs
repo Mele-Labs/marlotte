@@ -613,6 +613,8 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await page.waitForFunction(() => document.querySelector('[data-crew-reviews] button')?.textContent === 'Hide messages')
       check('the review opens with focus on its button', await press.evaluate(b => b === document.activeElement), await focused(page))
       check('and asked the host once', JSON.stringify(await page.evaluate(() => window.__crew.acts)) === '[{"action":"show-reviews","role":"first-mate","id":"review-1"}]', await page.evaluate(() => window.__crew.acts))
+      const gap = await page.locator('[data-crew-gap]').textContent({ timeout: 1500 })
+      check('chat history notice distinguishes saved reviews', gap.includes('earlier chat messages') && gap.includes('Saved reviews are separate.'), gap)
       check('its messages stay out of the conversation', (await page.locator('[data-crew-thread] [data-crew-body]').count()) === 2 && (await page.locator('[data-crew-reviews] [data-crew-body]').count()) === 2, null)
       await page.keyboard.down('Enter')
       await page.waitForFunction(() => document.querySelector('[data-crew-reviews] button')?.textContent === 'Show messages')

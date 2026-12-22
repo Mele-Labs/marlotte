@@ -313,7 +313,7 @@ export function crewPlaceholder(role: CrewRole): string {
 function gap(role: CrewRole, boxed: boolean): string {
   if (!role.earlier) return ''
   const next = role.status === 'stopped' && role.resumable && !boxed ? ' Resume continues the conversation.' : ''
-  return `<p data-crew-gap>Messages from before Marlotte opened aren’t shown. Marlotte doesn’t keep a copy.${next}</p>`
+  return `<p data-crew-gap>Marlotte doesn’t keep earlier chat messages here.${role.reviews ? ' Saved reviews are separate.' : ''}${next}</p>`
 }
 
 function reviews(role: CrewRole, now: Date): string {
