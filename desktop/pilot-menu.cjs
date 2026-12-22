@@ -1,0 +1,67 @@
+'use strict'
+// Compiled only into the disposable review source stage. No provider.
+const {enrolledReview} = require('./pilot-turn.cjs')
+const original = [
+  'module.exports = function visible(change, step) {',
+  '  return change.step === step.id',
+  '}', ''
+].join('\n')
+function proposal(source) {
+  if (source.relative !== 'review-policy.cjs' || source.text !== original)
+    throw Error('Unexpected exercise input')
+  return [
+    'module.exports = function visible(change, step) {',
+    '  if (!change || !step || !step.assignment) return false',
+    "  if (step.status !== 'running') return false",
+    '  return change.step === step.id &&',
+    '    change.revision === step.revision &&',
+    '    change.voyage === step.voyage &&',
+    '    change.entry === step.assignment.entry',
+    '}', ''
+  ].join('\n')
+}
+function menu(journal,focused,dialog) {
+  let active
+  const pick = (win,opts) => dialog.showOpenDialog(win,{...opts,title:'Offline sample · Select review-policy.cjs'})
+  const show = (win,opts) => dialog.showMessageBox(win,{...opts,message:'Offline sample · '+opts.message})
+  async function begin(parent,resume) {
+    if (!parent || active || !focused(parent)) return false
+    const controller = new AbortController()
+    const session = active = {parent,controller}
+    const stop = () => controller.abort()
+    parent.once('closed',stop)
+    try {
+      const choice = await journal.pilotChoice()
+      if (controller.signal.aborted || !focused(parent)) return false
+      const work = enrolledReview(journal,choice,{parent,signal:controller.signal,
+        current:()=>!parent.isDestroyed(),task:'Review the sample visibility rule'})
+      session.work = work
+      const result = await (resume ? work.resume(show,pick,proposal) : work.sample(proposal,pick,show))
+      return result.status === 'staged'
+    } catch {
+      if (!controller.signal.aborted && focused(parent)) {
+        try {
+          await dialog.showMessageBox(parent,{message:'Offline review unavailable',
+            detail:'Use one running Engineer assignment and the enrolled review-policy.cjs sample. If a copy already exists, choose Reopen private copy.'})
+        } catch {}
+      }
+      return false
+    } finally {
+      session.work?.stop()
+      parent.removeListener('closed',stop)
+      active = undefined
+    }
+  }
+  return {label:'Crew',submenu:[
+    {label:'Start offline sample…',click:(_,win)=>begin(win,false)},
+    {label:'Review proposed change…',click:(_,win)=>!!win && win===active?.parent && focused(win) &&
+      !!active.work?.decisionItem().click(null,win)},
+    {label:'Reopen private copy…',click:(_,win)=>begin(win,true)},
+    {label:'Cancel offline review',click:(_,win)=>{
+      if (!win || !focused(win)) return
+      if (win === active?.parent) active.controller.abort()
+      else journal.cancelReplay(win.webContents)
+    }},
+  ]}
+}
+module.exports = {menu,original}

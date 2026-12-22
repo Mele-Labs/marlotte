@@ -165,6 +165,7 @@ test('a build without the bridge starts as before and never asks for the native 
     const plain = pack({}, crew)
     assert.ok(plain.ok, plain.stderr)
     assert.ok(!fs.existsSync(plain.resources))
+    assert.ok(!fs.existsSync(join(plain.src,'pilot-menu.cjs')))
     const result = launch(plain.src, built.resources)
     opened(result)
     assert.equal(result.taken, undefined)
@@ -249,4 +250,33 @@ test('source stages, loose copies and failed archives cannot supply native pins'
     assert.ok(!fs.existsSync(join(failed.src, 'crew-pins.cjs')))
     refused(launch(failed.src, built.resources))
   }
+})
+
+test('review stage alone opens the offline Crew menu and refuses packaged or launcher-backed operation',t=>{
+  const base=fs.mkdtempSync('/private/tmp/d21-crew-')
+  t.after(()=>fs.rmSync(base,{recursive:true,force:true}))
+  const folder=name=>{
+    const path=join(base,name)
+    fs.mkdirSync(path,{recursive:true,mode:0o700})
+    return path
+  }
+  const home=folder('home'), repo=folder('repo')
+  folder('home.crew-hosts/demo')
+  folder('home.crew-worktrees/demo')
+  enroll({home,repo,ship:'demo'})
+  const cli=join(base,'cli')
+  fs.writeFileSync(cli,'#!/bin/sh\nexit 2\n',{mode:0o700})
+  const stage=(slot,extra)=>spawnSync(process.execPath,[
+    'desktop/package.mjs',base,slot,'test','review',cli,home,repo,'review-changes'
+  ],{cwd:repoRoot,encoding:'utf8',env:{PATH:process.env.PATH,HOME:base,...extra}})
+  const result=stage('review')
+  assert.equal(result.status,0,result.stderr)
+  const src=join(base,'review','src')
+  const local=launch(src,built.resources,{UNPACKAGED:'1'})
+  opened(local)
+  assert.ok(local.menus.includes('Crew'))
+  assert.ok(local.handlers.includes('journal-recheck'))
+  assert.ok(!local.handlers.includes('sitting-act') && !local.handlers.includes('crew-act'))
+  refused(launch(src,built.resources))
+  assert.notEqual(stage('live',{CREW_CLAUDE:cli,CREW_SHIP:'demo'}).status,0)
 })

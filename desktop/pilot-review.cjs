@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm, expectedProposal}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -57,6 +57,8 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
   }
   const prompt = async p => {
     if (p.kind === 'stage' || p.kind === 'resume') {
+      if (expectedProposal && expectedProposal({relative,text:p.oldText}) !== p.newText)
+        throw Error('Unexpected exercise copy')
       const chunks = pages(p.oldText, p.newText)
       if (chunks.length > MAX_PAGES)
         throw Error('This change exceeds four review screens. Ask for a smaller change.')
@@ -72,6 +74,7 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
           chunks[i] + (recovering ? '\n\nThis private copy is already staged. Review it again before checking.' : '\n\nOnly a private copy will change. Your source stays untouched.')
         if (!await ask(title, detail, last ? (recovering ? 'Review check' : 'Stage copy once') : 'Next change')) return 'deny'
       }
+      if (confirm) await confirm()
       return 'allow-once'
     }
     if (p.kind !== 'syntax') return 'deny'

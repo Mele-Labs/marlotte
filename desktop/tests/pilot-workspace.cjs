@@ -22,22 +22,12 @@ function fixture(t) {
   enroll({home,repo,ship})
   const config={home,repo,ship,...storage.stage({home,repo,ship})}
   const state={head:'a'.repeat(40),branch:'refs/heads/example',linked:true}
-  const real=cp.execFileSync
   // Synthetic Git responses only. Real enrollment, lock, directory and
   // worktree backpointer checks, with no repository or checkout created.
   const common=dir('repo','.git'), admin=dir('repo','.git','worktrees','engineer')
   fs.writeFileSync(join(root,'.git'),'gitdir: '+admin+'\n')
   fs.writeFileSync(join(admin,'gitdir'),join(root,'.git')+'\n')
-  t.mock.method(cp,'execFileSync',(file,args,opts)=>{
-    if(file!=='/usr/bin/git')return real(file,args,opts)
-    assert.equal(args[0],'rev-parse')
-    if(args[1]==='--verify')return state.head+'\n'
-    if(args[1]==='--symbolic-full-name')return state.branch+'\n'
-    assert.equal(args[1],'--show-toplevel')
-    if(opts.cwd===repo)return [repo,common,common,''].join('\n')
-    assert.equal(opts.cwd,root)
-    return [root,admin,state.linked?common:repo,''].join('\n')
-  })
+  t.mock.method(cp,'execFileSync',require('./fixture-pilot.cjs').git(repo,root,state))
   const choice={role:'engineer',entry:'ve_3',step:'a'}
   const facts={config,branch:'example',worktree:root,baseline:state.head}
   function pin() {
@@ -170,4 +160,121 @@ test('a stale lock substituted during reclaim is never consumed',t=>{
   })
   assert.throws(()=>reserveWorktree(host,'engineer',root))
   assert.deepEqual(JSON.parse(fs.readFileSync(file)),next)
+})
+
+test('disposable source stage, Crew menu, private check, replay and journal reopen without a launcher',async t=>{
+  const f=fixture(t)
+  const {home,repo}=f.config
+  const base=join(home,'..'), cli=join(base,'cli')
+  const slug='review-changes', at='2026-12-22T15:00:00Z'
+  const voyage={voyage:slug,title:'Review changes',scope:'ship',status:'open',level:'recorded',entries:3,through:3,last_recorded_at:at}
+  const steps=[{id:'a',title:'Keep a private comparison on its assigned step',status:'running'}]
+  const holder={role:'engineer'}
+  const entries=['voyage','plan','assignment'].map((kind,i)=>({
+    id:'ve_'+(i+1),seq:i+1,voyage:slug,kind,level:'recorded',trust:'asserted',
+    caller:'agent:first-mate',occurred_at:at,recorded_at:at,key:'k'+i,
+    body:[voyage,{revision:1,steps},{step:'a',holder}][i]
+  }))
+  const brief={voyage,plan:{entry:'ve_2',revision:1,steps},assignments:[
+    {entry:'ve_3',step:'a',holder,level:'recorded',last_kind:'assignment',last_recorded_at:at}],
+    decisions:[],handbacks:[],omitted:{steps:0,assignments:0,decisions:0,handbacks:0}}
+  const answers={'voyage.list':{voyages:[voyage]},'voyage.brief':brief,'voyage.entries':{entries}}
+  fs.writeFileSync(cli,`#!${process.execPath}
+const op=process.argv[6],v=Number(process.argv[process.argv.indexOf('--op-version')+1])
+const result=(${JSON.stringify(answers)})[op]
+if(!result)process.exit(1)
+console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'app',id:'observer',via:'socket',uid:501},at:'now',outcome:'ok'}}))
+`,{mode:0o700})
+  const args=['desktop/package.mjs',base,'stage','test','review',cli,home,repo,slug]
+  const opts={cwd:join(__dirname,'../..'),env:{PATH:process.env.PATH,HOME:base}}
+  cp.execFileSync(process.execPath,args,opts)
+  const src=join(base,'stage','src'), pkg=require(join(src,'package.json'))
+  assert(!pkg.buildPlan.journal.crew && !pkg.buildPlan.journal.state)
+  for(const name of ['crew-host','crew-runtime','text-connector','claude-connector'])
+    assert.equal(fs.existsSync(join(src,name+'.cjs')),false)
+  const {menu,original}=require(join(src,'pilot-menu.cjs'))
+  const file=join(f.root,'review-policy.cjs')
+  fs.writeFileSync(file,original)
+  const parent=f.options.parent,dialogs=[]
+  let owner=true
+  const dialog={
+    async showOpenDialog(){return {canceled:false,filePaths:[file]}},
+    async showMessageBox(win,p){
+      assert.equal(win,parent)
+      dialogs.push(p.buttons?.[1]??p.message)
+      return {response:1}
+    },
+  }
+  async function open(){
+    const h={}
+    const port=await require(join(src,'journal.cjs')).open(pkg,(key,fn)=>h[key]=fn,()=>{},{poll:360000})
+    t.after(()=>port.close())
+    const read=()=>h['operator-read'](parent.webContents).journal.localChange
+    assert.equal(h['sitting-act'],undefined)
+    const actions=menu(port,win=>owner && win===parent,dialog).submenu
+    const click=(n,win=parent)=>actions[n].click(null,win)
+    return {port,h,read,click}
+  }
+  const a=await open()
+  assert.deepEqual(await a.port.pilotChoice(),f.choice)
+  owner=false
+  assert.equal(await a.click(0),false)
+  owner=true
+  const pending=a.click(0)
+  for(let i=0;i<200 && !a.read();i++)await new Promise(done=>setTimeout(done,10))
+  assert.equal(a.read()?.copy,'proposed',JSON.stringify(dialogs))
+  assert.equal(a.click(1,{}),false)
+  assert.equal(await a.click(0),false)
+  assert.equal(a.click(1),true)
+  assert.ok(await pending,JSON.stringify(dialogs))
+  assert.equal(a.read().check,'passed')
+  assert.ok(dialogs.includes('Stage copy once'))
+  assert.equal(dialogs.at(-1),'Check once')
+  assert.equal(fs.readFileSync(file,'utf8'),original)
+  const ticket=a.read().ticket
+  assert.ok(await a.h['journal-recheck'](parent.webContents,ticket))
+  assert.deepEqual(a.read().runs,['passed','passed'])
+  assert.equal(dialogs.at(-1),'Check once')
+  await a.port.close()
+  cp.execFileSync(process.execPath,[join(__dirname,'fixture-pilot.cjs'),src,ticket],{
+    env:{PATH:'/usr/bin:/bin',HOME:base},timeout:15000
+  })
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+  const b=await open()
+  assert.equal(b.read(),undefined)
+  assert.equal(await b.h['journal-recheck'](parent.webContents,ticket),false)
+  const n=dialogs.length
+  assert.equal(await b.click(2),true)
+  assert.ok(dialogs.slice(n).includes('Review check'))
+  assert.equal(dialogs.at(-1),'Check once')
+  assert.deepEqual(b.read().runs,['passed'])
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+  assert.equal(fs.readFileSync(file,'utf8'),original)
+  const {promise,resolve}=Promise.withResolvers()
+  const show=dialog.showMessageBox
+  dialog.showMessageBox=async (_,opts)=>{
+    resolve(opts.signal)
+    return new Promise(done=>opts.signal.addEventListener('abort',()=>done({response:1})))
+  }
+  const checking=b.h['journal-recheck'](parent.webContents,b.read().ticket)
+  const signal=await promise
+  b.click(3,{})
+  assert.equal(signal.aborted,false)
+  b.click(3)
+  assert.equal(signal.aborted,true)
+  assert.equal(await checking,false)
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+  dialog.showMessageBox=show
+  // A valid recovery record for a different proposal must still be refused.
+  const stage=join(f.host,fs.readdirSync(f.host).find(name=>name.startsWith('pilot-')))
+  const candidate=join(stage,'review-policy.cjs'), record=join(stage,'.review.json')
+  const other='module.exports = () => true'
+  fs.writeFileSync(candidate,other)
+  const st=fs.statSync(candidate,{bigint:true})
+  const copy=[st.dev,st.ino,st.ctimeNs,require('node:crypto').createHash('sha256').update(other).digest('hex')].join(':')
+  fs.writeFileSync(record,JSON.stringify({...JSON.parse(fs.readFileSync(record)),copy}))
+  const count=dialogs.length
+  assert.equal(await b.click(2),false)
+  assert.deepEqual(dialogs.slice(count),['Offline review unavailable'])
+  await b.port.close()
 })

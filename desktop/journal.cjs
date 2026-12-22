@@ -358,6 +358,12 @@ function validate(cfg) {
 
 async function open(pkg, handle, broadcast, options = {}) {
   const cfg = validate({ ...pkg.buildPlan.journal })
+  const enrollment = cfg.pilot ?? cfg.crew
+  if (cfg.pilot) {
+    need(!cfg.crew && !cfg.state && cfg.pilot.ship === 'demo' && cfg.voyage === 'review-changes' &&
+      /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
+    require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
+  }
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
@@ -405,7 +411,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     const row = matches[0], a = row.assignment
     if (row.status !== 'running' || !consistent.has(a) || a.entry !== entry || a.holder.role !== role ||
         a.step !== step || a.changed || a.unknown || a.accepted || a.handback) return
-    return digest(JSON.stringify([cfg.home,cfg.crew?.ship,view.voyage.slug,view.voyage.scope,
+    return digest(JSON.stringify([cfg.home,enrollment?.ship,view.voyage.slug,view.voyage.scope,
       view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
   }
   function pinAssignment(step, entry, role, valid = () => true, retaining) {
@@ -434,14 +440,15 @@ async function open(pkg, handle, broadcast, options = {}) {
       pinned.workspace = check
     }
     function workspace() {
-      need(current() && cfg.crew && cfg.repo && cfg.state)
+      need(current() && enrollment && cfg.repo && (cfg.state || cfg.pilot?.state))
       const a = view.steps.find(row=>row.id === step).assignment
       const recorded = consistent.get(a)
       need(recorded && recorded.step === step && recorded.holder.role === role)
       const {worktree,baseline,branch} = recorded
-      return {config:{...cfg.crew,home:cfg.home,repo:cfg.repo,state:cfg.state},worktree,baseline,branch}
+      return {config:{...enrollment,home:cfg.home,repo:cfg.repo,state:cfg.state ?? cfg.pilot.state},worktree,baseline,branch}
     }
     return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current, present, workspace, watchWorkspace,
+      async confirm() { need(current() && await refresh(true) && current()) },
       signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
   }
 
@@ -569,6 +576,22 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   await refresh()
   return {
+    cancelReplay(sender) {
+      if (cfg.pilot && preview?.sender === sender && preview.data.replay === 'pending') {
+        release()
+        clearPreview()
+      }
+    },
+    async pilotChoice() {
+      need(cfg.pilot && !pinned && await refresh(true) && !pinned &&
+        view?.state === 'ready' && view.voyage.slug === cfg.voyage)
+      const role = 'engineer'
+      const eligible = view.steps.filter(s => s.assignment?.holder.role === role &&
+        assignmentKey(s.id,s.assignment.entry,role))
+      need(eligible.length === 1)
+      const [row] = eligible
+      return {step:row.id,entry:row.assignment.entry,role}
+    },
     reviewVoyage() {
       if (!closed && view?.state === 'ready' && !view.lost && view.voyage.status === 'open' &&
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug

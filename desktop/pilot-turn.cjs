@@ -80,7 +80,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       return result.status === 'staged' ? result.check : 'not-run'
     }
   }
-  const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,
+  const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,confirm:pin.confirm,
     present:(change,pair)=>{
       if (pin.current())
         pin.present(options.parent.webContents,change,signal,repeat(change.relative,pair))
@@ -144,14 +144,26 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       label:'Review proposed change…',
       click:(_item,parent)=>requestDecision(parent),
     }),
-    resume:(show,showPicker)=>once(()=>finish(async ()=>{
+    resume:(show,showPicker,expectedProposal)=>once(()=>finish(async ()=>{
       dialog = show
       if (!workspace) return reopen(bound,show).resume()
       const chosen = await require('./pilot-select.cjs').chooseSource({
         parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
-      return reopen({...bound,relative:chosen.relative},show).resume()
+      return reopen({...bound,relative:chosen.relative,expectedProposal},show).resume()
+    })),
+    // Local sample only. The proposal function is supplied by trusted main,
+    // with no executable, source path or worker selected by a renderer.
+    sample:(proposal,showPicker,show)=>once(()=>finish(async ()=>{
+      need(workspace)
+      dialog = show
+      const chosen = await require('./pilot-select.cjs').chooseSource({
+        parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal
+      },showPicker)
+      if (!chosen || !bound.current()) return {status:'denied'}
+      const change = review({...bound,relative:chosen.relative,preview},show)
+      return change.propose(proposal(change.source))
     })),
     // Pin before opening the picker. Only main supplies the parent and
     // the exclusive workspace root. A late selection cannot restart work.

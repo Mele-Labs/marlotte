@@ -23,7 +23,8 @@ const development=assignment?{node:process.execPath,home:native?process.env.CFG_
 const voyage = trial === 'voyage' && profile === 'test'
 const building = ['build-test', 'build'].includes(trial) && profile === 'test'
 const observing = ['operator', 'operator-test'].includes(trial) && profile === 'test'
-const journaling = trial === 'journal' && profile === 'test'
+const reviewFixture = trial === 'review' && profile === 'test'
+const journaling = (trial === 'journal' || reviewFixture) && profile === 'test'
 const sourceOnly = voyage || building || observing || journaling
 const silent = trial === 'operator-test' || trial === 'build-test' || voyage || (assignment && !native) || fixture || trial === 'exercise' || trial === 'hidden'
 assert(sourceOnly || assignment || codex || !trial || trial === 'hidden' || (trial === 'exercise' && profile === 'test'))
@@ -144,7 +145,18 @@ if (journaling) {
   // and only into a sealed app. A source stage never carries pins.
   assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
   assert(!CREW_BRIDGE || (CREW_CLAUDE && STOCK_ZIP && PACK_TOOLS))
-  if (CREW_CLAUDE) {
+  if (reviewFixture) {
+    // Source-only rehearsal. No launcher, native bridge, Sitting or credential.
+    assert(!CREW_CLAUDE && !CREW_BRIDGE && !CREW_BRIDGE_SHA256)
+    assert(/^\/private\/tmp\/d21-crew-[\w-]+$/.test(base) && home === base + '/home' &&
+      repo === base + '/repo' && cli.startsWith(base + '/') && voyage === 'review-changes')
+    const ship = 'demo'
+    const storage = createRequire(import.meta.url)('./crew-state.cjs').stage({home, repo, ship})
+    buildPlan.journal.pilot = {ship,...storage}
+    for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-change',
+      'pilot-workspace','crew-state','crew-supervisor'])
+      emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
+  } else if (CREW_CLAUDE) {
     assert(repo && path.isAbsolute(CREW_CLAUDE) && fs.statSync(CREW_CLAUDE).isFile() && /^[a-z0-9][a-z0-9-]{0,63}$/.test(CREW_SHIP))
     assert(fs.realpathSync.native(CREW_CLAUDE) === CREW_CLAUDE)
     const launcher = fs.lstatSync(CREW_CLAUDE)

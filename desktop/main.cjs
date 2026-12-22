@@ -122,6 +122,9 @@ async function start(root) {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
       const pins = require('./crew-pins.cjs')
+      if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
+          journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
+        throw Error('Offline sample requires a disposable review stage')
       if (pins !== null) {
         if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
         require('./crew-runtime.cjs').supplyOffline(pins)
@@ -292,6 +295,9 @@ async function start(root) {
     win.loadURL(url)
     return win
   }
+  const pilot = journal?.pilot ? require('./pilot-menu.cjs').menu(voyage, win =>
+    !closing.closing && !win.isDestroyed() && views.has(win.webContents) &&
+    win.webContents.getURL() === url && BrowserWindow.getFocusedWindow() === win, dialog) : undefined
   function menu() {
     const p = port.preferences.snapshot().profile
     const value = (id) => model.inspect(p, id, 'device').effective
@@ -314,6 +320,7 @@ async function start(root) {
           ],
         },
         { role: 'editMenu' },
+        ...(pilot ? [pilot] : []),
         ...(crewHost?.menu ? [crewHost.menu(() => {
           const win = BrowserWindow.getFocusedWindow()
           if (!closing.closing && win && views.has(win.webContents) && win.webContents.getURL() === url) return win
