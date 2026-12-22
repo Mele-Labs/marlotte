@@ -1610,21 +1610,14 @@ mod gated {
                 });
                 let thread = woken["thread"].as_str().unwrap().to_owned();
                 let from = woken["from"].get(0).unwrap_or(&woken["from"]);
-                let mut after = 0;
-                loop {
-                    let page = self.ok(file, &["threads", "read", &thread, "--limit", "1", "--after", &after.to_string()]);
-                    for message in page["messages"].as_array().unwrap() {
-                        if &message["from"] == from {
-                            assert_eq!(message["states"].as_array().unwrap().len(), 1);
-                            if message["states"][0]["read_at"].is_null() {
-                                return (thread, message.clone());
-                            }
-                        }
-                    }
-                    let next = page["next_after"].as_u64().expect("an unread incoming message");
-                    assert!(next > after);
-                    after = next;
-                }
+                let output = self.session(file, &["threads", "inbox", &thread, "--ship", "marlotte", "--voyage", "review"]);
+                assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+                let selected = json_of(&text(&output.stdout));
+                assert_eq!(selected["thread"]["thread"], thread);
+                assert_eq!(selected["thread"]["scope"], json!({"ship":"marlotte","voyage":"review"}));
+                assert_eq!(&selected["message"]["from"], from);
+                assert_ne!(selected["message"]["from"], selected["role"]["id"]);
+                (thread, selected["message"].clone())
             }
 
             /// Answers a message. The key comes from the message, so a session that starts over answers it once.
