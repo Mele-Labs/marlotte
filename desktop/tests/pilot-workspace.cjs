@@ -403,6 +403,83 @@ test('restored assignment runs stay tied to the source and do not execute on rea
   assert.equal(mock.mock.callCount(),0)
 })
 
+test('private replay recovery rejects holes, corrupt rows and false Engine acknowledgements',t=>{
+  const f=fixture(t)
+  const {evidence,command,name,sha,repeatCommand,pending}=require('../pilot-evidence.cjs')
+  const cfg={...f.config,pilot:f.config,voyage:'review-changes'}
+  const trial=require('../journal.cjs').assignmentTrial(),candidate='a'.repeat(64)
+  const log=JSON.stringify({version:1,voyage:cfg.voyage,assignment:'job',candidate,trial,
+    prompts:3,parses:2,aborted:true,hidden:true,unchanged:true,released:true})
+  const file=join(cfg.repo,name)
+  fs.writeFileSync(file,log)
+  const ref={kind:'file',id:file,hash:'matches',sha256:sha(log)}
+  const source={entry:'original',candidate,command,exit:0,refs:[ref]}
+  const assignment={entry:'job',step:'proof',checks:[source]}
+  const view={state:'ready',revision:1,voyage:{slug:cfg.voyage},steps:[{id:'proof',assignment}]}
+  const restore=()=>evidence(cfg).project(view)
+  const {ticket}=restore()
+  const run=()=>{
+    const proof=evidence(cfg)
+    assert.ok(proof.run(view,ticket))
+    return proof.project(view)
+  }
+  assert.equal(run().runs,1)
+  assert.equal(run().runs,2)
+  assert.equal(restore().waiting,2)
+  assert.equal(restore().latest,6)
+  assert.equal(restore().result,undefined)
+  const one=join(cfg.pilot.state,ticket+'-1.json')
+  const backup=join(cfg.pilot.state,'backup')
+  const [first]=pending(cfg,ticket)
+  const bytes=JSON.stringify(first),hash=sha(bytes)
+  const id=join(cfg.repo,'assignment-'+hash+'.json')
+  fs.writeFileSync(id,bytes)
+  const ack={entry:'ack',command:repeatCommand,candidate,independent:false,exit:0,
+    refs:[ref,{kind:'file',id,sha256:hash,hash:'matches'}]}
+  assignment.checks=[ack,source]
+  assert.equal(restore().waiting,1)
+  for(const bad of [{...ack,exit:1},{...ack,candidate:'b'.repeat(64)},
+    {...ack,refs:[{...ref,sha256:sha('different')},ack.refs[1]]}]){
+    assignment.checks=[bad,source]
+    assert.equal(restore().waiting,-1)
+    assert.equal(run().result,undefined)
+    assert.equal(pending(cfg,ticket).length,2)
+  }
+  assignment.checks=[source]
+  fs.renameSync(one,backup)
+  assert.throws(()=>pending(cfg,ticket),/gap/)
+  assert.equal(run().result,undefined)
+  assert.equal(fs.existsSync(one),false)
+  fs.symlinkSync(backup,one)
+  assert.equal(restore().waiting,-1)
+  fs.unlinkSync(one)
+  fs.writeFileSync(one,'{',{mode:0o600})
+  assert.equal(run().result,undefined)
+  assert.equal(fs.readFileSync(one,'utf8'),'{')
+  fs.renameSync(backup,one)
+  assert.equal(run().runs,3)
+  assert.equal(restore().waiting,3)
+  // Display only twenty. Keep checking older acknowledgements.
+  const rows=pending(cfg,ticket)
+  const reports=[ack]
+  for(let n=2;n<=21;n++){
+    const row=rows[n-1]??{...first,run:n}
+    const data=JSON.stringify(row),digest=sha(data)
+    const path=join(cfg.repo,'assignment-'+digest+'.json')
+    fs.writeFileSync(path,data)
+    reports.unshift({...ack,entry:'ack-'+n,refs:[ref,{kind:'file',id:path,sha256:digest,hash:'matches'}]})
+  }
+  assignment.checks=[...reports,source]
+  assert.equal(restore().history.length,20)
+  assert.equal(restore().waiting,0)
+  ack.exit=1
+  assert.equal(restore().waiting,-1)
+  assert.equal(run().result,undefined)
+  ack.exit=0
+  fs.writeFileSync(one,'{}')
+  assert.equal(restore().waiting,-1)
+})
+
 for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','early','missing-ready','invalid-ready','extra-ready','before-selection','directory-change','replaced','stale-assignment','stale-answer']){
   test('one-shot proposal via worker pipes · '+mode,{timeout:6000},async t=>{
     const f=fixture(t),{enrolledReview}=require('../pilot-turn.cjs')

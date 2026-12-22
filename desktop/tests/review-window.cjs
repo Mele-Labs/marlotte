@@ -12,21 +12,6 @@ assert.match(__dirname,/^\/private\/tmp\/d21-crew-\w+\/stage\/src$/)
 const pkg=require('./package.json')
 const cfg=pkg.buildPlan.journal
 assert.ok(!app.isPackaged && !cfg.crew && cfg.pilot && cfg.home===join(pkg.base,'home'))
-// Main-process observations only. No renderer-supplied outcomes or paths.
-if(process.argv.includes('--recorded-proof')) {
-  const mod=require('./pilot-evidence.cjs'), original=mod.evidence
-  let n=0
-  mod.evidence=config=>{
-    const proof=original(config)
-    return {...proof,run(view,ticket){
-      if(!proof.run(view,ticket))return false
-      const cases=proof.project(view)?.result?.replay?.current
-      if(cases)fs.writeFileSync(join(pkg.base,'repeat-'+(++n)+'.json'),
-        JSON.stringify({version:1,ticket,recipe:require('./journal.cjs').trialRecipe(),cases,run:n}),{flag:'wx'})
-      return true
-    }}
-  }
-}
 const root=join(cfg.pilot.worktrees,'engineer')
 require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cfg.repo,root,
   {head:'a'.repeat(40),branch:'refs/heads/example',linked:true})
@@ -97,25 +82,41 @@ async function drive(win) {
       assert.ok(await run('document.querySelector("[data-run-history] li").innerText.startsWith("Run 3")'))
       assert.equal(await run('document.body.innerText.includes("Assignment checks ·")'),false)
       assert.equal(parses,0)
+      assert.equal(await visible('[data-local-runs]'),false)
       await shot('saved-runs')
       console.log('HISTORY_RESTORED')
       return
     }
     const button='[data-recorded-check] [data-recheck]'
-    await click(button)
-    await until(()=>run('document.body.textContent.includes("Same result")'),'saved result')
+    if(!process.argv.includes('--resume-private')){
+      await click(button)
+      await until(()=>run('document.body.textContent.includes("Same result")'),'saved result')
+      assert.equal(parses,0)
+      assert.ok(await run('document.body.textContent.includes("3 syntax approval prompts · 2 parser launches")'))
+      await until(()=>run('document.body.innerText.includes("6 of 6 passed")'),'live rule replay')
+      assert.ok(await run('document.querySelector("[data-proof-summary]").innerText.includes("Original run")'))
+      await shot('evidence')
+      await click('[data-recorded-check] [role=status] summary')
+      assert.equal(await run('document.querySelectorAll("[data-recorded-check] details[open] li").length'),6)
+      await shot('compare')
+      await click(button)
+      await until(()=>run('document.body.innerText.includes("Run 2")'),'second rule replay')
+      assert.ok(await run('document.body.innerText.includes("6 of 6 passed")'))
+      await shot('repeat')
+      assert.ok(await run('document.querySelector("[data-local-runs]").innerText.includes("2 runs saved locally")'))
+      // Deliberately terminate this disposable process before any external
+      // writer can import the rechecks. No close callback or cleanup runs.
+      process.kill(process.pid,'SIGKILL')
+      return
+    }
+    await until(()=>visible('[data-local-runs]'),'restored local receipts')
+    assert.ok(await run('document.querySelector("[data-local-runs]").innerText.includes("2 runs saved locally")'))
+    assert.equal(await visible('[data-run-history]'),false)
+    assert.ok(await run('document.body.innerText.includes("Last local run · 6 of 6 passed")'))
+    assert.equal(await run('document.body.innerText.includes("Assignment checks · Run")'),false)
     assert.equal(parses,0)
-    assert.ok(await run('document.body.textContent.includes("3 syntax approval prompts · 2 parser launches")'))
-    await until(()=>run('document.body.innerText.includes("6 of 6 passed")'),'live rule replay')
-    assert.ok(await run('document.querySelector("[data-proof-summary]").innerText.includes("Original run")'))
-    await shot('evidence')
-    await click('[data-recorded-check] [role=status] summary')
-    assert.equal(await run('document.querySelectorAll("[data-recorded-check] details[open] li").length'),6)
-    await shot('compare')
-    await click(button)
-    await until(()=>run('document.body.innerText.includes("Run 2")'),'second rule replay')
-    assert.ok(await run('document.body.innerText.includes("6 of 6 passed")'))
-    await shot('repeat')
+    await shot('local-runs')
+    console.log('LOCAL_RESTORED')
     const file=join(cfg.repo,'review-withdrawal-v1.json')
     const saved=fs.readFileSync(file)
     try {
@@ -129,6 +130,8 @@ async function drive(win) {
     await click(button)
     await until(()=>run('document.body.textContent.includes("Same result")'),'restored file check')
     assert.equal(parses,0)
+    assert.ok(await run('document.querySelector("[data-local-runs]").innerText.includes("3 runs saved locally")'))
+    assert.ok(await run('document.body.innerText.includes("Run 3")'))
     console.log('EVIDENCE_REPLAYED · modified record refused')
     return
   }

@@ -1,5 +1,5 @@
 'use strict'
-// A fixed, read-only assertion set for the disposable review. Never interpret
+// Fixed checks and private receipts for the disposable review. Never interpret
 // a command, accept a renderer path or disclose arbitrary log contents.
 const fs=require('node:fs')
 const {join}=require('node:path')
@@ -38,7 +38,7 @@ function history(cfg,item) {
   const recipe=source?.recipe
   // Each immutable receipt includes its own ordinal. An extra copy must
   // never turn an older pass into a newer run or hide the original.
-  return runs.slice(0,20).map((r,i)=>{
+  return runs.map((r,i)=>{
     const unavailable={at:r.at,number:runs.length-i}
     if(!recipe)return unavailable
     try {
@@ -87,6 +87,80 @@ function verify(cfg,assignment,check,execute=true) {
       passed:prompts===3 && parses===2 && aborted && hidden && unchanged && released}
   } catch { return }
 }
+// The fixture host already owns this pinned private directory. Persist only
+// the six booleans and their identity, never file contents or a command.
+// A partial write is unavailable. No process can replace a previous run.
+function receiptPath(cfg,ticket,run) {
+  if(cfg.pilot.ship!=='demo'||!/^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home)||
+    cfg.repo!==join(cfg.home,'..','repo')||cfg.voyage!=='review-changes'||
+    !/^proof-[a-f0-9]{64}$/.test(ticket)||!Number.isSafeInteger(run)||run<1)
+    throw Error('Invalid rehearsal receipt')
+  return join(cfg.pilot.state,ticket+'-'+run+'.json')
+}
+function pending(cfg,ticket,recorded=[],recipe=require('./journal.cjs').trialRecipe()) {
+  require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
+  receiptPath(cfg,ticket,1)
+  const rows=[]
+  const names=fs.readdirSync(cfg.pilot.state).filter(name=>name.startsWith(ticket+'-'))
+  const present=new Set(names)
+  for(let run=1;run<=recorded.length+20;run++){
+    if(run<=recorded.length&&!present.has(ticket+'-'+run+'.json'))continue
+    const file=receiptPath(cfg,ticket,run)
+    let fd
+    try { fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NONBLOCK|fs.constants.O_NOFOLLOW) }
+    catch(e){
+      if(e.code!=='ENOENT')throw e
+      if(run<=recorded.length)continue
+      break
+    }
+    try {
+      const st=fs.fstatSync(fd,{bigint:true})
+      if(!st.isFile()||st.nlink!==1n||st.uid!==BigInt(process.getuid())||(st.mode&0o077n)||st.size>1024n)
+        throw Error('Unsafe receipt')
+      const b=Buffer.alloc(1025),n=fs.readSync(fd,b,0,b.length,0)
+      if(BigInt(n)!==st.size||fs.fstatSync(fd,{bigint:true}).ctimeNs!==st.ctimeNs)
+        throw Error('Receipt changed')
+      const bytes=b.subarray(0,n)
+      const {row,hash}=JSON.parse(bytes.toString())
+      if(!Array.isArray(row.cases)||row.cases.length!==6||row.cases.some(x=>typeof x!=='boolean')||
+        !bytes.equals(Buffer.from(JSON.stringify({row:{version:1,ticket,recipe,cases:row.cases,run},hash})))||
+        hash!==sha(JSON.stringify(row)))throw Error('Receipt mismatch')
+      if(run<=recorded.length){
+        if(recorded[run-1]!==hash)throw Error('Engine receipt mismatch')
+      } else rows.push(row)
+    } finally {fs.closeSync(fd)}
+  }
+  for(const name of names){
+    const n=Number(name.slice(ticket.length+1,-5))
+    if(!Number.isSafeInteger(n)||n<1||n>recorded.length+rows.length||name!==ticket+'-'+n+'.json')
+      throw Error('Local receipt gap')
+  }
+  return rows
+}
+function local(cfg,item,confirmed=history(cfg,item)) {
+  // Only acknowledge verified receipts. A second reference alone does not
+  // establish the original, candidate, recipe, ordinal or actual outcome.
+  const recorded=item.a.checks.slice(0,item.a.checks.indexOf(item.c))
+    .filter(r=>r.command===repeatCommand).reverse()
+  if(confirmed?.some(r=>!r.cases))throw Error('Unconfirmed Engine record')
+  const rows=pending(cfg,'proof-'+item.key,recorded.map(r=>r.refs[1]?.sha256))
+  if(rows.length&&!verify(cfg,item.a,item.c,false)?.recipe)throw Error('Source unavailable')
+  return {rows,next:recorded.length+rows.length+1}
+}
+function save(cfg,item,cases) {
+  const {rows,next}=local(cfg,item)
+  if(rows.length>=20)throw Error('Pending receipt limit')
+  const ticket='proof-'+item.key
+  const row={version:1,ticket,recipe:require('./journal.cjs').trialRecipe(),cases,run:next}
+  const fd=fs.openSync(receiptPath(cfg,ticket,next),'wx',0o600)
+  try {
+    fs.writeFileSync(fd,JSON.stringify({row,hash:sha(JSON.stringify(row))}))
+    fs.fsyncSync(fd)
+  } finally {fs.closeSync(fd)}
+  require('./private-files.cjs').syncFolder(cfg.pilot.state)
+  return next
+}
+
 function evidence(cfg) {
   let last,attempts=0
   function selected(view) {
@@ -108,18 +182,30 @@ function evidence(cfg) {
       if(!item){last=undefined;attempts=0;return}
       const {a,c,key}=item
       if(last?.key!==key || c.refs[0].hash!=='matches')last=undefined
-      return {step:a.step,...(c.refs[0].hash==='matches'?{history:history(cfg,item)}:{}),ticket:'proof-'+key,original:c.exit===0,
-        ...(c.refs[0].hash!=='matches' ? {unavailable:true} :
+      let waiting,latest,confirmed
+      if(c.refs[0].hash==='matches') {
+        confirmed=history(cfg,item)
+        try {
+          const {rows}=local(cfg,item,confirmed)
+          waiting=rows.length
+          if(waiting)latest=rows.at(-1).cases.filter(Boolean).length
+        } catch {waiting=-1;last=undefined}
+      }
+      return {step:a.step,waiting,latest,history:confirmed?.slice(0,20),ticket:'proof-'+key,original:c.exit===0,
+        ...(c.refs[0].hash!=='matches' || waiting===-1 ? {unavailable:true} :
           last?.key===key ? {runs:attempts,result:last.result,unavailable:!last.result} : {})}
     },
     run(view,ticket) {
       const item=selected(view)
       if(!item || ticket!=='proof-'+item.key)return false
       const result=verify(cfg,item.a,item.c)
-      attempts=last?.key===item.key ? attempts+1 : 1
+      if(result?.replay){
+        try {attempts=save(cfg,item,result.replay.current)}
+        catch {last={key:item.key};return true}
+      } else attempts=last?.key===item.key ? attempts+1 : 1
       last={key:item.key,result}
       return true
     }
   }
 }
-module.exports={evidence,repeatCommand,name,command,workerCommand,sha}
+module.exports={evidence,pending,repeatCommand,name,command,workerCommand,sha}

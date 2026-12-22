@@ -118,17 +118,30 @@ async function exercise(bin,electron) {
     let proofOutput=''
     child.stdout.setEncoding('utf8')
     child.stdout.on('data',chunk=>{proofOutput+=chunk;process.stdout.write(chunk)})
-    const [status]=await closed
+    const [interrupted,reason]=await closed
+    assert.equal(interrupted,null)
+    assert.equal(reason,'SIGKILL')
+    assert.equal(call('voyage.entries',{voyage:slug}).entries.length,6)
+    const cfg=require(join(src,'package.json')).buildPlan.journal
+    const ticket='proof-'+sha(JSON.stringify([slug,1,proof.id,verified.id,input.body.command,candidate,sha(log)]))
+    // The original recipe was measured by Electron, not the Node driver.
+    child=cp.spawn(electron,['--user-data-dir='+dir('resume'),join(src,'exercise.cjs'),'--build-marlotte',
+      '--recorded-proof','--resume-private',...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
+      {env,stdio:['ignore','pipe','inherit'],timeout:35000})
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data',chunk=>{proofOutput+=chunk;process.stdout.write(chunk)})
+    const [status]=await once(child,'close')
+    assert.ok(proofOutput.includes('LOCAL_RESTORED'))
     assert.equal(status,0)
     assert.ok(proofOutput.includes('EVIDENCE_REPLAYED'))
     assert.equal(call('voyage.entries',{voyage:slug}).entries.length,6)
     // The desktop remains a read-only observer. The existing rehearsal writer
     // links each successful execution (including failed assertions) to its input.
-    assert.deepEqual(fs.readdirSync(base).filter(n=>n.startsWith('repeat-')).sort(),
-      ['repeat-1.json','repeat-2.json','repeat-3.json'])
+    const rows=require('../pilot-evidence.cjs').pending(cfg,ticket,[],measured.trial.recipe)
+    assert.equal(rows.length,3)
     for(let run=1;run<=3;run++){
-      const bytes=fs.readFileSync(join(base,'repeat-'+run+'.json'))
-      const row=JSON.parse(bytes)
+      const row=rows[run-1]
+      const bytes=Buffer.from(JSON.stringify(row))
       assert.equal(row.run,run)
       assert.equal(row.recipe,measured.trial.recipe)
       assert.equal(row.ticket,'proof-'+sha(JSON.stringify([slug,1,proof.id,verified.id,input.body.command,candidate,sha(log)])))

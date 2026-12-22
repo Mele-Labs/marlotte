@@ -60,7 +60,7 @@ export type JournalView =
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
-      observation?: { history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
+      observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
       localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
@@ -740,17 +740,20 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
   const replay = r?.replay
   const count = replay?.current.filter(Boolean).length
   const changed = replay?.current.some((v,i) => v !== replay.previous[i])
-  const fresh = replay ? '<h3>Assignment checks · ' + (o.history?.length ? 'This session · Run ' : 'Run ') + o.runs + ' · ' + count + ' of 6 passed</h3>' +
+  const fresh = replay ? '<h3>Assignment checks · Run ' + o.runs + ' · ' + count + ' of 6 passed</h3>' +
     '<details' + (count === 6 && !changed ? '' : ' open') + '><summary>Compare original → latest</summary><ul>' +
     rules.map((rule,i) => '<li>' + rule + ' · ' + (replay.previous[i] ? 'Passed' : 'Failed') +
       ' → ' + (replay.current[i] ? 'Passed' : 'Failed') + '</li>').join('') + '</ul></details>' : ''
-  const history = o.history?.length && !o.unavailable ? '<details data-run-history><summary>Past assignment checks · ' +
-    (o.history[0].number > o.history.length ? 'Latest ' + o.history.length + ' of ' + o.history[0].number : o.history.length) +
+  const history = o.history?.length && !o.unavailable ? '<details data-run-history><summary>Recorded in Engine · ' +
+    (o.history[0].number > o.history.length ? 'Latest ' + o.history.length + ' of ' + o.history[0].number : o.history.length) + (o.history.length===1 ? ' recheck' : ' rechecks') +
     '</summary><ul>' + o.history.map(h => {
       const failed = h.cases ? rules.filter((_,i) => !h.cases![i]) : []
       const label = !h.cases ? 'Evidence unavailable' : failed.length ? 'Failed · ' + failed.join(', ') : '6 of 6 passed'
       return '<li>Run ' + h.number + ' · ' + label + ' · ' + when(h.at) + '</li>'
     }).join('') + '</ul></details>' : ''
+  const storage = o.waiting === -1 ? 'Local check history needs review.' :
+    o.waiting ? o.waiting + (o.waiting === 1 ? ' run saved locally' : ' runs saved locally') + ' · Awaiting Engine record' +
+      (!r && o.latest !== undefined ? '<br>Last local run · ' + o.latest + ' of 6 passed' : '') : ''
   const outcome = o.unavailable ? 'Evidence changed or unavailable. No result.' :
     r ? '<strong>Recheck ' + o.runs + ' · ' + (r.passed ? 'Passed' : 'Failed') + (o.original === r.passed ? ' · Same result' : ' · Result changed') + '</strong>' +
       (r.passed ? '<p>The late approval didn’t start a third check.</p>' : '') +
@@ -763,7 +766,7 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
   const record = r && !o.unavailable ? '<details' + (r.passed && o.original ? '' : ' open') +
     '><summary>Saved session · ' + (r.passed ? 'Passed' : 'Failed') + '</summary>' + outcome + '</details>' : outcome
   return '<section data-recorded-check><h2>Late approval after reassignment</h2>' +
-    '<div role="status">' + fresh + (r && !replay ? '<p>No repeatable assignment tests were recorded.</p>' : '') +
+    '<div role="status">' + (storage ? '<p data-local-runs>' + storage + '</p>' : '') + fresh + (r && !replay ? '<p>No repeatable assignment tests were recorded.</p>' : '') +
     (!r && !o.unavailable ? '<p>Original session · ' + (o.original ? 'Passed' : 'Failed') + '</p>' : '') +
     (o.unavailable ? outcome : '') + '</div>' +
     '<button type="button" data-recheck="' + e(o.ticket) + '">Run checks again</button>' +
