@@ -398,6 +398,20 @@ impl Engine {
         self
     }
 
+    /// Serves `handler` beside the shipped operations, so a test can run a proposed operation through `dispatch`.
+    /// The catalogue does not list it.
+    #[cfg(all(test, crew_messaging))]
+    pub(crate) fn serving<O: Operation>(mut self, handler: fn(&mut Ctx<'_>, O::Input) -> Result<O::Output, EngineError>) -> Self {
+        self.ops.push(op::<O>(handler));
+        self
+    }
+
+    /// Runs `hook` once, between the next call's checks and its write transaction.
+    #[cfg(all(test, crew_messaging))]
+    pub(crate) fn before_next_write(&self, hook: impl FnOnce() + Send + 'static) {
+        *self.before_write.lock().unwrap() = Some(Box::new(hook));
+    }
+
     pub fn home(&self) -> &Path {
         &self.home
     }

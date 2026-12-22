@@ -2496,3 +2496,6 @@ pub(crate) use desktop::{done, roster};
 
 #[cfg(test)]
 mod messaging_scope;
+
+#[cfg(test)]
+mod messaging_limit;
