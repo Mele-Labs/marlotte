@@ -1312,11 +1312,12 @@ test('Voyage file evidence tracks supporting logs and retires old receipts when 
     assert.match(page(),/1 check passed · 1 file without a linked check/)
     assert.match(page(),/Assigned to .*Desktop implementer/)
     assert.ok(await again())
-    assert.match(page(),/Recheck 1 · 1 of 2 files/)
+    assert.match(page(),/Recheck 1 · 1 of 2 submitted files/)
     fs.writeFileSync(log,'altered')
     await port.refresh()
     assert.doesNotMatch(page(),/Recheck 1|1 check passed/)
     assert.match(page(),/1 check needs fresh evidence/)
+    assert.match(page(),/Changed since recorded · <code>saved-check.log<\/code>/)
     assert.ok(await again())
     const changesBefore=changes.length
     fs.writeFileSync(log,'altered again')

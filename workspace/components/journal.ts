@@ -332,16 +332,24 @@ function fileEvidence(a: Assignment, compact = false): string {
   const run = a.files?.run
   const excluded = groups.get('')?.length ?? 0
   const stale = current.filter(c => c.refs.some(r => r.kind === 'file' && r.hash !== 'matches')).length
+  const issues = new Map<string,Ref>()
+  for (const c of current) for (const r of c.refs) {
+    if (r.kind === 'file' && r.hash !== 'matches') issues.set(JSON.stringify([r.id,r.sha256]),r)
+  }
+  const warnings = [...issues.values()].slice(0,3).map(r =>
+    '<p data-evidence-warning>' + e(r.hash ? hashText.get(r.hash) ?? 'Unchecked' : 'No recorded hash') +
+    ' · <code>' + e(r.label ?? 'Supporting file') + '</code></p>').join('') +
+    (issues.size > 3 ? '<p data-evidence-warning>' + (issues.size-3) + ' more in the step evidence</p>' : '')
   const failed = current.filter(c => c.exit !== 0).length
   const count = current.length
   const checks = (failed ? failed + ' of ' + count + ' checks failed' : !count ? 'No checks for this revision'
-    : stale ? 'Evidence changed or missing' : count === 1 ? '1 check passed' : count + ' checks passed') +
-    (stale ? ' · ' + stale + (stale === 1 ? ' check needs fresh evidence' : ' checks need fresh evidence') : '')
+    : stale ? '' : count === 1 ? '1 check passed' : count + ' checks passed') +
+    (stale ? (failed ? ' · ' : '') + stale + (stale === 1 ? ' check needs fresh evidence' : ' checks need fresh evidence') : '')
   const gap = excluded ? ' · ' + excluded + (excluded === 1 ? ' file without a linked check' : ' files without a linked check') : ''
   if (compact) return '<section data-file-review data-work-proof><details data-evidence="files-' + e(a.entry) + '">' +
     '<summary>Recorded results · ' + checks + gap + '</summary>' + lists.join('') + '</details>' +
     '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
-    ' files match the record</p>' +
+    ' submitted files match the record</p>' + warnings +
     (a.files ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files and logs again</button><small>Compares saved files and logs. Tests are not rerun.</small>' : '') + '</section>'
   return suiteEvidence(a.files?.suites) + '<section data-file-review><h3>' + (a.files?.suites ? 'Files cited by each test suite' : 'Files by recorded check') + '</h3>' +
     '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
