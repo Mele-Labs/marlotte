@@ -1,0 +1,29 @@
+#!/bin/sh
+# Runs trusted main's crew structure module through the native host to a disposable Engine.
+#
+#     scripts/check-structure-native /path/to/desktop/structure-main.cjs
+#
+# The module is not in this tree yet. Give the path of a checkout that has it, or take a copy:
+#     git show desktop/verify-briefing:desktop/structure-main.cjs > "$TMPDIR/structure-main.cjs"
+#
+# It covers a save, a role registered and a chart saved elsewhere meanwhile, a lost request and a
+# lost reply, and a fresh read after the Engine is killed and the app process is new.
+# It needs macOS, Node, and the crates in the Cargo cache. It uses no network.
+#
+# What a pass does not show: Electron, its window or its confirmation sheet, which are stand-ins;
+# the final addon, its signing and how it selects the owner credential; the daily Engine.
+# The test addon is a debug build of its own workspace and works only in /private/tmp/d21-crew-*.
+set -eu
+[ $# -eq 1 ] && [ -f "$1" ] || { echo "usage: scripts/check-structure-native <structure-main.cjs>" >&2; exit 64; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+smoke="$root/crates/marlotte-crew-bridge/smoke"
+out="$root/target/structure-smoke"
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+for manifest in "$root/crates/marlotte-engined" "$smoke"; do
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+done
+echo "module: $(shasum -a 256 "$1")"
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+exec env -i PATH="$PATH" node "$smoke/smoke.cjs" "$1" "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd"

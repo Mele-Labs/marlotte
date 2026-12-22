@@ -1,13 +1,17 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod release;
 mod roots;
+mod structure;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
+pub use release::HolderError;
 use std::{path::Path, sync::Arc};
 
 pub struct DesktopHost {
     enrolled_repo: Option<std::path::PathBuf>,
     app: Arc<Approvals>,
     posts: Arc<Store>,
+    review: std::sync::Mutex<Option<release::Review>>,
 }
 
 /// Keeps the publication locked while trusted main checks the process group.
@@ -141,6 +145,7 @@ impl DesktopHost {
             app,
             posts,
             enrolled_repo: None,
+            review: Default::default(),
         })
     }
 

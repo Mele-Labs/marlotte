@@ -24,7 +24,7 @@ tokio = { version = "1", default-features = false, features = ["macros", "net", 
 rusqlite = { version = "0.32", features = ["bundled"] }
 tempfile = { version = "3", default-features = false }
 time = { version = "0.3", default-features = false, features = ["macros"] }
-tokio = { version = "1", default-features = false, features = ["io-util"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "test-util"] }
 
 # Installed path, launchd and the signature identifier are stable across updates.
 [[bin]]

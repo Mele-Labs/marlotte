@@ -1,0 +1,47 @@
+#!/bin/sh
+# Opens an enrolled disposable Ship through the desktop's real crew addon, and proves what it refuses.
+#
+#     scripts/heavy scripts/check-opener-native /path/to/desktop /path/to/hosting/marlotte-fleetd
+#
+# The arguments are those of scripts/check-hosting-native. The release builds here are the shipped
+# source and features: one without a seal, and one sealed to the fixture, which it has to refuse
+# because it is not the dogfood home. The build that does open the fixture differs by the
+# disposable-desktop feature. No build here is sealed to a real home.
+#
+# It needs macOS, Node, and the crates in the Cargo cache. It uses no network. Plain Node stands in
+# for Electron.
+set -eu
+[ $# -eq 2 ] || { sed -n '2,5p' "$0" >&2; exit 2; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+addon="$root/crates/marlotte-crew-bridge/addon"
+smoke="$root/crates/marlotte-crew-bridge/smoke"
+out="$root/target/crew-addon"
+unset MARLOTTE_BRIDGE_HOME MARLOTTE_BRIDGE_SHIP MARLOTTE_BRIDGE_REPO
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
+trap 'rm -rf "$base"' EXIT
+trap 'exit 1' INT TERM
+build() { cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$addon/Cargo.toml" "$@"; }
+sealed() {
+    MARLOTTE_BRIDGE_HOME="$base/fixture" MARLOTTE_BRIDGE_SHIP=fixture MARLOTTE_BRIDGE_REPO="$base/project" build "$@"
+}
+refuses() {
+    want=$1; shift
+    if said=$("$@" 2>&1); then echo "built, and should not have: $want" >&2; exit 1; fi
+    case $said in *"$want"*) echo "refused to build: $want" ;; *) echo "$said" >&2; exit 1 ;; esac
+}
+built() { mv "$out/$1/libmarlotte_crew_addon.dylib" "$out/$2"; }
+
+refuses "seal the home, the Ship and the repository together" env MARLOTTE_BRIDGE_SHIP=fixture \
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$addon/Cargo.toml"
+refuses "a test addon has no release build" build --release --features disposable-desktop
+build --release; built release crew_bridge.node
+sealed --release; built release misdirected.node
+sealed --features disposable-desktop; built debug opener.node
+cargo build --quiet --offline --locked --target-dir "$root/target/structure-smoke" --manifest-path "$smoke/Cargo.toml"
+echo "module: $(shasum -a 256 "$1/crew-startup.cjs")"
+# Not exec: the trap still has to remove the fixture.
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+env -i PATH="$PATH" node "$addon/opener.cjs" "$out" "$root/target/structure-smoke/debug/libmarlotte_structure_smoke.dylib" "$2" "$1" "$base"

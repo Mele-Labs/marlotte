@@ -1,0 +1,19 @@
+#!/bin/sh
+# Appoints, reviews and releases a role's holder through the native host, against a disposable Engine.
+#
+#     scripts/check-release-native
+#
+# It needs macOS, Node, and the crates in the Cargo cache. It uses no network, and shares the test
+# addon and the limits of scripts/check-structure-native: plain Node stands in for Electron.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+smoke="$root/crates/marlotte-crew-bridge/smoke"
+out="$root/target/structure-smoke"
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+for manifest in "$root/crates/marlotte-engined" "$smoke"; do
+    cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
+done
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+exec env -i PATH="$PATH" node "$smoke/release.cjs" "$out/debug/libmarlotte_structure_smoke.dylib" "$out/debug/marlotte-fleetd"

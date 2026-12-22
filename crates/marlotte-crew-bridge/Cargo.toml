@@ -14,7 +14,7 @@ default = []
 node = ["dep:napi", "dep:napi-derive", "dep:serde_json", "dep:marlotte-approvals", "dep:marlotte-engine-client", "dep:marlotte-engine-api"]
 
 [dependencies]
-napi = { version = "2.16.17", default-features = false, features = ["napi6", "tokio_rt"], optional = true }
+napi = { version = "2.16.17", default-features = false, features = ["napi6", "serde-json", "tokio_rt"], optional = true }
 napi-derive = { version = "2.16.13", optional = true }
 serde_json = { version = "1", optional = true }
 marlotte-approvals = { path = "../marlotte-approvals", optional = true }

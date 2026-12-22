@@ -1,0 +1,31 @@
+# The addon the desktop packages as crew_bridge.node. It is a workspace of its own because it links
+# Node's symbols, and so that its test feature never reaches a workspace build.
+[workspace]
+
+[package]
+name = "marlotte-crew-addon"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "The desktop's native crew addon, sealed to one enrolled dogfood Ship"
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crew_messaging)"] }
+
+[features]
+# scripts/check-opener-native only. The addon then opens a disposable fixture and never the dogfood
+# home, and has no release build.
+disposable-desktop = ["marlotte-approvals/disposable-desktop"]
+
+[dependencies]
+marlotte-crew-bridge = { path = "..", features = ["node"] }
+marlotte-approvals = { path = "../../marlotte-approvals" }
+marlotte-engine-client = { path = "../../marlotte-engine-client" }
+napi = { version = "2.16.17", default-features = false, features = ["napi6"] }
+napi-derive = "2.16.13"
+rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }

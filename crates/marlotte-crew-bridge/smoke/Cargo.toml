@@ -1,0 +1,24 @@
+# A test addon, never shipped. It turns on disposable-desktop, so it is a workspace of its own:
+# as a member it would turn that feature on for every workspace build.
+[workspace]
+
+[package]
+name = "marlotte-structure-smoke"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+description = "Test addon for scripts/check-structure-native"
+
+[lib]
+crate-type = ["cdylib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+marlotte-crew-bridge = { path = "..", features = ["node"] }
+marlotte-approvals = { path = "../../marlotte-approvals", features = ["disposable-desktop"] }
+marlotte-engine-client = { path = "../../marlotte-engine-client" }
+napi = { version = "2.16.17", default-features = false, features = ["napi6"] }
+napi-derive = "2.16.13"

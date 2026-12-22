@@ -212,6 +212,32 @@ mod credentials {
     }
 }
 
+/// The owner's crew structure, built only under `--cfg crew_messaging`, as the owner credential it needs is.
+#[allow(unexpected_cfgs)]
+pub mod structure {
+    #[cfg(crew_messaging)]
+    mod owner;
+    #[cfg(crew_messaging)]
+    pub use owner::{CrewStructureClient, StructureChange, StructureError, StructureSave};
+}
+
+/// The owner's release of a role's holder, built only under `--cfg crew_messaging` for the same reason.
+#[allow(unexpected_cfgs)]
+pub mod release {
+    #[cfg(crew_messaging)]
+    mod holder;
+    #[cfg(crew_messaging)]
+    pub use holder::{CrewReleaseClient, HolderRelease, HolderShown, ReleaseError, Seat, SeatShown};
+}
+
+#[allow(unexpected_cfgs)]
+mod owner_calls {
+    #[cfg(crew_messaging)]
+    mod call;
+    #[cfg(crew_messaging)]
+    pub(crate) use call::{Answer, OwnerCalls};
+}
+
 fn transport(e: hyper::Error) -> ClientError {
     ClientError::Transport(format!("The connection to the Engine failed: {e}."))
 }

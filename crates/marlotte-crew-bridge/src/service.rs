@@ -1,5 +1,7 @@
 //! Native main owns the enrolled service. No JS constructor, raw Engine
 //! client, credential, generic operation or filesystem authority crosses it.
+mod release;
+mod structure;
 use crate::SessionThreads;
 use marlotte_approvals::{
     enrollment::{Button, Review, Role},
