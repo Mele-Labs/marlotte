@@ -49,6 +49,10 @@ use crate::server::Server;
 mod engineer;
 
 const WAIT: Duration = Duration::from_secs(5);
+/// How long a stream may take to open, or the Engineer's call to answer, before it counts as lost. macOS can leave a
+/// connection made while a listener closes open with nobody at the other end, so a client that tries again at once,
+/// as both here do, sometimes waits on one for good. Short enough to try again within [`WAIT`].
+const STRANDED: Duration = Duration::from_secs(2);
 const IDLE: Duration = Duration::from_secs(60);
 const RETRY: Duration = Duration::from_millis(50);
 /// The Engineer's credential, only ever presented on the socket.
@@ -183,10 +187,12 @@ async fn follow(owner: &EngineClient, say: &Say, see: &Sender<bool>, door: &Mute
     let mut cursor: Option<Cursor> = None;
     loop {
         let entering = door.lock().await;
-        let mut stream = match timeout(WAIT, owner.events(cursor)).await.expect("the stream opens or fails") {
-            Ok(stream) => stream,
-            Err(error) => {
-                assert!(error.is_unreachable() || matches!(error, ClientError::Transport(_)), "{error:?}");
+        let mut stream = match timeout(STRANDED, owner.events(cursor)).await {
+            Ok(Ok(stream)) => stream,
+            failed => {
+                if let Ok(Err(error)) = failed {
+                    assert!(error.is_unreachable() || matches!(error, ClientError::Transport(_)), "{error:?}");
+                }
                 drop(entering);
                 sleep(RETRY).await;
                 continue;

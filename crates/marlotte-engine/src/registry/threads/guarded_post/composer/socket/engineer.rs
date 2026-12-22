@@ -5,7 +5,8 @@
 //!
 //! 1. looks up its reply by the key `answer-<message>`;
 //! 2. without one, reviews the message as a [`Case`] and posts the reply under that key, with `reply_to`;
-//! 3. looks the reply up again, and only when the Engine returns it marks the message read.
+//! 3. looks the reply up again, and marks the message read only when the Engine returns that reply: its kind, its
+//!    whole body and its `reply_to`. Anything else under the key fails the test and leaves the message unread.
 //!
 //! A lost connection at any step starts this over, so an unknown outcome is looked up and never guessed. A session
 //! that takes over the role finds the same replies by the same keys. The body is only ever parsed as a [`Case`]:
@@ -42,6 +43,10 @@ use std::time::Instant;
 use tokio::sync::Notify;
 
 use super::*;
+
+mod relay;
+
+use relay::{Passed, Relay};
 
 const POINTS: [&str; 2] = ["before-post", "before-confirm"];
 /// How often the harness looks whether the Engineer still runs while the owner is silent.
@@ -196,7 +201,7 @@ impl Desk {
         let mut told = false;
         loop {
             let entering = self.door.lock().await;
-            let opened = timeout(WAIT, self.client.events(None)).await;
+            let opened = timeout(STRANDED, self.client.events(None)).await;
             drop(entering);
             let left = match opened {
                 Ok(Ok(stream)) => {
@@ -250,7 +255,7 @@ impl Desk {
 
     async fn ask(&self, call: Call) -> Result<Reply, Left> {
         let op = call.op.clone();
-        let reply = match timeout(WAIT, self.client.call(call)).await {
+        let reply = match timeout(STRANDED, self.client.call(call)).await {
             Ok(reply) => reply.map_err(left)?,
             Err(_) => return Err(Left::Lost),
         };
@@ -300,15 +305,20 @@ impl Desk {
     async fn answer(&self, thread: &Value, message: &Value) -> Result<(), Left> {
         let id = message["message"].as_str().unwrap();
         let key = format!("answer-{id}");
+        let body = review(message["body"].as_str().unwrap());
+        let reply = json!({"thread":thread,"kind":"message","body":body,"reply_to":id});
         if self.reply(thread, &key).await?.is_none() {
-            let body = review(message["body"].as_str().unwrap());
             self.pause("before-post", id).await;
-            let reply = json!({"thread":thread,"kind":"message","body":body,"reply_to":id});
-            self.ask(Call::new("threads.post", reply).with_idempotency_key(&key)).await?;
+            self.ask(Call::new("threads.post", reply.clone()).with_idempotency_key(&key)).await?;
             self.pause("before-confirm", id).await;
         }
-        let reply = self.reply(thread, &key).await?.expect("the Engine returns a reply it accepted");
-        assert_eq!(reply["reply_to"], message["message"]);
+        let stored = self.reply(thread, &key).await?.expect("the Engine returns a reply it accepted");
+        for field in ["kind", "body", "reply_to"] {
+            if stored[field] != reply[field] {
+                self.tell(&format!("CONFLICT {field}"));
+                panic!("different {field} stored under the reply key");
+            }
+        }
         self.read("threads.mark_read", json!({"thread":thread,"through":id})).await?;
         Ok(())
     }
@@ -753,6 +763,146 @@ fn a_reply_key_names_one_message() {
     reply["body"] = json!(FIXED_REVIEW);
     assert_eq!(why(&r.send(&r.holder, "threads.post", reply, &key)), "idempotency_key_reused");
     assert_eq!(r.stored(), (1, 1));
+}
+
+/// A started companion without an owner's line, and the Voyage's conversation.
+fn alone(engineer: impl FnOnce(&Companion) -> EngineClient) -> (Companion, Receiver<String>, Value) {
+    let (to, said) = channel();
+    let mut companion = Companion::new(guarded(Arc::new(move |line| drop(to.send(line)))));
+    companion.rehearsal.line("start");
+    let r = &companion.rehearsal;
+    let scope = json!({"ship":SHIP,"voyage":VOYAGE});
+    let open = json!({"scope":scope,"with":[{"ship":SHIP,"role":"engineer"}],"subject":"Voyage conversation"});
+    let thread = r.ok(&r.owner, "threads.open", open, "open")["thread"].clone();
+    companion.engineer = Some(Engineer::with(engineer(&companion), r.say.clone()));
+    heard(&said, "ENGINEER WAITING");
+    (companion, said, thread)
+}
+
+/// Passes over what was said until a line starts with `line`.
+fn heard(said: &Receiver<String>, line: &str) {
+    while !said.recv_timeout(WAIT).expect("it is said in time").starts_with(line) {}
+}
+
+#[test]
+fn a_different_message_under_the_reply_key_is_never_confirmed() {
+    // What another writer stored under the key, as a change to the right reply, and whether that is confirmed.
+    let cases = [
+        (json!({}), true),
+        (json!({"kind":"request"}), false),
+        (json!({"body":FIXED_REVIEW}), false),
+        (json!({"body":format!("{BROKEN_REVIEW} ")}), false),
+        (json!({"reply_to":null}), false),
+        (json!({"reply_to":"another"}), false),
+    ];
+    for (change, confirmed) in cases {
+        let (mut companion, said, thread) = alone(|companion| companion.rehearsal.holder.clone());
+        let ask = |r: &Rehearsal, body, key| {
+            let ask = json!({"thread":thread,"kind":"request","body":body});
+            r.ok(&r.owner, "threads.post", ask, key)["message"].clone()
+        };
+        let another = ask(&companion.rehearsal, FIXED, "another");
+        heard(&said, "ENGINEER WAITING");
+
+        // The Engineer has looked and found nothing. The other message is stored, then the Engineer loses its place.
+        assert_eq!(companion.line("hold before-post"), "HOLDING before-post");
+        let request = ask(&companion.rehearsal, BROKEN, "ask");
+        heard(&said, "ENGINEER HELD before-post");
+        let mut other = json!({"thread":thread,"kind":"message","body":BROKEN_REVIEW,"reply_to":request});
+        for (field, value) in change.as_object().unwrap() {
+            other[field] = if value == "another" { another.clone() } else { value.clone() };
+        }
+        let r = &companion.rehearsal;
+        r.ok(&r.holder, "threads.post", other, &format!("answer-{}", request.as_str().unwrap()));
+        companion.line("interrupt");
+        companion.line("reopen");
+
+        // It finds that message by the key.
+        if confirmed {
+            heard(&said, "ENGINEER WAITING");
+        } else {
+            // An unrelated panic would also disconnect the worker.
+            let field = change.as_object().unwrap().keys().next().unwrap();
+            heard(&said, &format!("ENGINEER CONFLICT {field}"));
+            let ended = companion.engineer.as_ref().unwrap().worker.ended.recv_timeout(WAIT);
+            assert_eq!(ended, Err(RecvTimeoutError::Disconnected), "{change}: the Engineer fails");
+        }
+        let read = "SELECT read_at IS NOT NULL FROM crew_message_state WHERE message = ?1";
+        let read: bool = companion.rehearsal.db().query_row(read, [request.as_str().unwrap()], |row| row.get(0)).unwrap();
+        assert_eq!((read, companion.rehearsal.stored()), (confirmed, (2, 2)), "{change}");
+    }
+}
+
+#[test]
+fn a_reply_whose_acknowledgement_is_lost_is_found_and_not_sent_again() {
+    let mut relay = None;
+    let (companion, said, thread) = alone(|companion| {
+        let relay = relay.insert(Relay::to(companion.rehearsal.home()));
+        EngineClient::at(relay.home()).with_binding_token(HOLDER)
+    });
+    let relay = relay.unwrap();
+    let r = &companion.rehearsal;
+    let lost = &companion.engineer.as_ref().unwrap().lost;
+    while relay.passed.try_recv().is_ok() {}
+    let ask = json!({"thread":thread,"kind":"request","body":BROKEN});
+    let request = r.ok(&r.owner, "threads.post", ask, "ask")["message"].clone();
+
+    // The Engine stored the reply and acknowledged it. The Engineer has none of that and has not moved on.
+    let mut calls = Vec::new();
+    let kept = loop {
+        match relay.passed.recv_timeout(WAIT).expect("the Engine answers the post in time") {
+            Passed::Asked(call) => calls.push(call),
+            Passed::Kept(reply) => break reply,
+        }
+    };
+    let post = calls.pop().unwrap();
+    let key = format!("answer-{}", request.as_str().unwrap());
+    assert_eq!((post.op.as_str(), post.idempotency_key.as_ref()), ("threads.post", Some(&key)));
+    assert!(kept.ok, "{:?}", kept.error);
+    assert_eq!((companion.outcomes(), r.stored()), (vec![(true, 1, false)], (1, 1)));
+    assert!(lost.try_recv().is_err() && relay.passed.try_recv().is_err());
+
+    // The connection closes instead. The Engineer takes the post as lost, then finds the reply by its key.
+    relay.lose();
+    heard(&said, "ENGINEER LOST");
+    heard(&said, "ENGINEER WAITING");
+    let asked = |passed| match passed {
+        Passed::Asked(call) => call,
+        Passed::Kept(reply) => panic!("a second answer was kept: {reply:?}"),
+    };
+    let after: Vec<Call> = relay.passed.try_iter().map(asked).collect();
+    assert!(after.iter().all(|call| call.op != "threads.post"), "the reply is not sent again: {after:?}");
+    let looked = after.iter().position(|call| call.op == "threads.read" && call.input["key"] == json!(key));
+    let marked = after.iter().position(|call| call.op == "threads.mark_read");
+    assert!(looked.is_some() && looked < marked, "{after:?}");
+    let found = r.ok(&r.holder, "threads.read", json!({"thread":thread,"key":key}), "");
+    assert_eq!(found["messages"][0]["message"], json!(kept.result)["message"], "the acknowledged reply stands");
+    assert_eq!((companion.outcomes(), r.stored()), (vec![(true, 1, true)], (1, 1)));
+}
+
+#[test]
+fn a_connection_nobody_answers_is_given_up_and_opened_again() {
+    let (mut companion, said, _) = alone(|companion| companion.rehearsal.holder.clone());
+    companion.line("interrupt");
+
+    // Both clients try again and are connected to something that never answers, as macOS can leave them.
+    let silent = std::os::unix::net::UnixListener::bind(companion.rehearsal.home().join("fleet.sock")).unwrap();
+    silent.set_nonblocking(true).unwrap();
+    let (mut stranded, since) = (Vec::new(), Instant::now());
+    while stranded.len() < 2 {
+        assert!(since.elapsed() < WAIT, "both clients connect in time");
+        match silent.accept() {
+            Ok(connection) => stranded.push(connection),
+            Err(_) => std::thread::sleep(RETRY),
+        }
+    }
+
+    // The Engine is back on that path, and both leave the old connection for it.
+    let since = Instant::now();
+    assert!(companion.line("reopen").starts_with("REOPENED "));
+    heard(&said, "ENGINEER WAITING");
+    assert!(since.elapsed() < WAIT, "neither waits on the old one");
+    companion.check();
 }
 
 #[test]
