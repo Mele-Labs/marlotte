@@ -30,14 +30,14 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 #[cfg(not(crew_messaging))]
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
-/// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, and the
-/// authority store at 7 (A-011). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a
-/// store past 4; a default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the
-/// same tables in every build, and when the pilot is promoted the default build takes these same migrations in this
-/// order.
+/// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, the authority
+/// store at 7 (A-011) and the crew structure at 8 (experimental, its number provisional). Only a `crew_messaging`
+/// build, for the dogfood Engine and disposable homes, takes a store past 4; a default build stays at 4 and refuses
+/// a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
+/// promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
 const MIGRATIONS: &[(u32, &str)] =
-    &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES), (7, AUTHORITY)];
+    &[SHIPPED[0], SHIPPED[1], SHIPPED[2], (5, CREW_MESSAGING), (LEDGER, NARRATIVES), (7, AUTHORITY), (8, STRUCTURE)];
 
 /// The migrations every build has.
 const SHIPPED: &[(u32, &str)] = &[(1, r#"
@@ -593,14 +593,60 @@ CREATE TRIGGER authority_consequential_path_never_goes BEFORE DELETE ON authorit
 BEGIN SELECT RAISE(ABORT, 'Shortening the consequential list needs the owner.'); END;
 "#;
 
+/// Schema 8, the crew structure: who each role reports to and what it answers for, as the owner last set it. Each
+/// change is a whole new snapshot of the Ship's roles, so an earlier one stays readable and none is edited. It
+/// records an arrangement and decides nothing: no authorization, binding or refusal reads these tables.
+#[cfg(crew_messaging)]
+const STRUCTURE: &str = r#"
+-- One row per change, numbered from 1 in each Ship with no gaps. `roles` is how many roles the snapshot holds, so
+-- none can be added to it later.
+CREATE TABLE crew_structure (
+    ship TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    roles INTEGER NOT NULL CHECK (roles >= 1),
+    set_by TEXT NOT NULL,
+    set_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, revision)
+);
+CREATE TRIGGER crew_structure_in_order BEFORE INSERT ON crew_structure
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM crew_structure WHERE ship = NEW.ship)
+BEGIN SELECT RAISE(ABORT, 'A crew structure revision follows the last one.'); END;
+CREATE TRIGGER crew_structure_never_changes BEFORE UPDATE ON crew_structure
+BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
+CREATE TRIGGER crew_structure_never_goes BEFORE DELETE ON crew_structure
+BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
+
+-- A role in a snapshot. The parent is a role of the same Ship; the Engine refuses a cycle before it writes.
+CREATE TABLE crew_structure_role (
+    ship TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    role TEXT NOT NULL REFERENCES crew_role(id),
+    reports_to TEXT REFERENCES crew_role(id) CHECK (reports_to <> role),
+    responsibilities TEXT CHECK (length(CAST(responsibilities AS BLOB)) BETWEEN 1 AND 1024),
+    PRIMARY KEY (ship, revision, role),
+    FOREIGN KEY (ship, revision) REFERENCES crew_structure(ship, revision)
+);
+CREATE TRIGGER crew_structure_role_same_ship BEFORE INSERT ON crew_structure_role
+WHEN EXISTS (SELECT 1 FROM crew_role WHERE id IN (NEW.role, NEW.reports_to) AND ship <> NEW.ship)
+BEGIN SELECT RAISE(ABORT, 'A crew structure holds one Ship''s roles.'); END;
+CREATE TRIGGER crew_structure_role_sealed BEFORE INSERT ON crew_structure_role
+WHEN (SELECT count(*) FROM crew_structure_role WHERE ship = NEW.ship AND revision = NEW.revision)
+     >= (SELECT roles FROM crew_structure WHERE ship = NEW.ship AND revision = NEW.revision)
+BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
+CREATE TRIGGER crew_structure_role_never_changes BEFORE UPDATE ON crew_structure_role
+BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
+CREATE TRIGGER crew_structure_role_never_goes BEFORE DELETE ON crew_structure_role
+BEGIN SELECT RAISE(ABORT, 'Crew structure is append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
-/// past 4, so a store at 5, 6 or 7 was made by the crew build, and a default build refuses it by name.
+/// past 4, so a store at 5 to 8 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5, 6, 7];
+const RESERVED: &[u32] = &[3, 5, 6, 7, 8];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -610,6 +656,7 @@ fn reserved_for(version: u32) -> &'static str {
         3 => "the qualified-read store",
         6 => "the narratives table",
         7 => "the authority store",
+        8 => "the crew structure",
         _ => "the crew-messaging pilot",
     }
 }
@@ -631,7 +678,7 @@ pub(crate) fn open_reporting(path: &Path) -> Result<(Connection, Option<&'static
 }
 
 /// The migration step of `marlotte-fleetd upgrade`, once its backup has verified: the one way a store that holds
-/// anything moves past 4, or from 5 or 6, to [`LATEST`] (plan §3.13.7, A-011).
+/// anything moves past 4, or from 5, 6 or 7, to [`LATEST`] (plan §3.13.7, A-011).
 #[cfg(all(test, crew_messaging))]
 pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
     open_with(path, true).map(|(conn, _)| conn)
@@ -641,11 +688,11 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     let mut conn = Connection::open(path).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
-    // A crew Engine never moves a store that holds anything to schema 5 or to 7 by itself: 5 makes the owner and 7
-    // makes every authorization (A-011), so each takes `upgrade`, which proves its backup restores first. A new,
+    // A crew Engine never moves a store that holds anything past 4 by itself: 5 makes the owner, 7 makes every
+    // authorization (A-011) and 8 follows them, so each takes `upgrade`, which proves its backup restores first. A new,
     // empty store is made at its latest directly; there is nothing to back up.
     #[cfg(crew_messaging)]
-    if !_upgrading && version < 7 && holds_anything(&conn)? {
+    if !_upgrading && version < 8 && holds_anything(&conn)? {
         let home = path.parent().unwrap_or(Path::new("."));
         return Err(EngineError::refused("upgrade_required", format!(
             "fleet.sqlite has schema {version}; run `marlotte-fleetd upgrade --home {}` first.",
@@ -703,6 +750,7 @@ fn migration_name(id: u32) -> &'static str {
         5 => "crew_messaging",
         6 => "narratives",
         7 => "authority",
+        8 => "crew_structure",
         _ => "unnamed",
     }
 }
@@ -1358,17 +1406,17 @@ mod tests {
 
     #[test]
     fn no_shipped_migration_takes_a_reserved_number() {
-        assert!(SHIPPED.iter().all(|(to, _)| ![3, 5, 6, 7].contains(to)), "3 is A-005's; 5, 6 and 7 the crew build's");
+        assert!(SHIPPED.iter().all(|(to, _)| ![3, 5, 6, 7, 8].contains(to)), "3 is A-005's; 5 to 8 the crew build's");
         assert!(MIGRATIONS.starts_with(SHIPPED), "every build runs the shipped migrations first, unchanged");
     }
 
     /// R12: until the pilot is promoted, a default build stays at 4 and refuses a store the crew build moved to 5,
-    /// 6 or 7 as newer, before it changes anything in it.
+    /// 6, 7 or 8 as newer, before it changes anything in it.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_refuses_a_crew_store_at_5_6_or_7_as_newer() {
+    fn a_default_build_refuses_a_crew_store_at_5_to_8_as_newer() {
         assert_eq!(LATEST, 4);
-        for version in [5, 6, 7] {
+        for version in [5, 6, 7, 8] {
             let dir = tempfile::tempdir().unwrap();
             let path = store_at(dir.path(), 4);
             Connection::open(&path).unwrap().pragma_update(None, "user_version", version).unwrap();

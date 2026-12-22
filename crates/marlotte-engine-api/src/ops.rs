@@ -242,6 +242,10 @@ pub fn catalogue() -> Catalogue {
             #[cfg(crew_messaging)]
             OpInfo::of::<CrewRelease>(),
             #[cfg(crew_messaging)]
+            OpInfo::of::<CrewStructure>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<CrewSetStructure>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsOpen>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsPost>(),

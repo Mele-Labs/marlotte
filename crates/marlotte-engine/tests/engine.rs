@@ -624,6 +624,10 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("crew.release".into(), 1, Value::Null),
             #[cfg(crew_messaging)]
+            ("crew.structure".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("crew.set_structure".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
             ("threads.open".into(), 1, json!("threads.write")),
             #[cfg(crew_messaging)]
             ("threads.post".into(), 1, json!("threads.write")),

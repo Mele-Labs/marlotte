@@ -343,7 +343,7 @@ pub(crate) fn code(token_sha256: &str) -> String {
     format!("{}-{}", &upper[..4], &upper[4..])
 }
 
-fn caller_name(caller: &Caller) -> String {
+pub(super) fn caller_name(caller: &Caller) -> String {
     format!("{}:{}", caller.kind.as_str(), caller.id)
 }
 

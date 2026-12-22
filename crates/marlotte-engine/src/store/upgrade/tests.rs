@@ -1,6 +1,6 @@
 //! U2-U12 of the crew-messaging plan (§5, U table), against disposable homes. U1, the lock, is held by
-//! `marlotte-fleetd` and tested there. The tests move a store from 6, the dogfood store's schema, to 7, and
-//! `every_schema_upgrade_starts_from_reaches_7_and_rolls_back` moves stores at 4 and 5 there too.
+//! `marlotte-fleetd` and tested there. The tests move a store from 7, the dogfood store's schema, to 8, and
+//! `every_schema_upgrade_starts_from_reaches_8_and_rolls_back` moves stores at 4, 5 and 6 there too.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -11,10 +11,10 @@ use serde_json::Value;
 use super::super::{LATEST, MIGRATIONS};
 use super::*;
 
-/// The schema the U-tests upgrade from: 6, where the dogfood store is. An Engine's start refuses a store below 7
-/// that holds anything, so `upgrade` is the way forward from each of 4, 5 and 6.
+/// The schema the U-tests upgrade from: 7, where the dogfood store is. An Engine's start refuses a store below 8
+/// that holds anything, so `upgrade` is the way forward from each of 4, 5, 6 and 7.
 fn previous() -> u32 {
-    6
+    7
 }
 
 /// Applies this build's migrations up to `to`, with the ledger rows each writes from 6 on.
@@ -301,7 +301,9 @@ fn write_after_upgrade(home: &Path) {
          INSERT INTO authority_usage (authorization, session, amount, unit, source, recorded_at)
              VALUES ('au_1', 's', 1, 'usd_cents', 'host', 3);
          INSERT INTO authority_log (at, kind, role, actor, data) VALUES (3, 'grant', 'cr_1', 'person:owner', '{{}}');
-         INSERT INTO authority_consequential_path (ship, path, added_by, added_at) VALUES ('marlotte', 'docs/', 'person:owner', 3);",
+         INSERT INTO authority_consequential_path (ship, path, added_by, added_at) VALUES ('marlotte', 'docs/', 'person:owner', 3);
+         INSERT INTO crew_structure (ship, revision, roles, set_by, set_at) VALUES ('marlotte', 1, 1, 'person:owner', 3);
+         INSERT INTO crew_structure_role (ship, revision, role, responsibilities) VALUES ('marlotte', 1, 'cr_1', 'Ships');",
         h = "c".repeat(64)
     ))
     .unwrap();
@@ -309,55 +311,58 @@ fn write_after_upgrade(home: &Path) {
 
 #[test]
 fn u10_every_record_written_after_the_upgrade_is_in_the_checked_export() {
-    let (dir, home) = home_at_previous();
-    let (backup, _) = upgraded(&home);
-    write_after_upgrade(&home);
-    let export = dir.path().join("export");
+    for from in [6, previous()] {
+        let (dir, home) = home_at(from);
+        let Upgrade::Upgraded { backup, .. } = upgrade(&home).unwrap() else { panic!("{from}: not upgraded") };
+        write_after_upgrade(&home);
+        let export = dir.path().join("export");
 
-    let Rollback::RolledBack { schema: restored, export: at, kept, .. } = rollback(&home, &backup, &export).unwrap() else {
-        panic!("not rolled back")
-    };
-    assert_eq!((restored, at.as_path()), (previous(), export.as_path()));
-    assert_eq!(version(&home.join(STORE)), previous());
-    assert_eq!(version(&kept), LATEST, "the post-upgrade store is kept");
+        let Rollback::RolledBack { schema: restored, export: at, kept, .. } = rollback(&home, &backup, &export).unwrap() else {
+            panic!("not rolled back")
+        };
+        assert_eq!((restored, at.as_path()), (from, export.as_path()));
+        assert_eq!(version(&home.join(STORE)), from);
+        assert_eq!(version(&kept), LATEST, "the post-upgrade store is kept");
 
-    let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
-    let tables = manifest["tables"].as_object().unwrap();
-    let all = super::tables(&read_only(&kept).unwrap()).unwrap();
-    assert_eq!(tables.keys().cloned().collect::<Vec<_>>(), all, "a file for every table");
-    for (table, entry) in tables {
-        let bytes = fs::read(export.join(entry["file"].as_str().unwrap())).unwrap();
-        assert_eq!(entry["sha256"], hex(&Sha256::digest(&bytes)), "{table}");
-        assert_eq!(entry["rows"], bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count(), "{table}");
+        let manifest: Value = serde_json::from_slice(&fs::read(export.join(MANIFEST)).unwrap()).unwrap();
+        let tables = manifest["tables"].as_object().unwrap();
+        let all = super::tables(&read_only(&kept).unwrap()).unwrap();
+        assert_eq!(tables.keys().cloned().collect::<Vec<_>>(), all, "a file for every table");
+        for (table, entry) in tables {
+            let bytes = fs::read(export.join(entry["file"].as_str().unwrap())).unwrap();
+            assert_eq!(entry["sha256"], hex(&Sha256::digest(&bytes)), "{table}");
+            assert_eq!(entry["rows"], bytes.split(|b| *b == b'\n').filter(|l| !l.is_empty()).count(), "{table}");
+        }
+        let rows = |table: &str| -> Vec<Value> {
+            fs::read_to_string(export.join(format!("{table}.jsonl")))
+                .unwrap()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect()
+        };
+        let notes: Vec<_> = rows("reports").iter().map(|r| r["note"].clone()).collect();
+        assert_eq!(notes.len(), 2, "the new report and the old one changed since: {notes:?}");
+        assert_eq!(rows("settings")[0]["value"], "30", "the changed setting");
+        for table in ["attachments", "events", "idempotency", "meta", "voyage_entries"] {
+            assert_eq!(rows(table).len(), 1, "{table}: only what came after");
+        }
+        // Schema 7 adds columns to receipts, so from 6 the whole table is exported: the old receipt and the new one.
+        #[cfg(not(crew_messaging))]
+        assert_eq!(rows("receipts").len(), 1, "receipts: only what came after");
+        #[cfg(crew_messaging)]
+        assert_eq!(rows("receipts").len(), if from < 7 { 2 } else { 1 }, "{from}: receipts, whole where its columns changed");
+        #[cfg(crew_messaging)]
+        for table in [
+            "crew_owner", "crew_owner_replaced", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
+            "crew_message_state", "crew_agreement", "authority_authorization", "authority_consumed", "authority_request",
+            "authority_use", "authority_outcome", "authority_usage", "authority_log", "authority_consequential_path",
+            "crew_structure", "crew_structure_role",
+        ] {
+            assert_eq!(rows(table).len(), 1, "{table}");
+        }
+        // Restored exactly to the backup.
+        assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()), summarize(&read_only(&backup).unwrap()));
     }
-    let rows = |table: &str| -> Vec<Value> {
-        fs::read_to_string(export.join(format!("{table}.jsonl")))
-            .unwrap()
-            .lines()
-            .map(|l| serde_json::from_str(l).unwrap())
-            .collect()
-    };
-    let notes: Vec<_> = rows("reports").iter().map(|r| r["note"].clone()).collect();
-    assert_eq!(notes.len(), 2, "the new report and the old one changed since: {notes:?}");
-    assert_eq!(rows("settings")[0]["value"], "30", "the changed setting");
-    for table in ["attachments", "events", "idempotency", "meta", "voyage_entries"] {
-        assert_eq!(rows(table).len(), 1, "{table}: only what came after");
-    }
-    // Schema 7 adds columns to receipts, so the whole table is exported: the old receipt and the new one.
-    #[cfg(not(crew_messaging))]
-    assert_eq!(rows("receipts").len(), 1, "receipts: only what came after");
-    #[cfg(crew_messaging)]
-    assert_eq!(rows("receipts").len(), 2, "receipts: the table, its columns changed");
-    #[cfg(crew_messaging)]
-    for table in [
-        "crew_owner", "crew_owner_replaced", "crew_role", "crew_claim", "crew_binding", "crew_thread", "crew_thread_party", "crew_message",
-        "crew_message_state", "crew_agreement", "authority_authorization", "authority_consumed", "authority_request",
-        "authority_use", "authority_outcome", "authority_usage", "authority_log", "authority_consequential_path",
-    ] {
-        assert_eq!(rows(table).len(), 1, "{table}");
-    }
-    // Restored exactly to the backup.
-    assert_eq!(summarize(&read_only(&home.join(STORE)).unwrap()), summarize(&read_only(&backup).unwrap()));
 }
 
 #[test]
@@ -656,13 +661,14 @@ fn an_engine_refuses_the_old_store_until_upgrade_runs_and_then_starts() {
     assert_eq!(version(&home.join(STORE)), LATEST);
 }
 
-/// A-011: migration, rollback and upgrading again from 4, 5 and 6. At 6 a First mate is bound, as on the dogfood
-/// store: its authorizations come up held, and the rollback puts the store back at 6 without them.
+/// A-011: migration, rollback and upgrading again from 4, 5, 6 and 7. At 6 and 7 a First mate is bound. From 6 its
+/// authorizations come up held, and the rollback puts the store back without them. From 7 the authority store is
+/// already there, and the crew structure's migration adds nothing to it.
 #[test]
-fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
-    for from in [4, 5, 6] {
+fn every_schema_upgrade_starts_from_reaches_8_and_rolls_back() {
+    for from in [4, 5, 6, 7] {
         let (dir, home) = home_at(from);
-        if from == 6 {
+        if from >= 6 {
             Connection::open(home.join(STORE))
                 .unwrap()
                 .execute_batch(&format!(
@@ -683,14 +689,14 @@ fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
         let conn = Connection::open(home.join(STORE)).unwrap();
         let ledger: Vec<u32> =
             conn.prepare("SELECT id FROM schema_migrations ORDER BY id").unwrap().query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
-        assert_eq!(ledger, [1, 2, 4, 5, 6, 7], "{from}");
+        assert_eq!(ledger, [1, 2, 4, 5, 6, 7, 8], "{from}");
         let (held, live): (i64, i64) = conn
             .query_row("SELECT count(*) FILTER (WHERE held = 1), count(*) FILTER (WHERE held = 0) FROM authority_authorization", [], |r| {
                 Ok((r.get(0)?, r.get(1)?))
             })
             .unwrap();
         assert_eq!(live, 0, "{from}: nothing the migration made is released");
-        assert_eq!(held > 0, from == 6, "{from}: only a bound role gets authorizations");
+        assert_eq!(held > 0, from == 6, "{from}: only a role bound before 7 gets authorizations");
         drop(conn);
 
         let export = dir.path().join("export");
@@ -700,7 +706,8 @@ fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
         assert_eq!(restored, from);
         assert_eq!(version(&home.join(STORE)), from);
         let tables = super::tables(&read_only(&home.join(STORE)).unwrap()).unwrap();
-        assert!(!tables.iter().any(|t| t.starts_with("authority_")), "{from}: {tables:?}");
+        assert_eq!(tables.iter().any(|t| t.starts_with("authority_")), from >= 7, "{from}: {tables:?}");
+        assert!(!tables.iter().any(|t| t.starts_with("crew_structure")), "{from}: {tables:?}");
 
         // Simulate the restored schema-6 Engine making a new legacy file because
         // the old one is gone. The private file belongs to the pre-rollback store.
@@ -728,4 +735,35 @@ fn every_schema_upgrade_starts_from_reaches_7_and_rolls_back() {
             assert_eq!(live, 0, "re-upgrade must not silently reactivate grants");
         }
     }
+}
+
+#[test]
+fn chart_upgrade_and_rollback_preserve_both_live_and_held_authorizations() {
+    let (dir, home) = home_at(7);
+    let path = home.join(STORE);
+    Connection::open(&path).unwrap().execute_batch(
+        "INSERT INTO crew_role (id, ship, name, title, registered_by, registered_at)
+             VALUES ('cr_fm', 'marlotte', 'first-mate', 'First mate', 'person:owner', 1);
+         INSERT INTO authority_authorization
+             (id, role, capability, scope, mode, kind, source, granted_by, held, reason, created_at)
+             VALUES ('au_live', 'cr_fm', 'voyage.read', 'ship:marlotte', 'automatic', 'standing', 'owner', 'person:owner', 0, 'read', 2),
+                    ('au_held', 'cr_fm', 'voyage.write', 'ship:marlotte', 'automatic', 'standing', 'migrated', 'engine', 1, 'held', 2);"
+    ).unwrap();
+    let rows = || {
+        let db = read_only(&path).unwrap();
+        let mut stmt = db.prepare("SELECT * FROM authority_authorization ORDER BY id").unwrap();
+        let columns = stmt.column_count();
+        let result = stmt.query_map([], |row| {
+            (0..columns).map(|i| row.get::<_, rusqlite::types::Value>(i)).collect::<rusqlite::Result<Vec<_>>>()
+        }).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        result
+    };
+    let before = rows();
+    assert_eq!(before.len(), 2);
+    let Upgrade::Upgraded { from: 7, to: 8, backup, .. } = upgrade(&home).unwrap() else { panic!("expected 7 to 8") };
+    assert_eq!(rows(), before);
+    assert!(matches!(rollback(&home, &backup, &dir.path().join("export")).unwrap(), Rollback::RolledBack { schema: 7, .. }));
+    assert_eq!(rows(), before);
+    assert!(matches!(upgrade(&home).unwrap(), Upgrade::Upgraded { from: 7, to: 8, .. }));
+    assert_eq!(rows(), before);
 }

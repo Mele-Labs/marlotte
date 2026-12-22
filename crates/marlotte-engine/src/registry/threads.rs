@@ -91,7 +91,7 @@ fn scope_checked(field: &str, scope: &ThreadScope) -> Result<(), EngineError> {
     Ok(())
 }
 
-fn check_key(key: &str) -> Result<(), EngineError> {
+pub(super) fn check_key(key: &str) -> Result<(), EngineError> {
     if key.is_empty() || key.len() > KEY_MAX || !key.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(EngineError::bad_input(
             "idempotency_key",

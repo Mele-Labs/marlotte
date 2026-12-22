@@ -188,6 +188,10 @@ fn operations() -> Vec<Op> {
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::CrewRelease>(crate::registry::release),
         #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewStructure>(crate::registry::structure),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::CrewSetStructure>(crate::registry::set_structure),
+        #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsOpen>(crate::registry::open),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsPost>(crate::registry::post),
@@ -470,6 +474,10 @@ impl Engine {
         // call. A cached reply must not bypass the in-transaction guard.
         #[cfg(crew_messaging)]
         if let Err(error) = crate::registry::not_a_registered_role(&conn, caller, op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
+        #[cfg(crew_messaging)]
+        if let Err(error) = crate::registry::before_replay(caller, op.name) {
             return refuse(&conn, receipt, error, now);
         }
         let key = call.idempotency_key.as_deref().filter(|_| op.mutating);
