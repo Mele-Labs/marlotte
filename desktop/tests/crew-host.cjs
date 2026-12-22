@@ -959,7 +959,7 @@ test('an isolated terminal refusal clears the prior turn count', async () => {
   const protocol = require('../first-mate-protocol.cjs').session(undefined, SESSION, init => init.session_id === SESSION)
   function turn(result) {
     assert.ok(protocol.send('example').line)
-    const init = { type: 'system', subtype: 'init', session_id: SESSION, model: 'fixture', permissionMode: 'default' }
+    const init = { type: 'system', subtype: 'init', session_id: SESSION, model: 'fixture', permissionMode: 'default', tools: ['Read'] }
     for (const obj of [init, result]) {
       for (const event of protocol.push(Buffer.from(JSON.stringify(obj) + '\n'))) f.emit(event)
     }
@@ -1129,7 +1129,7 @@ test('an isolated session’s malformed result marks measures incomplete through
   const { h, f } = await driven()
   const protocol = require('../first-mate-protocol.cjs').session(undefined, SESSION, init => init.session_id === SESSION)
   assert.ok(protocol.send('example').line)
-  for (const x of [{ type: 'system', subtype: 'init', session_id: SESSION, model: 'fixture', permissionMode: 'default' }, { type: 'result', session_id: SESSION }]) {
+  for (const x of [{ type: 'system', subtype: 'init', session_id: SESSION, model: 'fixture', permissionMode: 'default', tools: ['Read'] }, { type: 'result', session_id: SESSION }]) {
     for (const e of protocol.push(Buffer.from(JSON.stringify(x) + '\n'))) f.emit(e)
   }
   assert.equal(protocol.refused, 'terminal')
