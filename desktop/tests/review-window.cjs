@@ -72,6 +72,9 @@ async function drive(win) {
     win.setContentSize(432,768)
     await sleep(420)
   }
+  if (process.argv.includes('--suite-replay')) {
+    return require('./suite-exercise.cjs').drive({win,run,click,until,visible,shot,base:pkg.base})
+  }
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
     await click('[data-plan] [data-open-step="proof"]')
@@ -180,5 +183,6 @@ async function drive(win) {
 app.once('browser-window-created',(_,win)=>{
   win.webContents.on('did-finish-load',()=>drive(win).then(()=>app.exit(0),e=>{console.error(e);app.exit(1)}))
 })
+if (process.argv.includes('--suite-replay')) require('./suite-exercise.cjs').install(pkg.base)
 require('./main.cjs')
 }

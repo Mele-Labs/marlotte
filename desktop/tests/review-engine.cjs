@@ -46,6 +46,10 @@ async function exercise(bin,electron) {
   try {
     for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
     assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+    if (process.env.SUITE_FIXTURE === '1') {
+      await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir})
+      return
+    }
     record('voyage',{title:'Private change review',goal:'Keep source on the assigned step',status:'open'},'pilot-voyage')
     record('plan',{revision:1,steps:[
       {id:'policy',title:'Hide the comparison when the assignment changes',role:'engineer',status:'running'},

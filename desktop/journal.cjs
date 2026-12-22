@@ -504,6 +504,20 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (view?.state !== 'ready') return
     return view.steps.map(row => fileOffer(view,row)).find(x => x?.ticket === ticket)
   }
+  // Only a disposable main-process harness can supply a fixed suite runner.
+  // Match the exact Engine entries and every recorded input before offering it.
+  const suites = cfg.pilot && options.suites && require('./pilot-suites.cjs').suites(options.suites, () => {
+    if (closed || pinned || preview || view?.state !== 'ready' || view.voyage.status !== 'open' ||
+        view.voyage.slug !== cfg.voyage || view.steps.length !== 1) return
+    const [row] = view.steps
+    const a = row.assignment
+    if (!fileOffer(view,row) || a.accepted || a.handback.returned) return
+    const refs = item => item.refs.map(r => [r.id, r.sha256])
+    if ([a.handback,...a.checks].some(item => item.refs.some(r => r.kind !== 'file' || !r.label || r.hash !== 'matches'))) return
+    return { voyage: view.voyage.slug, revision: view.revision, step: row.id, assignment: a.entry,
+      report: a.handback.entry, commits: a.handback.commits, files: refs(a.handback),
+      checks: a.checks.map(c => [c.entry,c.candidate,c.command,c.exit,refs(c)]) }
+  }, () => refresh(true), () => { if (!closed) broadcast('voyage-changed') })
   function eligibility(v) {
     return v?.state === 'ready' ? v.steps.map(row => consistentReports.has(row.assignment)) : []
   }
@@ -534,6 +548,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       !isDeepStrictEqual(eligibility(view), eligibility(next))
     view = next
     if (lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)) lastFiles = undefined
+    suites?.update()
     proof?.project(view)
     revalidate()
     if (changed) broadcast('voyage-changed')
@@ -577,6 +592,8 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Results stay local to the comparison and never enter Engine evidence.
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
+    if (suites?.busy()) return false
+    if (suites && typeof ticket === 'string' && ticket.startsWith('suites-')) return suites.run(sender,ticket)
     if (typeof ticket === 'string' && ticket.startsWith('files-')) {
       const selected = locateFiles(ticket)
       if (closed || pinned || !selected) return false
@@ -632,7 +649,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (journal.state === 'ready') journal = { ...journal, steps: journal.steps.map(row => {
       const offer = fileOffer(journal,row)
       if (!offer) return row
-      const files = { ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
+      const files = { ...(suites ? { suites: suites.project(row) } : {}), ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
       return { ...row, assignment: { ...row.assignment, files } }
     }) }
     const observation = proof?.project(view)
@@ -644,6 +661,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Show another listed Voyage, in place.
   handle('journal-choose', async (sender, slug) => {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
+    suites?.invalidate()
     wanted = slug
     revalidate()
     await refresh(true)
@@ -661,6 +679,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   await refresh()
   return {
     cancelReplay(sender) {
+      suites?.invalidate()
       if (cfg.pilot && preview?.sender === sender && preview.data.replay === 'pending') {
         release()
         clearPreview()
@@ -681,12 +700,12 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
-    dismiss() { release(); clearPreview() },
+    dismiss() { suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
-    async close() { closed = true; release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    async close() { closed = true; suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 

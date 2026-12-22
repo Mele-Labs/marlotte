@@ -11,8 +11,10 @@ type Source = { level: Level | null; by?: string; agent?: boolean; at?: string }
 type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: 'matches' | 'changed' | 'missing' | 'unchecked' }
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
+type SuiteResult = { name: string; passed: number; failed: number }
+type Replay = { index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
-  files?: { ticket: string; run?: number }
+  files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
   step: string
   holder: Holder
@@ -259,6 +261,24 @@ function phase(s: Step): string {
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
 // follows it: Accept and Send back, so the handback is read before it is judged.
+function suiteEvidence(s?: Replay): string {
+  if (!s) return ''
+  const result = (r: SuiteResult) => r.failed ? r.failed + ' failed' : r.passed + ' passed'
+  const latest = s.latest
+  const total = s.original.reduce((sum,r) => sum+r.passed+r.failed,0)
+  const passed = latest?.reduce((sum,r) => sum+r.passed,0)
+  const stage = s.index === undefined ? '' : ' · ' + (s.index+1) + ' of ' + s.original.length + ' · ' + e(s.original[s.index].name)
+  const status = s.state === 'confirming' ? 'Waiting for approval…' : s.state === 'running' ? 'Running saved tests' + stage :
+    s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
+  const completed = latest ? 'Local run ' + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run'
+  return '<section data-suite-review><h3>Tests on the saved revision</h3><div role="status">' +
+    (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
+    (latest ? '<small>Original → Last completed run</small>' : '') +
+    '<ul>' + s.original.map((r,i) => '<li><span>' + e(r.name) + '</span><span>' +
+      result(r) + (latest ? ' → ' + result(latest[i]) : '') + '</span></li>').join('') + '</ul>' +
+    (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') + '</section>'
+}
+
 function fileEvidence(a: Assignment): string {
   const files = a.handback?.refs.filter(r => r.kind === 'file') ?? []
   if (files.length < 2) return ''
@@ -276,7 +296,7 @@ function fileEvidence(a: Assignment): string {
   const lists = [...groups].map(([key, rows]) => {
     const linked = key ? key.split(',').map(i => current[Number(i)]) : []
     const label = linked.map(c => {
-      const suite = /^node --test desktop\/tests\/([a-z0-9-]+)\.cjs$/.exec(c.command)
+      const suite = /^node --test (?:--test-reporter=tap )?desktop\/tests\/([a-z0-9-]+)\.cjs$/.exec(c.command)
       const name = suite ? suite[1].replaceAll('-', ' ') : c.command
       const stale = rows.some(r => r.hash !== 'matches') || c.refs.some(r => r.kind === 'file' && r.hash !== 'matches')
       const outcome = stale ? (c.exit ? 'Failed on original' : 'Passed on original') : (c.exit ? 'Failed' : 'Passed')
@@ -288,10 +308,10 @@ function fileEvidence(a: Assignment): string {
           (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
   })
   const run = a.files?.run
-  return '<section data-file-review><h3>Files by recorded check</h3>' +
+  return suiteEvidence(a.files?.suites) + '<section data-file-review><h3>Files by recorded check</h3>' +
     '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
     ' match the recorded version</p>' +
-    (a.files ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files again</button>' +
+    (a.files && !['confirming','running'].includes(a.files.suites?.state ?? '') ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files again</button>' +
       '<small>Compares file contents only. Tests are not rerun.</small>' : '') + lists.join('') + '</section>'
 }
 
