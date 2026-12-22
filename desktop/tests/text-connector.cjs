@@ -289,3 +289,30 @@ test('nothing in the app or its packager names it, and it reaches no file, proce
   assert.deepEqual([...source.matchAll(/require\('([^']+)'\)/g)].map(m => m[1]),
     ['node:path', './first-mate-protocol.cjs', './crew-supervisor.cjs'])
 })
+
+test('duplicate fields cannot hide tools, mode changes or an unsuccessful outcome', () => {
+  const raw = wire([init, says(), result()])
+  for (const [field, extra] of [
+    ['"tools":', '"tools":["Write"],'],
+    ['"content":', '"content":[{"type":"tool_use"}],'],
+    ['"is_error":', '"is_\\u0065rror":true,'],
+    ['"permissionMode":', '"permissionMode":"bypassPermissions",'],
+    ['"result":', '"result":"different",'],
+  ]) {
+    const s = sent()
+    assert.ok(raw.includes(field))
+    refuses('malformed', s, s.push(raw.replace(field,extra+field)))
+  }
+  const s = sent()
+  const answer = 'Quoted JSON {"x":1,"x":2} and path C:\\data'
+  const out = push(s,init,says(answer),result(answer))
+  assert.deepEqual(s.end({code:0}),[])
+  assert.equal(s.takeFinal(out.at(-1)),answer)
+})
+
+test('invalid UTF-8 anywhere in the response invalidates the observation', () => {
+  const s = sent()
+  const data = Buffer.from(wire([init,says(),result()]))
+  data[data.indexOf('"model":"fixture"') + 9] = 255
+  refuses('malformed',s,s.push(data))
+})

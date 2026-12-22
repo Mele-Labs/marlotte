@@ -103,12 +103,33 @@ function agrees(row, rules) {
   return true
 }
 
+// Like the private account parser, compare the number of JSON member
+// separators with the members that survived parsing. Arrays are valid here,
+// but their indexes are not JSON members. Escaped aliases count as duplicates.
+// Walk iteratively, as in agrees().
+function parseRow(line) {
+  let members = 0
+  const row = JSON.parse(line)
+  const left = [row]
+  while (left.length) {
+    const value = left.pop()
+    if (!value || typeof value !== 'object') continue
+    if (!Array.isArray(value)) members += Object.keys(value).length
+    for (const item of Object.values(value)) left.push(item)
+  }
+  const separators = line.replace(/"(?:[^"\\]|\\.)*"/g, '').match(/:/g)
+  return members === (separators?.length ?? 0) ? row : null
+}
+
 function disabled() { throw new Refused('disabled') }
 
 function session({ resume, isolatedWorktree } = {}) {
   need(resume === undefined, 'resume')
   need(typeof isolatedWorktree === 'string' && isAbsolute(isolatedWorktree), 'worktree')
   const split = fm.splitter(MAX_OUTPUT)
+  // Validate before the shared splitter can replace malformed bytes.
+  // A final incomplete sequence also lacks the required newline at end().
+  const decoder = new TextDecoder('utf-8', { fatal: true })
   // new -> sent -> ready -> answered -> done -> ended
   let phase = 'new', refused, bytes = 0, whole = true, withdrawn = false
   let started, answer, final
@@ -120,7 +141,7 @@ function session({ resume, isolatedWorktree } = {}) {
 
   function accept(line) {
     let x
-    try { x = JSON.parse(line) } catch { return refuse('malformed') }
+    try { x = parseRow(line) } catch { return refuse('malformed') }
     if (x === null || typeof x !== 'object' || Array.isArray(x)) return refuse('malformed')
     if (phase === 'done') return refuse('after-result')
     if (typeof x.type === 'string' && x.type.startsWith('control_')) return refuse('control')
@@ -171,6 +192,7 @@ function session({ resume, isolatedWorktree } = {}) {
       if (phase === 'ended') return [refuse('after-result')]
       bytes += data.length
       if (bytes > MAX_OUTPUT) return [refuse('oversized')]
+      try { decoder.decode(data, { stream: true }) } catch { return [refuse('malformed')] }
       whole = data.at(-1) === 10
       const out = []
       for (const line of split.push(data).lines) {
