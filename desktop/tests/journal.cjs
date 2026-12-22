@@ -1338,3 +1338,33 @@ test('ordinary journals cannot enable a rehearsal runner from a supplied recipe'
     {suites:{history(){consulted=true}}}))
   assert.equal(consulted,false)
 })
+
+test('multi-file review distinguishes a different failure on rerun and hides all files when reassigned',async ()=>{
+  reviewFixture(d1)
+  mode('')
+  const {port,handlers}=await opened()
+  try {
+    const sender={}
+    const pin=port.pinAssignment('d1',d1.id,d1.body.holder.role)
+    const group=['policy.cjs','status.cjs'].map((relative,i)=>({
+      relative,copy:'saved',oldText:'a',newText:'b',check:i?'failed':'passed'
+    }))
+    pin.present(sender,group,undefined,async()=>({check:'failed',
+      files:group.map((file,i)=>({...file,check:i?'passed':'failed'}))}))
+    pin.release()
+    const snapshot=()=>handlers['operator-read'](sender).journal
+    const render=()=>stepHTML(snapshot(),'d1')
+    assert.match(render(),/2 private copies/)
+    assert.match(render(),/status.cjs · Syntax failed/)
+    assert.equal(handlers['operator-read']({}).journal.localChange,undefined)
+    const ticket=snapshot().localChange.ticket
+    assert.equal(await handlers['journal-recheck'](sender,ticket),true)
+    assert.match(render(),/policy.cjs · Syntax failed/)
+    assert.match(render(),/status.cjs · Syntax passed/)
+    assert.match(render(),/File results changed/)
+    assert.equal(await handlers['journal-recheck'](sender,ticket),false)
+    reviewFixture(e('assignment',d1.body))
+    await port.refresh()
+    assert.equal(snapshot().localChange,undefined)
+  } finally {await port.close()}
+})

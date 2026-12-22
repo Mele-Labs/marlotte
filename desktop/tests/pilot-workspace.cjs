@@ -578,3 +578,54 @@ test('the offline worker cannot read sibling data or change any disposable root'
   fs.symlinkSync(cwd,alias)
   assert.throws(()=>isolated(alias))
 })
+
+test('one isolated turn reviews a visibility rule, identity and label together, then checks the exact set again',async t=>{
+  const f=fixture(t), {enrolledReview}=require('../pilot-turn.cjs')
+  const cwd=join(f.host,'empty')
+  fs.mkdirSync(cwd,{mode:0o700})
+  const inputs=[
+    {relative:'policy.cjs',text:require('../pilot-menu.cjs').original},
+    {relative:'review-key.cjs',text:'module.exports = change => change.step\n'},
+    {relative:'status.cjs',text:"module.exports = 'Ready'\n"}
+  ]
+  const paths=inputs.map(({relative,text})=>{
+    const file=join(f.root,relative)
+    fs.writeFileSync(file,text)
+    return file
+  })
+  let work,repeat
+  const seen=[],actions=[]
+  const pin=()=>({...f.pin(),watchWorkspace:valid=>assert.ok(valid()),confirm:async()=>{},
+    present(sender,changes,signal,again){
+      assert.equal(sender,f.options.parent.webContents)
+      assert.deepEqual(changes.map(c=>c.relative),inputs.map(c=>c.relative))
+      seen.push(changes)
+      if (again) repeat=again
+      else assert.ok(work.decisionItem().click(null,f.options.parent))
+    }})
+  work=enrolledReview({pinAssignment:pin},f.choice,{...f.options,task:'Review the sample visibility rule'})
+  const stream=require('../text-connector.cjs').connector.session({isolatedWorktree:cwd})
+  const result=await work.exchange(inputs,stream,turn=>require('./fixture-dispatch.cjs').run(turn,cwd,'group'),
+    async(_,opts)=>{
+      assert.ok(opts.properties.includes('multiSelections'))
+      return {canceled:false,filePaths:paths.slice().reverse()}
+    },async(_,p)=>{actions.push(p.buttons[1]);return {response:1}})
+  assert.equal(result.check,'passed')
+  assert.deepEqual(seen.map(group=>group.map(c=>c.copy)),[Array(3).fill('proposed'),Array(3).fill('saved')])
+  assert.deepEqual(actions,['Next change','Next change','Next change','Next change','Stage copies once','Check once'])
+  paths.forEach((file,i)=>assert.equal(fs.readFileSync(file,'utf8'),inputs[i].text))
+  async function again(){
+    const fresh=pin()
+    try {return await repeat(fresh,fresh.confirm)} finally {fresh.release()}
+  }
+  assert.deepEqual(await again(),result)
+  const stage=join(f.host,fs.readdirSync(f.host).find(n=>n.startsWith('pilot-')))
+  const freshWork=enrolledReview({pinAssignment:pin},f.choice,f.options)
+  const resumed=await freshWork.resume(async(_,p)=>({response:1}),
+    async()=>({canceled:false,filePaths:paths}),undefined,3)
+  assert.deepEqual(resumed,result)
+  fs.writeFileSync(join(stage,'review','1.cjs'),'changed')
+  const count=actions.length
+  await assert.rejects(again())
+  assert.equal(actions.length,count)
+})

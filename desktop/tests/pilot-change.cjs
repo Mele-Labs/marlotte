@@ -132,3 +132,102 @@ test('an interrupted copy remains tied to its original assignment on reopen',asy
   assert.deepEqual(checks,[])
   assert.equal((await recover({...opts,assignmentKey}).resume()).check,'passed')
 })
+
+for (const mode of ['missing','deny','stale','mixed','interrupted','incomplete','reordered','duplicate']) {
+ test('set of private copies · '+mode,async t=>{
+  const {opts,seen,checks}=setup(t)
+  opts.assignmentKey='a'.repeat(64)
+  opts.relative=['a.cjs','b.cjs']
+  const b=path.join(opts.root,'b.cjs')
+  fs.writeFileSync(b,'const remaining = 1')
+  if(mode==='duplicate'){
+    assert.throws(()=>select({...opts,relative:['a.cjs','a.cjs']}))
+    return
+  }
+  let active=true
+  opts.current=()=>active
+  opts.prompt=async p=>{
+    seen.push(p.kind)
+    if(mode==='stale')fs.writeFileSync(b,'const newer = true')
+    return mode==='deny'?'deny':'allow-once'
+  }
+  opts.checkJavaScript=async bytes=>{
+    checks.push(bytes.toString())
+    if(mode==='interrupted')active=false
+    return {sha256:sha(bytes),status:checks.length===1?'passed':'failed'}
+  }
+  const turn=select(opts)
+  const answer=turn.propose(mode==='missing'?[next]:[next,'const remaining = limit - 2'])
+  if(mode==='stale'||mode==='missing')await assert.rejects(answer)
+  else {
+    const result=await answer
+    if(mode==='deny')assert.equal(result.status,'denied')
+    else if(mode==='interrupted'){
+      assert.equal(result.status,'interrupted')
+      assert.equal(checks.length,1)
+      return
+    } else {
+      assert.deepEqual(seen,['stage','syntax'])
+      assert.equal(result.check,'failed')
+      assert.deepEqual(result.files.map(x=>x.check),['passed','failed'])
+      if(mode==='mixed')return
+      if(mode==='incomplete')fs.unlinkSync(path.join(opts.stage,'review','.review.json'))
+      else opts.relative.reverse()
+      assert.throws(()=>require('../pilot-change.cjs').recover(opts))
+      return
+    }
+  }
+  assert.deepEqual(fs.readdirSync(opts.stage),[])
+  assert.equal(checks.length,0)
+ })
+}
+
+test('lost process before publication leaves a private orphan and permits a fresh decision',async t=>{
+ const {opts,seen,checks}=setup(t)
+ opts.assignmentKey='e'.repeat(64)
+ opts.relative=['a.cjs','b.cjs']
+ fs.writeFileSync(path.join(opts.root,'b.cjs'),'const value = 2')
+ const edits=[next,'const value = 3']
+ const rename=t.mock.method(fs,'renameSync',()=>{throw Error('interrupted')})
+ await assert.rejects(select(opts).propose(edits),/interrupted/)
+ rename.mock.restore()
+ assert.equal(checks.length,0)
+ assert.throws(()=>require('../pilot-change.cjs').recover(opts))
+ const orphan=fs.readdirSync(opts.stage)[0]
+ assert.match(orphan,/^pending-/)
+ assert.equal((await select(opts).propose(edits)).check,'passed')
+ assert.deepEqual(seen.map(p=>p.kind),['stage','stage','syntax'])
+ assert.ok(fs.existsSync(path.join(opts.stage,orphan)))
+})
+
+test('a new process can reopen a complete group only with fresh decisions', {skip:process.platform!=='darwin'},async t=>{
+ const {opts}=setup(t)
+ const {root,stage}=opts
+ const relative=['a.cjs','b.cjs'], assignmentKey='c'.repeat(64)
+ fs.writeFileSync(path.join(root,'b.cjs'),'module.exports = 2')
+ const result=await select({...opts,relative,assignmentKey}).propose([next,'module.exports = 3'])
+ const script=`
+ const {EventEmitter}=require('node:events')
+ const parent=Object.assign(new EventEmitter(),{isDestroyed:()=>false})
+ const [root,stage,key,decision]=process.argv.slice(1)
+ const actions=[]
+ const turn=require('./pilot-review.cjs').reopen({
+   parent,root,stage,relative:['a.cjs','b.cjs'],assignmentKey:key,current:()=>true
+ },async(_,p)=>{
+   const action=p.buttons[1]
+   actions.push(action)
+   return {response:action==='Check once' && decision==='deny'?0:1}
+ })
+ turn.resume().then(result=>process.stdout.write(JSON.stringify({result,actions})))
+ `
+ const start=(key,decision)=>JSON.parse(require('node:child_process').execFileSync(process.execPath,
+   ['-e',script,root,stage,key,decision],{cwd:path.join(__dirname,'..'),timeout:15000,
+     env:{PATH:'/usr/bin:/bin',HOME:stage},stdio:['ignore','pipe','pipe']}))
+ assert.throws(()=>start('d'.repeat(64),'allow'))
+ const refused=start(assignmentKey,'deny')
+ assert.equal(refused.result.check,'not-run')
+ assert.deepEqual(refused.actions,['Next change','Next change','Review check','Check once'])
+ const checked=start(assignmentKey,'allow')
+ assert.deepEqual(checked.actions,refused.actions)
+ assert.deepEqual(checked.result,result)
+})

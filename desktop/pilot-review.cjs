@@ -56,6 +56,29 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     }
   }
   const prompt = async p => {
+    if (p.changes) {
+      if (expectedProposal) throw Error('Single file exercise only')
+      const list = p.changes.map(c=>c.relative+'  ·  '+c.after.slice(0,12)).join('\n')
+      if (p.kind === 'syntax') {
+        if (!await ask('Check syntax in all '+p.changes.length+' private copies?',
+          list+'\n\nParse each file offline with JavaScriptCore. No code runs. Behavior remains untested.', 'Check once')) return 'deny'
+      } else {
+        const files = p.changes.map(c=>({...c,copy:'proposed',check:'not-run'}))
+        const sheets = files.map(c=>pages(c.oldText,c.newText))
+        if (sheets.some(rows=>!rows.length || rows.length>MAX_PAGES)) throw Error('File exceeds review limit')
+        if (!recovering && preview && (await preview(files)!==true || !valid())) return 'deny'
+        for (const [i,rows] of sheets.entries()) {
+          for (const [j,row] of rows.entries()) {
+            if (!await ask('File '+(i+1)+' of '+files.length+' · '+files[i].relative,
+              '− Original    + Private copy    ·    '+(j+1)+' of '+rows.length+'\n\n'+row,'Next change')) return 'deny'
+          }
+        }
+        if (!await ask((recovering?'Reopen ':'Stage ')+files.length+' private copies together?',
+          list+'\n\nThe originals stay unchanged.',recovering?'Review check':'Stage copies once')) return 'deny'
+      }
+      if (confirm) await confirm()
+      return 'allow-once'
+    }
     if (p.kind === 'stage' || p.kind === 'resume') {
       if (expectedProposal && expectedProposal({relative,text:p.oldText}) !== p.newText)
         throw Error('Unexpected exercise copy')

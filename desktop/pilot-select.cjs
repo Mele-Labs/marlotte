@@ -28,12 +28,12 @@ function source(root, answer) {
   return st.isFile() && st.nlink === 1 && st.uid === process.getuid() ? { relative } : null
 }
 
-async function chooseSource({ parent, root, current, signal }, show = openDialog) {
+async function chooseSource({ parent, root, current, signal, count = 1 }, show = openDialog) {
   const cancel = new AbortController()
   const stop = () => cancel.abort()
   const valid = () => !cancel.signal.aborted && !signal?.aborted && !parent.isDestroyed() && current() === true
   try {
-    if (!valid() || open.has(parent)) return null
+    if (!Number.isInteger(count) || count<1 || count>12 || !valid() || open.has(parent)) return null
     const base = identity(root)
     signal?.addEventListener('abort', stop, { once: true })
     parent.once('close', stop)
@@ -45,13 +45,19 @@ async function chooseSource({ parent, root, current, signal }, show = openDialog
     const sheet = (async () => {
       try {
         return await show(parent, {
-          title: 'Choose a file', message: 'Choose one .cjs file in this project.', buttonLabel: 'Choose',
-          defaultPath: root, filters: [{ name: 'CommonJS', extensions: ['cjs'] }], properties: ['openFile'],
+          title: count===1?'Choose a file':'Choose files', message: count===1?'Choose one .cjs file in this project.':'Choose the '+count+' requested .cjs files together.', buttonLabel: 'Choose',
+          defaultPath: root, filters: [{ name: 'CommonJS', extensions: ['cjs'] }], properties: count===1?['openFile']:['openFile','multiSelections'],
         })
       } finally { open.delete(parent) }
     })()
     const answer = await Promise.race([sheet, stopped])
     if (!valid() || identity(root) !== base) return null
+    if (count>1) {
+      if (answer?.canceled!==false || !Array.isArray(answer.filePaths) || answer.filePaths.length!==count) return null
+      const names = Array.from(answer.filePaths,file=>source(root,{canceled:false,filePaths:[file]})?.relative)
+      if (!names.every(Boolean) || new Set(names).size!==count || !valid()) return null
+      return {relative:Object.freeze(names.sort())}
+    }
     const chosen = source(root, answer)
     return valid() ? chosen : null
   } catch { return null }

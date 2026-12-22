@@ -485,10 +485,14 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!retaining || retaining !== preview) clearPreview()
     function present(sender,change,signal,repeat) {
       if (!sender || !current() || signal?.aborted) return
-      const {relative,oldText,newText,check,copy} = change
+      const files = Array.isArray(change) ? Object.freeze(change.map(({relative,oldText,newText,check,copy})=>
+        Object.freeze({relative,oldText,newText,check,copy}))) : undefined
+      const {relative,oldText,newText,copy} = files ? files[0] : change
+      const check = files ? ['failed','unavailable','not-run','passed'].find(state=>files.some(f=>f.check===state)) : change.check
+      if (files) need(files.length>=2 && files.every(f=>f.copy===copy && (copy==='saved' || f.check==='not-run')))
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
-        relative,oldText,newText,copy,check,
+        relative,oldText,newText,copy,check,...(files ? {files} : {}),
         ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
           runs:Object.freeze(check === 'not-run' ? [] : [check])} : {})})
       clearPreview()
@@ -675,11 +679,20 @@ async function open(pkg, handle, broadcast, options = {}) {
       }
       update({ticket:undefined,replay:'pending'})
       await confirm()
-      const check = await item.repeat(pin,confirm)
+      const result = await item.repeat(pin,confirm)
+      const check = typeof result==='string' ? result : result.check
+      let files
+      if (item.data.files && check!=='not-run') {
+        need(result.files.length===item.data.files.length)
+        files = Object.freeze(item.data.files.map((f,i)=>{
+          need(f.relative===result.files[i].relative)
+          return Object.freeze({...f,check:result.files[i].check})
+        }))
+      }
       need(preview === item && pin.current() && ['passed','failed','unavailable','not-run'].includes(check))
       const skipped = check === 'not-run'
       update({ticket:require('node:crypto').randomUUID(),replay:skipped ? 'skipped' : 'done',
-        ...(skipped ? {} : {check,runs:Object.freeze([...runs,check])})})
+        ...(skipped ? {} : {check,...(files ? {files,changed:files.some((f,i)=>f.check!==item.data.files[i].check)} : {}),runs:Object.freeze([...runs,check])})})
       return true
     } catch {
       if (preview === item) update({ticket:undefined,replay:'expired'})

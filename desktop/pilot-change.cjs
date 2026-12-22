@@ -1,5 +1,5 @@
 'use strict'
-// Main only. Stage one owner-selected JS file into a fresh private candidate.
+// Main only. Stage owner-selected CommonJS files in a fresh private directory.
 // Not wired to launch, IPC, a provider, or merge. Trusted main owns both
 // prompts, the exclusive workspace lease, paths and the fixed verifier.
 const fs = require('node:fs')
@@ -36,94 +36,132 @@ function read(file) {
   } finally { fs.closeSync(fd) }
 }
 function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey, present, expectedPair}, recovering) {
-  need(typeof relative === 'string' && relative.length <= 160 &&
+  const group = Array.isArray(relative)
+  const paths = group ? Array.from(relative) : [relative]
+  need(!group || (paths.length >= 2 && paths.length <= 12 && /^[a-f0-9]{64}$/.test(assignmentKey)))
+  need(new Set(paths).size === paths.length)
+  for (const relative of paths) need(typeof relative === 'string' && relative.length <= 160 &&
     /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.cjs$/.test(relative))
-  const file = path.join(root,relative)
+  const files = paths.map(name=>path.join(root,name))
   const base = directory(root), slot = directory(stage)
-  // The pilot verifier parses CommonJS. Never imply ESM or package-aware verification.
   const guard = () => {
     need(current() === true && directory(root) === base && directory(stage) === slot &&
-      outside(stage,base) && outside(root,slot) &&
-      !(fs.lstatSync(stage).mode & 0o077) && fs.realpathSync(file) === file)
+      outside(stage,base) && outside(root,slot) && !(fs.lstatSync(stage).mode & 0o077) &&
+      files.every(file=>fs.realpathSync.native(file) === file))
   }
   guard()
-  need(fs.readdirSync(stage).length === (recovering ? 2 : 0))
-  const original = read(file)
-  const before = digest(original.text)
+  // Publish a group by one directory rename. An interrupted attempt stays
+  // private and unreferenced. Never adopt or delete it during a later turn.
+  const target = group ? path.join(stage,'review') : stage
+  const empty = () => {
+    guard()
+    for (const name of fs.readdirSync(stage)) {
+      need(group && /^pending-[a-zA-Z0-9]{6}$/.test(name))
+      const dir = path.join(stage,name)
+      directory(dir)
+      need(!(fs.lstatSync(dir).mode & 0o077))
+    }
+  }
+  if (!recovering) empty()
+  const originals = files.map(read)
   const unchanged = () => {
     guard()
-    need(read(file).stamp === original.stamp)
+    need(files.every((file,i)=>read(file).stamp === originals[i].stamp))
   }
-  const candidate = path.join(stage,path.basename(relative))
-  const record = path.join(stage,'.review.json')
-  // Evidence of the exact pair only. Never persist an approval, source text
-  // or a successful check. Reopening always requires fresh owner decisions.
-  const evidence = saved => JSON.stringify({version:1,relative,base,slot,assignmentKey,original:original.stamp,copy:saved.stamp})
-  const savedCopy = () => {
+  const copies = paths.map((name,i)=>path.join(target,group ? i+'.cjs' : path.basename(name)))
+  const record = path.join(target,'.review.json')
+  // Keep single-file receipts readable. A partial group without its final
+  // receipt can never be reopened or mistaken for an approved subset.
+  const pack = values => group ? Object.freeze(values) : values[0]
+  const evidence = saved => JSON.stringify({version:group?2:1,relative:pack(paths),base,slot,assignmentKey,
+    original:pack(originals.map(x=>x.stamp)),copy:pack(saved.map(x=>x.stamp))})
+  function savedCopies() {
     unchanged()
-    need(fs.readdirSync(stage).length === 2)
-    for (const name of [candidate,record]) need(!(fs.lstatSync(name).mode & 0o077))
-    const saved = read(candidate)
-    need(saved.text !== original.text && read(record).text === evidence(saved))
+    if (group) {
+      directory(target)
+      need(!(fs.lstatSync(target).mode & 0o077))
+    }
+    need(fs.readdirSync(target).length === copies.length+1)
+    for (const name of [...copies,record]) need(!(fs.lstatSync(name).mode & 0o077))
+    const saved = copies.map(read)
+    need(saved.every((x,i)=>x.text !== originals[i].text) && read(record).text === evidence(saved))
     return saved
   }
+  const sources = originals.map(({text},i)=>Object.freeze({relative:paths[i],before:digest(text),text}))
+  const details = texts => texts.map((text,i)=>Object.freeze({relative:paths[i],before:sources[i].before,after:digest(text)}))
+  const ask = (kind,texts) => {
+    const changes = details(texts).map((d,i)=>Object.freeze({...d,...(kind==='syntax' ?
+      {text:texts[i]} : {oldText:sources[i].text,newText:texts[i]})}))
+    return prompt(Object.freeze({kind,...(group ? {changes:Object.freeze(changes)} : changes[0])}))
+  }
   async function verify(saved) {
-    const ready = () => need(savedCopy().stamp === saved.stamp)
-    const details = {relative,before,after:digest(saved.text)}
+    const ready = () => need(evidence(savedCopies()) === evidence(saved))
+    const texts = saved.map(x=>x.text), ids = details(texts)
     ready()
-    const report = check => {
-      present?.(Object.freeze({relative,oldText:original.text,newText:saved.text,copy:'saved',check}),evidence(saved))
-      return {...details,status:'staged',check}
+    const confirm = await ask('syntax',texts)
+    if (current() !== true) return {status:'interrupted',check:'not-run'}
+    ready()
+    const results = []
+    for (const [i,id] of ids.entries()) {
+      let check = 'not-run'
+      if (confirm === 'allow-once') {
+        const result = await checkJavaScript(Buffer.from(texts[i]))
+        if (current() !== true) return {status:'interrupted',check:'unknown'}
+        ready()
+        need(result?.sha256 === id.after && ['passed','failed','unavailable'].includes(result.status))
+        check = result.status
+      }
+      results.push(Object.freeze({...id,status:'staged',check}))
     }
-    const confirm = await prompt(Object.freeze({...details,kind:'syntax',text:saved.text}))
-    if (confirm !== 'allow-once' && current() !== true) return {status:'interrupted',check:'not-run'}
-    ready()
-    if (confirm !== 'allow-once') return report('not-run')
-    const result = await checkJavaScript(Buffer.from(saved.text))
-    if (current() !== true) return {status:'interrupted',check:'unknown'}
-    ready()
-    need(result?.sha256 === details.after && ['passed','failed','unavailable'].includes(result.status))
-    return report(result.status)
+    const views = results.map(({relative,check},i)=>Object.freeze({relative,oldText:sources[i].text,newText:texts[i],copy:'saved',check}))
+    present?.(pack(views),evidence(saved))
+    if (!group) return results[0]
+    const check = ['failed','unavailable','not-run','passed'].find(state=>results.some(r=>r.check===state))
+    return {status:'staged',check,files:results}
   }
   let used = false
   if (recovering) {
-    const saved = savedCopy()
+    const saved = savedCopies()
     if (expectedPair !== undefined) need(expectedPair === evidence(saved))
     return Object.freeze({async resume() {
       need(!used)
       used = true
-      need(savedCopy().stamp === saved.stamp)
-      const answer = await prompt(Object.freeze({kind:'resume',relative,before,after:digest(saved.text),
-        oldText:original.text,newText:saved.text}))
-      if (answer !== 'allow-once') return {status:'denied'}
+      need(evidence(savedCopies()) === evidence(saved))
+      if (await ask('resume',saved.map(x=>x.text)) !== 'allow-once') return {status:'denied'}
       return verify(saved)
     }})
   }
   return Object.freeze({
-    // Text only. Proposal never supplies a path, executable or approval.
-    source: Object.freeze({relative, before, text:original.text}),
+    source:pack(sources),
     assertSelected() {
       need(!used)
       unchanged()
-      need(fs.readdirSync(stage).length === 0)
+      empty()
     },
-    async propose(text) {
+    async propose(value) {
       need(!used)
       used = true
-      need(valid(text) && text !== original.text)
-      const after = digest(text)
-      const details = {relative,before,after}
+      const texts = group && Array.isArray(value) ? Array.from(value) : [value]
+      need(texts.length === paths.length && texts.every((text,i)=>valid(text) && text !== sources[i].text))
       unchanged()
-      const answer = await prompt(Object.freeze({...details,kind:'stage',oldText:original.text,newText:text}))
-      if (answer !== 'allow-once') return {status:'denied'}
+      if (await ask('stage',texts) !== 'allow-once') return {status:'denied'}
       unchanged()
-      need(!fs.readdirSync(stage).length)
-      // Exclusive create, no replacement of the user's checkout or an existing candidate.
-      fs.writeFileSync(candidate,text,{flag:'wx',mode:0o600,flush:true})
-      const saved = read(candidate)
-      need(saved.text === text)
-      fs.writeFileSync(record,evidence(saved),{flag:'wx',mode:0o600,flush:true})
-      require('./private-files.cjs').syncFolder(stage)
+      empty()
+      const pending = group ? fs.mkdtempSync(path.join(stage,'pending-')) : stage
+      const at = file=>path.join(pending,path.basename(file))
+      const write = (file,text)=>fs.writeFileSync(at(file),text,{flag:'wx',mode:0o600,flush:true})
+      copies.forEach((file,i)=>write(file,texts[i]))
+      const saved = copies.map(file=>read(at(file)))
+      need(saved.every((x,i)=>x.text === texts[i]))
+      write(record,evidence(saved))
+      const {syncFolder} = require('./private-files.cjs')
+      syncFolder(pending)
+      if (group) {
+        unchanged()
+        empty()
+        fs.renameSync(pending,target)
+        syncFolder(stage)
+      }
       return verify(saved)
     }
   })

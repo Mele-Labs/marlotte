@@ -25,8 +25,10 @@ async function worker(mode) {
   const {id,task,source}=JSON.parse(JSON.parse(raw).message.content[0].text.split('\n')[1])
   assert.equal(task,'Review the sample visibility rule')
   const original="module.exports = function visible(change, step) {\n  return change.step === step.id\n}\n"
-  assert.equal(source,original)
-  const next=source.replace('  return change.step === step.id',[
+  const group = mode==='group'
+  if (group) assert.deepEqual(source,[original,'module.exports = change => change.step\n',"module.exports = 'Ready'\n"])
+  else assert.equal(source,original)
+  const next=original.replace('  return change.step === step.id',[
     '  if (!change || !step || !step.assignment) return false',
     "  if (step.status !== 'running') return false",
     '  return change.step === step.id &&',
@@ -34,7 +36,10 @@ async function worker(mode) {
     '    change.voyage === step.voyage &&',
     '    change.entry === step.assignment.entry',
   ].join('\n'))
-  const text=JSON.stringify([mode==='foreign'?'other':id,next])
+  const replacement = group ? [next,
+    "module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n",
+    "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n"] : next
+  const text=JSON.stringify([mode==='foreign'?'other':id,replacement])
   const session_id='offline-review'
   const rows=[
     {type:'system',subtype:'init',session_id,permissionMode:'default',model:'fixture',

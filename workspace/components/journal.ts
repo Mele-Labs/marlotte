@@ -67,7 +67,7 @@ export type JournalView =
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
-      localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { files?: PilotReview[]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -883,6 +883,15 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
     history + (o.unavailable ? '' : record) + '</section>'
 }
 
+function proposalHTML(c: NonNullable<Ready['localChange']>) {
+  if (!c.files) return pilotReviewHTML(c)
+  const state = (f:PilotReview) => f.check==='passed' ? 'Syntax passed' : f.check==='failed' ? 'Syntax failed' :
+    f.check==='unavailable' ? 'Check unavailable' : 'Unchecked'
+  return '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' private copies' : ' proposed changes') +
+    '</h2>' + c.files.map(f=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
+      (c.copy==='saved' ? ' · '+state(f) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
+}
+
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
@@ -891,7 +900,7 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   const state = c.replay === 'pending' ? 'Waiting for the local check…' :
     c.replay === 'expired' ? 'Can’t confirm the saved inputs. Reopen the review.' :
     c.replay === 'skipped' ? 'Skipped. No new result.' :
-    c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? 'Same result as before.' : 'Result changed.') : ''
+    c.changed ? 'File results changed.' : c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? 'Same result as before.' : 'Result changed.') : ''
   return '<div data-repeat-syntax>' + previous + '<span role="status">' + state + '</span>' +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
        (c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + '</div>'
@@ -904,7 +913,7 @@ function changeStatus(v: Ready, s: Step) {
   if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
-  return `<p data-local-change>Private copy · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
+  return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
 function contact(v: Ready, step?: Step): string {
@@ -933,7 +942,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
-    ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
+    ${local ? (local.replay === 'expired' ? '' : proposalHTML(local)) + repeatSyntax(local) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
     ${reassigned && !local ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
