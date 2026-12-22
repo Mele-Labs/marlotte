@@ -431,7 +431,7 @@ export function crewComposer(role: CrewRole, said = ''): string {
   const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
     + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role))}"${off ? ' disabled' : ''}></textarea>`
-    + act('send', n, icon('send'), false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
+    + act('send', n, 'Send', false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
     + `<p data-crew-said role="status">${e(said)}</p></form>`
 }
 

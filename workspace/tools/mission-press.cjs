@@ -493,6 +493,14 @@ if (require.main === module) (async () => {
       check('role history visible before typing',await chat.getByText(/Anyone who takes over/).isVisible() &&
         await field.getAttribute('aria-describedby')==='voyage-role-history' && await lines.count()===6)
       await field.fill('How long should we wait?')
+      const send=chat.getByRole('button',{name:'Send to First mate'})
+      await send.hover()
+      check('inline Send keeps its tap area without a filled shape',await send.evaluate(el=>{
+        const box=el.getBoundingClientRect(), style=getComputedStyle(el)
+        return el.textContent==='Send' && box.width>=44 && box.height>=44 &&
+          style.backgroundColor==='rgba(0, 0, 0, 0)' && style.borderWidth==='0px'
+      }))
+      await page.mouse.move(0,0)
       await log.getByText('Delivered',{exact:true}).waitFor()
       check('phone receipts stay within the thread',await log.evaluate(el=>el.scrollWidth<=el.clientWidth))
       await shoot(page,'role-recent')

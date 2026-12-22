@@ -114,3 +114,5 @@ Only this rehearsal opts into role history. The Ship, Voyage, role ID and work r
 In the local desktop rehearsal, the selected role and portrait identify incoming messages. Owner messages sit on the right. Keep author names available to screen readers, label earlier sessions visibly, and keep the history disclosure above the first send. Only redundant earlier “Replied” labels collapse visually. A role change must leave the original draft separate. Use the role’s own portrait or its initials when no artwork is assigned.
 
 Run the socket check above and compare `socket-phone.png` with `socket-recovered.png`. Both show the same conversation after the first outage. The API and restart answers are scripted. No product test was requested or executed by the chat.
+
+In Voyage, Home and the full crew chat, Send is an inline text action with no filled shape. Keep the recipient in the accessible name. At phone width its target measures at least 44 by 44 CSS pixels. Hover underlines the text and keyboard focus remains visible.
