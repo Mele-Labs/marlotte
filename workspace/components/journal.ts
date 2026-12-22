@@ -327,7 +327,7 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
   const original = 'Original run · ' + s.original.reduce((n,r)=>n+r.passed,0) + ' of ' + total + ' passed'
   const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : original
-  const outside = s.changes?.files.filter(f=>f.suite<0).length
+  const outside = s.changes?.files.filter(f=>f.suite<0) ?? []
   const running = s.state === 'running'
   const progress = (i:number) => s.index === undefined || i > s.index ? 'Queued'
     : i === s.index ? '<span data-running-suite>Running</span>' : 'Finished'
@@ -349,7 +349,9 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     (status && latest ? '<small>Last completed run</small>' : '') +
     (comparison ? '<strong'+(delta ? ' data-test-delta' : '')+'>'+comparison+'</strong>' : '') +
     '<p>' + completed + '</p>' + (latest ? '<small>'+original+'</small>' : '') + '</div>' +
-    (outside ? '<small data-outside>' + outside + (outside===1 ? ' file' : ' files') + ' outside this replay</small>' : '') +
+    (outside.length ? '<details data-outside data-evidence="excluded-' + e(s.changes!.from+'-'+s.changes!.to) +
+      '"><summary>' + outside.length + (outside.length===1 ? ' file' : ' files') + ' outside this replay</summary><ul>' +
+      outside.map(f=>'<li><code>'+e(f.path)+'</code></li>').join('') + '</ul></details>' : '') +
     '<div data-test-actions>' +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
     (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
@@ -1150,9 +1152,16 @@ export function journalStatus(v: JournalView | null): string {
 // A handback waiting on the owner, named with a button to its step, where it is judged,
 // and, once pressed, how the press stands until it is recorded.
 type Handback = Exclude<Need, { decision: Decision }>
-const handbackName = (x: Handback) => `Review ${x.earlier ? 'earlier work for ' : ''}step ${x.n + 1}, ${e(x.step.title)}`
+const handbackName = (x: Handback) => `Review ${x.earlier ? 'earlier work for ' : ''}step ${x.n + 1}, ${x.step.title}`
+function reportPreview(x: Handback): string {
+  const h = x.a.handback
+  if (!h?.outcome) return ''
+  const chars = Array.from(h.outcome.trim())
+  const summary = chars.length > 160 ? chars.slice(0,160).join('') + '…' : chars.join('')
+  return source(h) + ' · “' + e(summary) + '”'
+}
 function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): string {
-  const name = handbackName(x)
+  const name = e(handbackName(x))
   return `<p data-waiting-handback>${icon('chev')}${sitting ? `<button type="button" id="open-${e(x.a.entry)}" data-open-handback="${e(x.a.entry)}">${name}</button>` : name}${x.mine && settled ? `<span>· ${pressed(x.mine)}</span>` : ''}</p>`
 }
 
@@ -1176,7 +1185,8 @@ export function journalHTML(v: JournalView | null): string {
   const card = (x: Need): Card => 'decision' in x
     ? { entry: x.decision.entry, question: x.decision.question, open: 'data-open-sitting',
         note: settled.includes(x) ? pressed(sitting![x.decision.entry]) : x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : '' }
-    : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine) : '' }
+    : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
+        : v.steps.length > 1 ? reportPreview(x) : '' }
   const lost = lostLine(v)
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
@@ -1314,7 +1324,7 @@ export function homeHTML(v: JournalView | null, mission?: string): string {
   const asks = open.map((x, i) => {
     const [id, name, act] = 'decision' in x
       ? [x.decision.entry, e(x.decision.question), 'data-open-sitting']
-      : [x.a.entry, handbackName(x), 'data-open-handback']
+      : [x.a.entry, e(handbackName(x)), 'data-open-handback']
     return `<li>${diamond}<p id="home-need-${e(id)}">${name}</p>
       <button type="button" id="home-open-${e(id)}" ${act}="${e(id)}"${i ? '' : ' class="primary"'} aria-describedby="home-need-${e(id)}">Open</button></li>`
   }).join('')

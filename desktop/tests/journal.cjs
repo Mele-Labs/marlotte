@@ -163,6 +163,16 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
   // that opens the Sitting, after the handback waiting beside it, which is older.
   assert.match(html, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
+  const multi = structuredClone(v)
+  multi.steps[1].title='Rules & <limits>'
+  multi.steps[1].assignment.handback.outcome='Updated <script> & rules'
+  const overview=journalHTML(multi)
+  assert.match(overview,/Review step 2, Rules &amp; &lt;limits&gt;.*Outside Marlotte · “Updated &lt;script&gt; &amp; rules”/s)
+  assert.doesNotMatch(overview,/<script>|&amp;amp;|<limits>/)
+  assert.doesNotMatch(homeHTML(multi),/<limits>/)
+  multi.steps[1].assignment.handback={...multi.steps[1].assignment.handback, level:'recorded',by:'first-mate',outcome:'a'.repeat(161)}
+  assert.match(journalHTML(multi),/Reported by First mate · “a{160}…”/)
+  assert.match(stepHTML(multi,'d1'),/a{161}/)
   const sitting = sittingHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
@@ -1442,6 +1452,14 @@ test('equal suite scores surface changed cases first and escape test titles',asy
       commands:['node <script>'],binary:'binary',archiveHash:'archive',runner:'runner'}
     assert.match(page(),/Tests on revision abcd123.*What will run.*node &lt;script&gt;/s)
     assert.doesNotMatch(page(),/<script>/)
+    const file={added:2,deleted:1,lines:[]}
+    files.suites.changes={from:'aaa',to:'bbb',files:[
+      {...file,path:'tested.js',suite:0},{...file,path:'<native>.rs',suite:-1}]}
+    const exclusions=page().match(/<details data-outside[^>]*>(.*?)<\/details>/s)[1]
+    assert.match(exclusions,/1 file outside this replay.*&lt;native&gt;.rs/)
+    assert.doesNotMatch(exclusions,/tested.js|<native>/)
+    files.suites.changes.files.pop()
+    assert.doesNotMatch(page(),/data-outside/)
     files.suites.state='cancelled'
     assert.match(page(),/Cancelled.*Last completed run.*1 newly failing/s)
     files.suites.state='missing'
