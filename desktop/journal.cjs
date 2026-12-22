@@ -536,7 +536,16 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   // Only a disposable main-process harness can supply a fixed suite runner.
   // Match the exact Engine entries and every recorded input before offering it.
-  const history = cfg.pilot && options.suites && options.suites.history(cfg,options.suites)
+  // The ordinary package never includes or supplies this test driver. The
+  // sealed integration test uses its own temporary Ship and synthetic crew.
+  const recipe = options.suites
+  if (recipe && !cfg.pilot) {
+    need(cfg.crew?.ship === 'fixture' && cfg.voyage === 'crew-test' &&
+      /^\/private\/tmp\/d21-crew-[\w-]+\/fixture$/.test(cfg.home) &&
+      cfg.repo === join(cfg.home,'..','project') && cfg.crew.state === cfg.state)
+    require('./crew-state.cjs').verify({...cfg.crew,home:cfg.home,repo:cfg.repo})
+  }
+  const history = recipe && recipe.history(cfg,recipe)
   const recorded = () => view?.steps?.[0]?.assignment?.checks.filter(c =>
     c.command === options.suites.command).reverse() ?? []
   const suites = history && options.suites.controller(options.suites, () => {
@@ -544,7 +553,7 @@ async function open(pkg, handle, broadcast, options = {}) {
         view.voyage.slug !== cfg.voyage || view.steps.length !== 1) return
     const [row] = view.steps
     const a = row.assignment
-    if (!fileOffer(view,row) || a.accepted || a.handback.returned) return
+    if (!messageSteps.has(view.steps) || !fileOffer(view,row) || a.accepted || a.handback.returned) return
     const refs = item => item.refs.map(r => [r.id, r.sha256])
     const checks = a.checks.filter(c => c.command !== options.suites.command)
     if ([a.handback,...checks].some(item => item.refs.some(r => r.kind !== 'file' || !r.label || r.hash !== 'matches'))) return

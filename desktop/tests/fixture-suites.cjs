@@ -1,7 +1,8 @@
 'use strict'
-// Trusted local Mac test fixture only. This runner never ships in a package.
+// Trusted local Mac test fixture only. Only the disposable driver bundles this runner.
 // Use the same fixed archive and runtime for the original and every repeat.
 // No input from a journal or renderer is ever used to construct a command.
+const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const { join } = require('node:path')
 const { execFile } = require('node:child_process')
@@ -59,4 +60,44 @@ async function execute({ base, node, binary, archive, signal, confirm, save, pro
   need(sha(fs.readFileSync(node)) === binary)
   return results
 }
-module.exports = { execute, summary, sha, candidate, archiveHash }
+const names = ['hosted-session','crew-state','agent-transport']
+function localLogs(base,run,rows) {
+  return names.map((suite,i)=>{
+    const fd = fs.openSync(join(base,'run-'+run+'-'+suite+'.log'),
+      fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
+    try {
+      const st = fs.fstatSync(fd,{bigint:true})
+      assert.ok(st.isFile() && st.nlink===1n && st.uid===BigInt(process.getuid()) && st.size<=1048576n)
+      const bytes = Buffer.alloc(Number(st.size))
+      assert.equal(fs.readSync(fd,bytes,0,bytes.length,0),bytes.length)
+      assert.equal(fs.fstatSync(fd,{bigint:true}).ctimeNs,st.ctimeNs)
+      const r = rows[i]
+      assert.deepEqual(summary(bytes.toString(),r.failed?1:0,r.name,r.passed+r.failed),r)
+      return sha(bytes)
+    } finally { fs.closeSync(fd) }
+  })
+}
+
+// Called only by the test bootstrap. All inputs originate in the fixed
+// fixture, never in a renderer request or a command recorded by the Engine.
+function replay(base,trusted,launched,boundary=async()=>{}) {
+  need(/^\/private\/tmp\/d21-crew-[\w-]+$/.test(base) && fs.realpathSync(base)===base)
+  need(trusted.runner===sha(fs.readFileSync(__filename)) && trusted.archiveHash===archiveHash)
+  need(trusted.pin.commits.length===1 && trusted.pin.commits[0]===candidate)
+  return { ...trusted,...require('./pilot-suite-history.cjs'),controller:require('./pilot-suites.cjs').suites,
+    localLogs:(run,rows)=>localLogs(base,run,rows),async execute(signal,confirm,progress,run) {
+      const archive=fs.readFileSync(join(base,'snapshot.tar'))
+      need(sha(archive)===archiveHash)
+      const leftovers=fs.readdirSync(base).filter(n=>names.some(s=>n==='run-'+run+'-'+s+'.log'))
+      if (leftovers.length) {
+        const interrupted=fs.mkdtempSync(join(base,'interrupted-'))
+        for(const n of leftovers)fs.renameSync(join(base,n),join(interrupted,n))
+      }
+      launched()
+      return execute({...trusted,base,archive,signal,progress,
+        async confirm(){await boundary(run);await confirm()},
+        save(name,log){fs.writeFileSync(join(base,'run-'+run+'-'+name+'.log'),log,{flag:'wx',flush:true,mode:0o600})}
+      })
+    }}
+}
+module.exports = { execute, summary, sha, candidate, archiveHash, names, localLogs, replay }

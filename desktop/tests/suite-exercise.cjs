@@ -150,23 +150,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   console.log('PASS · saved source and seven original Engine entries unchanged')
 }
 
-const names = ['hosted-session','crew-state','agent-transport']
-function localLogs(base,run,rows) {
-  return names.map((suite,i)=>{
-    const fd = fs.openSync(join(base,'run-'+run+'-'+suite+'.log'),
-      fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK)
-    try {
-      const st = fs.fstatSync(fd,{bigint:true})
-      assert.ok(st.isFile() && st.nlink===1n && st.uid===BigInt(process.getuid()) && st.size<=1048576n)
-      const bytes = Buffer.alloc(Number(st.size))
-      assert.equal(fs.readSync(fd,bytes,0,bytes.length,0),bytes.length)
-      assert.equal(fs.fstatSync(fd,{bigint:true}).ctimeNs,st.ctimeNs)
-      const r = rows[i]
-      assert.deepEqual(require('./fixture-suites.cjs').summary(bytes.toString(),r.failed?1:0,r.name,r.passed+r.failed),r)
-      return sha(bytes)
-    } finally { fs.closeSync(fd) }
-  })
-}
+const {names,localLogs,replay} = require('./fixture-suites.cjs')
 let asks = 0, launches = 0
 function install(base, trusted) {
   const { dialog, BrowserWindow, app } = require('electron')
@@ -182,30 +166,12 @@ function install(base, trusted) {
   }
   // Simulate focus for the isolated test only.
   BrowserWindow.prototype.isFocused = () => true
-  const suites = { ...trusted, ...require('./pilot-suite-history.cjs'),
-    controller:require('./pilot-suites.cjs').suites, localLogs:(run,rows)=>localLogs(base,run,rows), async execute(signal,confirm,progress,run) {
-    const archive = fs.readFileSync(join(base,'snapshot.tar'))
-    assert.equal(sha(archive),archiveHash)
-    // Only after approval, preserve incomplete attempts outside the next run.
-    const leftovers = fs.readdirSync(base).filter(n=>names.some(s=>n==='run-'+run+'-'+s+'.log'))
-    if (leftovers.length) {
-      const interrupted = fs.mkdtempSync(join(base,'interrupted-'))
-      for (const n of leftovers) fs.renameSync(join(base,n),join(interrupted,n))
+  const suites = replay(base,trusted,()=>launches++,async run=>{
+    if (run === 2 && fs.existsSync(join(base,'run-2-hosted-session.log'))) {
+      for (let i=0;i<100 && !fs.existsSync(join(base,'replaced'));i++) await new Promise(done=>setTimeout(done,50))
+      assert.ok(fs.existsSync(join(base,'replaced')))
     }
-    launches++
-    const boundary = async () => {
-      if (run === 2 && fs.existsSync(join(base,'run-2-hosted-session.log'))) {
-        for (let i=0;i<100 && !fs.existsSync(join(base,'replaced'));i++) await new Promise(done=>setTimeout(done,50))
-        assert.ok(fs.existsSync(join(base,'replaced')))
-  await until(async()=>{const next=await workKey(); return !!next && next!==reviewed},'new work key')
-  console.log('PASS · same work across Voyage and review, new work after reassignment')
-      }
-      await confirm()
-    }
-    return execute({...trusted,base,archive,signal,confirm:boundary,progress,save(name,log) {
-      fs.writeFileSync(join(base,'run-'+run+'-'+name+'.log'),log,{flag:'wx',flush:true})
-    }})
-  }}
+  })
   journal.open = (pkg,handle,broadcast,options) => open(pkg,handle,broadcast,{...options,suites})
 }
 async function drive({win,run,click,until,visible,shot,base}) {
@@ -350,4 +316,4 @@ async function drive({win,run,click,until,visible,shot,base}) {
   console.log('PASS · same work across Voyage and review, new work after reassignment')
   console.log('PASS · cancel, 140 test outcomes, altered archive and source refused, reassignment stopped remaining suites')
 }
-module.exports = { stage, install, drive }
+module.exports = { stage, install, drive, comparison }

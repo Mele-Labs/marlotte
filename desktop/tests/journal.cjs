@@ -1331,3 +1331,10 @@ test('Voyage file evidence tracks supporting logs and retires old receipts when 
     assert.doesNotMatch(journalHTML({...read().journal,lost:'unavailable'}),/data-work-proof/)
   } finally {fs.unlinkSync(log);fixture()}
 })
+
+test('ordinary journals cannot enable a rehearsal runner from a supplied recipe',async()=>{
+  let consulted=false
+  await assert.rejects(journal.open({buildPlan:{journal:binding()}},()=>{},()=>{},
+    {suites:{history(){consulted=true}}}))
+  assert.equal(consulted,false)
+})

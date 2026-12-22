@@ -9,12 +9,13 @@ const command = 'Marlotte · Saved suite comparison v1'
 const need = ok => { if (!ok) throw Error('Suite evidence unavailable') }
 
 function history(cfg, recipe) {
+  const enrollment = cfg.pilot ?? cfg.crew
   const {pin,original,binary,archiveHash,runner} = recipe
   const key = sha(JSON.stringify([pin,original,binary,archiveHash,runner]))
   const prefix = 'suite-'+key+'-'
-  const local = run => join(cfg.pilot.state,prefix+run+'.json')
+  const local = run => join(enrollment.state,prefix+run+'.json')
   function verify() {
-    require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
+    require('./crew-state.cjs').verify({...enrollment,home:cfg.home,repo:cfg.repo})
     need([binary,archiveHash,runner].every(v=>/^[a-f0-9]{64}$/.test(v)))
   }
   function receipt(run,results,logs) {
@@ -30,7 +31,7 @@ function history(cfg, recipe) {
   }
   function read(records) {
     verify()
-    const names = fs.readdirSync(cfg.pilot.state).filter(n=>n.startsWith(prefix))
+    const names = fs.readdirSync(enrollment.state).filter(n=>n.startsWith(prefix))
     const count = Math.max(records.length,...names.map(n=>Number(n.slice(prefix.length,-5))))
     need(Number.isSafeInteger(count) && count>=0 && count<=100 && names.every(n=>{
       const i = Number(n.slice(prefix.length,-5))
@@ -72,7 +73,7 @@ function history(cfg, recipe) {
     need(Buffer.byteLength(bytes)<=4096)
     const fd = fs.openSync(local(run),'wx',0o600)
     try { fs.writeFileSync(fd,bytes); fs.fsyncSync(fd) } finally { fs.closeSync(fd) }
-    require('./private-files.cjs').syncFolder(cfg.pilot.state)
+    require('./private-files.cjs').syncFolder(enrollment.state)
   }
   return {read,save,local}
 }

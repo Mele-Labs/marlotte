@@ -280,7 +280,7 @@ function changeList(s: Replay): string {
     (rest.length ? '<section data-uncited><h3>Outside this replay</h3>' + rest.map(file).join('') + '</section>' : '') + '</details>'
 }
 
-function suiteEvidence(s?: Replay): string {
+function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
   if (!s) return ''
   if (s.state === 'missing') return '<section data-suite-review><h3>Saved test results</h3><p role="status">Replay evidence is missing or changed. Results unavailable.</p></section>'
   const result = (r: SuiteResult) => r.failed ? r.failed + ' failed' : r.passed + ' passed'
@@ -298,7 +298,10 @@ function suiteEvidence(s?: Replay): string {
     '<ul>' + s.original.map((r,i) => '<li><span>' + e(r.name) + '</span><span>' +
       result(r) + (latest ? ' → ' + result(latest[i]) : '') + '</span></li>').join('') + '</ul>' +
     (outside ? '<small>' + outside + ' files outside this replay · Native checks and scripts</small>' : '') +
-    (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') + '</section>'
+    (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
+    (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
+      '">Check file hashes</button>' + (files.run ? '<small role="status">File check ' + files.run +
+      ' · Submitted files and logs match</small>' : '') + '</span>' : '') + '</section>'
 }
 
 function fileEvidence(a: Assignment, compact = false): string {
@@ -1044,7 +1047,7 @@ export function journalHTML(v: JournalView | null): string {
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
-        ${replay ? suiteEvidence(replay) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
+        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline ? '' : requests}
