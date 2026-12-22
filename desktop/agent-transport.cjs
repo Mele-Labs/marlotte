@@ -6,7 +6,7 @@
 const { spawn } = require('node:child_process')
 const { randomUUID, createHash } = require('node:crypto')
 const fs = require('node:fs')
-const { dirname } = require('node:path')
+const { dirname, join } = require('node:path')
 const { parseAccount, validateCodexInit } = require('./agent-connection.cjs')
 const { claimProbe } = require('./agent-custody.cjs')
 const { matchesImage } = require('./agent-accounts.cjs')
@@ -20,12 +20,30 @@ function isolated(dir) {
     st.uid === process.getuid() && !(st.mode & 0o077))
   return [st.dev, st.ino].join(':')
 }
-// Cheap invalidation between checks. Directory metadata detects entry changes,
-// not edits inside a file. Never read credentials or infer permission to work.
+// Invalidation only. Never read account files or infer permission to work.
 function stamp(file) {
   const {dev,ino,ctimeNs,mtimeNs,size,mode,uid} = fs.lstatSync(file,{bigint:true})
   requireBound(fs.realpathSync(file) === file)
   return [dev,ino,ctimeNs,mtimeNs,size,mode,uid].join(':')
+}
+// Limit synchronous work on a status read. Only direct entries of the two
+// enrolled private roots are inspected. No recursion or linked targets.
+function profileStamp(root) {
+  const start = stamp(root)
+  const entries = []
+  const dir = fs.opendirSync(root)
+  try {
+    for (let item; (item = dir.readSync());) {
+      requireBound(entries.length < 64 && !item.name.includes('\uFFFD'))
+      const st = fs.lstatSync(join(root,item.name),{bigint:true})
+      requireBound(st.uid === BigInt(process.getuid()) &&
+        (st.isDirectory() || (st.isFile() && st.nlink === 1n)))
+      const {dev,ino,ctimeNs,mtimeNs,size,mode} = st
+      entries.push(JSON.stringify([item.name,[dev,ino,ctimeNs,mtimeNs,size,mode].join(':')]))
+    }
+  } finally { dir.closeSync() }
+  requireBound(start === stamp(root))
+  return createHash('sha256').update(JSON.stringify([start,entries.sort()])).digest('hex')
 }
 // Check every enrolled root, including the independent receipt directory.
 // Directory identities also catch aliases on case-insensitive volumes.
@@ -175,9 +193,12 @@ function attendedAccounts(profiles, custody) {
       function validateRoots() {
         requireBound(valid() && stamp(pin.path) === executable && !fs.readdirSync(profile.work).length)
       }
+      let configStamp
       function snapshot() {
         validateRoots()
-        return [profile.config,profile.home,profile.work].map(stamp).join('/')
+        const config = profileStamp(profile.config)
+        requireBound(config === configStamp)
+        return [config,profileStamp(profile.home),stamp(profile.work)].join('/')
       }
       return {
         provider,session,identity,
@@ -203,9 +224,15 @@ function attendedAccounts(profiles, custody) {
           validateRoots()
           requireBound(!occupied)
           separateRoots(bindings, anchor)
+          configStamp = profileStamp(profile.config)
+          profileStamp(profile.home)
           const release = claimProbe(anchor)
           occupied = true
-          const {code, stdout} = await exchange(request,profile,pin,validateRoots, () => {
+          const {code, stdout} = await exchange(request,profile,pin,() => {
+            validateRoots()
+            requireBound(profileStamp(profile.config) === configStamp)
+            profileStamp(profile.home)
+          }, () => {
             release()
             occupied = false
           })

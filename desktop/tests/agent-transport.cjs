@@ -53,6 +53,7 @@ function fixture(provider, variation = '') {
     'test "$HOME" = "' + home + '"',
     'test "$PWD" = "' + work + '"',
     'test -z "$' + '{MAR_UNRELATED_SECRET-}"',
+    ...(variation === 'edit-config' ? ['echo edited > "' + config + '/state"'] : []),
     ...(codex ? [
       'test "$*" = "app-server --listen stdio://"',
       'test "$CODEX_HOME" = "' + config + '"',
@@ -96,7 +97,7 @@ function fixture(provider, variation = '') {
 }
 
 test('Codex skips the account query when initialization changes the profile or workspace', async () => {
-  for (const variation of ['swap-init','wrong-root','dirty-init']) {
+  for (const variation of ['swap-init','wrong-root','dirty-init','edit-config']) {
     const {image,enrollment,profile} = fixture('codex',variation)
     const c = createAgentConnection(enrollment.open('codex',image))
     assert.equal((await c.check()).status,'unknown')
@@ -106,13 +107,33 @@ test('Codex skips the account query when initialization changes the profile or w
 
 for (const provider of ['claude','codex']) {
   test(provider + ' account observation expires on changed probe inputs', async () => {
-    for (const fault of ['swap','image','permissions','scratch','entry','removed','signed-out']) {
-      const out = fault === 'signed-out'
+    for (const fault of ['link','shared','oversized','edit-config']) {
+      const {image,enrollment,profile} = fixture(provider,fault)
+      const file = path.join(profile.config,'state')
+      if (fault === 'link') fs.symlinkSync(image.path,file)
+      if (fault === 'shared') fs.linkSync(image.path,file)
+      if (fault === 'oversized') {
+        for (let i=0; i<65; i++) fs.writeFileSync(file+i,'')
+      }
+      if (fault === 'edit-config') fs.writeFileSync(file,'before')
+      const c = createAgentConnection(enrollment.open(provider,image))
+      assert.equal((await c.check()).status,'unknown',fault)
+      assert.equal(fs.existsSync(path.join(profile.home,'calls')),fault==='edit-config',fault)
+      assert.equal(fs.existsSync(path.join(profile.home,'queried')),false)
+    }
+    for (const fault of ['swap','image','permissions','scratch','entry','removed','signed-out','config-edit','home-edit','signed-out-edit']) {
+      const out = fault.startsWith('signed-out')
       const {image,enrollment,profile} = fixture(provider,out ? (provider==='claude'?'out-valid':'signed-out') : '')
+      const file = path.join(fault === 'home-edit' ? profile.home : profile.config,'fixture-state')
+      const edit = fault.endsWith('-edit')
+      if (edit) fs.writeFileSync(file,'before',{mode:0o600})
       const c = createAgentConnection(enrollment.open(provider,image))
       assert.equal((await c.check()).status,out ? 'signed-out' : 'connected',fault)
       const {config,home,work} = profile
-      if (fault === 'image') fs.appendFileSync(image.path,'\n')
+      if (edit) {
+        assert.equal(c.read().status,out ? 'signed-out' : 'connected')
+        fs.writeFileSync(file,'edited')
+      } else if (fault === 'image') fs.appendFileSync(image.path,'\n')
       else if (fault === 'permissions') fs.chmodSync(config,0o755)
       else if (fault === 'scratch') fs.writeFileSync(path.join(work,'leftover'),'')
       else if (fault === 'entry') fs.writeFileSync(path.join(config,'new'),'')
