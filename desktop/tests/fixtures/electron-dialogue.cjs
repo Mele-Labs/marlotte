@@ -19,7 +19,8 @@ const url = 'development://local/index.html'
 protocol.registerSchemesAsPrivileged([{scheme:'development',privileges:{standard:true,secure:true}}])
 app.on('window-all-closed',()=>{})
 app.dock?.hide()
-const deadline = setTimeout(()=>{console.error('Electron dialogue timed out');app.exit(1)},25000)
+const record = process.env.MARLOTTE_DIALOGUE_RECORD === '1'
+const deadline = setTimeout(()=>{console.error('Electron dialogue timed out');app.exit(1)},record ? 55000 : 25000)
 
 async function run() {
   const socket = process.env.MARLOTTE_DIALOGUE_SOCKET === '1'
@@ -27,7 +28,7 @@ async function run() {
     'a_lost_reply_and_a_restart_leave_one_post_and_one_answer'
   const mode = socket ? {MARLOTTE_SOCKET_REHEARSAL:'1'} : {MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1'}
   const engine = spawn(binary,[test,'--nocapture','--test-threads=1'],
-    {env:{...mode,TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:23000})
+    {env:{...mode,TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:record ? 53000 : 23000})
   const exited = once(engine,'exit')
   const events = new EventEmitter()
   const waiting = [], transitions = [], sent = [], answers = [], links = new Map()
@@ -44,7 +45,7 @@ async function run() {
     } else if (line.startsWith('WAKE ')) {
       wakes++
       if (connected) events.emit('posted',line.slice(5))
-    } else if (line === 'INTERRUPTED' || /^(SEAT|REOPENED|RESULT|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
+    } else if (line === 'INTERRUPTED' || /^(SEAT|REOPENED|RESULT|OBSERVED|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
       const next = waiting.shift()
       assert.ok(next,'Unexpected Engine line')
       next(line)
@@ -75,7 +76,7 @@ async function run() {
       const name = new URL(req.url).pathname.slice(1)
       return new Response(fs.readFileSync(join(src,name)),{headers:{'Content-Type':types[name]+'; charset=utf-8'}})
     })
-    win = new BrowserWindow({show:false,width:1440,height:900,webPreferences:{
+    win = new BrowserWindow({show:false,useContentSize:true,width:record?390:1440,height:record?844:900,webPreferences:{
       session:isolated,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,
       preload:join(src,'preload.cjs'),additionalArguments:['--operator-view','--journal-view']}})
     const wc = win.webContents
@@ -95,7 +96,14 @@ async function run() {
     })
     const at = '2026-12-22T18:00:00Z'
     const sample = {slug:voyage,title:'Review the desktop change',status:'open',recorded:at}
-    const journal = {state:'ready',read:at,voyage:sample,revision:1,steps:[],decisions:[],decided:[],
+    const source = {at,by:'first-mate',level:'recorded',agent:true}
+    const steps = [
+      {...source,id:'api',title:'Update the message API',status:'done'},
+      {...source,id:'review',title:'Review the API before merging',status:'running',assignment:{
+        ...source,entry:'ve_12',step:'review',holder:{role:'engineer'},checks:[]}},
+      {...source,id:'restart',title:'Rerun the desktop restart test',status:'queued'},
+    ]
+    const journal = {state:'ready',read:at,voyage:sample,revision:1,steps,decisions:[],decided:[],
       omitted:0,partial:false,sitting:{},voyages:[{...sample,scope:'mission:development',started:true}],workKey}
     const blank = {text:'',start:0,end:0}
     const profile = {schema:1,revision:1,application:{theme:'midnight',art:true},device:{}}
@@ -186,6 +194,7 @@ async function run() {
     assert.equal(await evaluate('typeof require'), 'undefined')
     assert.equal(await evaluate('window.offlineVoyage.crew.act({action:"send",role:"engineer",text:"untrusted",workKey:"review-2",conversation:7})'),false)
     assert.equal(actions,0)
+    if (record) await click('[data-rail-toggle]')
     await click('#rail-mission-development > [data-row]')
     await click('#group-voyage-review')
     const box = 'document.querySelector("[data-voyage-contact]")'
@@ -193,6 +202,17 @@ async function run() {
     await evaluate('(()=>{const s='+box+'.querySelector("select");s.selectedIndex=1;s.dispatchEvent(new Event("change"))})()')
     const field = box+'.querySelector("textarea")'
     await until(field,'composer')
+    // Only the disposable window is captured. No desktop or system audio.
+    let frame = 0
+    async function hold(count) {
+      if (!record) return
+      for (let i=0;i<count;i++) {
+        const at = Date.now()
+        const shot = await wc.capturePage()
+        fs.writeFileSync(join(base,'frame-'+String(frame++).padStart(4,'0')+'.png'),shot.toPNG())
+        await sleep(Math.max(0,100-(Date.now()-at)))
+      }
+    }
     await evaluate(field+'.focus()')
     await wc.insertText('Which checks block the desktop change?')
     if (socket) {
@@ -235,6 +255,7 @@ async function run() {
       await until(box+'.querySelectorAll("[data-exchange] p").length===6','new reply on reopened socket')
       assert.deepEqual(transitions,['CONNECTED','DISCONNECTED 1001','CONNECTED','DISCONNECTED 1001','CONNECTED'])
       assert.deepEqual([actions,posts,wakes],[3,3,3])
+      assert.deepEqual(await evaluate('Array.from('+box+'.querySelectorAll("[data-delivery]"),e=>e.innerText)'),['Replied','Replied','Replied'])
       assert.equal(new Set(answers).size,3)
       assert.equal(new Set(sent).size,3)
       assert.deepEqual(answers.map(id=>links.get(id)),sent)
@@ -245,24 +266,41 @@ async function run() {
       console.log('PASS sandboxed Electron, two actual socket outages, missed reply, restored draft and new exchange')
       return
     }
+    if (record) await evaluate('document.querySelector("#journal-title").scrollIntoView({block:"center"})')
+    await hold(20)
     cutBefore = true
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.innerText.includes("Your draft is still in this window")','lost preflight')
     assert.deepEqual(await lastAction,{refused:'work'})
     assert.equal(posts,0)
     assert.equal(await evaluate(field),null)
+    await hold(17)
     events.emit('connection',true)
     await until(field+'?.value==="Which checks block the desktop change?"','restored draft')
     assert.equal(posts,0)
+    await hold(17)
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.querySelectorAll("[data-exchange] p").length===1 && '+field+'.value===""','owner message')
     await evaluate(field+'.focus()')
     await wc.insertText('Does that affect the review order?')
+    const delivery = box+'.querySelector("[data-delivery]")?.innerText'
+    assert.equal(await evaluate(delivery),'Sent')
+    await hold(17)
+    for (const [step,status] of [['fetch','Delivered'],['mark','Marked read']]) {
+      assert.equal(await ask(step,'OBSERVED '),step)
+      win.emit('focus')
+      await until(delivery+'==='+JSON.stringify(status),'receipt '+step)
+      assert.equal(await evaluate(field+'.value'),'Does that affect the review order?')
+      assert.equal(wakes,0)
+      await hold(18)
+    }
     // No renderer refresh or test wake. Only the Engine subscription
     // can tell the open window that the Engineer has answered.
     await ask('answer','ANSWERED ')
     await until(box+'.innerText.includes("The API review and the restart test.")','automatic reply')
     assert.equal(await evaluate(field+'.value'),'Does that affect the review order?')
+    assert.equal(await evaluate(delivery),'Replied')
+    await hold(28)
     assert.equal(actions,2)
     assert.equal(posts,1)
     assert.equal(wakes,1)
@@ -272,7 +310,7 @@ async function run() {
     assert.equal(await evaluate(box+'.querySelector("[data-crew-action=send]").disabled'),false)
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.querySelectorAll("[data-exchange] p").length===3 && '+field+'.value===""','follow-up')
-    assert.equal(await evaluate(box+'.querySelector("[data-exchange] p:last-child").innerText.includes("Does that affect the review order?")'),true)
+    assert.equal(await evaluate(box+'.querySelector("[data-exchange] > :last-child").innerText.includes("Does that affect the review order?")'),true)
     assert.equal(actions,3)
     assert.ok(lostKey)
     assert.equal(lookups,2)
@@ -283,10 +321,12 @@ async function run() {
     // Only the connection signals are injected here.
     await evaluate(field+'.focus()')
     await wc.insertText('Can you confirm the merge order?')
+    await hold(18)
     connected = false
     events.emit('connection',false)
     assert.equal(await evaluate('window.offlineVoyage.crew.read().then(r=>r.state)'),'unreachable')
     await until(box+'.innerText.includes("Your draft is still in this window")','offline draft notice')
+    await hold(18)
     assert.deepEqual(JSON.parse(await ask('restart','REOPENED ')),seat)
     await ask('answer','ANSWERED ')
     for (let n=0;wakes<2 && n<100;n++) await sleep(10)
@@ -297,6 +337,7 @@ async function run() {
     await until(box+'?.querySelectorAll("[data-exchange] p").length===4','missed reply on reconnect')
     assert.equal(posts,2)
     await until(box+'.innerText.includes("Merge the API change first")','follow-up response')
+    await hold(38)
     const finalRect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
     fs.writeFileSync(join(base,'reconnected.png'),(await wc.capturePage(finalRect)).toPNG())
     assert.equal(await evaluate(field+'.value'),'Can you confirm the merge order?')

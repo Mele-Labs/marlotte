@@ -3,8 +3,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 case "$#:${1:-}" in
-  0:|2:--electron|2:--socket) ;;
-  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH]" >&2; exit 2 ;;
+  0:|2:--electron|2:--socket|2:--record) ;;
+  *) echo "usage: scripts/check-voyage-dialogue [--electron PATH | --socket PATH | --record PATH]" >&2; exit 2 ;;
 esac
 base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 echo "Disposable stage and composer screenshots in $base"
@@ -41,9 +41,16 @@ fi
 node desktop/tests/fixtures/guarded-composer.cjs "$engine"
 test -s "$base/replacement.png"
 test -s "$base/exchange.png"
-if [ "${1:-}" = "--electron" ]; then
-  env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin \
+if [ "${1:-}" = "--electron" ] || [ "${1:-}" = "--record" ]; then
+  record=0
+  if [ "$1" = --record ]; then record=1; fi
+  env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin MARLOTTE_DIALOGUE_RECORD="$record" \
     "$2" --user-data-dir="$base/user" desktop/tests/fixtures/electron-dialogue.cjs "$base" "$engine"
   test -s "$base/electron.png"
   test -s "$base/reconnected.png"
+fi
+
+if [ "${1:-}" = --record ]; then
+  ffmpeg -v error -nostdin -framerate 10 -i "$base/frame-%04d.png" -an -c:v libx264 -pix_fmt yuv420p -crf 18 -movflags +faststart "$base/voyage.mp4"
+  echo "Recording in $base/voyage.mp4"
 fi

@@ -475,7 +475,7 @@ if (require.main === module) (async () => {
         'Who’s reviewing it?',
         'Inspector found a timeout issue. Engineer is checking the fix.'
       ]
-      const message = i => ({kind:i%2===0?'role':'you',text:recent[i-25] ?? 'Review '+i+' · Confirm the assignment before reopening the saved change.',
+      const message = i => ({kind:i%2===0?'role':'you',delivery:i%2===0?undefined:i===27?'delivered':'replied',text:recent[i-25] ?? 'Review '+i+' · Confirm the assignment before reopening the saved change.',
         topic:{workKey:'overview',conversation:1}})
       const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
         assignment:{harness:'Fixture',label:'Test'},thread:[{...message(99),topic:{workKey:'other',conversation:1}},
@@ -493,14 +493,18 @@ if (require.main === module) (async () => {
       check('role history visible before typing',await chat.getByText(/Anyone who takes over/).isVisible() &&
         await field.getAttribute('aria-describedby')==='voyage-role-history' && await lines.count()===6)
       await field.fill('How long should we wait?')
+      await log.getByText('Delivered',{exact:true}).waitFor()
+      check('phone receipts stay within the thread',await log.evaluate(el=>el.scrollWidth<=el.clientWidth))
       await shoot(page,'role-recent')
       await chat.getByRole('button',{name:'Show 20 earlier messages'}).click()
       await chat.getByRole('button',{name:'Show 2 earlier messages'}).click()
       check('earlier messages stay scoped',await lines.count()===28 && (await lines.first().innerText()).includes('Review 0 ·'))
       await log.evaluate(el=>{el.scrollTop=0})
+      mate.thread.at(-1).delivery = 'replied'
       mate.thread.push(message(28))
       await page.evaluate(role=>window.__press.setCrew({state:'ready',roles:[role]}),mate)
       await log.getByText(/Inspector found/).waitFor()
+      check('linked answer updates its receipt',await log.locator('[data-delivery=replied]').count()===14)
       check('incoming answer preserves reading position',await log.evaluate(el=>el.scrollTop===0))
       const other = crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Test'}})
       await log.evaluate(el=>{el.scrollTop=75})

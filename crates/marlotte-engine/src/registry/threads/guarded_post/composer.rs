@@ -14,6 +14,7 @@
 //! | a `Call` for any other operation, `threads.post` included | `REFUSED <op>`, and the Engine never sees it |
 //! | `replace-during-post` | `ARMED`. A second session is bound just before the next new guarded post commits |
 //! | `replace` | `REPLACED <entry>`. A second session is bound now |
+//! | `fetch` or `mark` | The scripted recipient fetches or explicitly marks the waiting request read |
 //! | `answer` | `ANSWERED <message>`. The holder read the owner's last request and posted [`ANSWER`] in reply |
 //! | `restart` | `REOPENED <entry>`. Drop the Engine, reopen its store and subscribe again |
 //! | `finish` | `DONE {"owner":n,"engineer":n,"replaced":bool}`, the messages stored from each, and the test ends |
@@ -104,6 +105,16 @@ impl Harness {
                 self.holder = self.f.hold("second");
                 self.replaced = true;
                 format!("REPLACED {}", self.f.seat())
+            }
+            "fetch" | "mark" => {
+                let Some((thread, request)) = &self.unanswered else { return format!("REFUSED {line}") };
+                if line == "fetch" {
+                    self.f.ok(&self.holder, "threads.read", json!({"thread":thread}), "");
+                } else {
+                    let input = json!({"thread":thread, "through":request});
+                    self.f.ok(&self.holder, "threads.mark_read", input, &format!("mark-{}", request.as_str().unwrap()));
+                }
+                format!("OBSERVED {line}")
             }
             "answer" => self.answer(),
             _ => self.call(line),

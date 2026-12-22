@@ -88,3 +88,9 @@ The test starts a sandboxed Electron window. Its main process talks through a pi
 4. Stop and reopen again. Send the draft. Verify three distinct replies linked to the three original requests in order.
 
 The command prints the evidence folder. Compare `socket-down.png` and `socket-recovered.png`. The message IDs and counts are checked by the test. Screenshots alone cannot establish delivery. Use `--electron` separately for injected faults during dispatch, confirmation and replacement. Neither test verifies that a live Claude or Codex session receives a message.
+
+## Review message receipts on a phone
+
+Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffmpeg on PATH. The test captures only the hidden 390 × 844 Electron window and writes `voyage.mp4` in the printed evidence folder. It pauses at each verified state for readability. The recording shows the scripted fault cases with injected connection signals. Use the separate socket check above for transport evidence.
+
+**Sent** means the owner message is in the Engine. **Delivered** means the assigned session fetched it. **Marked read** means the role explicitly acknowledged through that message. **Replied** needs a direct link from an answer to that request. None proves acceptance of the task. Fetch and read markers refresh when history is checked, including on window focus. A reply notification also triggers a history check.

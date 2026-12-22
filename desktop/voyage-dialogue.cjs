@@ -72,13 +72,22 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   }
   async function history() {
     await held()
-    const rows = []
+    const rows = [], requests = new Map()
     let after
     do {
       const page = await client.read({after})
       for (const m of page.messages) {
-        if (m.from === 'peer') need(m.fromBinding === binding && m.fromEpoch === epoch)
-        rows.push({kind:m.from === 'me' ? 'you' : 'role',text:m.body,at:m.postedAt,topic})
+        const row = {kind:m.from === 'me' ? 'you' : 'role',text:m.body,at:m.postedAt,topic}
+        if (m.from === 'peer') {
+          need(m.fromBinding === binding && m.fromEpoch === epoch)
+          // Resolve links across pages, using only this verified history.
+          const request = requests.get(m.replyTo)
+          if (request && m.seq > request.seq) request.row.delivery = 'replied'
+        } else if (m.kind === 'request') {
+          row.delivery = m.read ? 'read' : m.delivered && m.deliveredBinding === binding ? 'delivered' : 'sent'
+          requests.set(m.message,{row,seq:m.seq})
+        }
+        rows.push(row)
       }
       after = page.nextAfter
     } while (after !== null)

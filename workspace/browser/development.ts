@@ -2789,7 +2789,15 @@ function voyageComposer(port: CrewPort) {
       const p = document.createElement('p'), who = document.createElement('b')
       who.textContent = line.kind === 'you' ? 'You' : r.title
       p.append(who,document.createTextNode(line.text))
-      content.append(p)
+      if (r.messagingOnly && line.kind === 'you' && line.delivery) {
+        const row = document.createElement('div')
+        row.dataset.outgoing = ''
+        const receipt = document.createElement('small')
+        receipt.dataset.delivery = line.delivery
+        receipt.textContent = {sent:'Sent', delivered:'Delivered', read:'Marked read', replied:'Replied'}[line.delivery]
+        row.append(p,receipt)
+        content.append(row)
+      } else content.append(p)
     }
     if (exchange.innerHTML !== content.innerHTML) {
       const reading = r.messagingOnly && exchange.scrollHeight - exchange.clientHeight - exchange.scrollTop >= 4

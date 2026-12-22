@@ -25,7 +25,7 @@ function reviewContact({ voyage, author, reviewerState }: ReviewSource) {
   return '<p data-review-source><span>Voyage · ' + e(voyage) + '</span> ' + action + '</p>'
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; topic?: {workKey:string;conversation:number} }
+  | { kind: 'role' | 'you'; text: string; at?: string; delivery?: 'sent' | 'delivered' | 'read' | 'replied'; topic?: {workKey:string;conversation:number} }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
   | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
