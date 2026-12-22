@@ -226,6 +226,9 @@ pub struct ListArgs {
 #[derive(Args)]
 pub struct ReadArgs {
     thread: String,
+    /// Find only this role's post by its original idempotency key, including posts by a previous holder.
+    #[arg(long, value_name = "KEY", conflicts_with_all = ["after", "limit"])]
+    key: Option<String>,
     /// Start after this message number.
     #[arg(long, value_name = "SEQ")]
     after: Option<u64>,
@@ -613,12 +616,24 @@ async fn list(ctx: &Ctx, args: ListArgs) -> Result<(), Failure> {
 }
 
 async fn read(ctx: &Ctx, args: ReadArgs) -> Result<(), Failure> {
-    let input = ReadThread { thread: args.thread, after: args.after, limit: args.limit, key: None };
+    if args.key.as_ref().is_some_and(|key| key.is_empty() || key.len() > 128 || !key.bytes().all(|b| b.is_ascii_graphic())) {
+        return Err(Failure::Usage("Use the original post key, 1 to 128 printable ASCII characters with no spaces.".into()));
+    }
+    let input = ReadThread { thread: args.thread, after: args.after, limit: args.limit, key: args.key };
     let client = as_holder(ctx, args.holder).await?;
     let reply = send(ctx, &client, Call::of::<ThreadsRead>(&input)).await?;
     let Some(read) = result::<ThreadsRead>(ctx, reply)? else {
         return Ok(());
     };
+    if input.key.is_some() {
+        // A lookup settles an uncertain send. No automatic retry and no message text on the terminal.
+        match read.messages.as_slice() {
+            [] => out::line("No matching post for this role in this thread. Check the thread and key before retrying."),
+            [message] => out::line(&format!("Recorded message {} (sequence {}). Use --json to compare its contents.", message.message, message.seq)),
+            _ => return Err(Failure::Client("More than one message matched the post key.".into())),
+        }
+        return Ok(());
+    }
     for message in read.messages {
         out::line(&format!("{}  {}  {} {}  {}", message.seq, message.message, message.kind.as_str(), message.from, out::when(&message.posted_at, true)));
         for line in message.body.lines() {
