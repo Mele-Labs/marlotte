@@ -1012,7 +1012,8 @@ test('switching the observed assignment while a review is open aborts a late All
   const set = a => reviewFixture(a)
   set(d1)
   mode('')
-  const {port} = await opened()
+  const {port,handlers} = await opened()
+  parent.webContents = {}
   const choice = {step:'d1',entry:d1.id,role:d1.body.holder.role}
   const options = {parent,root,stage,relative,current:()=>true,task:'Change one to two'}
   const caller = new AbortController()
@@ -1048,6 +1049,35 @@ test('switching the observed assignment while a review is open aborts a late All
   const now = assignmentReview(port,{...choice,entry:replacement.id},options)
   review.stop()
   assert.throws(()=>assignmentReview(port,{...choice,entry:replacement.id},options))
+  const approved = now.start(connector.session({isolatedWorktree:cwd}),async ()=>({response:1}))
+  const nextId = JSON.parse(JSON.parse(approved.line).message.content[0].text.split('\n')[1]).id
+  assert.ok(approved.push(Buffer.from(rows.map(x=>JSON.stringify(x).replace(id,nextId)+'\n').join(''))))
+  const result = await approved.close({code:0,signal:null})
+  assert.equal(result.status,'staged')
+  const snapshot = () => handlers['operator-read'](parent.webContents).journal
+  const shown = snapshot()
+  assert.equal(shown.localChange.check,result.check)
+  assert.equal(shown.localChange.newText,'const first = 2')
+  assert.equal(shown.localChange.entry,replacement.id)
+  assert.equal(handlers['operator-read']({}).journal.localChange,undefined)
+  assert.match(journalHTML(shown),/data-local-change/)
+  for (const copy of ['proposed','unknown']) {
+    const missing = {...shown,localChange:{...shown.localChange,copy,check:'passed'}}
+    assert.doesNotMatch(journalHTML(missing),/data-local-change|Syntax passed/)
+    assert.doesNotMatch(stepHTML(missing,'d1'),/data-pilot-review/)
+  }
+  assert.doesNotMatch(journalHTML(shown),/const first/)
+  assert.match(stepHTML(shown,'d1'),/data-pilot-review/)
+  assert.doesNotMatch(stepHTML(shown,'r1'),/data-pilot-review/)
+  assert.doesNotMatch(stepHTML({...shown,lost:'unreachable'},'d1'),/data-pilot-review/)
+  await port.refresh()
+  assert.equal(snapshot().localChange.entry,replacement.id)
+  set(d1)
+  await port.refresh()
+  assert.equal(snapshot().localChange,undefined)
+  set(replacement)
+  await port.refresh()
+  assert.equal(snapshot().localChange,undefined)
   now.stop()
   await port.close()
 })

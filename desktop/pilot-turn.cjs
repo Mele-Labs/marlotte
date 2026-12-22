@@ -55,6 +55,10 @@ function assignmentReview(journal, {step,entry,role}, options) {
   const pin = journal.pinAssignment(step,entry,role)
   signal?.addEventListener('abort',pin.release,{once:true,signal:pin.signal})
   const bound = {...options,assignmentKey:pin.key,signal:pin.signal,
+    present:change=>{
+      if (pin.current() && current() === true && !options.parent.isDestroyed())
+        pin.present(options.parent.webContents,change,signal)
+    },
     current:()=>pin.current() && current() === true}
   let used = false
   function once(create) {

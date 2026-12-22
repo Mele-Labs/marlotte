@@ -339,6 +339,34 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('accepting it names the earlier assignment', sent.length === 1 && JSON.stringify(sent).includes('ve_3') && !JSON.stringify(sent).includes('ve_10'), sent)
       await context.close()
     })
+    for (const width of [360, 1440]) part('Local review ' + width, async () => {
+      const task = { ...going, title: 'Raise the daily limit from 8 to 10 questions', assignment: { ...going.assignment, holder: { role: 'engineer' } } }
+      const localChange = { voyage: 'daily-quiz', revision: 1, step: task.id, entry: task.assignment.entry,
+        relative: 'quiz.cjs', oldText: 'module.exports = {\n  dailyQuestions: 8\n}\n',
+        newText: 'module.exports = {\n  dailyQuestions: 10\n}\n', copy: 'saved', check: 'passed' }
+      const journal = showing([v('daily-quiz','Daily quiz','mission:learning',{started:true})], 'daily-quiz',
+        {steps:[task],decisions:[],localChange})
+      const mate = crewRole('first-mate','First mate','idle',{running:true,offline:true,conversation:1,
+        assignment:{harness:'Claude Code',label:'Ship'},thread:[{kind:'role',text:'The copy passes syntax. We still need to try a quiz and count the questions.'}]})
+      const {page,context} = await open(browser,{width,height:844,journal,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('learning')).click()
+      await page.locator('#group-voyage-daily-quiz').click()
+      await until(page,'journal-title')
+      check('Voyage reports syntax only '+width, await page.locator('[data-local-change]').innerText() === 'Private copy · Syntax passed')
+      await shoot(page,'local-overview-'+width)
+      await page.locator('[data-current-work] [data-open-step]').click()
+      await until(page,'step-title')
+      const review = page.locator('[data-pilot-review]')
+      await review.waitFor()
+      check('private comparison fits '+width, await review.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
+      check('comparison never offers a decision '+width, !(await review.locator('button,form,input,a').count()))
+      await shoot(page,'local-step-'+width)
+      await change(page,{...journal,revision:2})
+      await review.waitFor({state:'detached'})
+      check('revision hides private comparison '+width, !(await review.count()))
+      await context.close()
+    })
     part('Voyage conversations', async () => {
       const mate = crewRole('first-mate', 'First mate', 'idle', { running: true, conversation: 1, assignment: { harness: 'Claude Code', label: 'Ship' } })
       const engineer = crewRole('engineer', 'Engineer', 'idle', { running: true, conversation: 2, assignment: { harness: 'Claude Code', label: 'Builder' } })

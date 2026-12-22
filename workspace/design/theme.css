@@ -2840,3 +2840,51 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .journey [data-columns] [data-progress-view] > h2 { margin-block:var(--talk-space-16) var(--talk-space-4); }
 .development .journey [data-current-work] { margin-block:0; gap:0; }
 .development .journey [data-current-work] button { justify-content:space-between; text-align:left; }
+
+/* Local change review */
+[data-pilot-review] { container: pilot-review / inline-size; min-width: 0; color: var(--ink); line-height: 1.5; overflow-wrap: anywhere; }
+[data-pilot-review] h2 { margin: 0; font-size: 1.25em; line-height: 1.3; }
+[data-pilot-review] h3 { margin: var(--talk-space-24) 0 var(--talk-space-4); font-size: 1em; }
+[data-pilot-review] p { margin: 0 0 var(--talk-space-12); color: var(--muted); }
+[data-pilot-review] [data-pilot-path] { margin: var(--talk-space-2) 0 0; font: max(.93em, var(--desk-min-type))/1.5 var(--mono); }
+[data-pilot-review] dl { margin: var(--talk-space-16) 0 var(--talk-space-12); border-block: var(--talk-rule) solid var(--divider); }
+[data-pilot-review] dl > div { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: var(--talk-space-2) var(--talk-space-12); padding: var(--talk-space-8) 0; }
+[data-pilot-review] dl > div + div { border-top: var(--talk-rule) solid var(--divider); }
+[data-pilot-review] dt { color: var(--muted); }
+[data-pilot-review] dd { margin: 0; display: flex; gap: var(--talk-space-8); }
+[data-pilot-review] dd > span > span { color: var(--muted); }
+[data-pilot-review] svg { flex: none; margin-top: .2em; }
+[data-pilot-review] [data-tone=muted] svg { color: var(--muted); }
+[data-pilot-review] [data-tone=attention] svg, [data-pilot-review] [data-pilot-notices] > svg { color: var(--attention); }
+[data-pilot-review] [data-tone=failure] svg { color: var(--failure); }
+[data-pilot-review] [data-tone=success] svg { color: var(--success); }
+[data-pilot-review] [data-pilot-notices] { display: flex; gap: var(--talk-space-8); margin-bottom: var(--talk-space-12); }
+[data-pilot-review] ul { margin: 0; padding: 0; list-style: none; }
+[data-pilot-review] table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; border: var(--talk-rule) solid var(--divider); border-radius: var(--r-sm); background: var(--block-bg); overflow: hidden; }
+[data-pilot-review] :is(th, td) { padding: var(--talk-space-2) var(--talk-space-10); text-align: start; vertical-align: top; }
+[data-pilot-review] th { padding-top: var(--talk-space-6); font-size: max(.93em, var(--desk-min-type)); }
+[data-pilot-review] [data-pilot-lines=old] { background: var(--diff-del); }
+[data-pilot-review] [data-pilot-lines=new] { background: var(--diff-add); }
+[data-pilot-review] [data-pilot-gap] td { padding-block: var(--talk-space-6); color: var(--muted); text-align: center; border-block: var(--talk-rule) solid var(--divider); }
+[data-pilot-review] tbody:first-of-type td { border-top: 0; }
+[data-pilot-review] tbody:last-child td { border-bottom: 0; }
+[data-pilot-review] [data-pilot-numbers] { width: 5.5em; }
+[data-pilot-review] [data-pilot-number] { color: var(--muted); font: max(.93em, var(--desk-min-type))/1.5 var(--mono); text-align: end; user-select: none; }
+[data-pilot-review] [data-pilot-number] span { float: left; }
+[data-pilot-review] [data-pilot-code] { font: max(.93em, var(--desk-min-type))/1.5 var(--mono); white-space: break-spaces; unicode-bidi: isolate-override; }
+[data-pilot-review] mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: .2em; }
+[data-pilot-review] i { color: var(--muted); font-family: inherit; }
+[data-pilot-review] [data-pilot-chip] { display: inline-block; margin-inline: var(--talk-space-2); padding: 0 var(--talk-space-4); border: var(--talk-rule) solid var(--attention); border-radius: var(--r-sm); font: 600 var(--desk-min-type)/1.4 var(--font); color: var(--ink); white-space: normal; }
+@container pilot-review (max-width: 30em) {
+  [data-pilot-review] dl > div { grid-template-columns: 7.5em minmax(0, 1fr); }
+  [data-pilot-review] [data-pilot-numbers] { width: 4.2em; }
+  [data-pilot-review] [data-pilot-number] { padding-inline: var(--talk-space-6); }
+  [data-pilot-review] [data-pilot-code] { padding-inline-start: var(--talk-space-4); }
+}
+/* End local change review */
+
+.development [data-local-change] { color: var(--ink-2); margin: var(--talk-space-4) 0; }
+.development .journey [data-pilot-review] { margin-block: var(--talk-space-16); }
+
+.development .journey [data-pilot-review] h2 { margin-block: var(--talk-space-8); }
+.development .journey [data-pilot-review] h3 { margin-block: var(--talk-space-12) var(--talk-space-4); }

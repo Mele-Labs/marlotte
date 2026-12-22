@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey, present}, recovering) {
   need(typeof relative === 'string' && relative.length <= 160 &&
     /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.cjs$/.test(relative))
   const file = path.join(root,relative)
@@ -71,15 +71,19 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, assig
     const ready = () => need(savedCopy().stamp === saved.stamp)
     const details = {relative,before,after:digest(saved.text)}
     ready()
+    const report = check => {
+      present?.(Object.freeze({relative,oldText:original.text,newText:saved.text,copy:'saved',check}))
+      return {...details,status:'staged',check}
+    }
     const confirm = await prompt(Object.freeze({...details,kind:'syntax',text:saved.text}))
     if (confirm !== 'allow-once' && current() !== true) return {status:'interrupted',check:'not-run'}
     ready()
-    if (confirm !== 'allow-once') return {...details,status:'staged',check:'not-run'}
+    if (confirm !== 'allow-once') return report('not-run')
     const result = await checkJavaScript(Buffer.from(saved.text))
     if (current() !== true) return {status:'interrupted',check:'unknown'}
     ready()
     need(result?.sha256 === details.after && ['passed','failed','unavailable'].includes(result.status))
-    return {...details,status:'staged',check:result.status}
+    return report(result.status)
   }
   let used = false
   if (recovering) {

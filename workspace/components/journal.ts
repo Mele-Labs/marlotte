@@ -1,3 +1,4 @@
+import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { chart } from './plan-chart'
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 
@@ -59,6 +60,7 @@ export type JournalView =
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
+      localChange?: PilotReview & { voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -715,11 +717,29 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
 // A step, opened from its plan row: who holds it, how it stands, its handback and evidence,
 // and Accept or Send back while the handback waits on the owner. Earlier assignments' waiting
 // handbacks follow, each with its own holder, checks and answer.
+// The local review is separate from recorded Engine evidence.
+function localReview(v: Ready, s: Step) {
+  const c = v.localChange
+  if (!c || c.copy !== 'saved' || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' ||
+      c.voyage !== v.voyage.slug || c.revision !== v.revision || c.step !== s.id ||
+      !s.assignment || c.entry !== s.assignment.entry || s.status !== 'running') return
+  return c
+}
+
+function changeStatus(v: Ready, s: Step) {
+  const c = localReview(v,s)
+  if (!c) return ''
+  const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
+    c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
+  return `<p data-local-change>Private copy · ${text}</p>`
+}
+
 export function stepHTML(v: JournalView | null, id: string): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const n = v.steps.findIndex(s => s.id === id)
   if (n < 0) return journalHTML(v)
   const s = v.steps[n], a = s.assignment
+  const local = localReview(v,s)
   const shared = sharedSource(records(v))
   const shown = status(s)
   const from = source(a ?? s)
@@ -733,7 +753,8 @@ export function stepHTML(v: JournalView | null, id: string): string {
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
-    ${proof || '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>'}
+    ${local ? pilotReviewHTML(local) : ''}
+    ${proof || (local ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}
   </section>`
 }
@@ -830,7 +851,7 @@ export function journalHTML(v: JournalView | null): string {
     status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <span>${s.assignment ? face(s.assignment.holder.role) + holder(s.assignment.holder) : 'In progress'}</span>
-    <button type="button" data-open-step="${e(s.id)}">Step ${v.steps.indexOf(s) + 1} · ${e(s.title)}${icon('chev')}</button></div>`).join('') : ''
+    <button type="button" data-open-step="${e(s.id)}">Step ${v.steps.indexOf(s) + 1} · ${e(s.title)}${icon('chev')}</button>${changeStatus(v,s)}</div>`).join('') : ''
   const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">

@@ -378,7 +378,19 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
-  let pinned
+  let pinned, preview
+  // A private, point-in-time comparison for the originating window. Never
+  // put selected source into the Engine projection, broadcasts or files.
+  function clearPreview() {
+    if (!preview) return
+    preview.signal?.removeEventListener('abort',clearPreview)
+    preview = undefined
+    if (!closed) broadcast('voyage-changed')
+  }
+  function revalidate() {
+    if (pinned && !pinned.current()) release()
+    if (preview && !preview.matches()) clearPreview()
+  }
   function release() {
     const old = pinned
     pinned = undefined
@@ -402,7 +414,18 @@ async function open(pkg, handle, broadcast, options = {}) {
     const controller = new AbortController()
     const current = () => !controller.signal.aborted && assignmentKey(step,entry,role) === key
     pinned = {controller,current}
-    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current,
+    clearPreview()
+    function present(sender,change,signal) {
+      if (!sender || !current() || signal?.aborted) return
+      const {relative,oldText,newText,check} = change
+      const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
+        relative,oldText,newText,copy:'saved',check})
+      clearPreview()
+      preview = {sender,data,signal,matches:()=>assignmentKey(step,entry,role) === key}
+      signal?.addEventListener('abort',clearPreview,{once:true})
+      broadcast('voyage-changed')
+    }
+    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current, present,
       signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
   }
 
@@ -431,7 +454,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!next.lost && ['ready', 'empty'].includes(next.state)) last = next
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 })
     view = next
-    if (pinned && !pinned.current()) release()
+    revalidate()
     if (changed) broadcast('voyage-changed')
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
@@ -468,13 +491,19 @@ async function open(pkg, handle, broadcast, options = {}) {
     broadcast('voyage-changed')
   }
 
-  handle('operator-read', () => view && { journal: sitting && view.state === 'ready'
-    ? { ...view, sitting: sitting.view(view.voyage.slug) } : view })
+  handle('operator-read', sender => {
+    if (!view) return view
+    const journal = sitting && view.state === 'ready'
+      ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
+    if (preview && sender === preview.sender && preview.matches())
+      return {journal:{...journal,localChange:preview.data}}
+    return {journal}
+  })
   // Show another listed Voyage, in place.
   handle('journal-choose', async (sender, slug) => {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
     wanted = slug
-    if (pinned && !pinned.current()) release()
+    revalidate()
     await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
   })
@@ -494,12 +523,12 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
-    dismiss: release,
+    dismiss() { release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
-    async close() { closed = true; release(); clearTimeout(timer); await sitting?.idle() },
+    async close() { closed = true; release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 
