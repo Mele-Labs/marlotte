@@ -837,6 +837,7 @@ test('a live review shows only what each role wrote, exactly, and none of the de
   const answer = body => { const { text, receive } = prompts.at(-1); receive(text.split('\n')[1] + '\n' + body) }
   const signal = new AbortController().signal
   children[1].matchesHolder = h => h?.binding === 'bd_saved' && h.epoch === 1
+  children[1].check = children[1].recheck = async () => children[1].identity
   const reviewer = { id: 'cr_engineer', binding: 'bd_saved', epoch: 1 }
   const inbox = name => host.signalInbox({ thread, voyage: 'work', peer: 'cr_engineer',
     role: { name, id: 'cr_' + name }, binding: 'bd_saved', epoch: 1 }, () => running, signal,
@@ -855,6 +856,14 @@ test('a live review shows only what each role wrote, exactly, and none of the de
   assert.ok(Number.isSafeInteger(finding().author.conversation))
   roster[1].holder.epoch++
   await host.refresh()
+  assert.equal(finding().author, undefined)
+  assert.equal(finding().reviewerState, 'changed')
+  delete roster[1].holder
+  await host.refresh()
+  assert.equal(finding().reviewerState, 'vacant')
+  roster.push({ ...roster[1] })
+  await host.refresh()
+  assert.equal(finding().reviewerState, undefined)
   assert.equal(finding().author, undefined)
   assert.equal(finding().text, reply)
   assert.equal(prompts.length, 3)

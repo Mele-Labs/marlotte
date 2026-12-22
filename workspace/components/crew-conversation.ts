@@ -14,11 +14,14 @@ export type CrewCard = {
   state: 'waiting' | 'allowing' | 'denying' | 'sent' | 'allowed' | 'denied' | 'withdrawn' | 'changed' | 'unknown'
   answeredAt?: string; at?: string
 }
-type ReviewSource = { voyage?: string; author?: { conversation: number; label?: string } }
-function reviewContact({ voyage, author }: ReviewSource) {
+type ReviewSource = { voyage?: string; reviewerState?: 'vacant' | 'changed'; author?: { conversation: number; label?: string } }
+function reviewContact({ voyage, author, reviewerState }: ReviewSource) {
   if (!voyage) return ''
+  const unavailable = reviewerState === 'vacant' ? 'No one holds Engineer now.'
+    : reviewerState === 'changed' ? 'The Engineer assignment has changed. This review belongs to the earlier session.'
+    : 'Original reviewer unavailable'
   const action = author ? '<button type="button" data-review-author="' + author.conversation +
-    '" data-review-voyage="' + e(voyage) + '">Ask Engineer' + (author.label ? ' · ' + e(author.label) : '') + '</button>' : 'Original reviewer unavailable'
+    '" data-review-voyage="' + e(voyage) + '">Open original Engineer chat' + (author.label ? ' · ' + e(author.label) : '') + '</button>' : unavailable
   return '<p data-review-source><span>Voyage · ' + e(voyage) + '</span> ' + action + '</p>'
 }
 export type CrewItem =
@@ -237,7 +240,9 @@ const unclearWords = (why: string) => why === 'long'
 function card(c: CrewCard, role: CrewRole, now: Date): string {
   const t = e(role.title), at = when(c.answeredAt, now)
   const waiting = c.state === 'waiting', pressed = c.state === 'allowing' || c.state === 'denying'
-  const head = `<p data-card-question>${waiting ? icon('diamond') : icon('terminal')}<strong>${asks(c.tool, role.title)}</strong>`
+  const question = waiting && !c.unclear && /^bash$/i.test(c.tool)
+    ? `Let ${t} run this once?` : asks(c.tool, role.title)
+  const head = `<p data-card-question>${waiting ? icon('diamond') : icon('terminal')}<strong>${question}</strong>`
     + `<time>${e(when(c.at, now))}</time></p>`
   const subject = (c.fields ?? []).map(field).join('')
   const reason = c.reason ? `<p data-card-reason>${t} says: “${e(c.reason)}”</p>` : ''
@@ -253,7 +258,7 @@ function card(c: CrewCard, role: CrewRole, now: Date): string {
   } else {
     const outcome: Record<string, [Icon, string]> = {
       sent: ['running', `Allowed once at ${e(at)} · sent, waiting for ${t}`],
-      allowed: ['check', `Allowed once at ${e(at)}`],
+      allowed: ['check', `Allowed once at ${e(at)} · Tool reported success`],
       denied: ['refused', `Denied at ${e(at)}`],
       withdrawn: ['ring', `${t} stopped asking. Nothing was granted.`],
       changed: ['refused', 'This request changed after it reached you. Nothing was granted.'],

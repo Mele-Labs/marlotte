@@ -1070,7 +1070,16 @@ function open(cfg, options = {}) {
     const current = pin && holder && !engineer.stopping && Number.isSafeInteger(engineer.conversation) &&
       listedHolder('engineer', pin.id, pin.binding, pin.epoch) &&
       pin.binding === holder.binding && pin.epoch === holder.epoch && engineer.sup.matchesHolder?.(seat.holder)
-    return { voyage: row.voyage, ...(current ? { author: { conversation: engineer.conversation, label: seat.holder.label } } : {}) }
+    const source = { voyage: row.voyage }
+    if (current) return { ...source, author: { conversation: engineer.conversation, label: seat.holder.label } }
+    // A stopped session is not evidence of a changed appointment.
+    if (!pin?.id || roster.state !== 'ready' || seat?.id !== pin.id ||
+        roster.list.filter(x => x.name === 'engineer').length !== 1) return source
+    if (!seat.holder) return { ...source, reviewerState: 'vacant' }
+    if (seat.holder.binding && Number.isSafeInteger(seat.holder.epoch) &&
+        (seat.holder.binding !== pin.binding || seat.holder.epoch !== pin.epoch))
+      return { ...source, reviewerState: 'changed' }
+    return source
   }
   function shown(i) {
     const row = reviewSources.get(i)

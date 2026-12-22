@@ -62,7 +62,7 @@ test('a waiting card offers Deny and Allow once, each naming its card, and nothi
   assert.match(answers[0], /data-crew-role="architecture" data-crew-id="c1" data-crew-behavior="deny"/)
   assert.match(answers[1], /data-crew-role="architecture" data-crew-id="c1" data-crew-behavior="allow"/)
   assert.doesNotMatch(html, /always/i)
-  assert.match(text(html), /Architecture asks to run a command/)
+  assert.match(text(html), /Let Architecture run this once[?]/)
   assert.match(text(html), /Architecture says: “Run the tests.”/)
   for (const b of answers) assert.doesNotMatch(b, /disabled/)
 })
@@ -80,7 +80,8 @@ test('while an answer is on its way both answers are disabled and the card says 
 test('a settled card says its outcome, never claims a grant it did not make, and offers no answer', () => {
   const outcome = state => text(c.crewPageHTML(role({ thread: [card({ state, answeredAt: at(11, 36) })] }), false, now))
   assert.match(outcome('sent'), /Allowed once at .* · sent, waiting for Architecture/)
-  assert.match(outcome('allowed'), /Allowed once at /)
+  assert.match(outcome('allowed'), /Allowed once at .*Tool reported success/)
+  assert.doesNotMatch(outcome('unknown') + outcome('sent') + outcome('denied'), /Tool reported success/)
   assert.match(outcome('denied'), /Denied at /)
   assert.match(outcome('withdrawn'), /Architecture stopped asking\. Nothing was granted\./)
   assert.match(outcome('changed'), /changed after it reached you\. Nothing was granted\./)
@@ -403,10 +404,13 @@ test('review contact comes from the verified appointment and escapes its label a
   const page = line => c.crewPageHTML(role({ name:'first-mate', title:'First mate', thread:[line] }), false, now)
   assert.equal(buttons(page(review)).filter(b => b.includes('data-review-author')).length, 0)
   assert.match(page(review), /Original reviewer unavailable/)
+  assert.match(page({ ...review, reviewerState: 'vacant' }), /No one holds Engineer now/)
+  assert.match(page({ ...review, reviewerState: 'changed' }), /belongs to the earlier session/)
   const html = page({ ...review, voyage:'<img>', author:{ conversation:7, label:'<script>' } })
   assert.doesNotMatch(html, /<img>|<script>/)
   assert.equal(buttons(html).filter(b => b.includes('data-review-author="7"')).length, 1)
   assert.match(html, /&lt;script&gt;/)
+  assert.match(html, /Open original Engineer chat/)
 })
 
 test('offline role pages disclose the blocked provider before expanding details', () => {
