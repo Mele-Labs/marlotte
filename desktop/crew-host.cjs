@@ -68,14 +68,19 @@ function cli(cfg, args) {
 // roster. Pure, so the tests can walk every case.
 //   status: nobody | stopped | starting | working | stopping | idle | waiting
 //     | didnt-start | lost | may-still-run | not-held | held | given | engine
-//     | interrupted | claim
-//   notice: claim | not-held | held | given | engine | didnt-start | not-resumed
-//     | may-still-run | lost | interrupted
-function present(r, listed) {
+//     | interrupted | claim | checking | released | ended
+//   notice: claim | not-held | held | given | released | ended | engine
+//     | didnt-start | not-resumed | may-still-run | lost | interrupted
+// `standing` is what the host's roster reads add to the session's own check.
+// checking is progress, so it is a status and never a notice.
+function present(r, listed, standing) {
   const s = r.sup
   const state = s ? s.state : 'stopped'
   const identity = s ? s.identity : null
   const running = s && ['starting', 'idle', 'working', 'waiting-on-owner', 'stopping'].includes(state)
+  // Main is still preparing or launching: there is no process to describe yet.
+  if (r.preparing && !r.unavailable && state === 'stopped')
+    return { status: 'starting', notice: undefined, composer: 'starting', busy: false, running: false }
   const ours = r.claim && listed && Array.isArray(listed.claims) && listed.claims.some(c => c && c.claim === r.claim)
   let notice
   if (r.unavailable && !running && !r.sup?.pid && s?.reason !== 'may_still_be_running') notice = 'engine'
@@ -90,7 +95,9 @@ function present(r, listed) {
     // offers Resume or a new session instead. A claim made while this child
     // runs is for its next start.
     if (r.rebind && ours) notice = 'claim'
-    else if (identity === 'not-bound') notice = ours ? 'claim' : 'not-held'
+    else if (identity === 'not-bound' && ours) notice = 'claim'
+    else if (standing) notice = standing === 'checking' ? undefined : standing
+    else if (identity === 'not-bound') notice = 'not-held'
     else if (identity === 'held') notice = 'held'
     else if (identity === 'given-away') notice = 'given'
     else if (identity === 'engine-not-reached') notice = 'engine'
@@ -99,19 +106,24 @@ function present(r, listed) {
   if (state === 'waiting-on-owner' || r.answering) status = 'waiting'
   else if (state === 'starting' || state === 'working' || state === 'stopping') status = state
   else if (notice === 'claim') status = 'waiting'
-  else if (notice) status = { 'not-held': 'not-held', held: 'held', given: 'given', engine: 'engine', 'didnt-start': 'didnt-start',
+  else if (notice) status = { 'not-held': 'not-held', held: 'held', given: 'given', released: 'released', ended: 'ended', engine: 'engine', 'didnt-start': 'didnt-start',
     'not-resumed': 'didnt-start', 'may-still-run': 'may-still-run', lost: 'lost', interrupted: 'interrupted' }[notice]
-  else if (state === 'idle') status = 'idle'
+  else if (state === 'idle') status = standing === 'checking' ? 'checking' : 'idle'
   else if (r.ended || r.session) status = 'stopped'
   else status = listed && listed.holder ? 'held' : 'nobody'
   if (!notice && status === 'held') notice = 'held'
-  // The composer: open whenever the session runs and is ready for a message.
-  const reason = state === 'idle' && !r.answering ? undefined
+  // Until the session's hold is known, a message has no certain recipient. A
+  // claim still waiting, or an Engine that can't be reached, leaves it local.
+  const unresolved = running && standing === 'checking' && notice !== 'claim'
+  // This session answers for itself and not for the role.
+  const local = running && !unresolved && (identity !== 'bound' || !!standing)
+  // The composer: open whenever the session runs, is ready and has a known recipient.
+  const reason = state === 'idle' && !r.answering ? (unresolved ? 'checking' : undefined)
     : running ? (state === 'starting' ? 'starting' : state === 'stopping' ? 'stopping' : 'busy')
     : status === 'nobody' ? 'nobody' : notice === 'may-still-run' ? 'may-still-run' : status === 'didnt-start' ? 'didnt-start'
     : notice === 'lost' ? 'lost' : notice === 'interrupted' ? 'interrupted' : 'stopped'
   const busy = ['starting', 'working', 'waiting-on-owner'].includes(state) || !!r.answering
-  return { status, notice, composer: reason, busy, running: !!running }
+  return { status, notice, composer: reason, busy, running: !!running, ...(local ? { local } : {}) }
 }
 
 function open(cfg, options = {}) {
@@ -384,6 +396,7 @@ function open(cfg, options = {}) {
     // A new claim is a new token: the next start gets a supervisor for it.
     // The current one keeps its child, and its end, until both are settled.
     if (r.sup) r.rebind = true
+    claimed(r)
   }
 
   function verify({ bindingFile }) {
@@ -513,6 +526,7 @@ function open(cfg, options = {}) {
       onEvent: e => { if (r.sup === s) event(r, e) },
     })
     r.sup = s
+    r.tenure = r.lost = r.disputed = undefined
     r.conversation = (r.conversation ?? 0) + 1
     return s
   }
@@ -553,8 +567,12 @@ function open(cfg, options = {}) {
     const now = iso()
     switch (e.kind) {
       case 'identity':
-        // Verification may see approval before the next observer poll.
-        if (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder) === false) void refresh()
+        // Verification may see approval, or the end of a binding, before the
+        // next observer poll. The roster read before it can't say who holds it,
+        // nor can one read before a first verdict say a request is gone.
+        if (e.identity === 'bound') { r.disputed = false; holds(r, listed(r.name)?.holder) }
+        if (e.identity === 'given-away') r.lost = r.hosted?.holder ?? r.hosted?.expected ?? r.tenure
+        if (e.identity === 'given-away' || (e.identity === 'not-bound' && r.awaiting) || (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder) === false)) reread(r)
         if (r.hosted && e.identity !== 'bound') {
           const h = r.hosted
           h.holder = h.reviews = undefined
@@ -684,7 +702,12 @@ function open(cfg, options = {}) {
     p.then(done, done)
     return p
   }
-  async function begin(r, resume, move, fresh, explicitResume) {
+  async function begin(r, ...rest) {
+    try { return await launch(r, ...rest) } finally {
+      if (r.preparing) { r.preparing = undefined; changed() }
+    }
+  }
+  async function launch(r, resume, move, fresh, explicitResume) {
     if (closed) return { refused: 'closed' }
     if (live(r.sup)) return { refused: 'busy' }
     if (hosted && r.resumeBlocked && !explicitResume) return { refused: 'may-still-run' }
@@ -700,6 +723,8 @@ function open(cfg, options = {}) {
     }
     if (hosted) {
       r.sup = r.usage = undefined
+      r.preparing = iso()
+      changed()
       try {
         const saved = resume && !move ? r.saved : undefined
         if (resume && !move) need(saved && saved.session === resume)
@@ -728,6 +753,7 @@ function open(cfg, options = {}) {
         r.hosted = { handle, claim, request, fresh,
           expected: expected && { binding: expected.binding, epoch: expected.epoch } }
         r.claim = claim
+        claimed(r)
       } catch { return unavailable(r) }
       if (closed || r.cancelStart) {
         await unused(r)
@@ -752,8 +778,11 @@ function open(cfg, options = {}) {
     }
     // A start the supervisor refuses before any process exists leaves the
     // role's run as it was, so the cards and results of that run still match.
-    const was = { run: r.run, uses: r.uses, ended: r.ended, settled: r.settled, resume: r.resume, group: r.group, usage: r.usage }
+    const was = { run: r.run, uses: r.uses, ended: r.ended, settled: r.settled, resume: r.resume, group: r.group, usage: r.usage, generation: r.generation }
     r.run = (r.run ?? 0) + 1
+    // Which conversation this is, for words addressed to it alone. A resume
+    // carries on the same one; anything else replaces it.
+    r.generation = (r.generation ?? 0) + (resume ? 0 : 1)
     r.uses = new Map()
     r.ended = undefined
     r.settled = undefined
@@ -950,7 +979,12 @@ function open(cfg, options = {}) {
         if (hosted) return start(r, undefined, false, true)
         r.session = undefined; fs.rmSync(file(r.name, 'session.json'), { force: true }); return start(r)
       case 'retry':
-        if (live(s)) { await s.check(); changed(); return { ok: true } }
+        if (live(s)) {
+          await s.recheck()
+          if (roster.state !== 'ready') await refresh()
+          changed()
+          return { ok: true }
+        }
         return start(r, r.session)
       case 'claim':
         if (hosted) return start(r, r.session, true)
@@ -968,7 +1002,17 @@ function open(cfg, options = {}) {
         const current = () => request.conversation === r.conversation && r.sup === s && roster.state === 'ready' &&
           s.matchesHolder?.(listed(r.name)?.holder) === true && (!hosted || (r.hosted?.active && !r.hosted.invalid))
         if (addressed && !current()) return { refused: 'identity' }
-        const out = await s.send(request.text, addressed ? current : undefined)
+        // The words go to whoever the page named, or nowhere: asked now, and
+        // again once the supervisor's fresh check is in. What that check found
+        // decides: the roster read it is compared with may be older.
+        const now = () => present(r, listed(r.name), standing(r, listed(r.name)))
+        const local = request.local === true
+        const same = p => !p.composer && !!p.local === local && (!local || request.generation === r.generation)
+        const before = now()
+        if (before.composer) return { refused: 'state' }
+        if (!same(before)) return { refused: 'recipient' }
+        const out = await s.send(request.text, addressed ? current : undefined, undefined,
+          identity => r.sup === s && (identity === 'bound') === !local && same(now()))
         if (out.ok) push(r, { kind: 'you', text: request.text })
         changed()
         return out
@@ -998,7 +1042,53 @@ function open(cfg, options = {}) {
     throw Error('Unavailable')
   }
 
-  let reading = 0
+  // `reading` numbers each roster read and `read` is the last that succeeded.
+  // What the roster says of a role counts only if read after `r.needs`.
+  let reading = 0, read = 0
+  function reread(r) {
+    r.needs = reading
+    if (!closed) void refresh()
+  }
+  // Our own new claim is in no roster read before it.
+  function claimed(r) {
+    r.awaiting = true
+    reread(r)
+  }
+  // Remembers the binding this session was verified with, to tell it later
+  // from a replacement's.
+  function holds(r, holder) {
+    if (r.sup?.identity !== 'bound' || r.sup.matchesHolder?.(holder) !== true) return false
+    r.tenure = { binding: holder.binding }
+    return true
+  }
+  function recheck(r) {
+    const s = r.sup, was = s.identity, mine = r.rechecking = { sup: s }
+    // A check already running may have asked before the change: never its answer.
+    void s.recheck().then(() => {
+      if (r.rechecking === mine) r.rechecking = undefined
+      if (r.sup === s && was === 'bound') r.disputed = true
+      changed()
+    })
+  }
+  // Where a running session stands, once the roster is taken into account.
+  // undefined leaves the session's own check to speak for itself.
+  function standing(r, l) {
+    const identity = r.sup?.identity
+    const fresh = read > (r.needs ?? 0), down = roster.state === 'unreachable' || roster.state === 'unavailable'
+    if (identity === null) return 'checking'
+    if (identity === 'not-bound') return down ? 'engine' : !fresh || r.rechecking?.sup === r.sup ? 'checking' : undefined
+    if (identity === 'given-away') {
+      // The binding is known to have ended; only a later read says what followed.
+      if (roster.state !== 'ready' || !fresh || !l) return 'ended'
+      if (!l.holder) return 'released'
+      return r.lost && l.holder.binding !== r.lost.binding ? 'given' : 'ended'
+    }
+    if (identity === 'bound' && r.sup.matchesHolder?.(l?.holder) === false) {
+      if (roster.state === 'loading') return 'checking'
+      if (roster.state !== 'ready') return 'engine'
+      return fresh && r.disputed ? 'not-held' : 'checking'
+    }
+  }
   async function refresh() {
     const mine = ++reading
     clearTimeout(timer)
@@ -1019,9 +1109,18 @@ function open(cfg, options = {}) {
       for (const [name, r] of roles) {
         const before = roster.list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
         const after = list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
-        const moved = r.sup?.identity === 'bound' && r.sup.matchesHolder?.(list.find(x => x.name === name)?.holder) === false
-        if ((moved || (before && !after)) && r.sup?.pid && (!hosted || r.hosted?.active)) void r.sup.check().then(changed)
+        const holder = list.find(x => x.name === name)?.holder
+        const moved = r.sup?.identity === 'bound' && r.sup.matchesHolder?.(holder) === false
+        if (holds(r, holder)) r.disputed = false
+        // Approved before any read listed it: it never left a list, so check once.
+        const missed = r.awaiting && !after && mine > r.needs && r.sup?.identity === 'not-bound'
+        if (after || missed) r.awaiting = false
+        if (moved || missed || (before && !after)) {
+          if (r.sup?.pid && (!hosted || r.hosted?.active)) recheck(r)
+          else r.disputed = true
+        }
       }
+      read = mine
       roster = { state: list.length ? 'ready' : 'none', list }
     } catch (error) {
       if (mine !== reading) return
@@ -1037,20 +1136,19 @@ function open(cfg, options = {}) {
     return {
       state: roster.state, login: reviewTurns ? 'offline' : 'shared',
       roles: names.map(name => {
-        const r = role(name), l = listed(name), p = present(r, l)
+        const r = role(name), l = listed(name), p = present(r, l, standing(r, l))
         const crew = reviewsShown(r)
         // The roster identifies the role holder, independently of this process.
         // Never pass binding IDs, pending claims or stale labels to the page.
-        const assignment = roster.state !== 'ready' || !l ? 'unknown'
+        // A holder known to have ended, or read before ours was verified, is unknown.
+        const outdated = p.running && (p.notice === 'ended' || (r.sup?.identity === 'bound' && !(read > (r.needs ?? 0))))
+        const assignment = roster.state !== 'ready' || !l || outdated ? 'unknown'
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder)
         const holding = matches ? l.holder.since : undefined
-        if (p.running && r.sup?.identity === 'bound' && matches === false && !p.notice) {
-          p.notice = roster.state === 'ready' ? 'not-held' : 'engine'
-          if (p.status === 'idle') p.status = p.notice
-        }
-        return { name, title: title(name), ...(reviewTurns ? { offline: true } : {}), assignment, since: r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+        return { name, title: title(name), ...(reviewTurns ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
+          ...(p.running ? { generation: r.generation } : {}),
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
           ...(r.usage ? { usage: { ...r.usage } } : {}),
           ...(r.measures ? { measures: { ...r.measures } } : {}),

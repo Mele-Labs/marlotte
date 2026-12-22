@@ -891,3 +891,306 @@ test('a changed observer roster blocks a review and inbox wake before the child 
   assert.equal(await host.signalInbox({ role: { name:'first-mate', id:seat.id }, binding:seat.binding, epoch:seat.epoch },
     () => true, new AbortController().signal), false)
 })
+
+// A session whose own check has a verdict, as the real supervisor's does: null
+// until the first one, and an event only when it changes.
+const HOLDER = { binding: 'bd_saved', epoch: 1, label: 'Marlotte on this Mac', harness: 'Claude Code' }
+async function checked(t, options = {}) {
+  const roles = ['first-mate', 'engineer'].map(name => ({ ship: 'test', name }))
+  const gate = {}
+  const kit = await setup(t, { roster: roles, ...options, handle: { ...options.handle } })
+  const at = () => kit.host.view().roles[0]
+  const launch = async (action = 'start') => {
+    assert.ok((await kit.act(action)).ok)
+    const s = kit.children.at(-1), emit = s.identity
+    let answer = null
+    s.identity = null
+    s.checks = 0
+    s.matchesHolder = h => s.identity === 'bound' && h?.binding === HOLDER.binding && h?.epoch === HOLDER.epoch
+    s.verdict = x => { if (x === 'bound') s.verify(); s.identity = x; emit(x) }
+    s.answers = x => { answer = x }
+    // As the supervisor's: check joins one already running, recheck never does.
+    let running
+    s.check = () => running ??= (async () => {
+      s.checks++
+      const asked = answer
+      await gate.wait
+      running = undefined
+      if (asked && asked !== s.identity) s.verdict(asked)
+    })()
+    s.recheck = () => running ? running.then(() => s.check()) : s.check()
+    s.spawn()
+    return s
+  }
+  return { ...kit, roles, at, launch, gate, settle: async () => { for (let i = 0; i < 4; i++) await tick() } }
+}
+const claimed = role => { role.claims = [{ claim: 'cl_' + role.name }] }
+
+test('a start says it is starting while main prepares, never that nobody holds the role', async t => {
+  const ready = Promise.withResolvers()
+  const { act, host } = await setup(t, { ready: ready.promise })
+  const starting = act('start')
+  await tick()
+  const read = () => host.view().roles[0]
+  assert.deepEqual([read().status, read().notice, read().composer, read().running], ['starting', undefined, 'starting', false])
+  assert.ok(read().since)
+  ready.resolve()
+  assert.ok((await starting).ok)
+  assert.equal(read().status, 'starting')
+})
+
+test('a refused preparation leaves starting and keeps its recovery', async t => {
+  const { act, host } = await setup(t, { block: () => true })
+  assert.ok((await act('start')).refused)
+  const read = host.view().roles[0]
+  assert.notEqual(read.status, 'starting')
+  assert.ok(read.notice)
+})
+
+test('a start reads as checking until a roster newer than its claim, then as the pending request', async t => {
+  const { roles, at, launch, settle, host } = await checked(t)
+  const seen = []
+  const s = await launch()
+  seen.push(at())
+  s.verdict('not-bound') // judged before any roster read could list the claim
+  seen.push(at())
+  for (const r of seen) assert.deepEqual([r.status, r.notice, r.running], ['checking', undefined, true])
+  claimed(roles[0])
+  await host.refresh()
+  await settle()
+  assert.deepEqual([at().status, at().notice], ['waiting', 'claim'])
+  // Approved: the claim leaves the list before this session's check agrees.
+  roles[0].claims = []
+  roles[0].holder = HOLDER
+  const wait = Promise.withResolvers()
+  s.answers('bound')
+  s.recheck = (recheck => async () => { await wait.promise; return recheck() })(s.recheck)
+  await host.refresh()
+  assert.deepEqual([at().status, at().notice], ['checking', undefined])
+  wait.resolve()
+  await settle()
+  assert.deepEqual([at().status, at().notice, at().assignment.label], ['idle', undefined, HOLDER.label])
+})
+
+test('a claim approved before any roster read listed it is checked once, not called a failure', async t => {
+  const { roles, at, launch, settle, host } = await checked(t)
+  const s = await launch()
+  s.answers('bound')
+  roles[0].holder = HOLDER
+  s.verdict('not-bound')
+  await host.refresh()
+  await settle()
+  assert.deepEqual([at().status, at().notice], ['idle', undefined])
+})
+
+test('a declined or expired request still ends in its genuine recovery', async t => {
+  for (const listed of [true, false]) {
+    const { roles, at, launch, settle, host } = await checked(t)
+    const s = await launch()
+    s.answers('not-bound')
+    if (listed) claimed(roles[0])
+    s.verdict('not-bound')
+    await host.refresh(); await settle()
+    if (listed) assert.equal(at().notice, 'claim')
+    roles[0].claims = []
+    await host.refresh(); await settle()
+    assert.deepEqual([at().status, at().notice, at().assignment], ['not-held', 'not-held', 'vacant'], String(listed))
+    const checks = s.checks
+    await host.refresh(); await settle()
+    assert.equal(s.checks, checks, 'one check settles it')
+  }
+})
+
+async function held(t) {
+  const kit = await checked(t)
+  const s = await kit.launch()
+  kit.roles[0].holder = HOLDER
+  s.verdict('bound')
+  await kit.host.refresh(); await kit.settle()
+  assert.deepEqual([kit.at().status, kit.at().notice], ['idle', undefined])
+  s.answers('given-away')
+  return { ...kit, s }
+}
+
+test('a release leaves the role vacant and never says another session has it', async t => {
+  const { roles, at, host, settle } = await held(t)
+  roles[0].holder = undefined
+  await host.refresh(); await settle()
+  assert.deepEqual([at().status, at().notice, at().assignment, at().running], ['released', 'released', 'vacant', true])
+  // Someone taking it afterwards is a real reassignment.
+  roles[0].holder = { ...HOLDER, binding: 'bd_other', epoch: 2, label: 'Another' }
+  await host.refresh(); await settle()
+  assert.deepEqual([at().status, at().notice, at().assignment.label], ['given', 'given', 'Another'])
+  assert.doesNotMatch(JSON.stringify(host.view()), /bd_other|bd_saved/)
+})
+
+test('an ended binding is unknown until a later roster read says what followed', async t => {
+  const { roles, at, s, host, settle } = await held(t)
+  s.verdict('given-away') // the roster on hand still names this session
+  assert.deepEqual([at().status, at().notice, at().assignment], ['ended', 'ended', 'unknown'])
+  await host.refresh(); await settle()
+  assert.deepEqual([at().notice, at().assignment], ['ended', 'unknown'], 'its own old holding is no reassignment')
+  roles[0].holder = undefined
+  await host.refresh(); await settle()
+  assert.deepEqual([at().notice, at().assignment], ['released', 'vacant'])
+})
+
+test('a lost Engine never turns an ended binding into a vacancy or a reassignment', async t => {
+  let down = false
+  const { at, s, roles, host, settle } = await held(t)
+  roles[0].holder = undefined
+  await host.refresh(); await settle()
+  assert.equal(at().notice, 'released')
+  down = true
+  Object.defineProperty(roles, 'filter', { value() { if (down) throw Error('down'); return Array.prototype.filter.apply(this, arguments) } })
+  await host.refresh(); await settle()
+  assert.deepEqual([at().notice, at().assignment], ['ended', 'unknown'])
+  down = false
+  await host.refresh(); await settle()
+  assert.deepEqual([at().notice, at().assignment], ['released', 'vacant'])
+  assert.equal(s.state, 'idle')
+})
+
+test('a check that asked before the approval never answers for it', async t => {
+  for (const [answer, end] of [['bound', ['idle', undefined, undefined]], ['not-bound', ['not-held', 'not-held', undefined]]]) {
+    const { roles, at, launch, gate, settle, host } = await checked(t)
+    const s = await launch()
+    s.verdict('not-bound')
+    claimed(roles[0])
+    await host.refresh(); await settle()
+    assert.equal(at().notice, 'claim')
+    const old = Promise.withResolvers(), fresh = Promise.withResolvers()
+    gate.wait = old.promise
+    s.answers('not-bound')
+    void s.check() // the supervisor's own timer asks while the claim still waits
+    roles[0].claims = []
+    if (answer === 'bound') roles[0].holder = HOLDER
+    s.answers(answer)
+    await host.refresh(); await settle()
+    assert.deepEqual([at().status, at().composer, s.checks], ['checking', 'checking', 1])
+    gate.wait = fresh.promise
+    old.resolve()
+    await settle()
+    assert.deepEqual([at().status, at().notice, at().composer, s.checks], ['checking', undefined, 'checking', 2], 'the stale verdict settles nothing')
+    fresh.resolve()
+    await settle()
+    assert.deepEqual([at().status, at().notice, at().composer], end)
+    const checks = s.checks
+    await host.refresh(); await settle()
+    assert.equal(s.checks, checks, 'and no more checks follow')
+  }
+})
+
+test('nothing is sent while the role is unresolved, and it opens once it is known', async t => {
+  const { roles, at, launch, gate, settle, host } = await checked(t)
+  const say = words => host.act({ role: 'first-mate', action: 'send', ...words })
+  const s = await launch(), sent = []
+  s.send = async text => { sent.push(text); return { ok: true } }
+  const tries = async () => [await say({ text: 'hello' }), await say({ text: 'hello', local: true, generation: at().generation })]
+  assert.equal(at().composer, 'checking')
+  assert.deepEqual(await tries(), [{ refused: 'state' }, { refused: 'state' }])
+  // Bound, by a roster read before it, and the check that settles it still runs.
+  const settling = Promise.withResolvers()
+  gate.wait = settling.promise
+  s.verdict('bound')
+  assert.equal(at().composer, 'checking')
+  assert.deepEqual(await tries(), [{ refused: 'state' }, { refused: 'state' }])
+  assert.deepEqual(sent, [])
+  roles[0].holder = HOLDER
+  settling.resolve()
+  await host.refresh(); await settle()
+  assert.deepEqual([at().composer, at().local], [undefined, undefined])
+  assert.deepEqual(await say({ text: 'hello' }), { ok: true })
+  assert.deepEqual(sent, ['hello'])
+})
+
+test('words for the role never reach the local session after a roster change, nor the reverse', async t => {
+  const { roles, at, s, host, settle } = await held(t), sent = []
+  const say = words => host.act({ role: 'first-mate', action: 'send', ...words })
+  s.send = async (text, still, receive, same) => {
+    if (!same(s.identity)) return { refused: 'recipient' }
+    sent.push(text); return { ok: true }
+  }
+  assert.deepEqual(await say({ text: 'for local', local: true, generation: at().generation }), { refused: 'recipient' })
+  // The role is lost after the press, while the supervisor verifies.
+  const send = s.send
+  s.send = async (...args) => { s.verdict('given-away'); return send(...args) }
+  assert.deepEqual(await say({ text: 'for the role' }), { refused: 'recipient' })
+  s.send = send
+  roles[0].holder = undefined
+  await host.refresh(); await settle()
+  assert.deepEqual([at().notice, at().composer, at().local], ['released', undefined, true])
+  assert.deepEqual(await say({ text: 'for the role' }), { refused: 'recipient' })
+  assert.deepEqual(sent, [])
+  assert.deepEqual(await say({ text: 'for local', local: true, generation: at().generation }), { ok: true })
+  assert.deepEqual(sent, ['for local'])
+  // With the Engine out of reach this session can still be talked to, as itself.
+  s.verdict('engine-not-reached')
+  assert.deepEqual([at().composer, at().local], [undefined, true])
+  assert.deepEqual(await say({ text: 'for the role' }), { refused: 'recipient' })
+})
+
+test('what the fresh check finds decides who gets the words, even while the page still shows otherwise', async t => {
+  const { roles, at, s, host, settle } = await held(t), sent = []
+  const say = words => host.act({ role: 'first-mate', action: 'send', ...words })
+  const mine = () => at().thread.filter(i => i.kind === 'you').map(i => i.text)
+  let found
+  // The supervisor's order: ask with the fresh identity, then write. Nothing the
+  // host shows has moved yet.
+  s.send = async (text, still, receive, same) => {
+    if (!same(found)) return { refused: 'recipient' }
+    sent.push(text); return { ok: true }
+  }
+  for (found of ['not-bound', 'held', 'given-away', 'engine-not-reached']) {
+    assert.deepEqual(await say({ text: 'for the role' }), { refused: 'recipient' }, found)
+    assert.equal(at().local, undefined, 'the page still shows the role')
+  }
+  found = 'bound'
+  assert.deepEqual(await say({ text: 'for the role' }), { ok: true })
+  s.verdict('given-away')
+  roles[0].holder = undefined
+  await host.refresh(); await settle()
+  const local = { text: 'for local', local: true, generation: at().generation }
+  assert.equal(at().local, true)
+  assert.deepEqual(await say(local), { refused: 'recipient' })
+  assert.equal(at().local, true, 'the page still shows the local session')
+  assert.deepEqual([sent, mine()], [['for the role'], ['for the role']])
+  for (found of ['given-away', 'engine-not-reached']) assert.deepEqual(await say(local), { ok: true }, found)
+  assert.deepEqual(sent, ['for the role', 'for local', 'for local'])
+})
+
+test('words for a local session reach that one only, never the one that replaced it', async t => {
+  const { at, host, children, launch, settle } = await checked(t), sent = []
+  const say = generation => host.act({ role: 'first-mate', action: 'send', text: 'for local', local: true, ...(generation === undefined ? {} : { generation }) })
+  const open = s => {
+    s.verdict('engine-not-reached')
+    s.send = async (text, still, receive, same) => {
+      if (!same(s.identity)) return { refused: 'recipient' }
+      sent.push(children.indexOf(s)); return { ok: true }
+    }
+  }
+  const first = await launch()
+  first.init()
+  open(first)
+  const was = at().generation
+  assert.deepEqual([at().local, Number.isSafeInteger(was)], [true, true])
+  assert.deepEqual(await say(was), { ok: true })
+  assert.deepEqual(await say(undefined), { refused: 'recipient' }, 'a local session is always named')
+  first.end()
+  await settle()
+  assert.equal(at().generation, undefined)
+  // Resumed, it is the same conversation, and the words still reach it.
+  const resumed = await launch('resume')
+  open(resumed)
+  assert.deepEqual([at().local, at().generation], [true, was])
+  assert.deepEqual(await say(was), { ok: true })
+  resumed.end()
+  await settle()
+  open(await launch('new'))
+  assert.deepEqual([at().composer, at().local], [undefined, true])
+  assert.notEqual(at().generation, was)
+  assert.deepEqual(await say(was), { refused: 'recipient' })
+  assert.deepEqual(sent, [0, 1])
+  assert.deepEqual(await say(at().generation), { ok: true })
+  assert.deepEqual(sent, [0, 1, 2])
+})

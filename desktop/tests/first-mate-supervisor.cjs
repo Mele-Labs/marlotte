@@ -655,6 +655,42 @@ test('T3 Given to another session with no turn running leaves the child to brief
   await h.s.stop()
 })
 
+test('T3 a recheck asks again after a check already running, and never takes its answer', async () => {
+  const h = harness()
+  await started(h, 'quiet')
+  await h.wait(e => e.kind === 'result')
+  const first = Promise.withResolvers(), second = Promise.withResolvers(), before = h.calls.length
+  h.reply = () => first.promise
+  const old = h.s.check()
+  h.reply = () => second.promise
+  const joined = h.s.check(), again = h.s.recheck()
+  await idle(50)
+  assert.equal(h.calls.length, before + 1)
+  first.resolve(refusal('binding_ended'))
+  assert.deepEqual([await old, await joined], ['given-away', 'given-away'])
+  await idle(50)
+  assert.equal(h.calls.length, before + 2)
+  second.resolve(bound())
+  assert.equal(await again, 'bound')
+  assert.equal(h.s.identity, 'bound')
+  await h.s.stop()
+})
+
+test('T3 words go out only if the fresh check leaves their recipient the same', async () => {
+  const h = harness()
+  await started(h, 'quiet')
+  await h.wait(e => e.kind === 'result')
+  const turns = h.turns(), role = now => now === 'bound', local = now => now !== 'bound'
+  assert.deepEqual(await h.s.send('for local', undefined, undefined, local), { refused: 'recipient' })
+  h.reply = refusal('binding_ended')
+  assert.deepEqual(await h.s.send('for the role', undefined, undefined, role), { refused: 'recipient' })
+  assert.deepEqual(h.turns(), turns)
+  assert.equal(h.s.state, 'idle')
+  assert.deepEqual(await h.s.send('for local', undefined, undefined, local), { ok: true })
+  assert.deepEqual(h.turns(), [...turns, sup.BRIEFING + 'for local'])
+  await h.s.stop()
+})
+
 test('T4 an unreachable Engine is briefing only, and nothing is queued for later', async () => {
   const h = harness()
   h.reply = new Error('connect ENOENT')

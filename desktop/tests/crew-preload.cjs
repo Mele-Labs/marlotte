@@ -3,7 +3,7 @@
 // preload, assembled as package.mjs assembles it: a crew action reaches the host
 // only from a trusted press of its own button (or Return in that role's composer),
 // once, and only with the role, card and answer that press named, and for a
-// send, the words in that role's composer at the press.
+// send, the words in that role's composer at the press and the recipient it showed.
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
@@ -20,11 +20,14 @@ function load(chart = false) {
     ipcRenderer: { invoke: (...args) => { sent.push(args); return Promise.resolve({ ok: true }) }, on() {}, removeListener() {} },
   }
   const window = { addEventListener: (type, fn) => listeners[type]?.push(fn) }
-  // Each role's composer, by role; the preload reads its value at the press.
+  // Each role's composer, by role; the preload reads it at the press. Words alone
+  // stand for a composer that shows the role.
   const composers = {}
   const document = { querySelector: sel => {
     const m = /^textarea\[data-crew-composer="([^"]*)"\]$/.exec(sel)
-    return m && m[1] in composers ? { value: composers[m[1]] } : null
+    if (!m || !(m[1] in composers)) return null
+    const { value, conversation, target } = typeof composers[m[1]] === 'string' ? { value: composers[m[1]], target: 'role' } : composers[m[1]]
+    return { value, dataset: { crewComposer: m[1], conversation, crewTarget: target } }
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
@@ -36,9 +39,9 @@ function load(chart = false) {
   const press = (dataset, trusted = true) => fire('click', {
     isTrusted: trusted, target: { closest: sel => (/button\[data-crew-action\]/.test(sel) ? { dataset } : null) },
   })
-  const enter = (role, extra = {}, value = 'hi', conversation) => fire('keydown', {
+  const enter = (role, extra = {}, value = 'hi', conversation, target = 'role') => fire('keydown', {
     isTrusted: true, key: 'Enter', shiftKey: false, isComposing: false, ...extra,
-    target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation }, value } : null) },
+    target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation, crewTarget: target === null ? undefined : target }, value } : null) },
   })
   const tick = () => timers.splice(0).forEach(fn => fn())
   return { crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers }
@@ -190,3 +193,52 @@ test('a Voyage send cannot drop or redirect the selected conversation', async ()
   }
   assert.deepEqual(p.sent, [['crew-act', { ...request, conversation: 3 }]])
 })
+
+// Who the composer shows at the press is who the words may go to. Every pairing of the
+// recipient shown and the one asked for, by Return and by the Send button.
+const ways = {
+  Return: (p, target, conversation) => p.enter('architecture', {}, 'hi', conversation, target),
+  Send: (p, target, conversation) => {
+    p.composers.architecture = { value: 'hi', conversation, target: target === null ? undefined : target }
+    p.press({ crewAction: 'send', crewRole: 'architecture' })
+  },
+}
+for (const [way, go] of Object.entries(ways)) {
+  test(`${way} sends only to the recipient the composer showed, and a swapped one spends the press`, async () => {
+    const toRole = { action: 'send', role: 'architecture', text: 'hi' }, toLocal = { ...toRole, local: true, generation: 2 }
+    for (const [target, asked, other] of [['role', toRole, toLocal], ['local:2', toLocal, toRole], ['local:2', toLocal, { ...toLocal, generation: 3 }], ['local:2', toLocal, { ...toRole, local: true }]]) {
+      const p = load()
+      go(p, target)
+      assert.equal(await p.crew.act(other), false, `shown ${target}, asked for the other`)
+      assert.equal(await p.crew.act(asked), false, 'the refusal used the press')
+      assert.deepEqual(p.sent, [])
+      go(p, target)
+      assert.deepEqual(await p.crew.act(asked), { ok: true })
+      assert.deepEqual(p.sent, [['crew-act', asked]])
+    }
+    // The host takes only true for a local session, so nothing else passes for one.
+    const p = load()
+    go(p, 'local:2')
+    assert.equal(await p.crew.act({ ...toLocal, local: 'true' }), false)
+    // A composer that shows no recipient, or one unknown, permits neither.
+    for (const target of [null, '', 'ux', 'local']) for (const request of [toRole, toLocal]) {
+      go(p, target)
+      assert.equal(await p.crew.act(request), false, String(target))
+    }
+    assert.deepEqual(p.sent, [])
+  })
+
+  test(`${way} from a review still names its conversation as well as its recipient`, async () => {
+    const p = load(), request = { action: 'send', role: 'architecture', text: 'hi', conversation: 3 }
+    for (const other of [{ conversation: undefined }, { conversation: 4 }, { local: true }]) {
+      go(p, 'role', '3')
+      assert.equal(await p.crew.act({ ...request, ...other }), false, JSON.stringify(other))
+    }
+    go(p, 'role')
+    assert.equal(await p.crew.act(request), false, 'a conversation the composer never showed')
+    assert.deepEqual(p.sent, [])
+    go(p, 'role', '3')
+    assert.deepEqual(await p.crew.act(request), { ok: true })
+    assert.deepEqual(p.sent, [['crew-act', request]])
+  })
+}

@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, firstMate, type CrewView } from '../components/crew-conversation'
+import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, localTarget, type CrewView } from '../components/crew-conversation'
 import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -2355,7 +2355,7 @@ type CrewOutcome = { ok?: boolean; refused?: string } | false
 type CrewPort = {
   structure?: StructurePort
   read(): Promise<CrewView>
-  act(request: Record<string, string | number>): Promise<CrewOutcome>
+  act(request: Record<string, string | number | boolean>): Promise<CrewOutcome>
   quit(): Promise<unknown>
   changed(fn: () => void): () => void
 }
@@ -2408,6 +2408,8 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // edits counts each change typed into a role's composer, so a late reply
   // clears only words left as they were sent, even ones typed the same again.
   const drafts = new Map<string, string>(), edits = new Map<string, number>(), opened = new Set<string>(), scrolled = new Map<string, number>(), said = new Map<string, string>()
+  // Who a draft was written for, as crewTarget names them.
+  const writtenFor = new Map<string, string>()
   // An answer pressed: focus follows its card to the outcome.
   let answered: { id: string; behavior: string } | undefined
   // A control that had focus and is disabled for now: focus returns when it can take it.
@@ -2590,11 +2592,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   }
   function compose(prev: Element, next: Element) {
     const field = prev.querySelector('textarea')!, nf = next.querySelector('textarea')!
-    for (const a of ['placeholder', 'disabled']) {
+    for (const a of ['placeholder', 'disabled', 'data-crew-target']) {
       const v = nf.getAttribute(a)
       if (v === null) field.removeAttribute(a)
       else if (field.getAttribute(a) !== v) field.setAttribute(a, v)
     }
+    const label = prev.querySelector('label')!, nn = next.querySelector('label')!
+    if (label.textContent !== nn.textContent) label.textContent = nn.textContent
     const send = prev.querySelector('button')!, ns = next.querySelector('button')!
     if (send.outerHTML !== ns.outerHTML) send.replaceWith(ns)
     const line = prev.querySelector('[data-crew-said]')!, nl = next.querySelector('[data-crew-said]')!
@@ -2681,14 +2685,28 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     const why = out ? out.refused : undefined
     said.set(name, why === 'state' ? `Not sent. ${title} isn't ready for a message.`
       : why === 'identity' ? `Not sent. The Engine didn't confirm this session holds ${title}.`
+      : why === 'recipient' ? `Not sent. Who this goes to has changed. Check the name, then send again.`
       : why === 'closed' ? `Not sent. ${title}'s session closed.` : 'Not sent. Try again.')
   }
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
     if (!text.trim() || (pane.contains(field) && origin?.setup)) return
+    // Words written for the role never pass to the local session, or back, or to
+    // the session that replaced it, on one press: the first says where they would
+    // go now. A refusal from the host changes none of this.
+    const r = role(name), local = !!r && localTarget(r), to = r ? crewTarget(r) : 'role', meant = writtenFor.get(key)
+    if (meant !== undefined && meant !== to) {
+      writtenFor.set(key, to)
+      const title = r?.title ?? name
+      said.set(name, local && meant !== 'role' ? 'Not sent. You wrote this for an earlier local session. Send again to send it to this one.'
+        : local ? `Not sent. You wrote this for ${title}, and it would now go to the local session. Send again to send it there.`
+        : `Not sent. You wrote this for the local session, and it would now go to ${title}. Send again to send it there.`)
+      render()
+      return paintHome()
+    }
     const target = pane.contains(field) ? origin : undefined
-    const task = port!.act({ action: 'send', role: name, text, ...(target ? { conversation: target.conversation } : {}) })
+    const task = port!.act({ action: 'send', role: name, text, ...(local ? { local, generation: r!.generation! } : {}), ...(target ? { conversation: target.conversation } : {}) })
     said.delete(name)
     void task.then(out => {
       if (key === draftKey(name)) sent(name, out)
@@ -2696,6 +2714,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // of role, stay in the field and the draft, even if they read the same.
       if (out && out.ok && (edits.get(key) ?? 0) === edit) {
         drafts.set(key, '')
+        writtenFor.delete(key)
         if (key !== draftKey(name)) return
         const now = main.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
         if (now) now.value = ''
@@ -2764,6 +2783,9 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!(field instanceof HTMLTextAreaElement) || !field.dataset.crewComposer) return
     const name = field.dataset.crewComposer
     const key = draftKey(name)
+    const r = role(name)
+    if (!field.value.trim()) writtenFor.delete(key)
+    else if (r && !writtenFor.has(key)) writtenFor.set(key, crewTarget(r))
     drafts.set(key, field.value)
     edits.set(key, (edits.get(key) ?? 0) + 1)
   }
@@ -2827,7 +2849,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     // session controls available, but never present a cached assignment.
     view = next.state === 'ready' ? next : { ...next, roles: next.roles.map(r => ({
       ...r, assignment: 'unknown' as const, holding: undefined,
-      ...(['held', 'nobody', 'given', 'not-held'].includes(r.status)
+      ...(['held', 'nobody', 'given', 'released', 'ended', 'checking', 'not-held'].includes(r.status)
         ? { status: 'engine', notice: 'engine', unavailable: true } : {}),
     })) }
     sessionActivity(root, view)

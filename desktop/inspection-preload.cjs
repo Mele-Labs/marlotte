@@ -35,25 +35,25 @@ if (process.argv.includes('--operator-view')) {
     // Return in that role's composer, once. The permit names the answer too, so
     // a press of Deny can't send an allow, and a send names the words in the
     // composer at the press, so other words can't go out under it.
+    // It names the recipient that composer showed too, the role or one local
+    // session, so a send can't go to another. A composer that shows neither sends nothing.
     let crewPressed
     const crewPress = permit => {
       crewPressed = permit
       setTimeout(() => { crewPressed = undefined }, 0)
     }
-    const words = role => {
-      const field = document.querySelector(`textarea[data-crew-composer="${CSS.escape(role)}"]`)
-      return field ? [field.value, field.dataset?.conversation ?? null] : undefined
-    }
+    const words = field => field ? [field.value, field.dataset.conversation ?? null, field.dataset.crewTarget ?? null] : null
+    const composer = role => document.querySelector(`textarea[data-crew-composer="${CSS.escape(role)}"]`)
     window.addEventListener('click', event => {
       const b = event.isTrusted && event.target.closest?.('button[data-crew-action]:enabled')
       const d = b && b.dataset, role = d && (d.crewRole ?? '')
-      crewPress(b ? JSON.stringify([d.crewAction, role, d.crewId ?? '', d.crewBehavior ?? '', d.crewAction === 'send' ? words(role) ?? null : null]) : undefined)
+      crewPress(b ? JSON.stringify([d.crewAction, role, d.crewId ?? '', d.crewBehavior ?? '', d.crewAction === 'send' ? words(composer(role)) : null]) : undefined)
     }, true)
     window.addEventListener('keydown', event => {
       if (event.repeat && event.key === 'Enter') { crewPressed = undefined; return }
       const field = event.isTrusted && event.key === 'Enter' && !event.shiftKey && !event.isComposing &&
         event.target.closest?.('textarea[data-crew-composer]:enabled')
-      if (field) crewPress(JSON.stringify(['send', field.dataset.crewComposer, '', '', [field.value, field.dataset.conversation ?? null]]))
+      if (field) crewPress(JSON.stringify(['send', field.dataset.crewComposer, '', '', words(field)]))
     }, true)
     const crewConsume = permit => {
       const ok = crewPressed !== undefined && crewPressed === permit
@@ -63,7 +63,7 @@ if (process.argv.includes('--operator-view')) {
     actions.crew = {
       read: () => ipc.invoke('crew-read'),
       act: request => request && typeof request === 'object' &&
-        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation)] : null]))
+        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role'] : null]))
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),

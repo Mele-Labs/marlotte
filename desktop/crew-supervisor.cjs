@@ -760,6 +760,10 @@ function supervisor(options) {
     return classify(reply)
   }
 
+  // For a change seen after the running check may have asked: that check
+  // settles, then a new one gives the answer.
+  const recheck = () => run && !run.done ? checkForAction(run) : check()
+
   // Verifies once, or joins the verification already running. Resolves with
   // the identity; never rejects.
   // A roster read already underway can describe the previous appointment.
@@ -1075,7 +1079,9 @@ function supervisor(options) {
   // Verifies, then sends the owner's turn: as given when bound, otherwise
   // after the briefing notice. If the child left or the state moved while
   // verifying, nothing is sent and nothing is kept to send later.
-  async function send(text, stillBound, receive) {
+  // sameRecipient, when given, is asked once the fresh check is in: words
+  // named for the role or for this session alone go there or nowhere.
+  async function send(text, stillBound, receive, sameRecipient) {
     if (!child || state !== 'idle' || run.sending) return { refused: 'state' }
     const me = run
     me.sending = true
@@ -1086,6 +1092,7 @@ function supervisor(options) {
     // the exact route after the async probe, immediately before encoding.
     if (stillBound && (now !== 'bound' || !stillBound())) return { refused: 'identity' }
     if (o.expectedBinding && now !== 'bound') return { refused: 'identity', identity: now }
+    if (sameRecipient && !sameRecipient(now)) return { refused: 'recipient' }
     if (receive && (!stillBound || o.offline?.mode !== 'turns' || typeof receive !== 'function' ||
         typeof stream.takeFinal !== 'function')) return { refused: 'connector' }
     const r = stream.send(now === 'bound' ? text : BRIEFING + text)
@@ -1176,7 +1183,7 @@ function supervisor(options) {
       return identity === 'bound' && !!known && !!holder &&
         holder.binding === known.binding && holder.epoch === known.epoch
     },
-    start, send, answer, interrupt, stop, check, retire,
+    start, send, answer, interrupt, stop, check, recheck, retire,
   }
 }
 

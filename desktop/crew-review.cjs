@@ -22,7 +22,7 @@ function nextStep(view, name) {
   if (r.status === 'nobody') return 'Open the ' + title + ' conversation and choose Start.'
   if (r.resumable && !r.unavailable && !r.resumeBlocked && ['interrupted','stopped'].includes(r.status))
     return 'Open the ' + title + ' conversation and choose Resume.'
-  if (['working','starting','stopping'].includes(r.status)) return 'Wait for ' + title + ' to be idle.'
+  if (['working','starting','stopping','checking'].includes(r.status)) return 'Wait for ' + title + ' to be idle.'
   return 'Check the ' + title + ' conversation. Both sessions must be ready and idle.'
 }
 

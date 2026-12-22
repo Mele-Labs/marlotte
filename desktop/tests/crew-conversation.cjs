@@ -376,6 +376,35 @@ test('role holder and local process are separate, and session labels are plain t
   assert.match(page('unknown'), /Role holder unavailable/)
 })
 
+test('release, reassignment and an unknown holder read apart, and only as facts about this session', () => {
+  const page = (notice, more = {}) => c.crewPageHTML(role({ name: 'engineer', title: 'Engineer', status: notice, notice, hosted: true, running: true, ...more }), false, now)
+  const released = page('released', { assignment: 'vacant' })
+  assert.match(text(released), /This session no longer holds Engineer/)
+  assert.match(text(released), /Role vacant/)
+  assert.doesNotMatch(text(released), /another session/i)
+  // The host knows when the session last changed, never when the role ended.
+  for (const n of ['released', 'ended']) assert.doesNotMatch(text(page(n)), /at 11:34/)
+  const given = page('given', { assignment: { harness: 'Codex', label: 'Two' } })
+  assert.match(text(given), /Engineer moved to another session/)
+  assert.match(text(given), /Assigned to Codex · Two/)
+  const unknown = page('ended', { assignment: 'unknown' })
+  assert.match(text(unknown), /can't confirm who holds it now/)
+  assert.doesNotMatch(text(unknown), /Role vacant|another session/i)
+  for (const html of [released, given, unknown]) {
+    assert.match(html, /Stop local session/)
+    assert.match(html, /Message local session/)
+    assert.match(text(html), /Stop this session before requesting the role again/)
+    assert.doesNotMatch(html, /data-crew-action="claim"/)
+  }
+  for (const n of ['released', 'ended']) assert.match(c.crewPageHTML(role({ status: n, notice: n }), false, now), /data-crew-action="claim"/)
+})
+
+test('checking the role is progress, with no failure and nothing to undo', () => {
+  const html = c.crewPageHTML(role({ status: 'checking', hosted: true, running: true, assignment: 'vacant' }), false, now)
+  assert.match(text(html), /Checking the role/)
+  assert.doesNotMatch(html, /data-crew-notice|before requesting/)
+})
+
 test('the local controls never address a replacement as the recipient', () => {
   for (const status of ['held', 'working', 'waiting']) {
     const page = c.crewPageHTML(role({ status, running: true, notice: 'held' }))
@@ -419,4 +448,18 @@ test('offline role pages disclose the blocked provider before expanding details'
   assert.match(html, /change files/)
   assert.doesNotMatch(html, /using your Claude login|Claude Code keeps/)
   assert.match(c.crewPageHTML(role({})), /using your Claude login/)
+})
+
+test('an unresolved role closes the composer, and the recipient follows what the host says', () => {
+  const html = c.crewComposer(role({ composer: 'checking', status: 'checking', running: true }))
+  assert.match(html, /Checking who holds/)
+  assert.match(html, /<textarea[^>]* disabled>/)
+  assert.match(html, /data-crew-action="send"[^>]* disabled/)
+  // Another session holds the role while this one's request waits.
+  const waiting = c.crewComposer(role({ status: 'waiting', notice: 'claim', running: true, local: true, generation: 4, assignment: { harness: 'Codex', label: 'Another' } }))
+  assert.match(waiting, /Send to local session/)
+  // What the desktop's press permit reads agrees with the words beside it.
+  assert.match(waiting, /<textarea[^>]* data-crew-target="local:4" placeholder="Message local session…"/)
+  assert.match(c.crewComposer(role({ status: 'idle', running: true })), /<textarea[^>]* data-crew-target="role" placeholder="Message Architecture…"/)
+  assert.doesNotMatch(waiting, / disabled/)
 })

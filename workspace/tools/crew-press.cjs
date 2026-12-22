@@ -16,6 +16,7 @@ const ORIGIN = 'https://development.test/'
 const [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: crew-press.cjs <staged src> [render folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const preload = fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8')
 
 // Times are today's, so the page says them as times of day.
 const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
@@ -69,6 +70,11 @@ const states = {
   claim: arch({ status: 'waiting', notice: 'claim' }),
   held: arch({ status: 'held', notice: 'held', assignment: { harness: 'Codex', label: 'Architecture review' } }),
   given: arch({ status: 'given', notice: 'given' }),
+  released: arch({ status: 'released', notice: 'released', hosted: true, assignment: 'vacant' }),
+  reassigned: arch({ status: 'given', notice: 'given', hosted: true, assignment: { harness: 'Codex', label: 'Architecture review' } }),
+  ended: arch({ status: 'ended', notice: 'ended', hosted: true, assignment: 'unknown' }),
+  starting: arch({ status: 'starting', hosted: true, running: false, composer: 'starting', assignment: 'vacant', thread: [] }),
+  checking: arch({ status: 'checking', composer: 'checking', hosted: true, assignment: 'vacant', thread: [] }),
   engine: arch({ status: 'engine', notice: 'engine' }),
   reopened: back({ status: 'stopped', running: false, composer: 'stopped', holding: undefined, since: undefined, reviews: { state: 'held', items: [] } }),
   reinterrupted: back({ status: 'interrupted', notice: 'interrupted', running: false, composer: 'interrupted', holding: undefined, interruptedAt: today(11, 20), reviews: { state: 'held', items: [] } }),
@@ -89,7 +95,17 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
     if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  await context.addInitScript(({ crew, next, reply, delay, chart }) => {
+  await context.addInitScript(({ crew, next, reply, delay, chart, preload }) => {
+    // The real preload stands between the page and the fake host, so a press here
+    // passes the same one-use permit the app's does.
+    const permitted = host => {
+      let api
+      new Function('require', 'process', preload)(() => ({
+        contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
+        ipcRenderer: { invoke: (channel, r) => channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
+      }), { argv: ['--operator-view', '--journal-view'] })
+      return { ...host, act: api.crew.act }
+    }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }
@@ -141,7 +157,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'midnight', c
       quit: async () => { window.__crew.quits++; return new Promise(() => {}) },
       changed: sub('crew'),
     } }
-  }, { crew, next, reply, delay, chart })
+    window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
+  }, { crew, next, reply, delay, chart, preload })
   const page = await context.newPage()
   page.on('pageerror', e => console.log('page error: ' + e.message))
   page.setDefaultTimeout(4000)
@@ -268,7 +285,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
     })
     // One picture per state, as the references are cut.
     if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
-      if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
+      if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'released', 'checking', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
       await part(`${theme} ${name}`, async () => {
         const { page, context } = await open(browser, { theme, crew: crewOf(a) })
         await visit(page, a.name)
@@ -405,6 +422,93 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await visit(page, 'first-mate')
       await visit(page, 'architecture')
       check('unsent words come back with the role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Half a thought', null)
+      await context.close()
+    })
+
+    // While who holds the role is being checked nothing goes out, and words
+    // written for the role don't pass to the local session on one press.
+    await part('Recipient', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready) })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]'), button = page.locator('button[data-crew-action=send]')
+      const acts = () => page.evaluate(() => window.__crew.acts)
+      const set = crew => page.evaluate(v => window.__crew.set(v), crewOf(crew))
+      await field.fill('For the role only')
+      await set(states.checking)
+      await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+      check('checking closes the field and its button, and keeps the words',
+        await button.isDisabled() && (await field.inputValue()) === 'For the role only', await field.inputValue())
+      await field.press('Enter', { timeout: 1000 }).catch(() => {})
+      check('Return sends nothing while checking', (await acts()).length === 0, await acts())
+      await set({ ...states.released, local: true, generation: 1 })
+      await page.waitForFunction(() => !document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+      check('the words are still there and nothing went by itself', (await field.inputValue()) === 'For the role only' && (await acts()).length === 0, await acts())
+      await field.press('Enter')
+      await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
+      const said = await page.locator('[data-crew-said]').innerText()
+      check('the field, its label and its target name the local session together', JSON.stringify(await field.evaluate(el =>
+        [el.placeholder, el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session…', 'Message local session', 'local:1']), null)
+      check('the first press says the recipient changed', (await acts()).length === 0 && said.includes('would now go to the local session'), said)
+      await shoot(page, 'midnight-1440-recipient')
+      // The field says one recipient and the page asks for the other: neither way out sends.
+      for (const [way, go] of [['Return', () => field.press('Enter')], ['Send', () => button.click()]]) {
+        await field.evaluate(el => {
+          el.dataset.crewTarget = el.dataset.crewTarget === 'role' ? 'local:1' : 'role'
+          el.form.querySelector('[data-crew-said]').textContent = ''
+        })
+        await go()
+        await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent === 'Not sent. Try again.')
+        check(`${way} is refused when the field shows another recipient`, (await acts()).length === 0 && (await field.inputValue()) === 'For the role only', await acts())
+      }
+      await field.press('Enter')
+      check('the second sends to the local session by name', JSON.stringify(await acts()) ===
+        JSON.stringify([{ action: 'send', role: 'architecture', text: 'For the role only', local: true, generation: 1 }]), await acts())
+      await context.close()
+    })
+
+    // A draft for one local session is asked about again once another replaces it.
+    await part('Replaced session', async () => {
+      for (const way of ['Return', 'Send']) {
+        const { page, context } = await open(browser, { crew: crewOf({ ...states.released, local: true, generation: 1 }), reply: { ok: true } })
+        await visit(page)
+        const field = page.locator('textarea[data-crew-composer=architecture]'), button = page.locator('button[data-crew-action=send]')
+        const go = () => way === 'Return' ? field.press('Enter') : button.click()
+        const acts = () => page.evaluate(() => window.__crew.acts)
+        await field.fill('For the first one')
+        await page.evaluate(v => window.__crew.set(v), crewOf(arch({ status: 'stopped', composer: 'stopped', running: false, hosted: true })))
+        await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').disabled)
+        await page.evaluate(v => window.__crew.set(v), crewOf({ ...states.released, local: true, generation: 2 }))
+        await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').dataset.crewTarget === 'local:2')
+        await go()
+        const said = await page.locator('[data-crew-said]').innerText()
+        check(`${way}: the first press keeps the words and says the session was replaced`, (await acts()).length === 0 &&
+          (await field.inputValue()) === 'For the first one' && said.includes('earlier local session'), said)
+        if (way === 'Return') await shoot(page, 'midnight-1440-replaced')
+        await go()
+        check(`${way}: the second goes to the new session by name`, JSON.stringify(await acts()) ===
+          JSON.stringify([{ action: 'send', role: 'architecture', text: 'For the first one', local: true, generation: 2 }]), await acts())
+        await context.close()
+      }
+    })
+
+    // The host refuses late, after the words were changed: who they are for stands.
+    await part('Late refusal', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready), reply: { refused: 'recipient' }, delay: 600 })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      const acts = () => page.evaluate(() => window.__crew.acts)
+      await field.fill('First words')
+      await field.press('Enter')
+      await field.fill('')
+      await field.fill('Newer words for the role')
+      await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent.includes('has changed'))
+      check('a late refusal leaves the newer words', (await field.inputValue()) === 'Newer words for the role', await field.inputValue())
+      await page.evaluate(v => window.__crew.set(v), crewOf({ ...states.released, local: true, generation: 1 }))
+      await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer=architecture]').dataset.crewTarget === 'local:1')
+      await field.press('Enter')
+      const said = await page.locator('[data-crew-said]').innerText()
+      check('and they still don’t pass to the local session on one press', (await acts()).length === 1 &&
+        said.includes('would now go to the local session'), { said, acts: await acts() })
       await context.close()
     })
 

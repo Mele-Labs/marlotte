@@ -41,7 +41,7 @@ export type CrewRole = {
   offline?: boolean
   conversation?: number
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
-  name: string; title: string; since?: string; status: string; notice?: string; composer?: string
+  name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean
   earlier?: boolean; reviews?: CrewReviews
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
@@ -84,6 +84,7 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   nobody: ['ring', 'muted', 'Nobody holds this'],
   stopped: ['ring', 'muted', 'Stopped'],
   starting: ['running', 'ink-2', 'Starting'],
+  checking: ['running', 'ink-2', 'Checking the role'],
   working: ['running', 'ink-2', 'Working'],
   stopping: ['running', 'ink-2', 'Stopping'],
   idle: ['idle', 'ink-2', 'Waiting for your message'],
@@ -94,6 +95,8 @@ const glyphs: Record<string, [Icon, Tone, string]> = {
   'not-held': ['blocked', 'muted', "Doesn't hold the role"],
   held: ['blocked', 'muted', 'Held by another session'],
   given: ['blocked', 'muted', 'Given to another session'],
+  released: ['blocked', 'muted', 'No longer holds the role'],
+  ended: ['blocked', 'muted', 'No longer holds the role'],
   engine: ['blocked', 'muted', 'Engine not reached'],
   interrupted: ['blocked', 'muted', 'Interrupted'],
 }
@@ -141,12 +144,14 @@ const act = (action: string, role: string, words: string, primary = false, extra
 const atStates = new Set(['lost', 'interrupted', 'given', 'didnt-start', 'stopped', 'may-still-run'])
 function stateTime(role: CrewRole, now: Date): string {
   // Local session start time cannot date an external assignment.
-  if (role.status === 'held' || role.status === 'nobody') return ''
+  if (['held', 'nobody', 'released', 'ended'].includes(role.status)) return ''
   const t = role.status === 'interrupted' ? role.interruptedAt ?? role.since : role.since
   const said = when(t, now)
   return said ? `${atStates.has(role.status) ? 'at' : 'since'} ${said}` : ''
 }
 
+// A running session that isn't the role's holder.
+const roleLost = new Set(['held', 'given', 'released', 'ended', 'not-held'])
 type Notice = { title: string; body: string; actions: string; note?: string }
 function notice(role: CrewRole): Notice | undefined {
   const t = e(role.title), n = role.name
@@ -156,8 +161,10 @@ function notice(role: CrewRole): Notice | undefined {
     title: `${t} may still be running`,
     body: 'Marlotte needs to confirm the previous session has stopped. Resume checks again before continuing your conversation.',
     actions: act('resume', n, 'Resume', true) }
-  if (role.hosted && role.running && ['held', 'given', 'not-held'].includes(role.notice ?? '')) return {
-    title: `This session doesn't hold ${t}`, body: 'Stop this session before requesting the role again.', actions: '' }
+  if (role.hosted && role.running && roleLost.has(role.notice ?? '')) return {
+    title: role.notice === 'given' ? `${t} moved to another session`
+      : role.notice === 'released' || role.notice === 'ended' ? `This session no longer holds ${t}` : `This session doesn't hold ${t}`,
+    body: (role.notice === 'ended' ? "Marlotte can't confirm who holds it now. " : '') + 'Stop this session before requesting the role again.', actions: '' }
   // Trusted main owns the review. Never derive menu instructions from a display title.
   const review = role.name === 'first-mate' ? 'First mate' : role.name === 'engineer' ? 'Engineer' : undefined
   if (role.hosted && review && role.notice === 'claim') return {
@@ -185,6 +192,9 @@ function notice(role: CrewRole): Notice | undefined {
     case 'given': return { title: `${t} moved to another session`,
       body: `Marlotte stopped this session's turn when the role moved. You can still talk to it, but the Engine won't take its work as ${t}.`,
       actions: act('claim', n, `Move ${t} here`), note: move }
+    case 'released': case 'ended': return { title: `This session no longer holds ${t}`,
+      body: `${role.notice === 'ended' ? "Marlotte can't confirm who holds it now. " : ''}You can still talk to it, but the Engine won't take its work as ${t}.`,
+      actions: act('claim', n, `Ask to hold ${t}`), note: confirm }
     case 'engine': return { title: "The Engine wasn't reached",
       body: `${t} can talk but can't record anything, and nothing is saved to send later.`,
       actions: act('retry', n, 'Try again') }
@@ -294,6 +304,7 @@ function item(i: CrewItem, role: CrewRole, now: Date): string {
 const placeholders: Record<string, (t: string) => string> = {
   nobody: t => `Start ${t} to send a message`,
   starting: t => `${t} is starting`,
+  checking: t => `Checking who holds ${t}`,
   stopping: t => `${t} is stopping`,
   busy: t => `${t} is working`,
   'may-still-run': () => 'Try stopping again before sending a message',
@@ -302,9 +313,14 @@ const placeholders: Record<string, (t: string) => string> = {
   interrupted: () => 'Resume to send a message',
   stopped: () => 'Resume to send a message',
 }
-function localTarget(role: CrewRole): boolean {
-  return ['held', 'given', 'not-held'].includes(role.notice ?? '') ||
-    ['held', 'given', 'not-held'].includes(role.status) || role.assignment === 'vacant' && !!role.running
+export function localTarget(role: CrewRole): boolean {
+  return !!role.local || roleLost.has(role.notice ?? '') || roleLost.has(role.status) || role.assignment === 'vacant' && !!role.running
+}
+
+// Who words written now are for: the role, or this one local session. A session
+// that replaces it is another recipient.
+export function crewTarget(role: CrewRole): string {
+  return localTarget(role) ? `local:${role.generation ?? ''}` : 'role'
 }
 
 export function crewPlaceholder(role: CrewRole): string {
@@ -351,11 +367,12 @@ function reviews(role: CrewRole, now: Date): string {
 }
 
 // The one composer a role has. The desktop reads the words from the first field in the
-// page for that role, so Home and the role's page never hold one at the same time.
+// page for that role, so Home and the role's page never hold one at the same time. It
+// also reads who the field says the words go to, and refuses a send to anyone else.
 export function crewComposer(role: CrewRole, said = ''): string {
   const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = role.composer !== undefined
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
-    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" placeholder="${e(crewPlaceholder(role))}"${off ? ' disabled' : ''}></textarea>`
+    + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role))}"${off ? ' disabled' : ''}></textarea>`
     + act('send', n, icon('send'), false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
     + `<p data-crew-said role="status">${e(said)}</p></form>`
 }

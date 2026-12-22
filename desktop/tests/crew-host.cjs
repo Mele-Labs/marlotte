@@ -411,7 +411,7 @@ function scripted() {
       send: async () => ({ ok: true }),
       answer(id, b) { f.answers.push([id, b]); return Promise.resolve(f.reply(id, b)) },
       stop: async () => { f.pid = undefined; f.state = 'stopped' },
-      check: async () => 'bound',
+      check: async () => 'bound', recheck: async () => 'bound',
       retired: 0,
       retire() { if (f.state !== 'failed') return { refused: 'state' }; f.retired += 1; f.state = 'stopped'; f.reason = undefined; return { ok: true } },
       // As the real one: an end leaves no child, and failed when it may still run.

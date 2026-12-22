@@ -13,6 +13,7 @@ const ORIGIN = 'https://development.test/'
 const [src, shots] = process.argv.slice(2)
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: mission-press.cjs <staged src> [render folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
+const preload = fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8')
 
 const at = '2026-12-16T21:30:00Z', by = { level: 'recorded', by: 'first-mate', agent: true, at }
 const hostile = '"><img src=x onerror="window.__hit=1">'
@@ -56,7 +57,17 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  await context.addInitScript(({ journal, refuse, view, theme }) => {
+  await context.addInitScript(({ journal, refuse, view, theme, preload }) => {
+    // The real preload stands between the page and the fake host, so a press here
+    // passes the same one-use permit the app's does.
+    const permitted = host => {
+      let api
+      new Function('require', 'process', preload)(() => ({
+        contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
+        ipcRenderer: { invoke: (channel, r) => channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
+      }), { argv: ['--operator-view', '--journal-view'] })
+      return { ...host, act: api.crew.act }
+    }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }
     let profile = { schema: 1, revision: 0, application: {}, device: {} }
@@ -78,7 +89,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
       ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
-  }, { journal, refuse, view, theme })
+    if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
+  }, { journal, refuse, view, theme, preload })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -176,6 +188,34 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
       await field.fill('Again'); await page.locator('[data-home-ask] [data-crew-action=send]').click()
       await page.waitForFunction(() => window.__press.acts.length === 2); check('the button sends too', true)
+      const button = page.locator('[data-home-ask] [data-crew-action=send]')
+      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 1 } : r) }) })
+      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').placeholder.includes('local session'))
+      check('Home’s field, label and target name the local session together', JSON.stringify(await field.evaluate(el => [el.labels[0].textContent, el.dataset.crewTarget])) === JSON.stringify(['Message local session', 'local:1']))
+      await field.fill('For this session')
+      const sentTo = async () => (await pressed(page)).acts
+      // The field says one recipient and the page asks for the other: neither way out sends.
+      for (const [way, go] of [['Return', () => field.press('Enter')], ['Send', () => button.click()]]) {
+        await field.evaluate(el => {
+          el.dataset.crewTarget = el.dataset.crewTarget === 'role' ? 'local:1' : 'role'
+          el.form.querySelector('[data-crew-said]').textContent = ''
+        })
+        await go()
+        await page.waitForFunction(() => document.querySelector('[data-home-ask] [data-crew-said]').textContent === 'Not sent. Try again.')
+        check(`${way} is refused when the field shows another recipient`, (await sentTo()).length === 2 && (await field.inputValue()) === 'For this session', await sentTo())
+      }
+      await button.click()
+      await page.waitForFunction(() => window.__press.acts.length === 3)
+      check('Home sends to the local session it names', JSON.stringify((await sentTo())[2]) === JSON.stringify({ action: 'send', role: 'first-mate', text: 'For this session', local: true, generation: 1 }), await sentTo())
+      // Another local session in its place is another recipient: one press says so.
+      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').value === '')
+      await field.fill('For the first one')
+      await page.evaluate(() => { const p = window.__press; p.setCrew({ ...p.crew, roles: p.crew.roles.map(r => r.name === 'first-mate' ? { ...r, local: true, generation: 2 } : r) }) })
+      await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').dataset.crewTarget === 'local:2')
+      await button.click()
+      const replaced = await page.locator('[data-home-ask] [data-crew-said]').innerText()
+      check('Home keeps a draft from the session that replaced its own', (await sentTo()).length === 3 && (await field.inputValue()) === 'For the first one' && replaced.includes('earlier local session'), replaced)
       const off = { ...crew, roles: [crewRole('first-mate', 'First mate', 'stopped', { composer: 'stopped' })] }
       await page.evaluate(v => window.__press.setCrew(v), off)
       await page.waitForFunction(() => document.querySelector('[data-home-ask] textarea').disabled)
