@@ -685,3 +685,17 @@ test('historical evidence is inert text and stale judgments are hidden', () => {
     assert.match(stale,/Full history unavailable/)
   }
 })
+
+test('a Voyage shows a linked crew answer, separate from approval and scoped to its own work', () => {
+  const crewReview={voyage:'v',connected:true,question:'Check <original>',replies:[]}
+  assert.match(journalHTML(view({crewReview})), /Awaiting reply/)
+  crewReview.replies.push({text:'Verified <script>',original:false})
+  const html=journalHTML(view({crewReview}))
+  assert.match(html,/Answered/)
+  assert.match(html,/Engineer · Different session/)
+  assert.match(html,/Verified &lt;script&gt;/)
+  assert.match(html,/Check &lt;original&gt;/)
+  for (const over of [{lost:'unreachable'}, {partial:true}, {omitted:1}, {voyage:{slug:'other',status:'open',title:'Other',recorded:at}}])
+    assert.doesNotMatch(journalHTML(view({crewReview,...over})),/data-review-thread/)
+  assert.match(journalHTML(view({crewReview:{...crewReview,connected:false}})),/Disconnected · Last update/)
+})

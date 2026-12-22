@@ -62,6 +62,7 @@ export type JournalView =
       state: 'ready'
       read: string
       workKey?: string
+      crewReview?: { voyage: string; connected: boolean; question: string; replies: { text: string; original: boolean }[] }
       lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
@@ -1101,6 +1102,20 @@ function changeStatus(v: Ready, s: Step) {
   return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.behavior && c.behavior!=='skipped' ? ' · ' + score(c.behavior.after) + ' visibility checks passed' : c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
+function crewReview(v: Ready): string {
+  const review = v.crewReview
+  if (!review || review.voyage !== v.voyage.slug || v.lost || v.partial || v.omitted) return ''
+  const replies = review.replies
+  const status = !review.connected ? 'Disconnected · Last update' : replies.length ? 'Answered' : 'Awaiting reply'
+  const line = (role: string, title: string, text: string) =>
+    `<div data-review-line>${face(role)}<div><strong>${title}</strong><p>${e(text)}</p></div></div>`
+  return `<section data-review-thread aria-label="Crew conversation">
+    <div data-review-heading><h2>Crew conversation</h2><span role="status" data-online="${review.connected}">${status}</span></div>
+    ${line('first-mate', 'First mate', review.question)}
+    <div role="log" aria-label="Replies">${replies.map(r => line('engineer', r.original ? 'Engineer' : 'Engineer · Different session', r.text)).join('')}</div>
+  </section>`
+}
+
 function contact(v: Ready, step?: Step): string {
   if (!v.workKey || v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return ''
   const target = step ?? (v.steps.length === 1 ? v.steps[0] : undefined)
@@ -1260,6 +1275,7 @@ export function journalHTML(v: JournalView | null): string {
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
       ${pastRecord(v)}
       ${visuals(v)}
+      ${crewReview(v)}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
