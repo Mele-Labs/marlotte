@@ -14,6 +14,8 @@ use super::super::{authority, sha256_hex};
 use super::*;
 use crate::Engine;
 
+mod composer;
+
 // ---------------------------------------------------------------------------------------------------------------
 // The proposed operation
 
@@ -99,8 +101,8 @@ fn check_expected(db: &Connection, thread: &str, expected: &Expected) -> Result<
 // ---------------------------------------------------------------------------------------------------------------
 // The disposable store
 
-const SHIP: &str = "fixture";
-const VOYAGE: &str = "sample-voyage";
+const SHIP: &str = "marlotte";
+const VOYAGE: &str = "review";
 const OWNER: &[u8] = b"temporary fixture owner";
 
 struct Fixture {
@@ -182,15 +184,14 @@ impl Fixture {
     }
 
     /// Who holds `engineer`, read from the shipped roster as a composer would.
-    fn roster(&self) -> (Value, Value) {
+    fn seat(&self) -> Value {
         let roster = self.ok(&self.owner, "crew.roles", json!({"scope":{"ship":SHIP}}), "");
-        let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap();
-        (seat["holder"]["binding"].clone(), seat["holder"]["epoch"].clone())
+        roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap().clone()
     }
 
     fn expected(&self) -> Value {
-        let (binding, epoch) = self.roster();
-        json!({"ship":SHIP,"voyage":VOYAGE,"role":"engineer","binding":binding,"epoch":epoch})
+        let holder = &self.seat()["holder"];
+        json!({"ship":SHIP,"voyage":VOYAGE,"role":"engineer","binding":holder["binding"],"epoch":holder["epoch"]})
     }
 
     fn open(&self, scope: Value, with: Value) -> String {
@@ -419,7 +420,8 @@ fn a_thread_or_holder_other_than_the_one_shown_refuses_the_post() {
     let scope = json!({"ship":SHIP,"voyage":VOYAGE});
     let engineer = json!({"ship":SHIP,"role":"engineer"});
 
-    let (binding, epoch) = f.roster();
+    let holder = f.seat()["holder"].clone();
+    let (binding, epoch) = (holder["binding"].clone(), holder["epoch"].clone());
     for (n, (field, value, reason)) in [
         ("ship", json!("elsewhere"), "wrong_scope"),
         ("voyage", json!("other-voyage"), "wrong_scope"),
