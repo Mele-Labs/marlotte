@@ -52,7 +52,7 @@ enum Active {
 }
 
 pub struct Window {
-    client: Approvals,
+    client: std::sync::Arc<Approvals>,
     active: Option<Active>,
 }
 
@@ -240,6 +240,11 @@ impl Approvals {
 
 impl Window {
     pub fn new(client: Approvals) -> Self {
+        Self::enrolled(std::sync::Arc::new(client))
+    }
+
+    /// Share only the enrolled client. Each window retains its own selection and tickets.
+    pub fn enrolled(client: std::sync::Arc<Approvals>) -> Self {
         Self {
             client,
             active: None,
@@ -392,6 +397,16 @@ impl Window {
         ticket: Ticket,
         button: NativeButton,
     ) -> Result<Option<Outcome>, Outcome> {
+        self.finish_guarded(ticket, button, || Ok(())).await
+    }
+
+    /// Recheck the enrolled desktop after all async reads and just before sending.
+    pub async fn finish_guarded(
+        &mut self,
+        ticket: Ticket,
+        button: NativeButton,
+        dispatch: impl FnOnce() -> Result<(), Outcome>,
+    ) -> Result<Option<Outcome>, Outcome> {
         if !matches!(self.active, Some(Active::Compare(id,_,_)) if id == ticket) {
             return Err(Outcome::Changed);
         }
@@ -415,7 +430,9 @@ impl Window {
                 return Err(Outcome::Changed);
             }
         }
-        Ok(Some(self.client.answer(*claim, choice).await))
+        Ok(Some(
+            self.client.answer_guarded(*claim, choice, dispatch).await,
+        ))
     }
 
     pub fn outstanding(&self) -> Result<Vec<String>, Outcome> {

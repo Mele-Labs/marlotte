@@ -471,3 +471,74 @@ test('Crew connections reports only role status and cannot approve or identify a
   await click()
   assert.equal(shown.length,before+1)
 })
+
+function externalReview(t) {
+  const { config } = fixture(t)
+  const target = () => Object.assign(new (require('node:events').EventEmitter)(), { isDestroyed: () => false })
+  const window = Object.assign(target(), { webContents: target() })
+  const f = { window, shown: [], answers: [], enrolled:true, response:1, result:'allowed',
+    prompt:{ship:config.ship, role:'engineer', ticket:7, code:'ABCD-1234', rehearsal:false,
+      session:['Provider','Tool','My session'], expires:'2099-12-22T18:00:00Z'} }
+  const runtime = require('../crew-runtime.cjs').connect({ ...config, crew:config }, {
+    prepare:assert.fail, matches:()=>f.enrolled,
+    messagingConnections:async()=>({ship:config.ship, supported:true, firstMate:'held', engineer:'reviewable'}),
+    reviewMessaging:async role=>{assert.equal(role,'engineer');return f.prompt},
+    answerMessaging:async (ticket,confirmed)=>{ f.answers.push([ticket,confirmed]);return f.result },
+  }, async (_,opts)=>{
+    f.shown.push(opts)
+    if (opts.buttons[0] === 'Close') return {response:1}
+    if (opts.buttons[0] === 'Cancel') { f.during?.();return {response:f.response} }
+    return {response:0}
+  })
+  t.after(()=>runtime.stop())
+  f.click = runtime.menu(()=>window).submenu.find(item=>item.label==='Crew connections…').click
+  return f
+}
+
+test('external assignment explicitly compares the code and explains what the role can access', async t => {
+  const f = externalReview(t)
+  await f.click()
+  assert.deepEqual(f.answers,[[7,true]])
+  const [summary, review, result] = f.shown
+  assert.match(review.message,/Assign Engineer on demo to this outside session/)
+  for (const text of ['vacant','ABCD-1234','unverified','My session','2099','earlier messages',
+    'across this Ship','notifications only','messaging only','billing']) assert.ok(review.detail.includes(text),text)
+  assert.equal(review.defaultId,0)
+  assert.equal(review.cancelId,0)
+  assert.deepEqual(review.buttons,['Cancel','Codes match · Assign role'])
+  assert.doesNotMatch(JSON.stringify([summary,result]),/ABCD-1234|My session/)
+  assert.match(result.message,/delivery has not been checked/)
+})
+
+test('invalid external review, navigation, cancellation and scope loss consume the ticket without approving', async t => {
+  for (const patch of [{role:'first-mate'},{ship:'other'},{rehearsal:true},{rehearsal:null},{code:'ZZZZ-0000'},
+    {expires:'not a time'}, {session:['Provider','Tool','bad\nlabel']}, {session:['Provider','Tool','\u202etext']}]) {
+    const f = externalReview(t)
+    Object.assign(f.prompt,patch)
+    await f.click()
+    assert.deepEqual(f.answers,[[7,false]])
+    assert.ok(!f.shown.some(x=>x.buttons.includes('Cancel')))
+  }
+  for (const change of [f=>f.response=0,f=>f.window.emit('closed'),f=>f.enrolled=false,
+    f=>f.window.webContents.emit('did-start-navigation')]) {
+    const f = externalReview(t)
+    f.during = ()=>change(f)
+    await f.click()
+    assert.deepEqual(f.answers,[[7,false]])
+  }
+})
+
+test('expiry while comparing and a lost result do not grant twice or report success', async t => {
+  const f = externalReview(t)
+  t.mock.timers.enable({apis:['Date'],now:Date.parse(f.prompt.expires)-1000})
+  f.during = ()=>t.mock.timers.tick(1001)
+  await f.click()
+  assert.deepEqual(f.answers,[[7,false]])
+  assert.match(f.shown.at(-1).message,/expired.*No approval sent/)
+  const uncertain = externalReview(t)
+  uncertain.prompt.expires = null
+  uncertain.result = 'refresh'
+  await uncertain.click()
+  assert.deepEqual(uncertain.answers,[[7,true]])
+  assert.match(uncertain.shown.at(-1).message,/uncertain.*Check role decisions/)
+})

@@ -12,7 +12,7 @@ async function run() {
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
-  let committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
+  let moveRepo, committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -45,6 +45,10 @@ async function run() {
       assert.equal(op,'authority.requests')
       assert.equal(input.ship,ship)
       assert.ok(input.state === null || input.state === 'pending')
+      if (moveRepo && input.state === null) {
+        fs.renameSync(repo,repo+'.held')
+        moveRepo = false
+      }
       result = {as_of:'2026-12-21T00:00:00Z',requests:[current.card]}
     }
     const body = JSON.stringify({ok:true,result,receipt:{op,v,id:'rc_fixture',at:'2026-12-21T00:00:00Z',
@@ -171,6 +175,18 @@ async function run() {
       console.log('PASS',dialog.detail.split('\n').join(' / '))
     }
     legacy = false
+    // Invalidate the enrolled roots during the last asynchronous request lookup.
+    // No bind may leave native code, even if the displayed claim is unchanged.
+    calls.length = 0
+    current = rows[2]
+    lose = false
+    moveRepo = true
+    respond = opts => opts.buttons.length === 2 ? 1 : 0
+    await click()
+    assert.equal(moveRepo,false)
+    fs.renameSync(repo+'.held',repo)
+    assert.equal(calls.includes('crew.bind'),false,'bind after enrollment loss')
+    console.log('PASS enrollment lost during final request lookup')
     for (const mode of ['cancel','changed','approve','lost']) {
       current = mode === 'lost' ? rows[3] : rows[2]
       lose = mode === 'lost'

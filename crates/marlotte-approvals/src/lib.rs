@@ -338,6 +338,15 @@ impl Approvals {
     /// Reserve before preflight so even a suspended second window cannot
     /// send on the basis of an earlier read. No recovery path calls answer.
     pub async fn answer(&self, claim: Claim, choice: Choice) -> Outcome {
+        self.answer_guarded(claim, choice, || Ok(())).await
+    }
+
+    async fn answer_guarded(
+        &self,
+        claim: Claim,
+        choice: Choice,
+        dispatch: impl FnOnce() -> Result<(), Outcome>,
+    ) -> Outcome {
         if matches!(choice, Choice::Compare(_)) && !claim.can_bind() {
             return Outcome::ReviewRequired;
         }
@@ -354,7 +363,7 @@ impl Approvals {
             },
             Choice::Decline => Submission::Decide(Answer::Declined),
         };
-        self.submit(shown, choice, || Ok(())).await
+        self.submit(shown, choice, dispatch).await
     }
 
     async fn submit(

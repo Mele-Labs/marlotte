@@ -15,6 +15,9 @@ compile_error!("the crew addon needs --cfg crew_messaging");
 #[cfg(all(feature = "disposable-desktop", not(debug_assertions)))]
 compile_error!("a test addon has no release build");
 
+#[cfg(all(feature = "messaging-review", feature = "disposable-desktop"))]
+compile_error!("connection review requires a sealed non-disposable build");
+
 mod credential;
 use marlotte_approvals::Approvals;
 use marlotte_crew_bridge::{install_desktop, NativeCrew};

@@ -18,6 +18,8 @@ unsafe_code = "forbid"
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(crew_messaging)"] }
 
 [features]
+# Off by default. For a separately reviewed, sealed build only.
+messaging-review = ["marlotte-crew-bridge/messaging-review"]
 # scripts/check-opener-native only. The addon then opens a disposable fixture and never the dogfood
 # home, and has no release build.
 disposable-desktop = ["marlotte-approvals/disposable-desktop"]

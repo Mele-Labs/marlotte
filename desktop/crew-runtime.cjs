@@ -191,7 +191,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       lines.push('An assignment doesn’t confirm that messaging is ready.')
     if (!snapshot.supported) lines.push('This Engine can’t verify messaging permissions.')
     const choices = []
-    if (ship === 'fixture' && typeof native.reviewMessaging === 'function' &&
+    if (typeof native.reviewMessaging === 'function' &&
         typeof native.answerMessaging === 'function') {
       if (snapshot.firstMate === 'reviewable') choices.push(['first-mate','First mate'])
       if (snapshot.engineer === 'reviewable') choices.push(['engineer','Engineer'])
@@ -209,20 +209,51 @@ function connect(journal, native, show = (win, options) => require('electron').d
     try {
       if (!valid() || prompt.ship !== ship || prompt.role !== role ||
           !Number.isSafeInteger(prompt.ticket) || prompt.ticket < 1 ||
-          typeof prompt.code !== 'string' || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(prompt.code)) return 'dismissed'
-      const match = await display(win, { message: 'Test connection · ' + label + ' on ' + ship,
-        detail: 'Compare with the code in the session you chose.\n\n' + prompt.code +
-          '\n\nThis tests messaging across the entire Ship. No live session will connect.',
-        buttons: ['Cancel','Codes match'], defaultId: 0, cancelId: 0, signal })
+          typeof prompt.code !== 'string' || !/^[A-F0-9]{4}-[A-F0-9]{4}$/.test(prompt.code) ||
+          typeof prompt.rehearsal !== 'boolean' || (prompt.rehearsal && ship !== 'fixture')) return 'dismissed'
+      const test = prompt.rehearsal
+      const expires = prompt.expires
+      if (expires !== null && (typeof expires !== 'string' ||
+          !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(expires) ||
+          !Number.isFinite(Date.parse(expires)))) throw Error('Invalid expiry')
+      const expired = async () => {
+        await display(win, { message: 'Request expired. No approval sent.', buttons: ['OK'], signal })
+        return 'dismissed'
+      }
+      if (expires && Date.parse(expires) <= Date.now()) return await expired()
+      // Session-supplied names are display hints only. Never format them as trusted instructions.
+      if (!Array.isArray(prompt.session) || prompt.session.length !== 3 ||
+          !prompt.session.every(s => typeof s === 'string' && /^[\p{L}\p{N} ._@/-]{1,64}$/u.test(s) && s.trim()))
+        throw Error('Invalid session labels')
+      const details = [
+        'This role is vacant. Compare the code with the outside session you chose.',
+        prompt.code,
+        'Session details supplied by the requester (unverified) · ' + prompt.session.join(' · '),
+        expires ? 'Request expires ' + new Date(expires).toLocaleString(undefined, {
+          year:'numeric', month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit', timeZoneName:'short',
+        }) : 'A new request replaces this one.',
+        test ? 'This tests messaging across the entire Ship. No live session will connect.'
+          : 'This session can read earlier messages and send messages in the role’s threads across this Ship. Voyage filters limit notifications only.',
+      ]
+      if (!test) details.push('Approval grants messaging only. It doesn’t start a session or confirm delivery or billing.')
+      const match = await display(win, { message: test ? 'Test connection · ' + label + ' on ' + ship
+        : 'Assign ' + label + ' on ' + ship + ' to this outside session?',
+        detail: details.join('\n\n'), buttons: ['Cancel',test ? 'Codes match' : 'Codes match · Assign role'],
+        defaultId: 0, cancelId: 0, signal })
       if (!valid() || match?.response !== 1) return 'cancelled'
+      if (expires && Date.parse(expires) <= Date.now()) return await expired()
       const result = await submit(() => {
         submitted = true
         return native.answerMessaging(prompt.ticket,true)
       })
       if (valid()) {
-        const message = result === 'allowed' ? 'Test messaging approved for ' + label + '. No live session connected.'
-          : result === 'changedHolder' ? 'Test session changed. No approval sent.'
-          : 'Test outcome uncertain. Check the test record before retrying.'
+        const message = result === 'allowed'
+          ? (test ? 'Test messaging approved for ' + label + '. No live session connected.'
+            : label + ' assigned. Message delivery has not been checked.')
+          : result === 'changedHolder'
+            ? (test ? 'Test session changed. No approval sent.' : 'Session changed. Review the current request.')
+            : (test ? 'Test outcome uncertain. Check the test record before retrying.'
+              : 'Connection uncertain. Check role decisions before trying again.')
         await display(win, { message, buttons: ['OK'], signal })
       }
       return 'dismissed'

@@ -10,6 +10,7 @@ description = "Main-process Node bindings for the desktop crew host"
 workspace = true
 
 [features]
+messaging-review = []
 messaging-rehearsal = []
 default = []
 node = ["dep:napi", "dep:napi-derive", "dep:serde_json", "dep:marlotte-approvals", "dep:marlotte-engine-client", "dep:marlotte-engine-api"]
