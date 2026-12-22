@@ -301,7 +301,7 @@ function suiteEvidence(s?: Replay): string {
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') + '</section>'
 }
 
-function fileEvidence(a: Assignment): string {
+function fileEvidence(a: Assignment, compact = false): string {
   const files = a.handback?.refs.filter(r => r.kind === 'file') ?? []
   if (files.length < 2) return ''
   const matches = files.filter(r => r.hash === 'matches').length
@@ -330,6 +330,19 @@ function fileEvidence(a: Assignment): string {
           (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
   })
   const run = a.files?.run
+  const excluded = groups.get('')?.length ?? 0
+  const stale = current.filter(c => c.refs.some(r => r.kind === 'file' && r.hash !== 'matches')).length
+  const failed = current.filter(c => c.exit !== 0).length
+  const count = current.length
+  const checks = (failed ? failed + ' of ' + count + ' checks failed' : !count ? 'No checks for this revision'
+    : stale ? 'Evidence changed or missing' : count === 1 ? '1 check passed' : count + ' checks passed') +
+    (stale ? ' · ' + stale + (stale === 1 ? ' check needs fresh evidence' : ' checks need fresh evidence') : '')
+  const gap = excluded ? ' · ' + excluded + (excluded === 1 ? ' file without a linked check' : ' files without a linked check') : ''
+  if (compact) return '<section data-file-review data-work-proof><details data-evidence="files-' + e(a.entry) + '">' +
+    '<summary>Recorded results · ' + checks + gap + '</summary>' + lists.join('') + '</details>' +
+    '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
+    ' files match the record</p>' +
+    (a.files ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files and logs again</button><small>Compares saved files and logs. Tests are not rerun.</small>' : '') + '</section>'
   return suiteEvidence(a.files?.suites) + '<section data-file-review><h3>' + (a.files?.suites ? 'Files cited by each test suite' : 'Files by recorded check') + '</h3>' +
     '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
     ' match the recorded version</p>' +
@@ -343,7 +356,7 @@ function evidence(a: Assignment, then = '', earlier = false, recorded = false): 
   const id = e(`evidence-${a.entry}`)
   const state = earlier ? meta([verification(a), standing(a).waiting ? '<span data-acceptance>Awaiting acceptance</span>' : '']) : ''
   return `<section data-evidence="${e(a.entry)}"${earlier ? ' data-prior' : ''} aria-labelledby="${id}"><h2 id="${id}" tabindex="-1">${earlier ? 'Earlier result' : h ? 'What the crew reported' : 'Evidence'}</h2>
-    ${earlier ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
+    ${earlier ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state ? `<p data-verification>${state}</p>` : ''}
     ${receipts(a, recorded, !earlier)}
     ${then}
@@ -901,7 +914,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${s.outcome ? '<section data-requirement><h2>Required outcome</h2><p class="voyage-goal">' + e(s.outcome) + '</p></section>' : ''}
     ${lostLine(v)}
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
-    ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
+    ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
     ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
@@ -1005,7 +1018,8 @@ export function journalHTML(v: JournalView | null): string {
     status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
   const review = complete && steps === 1 ? v.steps[0].assignment : undefined
   const replay = review?.files?.suites
-  const inline = replay && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
+  const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
+  const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : ''}${e(s.title)}${icon('chev')}</button>
     <span>${s.assignment ? holder(s.assignment.holder) : 'In progress'}</span>${changeStatus(v,s)}</div>`).join('') : ''
@@ -1019,8 +1033,10 @@ export function journalHTML(v: JournalView | null): string {
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : replay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <div data-columns>
       ${open.length && !inline ? requests : ''}
-      ${replay ? `<section data-progress-view data-inline-review><h2>What changed</h2>
-        <p>${e(review?.handback?.outcome ?? '')}</p>${suiteEvidence(replay)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
+      ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
+        <p>${e(report.handback!.outcome)}</p>
+        <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
+        ${replay ? suiteEvidence(replay) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline ? '' : requests}

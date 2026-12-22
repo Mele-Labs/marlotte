@@ -2395,7 +2395,7 @@ function voyageComposer(port: CrewPort) {
         const box = document.createElement('section')
         box.dataset.voyageChat = ''
         box.setAttribute('aria-label','Ship conversation')
-        box.innerHTML = '<header><span data-recipient-art></span><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent Ship messages"></div>'
+        box.innerHTML = '<header><span data-recipient-art></span><label for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent Ship messages"></div>'
         const pick = box.querySelector('select')!
         if (!r) pick.add(new Option('Choose crew…',''))
         for (const other of ready) {

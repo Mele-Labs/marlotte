@@ -133,6 +133,8 @@ function checker(repo) {
     } catch { return 'missing' }
   }
   // A file in the bound repository is shown by its path inside it.
+  // The actual digest stays in the main process, including for a mismatch.
+  check.observed = ref => [ref.hash, ['matches','changed'].includes(ref.hash) ? cache.get(ref.id)?.sha : undefined]
   check.forget = ids => { for (const id of ids) cache.delete(id) }
   check.label = ref => ref.kind === 'file' && root && ref.id.startsWith(root + sep) ? ref.id.slice(root.length + 1) : undefined
   return check
@@ -521,9 +523,12 @@ async function open(pkg, handle, broadcast, options = {}) {
         v.steps.filter(other => other.id === row.id).length !== 1) return
     const files = h.refs.filter(r => r.kind === 'file')
     if (files.length < 2 || !files.some(r => r.label && r.sha256)) return
+    // The result describes one exact set of citations. Re-read the supporting
+    // logs too, and retire the receipt if a check or its evidence changes.
+    const evidence = files.concat(a.checks.flatMap(c=>c.refs.filter(r=>r.kind==='file')))
     const ticket = 'files-' + digest(JSON.stringify([v.voyage.slug,v.revision,a.entry,h.entry,h.commits,
-      files.map(r => [r.id,r.sha256])]))
-    return { ticket, ids: files.map(r => r.id), hashes: files.map(r => r.hash) }
+      a.checks.map(c=>[c.entry,c.candidate,c.exit]),evidence.map(r => [r.id,r.sha256])]))
+    return { ticket, ids: [...new Set(evidence.map(r => r.id))], hashes: evidence.map(check.observed) }
   }
   function locateFiles(ticket) {
     if (view?.state !== 'ready') return
@@ -577,11 +582,12 @@ async function open(pkg, handle, broadcast, options = {}) {
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 }) ||
       !isDeepStrictEqual(eligibility(view), eligibility(next))
     view = next
-    if (lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)) lastFiles = undefined
+    const withdrawn = !!lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)
+    if (withdrawn) lastFiles = undefined
     const replayChanged = suites?.update()
     proof?.project(view)
     revalidate()
-    if (changed || replayChanged) broadcast('voyage-changed')
+    if (changed || replayChanged || withdrawn) broadcast('voyage-changed')
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
     timer = setTimeout(refresh, poll)

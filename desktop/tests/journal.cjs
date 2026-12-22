@@ -1292,3 +1292,41 @@ test('a Voyage message pins the reviewed assignment and refuses stale or offline
   assert.equal(await port.pinMessage(next),undefined)
   mode(''); fixture()
 })
+
+test('Voyage file evidence tracks supporting logs and retires old receipts when the check changes', async () => {
+  const log = join(repo,'saved-check.log')
+  fs.writeFileSync(log,'pass',{flag:'wx'})
+  const evidence = {kind:'file',id:log,sha256:sha('pass')}
+  const report = {...d1back,refs:r1back.refs.slice(0,2)}
+  const check = {...d1check,refs:[evidence,report.refs[0]]}
+  const load = c => fixture({entries:entries.map(x=>x===d1back?report:x===d1check?c:x)})
+  load(check); mode('')
+  const {port,read,handlers,changes}=await opened()
+  const page=()=>{
+    const v=read().journal
+    return journalHTML({...v,steps:[v.steps[1]]})
+  }
+  const ticket=read().journal.steps[1].assignment.files.ticket
+  const again=()=>handlers['journal-recheck']({},ticket)
+  try {
+    assert.match(page(),/1 check passed · 1 file without a linked check/)
+    assert.match(page(),/Assigned to .*Desktop implementer/)
+    assert.ok(await again())
+    assert.match(page(),/Recheck 1 · 1 of 2 files/)
+    fs.writeFileSync(log,'altered')
+    await port.refresh()
+    assert.doesNotMatch(page(),/Recheck 1|1 check passed/)
+    assert.match(page(),/1 check needs fresh evidence/)
+    assert.ok(await again())
+    const changesBefore=changes.length
+    fs.writeFileSync(log,'altered again')
+    await port.refresh()
+    assert.doesNotMatch(page(),/Recheck 1/)
+    assert.ok(changes.length > changesBefore)
+    assert.ok(await again())
+    load({...check,id:'ve_987'})
+    assert.equal(await again(),false)
+    assert.doesNotMatch(page(),/Recheck 1/)
+    assert.doesNotMatch(journalHTML({...read().journal,lost:'unavailable'}),/data-work-proof/)
+  } finally {fs.unlinkSync(log);fixture()}
+})
