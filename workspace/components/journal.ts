@@ -550,6 +550,11 @@ function accept(a: Assignment, title: string, sitting?: Record<string, Sitting>,
   </div>`
 }
 
+// Only steps with their own conversation need a way back to it.
+function stepTitle(s: Step, prefix = ''): string {
+  return s.messageKey ? `<span>${prefix}${e(s.title)}<small data-step-chat="${e(s.messageKey)}"></small></span>` : prefix + e(s.title)
+}
+
 // A plan row opens its step, where the step's evidence, its handback and Accept are.
 function row(s: Step, index: number, shared: string): string {
   const a = s.assignment
@@ -557,7 +562,7 @@ function row(s: Step, index: number, shared: string): string {
   const state = a ? verification(a) : ''
   return `<article data-step="${e(s.id)}" data-status="${e(s.status)}">
     <span class="step-number" aria-hidden="true">${index + 1}</span>
-    <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${e(s.title)}</button>
+    <div><button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${index + 1}, </span>${stepTitle(s)}</button>
       ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
       ${shared ? '' : `<p data-source>${a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from}</p>`}
       ${state ? `<p data-verification>${state}</p>` : ''}
@@ -1205,7 +1210,7 @@ export function reviewHTML(v: JournalView | null): string {
   // Earlier assignments follow the plan's steps. They have no step to open.
   const cards = [
     ...v.steps.map((s, n) => card(s.assignment,
-      `<button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${n + 1}, </span>${e(s.title)}</button>`, status(s))),
+      `<button type="button" data-open-step="${e(s.id)}"><span class="visually-hidden">Step ${n + 1}, </span>${stepTitle(s)}</button>`, status(s))),
     ...(v.earlier ?? []).map(x => card(x.assignment, e(x.title), x.retired ? { text: 'Not in the current plan', tone: 'quiet' } : undefined)),
   ].filter(Boolean)
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
@@ -1288,7 +1293,7 @@ export function journalHTML(v: JournalView | null): string {
   const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
   const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
-    <button type="button" data-open-step="${e(s.id)}">${steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : ''}${e(s.title)}${icon('chev')}</button>
+    <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
     ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${changeStatus(v,s)}</div>`).join('') : ''
   const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])

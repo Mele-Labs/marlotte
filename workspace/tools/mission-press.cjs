@@ -440,6 +440,7 @@ if (require.main === module) (async () => {
       }
       const mate = crewRole('first-mate', 'First mate', 'idle', {running:true, conversation:1, offline:true,
         assignment:{harness:'Offline test',label:'Ship'},thread:[
+          {kind:'role',text:'Different session',topic:{workKey:'compare',conversation:99}},
           ...exchange('overview','What’s left?','Engineer is checking both fixes. Neither has been reviewed yet.'),
           ...exchange('compare','What happens to an open diff?','It disappears when the assignment changes.'),
           ...exchange('stop','Can queued tests still start?','The queue stops before the next suite.')
@@ -453,6 +454,9 @@ if (require.main === module) (async () => {
       const messages = chat.locator('[data-exchange] p')
       await chat.locator('textarea').waitFor()
       check('overview shows only the whole Voyage exchange', await messages.count()===2 && (await messages.first().innerText()).includes('What’s left?'))
+      const hint = page.locator('[data-current-work] [data-step-chat=compare]')
+      check('step shows only the selected session’s message count',await hint.innerText()==='First mate · 2 messages')
+      check('step messages stay private until opened',!(await page.locator('[data-journal]').innerText()).includes('open diff'))
       await shoot(page,'scoped-overview')
       await page.locator('[data-current-work] [data-open-step=compare]').click()
       await page.locator('[data-view=step] [data-voyage-chat]').waitFor()

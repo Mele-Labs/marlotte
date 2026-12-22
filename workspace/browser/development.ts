@@ -2557,6 +2557,23 @@ function voyageComposer(port: CrewPort) {
     if (!selected.has(slug) && mate) selected.set(slug,key(mate))
     const to = selected.get(slug)
     const r = ready.find(r => key(r) === to)
+    // Count only messages this recipient would show on opening each step.
+    // This is local navigation, never a read acknowledgement.
+    const hints = host.closest('[data-journal]')?.querySelectorAll<HTMLElement>('[data-step-chat]')
+    if (hints?.length) {
+      const counts = new Map<string, number>()
+      if (r) for (const line of r.thread) {
+        if (line.kind !== 'you' && line.kind !== 'role') continue
+        const topic = line.topic
+        if (!topic || topic.conversation !== r.conversation) continue
+        counts.set(topic.workKey, (counts.get(topic.workKey) ?? 0) + 1)
+      }
+      for (const hint of hints) {
+        const n = counts.get(hint.dataset.stepChat!)
+        const label = r && n ? `${r.title} · ${n} ${n === 1 ? 'message' : 'messages'}` : ''
+        if (hint.textContent !== label) hint.textContent = label
+      }
+    }
     const setup = vacantMate(view)
     const mates = rows.filter(x => x.name === firstMate)
     const blocked = mates.length === 1 ? heldSession(mates[0]) : undefined
