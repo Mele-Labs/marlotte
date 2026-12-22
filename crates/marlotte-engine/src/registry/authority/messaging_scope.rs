@@ -185,12 +185,52 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         assert_eq!(active[0]["capability"], "threads");
         assert_eq!(active[0]["scope"], "ship:fixture");
         assert_eq!(active[0]["mode"], "automatic");
-        call(
-            &owner,
-            "crew.bind",
-            json!({"claim":request["claim"],"code":request["code"]}),
-            &format!("bind-{label}"),
-        );
+        if label != "next-mate" && std::env::var("MARLOTTE_MENU_PIPE").as_deref() == Ok("1") {
+            // Permit the test menu to make the decision in this same disposable store.
+            // The owner identity is injected here, never sent to the child or socket.
+            use std::io::Write;
+            println!("\nMENU {name}");
+            println!("COMPARE {}", request["code"].as_str().unwrap());
+            let mut bound = false;
+            let mut advanced = false;
+            for _ in 0..32 {
+                std::io::stdout().flush().unwrap();
+                let mut line = String::new();
+                assert!(std::io::stdin().read_line(&mut line).unwrap() > 0);
+                if line.trim() == "advance" {
+                    assert!(bound);
+                    advanced = true;
+                    break;
+                }
+                let input: Call = serde_json::from_str(&line).unwrap();
+                assert_eq!(input.v, Some(1));
+                match input.op.as_str() {
+                    "crew.bind" => {
+                        assert!(!bound);
+                        assert_eq!(input.input["claim"], request["claim"]);
+                        assert_eq!(input.input["code"], request["code"]);
+                        assert_eq!(
+                            input.idempotency_key.as_ref().unwrap(),
+                            &format!("owner-card-{}", pending[0]["request"].as_str().unwrap())
+                        );
+                        bound = true;
+                    }
+                    "catalogue.list" | "crew.roles" | "authority.requests" => {}
+                    _ => panic!("unexpected menu operation"),
+                }
+                let reply = engine.dispatch(input, &owner);
+                assert!(reply.ok);
+                println!("RESULT {}", json!(reply));
+            }
+            assert!(advanced);
+        } else {
+            call(
+                &owner,
+                "crew.bind",
+                json!({"claim":request["claim"],"code":request["code"]}),
+                &format!("bind-{label}"),
+            );
+        }
         let role = Caller::presenting(Credential::Binding { token_sha256 }, Some(501));
         let denied = engine.dispatch(Call::new("voyage.list", json!({})), &role);
         assert!(!denied.ok && denied.result.is_none());

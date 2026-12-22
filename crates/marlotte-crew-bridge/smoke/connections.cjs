@@ -1,6 +1,6 @@
 'use strict'
 // scripts/check-messaging-preview --bridge. Real native service and menu.
-// The local socket replays generated synthetic Engine rows, with test receipts.
+// Use disposable Engine dispatch first, then scripted responses for faults.
 const assert = require('node:assert/strict')
 const { EventEmitter, once } = require('node:events')
 const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
@@ -8,11 +8,11 @@ const electron = process.versions.electron ? require('electron') : null
 const main = name => require('../../../desktop/' + name + '.cjs')
 
 async function run() {
-  const { rows, catalogue } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  const { rows, catalogue, binary } = JSON.parse(fs.readFileSync(0, 'utf8'))
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
-  let respond, lose, current, legacy = false, runtime, win, closeAt
+  let dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -20,6 +20,12 @@ async function run() {
     assert.equal(req.headers['marlotte-owner'],undefined)
     assert.equal(v,1)
     calls.push(op)
+    if (dispatch) {
+      const body = await dispatch(Buffer.concat(chunks).toString())
+      if (lose && op === 'crew.bind') return res.destroy()
+      res.writeHead(200,{'content-type':'application/json','content-length':Buffer.byteLength(body)})
+      return res.end(body)
+    }
     if (op === closeAt) win.destroy()
     let result
     if (op === 'catalogue.list') {
@@ -74,6 +80,64 @@ async function run() {
         assert.ok(pending)
         return pending
       }
+    }
+    // Drive both initial claims through the menu against the same test Engine
+    // that then exchanges a review and rejects the superseded session.
+    const child = require('node:child_process').spawn(binary,
+      ['first_pair_can_exchange_a_review_after_restriction_through_dispatch','--nocapture','--test-threads=1'],
+      {env:{MARLOTTE_MENU_PIPE:'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:20000})
+    const exited = once(child,'exit')
+    const lines = require('node:readline').createInterface({input:child.stdout})[Symbol.asyncIterator]()
+    async function next(prefix) {
+      for (;;) {
+        const line = await lines.next()
+        assert.ok(!line.done,'Engine stopped before '+prefix)
+        if (line.value.startsWith(prefix)) return line.value.slice(prefix.length)
+      }
+    }
+    try {
+      dispatch = async data => {
+        child.stdin.write(data+'\n')
+        return next('RESULT ')
+      }
+      for (const role of ['first-mate','engineer']) {
+        assert.equal(await next('MENU '),role)
+        calls.length = 0
+        lose = role === 'engineer'
+        const expected = await next('COMPARE ')
+        assert.match(expected,/^[A-F0-9]{4}-[A-F0-9]{4}$/)
+        const label = lose ? 'Engineer' : 'First mate'
+        respond = opts => {
+          if (opts.buttons[0] === 'Close') return opts.buttons.indexOf('Compare '+label+'…')
+          if (opts.buttons[0] !== 'Cancel') return 0
+          const match = opts.message === 'Test connection · '+label+' on fixture' &&
+            opts.detail.split('\n').includes(expected) && opts.buttons[1] === 'Codes match'
+          return match ? 1 : 0
+        }
+        await click()
+        assert.match(shown.at(-1).message,lose ? /^Test outcome uncertain/ : /^Test messaging approved/)
+        const snapshot = await native.messagingConnections()
+        assert.equal(snapshot[lose ? 'engineer' : 'firstMate'],'held')
+        const decisions = await native.pendingDecisions()
+        assert.equal(decisions.length,1)
+        const record = decisions[0].display()
+        assert.equal(record.state,'Allowed')
+        assert.match(record.receipt,/^rc_/)
+        await decisions[0].acknowledge()
+        assert.equal((await native.pendingDecisions()).length,0)
+        assert.equal(calls.filter(op=>op==='crew.bind').length,1)
+        console.log('PASS Engine approval and receipt',role,lose?'after dropped reply':'')
+        child.stdin.write('advance\n')
+      }
+      await next('test result: ok. 1 passed')
+      assert.equal((await exited)[0],0)
+      console.log('PASS same-store Voyage request, reply, replacement and stale session refusal')
+    } finally {
+      child.stdin.end()
+      if (child.exitCode === null) child.kill()
+      respond = dispatch = undefined
+      lose = false
+      shown.length = 0
     }
     assert.equal(rows.length,5)
     const expected = [

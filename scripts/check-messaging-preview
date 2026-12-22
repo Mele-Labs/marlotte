@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Run Engine and desktop separately. Pass only generated test rows between them."""
+"""Check messaging in disposable stores. With --bridge or --electron the desktop
+menu decides both claims through the test Engine before it exchanges a request
+and reply. Scripted dialogs and an injected fixture owner exercise no real
+credentials, installed daemon, harness or human interaction."""
 import argparse
 import json
 import os
@@ -40,10 +43,14 @@ if args.bridge or args.electron:
     subprocess.run(['cargo', 'build', '--quiet', '--offline', '--locked', '-j', '2',
                     '--target-dir', target, '--manifest-path', smoke / 'Cargo.toml'],
                    cwd=root, env=env, check=True)
+    artifacts = subprocess.check_output(test + ['marlotte-engine', '--lib', '--no-run', '--message-format=json'],
+                                        cwd=root, env=env, text=True)
+    binary, = [r['executable'] for r in map(json.loads, artifacts.splitlines())
+               if r.get('executable') and r['target']['name'] == 'marlotte_engine']
     def run_menu(command, environment, runtime):
         run = subprocess.run([*command, smoke / 'connections.cjs'], cwd=root, env=environment,
                              stdout=subprocess.PIPE, timeout=30, text=True,
-                             input=json.dumps(dict(rows=rows, catalogue=catalogue)))
+                             input=json.dumps(dict(rows=rows, catalogue=catalogue, binary=binary)))
         print(run.stdout, end='')
         run.check_returncode()
         if run.stdout.splitlines().count(f'PASS connections {runtime} complete') != 1:
