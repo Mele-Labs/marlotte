@@ -310,6 +310,9 @@ function oldestAsk(v, brief) {
   return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
 }
 
+// Only main sees this evidence. A readable journal may combine two reads
+// that raced a write. Such a projection cannot authorize a review.
+const consistent = new WeakSet()
 async function observe(binding, check, chosen) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -318,7 +321,27 @@ async function observe(binding, check, chosen) {
     entries(binding, chosen.slug),
   ])
   need(brief.voyage?.voyage === chosen.slug)
-  return { state: 'ready', ...fold(summary(brief.voyage), brief, journal, check) }
+  const v = summary(brief.voyage)
+  const result = { state:'ready', ...fold(v, brief, journal, check) }
+  const all = journal.all
+  // Entry sequences are global, so gaps between consecutive entries are valid.
+  if (!journal.partial && mark(chosen) === mark(v) && chosen.status === v.status &&
+      all.length === brief.voyage.entries && all.at(-1)?.seq === v.through &&
+      new Set(all.map(x=>x.id)).size === all.length &&
+      all.every((x,i)=>x.voyage === v.slug && x.seq > (all[i-1]?.seq ?? 0)) &&
+      Object.values(brief.omitted).every(n=>n === 0) &&
+      all.some(x=>x.kind === 'plan' && x.id === brief.plan?.entry && x.body.revision === result.revision)) {
+    for (const row of result.steps) {
+      const a = row.assignment
+      if (!a) continue
+      const candidates = brief.assignments.filter(x=>x.step === row.id)
+      if (candidates.length === 1 && candidates[0].entry === a.entry &&
+          candidates[0].holder?.role === a.holder.role && candidates[0].last_kind === 'assignment' &&
+          !a.checks.length && !brief.handbacks.some(h=>h.assignment === a.entry))
+        consistent.add(a)
+    }
+  }
+  return result
 }
 
 function validate(cfg) {
@@ -353,6 +376,36 @@ async function open(pkg, handle, broadcast, options = {}) {
     changed: state => { if (!closed) { broadcast('voyage-changed'); if (state === 'recorded') void refresh(true) } },
   })
 
+  // Main-only selection lifetime. This pins what was observed, never grants
+  // an Engine capability or substitutes for the host's workspace lease.
+  let pinned
+  function release() {
+    const old = pinned
+    pinned = undefined
+    old?.controller.abort()
+  }
+  function assignmentKey(step, entry, role) {
+    if (closed || view?.state !== 'ready' || view.lost || view.partial || view.omitted ||
+        view.voyage.status !== 'open' || (wanted && wanted !== view.voyage.slug) ||
+        !Number.isSafeInteger(view.revision)) return
+    const matches = view.steps.filter(row => row.id === step)
+    if (matches.length !== 1) return
+    const row = matches[0], a = row.assignment
+    if (row.status !== 'running' || !consistent.has(a) || a.entry !== entry || a.holder.role !== role ||
+        a.step !== step || a.changed || a.unknown || a.accepted || a.handback) return
+    return digest(JSON.stringify([cfg.home,cfg.crew?.ship,view.voyage.slug,view.voyage.scope,
+      view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
+  }
+  function pinAssignment(step, entry, role) {
+    const key = assignmentKey(step,entry,role)
+    need(key && !pinned)
+    const controller = new AbortController()
+    const current = () => !controller.signal.aborted && assignmentKey(step,entry,role) === key
+    pinned = {controller,current}
+    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current,
+      signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
+  }
+
   async function refresh(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
@@ -378,6 +431,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!next.lost && ['ready', 'empty'].includes(next.state)) last = next
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 })
     view = next
+    if (pinned && !pinned.current()) release()
     if (changed) broadcast('voyage-changed')
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
@@ -420,6 +474,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   handle('journal-choose', async (sender, slug) => {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
     wanted = slug
+    if (pinned && !pinned.current()) release()
     await refresh(true)
     return view?.state === 'ready' && view.voyage.slug === slug
   })
@@ -438,12 +493,13 @@ async function open(pkg, handle, broadcast, options = {}) {
       if (!closed && view?.state === 'ready' && !view.lost && view.voyage.status === 'open' &&
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
-    dismiss() {},
+    pinAssignment,
+    dismiss: release,
     refresh: () => refresh(true),
     sitting,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
-    async close() { closed = true; clearTimeout(timer); await sitting?.idle() },
+    async close() { closed = true; release(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 

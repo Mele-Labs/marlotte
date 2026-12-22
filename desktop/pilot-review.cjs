@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -75,7 +75,7 @@ function prepare({parent, root, relative, stage, current, signal}, show, recover
       '\n\nParse this copy as CommonJS with JavaScriptCore offline. This does not run the code or test its behavior. Denying leaves the copy unchecked.'
     return await ask('Check the staged copy’s syntax?', detail, 'Check once') ? 'allow-once' : 'deny'
   }
-  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript})
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,assignmentKey})
   async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)

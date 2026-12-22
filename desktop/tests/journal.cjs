@@ -933,3 +933,121 @@ test('a failure of one assignment outweighs a pass of another for the same outco
   const p2 = planned(2, ['s', 'Finds by body']), c = assigned(), good = checked(c), late = checked(b, 1)
   assert.match(text(stepHTML(await revised([p1, a, b, p2, c, good, late], [c, b, a]), 's')), /Verified by Reviewer/)
 })
+
+function reviewFixture(a, extra={}, other=[]) {
+  const current = {...summary,entries:3,through:a.seq}
+  fixture({voyages:[current,...other],entries:[voyage,plan,a],briefs:{
+    'build-marlotte':{...brief,voyage:current,handbacks:[],decisions:[],handoff:undefined,
+      assignments:[{...brief.assignments[0],entry:a.id,last_kind:'assignment'}],...extra},
+    ...Object.fromEntries(other.map(v=>[v.voyage,briefOf(v,[])]))
+  }})
+}
+
+test('a main-only review follows one current assignment and never revives after selection loss', async () => {
+  const otherVoyage = row('different',0)
+  const set = (assignment=d1,extra={}) => reviewFixture(assignment,extra,[otherVoyage])
+  set()
+  mode('')
+  const {port,handlers} = await opened()
+  const pin = () => port.pinAssignment('d1',d1.id,d1.body.holder.role)
+  assert.throws(()=>port.pinAssignment('d1',d1.id,'first-mate'))
+  assert.throws(()=>port.pinAssignment('r1',d1.id,d1.body.holder.role))
+  assert.throws(()=>port.pinAssignment('d1',r1.id,d1.body.holder.role))
+  const first = pin()
+  assert.throws(pin)
+  await port.refresh()
+  assert.equal(first.current(),true)
+  const switching = handlers['journal-choose'](null,'different')
+  assert.equal(first.signal.aborted,true)
+  await switching
+  await handlers['journal-choose'](null,summary.voyage)
+  assert.equal(first.current(),false)
+  const second = pin()
+  first.release()
+  assert.equal(second.current(),true)
+  set(e('assignment',d1.body))
+  await port.refresh()
+  assert.equal(second.signal.aborted,true)
+  assert.throws(pin)
+  set()
+  await port.refresh()
+  const third = pin()
+  mode('down')
+  await port.refresh()
+  assert.equal(third.signal.aborted,true)
+  assert.throws(pin)
+  mode('')
+  set(d1,{voyage:{...summary,entries:4,through:d1.seq+1}})
+  await port.refresh()
+  assert.throws(pin)
+  set(d1,{voyage:{...summary,entries:4,through:d1.seq}})
+  await port.refresh()
+  assert.throws(pin)
+  set(d1,{handbacks:brief.handbacks})
+  await port.refresh()
+  assert.throws(pin)
+  set(d1,{omitted:{...brief.omitted,assignments:1}})
+  await port.refresh()
+  assert.throws(pin)
+  set()
+  await port.refresh()
+  const fourth = pin()
+  port.dismiss()
+  assert.equal(fourth.signal.aborted,true)
+  const fifth = pin()
+  await port.close()
+  assert.equal(fifth.signal.aborted,true)
+  assert.throws(pin)
+})
+
+test('switching the observed assignment while a review is open aborts a late Allow once', async () => {
+  const {assignmentReview} = require('../pilot-turn.cjs')
+  const {connector} = require('../text-connector.cjs')
+  const {EventEmitter} = require('node:events')
+  const parent = Object.assign(new EventEmitter(),{isDestroyed:()=>false})
+  const root = join(base,'source'), stage = join(base,'copy'), cwd = join(base,'isolated')
+  for (const path of [root,stage,cwd]) fs.mkdirSync(path,{mode:0o700})
+  const relative = 'source.cjs'
+  fs.writeFileSync(join(root,relative),'const first = 1')
+  const set = a => reviewFixture(a)
+  set(d1)
+  mode('')
+  const {port} = await opened()
+  const choice = {step:'d1',entry:d1.id,role:d1.body.holder.role}
+  const options = {parent,root,stage,relative,current:()=>true,task:'Change one to two'}
+  const caller = new AbortController()
+  const cancelled = assignmentReview(port,choice,{...options,signal:caller.signal})
+  caller.abort()
+  assert.throws(()=>cancelled.start(connector.session({isolatedWorktree:cwd})))
+  const review = assignmentReview(port,choice,options)
+  let showing
+  const turn = review.start(connector.session({isolatedWorktree:cwd}),async (_,p)=>{
+    showing = p
+    return new Promise(resolve=>p.signal.addEventListener('abort',()=>resolve({response:1})))
+  })
+  const {id} = JSON.parse(JSON.parse(turn.line).message.content[0].text.split('\n')[1])
+  const session_id = 'fixture'
+  const text = JSON.stringify([id,'const first = 2'])
+  const rows = [
+    {type:'system',subtype:'init',session_id,permissionMode:'default',model:'fixture',cwd,
+      apiKeySource:'none',tools:[],mcp_servers:[],plugins:[]},
+    {type:'assistant',session_id,message:{content:[{type:'text',text}]}},
+    {type:'result',session_id,subtype:'success',is_error:false,result:text}
+  ]
+  assert.ok(turn.push(Buffer.from(rows.map(x=>JSON.stringify(x)+'\n').join(''))))
+  const outcome = turn.close({code:0,signal:null})
+  assert.equal(showing.signal.aborted,false)
+  const replacement = e('assignment',d1.body)
+  set(replacement)
+  await port.refresh()
+  assert.equal(showing.signal.aborted,true)
+  assert.deepEqual(await outcome,{status:'denied'})
+  assert.deepEqual(fs.readdirSync(stage),[])
+  assert.equal(fs.readFileSync(join(root,relative),'utf8'),'const first = 1')
+  assert.throws(()=>assignmentReview(port,choice,options))
+  const now = assignmentReview(port,{...choice,entry:replacement.id},options)
+  review.stop()
+  assert.throws(()=>assignmentReview(port,{...choice,entry:replacement.id},options))
+  now.stop()
+  await port.close()
+})

@@ -120,3 +120,15 @@ test('stop during check discards its result',async t=>{
  opts.checkJavaScript=async b=>{active=false;return {status:'passed',sha256:sha(b)}}
  assert.deepEqual(await select(opts).propose(next),{status:'interrupted',check:'unknown'})
 })
+
+test('an interrupted copy remains tied to its original assignment on reopen',async t=>{
+  const {recover}=require('../pilot-change.cjs')
+  const {opts,seen,checks}=setup(t)
+  const assignmentKey=sha('original assignment')
+  await select({...opts,assignmentKey,prompt:async p=>p.kind==='stage'?'allow-once':'deny'}).propose(next)
+  assert.throws(()=>recover(opts))
+  assert.throws(()=>recover({...opts,assignmentKey:sha('replacement')}))
+  assert.deepEqual(seen,[])
+  assert.deepEqual(checks,[])
+  assert.equal((await recover({...opts,assignmentKey}).resume()).check,'passed')
+})

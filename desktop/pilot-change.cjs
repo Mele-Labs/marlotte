@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey}, recovering) {
   need(typeof relative === 'string' && relative.length <= 160 &&
     /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.cjs$/.test(relative))
   const file = path.join(root,relative)
@@ -58,7 +58,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript}, reco
   const record = path.join(stage,'.review.json')
   // Evidence of the exact pair only. Never persist an approval, source text
   // or a successful check. Reopening always requires fresh owner decisions.
-  const evidence = saved => JSON.stringify({version:1,relative,base,slot,original:original.stamp,copy:saved.stamp})
+  const evidence = saved => JSON.stringify({version:1,relative,base,slot,assignmentKey,original:original.stamp,copy:saved.stamp})
   const savedCopy = () => {
     unchanged()
     need(fs.readdirSync(stage).length === 2)
