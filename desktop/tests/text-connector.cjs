@@ -277,6 +277,21 @@ test('it is disabled: the supervisor refuses before any folder, lock or spawn', 
   assert.equal(spawned, 0)
 })
 
+test('the proposal specification fixes its tool-free arguments and binds init to the checked directory', () => {
+  const { proposalSpec } = require('../text-connector.cjs')
+  const spec = proposalSpec({cwd:work, argv:['--tools','Bash'], task:'private'})
+  assert.ok(Object.isFrozen(spec) && Object.isFrozen(spec.argv))
+  assert.deepEqual(spec.argv, [
+    '--print','--input-format','stream-json','--output-format','stream-json','--verbose',
+    '--no-session-persistence','--restricted','--safe-mode','--strict-mcp-config',
+    '--mcp-config','{"mcpServers":{}}',
+    '--disable-slash-commands','--tools','','--permission-mode','default',
+  ])
+  assert.ok(spec.stream.send('synthetic').line)
+  assert.equal(refusal(spec.stream.push(wire([{...init,cwd:work+'/different'}]))),'isolation')
+  assert.throws(()=>proposalSpec({cwd:'relative'}),{reason:'worktree'})
+})
+
 test('nothing in the app or its packager names it, and it reaches no file, process or network', () => {
   const desktop = join(__dirname, '..')
   const files = fs.readdirSync(desktop, { recursive: true, withFileTypes: true })

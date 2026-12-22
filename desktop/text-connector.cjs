@@ -1,7 +1,7 @@
 'use strict'
 // A text-only Claude connector for crew-supervisor.cjs, disabled: one message
-// in, one plain-text answer out, no tools. Only the stream rules are here.
-// There is no command line, and checkOptions() and plan() always refuse
+// in, one plain-text answer out, no tools. The proposal spec is inert.
+// There is no launcher. Both checkOptions() and plan() always refuse
 // `disabled`, so the supervisor stops before it reads a folder or takes a
 // lock. Nothing requires this file but its tests, and package.mjs leaves it
 // out.
@@ -43,7 +43,7 @@
 //   - Identity. The supervisor needs an Engine home, a role token and a
 //     verified binding, and puts a briefing before an unbound message. This
 //     process should hold none of those.
-//   - Launch: a command line, a guard, a private profile, a pinned binary, and
+//   - Launch: qualify the fixed arguments, OS guard, private profile, image and
 //     payer checks before the message is sent. Init arrives only after it, and
 //     apiKeySource none proves neither a subscription nor that extra usage is
 //     off.
@@ -212,4 +212,19 @@ function session({ resume, isolatedWorktree } = {}) {
 
 const connector = Object.freeze({ checkOptions: disabled, plan: disabled, session })
 
-module.exports = { MAX_MESSAGE, MAX_ANSWER, MAX_OUTPUT, connector }
+// Main supplies the checked private cwd. Source is sent only over stdin.
+// --bare disables subscription login. Restricted and safe mode still leave
+// managed policy in effect. Inline --settings also tried to write a shared
+// temporary directory in the 2.1.351 lab. Keep the read-only policy intact.
+// Flags alone never establish isolation or billing.
+const argv = Object.freeze([
+  '--print','--input-format','stream-json','--output-format','stream-json','--verbose',
+  '--no-session-persistence','--restricted','--safe-mode','--strict-mcp-config',
+  '--mcp-config','{"mcpServers":{}}',
+  '--disable-slash-commands','--tools','','--permission-mode','default',
+])
+function proposalSpec({cwd}) {
+  return Object.freeze({argv, stream:session({isolatedWorktree:cwd})})
+}
+
+module.exports = { MAX_MESSAGE, MAX_ANSWER, MAX_OUTPUT, connector, proposalSpec }

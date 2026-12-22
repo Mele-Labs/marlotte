@@ -74,6 +74,19 @@ test('pinned CLI returns only signed-out through the account transport twice',
     const words=help.stdout.toString().split(/\s+/)
     for(const flag of ['--strict-mcp-config','--tools','--no-session-persistence','--safe-mode','--restricted'])
       assert.ok(words.includes(flag))
+    // Parse only. No task, input, account, or provider request. The
+    // negative control checks that --help did not skip option parsing.
+    const {argv}=require('../text-connector.cjs').proposalSpec({cwd:work})
+    const parse=flags=>spawnSync(sandbox,[...args(exe),...flags,'--help'],{
+      cwd:work,env,timeout:4000,maxBuffer:65536,stdio:['ignore','pipe','pipe']})
+    const negative=parse(argv.map(flag=>flag==='default'?'invalid-mode':flag))
+    assert.equal(negative.status,1)
+    assert.match(negative.stderr.toString(),/--permission-mode.*invalid-mode/)
+    const positive=parse(argv)
+    assert.equal(positive.status,0)
+    assert.equal(positive.stderr.length,0)
+    assert.match(positive.stdout.toString(),/--tools\s+<tools/)
+    verify()
     // A pinned test shim lets the existing adapter own argv, process group,
     // timeout, stdout validation and receipt drain. No production launch plan.
     const quote=s=>"'"+s.replaceAll("'","'\\''")+"'"
