@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft, readDialogue } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -57,6 +57,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
+  if (readDialogue) await context.exposeFunction('readDialogueView', readDialogue)
   if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
   await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue }) => {
     // The real preload stands between the page and the fake host, so a press here
@@ -65,10 +66,10 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r) => channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
+        ipcRenderer: { invoke: (channel, r) => channel === 'crew-read' ? window.readDialogueView() : channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view'] })
       window.offlineVoyage.recheck = api.recheck
-      return { ...host, act: api.crew.act }
+      return { ...host, act: api.crew.act, ...(window.readDialogueView ? { read: api.crew.read } : {}) }
     }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
     const blank = { text: '', start: 0, end: 0 }

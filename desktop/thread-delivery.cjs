@@ -121,20 +121,31 @@ function createThreadClient({ transport, displayed = [], ...given } = {}) {
 // Main only. A distinct constructor so no role route can opt into an owner
 // receipt by adding a field to its identity. Always require attach before read:
 // the owner could otherwise fetch messages from a different pair.
-function ownerThreadClient({ ship, voyage, peer, thread, transport }) {
+function ownerThreadClient({ ship, voyage, peer, thread, transport, expected }) {
   if (![ship, voyage].every(x => typeof x === 'string' && SLUG.test(x)) ||
       typeof peer !== 'string' || !ROLE.test(peer) || typeof thread !== 'string' || !THREAD.test(thread))
     fail('bad_identity', 'The owner needs an exact Voyage, role and thread.')
-  return threadClient({ ship, voyage, peer, thread, role: { id: OWNER } }, transport, [], ownerResult)
+  if (expected !== undefined) {
+    const { role, binding, epoch } = expected
+    if (typeof role !== 'string' || !SLUG.test(role) || typeof binding !== 'string' ||
+        !BINDING.test(binding) || !count(epoch, 1, 0xffffffff))
+      fail('bad_identity', 'The selected crew session is unavailable.')
+    expected = Object.freeze({ ship, voyage, role, binding, epoch })
+  }
+  return threadClient({ ship, voyage, peer, thread, expected, role: { id: OWNER } }, transport, [], ownerResult)
 }
 
 function ownerResult(_, reply, op) {
   const r = reply?.receipt
   const caller = r?.caller
-  if (reply?.ok !== true || reply.error !== undefined || !plain(reply.result) ||
-      r?.op !== op || r.v !== V || r.outcome !== 'ok' || typeof r.id !== 'string' || !RECEIPT.test(r.id) ||
+  if (r?.op !== op || r.v !== V || typeof r.id !== 'string' || !RECEIPT.test(r.id) ||
       caller?.kind !== 'person' || caller.id !== OWNER || caller.authenticated !== true ||
       caller.binding !== undefined || caller.epoch !== undefined)
+    fail('bad_receipt', 'No verified owner result.')
+  if (op === 'threads.post_to_holder' && reply.ok === false && reply.result === undefined &&
+      reply.error?.code === 'refused' && r.outcome === 'refused' && reply.error.reason === 'holder_changed')
+    fail('stale_holder', 'The selected session changed.', {engine:'refused',reason:'holder_changed'})
+  if (reply.ok !== true || reply.error !== undefined || !plain(reply.result) || r.outcome !== 'ok')
     fail('bad_receipt', 'No verified owner result.')
   return reply.result
 }
@@ -325,7 +336,9 @@ function threadClient(id, transport, displayed, check) {
     const input = { thread: id.thread, kind, body, ...(replyTo !== undefined && { reply_to: replyTo }) }
     let result
     try {
-      result = await call('threads.post', input, key)
+      result = id.expected
+        ? await call('threads.post_to_holder', {expected:id.expected, message:input}, key)
+        : await call('threads.post', input, key)
       if (typeof result.message !== 'string' || !MESSAGE.test(result.message) || !count(result.seq, 1, Number.MAX_SAFE_INTEGER))
         malformed('post')
     } catch (error) {

@@ -9,7 +9,7 @@ const { dialogueOutbox } = require('./dialogue-outbox.cjs')
 const need = ok => { if (!ok) throw Error('Voyage conversation unavailable') }
 
 async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conversation, workKey,
-  storage, transport, current }) {
+  storage, transport, current }, makeClient = ownerThreadClient) {
   need([ship, voyage, name].every(x => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x)))
   const outbox = dialogueOutbox(storage,{ship,voyage,peer,binding,epoch,workKey})
   need(Number.isSafeInteger(conversation) && typeof workKey === 'string' && workKey.length > 0)
@@ -22,18 +22,21 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     check()
     return reply
   }
+  const changed = new Error('Voyage conversation unavailable')
   async function held() {
     const op = 'crew.roles'
     const roster = ownerResult(null, await call({op,v:1,input:{scope:{ship}}}), op)
     const matches = roster.roles.filter(r => r.ship === ship && r.name === name)
     const seat = matches[0]
-    need(matches.length === 1 && seat.role.id === peer && seat.holder?.binding === binding && seat.holder.epoch === epoch)
+    need(matches.length === 1 && seat.role.id === peer)
+    if (!seat.holder || seat.holder.binding !== binding || seat.holder.epoch !== epoch) throw changed
   }
   await held()
   const op = 'threads.open'
   const opened = ownerResult(null, await call({op,v:1,idempotency_key:outbox.openKey,
     input:{scope,with:[{ship,role:name}],subject:'Voyage conversation'}}), op)
-  const client = ownerThreadClient({ ...scope, peer, thread:opened.thread, transport:call })
+  const client = makeClient({ ...scope, peer, thread:opened.thread, transport:call,
+    expected:{role:name,binding,epoch} })
   await client.attach()
   const thread = opened.thread
   const topic = Object.freeze({workKey,conversation})
@@ -42,7 +45,9 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     need(request.action === 'send' && request.role === name && request.conversation === conversation &&
       request.workKey === workKey && !request.local && typeof request.text === 'string')
     const body = request.text
-    await held()
+    try { await held() } catch (error) {
+      return {refused:error === changed ? 'recipient_changed' : 'work'}
+    }
     let intent = outbox.load(thread)
     if (retry || intent || unsettled) {
       // Only a fresh, explicit press can retry the identical draft after a
@@ -56,7 +61,11 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
       outbox.settle(thread,intent)
       unsettled = undefined
       return {ok:true}
-    } catch {
+    } catch (error) {
+      // Leave the draft with its original assignment. Never offer it to the
+      // replacement, even if it occupies the same role in the same Voyage.
+      if (error.code === 'stale_holder' && error.reason === 'holder_changed' && error.engine === 'refused')
+        return {refused:'recipient_changed'}
       // Even a local failure after commit needs a lookup, never a retry.
       return {refused:'unknown'}
     }

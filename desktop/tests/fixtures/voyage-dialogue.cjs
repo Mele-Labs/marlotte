@@ -1,7 +1,12 @@
 'use strict'
 const assert = require('node:assert/strict')
 const { createInterface } = require('node:readline')
-const { voyageDialogue } = require('../../voyage-dialogue.cjs')
+const { voyageDialogue: openDialogue } = require('../../voyage-dialogue.cjs')
+const guarded = process.env.GUARDED_COMPOSER === '1'
+// Only the older CLI Pair fixture lacks the test-only guarded operation.
+// Keep exercising that baseline with an explicit unguarded test client.
+const baseline = ({expected,...options}) => require('../../thread-delivery.cjs').ownerThreadClient(options)
+const voyageDialogue = config => openDialogue(config,guarded ? undefined : baseline)
 const lines = createInterface({input:process.stdin})
 const incoming = lines[Symbol.asyncIterator]()
 const step = process.argv[2]
@@ -16,7 +21,7 @@ async function transport(request) {
   }
   process.stdout.write(JSON.stringify(request)+'\n')
   const reply = JSON.parse((await incoming.next()).value)
-  if (request.op === 'threads.post' && step !== 'competing') throw Error('Lost confirmation')
+  if (['threads.post','threads.post_to_holder'].includes(request.op) && step !== 'competing' && step !== 'replacement' && step !== 'exchange') throw Error('Lost confirmation')
   return reply
 }
 
@@ -26,7 +31,7 @@ async function run() {
   const {join} = require('node:path')
   const root = fs.realpathSync(process.argv[4])
   const settings = {home:join(root,'pilot'),repo:join(root,'repo'),ship:'marlotte'}
-  if (step === (interrupted ? 'interrupted' : 'send')) {
+  if (step === (interrupted ? 'interrupted' : 'send') || ['replacement','exchange','before','revoked'].includes(step)) {
     for (const name of ['pilot','repo','pilot.crew-hosts/marlotte','pilot.crew-worktrees/marlotte'])
       fs.mkdirSync(join(root,name),{recursive:true,mode:0o700})
     require('../fixture-enroll.cjs').enroll(settings)
@@ -43,9 +48,58 @@ async function run() {
       return reply
     }}), {code:'bad_receipt'})
   }
+  if (guarded) {
+    const sender = {}
+    let notify = () => {}, allowed = true, checking = false
+    const probe = async request => {
+      const reply = await transport(request)
+      if (checking && step === 'revoked' && request.op === 'crew.roles') allowed = false
+      return reply
+    }
+    const routes = new Map()
+    const host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
+      target:{...config,transport:probe,title:'Engineer',since:seat.holder.since},
+      handle:(channel,fn)=>routes.set(channel,fn), accepts:s=>allowed && s===sender,changed:()=>notify(),
+      pinMessage:async key=>()=>active && key===config.workKey
+    })
+    const read = () => routes.get('crew-read')(sender)
+    const send = request => routes.get('crew-act')(sender,request)
+    const draft = {action:'send',role:'engineer',conversation:config.conversation,workKey:config.workKey,
+      text:'Which checks block the desktop change?'}
+    assert.equal(routes.get('crew-read')({}).state,'unavailable')
+    assert.equal(await routes.get('crew-act')({},draft),false)
+    assert.equal(await send({...draft,workKey:'stale'}),false)
+    assert.equal(await send({...draft,op:'crew.bind'}),false)
+    assert.equal(await send({...draft,text:'🛶'.repeat(1025)}),false)
+    const view = read()
+    assert.ok(!JSON.stringify(view).includes(seat.holder.binding))
+    assert.equal(view.roles[0].thread.length,step === 'resume' ? 2 : 0)
+    checking = true
+    if (step === 'before') {
+      process.stdout.write(JSON.stringify({test:'replace'})+'\n')
+      assert.equal((await incoming.next()).value,'replaced')
+    }
+    if (step === 'revoked') {
+      assert.deepEqual(await send(draft),{refused:'work'})
+      assert.equal(allowed,false)
+      assert.equal(read().state,'unavailable')
+      return
+    }
+    const wake = async () => {
+      process.stdout.write(JSON.stringify({test:'answer'})+'\n')
+      assert.equal((await incoming.next()).value,'wake')
+      await host.refresh()
+    }
+    await press({send,read,wake,subscribe:fn=>{notify=fn}},draft,view.roles[0].thread)
+    host.close()
+    assert.equal(read().state,'unavailable')
+    assert.equal(await send(draft),false)
+    return
+  }
   const chat = await voyageDialogue(config)
   const draft = {action:'send',role:'engineer',conversation:step === 'send' ? 7 : 12,workKey:'review-2',
     text:'Which checks block the desktop change?'}
+  if (step === 'replacement') return press(chat,draft,[])
   if (step === 'interrupted') {
     await chat.send(draft)
     assert.fail('Did not interrupt before dispatch')
@@ -111,7 +165,9 @@ async function press(chat, draft, thread, recovered) {
       assert.deepEqual(request,draft)
       return chat.send(request)
     }
-    const {page} = await open(browser,{journal,theme:'midnight',crew:{state:'ready',roles:[engineer]},sendDraft})
+    const {page} = await open(browser,{journal,theme:'midnight',crew:chat.read ? chat.read() : {state:'ready',roles:[engineer]},sendDraft,readDialogue:chat.read})
+    const notifications = []
+    chat.subscribe?.(()=>notifications.push(page.evaluate(()=>window.__press.setCrew(window.__press.crew))))
     await page.locator(mission('development')).click()
     await page.locator('#group-voyage-review').click()
     await until(page,'journal-title')
@@ -132,6 +188,28 @@ async function press(chat, draft, thread, recovered) {
         })
       } else await field.fill(draft.text)
       await field.press('Enter')
+      if (step === 'exchange') {
+        await box.locator('[data-exchange] p').first().waitFor()
+        assert.deepEqual(await box.locator('[data-exchange] p').allTextContents(),['You'+draft.text])
+        await field.fill('Does that affect the review order?')
+        await chat.wake()
+        await Promise.all(notifications)
+        await box.getByText(/The API review and the restart test/).waitFor()
+        assert.equal(await field.inputValue(),'Does that affect the review order?')
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),1)
+        await capture(box)
+        return
+      }
+      if (step === 'replacement' || step === 'before') {
+        await box.getByText(/Message not sent. The assignment changed/).waitFor()
+        await box.getByText('Disconnected').waitFor()
+        assert.equal(await field.inputValue(),draft.text)
+        assert.ok(await box.locator('[data-crew-action=send]').isDisabled())
+        await field.press('Enter')
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),1)
+        await capture(box)
+        return
+      }
       await box.getByText(/Delivery unconfirmed/).waitFor()
       assert.equal(await field.inputValue(),draft.text)
       assert.ok(await box.locator('[data-crew-action=send]').isDisabled())

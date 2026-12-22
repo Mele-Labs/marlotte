@@ -14,3 +14,13 @@ HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-cli -
 test -s "$base/draft.png"
 test -s "$base/send.png"
 test -s "$base/resume.png"
+HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-engine --lib --no-run --message-format=json > "$base/engine.jsonl"
+engine=$(node -e '
+  const rows = require("node:fs").readFileSync(process.argv[1],"utf8").trim().split("\n").map(JSON.parse)
+  const tests = rows.filter(r=>r.executable && r.target.name==="marlotte_engine")
+  if (tests.length !== 1) throw Error("Expected one Engine test binary")
+  process.stdout.write(tests[0].executable)
+' "$base/engine.jsonl")
+node desktop/tests/fixtures/guarded-composer.cjs "$engine"
+test -s "$base/replacement.png"
+test -s "$base/exchange.png"

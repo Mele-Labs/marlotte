@@ -2517,7 +2517,8 @@ function crewDraftWarning(text: string) {
 
 function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = field.disabled) {
   const form = field.closest('form')!
-  const warning = crewDraftWarning(field.value)
+  const warning = crewDraftWarning(field.value) || (field.hasAttribute('data-thread-limit') &&
+    new TextEncoder().encode(field.value).length > 4096 ? 'Message too long. Shorten it to 4,096 bytes.' : '')
   const button = form.querySelector<HTMLButtonElement>('[data-crew-action=send]')!
   button.disabled = blocked || !!warning
   const line = form.querySelector<HTMLElement>('[data-crew-said]')!
@@ -2536,7 +2537,7 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
   const selected = new Map<string,string>()
-  const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; recovered?:boolean; error?:string}>()
+  const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; changed?:boolean; recovered?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
   let latest: CrewView | undefined
   function paint(host: HTMLElement, view: CrewView) {
@@ -2547,7 +2548,7 @@ function voyageComposer(port: CrewPort) {
     const address = (role: CrewView['roles'][number]) => JSON.stringify([slug,host.dataset.draftStep,role.name,role.conversation])
     const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
-    const ready = rows.filter(r => !r.providerBlocked && r.running && r.holding && Number.isSafeInteger(r.conversation) &&
+    const ready = rows.filter(r => !r.providerBlocked && (r.running || (r.offline && r.messagingOnly)) && r.holding && Number.isSafeInteger(r.conversation) &&
       r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
       ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1)
     const mate = ready.find(r => r.name === firstMate)
@@ -2616,6 +2617,7 @@ function voyageComposer(port: CrewPort) {
           }
           box.insertAdjacentHTML('beforeend',crewComposer(r))
           const field = box.querySelector('textarea')!
+          field.toggleAttribute('data-thread-limit',!!r.messagingOnly)
           field.dataset.workKey = workKey
           field.dataset.conversation = String(r.conversation)
           const previous = document.createElement('details')
@@ -2652,20 +2654,22 @@ function voyageComposer(port: CrewPort) {
             draft.pending = true
             const result = port.act({action:'send',role:r.name,conversation:r.conversation!,workKey,text:draft.text})
             refresh()
-            const settle = (ok:boolean,stale=false,unknown=false) => {
+            const settle = (ok:boolean,stale=false,unknown=false,changed=false) => {
               if (get() !== draft) return
               // No automatic retry. Editing is a separate, explicit choice.
               draft.recovered = false
               draft.unknown = unknown
-              draft.pending = unknown
-              if (unknown) draft.error = 'Delivery unconfirmed. Check the conversation before sending again.'
+              draft.changed = changed
+              draft.pending = unknown || changed
+              if (changed) draft.error = 'Message not sent. The assignment changed. Your draft stayed with the previous session.'
+              else if (unknown) draft.error = 'Delivery unconfirmed. Check the conversation before sending again.'
               else if (ok) draft.text = ''
               else draft.error = stale ? 'Work changed or unavailable. Message not sent.' : 'Message not sent. Check the recipient and try again.'
               if (active()) field.value = draft.text
               const current = document.querySelector<HTMLElement>('[data-voyage-contact]')
               if (current && latest && !current.closest('[hidden]')) paint(current,latest)
             }
-            void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work',!!out && out.refused === 'unknown'),()=>settle(false,false,true))
+            void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work',!!out && out.refused === 'unknown',!!out && out.refused === 'recipient_changed'),()=>settle(false,false,true))
           }
           field.onkeydown = ev => {
             if (ev.isComposing) return
@@ -2700,7 +2704,7 @@ function voyageComposer(port: CrewPort) {
     const restored = !!draft?.recovered
     host.querySelector('[data-crew-said]')!.toggleAttribute('data-restored',restored)
     updateCrewDraft(field,restored ? 'Draft recovered. Review before sending.' : draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
-    const status = (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : busy ? 'Working' : 'Available')
+    const status = draft?.changed ? 'Disconnected' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : busy ? 'Working' : 'Available')
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) state.textContent = status
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
