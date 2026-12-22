@@ -825,6 +825,8 @@ test('a live review shows only what each role wrote, exactly, and none of the de
     } })
   const roster = reviewRoster()
   const { host, act, children } = await setup(t, { roster, offline: { mode: 'turns', turn: () => turns } })
+  assert.equal(host.view().login, 'offline')
+  assert.equal(host.view().roles.find(r => r.name === 'engineer').offline, true)
   const prompts = []
   for (const [i, name] of ['first-mate', 'engineer'].entries()) {
     await act('start', name)

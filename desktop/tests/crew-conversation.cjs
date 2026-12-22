@@ -408,3 +408,11 @@ test('review contact comes from the verified appointment and escapes its label a
   assert.equal(buttons(html).filter(b => b.includes('data-review-author="7"')).length, 1)
   assert.match(html, /&lt;script&gt;/)
 })
+
+test('offline role pages disclose the blocked provider before expanding details', () => {
+  const html = c.crewPageHTML(role({offline: true}))
+  assert.match(html, /<summary>Offline test · No provider connection/)
+  assert.match(html, /change files/)
+  assert.doesNotMatch(html, /using your Claude login|Claude Code keeps/)
+  assert.match(c.crewPageHTML(role({})), /using your Claude login/)
+})

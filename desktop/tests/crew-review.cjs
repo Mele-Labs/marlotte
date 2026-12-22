@@ -58,7 +58,7 @@ function fixture(t) {
       }
     } }),
   }
-  f.run = () => review(config)({}, () => true, new AbortController().signal)
+  f.run = () => review({ ...config, offline: f.offline })({}, () => true, new AbortController().signal)
   return f
 }
 
@@ -215,4 +215,15 @@ test('a replaced reminder blocks a queued request before dispatch', async t => {
   }
   assert.equal(await f.run(), 'uncertain')
   assert.equal(permitted, false)
+})
+
+test('the review sheet distinguishes offline test delivery from subscription use', async t => {
+  for (const offline of [undefined, { mode: 'turns' }]) {
+    const f = fixture(t)
+    f.response = 0
+    f.offline = offline
+    await f.run()
+    assert.equal(f.dialogs[0].detail.includes('subscription'), !offline)
+    assert.equal(f.dialogs[0].detail.includes('offline test'), !!offline)
+  }
 })

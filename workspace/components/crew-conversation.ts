@@ -35,6 +35,7 @@ export type CrewReviews = {
   items: Array<ReviewSource & { voyage: string; failed?: boolean; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
 }
 export type CrewRole = {
+  offline?: boolean
   conversation?: number
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
   name: string; title: string; since?: string; status: string; notice?: string; composer?: string
@@ -313,7 +314,9 @@ export function crewPlaceholder(role: CrewRole): string {
 function gap(role: CrewRole, boxed: boolean): string {
   if (!role.earlier) return ''
   const next = role.status === 'stopped' && role.resumable && !boxed ? ' Resume continues the conversation.' : ''
-  return `<p data-crew-gap>Marlotte doesn’t keep earlier chat messages here.${role.reviews ? ' Saved reviews are separate.' : ''}${next}</p>`
+  const history = role.reviews ? 'Marlotte doesn’t keep earlier chat messages here. Saved reviews are separate.'
+    : 'Messages from before Marlotte opened aren’t shown. Marlotte doesn’t keep a copy.'
+  return `<p data-crew-gap>${history}${next}</p>`
 }
 
 function reviews(role: CrewRole, now: Date): string {
@@ -413,11 +416,15 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const state = `<p data-crew-state>${mark(role.status)}<strong>${e(g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
   const box = notice(role)
   const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
-  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
+  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
     + roleMeasures(role.measures)
-    + '<dt>Runs</dt><dd>Claude Code on this Mac, started by Marlotte, using your Claude login.</dd>'
-    + '<dt>Kept</dt><dd>Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there.</dd>'
-    + "<dt>Asks you</dt><dd>When it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking.</dd>"
+    + (role.offline
+      ? '<dt>Runs</dt><dd>Local test session. No live agent replies.</dd>'
+        + '<dt>Kept</dt><dd>The local Engine stores review requests and replies.</dd>'
+        + '<dt>Tools</dt><dd>Approved actions can change files in the test workspace.</dd>'
+      : '<dt>Runs</dt><dd>Claude Code on this Mac, started by Marlotte, using your Claude login.</dd>'
+        + '<dt>Kept</dt><dd>Claude Code keeps this conversation on this Mac; the Engine keeps only what the role records there.</dd>'
+        + "<dt>Asks you</dt><dd>When it wants a tool its own settings don't already allow; rules it already has may allow some tools without asking.</dd>")
     + '<dt>Role</dt><dd>Checked when the session starts, when it resumes, and before each message you send.</dd></dl></details>'
   const boxed = box ? `<section data-crew-notice="${e(role.notice ?? 'engine')}" role="status"><p data-crew-notice-title>${mark(role.status)}<strong>${box.title}</strong></p>`
     + `<p>${box.body}</p>${box.actions ? `<div data-crew-actions>${box.actions}</div>` : ''}${box.note ? `<p data-crew-note>${box.note}</p>` : ''}</section>` : ''

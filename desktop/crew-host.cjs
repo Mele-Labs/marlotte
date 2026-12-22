@@ -1035,7 +1035,7 @@ function open(cfg, options = {}) {
   function view() {
     const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
     return {
-      state: roster.state, login: 'shared',
+      state: roster.state, login: reviewTurns ? 'offline' : 'shared',
       roles: names.map(name => {
         const r = role(name), l = listed(name), p = present(r, l)
         const crew = reviewsShown(r)
@@ -1049,7 +1049,7 @@ function open(cfg, options = {}) {
           p.notice = roster.state === 'ready' ? 'not-held' : 'engine'
           if (p.status === 'idle') p.status = p.notice
         }
-        return { name, title: title(name), assignment, since: r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+        return { name, title: title(name), ...(reviewTurns ? { offline: true } : {}), assignment, since: r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
           ...(r.usage ? { usage: { ...r.usage } } : {}),

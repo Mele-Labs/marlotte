@@ -118,7 +118,9 @@ function review({ ship, voyage, hostDir, check, reserve, host, offline, opening,
       const current = () => valid() && a.ready() && b.ready()
       const answer = await dialog({
         message: 'Ask Engineer to review First mate’s current change?',
-        detail: 'First mate will share the change and test results with Engineer and receive the findings. Both sessions may use your subscription. This grants no new permissions.',
+        detail: offline?.mode === 'turns'
+          ? 'This offline test sends the request and reply through the local Engine. Neither session can contact a provider. This grants no new permissions.'
+          : 'First mate will share the change and test results with Engineer and receive the findings. Both sessions may use your subscription. This grants no new permissions.',
         buttons: ['Cancel', 'Request review'],
       })
       if (answer.response !== 1) return 'dismissed'
