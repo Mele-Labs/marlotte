@@ -89,16 +89,16 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
   }
   const sources = originals.map(({text},i)=>Object.freeze({relative:paths[i],before:digest(text),text}))
   const details = texts => texts.map((text,i)=>Object.freeze({relative:paths[i],before:sources[i].before,after:digest(text)}))
-  const ask = (kind,texts) => {
+  const ask = (kind,texts,revalidate) => {
     const changes = details(texts).map((d,i)=>Object.freeze({...d,...(kind==='syntax' ?
       {text:texts[i]} : {oldText:sources[i].text,newText:texts[i]})}))
-    return prompt(Object.freeze({kind,...(group ? {changes:Object.freeze(changes)} : changes[0])}))
+    return prompt(Object.freeze({kind,...(group ? {changes:Object.freeze(changes)} : changes[0])}),revalidate)
   }
   async function verify(saved) {
     const ready = () => need(evidence(savedCopies()) === evidence(saved))
     const texts = saved.map(x=>x.text), ids = details(texts)
     ready()
-    const confirm = await ask('syntax',texts)
+    const confirm = await ask('syntax',texts,ready)
     if (current() !== true) return {status:'interrupted',check:'not-run'}
     ready()
     const results = []
@@ -116,7 +116,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
     const views = results.map(({relative,check},i)=>Object.freeze({relative,oldText:sources[i].text,newText:texts[i],copy:'saved',check}))
     let behavior = group && checkExample ? 'skipped' : undefined
     if (group && checkExample && results.every(r=>r.check==='passed')) {
-      if (await ask('behavior',texts)==='allow-once') {
+      if (await ask('behavior',texts,ready)==='allow-once') {
         ready()
         behavior = await checkExample(views)
       }
@@ -134,8 +134,9 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
     return Object.freeze({async resume() {
       need(!used)
       used = true
-      need(evidence(savedCopies()) === evidence(saved))
-      if (await ask('resume',saved.map(x=>x.text)) !== 'allow-once') return {status:'denied'}
+      const ready = () => need(evidence(savedCopies()) === evidence(saved))
+      ready()
+      if (await ask('resume',saved.map(x=>x.text),ready) !== 'allow-once') return {status:'denied'}
       return verify(saved)
     }})
   }
@@ -152,7 +153,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
       const texts = group && Array.isArray(value) ? Array.from(value) : [value]
       need(texts.length === paths.length && texts.every((text,i)=>valid(text) && text !== sources[i].text))
       unchanged()
-      if (await ask('stage',texts) !== 'allow-once') return {status:'denied'}
+      if (await ask('stage',texts,()=>{ unchanged(); empty() }) !== 'allow-once') return {status:'denied'}
       unchanged()
       empty()
       const pending = group ? fs.mkdtempSync(path.join(stage,'pending-')) : stage

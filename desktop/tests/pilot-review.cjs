@@ -105,3 +105,66 @@ for (const step of [1,2]) for (const action of ['deny','close']) {
     await assert.rejects(turn.resume())
   })
 }
+
+test('separated changes across two files fit the native review without charging for untouched lines',async t=>{
+  const {opts,original}=fixture(t)
+  const other=path.join(opts.root,'other.cjs')
+  const middle='// unchanged\n'.repeat(180)
+  const before='const a = 1\n'+middle+'module.exports = a\n'
+  const after='const a = 2\n'+middle+'module.exports = a + 1\n'
+  for(const file of [original,other])fs.writeFileSync(file,before)
+  const questions=[]
+  const turn=review({...opts,relative:['main.cjs','other.cjs'],assignmentKey:'a'.repeat(64)},async(_,p)=>{
+    questions.push(p)
+    return {response:p.buttons[1]==='Check once'?0:1}
+  })
+  const result=await turn.propose([after,after])
+  assert.equal(result.status,'staged')
+  assert.deepEqual(questions.map(p=>p.buttons[1]),['Next change','Next change','Stage copies once','Check once'])
+  for(const q of questions.slice(0,2)){
+    assert.match(q.detail,/− 1  .*\+ 1  .*− 182  .*\+ 182  /s)
+    assert.match(q.detail,/180 unchanged lines/)
+    assert.doesNotMatch(q.detail,/\/\/ unchanged/)
+  }
+  for(const file of [original,other]) assert.equal(fs.readFileSync(file,'utf8'),before)
+})
+
+for(const when of ['preview','page','reopen','saved-copy'])test('no further approval sheets after changes during '+when,async t=>{
+  const {opts,original}=fixture(t)
+  const other=path.join(opts.root,'other.cjs')
+  fs.writeFileSync(other,initial)
+  const options={...opts,relative:['main.cjs','other.cjs'],assignmentKey:'a'.repeat(64)}
+  const change=()=>fs.writeFileSync(when==='saved-copy'?path.join(opts.stage,'review','1.cjs'):other,'module.exports = 3\n')
+  const answer=[proposal,proposal]
+  const resume=when==='reopen'||when==='saved-copy'
+  if(resume)await review(options,async(_,p)=>({response:p.buttons[1]==='Check once'?0:1})).propose(answer)
+  if(when==='preview')options.preview=async()=>{change();return true}
+  let calls=0
+  const show=async()=>{if(++calls===1)change();return {response:1}}
+  await assert.rejects(resume?require('../pilot-review.cjs').reopen(options,show).resume():review(options,show).propose(answer))
+  assert.equal(calls,when==='preview'?0:1)
+  assert.equal(fs.readFileSync(original,'utf8'),initial)
+  if(!resume)assert.deepEqual(fs.readdirSync(opts.stage),[])
+})
+
+test('native sheet removals and insertions reconstruct both files with repeated lines and shifted offsets',()=>{
+  const samples=['']
+  for(let n=1;n<=5;n++)for(let mask=0;mask<2**n;mask++){
+    const body=Array.from({length:n},(_,i)=>mask&(1<<i)?'a':'b').join('\n')
+    samples.push(body+'\n',body)
+  }
+  const lines=text=>text.match(/[^\n]*\n|[^\n]+$/g)??[]
+  for(const old of samples)for(const next of samples){
+    const removed=new Set(),added=new Set()
+    const before=lines(old),after=lines(next)
+    for(const page of pages(old,next))for(const row of page.split('\n')){
+      if(/^… \d+ unchanged lines? …$/.test(row))continue
+      const [,mark,n,text]=row.match(/^([−+]) (\d+)  (.*)$/)
+      const [side,seen]=mark==='−'?[before,removed]:[after,added]
+      assert.equal(side[n-1],JSON.parse(text))
+      assert.ok(!seen.has(n-1))
+      seen.add(n-1)
+    }
+    assert.deepEqual(before.filter((_,i)=>!removed.has(i)),after.filter((_,i)=>!added.has(i)))
+  }
+})
