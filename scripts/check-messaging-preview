@@ -12,8 +12,12 @@ producer = subprocess.run(
     test + ['marlotte-engine', '--lib', 'messaging_scope', '--', '--nocapture', '--test-threads=1'],
     cwd=root, env=dict(env, MARLOTTE_PREVIEW_FIXTURE='1'), stdout=subprocess.PIPE, text=True, check=True)
 rows = [json.loads(line.partition('PREVIEW ')[2]) for line in producer.stdout.splitlines() if 'PREVIEW ' in line]
-if len(rows) != 5 or any(row.get('code') != 'ABCD-1234' for row in rows):
+if len(rows) != 5 or any(row['card'].get('code') != 'ABCD-1234' for row in rows):
     raise SystemExit('Expected five synthetic comparison rows')
+for row in rows:
+    claims = [claim for role in row['roster']['roles'] for claim in role['claims']]
+    if len(claims) != 1 or claims[0].get('code') != 'ABCD-1234':
+        raise SystemExit('Expected one synthetic comparison per roster')
 consumer = subprocess.run(
     test + ['marlotte-approvals', '--test', 'outside_window', 'compare_engine_messaging_previews',
             '--', '--ignored', '--exact'],

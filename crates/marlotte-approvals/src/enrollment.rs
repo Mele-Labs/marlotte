@@ -2,7 +2,8 @@
 //! a session. Claim, comparison, binding and thread delivery remain separate.
 use crate::{Approvals, Outcome};
 use marlotte_engine_api::{
-    CatalogueList, CrewRegister, CrewRoles, ListRoles, NoInput, OpInfo, RegisterRole, Scope,
+    CatalogueList, CrewRegister, CrewRoles, ListRoles, NoInput, OpInfo, RegisterRole, RoleShown,
+    Scope,
 };
 
 /// Trusted app choices. A renderer cannot supply a role, title or Ship.
@@ -69,6 +70,17 @@ impl Approvals {
                 return Err(Outcome::ReviewRequired);
             }
         }
+        let Some(row) = self.roster_role(role).await? else {
+            return Ok(Review::Missing(Registration { client: self, role }));
+        };
+        Ok(Review::Existing(Existing {
+            id: row.role.id,
+            has_holder: row.holder.is_some(),
+            pending_claims: row.claims.len(),
+        }))
+    }
+
+    pub(crate) async fn roster_role(&self, role: Role) -> Result<Option<RoleShown>, Outcome> {
         let (rows, _) = self
             .call::<CrewRoles>(
                 &ListRoles {
@@ -83,22 +95,28 @@ impl Approvals {
         if rows.roles.iter().any(|r| r.ship != self.ship) {
             return Err(Outcome::Changed);
         }
+        let mut ids = std::collections::HashSet::new();
+        let mut claims = std::collections::HashSet::new();
+        if rows
+            .roles
+            .iter()
+            .any(|r| !ids.insert(&r.role.id) || r.claims.iter().any(|c| !claims.insert(&c.claim)))
+        {
+            return Err(Outcome::Changed);
+        }
         let mut found = rows.roles.into_iter().filter(|r| r.name == role.name());
         let Some(row) = found.next() else {
-            return Ok(Review::Missing(Registration { client: self, role }));
+            return Ok(None);
         };
         if found.next().is_some()
             || row.role.kind != "role"
+            || row.role.id.len() <= 3
             || !row.role.id.starts_with("cr_")
             || row.role.title.as_deref() != Some(role.title())
         {
             return Err(Outcome::Changed);
         }
-        Ok(Review::Existing(Existing {
-            id: row.role.id,
-            has_holder: row.holder.is_some(),
-            pending_claims: row.claims.len(),
-        }))
+        Ok(Some(row))
     }
 }
 

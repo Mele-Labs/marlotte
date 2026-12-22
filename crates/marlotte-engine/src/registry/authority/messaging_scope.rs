@@ -106,7 +106,20 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
             let mut sample = row.clone();
             assert!(sample["code"].is_string());
             sample["code"] = json!("ABCD-1234");
-            println!("PREVIEW {sample}");
+            let mut roster = call(
+                &owner,
+                "crew.roles",
+                json!({"scope":{"ship":"fixture"}}),
+                "",
+            );
+            for role in roster["roles"].as_array_mut().unwrap() {
+                for pending in role["claims"].as_array_mut().unwrap() {
+                    assert_eq!(pending["claim"], row["claim"]);
+                    assert_eq!(pending["code"], row["code"]);
+                    pending["code"] = sample["code"].clone();
+                }
+            }
+            println!("PREVIEW {}", json!({"card":sample,"roster":roster}));
         }
     };
     for (name, title) in [(FIRST_MATE, "First mate"), ("engineer", "Engineer")] {

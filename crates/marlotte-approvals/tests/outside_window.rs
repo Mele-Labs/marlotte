@@ -50,6 +50,7 @@ struct Script {
     /// One page a read. The last page answers every later read.
     pages: VecDeque<Vec<Value>>,
     catalogue: Said,
+    roster: Option<Value>,
     said: Said,
     asked: Vec<Value>,
 }
@@ -72,6 +73,7 @@ impl Fixture {
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
         let script = Arc::new(Mutex::new(Script {
             pages: pages.into_iter().collect(),
+            roster: None,
             catalogue: Said::Ok(json!(catalogue())),
             said,
             asked: Vec::new(),
@@ -142,7 +144,10 @@ fn answer(stream: &mut UnixStream, script: &Mutex<Script>) {
     let mut script = script.lock().unwrap();
     script.asked.push(call.clone());
     let op = call["op"].as_str().unwrap();
-    let reply = if op == READ {
+    let reply = if op == "crew.roles" {
+        assert_eq!(call["input"]["scope"], json!({"ship":SHIP}));
+        reply(op, Ok(script.roster.clone().unwrap()))
+    } else if op == READ {
         let page = if script.pages.len() > 1 {
             script.pages.pop_front().unwrap()
         } else {
@@ -945,7 +950,9 @@ async fn compare_engine_messaging_previews() {
         (Role::FirstMate, false),
     ];
     assert_eq!(rows.len(), expected.len());
-    for (row, (role, eligible)) in rows.iter().zip(expected) {
+    for (sample, (role, eligible)) in rows.iter().zip(expected) {
+        let row = &sample["card"];
+        let roster = &sample["roster"];
         assert_eq!(row["facts"]["preview"]["name"], role.name());
         // A malformed request must not count as evidence of a policy refusal.
         // First prove that the same row is usable in the general role flow.
@@ -980,6 +987,145 @@ async fn compare_engine_messaging_previews() {
             assert!(matches!(result, Err(Outcome::ReviewRequired)));
         }
         assert_eq!(fixture.ops(), [CATALOGUE, READ]);
+        fixture.script.lock().unwrap().roster = Some(roster.clone());
+        let selected = window.pending_messaging(role).await;
+        if eligible {
+            let prompt = selected.unwrap();
+            assert_eq!(prompt.claim.request(), row["request"].as_str().unwrap());
+            assert_eq!(prompt.code, Some(CODE));
+            window.dismiss();
+        } else {
+            assert!(matches!(selected, Err(Outcome::ReviewRequired)));
+        }
+        let mut ops = vec![CATALOGUE, READ, CATALOGUE, "crew.roles"];
+        if row["epoch"] == 0 {
+            ops.push(READ);
+        }
+        if eligible {
+            // A stable roster should still allow exactly the displayed
+            // claim through the scripted socket after explicit comparison.
+            let stable = Fixture::new([vec![row.clone()]]);
+            stable.script.lock().unwrap().roster = Some(roster.clone());
+            let mut positive = stable.window();
+            let ticket = positive.pending_messaging(role).await.unwrap().ticket;
+            assert!(matches!(
+                positive.finish(ticket, NativeButton::CodesMatch).await,
+                Ok(Some(Outcome::Closed {
+                    state: RequestState::Allowed,
+                    ..
+                }))
+            ));
+            dead(&mut positive, ticket, "already answered").await;
+            assert_eq!(
+                stable.ops(),
+                [CATALOGUE, "crew.roles", READ, "crew.roles", READ, BIND]
+            );
+            assert_eq!(
+                stable.last()["input"],
+                json!({"claim":row["claim"],"code":CODE})
+            );
+            assert_eq!(
+                stable.last()["idempotency_key"],
+                format!("owner-card-{}", row["request"].as_str().unwrap())
+            );
+
+            // A second pending session may appear without changing the
+            // original request. Do not act on the earlier sole selection.
+            let ticket = window.pending_messaging(role).await.unwrap().ticket;
+            let mut changed = roster.clone();
+            let claims = changed["roles"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|r| r["name"] == role.name())
+                .unwrap()["claims"]
+                .as_array_mut()
+                .unwrap();
+            let mut extra = claims[0].clone();
+            extra["claim"] = json!("cl_newcomer");
+            claims.push(extra);
+            fixture.script.lock().unwrap().roster = Some(changed);
+            assert_eq!(
+                window.finish(ticket, NativeButton::CodesMatch).await,
+                Err(Outcome::Changed)
+            );
+            dead(&mut window, ticket, "competing session").await;
+            ops.extend([CATALOGUE, "crew.roles", READ, "crew.roles"]);
+        }
+        assert_eq!(fixture.ops(), ops);
         assert!(window.outstanding().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn selecting_a_role_refuses_ambiguity_and_never_keeps_an_old_comparison() {
+    let pending = json!({"claim":"cl_first","provider":"fixture","harness":"synthetic",
+        "label":"local test","claimed_at":"2026-12-21T00:00:00Z","code":CODE});
+    let entry = json!({"ship":SHIP,"name":"first-mate","role":row()["role"],"claims":[pending]});
+    let mut second = pending.clone();
+    second["claim"] = json!("cl_second");
+    let mut duplicate = entry.clone();
+    duplicate["role"]["id"] = json!("cr_other");
+    duplicate["name"] = json!("engineer");
+    duplicate["role"]["title"] = json!("Engineer");
+    let mut competing = entry.clone();
+    competing["claims"] = json!([pending, second]);
+    let mut absent = entry.clone();
+    absent["claims"] = json!([]);
+    for (case, roles) in [
+        ("missing", json!([])),
+        ("no claim", json!([absent])),
+        ("duplicate role", json!([entry, entry])),
+        ("claim on two roles", json!([entry, duplicate])),
+        ("competing", json!([competing])),
+    ] {
+        let fixture = Fixture::new([vec![row()]]);
+        fixture.script.lock().unwrap().roster = Some(json!({"roles":roles}));
+        let mut window = fixture.window();
+        let old = ticket(&mut window).await;
+        assert!(
+            matches!(
+                window.pending_messaging(Role::FirstMate).await,
+                Err(Outcome::Changed)
+            ),
+            "{case}"
+        );
+        dead(&mut window, old, case).await;
+        assert_eq!(fixture.ops(), [READ, CATALOGUE, "crew.roles"]);
+    }
+    for (case, rows) in [
+        (
+            "different claim",
+            vec![with(&[("/claim", json!("cl_other"))])],
+        ),
+        (
+            "different code",
+            vec![with(&[("/code", json!("1234-ABCD"))])],
+        ),
+        (
+            "different session",
+            vec![with(&[("/session/label", json!("different"))])],
+        ),
+        ("other role", vec![engineer()]),
+        ("missing request", vec![]),
+        (
+            "two requests",
+            vec![row(), with(&[("/request", json!(NEXT))])],
+        ),
+        ("hosted", vec![with(&[("/facts/hosted", json!(true))])]),
+    ] {
+        let fixture = Fixture::new([vec![row()], rows]);
+        fixture.script.lock().unwrap().roster = Some(json!({"roles":[entry]}));
+        let mut window = fixture.window();
+        let old = ticket(&mut window).await;
+        assert!(
+            matches!(
+                window.pending_messaging(Role::FirstMate).await,
+                Err(Outcome::Changed)
+            ),
+            "{case}"
+        );
+        dead(&mut window, old, case).await;
+        assert_eq!(fixture.ops(), [READ, CATALOGUE, "crew.roles", READ]);
     }
 }

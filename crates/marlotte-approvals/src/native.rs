@@ -4,7 +4,8 @@
 use crate::enrollment::Role;
 use crate::{comparison_code, Approvals, Choice, Claim, Outcome};
 use marlotte_engine_api::{
-    AuthorityDecide, AuthorityRequests, CatalogueList, CrewBind, NoInput, OpInfo,
+    AuthorityDecide, AuthorityRequests, CatalogueList, CrewBind, CrewRoles, NoInput, OpInfo,
+    RoleShown,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -46,7 +47,7 @@ pub struct Recovery<'a> {
 }
 
 enum Active {
-    Compare(Ticket, Box<Claim>),
+    Compare(Ticket, Box<Claim>, Option<Box<(Role, RoleShown)>>),
     Read(Option<Ticket>, String, Outcome),
 }
 
@@ -178,6 +179,63 @@ impl Window {
         self.checked_role(role, role_id, request, true).await
     }
 
+    /// Select solely by trusted menu role. Refuse ambiguous claims rather
+    /// than choosing by label or list order. Never fall back to general review.
+    pub async fn pending_messaging(&mut self, role: Role) -> Result<Prompt<'_>, Outcome> {
+        self.dismiss();
+        let (catalogue, _) = self.client.call::<CatalogueList>(&NoInput {}, None).await?;
+        let expected = OpInfo::of::<CrewRoles>();
+        let mut roster_ops = catalogue
+            .operations
+            .iter()
+            .filter(|op| op.name == expected.name && op.v == expected.v);
+        if !comparison_supported(&catalogue.operations)
+            || roster_ops.next() != Some(&expected)
+            || roster_ops.next().is_some()
+        {
+            return Err(Outcome::ReviewRequired);
+        }
+        let row = self
+            .client
+            .roster_role(role)
+            .await?
+            .ok_or(Outcome::Changed)?;
+        if row.holder.is_some() {
+            return Err(Outcome::ReviewRequired);
+        }
+        let [pending] = row.claims.as_slice() else {
+            return Err(Outcome::Changed);
+        };
+        if !pending.claim.starts_with("cl_") || pending.claim.len() <= 3 || pending.code.is_none() {
+            return Err(Outcome::Changed);
+        }
+        let claims = self.client.outside().await?;
+        let mut candidates = claims
+            .iter()
+            .filter(|c| c.0.role.id == row.role.id || c.0.claim.as_ref() == Some(&pending.claim));
+        let candidate = candidates.next().ok_or(Outcome::Changed)?;
+        if candidates.next().is_some()
+            || candidate.0.claim.as_ref() != Some(&pending.claim)
+            || candidate.0.code != pending.code
+            || candidate.labels()
+                != (
+                    pending.provider.as_str(),
+                    pending.harness.as_str(),
+                    pending.label.as_str(),
+                )
+        {
+            return Err(Outcome::Changed);
+        }
+        let request = candidate.request().to_owned();
+        let id = row.role.id.clone();
+        self.choose(
+            claims,
+            &request,
+            Some((role, &id, true)),
+            Some(Box::new((role, row))),
+        )
+    }
+
     async fn checked_role(
         &mut self,
         role: Role,
@@ -204,12 +262,18 @@ impl Window {
         request: &str,
         selected: Option<(Role, &str, bool)>,
     ) -> Result<Prompt<'_>, Outcome> {
-        let mut rows = self
-            .client
-            .outside()
-            .await?
-            .into_iter()
-            .filter(|c| c.request() == request);
+        let claims = self.client.outside().await?;
+        self.choose(claims, request, selected, None)
+    }
+
+    fn choose(
+        &mut self,
+        claims: Vec<Claim>,
+        request: &str,
+        selected: Option<(Role, &str, bool)>,
+        roster: Option<Box<(Role, RoleShown)>>,
+    ) -> Result<Prompt<'_>, Outcome> {
+        let mut rows = claims.into_iter().filter(|c| c.request() == request);
         let claim = rows.next().ok_or(Outcome::Changed)?;
         if rows.next().is_some() {
             return Err(Outcome::Changed);
@@ -231,8 +295,9 @@ impl Window {
             }
         }
         let ticket = Ticket::new()?;
-        let Active::Compare(_, claim) =
-            self.active.insert(Active::Compare(ticket, Box::new(claim)))
+        let Active::Compare(_, claim, _) =
+            self.active
+                .insert(Active::Compare(ticket, Box::new(claim), roster))
         else {
             unreachable!()
         };
@@ -251,10 +316,10 @@ impl Window {
         ticket: Ticket,
         button: NativeButton,
     ) -> Result<Option<Outcome>, Outcome> {
-        if !matches!(self.active, Some(Active::Compare(id,_)) if id == ticket) {
+        if !matches!(self.active, Some(Active::Compare(id,_,_)) if id == ticket) {
             return Err(Outcome::Changed);
         }
-        let Some(Active::Compare(_, claim)) = self.active.take() else {
+        let Some(Active::Compare(_, claim, roster)) = self.active.take() else {
             unreachable!()
         };
         let choice = match button {
@@ -266,6 +331,14 @@ impl Window {
                     .to_owned(),
             ),
         };
+        // A competing claim need not alter the first request. Check the
+        // original roster selection as well as the request before submitting.
+        if let Some(selection) = roster {
+            let (role, shown) = *selection;
+            if self.client.roster_role(role).await?.as_ref() != Some(&shown) {
+                return Err(Outcome::Changed);
+            }
+        }
         Ok(Some(self.client.answer(*claim, choice).await))
     }
 
