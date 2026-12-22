@@ -460,6 +460,9 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('ambiguous or unbound contacts are not offered, and navigation sent nothing', !(await pressed(page)).acts.length)
       const vacant = crewRole('first-mate', 'First mate', 'nobody', { assignment: 'vacant', holding: undefined, composer: 'nobody' })
       const setup = page.locator('[data-setup-mate]')
+      await page.evaluate(v => window.__press.setCrew(v), { state:'ready',roles:[{...vacant,providerBlocked:true}] })
+      check('a provider hold offers no setup or send and preserves the old draft warning',
+        await setup.count()===0 && await inline.count()===0 && (await chat.innerText()).includes('Conversation unavailable'))
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, vacant] })
       check('two vacant First mates cannot be selected by title', await setup.count() === 0)
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, engineer] })

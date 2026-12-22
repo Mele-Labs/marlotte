@@ -49,7 +49,7 @@ function vacantMate(view?: CrewView) {
   const seats = view?.state === 'ready' ? view.roles.filter(r => r.name === firstMate) : []
   const seat = seats[0]
   return seats.length === 1 && seat.assignment === 'vacant' && seat.status === 'nobody' &&
-    !seat.running && !seat.holding && !seat.notice && !seat.unavailable
+    !seat.running && !seat.holding && !seat.notice && !seat.unavailable && !seat.providerBlocked
 }
 
 // Overlay local session activity without redrawing the plan, polling or moving focus.
@@ -2365,7 +2365,7 @@ function voyageComposer(port: CrewPort) {
     const address = (role: CrewView['roles'][number]) => JSON.stringify([slug,host.dataset.draftStep,role.name,role.conversation])
     const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
-    const ready = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) &&
+    const ready = rows.filter(r => !r.providerBlocked && r.running && r.holding && Number.isSafeInteger(r.conversation) &&
       r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
       ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1)
     const mate = ready.find(r => r.name === firstMate)
@@ -2373,11 +2373,17 @@ function voyageComposer(port: CrewPort) {
     const to = selected.get(slug)
     const r = ready.find(r => key(r) === to)
     const setup = vacantMate(view)
-    const stamp = JSON.stringify([slug,workKey,to,setup,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
+    const blocked = rows.some(x => x.name === firstMate && x.providerBlocked && !x.running && !x.unavailable && !x.notice)
+    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
       host.replaceChildren()
+      if (blocked && !to && !ready.length) {
+        const note = document.createElement('p')
+        note.textContent = 'First mate · Live chat unavailable in this build'
+        host.append(note)
+      }
       if (setup) {
         const setupButton = document.createElement('button')
         setupButton.type = 'button'

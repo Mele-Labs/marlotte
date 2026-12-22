@@ -79,6 +79,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       } finally { probe.cancel() }
     }
     check()
+    if (explicit && !offline) return 'checked-only'
   }
   const offline = integrity?.offlineReview === true
     ? require('./review-broker.cjs').offlineReviews({ ship, hostDir, mode: 'turns', access(name) { check(); return hosting.threads(name) } })
@@ -87,7 +88,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     // Reconcile a confirmed exit on explicit Resume before gating a new claim.
     beforeClaim() {
       check()
-      if (integrity && !offline) throw Error('Provider work is unavailable')
+      if (!offline) throw Error('Provider work is unavailable')
     },
   })
   let registry
@@ -224,6 +225,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
     },
     hosting: {
       offline,
+      providerBlocked: !offline,
       history: require('./crew-history.cjs').crewHistory({ ship, hostDir, check, threads: role => hosting.threads(role) }),
       // The signed package proves image identity, not the account,
       // subscription-only charging or an Engine work grant. Only the

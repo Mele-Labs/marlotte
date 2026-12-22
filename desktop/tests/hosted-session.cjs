@@ -17,10 +17,12 @@ async function setup(t, options = {}) {
   const hosting = {
     history: options.history,
     offline: options.offline,
+    providerBlocked: options.providerBlocked,
     async prepare(input) {
       options.observeClaim?.(input)
       log.push(input.move ? 'move' : 'prepare')
       if (options.block?.(input)) return { refused: 'may-still-run' }
+      if (options.providerBlocked && input.explicitResume) return {refused:'provider-blocked'}
       await options.ready
       const claim = 'cl_' + input.role, request = 'rq_' + input.role
       if (input.resume) {
@@ -1375,4 +1377,32 @@ test('offline and provider checkpoints cannot resume each other or change the sa
     assert.deepEqual(fs.readFileSync(join(other.dir, name)), record)
     await other.host.close()
   }
+})
+
+test('a provider hold prevents new reservations even from stale controls',async t=>{
+  const {host,act,log,children}=await setup(t,{providerBlocked:true})
+  assert.ok(host.view().roles.every(r=>r.providerBlocked===true))
+  for(const action of ['start','new','retry','claim'])
+    assert.deepEqual(await act(action),{refused:'hosting-unavailable'})
+  assert.deepEqual(log,[])
+  assert.deepEqual(children,[])
+})
+
+test('checking a saved session under a provider hold clears only the recovery warning',async t=>{
+  const first=await setup(t)
+  await first.act('start')
+  first.children[0].spawn()
+  first.children[0].init()
+  await first.host.close()
+  const record=fs.readFileSync(join(first.dir,'first-mate.hosted-session.json'))
+  let alive=true
+  const {host,act,children}=await setup(t,{record,providerBlocked:true,block:()=>alive})
+  assert.equal((await act('resume')).refused,'may-still-run')
+  assert.ok(host.view().roles[0].resumeBlocked)
+  alive=false
+  assert.equal((await act('resume')).refused,'hosting-unavailable')
+  const role=host.view().roles[0]
+  assert.ok(role.providerBlocked && role.recoveryChecked && role.resumable)
+  assert.ok(!role.resumeBlocked && !role.unavailable)
+  assert.deepEqual(children,[])
 })

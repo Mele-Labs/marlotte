@@ -42,7 +42,7 @@ export type CrewRole = {
   conversation?: number
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
   name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
-  busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean
+  busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean
   earlier?: boolean; reviews?: CrewReviews
   measures?: { turns: number; failed: number; interrupted: number; permissions: number; incomplete: boolean
     input?: number; output?: number; cacheRead?: number; cacheWrite?: number }
@@ -157,6 +157,10 @@ function notice(role: CrewRole): Notice | undefined {
   const t = e(role.title), n = role.name
   if (role.unavailable && role.notice !== 'may-still-run') return {
     title: 'Session unavailable', body: 'Marlotte couldn’t verify the session. Further requests are blocked.', actions: '' }
+  if (role.resumeBlocked && role.providerBlocked) return {
+    title: `${t} may still be running`,
+    body: 'Check whether the previous session stopped. Live chat stays off.',
+    actions: act('resume', n, 'Check previous session', true) }
   if (role.resumeBlocked) return {
     title: `${t} may still be running`,
     body: 'Marlotte needs to confirm the previous session has stopped. Resume checks again before continuing your conversation.',
@@ -171,6 +175,11 @@ function notice(role: CrewRole): Notice | undefined {
     title: 'Review this role request',
     body: `This session asked to hold ${review}. Choose Crew → Review ${review}… to see the available options.`,
     actions: '' }
+  if (role.providerBlocked && !role.running && (!role.notice || ['held','stopped','interrupted','didnt-start','not-resumed'].includes(role.notice))) return {
+    title: 'Live chat unavailable',
+    body: 'Marlotte can’t verify account isolation or rule out extra charges.',
+    note: role.recoveryChecked ? 'Previous session checked. No new session started.' : undefined,
+    actions: role.resumable && !role.recoveryChecked ? act('resume', n, 'Check previous session') : '' }
   if (role.hosted && review && role.notice === 'held') return {
     title: `${review} is already assigned`,
     body: 'There’s no conversation to resume here. You can start a new session and request the role.',
@@ -325,6 +334,7 @@ export function crewTarget(role: CrewRole): string {
 
 export function crewPlaceholder(role: CrewRole): string {
   // Busy on a question of its own, the role needs the answer before anything else.
+  if (role.providerBlocked) return 'Live chat unavailable'
   if (role.resumeBlocked) return 'Resume to check the previous session'
   if (role.composer === 'busy' && role.status === 'waiting') return 'Answer the request above first'
   return role.composer ? (placeholders[role.composer] ?? (() => 'Not ready for a message'))(role.title) : `Message ${localTarget(role) ? 'local session' : role.title}…`
@@ -370,7 +380,7 @@ function reviews(role: CrewRole, now: Date): string {
 // page for that role, so Home and the role's page never hold one at the same time. It
 // also reads who the field says the words go to, and refuses a send to anyone else.
 export function crewComposer(role: CrewRole, said = ''): string {
-  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = role.composer !== undefined
+  const t = localTarget(role) ? 'local session' : e(role.title), n = role.name, off = !!role.providerBlocked || role.composer !== undefined
   return `<form data-crew-compose><label class="visually-hidden" for="crew-say-${e(n)}">Message ${t}</label>`
     + `<textarea id="crew-say-${e(n)}" rows="1" data-crew-composer="${e(n)}" data-crew-target="${crewTarget(role)}" placeholder="${e(crewPlaceholder(role))}"${off ? ' disabled' : ''}></textarea>`
     + act('send', n, icon('send'), false, ` aria-label="Send to ${t}"${off ? ' disabled' : ''}`)
@@ -440,7 +450,7 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
   const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
     + roleMeasures(role.measures)
-    + (role.offline
+    + (role.providerBlocked ? '<dt>Runs</dt><dd>Live sessions are disabled in this build.</dd>' : role.offline
       ? '<dt>Runs</dt><dd>Local test session. No live agent replies.</dd>'
         + '<dt>Kept</dt><dd>The local Engine stores review requests and replies.</dd>'
         + '<dt>Tools</dt><dd>Approved actions can change files in the test workspace.</dd>'

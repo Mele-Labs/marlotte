@@ -36,11 +36,12 @@ function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeC
     let session
     try {
       if (restoring && beforeResume) {
-        if (await beforeResume(saved, input.explicitResume === true) === false) {
-          sessions.delete(role)
-          return { refused: 'may-still-run' }
-        }
+        const outcome = await beforeResume(saved, input.explicitResume === true)
         need(!stopped && !state.invalid)
+        if (outcome === false || outcome === 'checked-only') {
+          sessions.delete(role)
+          return { refused: outcome === false ? 'may-still-run' : 'provider-blocked' }
+        }
       }
       beforeClaim?.()
       session = await native.prepare({ ship, role, provider, harness, label, ...(restoring ? { saved } : {}) })

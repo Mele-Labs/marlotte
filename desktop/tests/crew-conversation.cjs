@@ -463,3 +463,13 @@ test('an unresolved role closes the composer, and the recipient follows what the
   assert.match(c.crewComposer(role({ status: 'idle', running: true })), /<textarea[^>]* data-crew-target="role" placeholder="Message Architecture…"/)
   assert.doesNotMatch(waiting, / disabled/)
 })
+
+test('blocked live chat explains the hold without inviting a start or move',()=>{
+  for(const status of ['nobody','stopped','held']){
+    const html=c.crewPageHTML(role({status,notice:status==='held'?status:undefined,providerBlocked:true,hosted:true}))
+    assert.match(html,/rule out extra charges/)
+    assert.doesNotMatch(html,/data-crew-action="(start|claim|new|retry)"|using your Claude login/)
+    assert.match(html,/placeholder="Live chat unavailable" disabled/)
+  }
+  assert.match(c.crewPageHTML(role({providerBlocked:true,resumeBlocked:true,notice:'may-still-run'})),/may still be running/)
+})

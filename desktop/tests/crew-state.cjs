@@ -246,7 +246,7 @@ test('a malformed outcome cannot discard a pending subject even when its intent 
   assert.equal(fs.existsSync(file+'.pending'),false)
 })
 
-for (const pinned of [false,true]) test('only explicit Resume reconciles an interrupted launch on ESRCH, pinned=' + pinned, async t => {
+for (const mode of ['direct','sealed','offline']) test('only explicit Resume reconciles an interrupted launch on ESRCH, ' + mode, async t => {
   const { config } = fixture(t)
   const { connect } = require('../crew-runtime.cjs')
   const saved = { ship: config.ship, role: 'engineer', holder: { binding: 'bd_one', epoch: 1 } }
@@ -261,7 +261,9 @@ for (const pinned of [false,true]) test('only explicit Resume reconciles an inte
       return { group, cancel() { seen.push('cancel') }, async confirmExit() { seen.push('confirm'); return receipt } }
     },
     async prepare() { seen.push('prepare'); throw Error('stop at native verification') },
-  }, undefined, pinned ? { checkPlan(){} } : undefined)
+  }, undefined, mode==='direct' ? undefined : { checkPlan(){}, offlineReview:mode==='offline' })
+  const prepared = mode==='offline' ? ['prepare'] : []
+  assert.equal(runtime.hosting.providerBlocked,mode!=='offline')
   t.mock.method(process, 'kill', (pid, signal) => {
     assert.equal(pid,-123)
     assert.equal(signal,0)
@@ -272,11 +274,13 @@ for (const pinned of [false,true]) test('only explicit Resume reconciles an inte
   async function attempt(expected, args = input) {
     if (expected.includes('cancel') && !expected.includes('confirm') && group === 123) {
       assert.deepEqual(await runtime.hosting.prepare(args),{ refused: 'may-still-run' })
+    } else if (receipt && mode!=='offline') {
+      assert.deepEqual(await runtime.hosting.prepare(args),{refused:'provider-blocked'})
     } else await assert.rejects(runtime.hosting.prepare(args))
     assert.deepEqual(seen,expected)
     seen = []
   }
-  await attempt(pinned ? [] : ['prepare'],{...input,resume:false,saved:undefined})
+  await attempt(prepared,{...input,resume:false,saved:undefined})
   await attempt(['probe','check','cancel'])
   error='EPERM'
   await attempt(['probe','check','cancel'])
@@ -287,7 +291,7 @@ for (const pinned of [false,true]) test('only explicit Resume reconciles an inte
   await attempt(['probe','cancel'],{...input,explicitResume:false})
   await attempt(['probe','check','confirm','cancel'])
   receipt='rc_one'
-  await attempt(['probe','check','confirm','cancel',...(pinned ? [] : ['prepare'])])
+  await attempt(['probe','check','confirm','cancel',...prepared])
   await runtime.stop()
 })
 
@@ -403,6 +407,8 @@ test('a pinned package and account claims cannot authorize a provider process or
   assert.equal(preparations,0)
   assert.equal(launches,0)
   const unsealed=connect(journal,native)
+  await assert.rejects(unsealed.hosting.prepare(input),/Hosting unavailable/)
+  assert.equal(preparations,0)
   assert.equal(unsealed.hosting.checkLaunch(),false)
   await unsealed.stop()
   const rehearsal=connect(journal,native,undefined,{offlineReview:true,checkPlan(){},checkLaunch(){ launches++ }})

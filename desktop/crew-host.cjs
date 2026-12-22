@@ -163,6 +163,7 @@ function open(cfg, options = {}) {
   // Protocol compatibility does not make the local test actor a provider.
   // Keep synthetic claims distinct in the roster, receipts and checkpoints.
   const simulated = !!o.hosting?.offline
+  const providerBlocked = o.hosting?.providerBlocked === true
   const origin = simulated ? { provider: 'Synthetic', harness: 'Offline test', label: LABEL }
     : { provider: PROVIDER, harness: HARNESS, label: LABEL }
   function reportDraft(r, s, failure, body) {
@@ -743,6 +744,8 @@ function open(cfg, options = {}) {
     if (hosted && r.resumeBlocked && !explicitResume) return { refused: 'may-still-run' }
     if (hosted && r.cancelStart) return { refused: 'stopped' }
     if (hosted && (r.unavailable || r.hosted || unsettled(r))) return { refused: 'hosting-unavailable' }
+    // Explicit recovery can still reconcile a prior process before the native claim gate.
+    if (providerBlocked && !explicitResume) return { refused: 'hosting-unavailable' }
     let dir
     try {
       storage?.()
@@ -775,6 +778,11 @@ function open(cfg, options = {}) {
           return { refused: 'may-still-run' }
         }
         r.resumeBlocked = false
+        if (saved && providerBlocked && explicitResume && handle?.refused === 'provider-blocked') {
+          r.recoveryChecked = true
+          changed()
+          return { refused: 'hosting-unavailable' }
+        }
         const { claim, request } = handle
         need(handle.ship === cfg.ship && handle.role === r.name &&
           typeof claim === 'string' && /^cl_[A-Za-z0-9_-]{1,64}$/.test(claim) &&
@@ -1234,6 +1242,8 @@ function open(cfg, options = {}) {
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
         return { name, title: title(name), ...(simulated ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+          ...(r.recoveryChecked ? { recoveryChecked: true } : {}),
+          ...(providerBlocked ? { providerBlocked: true } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
           ...(p.running ? { generation: r.generation } : {}),
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
