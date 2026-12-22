@@ -24,7 +24,9 @@ function fixture(provider, variation = '') {
   const login = variation === 'principal' ? 'other@example.invalid' : email
   const out = variation.startsWith('out-')
   const reportedConfig = ['out-profile','wrong-root'].includes(variation) ? home : config
-  const account = out ? {
+  const account = variation === 'signed-out' ? {
+    id:2,result:{account:null,userId:null,requiresOpenaiAuth:true},
+  } : out ? {
     loggedIn:false, authMethod:'none', apiProvider:'firstParty', analyticsDisabled:false,
     configDirectory:reportedConfig,
     projectsDirectory:path.join(variation === 'out-projects' ? work : reportedConfig,'projects'),
@@ -44,7 +46,7 @@ function fixture(provider, variation = '') {
     }),
     ...(variation === 'billing-claim' ? {extraUsageEnabled:false} : {}),
   }
-  const init = {id:1,result:{userAgent:'fixture',platformFamily:'unix',platformOs:'macos',codexHome:config}}
+  const init = {id:1,result:{userAgent:'fixture',platformFamily:'unix',platformOs:'macos',codexHome:reportedConfig}}
   const script = [
     '#!/bin/sh','set -eu',
     'echo probe >> "$HOME/calls"',
@@ -55,9 +57,12 @@ function fixture(provider, variation = '') {
       'test "$*" = "app-server --listen stdio://"',
       'test "$CODEX_HOME" = "' + config + '"',
       'IFS= read -r frame',
+      ...(variation === 'dirty-init' ? ['echo leftover > "$PWD/changed"'] : []),
+      ...(variation === 'swap-init' ? ['mv "$CODEX_HOME" "$CODEX_HOME.old"', 'mkdir -m 700 "$CODEX_HOME"'] : []),
       'echo \'' + (variation === 'bad-hello' ? '{}' : JSON.stringify(init)) + "'",
       'IFS= read -r initialized',
       'IFS= read -r query',
+      'echo query > "$HOME/queried"',
       'test "$query" = \'{"id":2,"method":"account/read","params":{"refreshToken":false}}\'',
     ] : [
       'test "$*" = "auth status --json"',
@@ -90,9 +95,42 @@ function fixture(provider, variation = '') {
   return {image, enrollment, profile, custody}
 }
 
+test('Codex skips the account query when initialization changes the profile or workspace', async () => {
+  for (const variation of ['swap-init','wrong-root','dirty-init']) {
+    const {image,enrollment,profile} = fixture('codex',variation)
+    const c = createAgentConnection(enrollment.open('codex',image))
+    assert.equal((await c.check()).status,'unknown')
+    assert.equal(fs.existsSync(path.join(profile.home,'queried')),false)
+  }
+})
+
 for (const provider of ['claude','codex']) {
+  test(provider + ' account observation expires on changed probe inputs', async () => {
+    for (const fault of ['swap','image','permissions','scratch','entry','removed','signed-out']) {
+      const out = fault === 'signed-out'
+      const {image,enrollment,profile} = fixture(provider,out ? (provider==='claude'?'out-valid':'signed-out') : '')
+      const c = createAgentConnection(enrollment.open(provider,image))
+      assert.equal((await c.check()).status,out ? 'signed-out' : 'connected',fault)
+      const {config,home,work} = profile
+      if (fault === 'image') fs.appendFileSync(image.path,'\n')
+      else if (fault === 'permissions') fs.chmodSync(config,0o755)
+      else if (fault === 'scratch') fs.writeFileSync(path.join(work,'leftover'),'')
+      else if (fault === 'entry') fs.writeFileSync(path.join(config,'new'),'')
+      else {
+        fs.renameSync(config,config+'.old')
+        if (fault !== 'removed') fs.mkdirSync(config,{mode:0o700})
+      }
+      assert.deepEqual(c.read(),{provider,status:'expired',expiresAt:null},fault)
+      if (fault === 'swap') {
+        fs.renameSync(config,config+'.new')
+        fs.renameSync(config+'.old',config)
+        assert.equal(c.read().status,'expired')
+      }
+      assert.equal(fs.readFileSync(path.join(home,'calls'),'utf8'),'probe\n')
+    }
+  })
   test(provider + ' native consent defaults to cancel, checks once and disconnects', async t => {
-    const {image,enrollment} = fixture(provider)
+    const {image,enrollment,profile} = fixture(provider)
     const host = accounts({[provider]:image},()=>{},enrollment)
     t.after(()=>host.close())
     const sender = {isDestroyed:()=>false}
@@ -117,6 +155,9 @@ for (const provider of ['claude','codex']) {
     assert.equal(await host.act(sender,'check-'+provider,()=>true),true)
     assert.equal(status(),'confirmed')
     assert.equal(await host.act(sender,'check-'+provider,()=>true),false)
+    assert.equal(prompts.length,2)
+    fs.renameSync(profile.config,profile.config+'.replaced')
+    assert.equal(status(),'expired')
     assert.equal(prompts.length,2)
     assert.equal(await host.act(sender,'disconnect-'+provider,()=>true),true)
     assert.equal(status(),'ready')

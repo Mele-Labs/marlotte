@@ -125,10 +125,11 @@ function parseAccount(provider, stdout, code) {
 // session and principal, use fresh isolated stdio, gate Codex writes on init,
 // bound both streams while reading, and reap on abort or completion. Never log
 // raw bytes or forward errors. A nonce correlates replies, it cannot attest them.
-function createAgentConnection({ provider, session, identity, transport, clock = performance }) {
+function createAgentConnection({ provider, session, identity, transport, current, clock = performance }) {
   requireValid(provider === 'claude' || provider === 'codex')
   if (transport) requireValid(text(session) && typeof identity === 'string' && /^[0-9a-f]{64}$/.test(identity))
   requireValid(transport === undefined || typeof transport === 'function')
+  requireValid(current === undefined || typeof current === 'function')
   const { argv, requests } = protocols[provider]
   let status = transport ? 'disconnected' : 'unavailable'
   let pending
@@ -142,8 +143,13 @@ function createAgentConnection({ provider, session, identity, transport, clock =
     return wall >= 0 && wall < ms && elapsed >= 0 && elapsed < ms
   }
 
+  function fresh() {
+    try { return timely(60000) && (!current || current() === true) }
+    catch { return false }
+  }
+
   function read() {
-    if (expiresAt !== null && !timely(60000)) {
+    if (expiresAt !== null && !fresh()) {
       expiresAt = null
       status = 'expired'
     }

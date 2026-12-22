@@ -20,6 +20,13 @@ function isolated(dir) {
     st.uid === process.getuid() && !(st.mode & 0o077))
   return [st.dev, st.ino].join(':')
 }
+// Cheap invalidation between checks. Directory metadata detects entry changes,
+// not edits inside a file. Never read credentials or infer permission to work.
+function stamp(file) {
+  const {dev,ino,ctimeNs,mtimeNs,size,mode,uid} = fs.lstatSync(file,{bigint:true})
+  requireBound(fs.realpathSync(file) === file)
+  return [dev,ino,ctimeNs,mtimeNs,size,mode,uid].join(':')
+}
 // Check every enrolled root, including the independent receipt directory.
 // Directory identities also catch aliases on case-insensitive volumes.
 function separateRoots(bindings, anchor) {
@@ -46,7 +53,7 @@ function tenant(provider, value) {
 
 // Dedicated POSIX group for an account-only probe. Supervised assignments
 // must stay in the crew supervisor's group and never use this launcher.
-function exchange(request, profile, pin, drained) {
+function exchange(request, profile, pin, validateRoots, drained) {
   return new Promise((resolve, reject) => {
     const { provider, signal, argv, requests } = request
     const codex = provider === 'codex'
@@ -123,6 +130,7 @@ function exchange(request, profile, pin, drained) {
         if (end !== bytes.length - 1 || !validateCodexInit(bytes)) return abort()
         const hello = JSON.parse(bytes)
         if (hello.result.codexHome !== config) return abort()
+        try { validateRoots() } catch { return abort() }
         initialized = true
         child.stdin.write(requests[1] + requests[2])
       } else if (bytes.indexOf(10,end+1) !== -1) {
@@ -163,9 +171,17 @@ function attendedAccounts(profiles, custody) {
       const {profile, valid} = bindings.get(provider)
       const {identity,tenantDigest,imageDigest} = profile
       const session = randomUUID()
-      let used = false
+      let used = false, observed, executable
+      function validateRoots() {
+        requireBound(valid() && stamp(pin.path) === executable && !fs.readdirSync(profile.work).length)
+      }
+      function snapshot() {
+        validateRoots()
+        return [profile.config,profile.home,profile.work].map(stamp).join('/')
+      }
       return {
         provider,session,identity,
+        current: () => observed !== undefined && snapshot() === observed,
         async transport(request) {
           requireBound(!used && request.provider === provider && request.identity === identity &&
             request.session === session && !request.signal.aborted)
@@ -182,13 +198,14 @@ function attendedAccounts(profiles, custody) {
               JSON.stringify(frames[1]) === '{"method":"initialized","params":{}}' &&
               JSON.stringify(frames[2]) === '{"id":2,"method":"account/read","params":{"refreshToken":false}}')
           } else requireBound(!frames.length)
-          requireBound(imageDigest === pin.digest && matchesImage(pin) && valid() &&
-            !fs.readdirSync(profile.work).length)
+          executable = stamp(pin.path)
+          requireBound(imageDigest === pin.digest && matchesImage(pin))
+          validateRoots()
           requireBound(!occupied)
           separateRoots(bindings, anchor)
           const release = claimProbe(anchor)
           occupied = true
-          const {code, stdout} = await exchange(request,profile,pin, () => {
+          const {code, stdout} = await exchange(request,profile,pin,validateRoots, () => {
             release()
             occupied = false
           })
@@ -201,14 +218,14 @@ function attendedAccounts(profiles, custody) {
           // Apply the same empty-workspace requirement to both outcomes.
           requireBound(fs.readdirSync(profile.work).length === 0)
           const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)
-          if (!codex) {
-            requireBound(response.configDirectory === profile.config)
-            if (actual === null) return {provider,session,identity,nonce:request.nonce,code,stdout}
+          if (!codex) requireBound(response.configDirectory === profile.config)
+          if (actual !== null) {
+            requireBound(actual === identity)
+            const context = codex ? [response.userId,response.account.workspaceName] : [response.orgId]
+            requireBound(tenant(provider,context) === tenantDigest)
           }
-          requireBound(actual === identity)
-          const context = codex ? [response.userId,response.account.workspaceName] : [response.orgId]
-          requireBound(tenant(provider,context) === tenantDigest)
-          return {provider,session,identity:actual,nonce:request.nonce,code,stdout}
+          observed = snapshot()
+          return {provider,session,identity,nonce:request.nonce,code,stdout}
         },
       }
     },
