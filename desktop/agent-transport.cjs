@@ -69,19 +69,36 @@ function tenant(provider, value) {
   return createHash('sha256').update(provider + '\0' + JSON.stringify(value)).digest('hex')
 }
 
+// The restricted proposal must use the exact private context that was
+// observed. Never copy the app environment or run from the project root.
+function context(provider, profile) {
+  return { cwd:profile.work, env:{
+    HOME:profile.home, TMPDIR:profile.work, PATH:'/usr/bin:/bin', LANG:'en_US.UTF-8',
+    [provider === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR']:profile.config,
+  } }
+}
+
+function sameContext(plan, expected) {
+  if (plan.cwd !== expected.cwd || !plan.env) return false
+  const env = plan.env
+  if (![null,Object.prototype].includes(Object.getPrototypeOf(env))) return false
+  // Node also passes inherited enumerable variables to the child.
+  for (const name in env) if (!Object.hasOwn(expected.env,name)) return false
+  return Object.entries(expected.env).every(([key,value]) => {
+    const field = Object.getOwnPropertyDescriptor(env,key)
+    return field?.enumerable && field.value === value
+  })
+}
+
 // Dedicated POSIX group for an account-only probe. Supervised assignments
 // must stay in the crew supervisor's group and never use this launcher.
 function exchange(request, profile, pin, validateRoots, drained) {
   return new Promise((resolve, reject) => {
     const { provider, signal, argv, requests } = request
     const codex = provider === 'codex'
-    const { home, work, config } = profile
+    const { config } = profile
     const child = spawn(pin.path, argv, {
-      cwd:work, shell:false, detached:true, stdio:['pipe','pipe','pipe'],
-      env: {
-        HOME:home, TMPDIR:work, PATH:'/usr/bin:/bin', LANG:'en_US.UTF-8',
-        ...(codex ? { CODEX_HOME:config } : { CLAUDE_CONFIG_DIR:config }),
-      },
+      ...context(provider,profile), shell:false, detached:true, stdio:['pipe','pipe','pipe'],
     })
     let bad = false, initialized = false, bytes = Buffer.alloc(0), errors = 0
     let closed = false, gone = false, settled = false, retry, deadline
@@ -202,6 +219,9 @@ function attendedAccounts(profiles, custody) {
       }
       return {
         provider,session,identity,
+        matchesProfile(plan) {
+          return plan?.binary === pin.path && sameContext(plan,context(provider,profile))
+        },
         current: () => observed !== undefined && snapshot() === observed,
         async transport(request) {
           requireBound(!used && request.provider === provider && request.identity === identity &&

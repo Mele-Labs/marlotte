@@ -150,6 +150,41 @@ for (const provider of ['claude','codex']) {
       assert.equal(fs.readFileSync(path.join(home,'calls'),'utf8'),'probe\n')
     }
   })
+  test(provider + ' a checked account matches only its private process context and original observation', async t => {
+    const {image,enrollment,profile} = fixture(provider)
+    const host = accounts({[provider]:image},()=>{},enrollment)
+    t.after(()=>host.close())
+    const sender = {isDestroyed:()=>false}
+    const Module = require('node:module'), original = Module._load
+    t.mock.method(Module,'_load',function(name,...args) {
+      if (name !== 'electron') return original.call(this,name,...args)
+      return {BrowserWindow:{fromWebContents:()=>sender},dialog:{showMessageBox:async()=>({response:1})}}
+    })
+    const key = provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
+    const env = {HOME:profile.home,TMPDIR:profile.work,PATH:'/usr/bin:/bin',LANG:'en_US.UTF-8',[key]:profile.config}
+    const plan = {binary:image.path,cwd:profile.work,env}
+    const act = op => host.act(sender,op+'-'+provider,()=>true)
+    assert.equal(host.profileCheck(provider),null)
+    assert.equal(await act('check'),true)
+    const same = host.profileCheck(provider)
+    assert.equal(same(plan),true)
+    for (const delta of [{binary:'/other'},{cwd:profile.home},{env:{}},
+      {env:{...env,HOME:'/shared'}},{env:{...env,[key]:profile.home}},
+      {env:{...env,SSH_AUTH_SOCK:'/socket'}},{env:{...env,ANTHROPIC_API_KEY:'fixture'}},
+      {env:Object.assign(Object.create({OPENAI_API_KEY:'fixture'}),env)}])
+      assert.equal(same({...plan,...delta}),false)
+    assert.equal(JSON.stringify(host.read()).includes(profile.home),false)
+    assert.equal(await act('disconnect'),true)
+    assert.equal(await act('check'),true)
+    assert.equal(same(plan),false)
+    const replacement = host.profileCheck(provider)
+    assert.equal(replacement(plan),true)
+    fs.writeFileSync(path.join(profile.config,'changed'),'')
+    assert.equal(replacement(plan),false)
+    assert.equal(host.profileCheck(provider),null)
+    host.close()
+    assert.equal(replacement(plan),false)
+  })
   test(provider + ' native consent defaults to cancel, checks once and disconnects', async t => {
     const {image,enrollment,profile} = fixture(provider)
     const host = accounts({[provider]:image},()=>{},enrollment)

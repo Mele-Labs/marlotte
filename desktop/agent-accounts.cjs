@@ -85,8 +85,9 @@ function accounts(pins, changed, attended) {
         installed.delete(provider)
         return false
       }
-      const connection = createAgentConnection(attended.open(provider, pins[provider]))
-      const entry = {connection}
+      const observation = attended.open(provider, pins[provider])
+      const connection = createAgentConnection(observation)
+      const entry = {connection, matchesProfile:observation.matchesProfile}
       entries.set(provider, entry)
       const check = connection.check()
       changed()
@@ -108,6 +109,15 @@ function accounts(pins, changed, attended) {
   }
   return {
     read, act,
+    // Main process only. Compare a trusted proposal plan immediately before
+    // use. Never expose profile paths to IPC or infer permission to spend.
+    profileCheck(provider) {
+      const entry = entries.get(provider)
+      const current = () => !closed && !busy && entries.get(provider) === entry &&
+        entry?.connection.read().status === 'connected'
+      if (!current() || typeof entry.matchesProfile !== 'function') return null
+      return plan => current() && entry.matchesProfile(plan)
+    },
     close() {
       closed = true
       for (const key of providers) forget(key)
