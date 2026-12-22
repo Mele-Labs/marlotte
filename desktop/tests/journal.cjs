@@ -1354,7 +1354,14 @@ test('multi-file review distinguishes a different failure on rerun and hides all
     pin.release()
     const snapshot=()=>handlers['operator-read'](sender).journal
     const render=()=>stepHTML(snapshot(),'d1')
-    assert.match(render(),/2 private copies/)
+    assert.match(render(),/2 files · Local copy/)
+    const result={before:'1000000',after:'1111110'}
+    const comparison=prior=>stepHTML({...snapshot(),localChange:{...snapshot().localChange,
+      runs:['passed','passed'],behavior:result,experiments:[prior,result]}},'d1')
+    assert.match(comparison({...result,after:'1111101'}),/Check results changed/)
+    assert.match(comparison(null),/No complete comparison available/)
+    assert.match(comparison(result),/Both checks matched/)
+    assert.match(comparison(result),/data-example.*data-recheck.*data-file-set/s)
     assert.match(render(),/status.cjs · Syntax failed/)
     assert.equal(handlers['operator-read']({}).journal.localChange,undefined)
     const ticket=snapshot().localChange.ticket

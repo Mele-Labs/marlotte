@@ -79,6 +79,7 @@ async function drive(win) {
   }
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
+    if(await visible('[data-full-plan] > summary'))await click('[data-full-plan] > summary')
     await click('[data-plan] [data-open-step="proof"]')
     if(process.argv.includes('--restore-runs')){
       await click('[data-run-history] summary')
@@ -174,7 +175,11 @@ async function drive(win) {
       await run('document.querySelector("[data-example]").scrollIntoView({block:"start",behavior:"instant"})')
       await shot('cases-'+checks)
     }
-    await sleep(2200)
+    assert.equal(await run('document.querySelector("[data-recheck]").innerText'),'Run checks again…')
+    assert.ok(await run('document.querySelector("[data-example]").innerText.includes("The proposal hides it.")'))
+    await run('document.querySelector("[data-example]").scrollIntoView({block:"start",behavior:"instant"})')
+    await shot('evidence')
+    await sleep(3400)
     await compare()
     await sleep(4200)
     await click('[data-file-set] summary')
@@ -183,6 +188,14 @@ async function drive(win) {
     await shot('diff')
     await sleep(3200)
     await click('[data-file-set] summary')
+    for(const index of [2,3]){
+      const file='[data-file-set] > details:nth-of-type('+index+')'
+      await click(file+' summary')
+      await run('document.querySelector('+JSON.stringify(file)+').scrollIntoView({block:"start",behavior:"instant"})')
+      await shot('file-'+index)
+      await sleep(2400)
+      await click(file+' summary')
+    }
     await click('[data-example] summary')
   } else if(process.argv.includes('--reopen-worker')){
     assert.equal(await visible('[data-pilot-review]'),false)

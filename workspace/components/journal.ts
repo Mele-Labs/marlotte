@@ -895,7 +895,9 @@ function exampleHTML(c: NonNullable<Ready['localChange']>) {
   if (!latest || latest==='skipped') return '<p>'+notice+'</p>'
   const cell = (bit:string) => '<td>'+(bit==='1'?'Pass':'Fail')+'</td>'
   const heading = (notice?'Last completed test':'Visibility checks') + ' · '+score(latest.after)+' passed'
-  return '<section data-example><h2>'+heading+'</h2><p>'+notice+' Original · '+score(latest.before)+' passed</p>' +
+  return '<section data-example><h2>'+heading+'</h2>' +
+    '<p>'+notice+' Original · '+score(latest.before)+' passed</p>' +
+    (latest.before[1]==='0' && latest.after[1]==='1' ? '<p>After reassignment, the original still showed the private change. The proposal hides it.</p>' : '') +
     '<details><summary>Compare all seven checks</summary><table><thead><tr><th>Requirement</th><th>Original</th><th>Proposed</th></tr></thead><tbody>' +
     cases.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+cell(latest.before[i])+cell(latest.after[i])+'</tr>').join('') +
     '</tbody></table></details></section>'
@@ -905,7 +907,7 @@ function proposalHTML(c: NonNullable<Ready['localChange']>) {
   if (!c.files) return pilotReviewHTML(c)
   const state = (f:PilotReview) => f.check==='passed' ? 'Syntax passed' : f.check==='failed' ? 'Syntax failed' :
     f.check==='unavailable' ? 'Check unavailable' : 'Unchecked'
-  return exampleHTML(c) + '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' private copies' : ' proposed changes') +
+  return '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' files · Local copy' : ' proposed changes') +
     '</h2>' + c.files.map(f=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
       (c.copy==='saved' ? ' · '+state(f) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
 }
@@ -922,15 +924,23 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>'+(combined?'Check history · ':'Previous syntax checks · ') + c.runs.length +
     '</summary><ol>' + c.runs.map(report).join('') + '</ol></details>' : ''
   const prior = c.experiments?.at(-2)
-  const sameBehavior = c.behavior && c.behavior!=='skipped' && prior && prior!=='skipped' &&
-    prior.before===c.behavior.before && prior.after===c.behavior.after
-  const state = c.replay === 'pending' ? 'Waiting for the local check…' :
-    c.replay === 'expired' ? 'Can’t confirm the saved inputs. Reopen the review.' :
-    c.replay === 'skipped' ? 'Skipped. No new result.' :
-    c.changed ? 'File results changed.' : sameBehavior ? 'Both checks matched the previous run.' : c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? (c.files?'Same syntax results.':'Same result as before.') : 'Result changed.') : ''
-  return '<div data-repeat-syntax>' + previous + '<span role="status">' + state + '</span>' +
+  function comparison() {
+    if (c.replay === 'pending') return 'Waiting for the local check…'
+    if (c.replay === 'expired') return 'Can’t confirm the saved inputs. Reopen the review.'
+    if (c.replay === 'skipped') return 'Skipped. No new result.'
+    if (!c.runs || c.runs.length < 2) return ''
+    if (c.changed) return 'File results changed.'
+    const sameSyntax = c.runs.at(-1) === c.runs.at(-2)
+    if (!combined) return sameSyntax ? (c.files ? 'Same syntax results.' : 'Same result as before.') : 'Result changed.'
+    if (!prior || prior==='skipped' || !c.behavior || c.behavior==='skipped' || c.runs.length !== c.experiments?.length)
+      return 'No complete comparison available.'
+    return sameSyntax && prior.before===c.behavior.before && prior.after===c.behavior.after
+      ? 'Both checks matched the previous run.' : 'Check results changed.'
+  }
+  return '<div data-repeat-syntax><span role="status">' + comparison() + '</span>' +
+    (combined && c.ticket ? '<small>Checks syntax and repeats the seven cases on the same saved versions.</small>' : '') +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
-       (combined ? 'Recheck syntax and visibility…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + '</div>'
+       (combined ? 'Run checks again…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + previous + '</div>'
 }
 
 function changeStatus(v: Ready, s: Step) {
@@ -969,7 +979,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
-    ${local ? (local.replay === 'expired' ? '' : proposalHTML(local)) + repeatSyntax(local) : ''}
+    ${local ? (local.replay === 'expired' ? repeatSyntax(local) : exampleHTML(local) + repeatSyntax(local) + proposalHTML(local)) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
     ${reassigned && !local ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
@@ -1059,6 +1069,7 @@ export function journalHTML(v: JournalView | null): string {
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
   const complete = !v.lost && !v.partial && !v.omitted && v.voyage.status === 'open'
+  const allActive = complete && steps > 1 && steps <= 3 && active.length === steps
   const progress = complete && steps > 1 ? v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'review'
     : status(s).text === 'Done' ? 'verified' : s.status === 'done' ? 'reported' : s.status) : []
   const progressLabel = progress.length ? [progress.filter(x => x === 'verified').length + ' of ' + steps + ' verified',
@@ -1088,16 +1099,18 @@ export function journalHTML(v: JournalView | null): string {
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
-        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
+        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline ? '' : requests}
       <div data-plan-column>
+        ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
           ${steps ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
         </section>
+        ${allActive ? '</details>' : ''}
         ${others.length ? '<section data-decisions aria-labelledby="journal-decisions"><h2 id="journal-decisions">Other open decisions</h2>' + others.map(d => decision(d, shared)).join('') + '</section>' : ''}
       </div>
       ${v.handoff ? handoff(v.handoff) : ''}

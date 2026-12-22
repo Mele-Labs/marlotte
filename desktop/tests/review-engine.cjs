@@ -59,10 +59,10 @@ async function exercise(bin,electron) {
       await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart})
       return
     }
-    record('voyage',{title:'Private change review',goal:'Keep source on the assigned step',status:'open'},'pilot-voyage')
+    record('voyage',{title:'Private change review',goal:'Only the current assignee should see the private diff.',status:'open'},'pilot-voyage')
     record('plan',{revision:1,steps:[
       {id:'policy',title:'Hide the comparison when the assignment changes',role:'engineer',status:'running'},
-      {id:'proof',title:'Check what happens on reassignment',role:'first-mate',status:'running'}
+      {id:'proof',title:'Confirm a pending check stops when ownership changes',role:'first-mate',status:'running'}
     ]},'pilot-plan')
     const first=record('assignment',assignment,'pilot-engineer')
     assert.deepEqual(record('assignment',assignment,'pilot-engineer'),first)
