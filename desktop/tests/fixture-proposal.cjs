@@ -3,6 +3,22 @@
 // file, role key, provider profile or command. Deliberate failures for tests.
 const assert=require('node:assert/strict')
 async function worker(mode) {
+  const fs=require('node:fs')
+  const denied=e=>['EPERM','EACCES'].includes(e.code)
+  // Check the effective policy before accepting any source over stdin.
+  assert.deepEqual(fs.readdirSync('.'),[])
+  assert.throws(()=>fs.readFileSync('/usr/bin/true'),denied)
+  assert.throws(()=>fs.readdirSync('..'),denied)
+  assert.throws(()=>fs.writeFileSync('write-probe','probe',{flag:'wx'}),denied)
+  assert.ok(denied(require('node:child_process').spawnSync('/usr/bin/true').error))
+  if(mode==='early'){
+    process.stdout.write('outside-turn')
+    await new Promise(done=>setTimeout(done,100))
+  }
+  if(mode==='missing-ready'){fs.closeSync(3);return}
+  if(mode==='extra-ready')fs.writeSync(3,'isolated-v1\n')
+  fs.writeSync(3,mode==='invalid-ready'?'invalid\n':'isolated-v1\n')
+  fs.closeSync(3)
   let raw=''
   for await (const part of process.stdin) raw+=part
   assert.equal(raw.trim().split('\n').length,1)
@@ -32,4 +48,4 @@ async function worker(mode) {
   if(mode==='late')process.stdout.write('unexpected')
   if(mode==='stderr')process.stderr.write('fixture warning')
 }
-if(require.main===module && process.argv[2]==='fixture')worker(process.argv[3])
+if(__filename==='[eval]')worker(process.argv[1])

@@ -67,7 +67,7 @@ async function exercise(bin,electron) {
         .map(n=>[n,sha(fs.readFileSync(join(src,n)))])
       const files=['tests/review-engine.cjs','tests/fixture-enroll.cjs']
       if(worker)files.push('tests/fixture-dispatch.cjs','tests/fixture-proposal.cjs','tests/fixture-pilot.cjs',
-        'pilot-exchange.cjs','text-connector.cjs','first-mate-protocol.cjs','crew-supervisor.cjs','journal.cjs')
+        'pilot-isolation.cjs','pilot-exchange.cjs','text-connector.cjs','first-mate-protocol.cjs','crew-supervisor.cjs','journal.cjs')
       const driver=files.map(n=>[n,sha(fs.readFileSync(join(__dirname,'..',n)))])
       return {mode:worker?'fixture-worker':'built-in',node:process.version,modules,driver}
     }

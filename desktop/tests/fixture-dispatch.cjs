@@ -7,9 +7,11 @@ const cp=require('node:child_process')
 const {connector}=require('../text-connector.cjs')
 const {exchange}=require('../pilot-exchange.cjs')
 function run(turn,cwd,mode='clean',started) {
-  const child=cp.spawn(process.execPath,[join(__dirname,'fixture-proposal.cjs'),'fixture',mode],
-    {cwd,env:{},stdio:['pipe','pipe','pipe']})
-  const done=exchange(turn,child,mode==='hang'?250:5000)
+  const plan=require('../pilot-isolation.cjs').isolated(cwd)
+  // Fixed fixture program only. Contains public sample literals. Selected inputs use stdin.
+  const program=fs.readFileSync(join(__dirname,'fixture-proposal.cjs'),'utf8')
+  const child=cp.spawn(plan.binary,[...plan.argv,'-e',program,mode],plan.options)
+  const done=exchange(turn,child,plan.current,mode==='hang'?1000:5000)
   started?.(child)
   return done
 }

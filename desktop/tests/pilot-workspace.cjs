@@ -339,7 +339,7 @@ test('saved observations bind the exact revision and record, and a refresh drops
   assert.equal(report.project(view).unavailable,true)
 })
 
-for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','before-selection','replaced','stale-assignment','stale-answer']){
+for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','early','missing-ready','invalid-ready','extra-ready','before-selection','directory-change','replaced','stale-assignment','stale-answer']){
   test('one-shot proposal via worker pipes · '+mode,{timeout:6000},async t=>{
     const f=fixture(t),{enrolledReview}=require('../pilot-turn.cjs')
     const {connector}=require('../text-connector.cjs')
@@ -354,6 +354,10 @@ for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','canc
       return {...f.pin(),watchWorkspace(valid){assert.ok(valid())},
         async confirm(){
           checks++
+          if(mode==='directory-change' && checks===1){
+            fs.renameSync(cwd,cwd+'-old')
+            fs.mkdirSync(cwd,{mode:0o700})
+          }
           if(mode==='replaced' && checks===1)fs.writeFileSync(source,'changed')
           if(mode==='stale-assignment' && checks===1 || mode==='stale-answer' && checks===2)
             throw Error('assignment changed')
@@ -390,9 +394,46 @@ for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','canc
     }
     if(mode==='before-selection')assert.equal(child,undefined)
     else assert.ok(child.exitCode!==null || child.signalCode!==null)
-    if(['replaced','stale-assignment','cancel'].includes(mode))assert.equal(child.stdin.bytesWritten,0)
+    if(['directory-change','replaced','stale-assignment','cancel','early','missing-ready','invalid-ready','extra-ready'].includes(mode))
+      assert.equal(child.stdin.bytesWritten,0)
+    else if(child)assert.ok(child.stdin.bytesWritten>0)
     assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
     assert.equal(fs.readFileSync(source,'utf8'),['before-selection','replaced'].includes(mode)?'changed':original)
     assert.deepEqual(fs.readdirSync(cwd),[])
   })
 }
+
+test('the offline worker cannot read sibling data or change any disposable root', t=>{
+  const f=fixture(t)
+  const {isolated}=require('../pilot-isolation.cjs')
+  const base=join(f.config.home,'..')
+  const cwd=join(base,'isolated')
+  fs.mkdirSync(cwd,{mode:0o700})
+  const roots=[f.root,f.host,f.config.repo,f.config.home,f.config.state]
+  const paths=roots.map(root=>join(root,'canary'))
+  for(const file of paths)fs.writeFileSync(file,'unchanged',{flag:'wx',mode:0o600})
+  const link=join(base,'alias')
+  fs.symlinkSync(paths[0],link)
+  const plan=isolated(cwd)
+  const probe=`
+    const fs=require('node:fs'),assert=require('node:assert/strict')
+    const denied=e=>e.code==='EACCES'||e.code==='EPERM'
+    for(const file of process.argv.slice(1)){
+      assert.throws(()=>fs.readFileSync(file),denied)
+      assert.throws(()=>fs.writeFileSync(file,'changed'),denied)
+    }
+    assert.throws(()=>fs.writeFileSync('local','changed'),denied)
+    assert.ok(denied(require('node:child_process').spawnSync('/usr/bin/true').error))
+    process.stdout.write('denied')
+  `
+  const result=cp.spawnSync(plan.binary,[...plan.argv,'-e',probe,...paths,link],{...plan.options,timeout:5000})
+  assert.equal(result.status,0,result.stderr.toString())
+  assert.equal(result.stdout.toString(),'denied')
+  for(const file of paths)assert.equal(fs.readFileSync(file,'utf8'),'unchanged')
+  assert.deepEqual(fs.readdirSync(cwd),[])
+  fs.writeFileSync(join(cwd,'unexpected'),'file')
+  assert.throws(()=>isolated(cwd))
+  const alias=join(base,'alias-dir')
+  fs.symlinkSync(cwd,alias)
+  assert.throws(()=>isolated(alias))
+})
