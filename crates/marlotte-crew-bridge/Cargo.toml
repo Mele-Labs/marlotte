@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 messaging-review = []
-messaging-rehearsal = []
+messaging-rehearsal = ["marlotte-approvals/disposable-desktop"]
 default = []
 node = ["dep:napi", "dep:napi-derive", "dep:serde_json", "dep:marlotte-approvals", "dep:marlotte-engine-client", "dep:marlotte-engine-api"]
 

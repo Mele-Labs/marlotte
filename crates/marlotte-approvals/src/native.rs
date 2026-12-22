@@ -52,7 +52,7 @@ enum Active {
 }
 
 pub struct Window {
-    client: std::sync::Arc<Approvals>,
+    pub(crate) client: std::sync::Arc<Approvals>,
     active: Option<Active>,
 }
 
@@ -78,6 +78,20 @@ fn comparison_supported(operations: &[OpInfo]) -> bool {
     })
 }
 
+pub(crate) const NON_THREAD_DEFAULTS: [&str; 11] = [
+    "voyage.read",
+    "voyage.write",
+    "voyage.close",
+    "assignments.manage",
+    "crew.bind",
+    "crew.roles",
+    "authority.delegate",
+    "ship.settings",
+    "app.settings",
+    "external.merge",
+    "external.release",
+];
+
 // A first connection proposed for messaging may not silently inherit the
 // normal Voyage and crew defaults. This tests the pinned standing rules only.
 // It never grants permissions, edits a role, or promises future isolation.
@@ -91,20 +105,8 @@ fn messaging_preview(claim: &Claim) -> bool {
     }
     let scope = format!("ship:{}", preview.ship);
     // Require the complete first-bind preview, including explicit denials.
-    let mut expected = std::collections::HashSet::from([
-        "threads",
-        "voyage.read",
-        "voyage.write",
-        "voyage.close",
-        "assignments.manage",
-        "crew.bind",
-        "crew.roles",
-        "authority.delegate",
-        "ship.settings",
-        "app.settings",
-        "external.merge",
-        "external.release",
-    ]);
+    let mut expected = std::collections::HashSet::from(NON_THREAD_DEFAULTS);
+    expected.insert("threads");
     if preview.name == Role::FirstMate.name() {
         expected.insert("narrative.write");
     }

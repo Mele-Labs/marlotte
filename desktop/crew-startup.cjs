@@ -124,7 +124,7 @@ function checkAddon(addon) {
       if ('messagingConnections' in proto) need(typeof own(proto,'messagingConnections') === 'function')
       const chart = ['readStructure','saveStructure']
       const release = ['reviewHolder','releaseHolder']
-      for (const pair of [chart,release,['reviewMessaging','answerMessaging']]) {
+      for (const pair of [chart,release,['reviewMessaging','answerMessaging'],['reviewLimits','answerLimits']]) {
         if (pair.some(k => k in proto)) need(pair.every(k => typeof own(proto,k) === 'function'))
       }
       if ('reviewHolder' in proto) need('readStructure' in proto)

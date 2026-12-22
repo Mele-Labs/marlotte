@@ -39,6 +39,8 @@ pub struct NativeCrew {
     pending: Lock<Option<(u32, Role)>>,
     #[cfg(any(feature = "messaging-review", feature = "messaging-rehearsal"))]
     comparison: Lock<Option<comparison::Pending>>,
+    #[cfg(feature = "messaging-rehearsal")]
+    limits: Lock<Option<comparison::LimitReview>>,
     opening: Lock<Option<std::fs::File>>,
 }
 impl NativeCrew {
@@ -60,6 +62,8 @@ impl NativeCrew {
             pending: Lock::new(None),
             #[cfg(any(feature = "messaging-review", feature = "messaging-rehearsal"))]
             comparison: Lock::new(None),
+            #[cfg(feature = "messaging-rehearsal")]
+            limits: Lock::new(None),
             opening: Lock::new(None),
         })
     }

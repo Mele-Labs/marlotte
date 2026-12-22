@@ -61,3 +61,13 @@ test('comparison requires two own methods without invoking getters', () => {
   Object.defineProperty(n,'reviewMessaging',{get() { throw Error('read') }})
   refused(a)
 })
+
+test('the disposable restrictions interface is a complete pair of own methods', () => {
+  const a = fixture(), n = a.NativeCrew.prototype
+  n.reviewLimits = () => {}
+  refused(a)
+  n.answerLimits = () => {}
+  checkAddon(a)
+  Object.defineProperty(n,'answerLimits',{get() { throw Error('read') }})
+  refused(a)
+})

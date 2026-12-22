@@ -15,6 +15,8 @@ mod attempts;
 pub mod enrollment;
 pub mod hosted;
 pub mod native;
+#[cfg(feature = "disposable-desktop")]
+pub mod native_limits;
 
 pub struct Approvals {
     attempts: attempts::Attempts,

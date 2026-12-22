@@ -12,7 +12,7 @@ async function run() {
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
-  let moveRepo, committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
+  let alterRoster, moveRepo, committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -21,7 +21,17 @@ async function run() {
     assert.equal(v,1)
     calls.push(op)
     if (dispatch) {
-      const body = await dispatch(Buffer.concat(chunks).toString())
+      let body = await dispatch(Buffer.concat(chunks).toString())
+      if (op === 'crew.roster' && alterRoster) {
+        const reply = JSON.parse(body)
+        alterRoster(reply.result.roles)
+        alterRoster = undefined
+        body = JSON.stringify(reply)
+      }
+      if (op === 'authority.grant' && lose) {
+        lose = false
+        return res.destroy()
+      }
       if (op === 'crew.bind') {
         committedReceipt = JSON.parse(body).receipt.id
         if (lose) return res.destroy()
@@ -106,6 +116,51 @@ async function run() {
       dispatch = async data => {
         child.stdin.write(data+'\n')
         return next('RESULT ')
+      }
+      for (const [role,title,count] of [['first-mate','First mate',12],['engineer','Engineer',11]]) {
+        assert.equal(await next('LIMIT '),role)
+        const limit = template.submenu.find(i=>i.label==='Limit test '+title+'…').click
+        calls.length = 0
+        respond = () => 0
+        await limit()
+        assert.equal(calls.includes('authority.grant'),false)
+        assert.equal(shown.at(-1).defaultId,0)
+        assert.equal(shown.at(-1).cancelId,0)
+        respond = opts=>opts.buttons[1] === 'Limit to messaging' ? 1 : 0
+        lose = true
+        await limit()
+        assert.match(shown.at(-1).message,/may have been recorded/)
+        assert.equal(calls.filter(x=>x==='authority.grant').length,1)
+        assert.match(shown.at(-1).message,/Crew → Limit test/)
+        // Alter only the preflight response after the owner saw the plan.
+        for (const change of [
+          r=>{r.waiting_for_approval=true},
+          r=>{r.holder={binding:'bd_other',epoch:1,provider:'Fixture',harness:'Test',label:'Other',since:'2026-12-22T00:00:00Z'}},
+          r=>{r.rules[0].scope='ship:other'},
+          r=>{r.rules[0].mode='automatic'},
+          r=>{r.rules[0].expired=true},
+        ]) {
+          respond = opts=>{
+            if (opts.buttons[1] !== 'Limit to messaging') return 0
+            assert.match(opts.detail,/already recorded stay in place/)
+            alterRoster = roles=>change(roles.find(r=>r.name===role))
+            return 1
+          }
+          await limit()
+          assert.equal(alterRoster,undefined)
+          assert.match(shown.at(-1).message,/may have been recorded/)
+          assert.equal(calls.filter(x=>x==='authority.grant').length,1)
+        }
+        console.log('PASS no further writes after claim, holder or standing rules changed',role)
+        respond = opts=>opts.buttons[1] === 'Limit to messaging' ? 1 : 0
+        await limit()
+        assert.match(shown.at(-2).detail,new RegExp('records '+(count-1)+' standing'))
+        assert.match(shown.at(-1).message,/Test restrictions recorded/)
+        await limit()
+        assert.match(shown.at(-1).message,/already recorded/)
+        assert.equal(calls.filter(x=>x==='authority.grant').length,count)
+        console.log('PASS confirmed restrictions, cancellation and lost reply recovery',role)
+        child.stdin.write('advance\n')
       }
       for (const role of ['first-mate','engineer']) {
         assert.equal(await next('MENU '),role)

@@ -46,3 +46,11 @@ RUSTFLAGS="--cfg crew_messaging" cargo test --locked --offline -j 2 -p marlotte-
 ```
 
 Expect the inbox, scope, request and replacement tests to pass against disposable Engines. Inspect the first unexpected wake, duplicate reply or skipped request. The tests start CLI processes and use synthetic roles. They do not start agent harnesses or verify that a provider resumes a session.
+
+## Rehearse first messaging access
+
+Run `scripts/check-messaging-preview --electron /absolute/path/to/Electron` with a trusted local Electron binary and cached dependencies. The rehearsal uses an isolated Ship, a disposable Engine, synthetic identities and scripted native dialog responses. The owner identity exists only in the test Engine. The test menu cannot select a live home.
+
+An ordinary initial claim can include automatic Voyage edits. The test Engine declines it before any rule changes. The desktop then asks separately about persistent restrictions and assignment. Check that cancellation writes nothing. A dropped response must leave the first prohibition in place. Reopening requires another confirmation for the remaining changes. Injected holder, claim and rule changes must stop additional writes. Only a fresh matching claim with a complete, verified permission preview can proceed to comparison.
+
+This exercise cannot prove atomicity across roster reads and writes. A matching roster also cannot establish who set a rule or its future expiry. Keep restriction controls out of the sealed desktop until these limits have been resolved. No live setup or agent session is authorized by this check.

@@ -179,6 +179,47 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
             .unwrap();
         assert!(vacant["holder"].is_null());
         assert_eq!(vacant["claims"], json!([]));
+        if std::env::var("MARLOTTE_MENU_PIPE").as_deref() == Ok("1") {
+            use std::io::Write;
+            println!("\nLIMIT {name}");
+            let mut remaining: std::collections::HashMap<_, _> = defaults(name, "fixture")
+                .into_iter()
+                .filter(|(cap, _, _)| *cap != "threads")
+                .map(|(cap, scope, _)| (cap, scope))
+                .collect();
+            let mut complete = false;
+            for _ in 0..80 {
+                std::io::stdout().flush().unwrap();
+                let mut line = String::new();
+                assert!(std::io::stdin().read_line(&mut line).unwrap() > 0);
+                if line.trim() == "advance" {
+                    assert!(remaining.is_empty());
+                    complete = true;
+                    break;
+                }
+                let input: Call = serde_json::from_str(&line).unwrap();
+                assert_eq!(input.v, Some(1));
+                match input.op.as_str() {
+                    "authority.grant" => {
+                        assert_eq!(input.input["role"], reg["role"]);
+                        assert_eq!(input.input["mode"], "prohibited");
+                        let cap = input.input["capability"].as_str().unwrap();
+                        assert_eq!(remaining.remove(cap).unwrap(), input.input["scope"]);
+                        assert_eq!(
+                            input.idempotency_key.as_ref().unwrap(),
+                            &format!("messaging-limit-v1-{}-{cap}", reg["role"].as_str().unwrap())
+                        );
+                    }
+                    "crew.roster" | "catalogue.list" => {}
+                    _ => panic!("unexpected restriction operation"),
+                }
+                let reply = engine.dispatch(input, &owner);
+                assert!(reply.ok, "{:?}", reply.error);
+                println!("RESULT {}", json!(reply));
+            }
+            assert!(complete);
+            continue;
+        }
         for (cap, scope, _) in defaults(name, "fixture") {
             if cap != "threads" {
                 let restrict = || {

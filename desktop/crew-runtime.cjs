@@ -264,6 +264,47 @@ function connect(journal, native, show = (win, options) => require('electron').d
       if (!submitted) await native.answerMessaging(prompt.ticket,false)
     }
   }
+  // Only the disposable native addon supplies these methods. There is no
+  // renderer route and no way to edit or remove an existing permission.
+  const limit = (role,label) => async (win, valid, signal) => {
+    const plan = await native.reviewLimits(role)
+    let submitted = false
+    try {
+      if (!valid() || plan.ship !== ship || plan.role !== role || !Number.isSafeInteger(plan.ticket) ||
+          plan.ticket < 1 || !Number.isInteger(plan.remaining) || plan.remaining < 0 ||
+          plan.remaining > (role === 'engineer' ? 11 : 12)) return 'dismissed'
+      if (!plan.remaining) {
+        await display(win,{message:'Test restrictions already recorded. Review a fresh session request separately.',buttons:['OK'],signal})
+        return 'dismissed'
+      }
+      const answer = await display(win, {
+        message:'Limit the test ' + label + ' role to messaging?',
+        detail:'This records ' + plan.remaining + ' standing restrictions on the disposable Ship. They apply to future holders too. ' +
+          'If interrupted, restrictions already recorded stay in place. ' +
+          'Assigning a session still requires separate approval.',
+        buttons:['Cancel','Limit to messaging'],defaultId:0,cancelId:0,signal,
+      })
+      if (!valid() || answer?.response !== 1) return 'cancelled'
+      let result
+      try {
+        result = await submit(() => {
+          submitted = true
+          return native.answerLimits(plan.ticket,true)
+        })
+      } catch {
+        if (!submitted) return 'cancelled'
+        result = 'recheck'
+      }
+      if (valid()) await display(win,{
+        message:result === 'restricted' ? 'Test restrictions recorded. No session assigned.'
+          : 'Some test restrictions may have been recorded. Open Crew → Limit test ' + label + ' to review the remaining changes.',
+        buttons:['OK'],signal,
+      })
+      return 'dismissed'
+    } finally {
+      if (!submitted) await native.answerLimits(plan.ticket,false)
+    }
+  }
   function menu(focused, review, refresh) {
     const item = (label, action) => ({ label, click: () => run(focused(), action) })
     return { label: 'Crew', submenu: [
@@ -285,6 +326,10 @@ function connect(journal, native, show = (win, options) => require('electron').d
         },
       }),
       ...(typeof native.messagingConnections === 'function' ? [item('Crew connections…', connections)] : []),
+      ...(ship === 'fixture' && typeof native.reviewLimits === 'function' && typeof native.answerLimits === 'function' ? [
+        item('Limit test First mate…',limit('first-mate','First mate')),
+        item('Limit test Engineer…',limit('engineer','Engineer')),
+      ] : []),
       item('Check role decisions…'),
       ...(review ? [item('Review request…', review)] : []),
     ] }
