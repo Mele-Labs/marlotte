@@ -690,3 +690,58 @@ test('one isolated turn reviews a visibility rule, identity and label together, 
   await assert.rejects(again())
   assert.equal(actions.length,count)
 })
+
+test('Crew starts and reopens the three-file example with separate approvals and no launcher',async t=>{
+  const f=fixture(t), parent=f.options.parent
+  const {menu,original}=require('../pilot-menu.cjs')
+  const sources=[['policy.cjs',original],['review-key.cjs','module.exports = change => change.step\n'],
+    ['status.cjs',"module.exports = 'Ready'\n"]]
+  const paths=sources.map(([name,text])=>{
+    const file=join(f.root,name)
+    fs.writeFileSync(file,text)
+    return file
+  })
+  const actions=[], results=[]
+  let items, previews=0, deny=''
+  const journal={pilotChoice:async()=>f.choice,pinAssignment:()=>({...f.pin(),
+    watchWorkspace:ok=>assert.ok(ok()),confirm:async()=>{},
+    present(sender,files,signal,repeat,behavior){
+      assert.equal(sender,parent.webContents)
+      assert.deepEqual(files.map(c=>c.relative),sources.map(([name])=>name))
+      if (repeat) results.push(behavior)
+      else {
+        previews++
+        assert.ok(items.find(i=>i.label.startsWith('Review proposed')).click(null,parent))
+      }
+    }})}
+  items=menu(journal,w=>w===parent,{
+    async showOpenDialog(_,opts){
+      assert.ok(opts.properties.includes('multiSelections'))
+      return {canceled:false,filePaths:paths.slice().reverse()}
+    },
+    async showMessageBox(_,opts){
+      if (!opts.buttons) return {response:0}
+      assert.equal(opts.defaultId,0)
+      assert.equal(opts.cancelId,0)
+      actions.push(opts.buttons[1])
+      return {response:opts.buttons[1]===deny?0:1}
+    },
+  }).submenu
+  const run=prefix=>items.find(i=>i.label.startsWith(prefix+' visibility')).click(null,parent)
+  fs.appendFileSync(paths[2],'// changed')
+  assert.equal(await run('Start'),false)
+  assert.equal(previews,0)
+  fs.writeFileSync(paths[2],sources[2][1])
+  deny='Stage copies once'
+  assert.equal(await run('Start'),false)
+  assert.deepEqual(results,[])
+  deny='Test once'
+  assert.equal(await run('Start'),true)
+  assert.deepEqual(results,['skipped'])
+  assert.deepEqual(actions.slice(-3),['Stage copies once','Check once','Test once'])
+  deny=''
+  assert.equal(await run('Reopen'),true)
+  assert.deepEqual(results[1],{before:'1000000',after:'1111111'})
+  assert.equal(previews,2)
+  paths.forEach((p,i)=>assert.equal(fs.readFileSync(p,'utf8'),sources[i][1]))
+})

@@ -20,6 +20,12 @@ function proposal(source) {
     '}', ''
   ].join('\n')
 }
+// The verifier independently matches every path and byte before preview.
+function visibilityProposal() {
+  return [proposal({relative:'review-policy.cjs',text:original}),
+    'module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n',
+    "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n"]
+}
 function menu(journal,focused,dialog) {
   let active
   const pick = (win,opts) => dialog.showOpenDialog(win,{...opts,title:'Offline sample · Select review-policy.cjs'})
@@ -54,8 +60,11 @@ function menu(journal,focused,dialog) {
       const work = enrolledReview(journal,choice,{parent,signal:controller.signal,
         current:()=>!parent.isDestroyed(),task:'Review the sample visibility rule'})
       session.work = work
-      const result = group ? await work.resume(show,(win,opts)=>dialog.showOpenDialog(win,{...opts,
-        title:'Select policy.cjs, review-key.cjs and status.cjs'}),undefined,3,true) : await (resume ? work.resume(show,pick,proposal) : work.sample(proposal,pick,show))
+      const picker = group ? (win,opts)=>dialog.showOpenDialog(win,{...opts,
+        title:'Select policy.cjs, review-key.cjs and status.cjs'}) : pick
+      const result = resume
+        ? await work.resume(show,picker,group ? undefined : proposal,group ? 3 : 1,group)
+        : await work.sample(group ? visibilityProposal : proposal,picker,show,group)
       return result.status === 'staged'
     } catch {
       if (!controller.signal.aborted && focused(parent)) {
@@ -81,6 +90,7 @@ function menu(journal,focused,dialog) {
       if (win === active?.parent) active.controller.abort()
       else journal.cancelReplay(win.webContents)
     }},
+    {label:'Start visibility sample (3 files)…',click:(_,win)=>begin(win,false,true)},
     {label:'Reopen visibility sample (3 files)…',click:(_,win)=>begin(win,true,true)},
   ]}
 }

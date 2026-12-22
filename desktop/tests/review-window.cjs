@@ -43,7 +43,7 @@ dialog.showMessageBox=async (_,p)=>{
     return {response:2}
   }
   const action=p.buttons[1]
-  assert.ok(['Next change','Stage copy once','Review check','Check once','Test once'].includes(action))
+  assert.ok(['Next change','Stage copy once','Stage copies once','Review check','Check once','Test once'].includes(action))
   if(action==='Check once' && restoring && !declined){declined=true;return {response:0}}
   if(action==='Check once' && ++checks===3){
     console.log('REPLACE_ASSIGNMENT')
@@ -182,7 +182,15 @@ async function drive(win) {
       return
     }
     const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
-    items.find(i=>i.label.startsWith('Reopen visibility')).click(undefined,win)
+    if(process.argv.includes('--menu-start')){
+      items.find(i=>i.label.startsWith('Start visibility')).click(undefined,win)
+      await until(()=>visible('[data-file-set]'),'three proposed files')
+      assert.equal(await run('document.querySelectorAll("[data-file-set] summary").length'),3)
+      assert.equal(parses,0)
+      await shot('proposal')
+      items.find(i=>i.label.startsWith('Review proposed')).click(undefined,win)
+      console.log('Three-file preview reached through Crew before staging')
+    } else items.find(i=>i.label.startsWith('Reopen visibility')).click(undefined,win)
     await until(()=>visible('[data-repeat-syntax]'),'reopened')
     if(failedHistory){
       assert.equal(parses,0)

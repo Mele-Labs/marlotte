@@ -213,14 +213,15 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     })),
     // Local sample only. The proposal function is supplied by trusted main,
     // with no executable, source path or worker selected by a renderer.
-    sample:(proposal,showPicker,show)=>once(()=>finish(async ()=>{
+    sample:(proposal,showPicker,show,visibility=false)=>once(()=>finish(async ()=>{
       need(workspace)
       dialog = show
+      example = visibility === true
       const chosen = await require('./pilot-select.cjs').chooseSource({
-        parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal
+        parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal,count:example ? 3 : 1
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
-      const change = review({...bound,relative:chosen.relative,preview},show)
+      const change = review({...bound,relative:chosen.relative,preview,example},show)
       return change.propose(proposal(change.source))
     })),
     // Pin before opening the picker. Only main supplies the parent and

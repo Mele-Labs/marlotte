@@ -76,7 +76,10 @@ async function exercise(bin,electron) {
     const src=join(base,'stage/src')
     fs.copyFileSync(join(__dirname,'review-window.cjs'),join(src,'exercise.cjs'))
     fs.copyFileSync(join(__dirname,'fixture-pilot.cjs'),join(src,'fixture-pilot.cjs'))
-    const worker=group || process.env.PROPOSAL_FIXTURE==='1'
+    const fromMenu=group && process.env.MENU_GROUP==='1'
+    const worker=!fromMenu && (group || process.env.PROPOSAL_FIXTURE==='1')
+    if(fromMenu) for(const [name,text] of [['policy.cjs',original],['review-key.cjs','module.exports = change => change.step\n'],['status.cjs',"module.exports = 'Ready'\n"]])
+      fs.writeFileSync(join(root,name),text,{flag:'wx'})
     const {command,workerCommand,name,repeatCommand,sha}=require('../pilot-evidence.cjs')
     function identify() {
       const modules=fs.readdirSync(src).filter(n=>/\.(js|cjs)$/.test(n)).sort()
@@ -96,7 +99,7 @@ async function exercise(bin,electron) {
       const second=join(repo,'private-check-'+first.id+'-2.json')
       if(mode==='missing')fs.renameSync(second,join(base,'missing.json'))
       if(mode==='failure')fs.renameSync(join(base,'missing.json'),second)
-      const session=cp.spawn(electron,['--user-data-dir='+dir(mode),join(src,'exercise.cjs'),'--build-marlotte','--group','--phone-review','--history-'+mode],
+      const session=cp.spawn(electron,['--user-data-dir='+dir(mode),join(src,'exercise.cjs'),'--build-marlotte','--group','--phone-review','--history-'+mode,...(fromMenu && mode==='seed'?['--menu-start']:[])],
         {env,stdio:'inherit',timeout:30000})
       assert.deepEqual(await once(session,'exit'),[0,null])
       if(mode==='seed'){
@@ -199,7 +202,7 @@ async function exercise(bin,electron) {
       const file=join(repo,'visibility-checks.json')
       fs.writeFileSync(file,log,{flag:'wx'})
       const input={voyage:slug,kind:'verification',level:'recorded',
-        body:{assignment:proof.id,candidate,command:'GROUP_FIXTURE=1 node desktop/tests/review-engine.cjs <debug> <electron>',
+        body:{assignment:proof.id,candidate,command:(fromMenu?'MENU_GROUP=1 ':'')+'GROUP_FIXTURE=1 node desktop/tests/review-engine.cjs <debug> <electron>',
           exit_code:0,run_by:'first-mate-codex',independent:false},
         refs:[{kind:'file',id:file,sha256:sha(log)}]}
       const receipt=call('voyage.record',input,'group-observations')
@@ -211,7 +214,7 @@ async function exercise(bin,electron) {
       assert.equal(entries.at(-1).refs[0].sha256,sha(fs.readFileSync(file)))
       fs.writeFileSync(join(base,'verification.json'),JSON.stringify(entries.at(-1)),{flag:'wx'})
       console.log('Engine verification',receipt.seq,candidate)
-      console.log('PASS · isolated three-file proposal reopened in Electron, two verified behavior runs and revoked access')
+      console.log('PASS · three-file proposal reopened in Electron, two verified behavior runs and revoked access')
       return
     }
     const candidate=sha(JSON.stringify(inputs))
