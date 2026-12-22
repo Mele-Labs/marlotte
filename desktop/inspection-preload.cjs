@@ -80,6 +80,7 @@ if (process.argv.includes('--operator-view')) {
     }
     actions.crew = {
       read: () => ipc.invoke('crew-read'),
+      cancelCheck: id => typeof id === 'string' ? ipc.invoke('crew-cancel-check', id) : Promise.resolve(false),
       act: request => request && typeof request === 'object' &&
         crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null]))
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),

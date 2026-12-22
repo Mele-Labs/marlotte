@@ -40,6 +40,11 @@ async function fixture(t, { request = 'Please check the holder.', reply = 'It ho
       const call = async (op, input) => { f.before?.(op); const r = await engine.transportFor(a.binding)({ op, v: 1, input }); f.after?.(op); return JSON.stringify(r) }
       return {
         identity: () => JSON.stringify({ ...scope, thread, role: { name: 'first-mate', id: a.id }, binding: a.binding, epoch: a.epoch, peer: b.id, ...f.route }),
+        begin: () => ({open: async () => ({
+          identity: () => JSON.stringify({thread,binding:a.binding,epoch:a.epoch}),
+          next: () => new Promise(() => {}),
+          close() { f.closes=(f.closes??0)+1 },
+        })}),
         listing: () => call('threads.list', { scope }),
         readPage: () => call('threads.read', { thread, limit: 3 }),
       }
@@ -158,4 +163,20 @@ test('read-only history withholds mismatched, incomplete or missing broker recei
     fs.unlinkSync(file)
     await assert.rejects(f.read())
   }
+})
+
+test('one explicit check closes the pinned viewer without marking the answer read',async t=>{
+  const f=await fixture(t)
+  const result=await f.history.read(f.row,()=>true,AbortSignal.timeout(2000))
+  assert.equal(result.reply.text,'It holds.')
+  assert.equal(f.closes,1)
+  assert.deepEqual(f.engine.calls.map(c=>c.op),['threads.list','threads.read'])
+  assert.equal(f.engine.state(f.thread,f.back,f.a.id).read_at,undefined)
+})
+test('leaving during listing closes the viewer before reading messages',async t=>{
+  const f=await fixture(t), controller=new AbortController()
+  f.before=op=>{ if(op==='threads.list')controller.abort() }
+  await assert.rejects(f.history.read(f.row,()=>true,controller.signal))
+  assert.equal(f.closes,1)
+  assert.deepEqual(f.engine.calls.map(c=>c.op),['threads.list'])
 })

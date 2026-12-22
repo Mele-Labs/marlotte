@@ -2495,6 +2495,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
 // made, inside the press itself, so the preload can tie the request to that press.
 type CrewOutcome = { ok?: boolean; refused?: string } | false
 type CrewPort = {
+  cancelCheck(id: string): Promise<unknown>
   structure?: StructurePort
   read(): Promise<CrewView>
   act(request: Record<string, string | number | boolean>): Promise<CrewOutcome>
@@ -2694,6 +2695,30 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
   const voyage = voyageComposer(port)
+  // Cancellation can only end a pending check. A fresh read always needs a
+  // trusted press for a particular message, enforced again by the preload.
+  root.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-saved-review] button[data-crew-action="check-review"]:enabled')
+    const id = button?.dataset.crewId
+    const showing = button?.closest<HTMLDetailsElement>('details[open]')?.dataset.savedShowing
+    if (!button || !id || !showing || button.closest('[hidden]')) return
+    const request = port.act({action:'check-review',role:firstMate,id})
+    const cancel = () => { void port.cancelCheck(id).catch(() => {}) }
+    const observer = new MutationObserver(() => {
+      const current = root.querySelector<HTMLDetailsElement>('[data-saved-review] details[open]')
+      if (current?.dataset.savedShowing !== showing || current.closest('[hidden]')) {
+        observer.disconnect()
+        cancel()
+      }
+    })
+    observer.observe(root,{subtree:true,childList:true,attributes:true,attributeFilter:['open','hidden']})
+    window.addEventListener('pagehide',cancel,{once:true})
+    void request.catch(() => false).finally(() => {
+      observer.disconnect()
+      window.removeEventListener('pagehide',cancel)
+      void refresh()
+    })
+  })
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const home = get('.private'), page = get('.page'), main = get('main'), path = get('.current'),
     tree = get('nav [role=tree]'), crumb = get('[data-crumb]'), gap = get('[data-crumb-gap]')

@@ -63,6 +63,58 @@ function linked(saved, request, reply) {
     match.requestPostedBy === 'match' && match.requestDeliveredTo === 'match' && match.replyPostedBy === 'match'
 }
 
+// A single explicit recheck of an already displayed request. Stop the
+// native stream as soon as catch-up ends. Never leave a background listener.
+async function catchUp({ saved, threads, valid, signal }) {
+  const { createThreadViewer } = require('./thread-viewer.cjs')
+  const { nativeThreadSession } = require('./native-thread-session.cjs')
+  const { promise, resolve, reject } = Promise.withResolvers()
+  const viewer = createThreadViewer({ changed(view) {
+    if (view.reason || view.state === 'disconnected') return cancel()
+    if (view.state === 'live') resolve(view.snapshot.messages)
+  } })
+  function cancel() {
+    viewer.close()
+    reject(Error('Review unavailable'))
+  }
+  const current = () => need(!signal.aborted && valid())
+  current()
+  signal.addEventListener('abort', cancel, {once:true})
+  try {
+    const endpoint = await Promise.race([threads(sender).conversation(saved.voyage, recipient, saved.thread), promise])
+    current()
+    const route = JSON.parse(endpoint.identity())
+    need(route.ship === saved.ship && route.voyage === saved.voyage && route.thread === saved.thread &&
+      route.role.name === sender && route.role.id === saved.sender.id && route.peer === saved.recipient.id &&
+      route.binding === saved.sender.binding && route.epoch === saved.sender.epoch)
+    const native = nativeThreadSession(endpoint)
+    viewer.open({ route, session: {
+      subscribe(...args) { current(); return native.subscribe(...args) },
+      async call(request) {
+        current()
+        if (request.op === 'threads.read') {
+          need(!request.input.after)
+          request = {...request,input:{...request.input,limit:3}}
+        }
+        const reply = await native.call(request)
+        current()
+        if (request.op === 'threads.read') need(!reply.result?.next_after && reply.result?.messages?.length <= 2)
+        return reply
+      },
+    } })
+    const rows = await promise
+    current()
+    const [request,reply] = rows
+    need(rows.length <= 2 && request?.seq === 1 && request.kind === 'request' && request.from === 'me' &&
+      !request.replyTo && !request.corrects && request.fromBinding === saved.sender.binding &&
+      request.fromEpoch === saved.sender.epoch)
+    return {request,reply}
+  } finally {
+    signal.removeEventListener('abort',cancel)
+    viewer.close()
+  }
+}
+
 function crewHistory({ ship, hostDir, check, threads }) {
   return Object.freeze({
     // Local pointers only. This never reaches the Engine.
@@ -82,14 +134,16 @@ function crewHistory({ ship, hostDir, check, threads }) {
     },
     // The reminder must still be there, unchanged, before each call to the
     // Engine and again before its text is returned.
-    async read(saved, valid) {
+    async read(saved, valid, signal) {
       const still = () => {
         check()
         need(valid() && isDeepStrictEqual(load(join(hostDir, nameOf(saved.voyage)), ship), saved))
         return true
       }
       still()
-      const { request, reply } = await exchange({ ship, saved, threads, valid: still })
+      const { request, reply } = signal
+        ? await catchUp({ saved, threads, valid: still, signal })
+        : await exchange({ ship, saved, threads, valid: still })
       need(request && (!reply || linked(saved, request, reply)))
       still()
       if (saved.mode==='broker' || saved.version===1) {

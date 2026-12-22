@@ -268,3 +268,19 @@ test('roster reads require an opted-in stage and one fresh trusted press per rea
   assert.equal(await p.roster(), null)
   assert.deepEqual(p.sent, [['journal-roster']])
 })
+
+test('a reply check needs the exact press, role and request once',async()=>{
+  const {crew,press,sent}=load()
+  const button={crewAction:'check-review',crewRole:'first-mate',crewId:'check-3'}
+  const request={action:'check-review',role:'first-mate',id:'check-3'}
+  for(const other of [{id:'check-2'},{role:'engineer'},{action:'show-reviews'}]){
+    press(button)
+    assert.equal(await crew.act({...request,...other}),false)
+  }
+  press(button,false)
+  assert.equal(await crew.act(request),false)
+  press(button)
+  await crew.act(request)
+  assert.equal(await crew.act(request),false)
+  assert.deepEqual(sent,[['crew-act',request]])
+})

@@ -35,7 +35,7 @@ export type CrewItem =
 // the showing a press is for.
 export type CrewReviews = {
   state: 'held' | 'none' | 'ready' | 'reading' | 'shown'; id?: string; elsewhere?: boolean; unreadable?: boolean
-  items: Array<ReviewSource & { voyage: string; failed?: boolean; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
+  items: Array<ReviewSource & { voyage: string; failed?: boolean; checkId?: string; check?: string; request?: { text: string; at?: string }; reply?: { text: string; at?: string } }>
 }
 export type CrewRole = {
   offline?: boolean
@@ -381,8 +381,15 @@ export function savedVoyageReview(view: CrewView | undefined, slug: string): str
     : item.reviewerState === 'vacant' ? 'Engineer · Role now vacant' : 'Engineer'
   const line = (name: string, text: string) =>
     `<div data-saved-line><strong>${name}</strong><p>${e(text)}</p></div>`
+  const checking = item.check === 'checking'
+  const status = item.check === 'unavailable' ? 'Couldn’t check. Your saved request is unchanged.' :
+    item.check === 'waiting' ? 'No reply yet.' : ''
+  const check = !item.reply && item.checkId ?
+    act('check-review', firstMate, checking ? 'Checking…' : 'Check for reply', false,
+      ` data-crew-id="${e(item.checkId)}"${checking ? ' disabled' : ''}`) +
+      `<span role="status">${status}</span>` : ''
   return `<details data-saved-showing="${e(history.id)}"><summary>Saved Engineer review · ${item.reply ? 'Answered' : 'Request only'}</summary>` +
-    line('First mate', item.request.text) + (item.reply ? line(label, item.reply.text) : '') + '</details>'
+    line('First mate', item.request.text) + (item.reply ? line(label, item.reply.text) : check) + '</details>'
 }
 
 function reviews(role: CrewRole, now: Date): string {

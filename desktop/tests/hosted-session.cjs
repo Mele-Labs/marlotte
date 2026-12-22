@@ -666,6 +666,8 @@ async function reopened(t, history, { interrupted } = {}) {
   const clock = { ms: Date.parse('2026-12-17T13:00:00Z') }
   const again = await setup(t, { history, interrupted, record, now: () => new Date(clock.ms) })
   again.clock = clock
+  again.sender = Object.assign(new (require('node:events').EventEmitter)(), {isDestroyed:()=>false})
+  again.checkReply = id => again.host.act({role:'first-mate', action:'check-review', id},again.sender)
   again.page = () => again.host.view().roles[0]
   again.show = () => again.act('show-reviews', 'first-mate', again.page().reviews?.id)
   again.resume = async () => {
@@ -1441,3 +1443,78 @@ test('a previous session under a hold cannot launch or report success from an un
     assert.ok(!session.host.view().roles[0].recoveryChecked)
   }
 })
+
+test('check only a shown request, once, and discard a late reply after hiding',async t=>{
+  let finish
+  const history=historyOf([pinned('a')],{async read(row,valid,signal){
+    if (!signal) return {request:{text:'Check it.'}}
+    await new Promise(done=>{finish=done})
+    return {request:{text:'Check it.'},reply:{text:'Late'}}
+  }})
+  const f=await reopened(t,history)
+  await f.resume()
+  await f.show()
+  const {id,items}=f.page().reviews
+  assert.ok(items[0].checkId)
+  const check=key=>f.checkReply(key)
+  assert.equal((await check('wrong')).refused,'state')
+  const task=check(items[0].checkId)
+  assert.equal((await check(items[0].checkId)).refused,'state')
+  assert.ok((await f.act('hide-reviews','first-mate',id)).ok)
+  finish()
+  assert.equal((await task).refused,'state')
+  assert.equal(f.page().reviews.items.length,0)
+})
+
+test('each check is for one review, retires its id and cannot cancel a different check', async t=>{
+  const calls=[]
+  let finish
+  const h=historyOf([pinned('a'),pinned('b')],{async read(row,valid,signal){
+    const request={text:row.thread}
+    if (!signal) return {request}
+    calls.push(row.thread)
+    if(row.thread==='a') return {request}
+    await new Promise(done=>{finish=done})
+    assert.ok(valid())
+    return {request,reply:{text:'Reviewed.'}}
+  }})
+  const f=await reopened(t,h)
+  await f.resume(); await f.show()
+  const check=id=>f.checkReply(id)
+  const [a,b]=f.page().reviews.items
+  assert.notEqual(a.checkId,b.checkId)
+  assert.ok((await check(a.checkId)).ok)
+  assert.equal((await check(a.checkId)).refused,'state')
+  const task=check(b.checkId)
+  f.host.cancelCheck(a.checkId,f.sender)
+  finish()
+  assert.ok((await task).ok)
+  assert.equal((await check(b.checkId)).refused,'state')
+  assert.deepEqual(calls,['a','b'])
+  assert.equal(f.page().reviews.items[1].reply.text,'Reviewed.')
+})
+for (const end of ['destroyed','render-process-gone','did-start-navigation','lost-holder','leave']) {
+  test('pending reply check is cancelled on '+end, async t=>{
+    let pending
+    const h=historyOf([pinned('a')], {async read(row,valid,signal){
+      if (!signal) return {request:{text:'Check it.'}}
+      pending=signal
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+      throw Error('Cancelled')
+    }})
+    const f=await reopened(t,h)
+    const {tell}=await f.resume()
+    await f.show()
+    const id=f.page().reviews.items[0].checkId
+    assert.equal((await f.act('check-review','first-mate',id)).refused,'state')
+    const task=f.checkReply(id)
+    f.host.cancelCheck(id,{})
+    assert.equal(pending.aborted,false)
+    if (end==='lost-holder') tell('given-away')
+    else if (end==='leave') f.host.cancelCheck(id,f.sender)
+    else f.sender.emit(end)
+    assert.equal(pending.aborted,true)
+    assert.equal((await task).refused,'state')
+    assert.deepEqual(f.sender.eventNames(),[])
+  })
+}

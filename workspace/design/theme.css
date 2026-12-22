@@ -3018,3 +3018,5 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-saved-review] summary { color:var(--primary); padding-block:var(--talk-space-12); cursor:pointer; }
 .development [data-saved-line] { padding-inline-start:var(--talk-space-16); border-inline-start:var(--talk-rule) solid var(--divider); }
 .development [data-saved-line] p { white-space:pre-wrap; overflow-wrap:anywhere; margin:var(--talk-space-4) 0 var(--talk-space-12); }
+.development [data-saved-review] button { color:var(--primary); padding-block:var(--talk-space-8); cursor:pointer; }
+.development [data-saved-review] [role=status] { color:var(--muted); margin-inline-start:var(--talk-space-12); }

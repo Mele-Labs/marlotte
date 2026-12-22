@@ -437,6 +437,7 @@ function open(cfg, options = {}) {
     const h = r.hosted
     if (!h || h.invalid) return
     h.invalid = true
+    h.reviews?.pending?.abort()
     try { gate(h.handle.invalidate()) } catch { h.uncertain = true; unavailable(r) }
   }
   // Only main receives process identity. Null requires positive evidence
@@ -606,6 +607,7 @@ function open(cfg, options = {}) {
         if (e.identity === 'given-away' || (e.identity === 'not-bound' && r.awaiting) || (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder, listed(r.name)?.id) === false)) reread(r)
         if (r.hosted && e.identity !== 'bound') {
           const h = r.hosted
+          h.reviews?.pending?.abort()
           h.holder = h.reviews = undefined
           if (!h.invalid && h.handle.unverified) {
             try { gate(h.handle.unverified()) }
@@ -947,12 +949,13 @@ function open(cfg, options = {}) {
   // Each role's actions run one after another, but Stop: it waits only for an
   // action that may start a child, never for a send or an answer verifying.
   const OPENS = new Set(['start', 'resume', 'new', 'retry', 'claim'])
-  async function act(request) {
+  async function act(request, sender) {
     need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role))
     need(roster.list.some(x => x.name === request.role) || roles.has(request.role))
     const r = role(request.role)
     if (request.action === 'stop') return stop(r)
     // Reads only, so it neither waits for a turn nor holds one up.
+    if (request.action === 'check-review') return checkReply(r, request.id, sender)
     if (request.action === 'show-reviews' || request.action === 'hide-reviews') return reviews(r, request)
     if (hosted && ['send', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
     const epoch = r.epoch
@@ -968,7 +971,7 @@ function open(cfg, options = {}) {
   // exact holder that sent them, and lives no longer than that holder's hold
   // or its own pointer.
   const history = hosted ? o.hosting?.history : undefined
-  let kept = { rows: [], unreadable: 0 }, showings = 0
+  let kept = { rows: [], unreadable: 0 }, showings = 0, checkSequence = 0
   const saved = row => kept.rows.some(x => isDeepStrictEqual(x, row))
   function pointers() {
     if (!history) return
@@ -977,6 +980,7 @@ function open(cfg, options = {}) {
     const h = roles.get('first-mate')?.hosted, open = h?.reviews
     if (!open?.items.length) return
     open.items = open.items.filter(i => saved(i.row))
+    if (open.pending && !open.items.includes(open.checking)) open.pending.abort()
     if (!open.items.length && open.state === 'shown') h.reviews = undefined
   }
   const bound = r => r.hosted?.active && !r.hosted.invalid && !r.unavailable && r.sup?.identity === 'bound' ? r.hosted.holder : undefined
@@ -984,12 +988,62 @@ function open(cfg, options = {}) {
   // One showing, from the offer until it is hidden or its session ends. A press
   // names the showing it was drawn for, so a late one does nothing.
   const showing = h => h.reviews ??= { id: `review-${++showings}`, state: 'ready', items: [] }
+  function cancelCheck(id, sender) {
+    const mine = roles.get('first-mate')?.hosted?.reviews
+    if (mine?.checking && mine.checking.checkId === id && mine.window === sender) mine.pending?.abort()
+  }
+  async function checkReply(r, id, sender) {
+    const h = r.hosted, mine = h?.reviews
+    if (!history || r.name !== 'first-mate' || !mine || mine.state !== 'shown' || mine.pending)
+      return { refused:'state' }
+    pointers()
+    const matches = mine.items.filter(x => x.checkId === id)
+    if (matches.length !== 1 || !sender || sender.isDestroyed()) return { refused:'state' }
+    const item = matches[0]
+    if (!id || !item || item.failed || !item.request || item.reply) return { refused:'state' }
+    const control = new AbortController()
+    const valid = () => !closed && !control.signal.aborted && !sender.isDestroyed() && r.hosted === h && h.reviews === mine &&
+      mine.pending === control && mine.items.includes(item) && sentBy(item.row, bound(r))
+    mine.pending = control
+    mine.checking = item
+    mine.window = sender
+    const abort = () => control.abort()
+    const events = ['destroyed','render-process-gone','did-start-navigation']
+    const timer = setTimeout(() => control.abort(), 10000)
+    try {
+      for (const event of events) sender.once(event, abort)
+      if (!valid()) return { refused:'state' }
+      item.check = 'checking'
+      changed()
+      const read = await history.read(item.row,valid,control.signal)
+      pointers()
+      if (!valid() || !isDeepStrictEqual(read.request,item.request)) throw Error()
+      if (read.reply) item.reply = read.reply
+      item.check = read.reply ? 'answered' : 'waiting'
+      return { ok:true }
+    } catch {
+      item.check = 'unavailable'
+      return { refused:'state' }
+    } finally {
+      clearTimeout(timer)
+      for (const event of events) sender.removeListener(event, abort)
+      if (mine.pending === control) {
+        delete mine.window
+        delete mine.pending
+        delete mine.checking
+        if (item.reply) delete item.checkId
+        else item.checkId = 'check-'+(++checkSequence)
+      }
+      if (!closed && h.reviews === mine) changed()
+    }
+  }
   async function reviews(r, { action, id }) {
     const h = r.hosted, mine = h?.reviews
     if (closed || !history || r.name !== 'first-mate' || !bound(r) || !mine || mine.id !== id) return { refused: 'state' }
     if (mine.state === 'reading') return { refused: 'busy' }
     if (action === 'hide-reviews') {
       if (mine.state !== 'shown') return { refused: 'state' }
+      mine.pending?.abort()
       h.reviews = undefined
       h.hidden = +o.now()
       changed()
@@ -1011,7 +1065,7 @@ function open(cfg, options = {}) {
       if (!saved(row)) continue
       let read
       try { read = await history.read(row, () => live(row)) } catch { read = { failed: true } }
-      mine.items.push({ row, ...read })
+      mine.items.push({ row, ...read, ...(!read.failed && read.request && !read.reply ? {checkId:'check-'+(++checkSequence)} : {}) })
     }
     const ok = live(rows[0])
     if (ok) {
@@ -1331,7 +1385,7 @@ function open(cfg, options = {}) {
   }
 
   void refresh()
-  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole }
+  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck }
 }
 
 // The window's side: the renderer reads the view and names a role, an action
@@ -1348,7 +1402,8 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
     home: journal.home, repo: journal.repo, requiresHosted: true },
     { hosting, pinMessage, changed: () => broadcast('crew-changed') })
   handle('crew-read', () => host.view())
-  handle('crew-act', (_, request) => host.act(request))
+  handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
+  handle('crew-act', (sender, request) => host.act(request, sender))
   // The app quits only once every window is ready; it then calls host.quit.
   handle('crew-quit', () => quit())
   return host
