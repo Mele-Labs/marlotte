@@ -24,6 +24,24 @@ function menu(journal,focused,dialog) {
   let active
   const pick = (win,opts) => dialog.showOpenDialog(win,{...opts,title:'Offline sample · Select review-policy.cjs'})
   const show = (win,opts) => dialog.showMessageBox(win,{...opts,message:'Offline sample · '+opts.message})
+  async function choose(parent,rows,signal) {
+    // Keep untrusted step names out of the actions. Every button names
+    // a plan position, including when several steps have the same title.
+    for (let start=0; !signal.aborted && focused(parent);) {
+      const page=rows.slice(start,start+3)
+      const buttons=['Cancel',...page.map(r=>'Step '+r.number)]
+      if (rows.length>3) buttons.push(start+3<rows.length?'More steps':'First steps')
+      const detail=page.map(r=>'Step '+r.number+'   '+JSON.stringify(r.title)
+        .replace(/[\p{Cf}\p{Zl}\p{Zp}]/gu, '�')).join('\n\n')
+      const {response}=await show(parent,{type:'question',message:'Which Engineer step do you want to review?',
+        detail,buttons,defaultId:0,cancelId:0,signal})
+      if (signal.aborted || !focused(parent) || !Number.isSafeInteger(response) ||
+          response<=0 || response>=buttons.length) return null
+      if (response<=page.length) return start+response-1
+      start=start+3<rows.length?start+3:0
+    }
+    return null
+  }
   async function begin(parent,resume,group=false) {
     if (!parent || active || !focused(parent)) return false
     const controller = new AbortController()
@@ -31,8 +49,8 @@ function menu(journal,focused,dialog) {
     const stop = () => controller.abort()
     parent.once('closed',stop)
     try {
-      const choice = await journal.pilotChoice()
-      if (controller.signal.aborted || !focused(parent)) return false
+      const choice = await journal.pilotChoice((rows,signal)=>choose(parent,rows,AbortSignal.any([controller.signal,signal])))
+      if (!choice || controller.signal.aborted || !focused(parent)) return false
       const work = enrolledReview(journal,choice,{parent,signal:controller.signal,
         current:()=>!parent.isDestroyed(),task:'Review the sample visibility rule'})
       session.work = work
@@ -43,7 +61,7 @@ function menu(journal,focused,dialog) {
       if (!controller.signal.aborted && focused(parent)) {
         try {
           await dialog.showMessageBox(parent,{message:'Offline review unavailable',
-            detail:'Use one running Engineer assignment and the enrolled review-policy.cjs sample. If a copy already exists, choose Reopen private copy.'})
+            detail:'Check the running Engineer step and its selected files. If a copy already exists, choose Reopen private copy.'})
         } catch {}
       }
       return false

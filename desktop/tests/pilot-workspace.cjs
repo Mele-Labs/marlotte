@@ -179,9 +179,11 @@ test('disposable source stage, Crew menu, private check, replay and journal reop
     {entry:'ve_3',step:'a',holder,level:'recorded',last_kind:'assignment',last_recorded_at:at}],
     decisions:[],handbacks:[],omitted:{steps:0,assignments:0,decisions:0,handbacks:0}}
   const answers={'voyage.list':{voyages:[voyage]},'voyage.brief':brief,'voyage.entries':{entries}}
+  const records=join(base,'test-records.json')
+  fs.writeFileSync(records,JSON.stringify(answers))
   fs.writeFileSync(cli,`#!${process.execPath}
 const op=process.argv[6],v=Number(process.argv[process.argv.indexOf('--op-version')+1])
-const result=(${JSON.stringify(answers)})[op]
+const result=JSON.parse(require('node:fs').readFileSync(${JSON.stringify(records)},'utf8'))[op]
 if(!result)process.exit(1)
 console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'app',id:'observer',via:'socket',uid:501},at:'now',outcome:'ok'}}))
 `,{mode:0o700})
@@ -217,6 +219,65 @@ console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'ap
   }
   const a=await open()
   assert.deepEqual(await a.port.pilotChoice(),f.choice)
+  const dismissed=a.port.pilotChoice()
+  a.port.dismiss()
+  assert.equal(await dismissed,null)
+  // A menu selection is about the exact assignment, even if all titles match.
+  const several=structuredClone(answers)
+  const rows=several['voyage.entries'].entries
+  for(const id of ['b','c','d']){
+    const seq=rows.length+1, entry='ve_'+seq
+    rows[1].body.steps.push({...steps[0],id})
+    rows.push({...rows[2],seq,id:entry,key:'k'+seq,body:{step:id,holder}})
+    several['voyage.brief'].assignments.push({...brief.assignments[0],entry,step:id})
+  }
+  several['voyage.list'].voyages[0].through=several['voyage.list'].voyages[0].entries=rows.length
+  const publish=()=>fs.writeFileSync(records,JSON.stringify(several))
+  publish()
+  await assert.rejects(a.port.pilotChoice())
+  await assert.rejects(a.port.pilotChoice(()=>-1))
+  assert.deepEqual(await a.port.pilotChoice(opts=>{
+    assert.deepEqual(opts.map(x=>x.number),[1,2,3,4])
+    assert.equal(new Set(opts.map(x=>x.title)).size,1)
+    return 3
+  }),{step:'d',entry:'ve_6',role:'engineer'})
+  let pickerCalls=0
+  const decisions=[4,1]
+  const chooser=menu(a.port,()=>true,{
+    async showMessageBox(_,p){
+      assert.ok(p.buttons)
+      assert.equal(p.defaultId,0)
+      assert.equal(p.cancelId,0)
+      if(decisions.length===2)assert.equal(p.buttons.at(-1),'More steps')
+      else {
+        assert.equal(p.buttons[1],'Step 4')
+        // A replacement arrives while the sheet is still open. No poll.
+        rows[5].id='ve_99'
+        several['voyage.brief'].assignments[3].entry='ve_99'
+        publish()
+      }
+      return {response:decisions.shift()}
+    },
+    async showOpenDialog(){pickerCalls++;return {canceled:true}}
+  }).submenu[0]
+  assert.equal(await chooser.click(null,parent),false)
+  assert.deepEqual(decisions,[])
+  assert.equal(pickerCalls,0)
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+  // Other running steps still exist, but only the last one is eligible.
+  for(const item of several['voyage.brief'].assignments.slice(0,3))item.last_kind='verification'
+  publish()
+  const decline=opts=>{
+    assert.deepEqual(opts.map(x=>x.number),[4])
+    return null
+  }
+  assert.equal(await a.port.pilotChoice(decline),null)
+  assert.equal(await a.port.pilotChoice(decline),null)
+  fs.writeFileSync(records,JSON.stringify(answers))
+  assert.equal(await a.port.pilotChoice(opts=>{
+    assert.deepEqual(opts.map(x=>x.number),[1])
+    return null
+  }),null)
   owner=false
   assert.equal(await a.click(0),false)
   owner=true

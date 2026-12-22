@@ -33,12 +33,27 @@ async function dispatch(src,group=false) {
     const change=handlers['operator-read'](parent.webContents)?.journal?.localChange
     if(change?.copy!=='proposed')return
     seen=true
+    assert.equal(change.step,'policy')
     assert.equal(change.relative,group?'policy.cjs':'review-policy.cjs')
     assert.ok(change.newText.includes('change.entry === step.assignment.entry'))
     assert.ok(work.decisionItem().click(null,parent))
   })
   try {
-    const choice=await port.pilotChoice()
+    if(group){
+      await assert.rejects(port.pilotChoice())
+      assert.equal(await port.pilotChoice(()=>null),null)
+      assert.equal(await port.pilotChoice(async (_rows,signal)=>{
+        port.dismiss()
+        assert.ok(signal.aborted)
+        return 1
+      }),null)
+    }
+    const choice=await port.pilotChoice(rows=>{
+      assert.ok(group)
+      assert.deepEqual(rows.map(row=>row.number),[1,2])
+      return 1
+    })
+    assert.equal(choice.step,'policy')
     const selected=join(root,'review-policy.cjs')
     const {original}=require(join(src,'pilot-menu.cjs'))
     assert.equal(fs.readFileSync(selected,'utf8'),original)

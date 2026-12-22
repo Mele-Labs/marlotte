@@ -30,6 +30,14 @@ dialog.showMessageBox=async (_,p)=>{
     console.error('Unexpected dialog',p?.message)
     return {response:0}
   }
+  if (p.message.endsWith('Which Engineer step do you want to review?')) {
+    assert.ok(group)
+    assert.deepEqual(p.buttons,['Cancel','Step 1','Step 2'])
+    assert.equal(p.defaultId,0)
+    assert.match(p.detail,/Step 1.*Keep drafts.*Step 2.*Hide the comparison/s)
+    console.log('Two Engineer assignments · chose step 2')
+    return {response:2}
+  }
   const action=p.buttons[1]
   assert.ok(['Next change','Stage copy once','Review check','Check once','Test once'].includes(action))
   if(action==='Check once' && ++checks===3){
@@ -160,7 +168,7 @@ async function drive(win) {
   await click('#home-continue')
   await shot('voyage')
   if(group)await sleep(1900)
-  await click('[data-current-work] button')
+  await click('[data-current-work] [data-open-step="policy"]')
   const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
   if(group){
     assert.ok(!await visible('[data-file-set]'))

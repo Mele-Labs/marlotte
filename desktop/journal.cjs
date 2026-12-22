@@ -454,7 +454,7 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // Main-only selection lifetime. This pins what was observed, never grants
   // an Engine capability or substitutes for the host's workspace lease.
-  let pinned, preview
+  let pinned, preview, choosing
   // A private, point-in-time comparison for the originating window. Never
   // put selected source into the Engine projection, broadcasts or files.
   function clearPreview() {
@@ -464,6 +464,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!closed) broadcast('voyage-changed')
   }
   function revalidate() {
+    if (choosing?.rows && !isDeepStrictEqual(choosing.rows,reviewSteps())) choosing.controller.abort()
     if (pinned && (!pinned.current() || (pinned.workspace && !pinned.workspace()))) release()
     if (preview && !preview.matches()) clearPreview()
   }
@@ -475,9 +476,24 @@ async function open(pkg, handle, broadcast, options = {}) {
   function assignmentKey(step,entry,role) {
     return reviewKey({closed,view,wanted,cfg,enrollment,consistent},step,entry,role)
   }
+  // Only trusted main receives these options. A title can be duplicated or
+  // changed, so it is never the destination of a review.
+  function reviewSteps() {
+    if (closed || pinned || view?.state!=='ready' || view.voyage.slug!==cfg.voyage) return []
+    const role='engineer'
+    return view.steps.flatMap((s,i)=>{
+      const entry=s.assignment?.entry
+      const key=s.assignment?.holder.role===role && assignmentKey(s.id,entry,role)
+      return key ? [{key,number:i+1,title:s.title,choice:{step:s.id,entry,role}}] : []
+    })
+  }
+  function soleEngineer(rows) {
+    return rows.length===1 && view.steps.filter(s=>s.status==='running' &&
+      (s.role==='engineer' || s.assignment?.holder.role==='engineer')).length===1
+  }
   function pinAssignment(step, entry, role, valid = () => true, retaining) {
     const key = assignmentKey(step,entry,role)
-    need(key && !pinned && valid())
+    need(key && !pinned && !choosing && valid())
     const controller = new AbortController()
     const matches = () => valid() && assignmentKey(step,entry,role) === key
     const current = () => !controller.signal.aborted && matches()
@@ -641,7 +657,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Results stay local to the comparison and never enter Engine evidence.
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
-    if (suites?.busy()) return false
+    if (choosing || suites?.busy()) return false
     if (suites && typeof ticket === 'string' && ticket.startsWith('suites-')) return suites.run(sender,ticket)
     if (typeof ticket === 'string' && ticket.startsWith('files-')) {
       const selected = locateFiles(ticket)
@@ -727,6 +743,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   handle('journal-choose', async (sender, slug) => {
     need(typeof slug === 'string' && view?.voyages?.some(v => v.slug === slug))
     suites?.invalidate()
+    choosing?.controller.abort()
     wanted = slug
     revalidate()
     await refresh(true)
@@ -750,15 +767,29 @@ async function open(pkg, handle, broadcast, options = {}) {
         clearPreview()
       }
     },
-    async pilotChoice() {
-      need(cfg.pilot && !pinned && await refresh(true) && !pinned &&
-        view?.state === 'ready' && view.voyage.slug === cfg.voyage)
-      const role = 'engineer'
-      const eligible = view.steps.filter(s => s.assignment?.holder.role === role &&
-        assignmentKey(s.id,s.assignment.entry,role))
-      need(eligible.length === 1)
-      const [row] = eligible
-      return {step:row.id,entry:row.assignment.entry,role}
+    async pilotChoice(select) {
+      need(cfg.pilot && !closed && !pinned && !choosing)
+      const controller=new AbortController()
+      const previous=reviewSteps()
+      const single=soleEngineer(previous)
+      choosing={controller}
+      try {
+        const refreshed=await refresh(true)
+        if (controller.signal.aborted) return null
+        need(refreshed)
+        const rows=reviewSteps()
+        // A visible step can lose eligibility during the read. Never silently
+        // redirect the review to whichever other assignment survived.
+        if (single && soleEngineer(rows) && isDeepStrictEqual(previous,rows)) return rows[0].choice
+        need(rows.length && typeof select==='function')
+        choosing.rows=rows
+        const index=await select(rows.map(({number,title})=>({number,title})),controller.signal)
+        if (index===null || controller.signal.aborted) return null
+        need(Number.isSafeInteger(index) && index>=0 && index<rows.length)
+        need(await refresh(true))
+        if (controller.signal.aborted || !isDeepStrictEqual(rows,reviewSteps())) return null
+        return rows[index].choice
+      } finally { choosing=undefined }
     },
     async pinMessage(key) {
       const current = () => typeof key === 'string' && key === workKey()
@@ -769,12 +800,12 @@ async function open(pkg, handle, broadcast, options = {}) {
           (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
     },
     pinAssignment,
-    dismiss() { suites?.invalidate(); release(); clearPreview() },
+    dismiss() { choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview() },
     refresh: () => refresh(true),
     sitting,
     // Pending journal work finished, the journal still open: a quit can be cancelled.
     idle: () => sitting?.idle(),
-    async close() { closed = true; suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
+    async close() { closed = true; choosing?.controller.abort(); suites?.invalidate(); release(); clearPreview(); clearTimeout(timer); await sitting?.idle() },
   }
 }
 

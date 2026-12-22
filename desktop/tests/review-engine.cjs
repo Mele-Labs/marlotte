@@ -59,11 +59,14 @@ async function exercise(bin,electron) {
       await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart})
       return
     }
+    const group=process.env.GROUP_FIXTURE==='1'
     record('voyage',{title:'Private change review',goal:'Only the current assignee should see the private diff.',status:'open'},'pilot-voyage')
     record('plan',{revision:1,steps:[
+      ...(group?[{id:'draft',title:'Keep drafts separate after a transfer',role:'engineer',status:'running'}]:[]),
       {id:'policy',title:'Hide the comparison when the assignment changes',role:'engineer',status:'running'},
       {id:'proof',title:'Confirm a pending check stops when ownership changes',role:'first-mate',status:'running'}
     ]},'pilot-plan')
+    if(group) record('assignment',{step:'draft',holder:{role:'engineer'}},'pilot-draft')
     const first=record('assignment',assignment,'pilot-engineer')
     assert.deepEqual(record('assignment',assignment,'pilot-engineer'),first)
     const proof=record('assignment',{step:'proof',holder:{role:'first-mate'}},'pilot-inspection')
@@ -73,7 +76,6 @@ async function exercise(bin,electron) {
     const src=join(base,'stage/src')
     fs.copyFileSync(join(__dirname,'review-window.cjs'),join(src,'exercise.cjs'))
     fs.copyFileSync(join(__dirname,'fixture-pilot.cjs'),join(src,'fixture-pilot.cjs'))
-    const group=process.env.GROUP_FIXTURE==='1'
     const worker=group || process.env.PROPOSAL_FIXTURE==='1'
     const {command,workerCommand,name,repeatCommand,sha}=require('../pilot-evidence.cjs')
     function identify() {
@@ -108,7 +110,7 @@ async function exercise(bin,electron) {
     assert.equal(code,0,'Electron '+signal)
     assert.ok(replaced && output.includes('REVIEW_REVOKED'))
     const entries=call('voyage.entries',{voyage:slug}).entries
-    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan','assignment','assignment','assignment'])
+    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan',...Array(group?4:3).fill('assignment')])
     assert.equal(fs.readFileSync(source,'utf8'),original)
     assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
     console.log('PASS · no extra journal writes, original unchanged, lock released')
@@ -141,7 +143,7 @@ async function exercise(bin,electron) {
       const receipt=call('voyage.record',input,'group-observations')
       assert.deepEqual(call('voyage.record',input,'group-observations'),receipt)
       const entries=call('voyage.entries',{voyage:slug}).entries
-      assert.equal(entries.length,6)
+      assert.equal(entries.length,7)
       assert.equal(entries.at(-1).kind,'verification')
       assert.equal(entries.at(-1).body.candidate,candidate)
       assert.equal(entries.at(-1).refs[0].sha256,sha(fs.readFileSync(file)))
