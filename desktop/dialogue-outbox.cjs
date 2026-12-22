@@ -13,13 +13,19 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const valid = body => typeof body === 'string' && body.trim() && body.isWellFormed() &&
   !body.includes('\0') && Buffer.byteLength(body) <= 4096
 
-function dialogueOutbox(config, {ship,voyage,peer,binding,epoch,workKey}) {
+function dialogueOutbox(config, {ship,voyage,peer,binding,epoch,workKey,roleHistory=false}) {
   const cfg = Object.freeze({...config})
   need(cfg.ship === ship)
   verify(cfg)
   // Local UI conversation numbers change across restarts. Only durable
   // Engine identities and the work revision determine the recovery scope.
-  const scope = digest([ship,voyage,peer,binding,epoch,workKey])
+  // Sharing committed history never shares pending drafts. Isolate the
+  // opt-in pilot from existing assignment-only threads and their outboxes.
+  need(typeof roleHistory === 'boolean')
+  const threadScope = digest([ship,voyage,peer,workKey])
+  const scope = roleHistory ? digest(['role-v1',threadScope,binding,epoch]) :
+    digest([ship,voyage,peer,binding,epoch,workKey])
+  const openKey = roleHistory ? 'owner-role-v1-' + threadScope : 'owner-open-v1-' + scope
   const slot = join(cfg.hostDir,'owner-message-v1-' + scope)
   const path = key => join(slot,key)
   function load(thread) {
@@ -78,7 +84,7 @@ function dialogueOutbox(config, {ship,voyage,peer,binding,epoch,workKey}) {
     syncFolder(slot)
     verify(cfg)
   }
-  return Object.freeze({openKey:'owner-open-v1-' + scope,load,reserve,settle})
+  return Object.freeze({openKey,load,reserve,settle})
 }
 
 module.exports = { dialogueOutbox }

@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, working, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { face, messageAuthor, working, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -2805,14 +2805,14 @@ function voyageComposer(port: CrewPort) {
     for (const line of recent) {
       if (line.kind !== 'role' && line.kind !== 'you') continue
       const p = document.createElement('p'), who = document.createElement('b')
-      who.textContent = line.kind === 'you' ? 'You' : r.title
+      who.textContent = line.kind === 'you' ? 'You' : messageAuthor(r,line.previousSession)
       p.append(who,document.createTextNode(line.text))
       if (r.messagingOnly && line.kind === 'you' && line.delivery) {
         const row = document.createElement('div')
         row.dataset.outgoing = ''
         const receipt = document.createElement('small')
         receipt.dataset.delivery = line.delivery
-        receipt.textContent = {sent:'Sent', delivered:'Delivered', read:'Marked read', replied:'Replied'}[line.delivery]
+        receipt.textContent = {sent:'Sent', delivered:'Delivered', read:'Marked read', replied:'Replied', previousReply:'Earlier reply'}[line.delivery]
         row.append(p,receipt)
         content.append(row)
       } else content.append(p)

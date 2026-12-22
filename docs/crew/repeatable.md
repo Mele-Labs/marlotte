@@ -105,3 +105,6 @@ Run `scripts/check-voyage-dialogue --pickup /absolute/path/to/Electron` with the
 4. Replace the Engineer after the last roster check on a third send. Expect the Engine to refuse it, the original draft to stay read-only and the store to remain at two requests and two answers. Inspect `replaced.png`.
 
 This tests a deterministic worker. It does not establish that a live provider can pick up an assignment or review source.
+5. Select the replacement explicitly. Earlier answers must say “Earlier session” and the composer must be empty. Send fresh work and recreate the desktop conversation host. Expect three pairs with two earlier receipts and one current reply in `resumed.png`.
+
+Only this rehearsal opts into role history. The Ship, Voyage, role ID and work revision identify the shared thread. Each holder keeps a separate local outbox. Earlier pilot threads are left untouched. Recreating the host tests recovery from the Engine within a running desktop process.

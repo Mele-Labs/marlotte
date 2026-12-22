@@ -124,7 +124,7 @@ async function run() {
       handle(name,()=>result)
     let chosen = false
     handle('journal-choose',(_wc,slug)=>{chosen = slug===voyage;return chosen})
-    let navigate = false, cutBefore = false, lostKey, lookups = 0
+    let successor, navigate = false, cutBefore = false, lostKey, lookups = 0
     const transport = async call=>{
       if (cutBefore && call.op === 'crew.roles') {
         cutBefore = false
@@ -144,6 +144,7 @@ async function run() {
       if (replacing) {
         const next = JSON.parse(await ask('replace','REPLACED '))
         assert.notEqual(next.holder.binding,seat.holder.binding)
+        successor = next
         await expectWorker('ENDED')
         await expectWorker('WAITING')
       }
@@ -188,9 +189,9 @@ async function run() {
       return reply
     }
     const focusListeners = win.listenerCount("focus")
-    host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
-      target:{ship,voyage,name:'engineer',title:'Engineer',since:seat.holder.since,peer:seat.role.id,
-        binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:7,workKey,storage,transport,current:()=>!wc.isDestroyed()},
+    const serve = (recipient,conversation) => require('../../voyage-dialogue-host.cjs').serveDialogue({
+      target:{ship,voyage,name:'engineer',title:'Engineer',since:recipient.holder.since,peer:recipient.role.id,
+        binding:recipient.holder.binding,epoch:recipient.holder.epoch,conversation,roleHistory:pickup,workKey,storage,transport,current:()=>!wc.isDestroyed()},
       window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
       changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
         events.on('posted',fn)
@@ -198,6 +199,7 @@ async function run() {
         return ()=>{ events.off('posted',fn);events.off('connection',online) }
       }
     })
+    host = await serve(seat,7)
     await win.loadURL(url)
     wc.once('did-start-navigation',leaving)
     wc.once('render-process-gone',leaving)
@@ -296,9 +298,35 @@ async function run() {
         assert.deepEqual([actions,posts,wakes],[3,3,2])
         await capture('replaced')
         host.close()
-        assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:true})
+        for (const name of ['crew-read','crew-act']) ipcMain.removeHandler(name)
+        host = await serve(successor,8)
+        wc.send('crew-changed')
+        await until(box+'.querySelector("select")?.value==="" && !'+field,'explicit replacement choice')
+        await evaluate('(()=>{const s='+box+'.querySelector("select");s.selectedIndex=1;s.dispatchEvent(new Event("change"))})()')
+        await until(field+'?.value==="" && '+box+'.querySelectorAll("[data-delivery=previousReply]").length===2','earlier receipts')
+        assert.equal(await evaluate(box+'.innerText.includes('+JSON.stringify(unsent)+')'),false)
+        assert.equal(await evaluate(box+'.innerText.split("Engineer · Earlier session").length'),3)
+        await evaluate(field+'.focus()')
+        await wc.insertText(JSON.stringify({review:1,files:[{path:'new.ts',adds:['startReview']}]}))
+        await send(5)
+        await expectWorker('WAITING')
+        await until(box+'.innerText.includes("No file tests startReview") && '+box+'.querySelectorAll("[data-delivery=replied]").length===1','new session reply')
+        assert.deepEqual([...links.values()],sent)
+        assert.deepEqual([actions,posts,wakes],[4,4,3])
+        // Reconstruct from the Engine and the current assignment alone.
+        host.close()
+        for (const name of ['crew-read','crew-act']) ipcMain.removeHandler(name)
+        host = await serve(successor,9)
+        wc.send('crew-changed')
+        await until(box+'.querySelector("select")?.value==="" && !'+field,'reopened choice')
+        await evaluate('(()=>{const s='+box+'.querySelector("select");s.selectedIndex=1;s.dispatchEvent(new Event("change"))})()')
+        await until(box+'.querySelectorAll("[data-exchange] p").length===6 && '+field+'?.value===""','restored role history')
+        assert.deepEqual(await evaluate('Array.from('+box+'.querySelectorAll("[data-delivery]"),e=>e.innerText)'),['Earlier reply','Earlier reply','Replied'])
+        await capture('resumed')
+        host.close()
+        assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3,replaced:true})
         assert.equal((await exited)[0],0)
-        console.log('PASS two independent pickups, broken and fixed three-file cases, linked replies in Electron')
+        console.log('PASS independent pickup, outage, replacement refusal, explicit successor and reopened role history')
         return
       }
       await send(1)

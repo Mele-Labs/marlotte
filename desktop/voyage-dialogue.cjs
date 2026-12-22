@@ -9,9 +9,9 @@ const { dialogueOutbox } = require('./dialogue-outbox.cjs')
 const need = ok => { if (!ok) throw Error('Voyage conversation unavailable') }
 
 async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conversation, workKey,
-  storage, transport, current }, makeClient = ownerThreadClient) {
+  storage, transport, current, roleHistory=false }, makeClient = ownerThreadClient) {
   need([ship, voyage, name].every(x => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x)))
-  const outbox = dialogueOutbox(storage,{ship,voyage,peer,binding,epoch,workKey})
+  const outbox = dialogueOutbox(storage,{ship,voyage,peer,binding,epoch,workKey,roleHistory})
   need(Number.isSafeInteger(conversation) && typeof workKey === 'string' && workKey.length > 0)
   need(typeof binding === 'string' && Number.isSafeInteger(epoch) && epoch > 0)
   const scope = { ship, voyage }
@@ -73,16 +73,23 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   async function history() {
     await held()
     const rows = [], requests = new Map()
+    const bindings = new Map([[epoch,binding]]), epochs = new Map([[binding,epoch]])
     let after
     do {
       const page = await client.read({after})
       for (const m of page.messages) {
         const row = {kind:m.from === 'me' ? 'you' : 'role',text:m.body,at:m.postedAt,topic}
         if (m.from === 'peer') {
-          need(m.fromBinding === binding && m.fromEpoch === epoch)
+          // Check the pair across page boundaries before attributing an answer.
+          need(m.fromEpoch === epoch || (roleHistory && m.fromEpoch < epoch))
+          need((bindings.get(m.fromEpoch) ?? m.fromBinding) === m.fromBinding &&
+            (epochs.get(m.fromBinding) ?? m.fromEpoch) === m.fromEpoch)
+          bindings.set(m.fromEpoch,m.fromBinding)
+          epochs.set(m.fromBinding,m.fromEpoch)
+          if (m.fromEpoch < epoch) row.previousSession = true
           // Resolve links across pages, using only this verified history.
           const request = requests.get(m.replyTo)
-          if (request && m.seq > request.seq) request.row.delivery = 'replied'
+          if (request && m.seq > request.seq) request.row.delivery = row.previousSession ? 'previousReply' : 'replied'
         } else if (m.kind === 'request') {
           row.delivery = m.read ? 'read' : m.delivered && m.deliveredBinding === binding ? 'delivered' : 'sent'
           requests.set(m.message,{row,seq:m.seq})

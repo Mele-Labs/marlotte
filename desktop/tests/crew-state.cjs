@@ -583,3 +583,22 @@ test('owner draft refuses changed, public and aliased files', t => {
   assert.throws(() => outbox.load('thread'))
   assert.throws(() => outbox.reserve('thread','Replacement'))
 })
+
+test('role history survives a new holder but the unsent outbox stays behind', t => {
+  const {config} = fixture(t)
+  const {dialogueOutbox} = require('../dialogue-outbox.cjs')
+  const base = {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work',roleHistory:true}
+  const box = patch => dialogueOutbox(config,{...base,...patch})
+  const first = box({})
+  const saved = first.reserve('thread','Private draft')
+  for (const patch of [{epoch:2},{binding:'second'},{binding:'second',epoch:2}]) {
+    assert.equal(box(patch).openKey,first.openKey)
+    assert.equal(box(patch).load('thread'),undefined)
+  }
+  for (const patch of [{voyage:'other'},{peer:'mate'},{workKey:'other'},{roleHistory:false}]) {
+    assert.notEqual(box(patch).openKey,first.openKey)
+    assert.equal(box(patch).load('thread'),undefined)
+  }
+  assert.throws(()=>box({roleHistory:'true'}))
+  assert.deepEqual(box({}).load('thread'),saved)
+})

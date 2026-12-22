@@ -515,3 +515,12 @@ test('Voyage saved review only follows an explicitly shown matching review and h
   for (const change of [{state:'ready'},{state:'reading'},{items:[item,item]},{items:[{...item,failed:true}]},{items:[{...item,voyage:'other'}]}])
     assert.equal(show([{...mate,reviews:{...reviews,...change}}]),'')
 })
+
+test('the full conversation distinguishes the previous Engineer from this one',()=>{
+  const html = c.crewPageHTML(role({title:'Engineer',messagingOnly:true,offline:true,thread:[
+    {kind:'role',text:'first answer',previousSession:true},
+    {kind:'role',text:'next answer'}
+  ]}))
+  assert.match(html,/Engineer · Earlier session<\/strong>.*first answer.*Engineer<\/strong>.*next answer/s)
+  assert.equal(html.split('Earlier session').length,2)
+})

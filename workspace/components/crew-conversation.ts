@@ -25,7 +25,7 @@ function reviewContact({ voyage, author, reviewerState }: ReviewSource) {
   return '<p data-review-source><span>Voyage · ' + e(voyage) + '</span> ' + action + '</p>'
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; delivery?: 'sent' | 'delivered' | 'read' | 'replied'; topic?: {workKey:string;conversation:number} }
+  | { kind: 'role' | 'you'; text: string; at?: string; previousSession?: boolean; delivery?: 'sent' | 'delivered' | 'read' | 'replied' | 'previousReply'; topic?: {workKey:string;conversation:number} }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
   | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
@@ -304,12 +304,16 @@ function card(c: CrewCard, role: CrewRole, now: Date): string {
   return `<li data-crew-card="${e(c.state)}" data-card-id="${e(c.id)}">${head}${subject}${reason}${foot}</li>`
 }
 
+export function messageAuthor(role: CrewRole, previousSession?: boolean): string {
+  return role.messagingOnly && previousSession ? role.title + ' · Earlier session' : role.title
+}
+
 function item(i: CrewItem, role: CrewRole, now: Date): string {
   const time = `<time>${e(when(i.at, now))}</time>`
   switch (i.kind) {
     case 'you': return `<li data-crew-message="you"><p data-crew-who><strong>You</strong>${time}</p><div data-crew-body>${e(i.text)}</div></li>`
     case 'review': return `<li data-crew-message="role"><p data-crew-who>${monogram('Engineer', 'thread')}<strong>Engineer review</strong>${time}</p><div data-crew-body>${e(i.text)}</div>${reviewContact(i)}</li>`
-    case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(role.title)}</strong>${time}</p><div data-crew-body>${e(i.text)}</div></li>`
+    case 'role': return `<li data-crew-message="role"><p data-crew-who>${face(role, 'thread')}<strong>${e(messageAuthor(role,i.previousSession))}</strong>${time}</p><div data-crew-body>${e(i.text)}</div></li>`
     case 'tool': return `<li data-crew-tool${i.running ? '="running"' : ''}>${icon(i.running ? 'running' : 'terminal')}`
       + `<span>${e(i.name)}${i.subject ? ` <code>${e(i.subject)}</code>` : ''}</span>`
       + `<time>${i.running && when(i.at, now) ? 'since ' : ''}${e(when(i.at, now))}</time></li>`

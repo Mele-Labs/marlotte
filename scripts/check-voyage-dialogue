@@ -37,6 +37,7 @@ if [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
   if [ "$1" = --pickup ]; then
     test -s "$base/review.png"
     test -s "$base/replaced.png"
+    test -s "$base/resumed.png"
     exit 0
   fi
   test -s "$base/socket-down.png"
