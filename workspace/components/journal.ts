@@ -72,6 +72,7 @@ export type JournalView =
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
+      visuals?: {ticket:string; title:string; seq:number; journal:number; kind:'image'|'video'}[]
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
       partial: boolean
@@ -648,6 +649,21 @@ function decided(list: Ruling[], shared: string): string {
   </section>`
 }
 
+function visuals(v:Ready):string {
+  if(v.lost || v.partial || !v.visuals?.length)return ''
+  const groups=new Map<string,string[]>()
+  for(const item of v.visuals){
+    const label=e(item.title)+(item.seq?' · #'+item.seq:'')
+    const links=groups.get(label)??[]
+    links.push('<button type="button" data-visual="'+e(item.ticket)+'" aria-label="'+
+      (item.kind==='video'?'Watch ':'View screenshot of ')+label+'">'+(item.kind==='video'?'▶ Watch':'Screenshot')+'</button>')
+    groups.set(label,links)
+  }
+  const rows=[...groups].map(([label,links])=>'<div data-recording><strong>'+label+'</strong><div>'+links.join('')+'</div></div>')
+  return '<section data-visuals><h2>Visual evidence</h2>'+rows.slice(0,3).join('')+
+    (rows.length>3?'<details data-evidence="earlier-recordings"><summary>Earlier reviews ('+(rows.length-3)+')</summary>'+rows.slice(3).join('')+'</details>':'')+
+    '<dialog data-player><form method="dialog"><button type="submit">Close</button></form><h2></h2><div></div></dialog></section>'
+}
 function handoff(h: NonNullable<Extract<JournalView, { state: 'ready' }>['handoff']>): string {
   const more = h.inFlight.length || h.questions.length
   return `<section data-handoff aria-labelledby="journal-handoff"><h2 id="journal-handoff">Crew update</h2>
@@ -1226,6 +1242,7 @@ export function journalHTML(v: JournalView | null): string {
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+      ${visuals(v)}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline ? '' : requests}

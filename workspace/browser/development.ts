@@ -1223,6 +1223,7 @@ type Port = {
   operator?: boolean
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
+  visual?(ticket:string):Promise<string|null>
   recheck?(ticket: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
@@ -1444,7 +1445,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     rove(tree)
   }
   let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
+  function closePlayer(){
+    const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
+    player?.querySelector('video')?.pause()
+    player?.close()
+  }
   function leave() {
+    closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
     const chat = pane.querySelector('[data-voyage-contact]')
@@ -1584,6 +1591,30 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.onclick = event => {
       if (port.journal) {
         const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
+        if (button?.dataset.visual && port.visual && place.view==='overview' && lastView?.state==='ready') {
+          const player=pane.querySelector<HTMLDialogElement>('dialog[data-player]')
+          const item=lastView.visuals?.find(v=>v.ticket===button.dataset.visual)
+          if (!player || !item || player.open) return
+          const slot=player.querySelector('div')!
+          player.querySelector('h2')!.textContent=item.title+' · Evidence #'+item.journal
+          slot.textContent='Checking recording…'
+          const marker=slot.firstChild
+          player.onclose=()=>{slot.querySelector('video')?.pause();slot.replaceChildren()}
+          player.showModal()
+          void port.visual(item.ticket).catch(()=>null).then(src=>{
+            if (!player.isConnected || !player.open || marker!==slot.firstChild) return
+            const failed=()=>{slot.textContent='Evidence unavailable. The saved file is missing, changed or unreadable.'}
+            if (!src) return failed()
+            const media=document.createElement(item.kind==='video'?'video':'img')
+            if(media instanceof HTMLVideoElement){media.controls=true;media.playsInline=true;media.preload='metadata'}
+            else media.alt=item.title
+            media.setAttribute('aria-label',item.title)
+            media.onerror=()=>{if(media.parentElement===slot)failed()}
+            media.src=src
+            slot.replaceChildren(media)
+          })
+          return
+        }
         if (button && button.hasAttribute('data-setup-mate') && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
             !lastView.omitted && lastView.voyage.status === 'open' && place.view === 'overview') {
           const { slug, title } = lastView.voyage
@@ -2003,6 +2034,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // A pressed answer keeps focus on its card, now named by what became of it.
       const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
       const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
+      closePlayer()
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
         : place.view === 'review' ? reviewHTML(view)

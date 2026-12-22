@@ -19,8 +19,8 @@ if (process.argv.includes('--operator-view')) {
     // its own button, once. The host checks the rest.
     let pressed
     window.addEventListener('click', event => {
-      const button = event.isTrusted && event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled')
-      pressed = button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
+      const button = event.isTrusted && event.target.closest?.('button[data-voyage-row]:enabled, button[data-sitting]:enabled, button[data-recheck]:enabled, button[data-visual]:enabled')
+      pressed = button?.dataset?.visual ? 'visual:' + button.dataset.visual : button?.dataset?.recheck ? 'recheck:' + button.dataset.recheck : button ? (button.dataset.sitting ? 'act:' + button.dataset.sitting : 'choose:' + button.dataset.slug) : undefined
       setTimeout(() => { pressed = undefined }, 0)
     }, true)
     const consume = permit => {
@@ -28,6 +28,8 @@ if (process.argv.includes('--operator-view')) {
       pressed = undefined
       return ok
     }
+    actions.visual = ticket => typeof ticket==='string' && consume('visual:' + ticket)
+      ? ipc.invoke('journal-visual',ticket) : Promise.resolve(null)
     actions.recheck = ticket => typeof ticket === 'string' && consume('recheck:' + ticket)
       ? ipc.invoke('journal-recheck', ticket) : Promise.resolve(false)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)

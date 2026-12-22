@@ -1471,3 +1471,11 @@ test('equal suite scores surface changed cases first and escape test titles',asy
     assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;|data-replay-inputs/)
   } finally {await port.close()}
 })
+
+test('long descriptions in earlier assignments still open',async()=>{
+  const step='a'.repeat(191)
+  fixture({entries:[...entries,e('assignment',{step,holder:{role:'engineer'}})]})
+  mode('')
+  const {read}=await opened()
+  assert.ok(read().journal.earlier.some(x=>x.title===step))
+})

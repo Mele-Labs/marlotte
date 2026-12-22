@@ -159,7 +159,7 @@ function fold(voyage, brief, journal, check) {
     const x = byId.get(id)
     if (!x) return undefined
     const b = x.body
-    need(text(b.step, 128) && b.holder && text(b.holder.role, 128) && maybe(b.holder.alias, 128) &&
+    need(text(b.step, 4096) && b.holder && text(b.holder.role, 128) && maybe(b.holder.alias, 128) &&
       maybe(b.holder.provider, 128) && maybe(b.holder.harness, 128) && maybe(b.branch, 256))
     const back = latest('handback', h => h.assignment === id)
     if (back) need(text(back.body.outcome) && list(back.body.claims, 64) && list(back.body.commits, 64))
@@ -251,7 +251,7 @@ function fold(voyage, brief, journal, check) {
     .map(x => ({ title: assignedFor(x)?.title ?? x.body.step, retired: basis(x) === 'retired', assignment: assignment(x.id),
       ...(steps.some(s => s.id === x.body.step) && (!journal.partial || brief.assignments.some(a => a.entry === x.id)) ? { step: x.body.step } : {}) }))
     .reverse()
-  for (const x of earlier) need(text(x.title, 1024))
+  for (const x of earlier) need(text(x.title, 4096))
   const decisions = brief.decisions.map(d => {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
@@ -331,6 +331,9 @@ async function observe(binding, check, chosen, proof) {
   const v = summary(brief.voyage)
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
+  if (binding.visuals && !journal.partial && mark(chosen)===mark(v) &&
+      all.length===brief.voyage.entries && all.at(-1)?.seq===v.through)
+    result.visuals=require('./visual-evidence.cjs').list(binding,v.slug,all)
   // Entry sequences are global, so gaps between consecutive entries are valid.
   if (!journal.partial && mark(chosen) === mark(v) && chosen.status === v.status &&
       all.length === brief.voyage.entries && all.at(-1)?.seq === v.through &&
@@ -683,6 +686,10 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // A ticket names one saved comparison in one window. It is not approval.
   // Results stay local to the comparison and never enter Engine evidence.
+  if (cfg.visuals) handle('journal-visual', (_,ticket) => {
+    if (closed || (wanted && wanted!==view?.voyage?.slug)) return null
+    return require('./visual-evidence.cjs').load(cfg,view,ticket)
+  })
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
     if (choosing || suites?.busy()) return false

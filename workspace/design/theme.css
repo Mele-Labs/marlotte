@@ -2982,3 +2982,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-case-results] li { display:flex; justify-content:space-between; gap:var(--talk-space-12); padding-block:var(--talk-space-8); border-top:var(--talk-rule) solid var(--divider); overflow-wrap:anywhere; }
 .development [data-case-results] strong { flex:none; font-weight:500; color:var(--ink-2); }
 .development [data-case-results] [data-changed] strong { color:var(--attention); }
+
+.development [data-visuals] { min-width:0 }
+.development [data-recording] { padding-block:var(--talk-space-8); border-bottom:var(--talk-rule) solid var(--divider) }
+.development [data-recording] button, .development [data-player] button { color:var(--primary); min-height:var(--desk-target); padding-inline:0; margin-inline-end:var(--talk-space-16) }
+.development [data-player] { width:min(90vw,55em); max-height:92dvh; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--r-md) }
+.development [data-player]::backdrop { background:var(--pref-overlay) }
+.development [data-player] form { float:right }
+.development [data-player] :is(video,img) { display:block; width:100%; max-height:70dvh; object-fit:contain; background:var(--canvas) }
