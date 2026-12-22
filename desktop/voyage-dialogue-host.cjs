@@ -13,7 +13,8 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
   let sending, uncertain, connected = true, generation = 0
 
   const pin = await pinMessage(workKey)
-  const current = () => !closed && pin?.() === true && target.current() === true &&
+  const assigned = () => !closed && pin?.() === true && target.current() === true
+  const current = () => assigned() &&
     (!sending || (connected && sending.generation === generation && accepts(sending.sender) && sending.fresh() === true))
   if (!current()) throw Error('Work unavailable')
   const chat = await voyageDialogue({...target,current})
@@ -76,7 +77,11 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
   try { await read() } catch (error) { close(); throw error }
   finally { busy = false }
   if (dirty) await refresh()
-  handle('crew-read',sender => connected && accepts(sender) && current() ? structuredClone(view) : unavailable())
+  handle('crew-read',sender => {
+    if (!accepts(sender) || !assigned()) return unavailable()
+    if (!connected) return {state:'unreachable',roles:[]}
+    return current() ? structuredClone(view) : unavailable()
+  })
   handle('crew-act',async (sender,request) => {
     if (busy || !connected || view.state !== 'ready' || !accepts(sender) || !current() || !request || request.action !== 'send' ||
         request.workKey !== workKey || request.role !== name || request.conversation !== conversation ||
@@ -85,12 +90,12 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
         request.text.includes('\0') || Buffer.byteLength(request.text) > 4096) return false
     const started = generation
     const draft = {...request}
+    let outcome, pending
     busy = true
     try {
       const fresh = await pinMessage(workKey)
       if (!fresh?.() || !connected || started !== generation || !accepts(sender) || !current()) return {refused:'work'}
       sending = {sender,fresh,generation:started}
-      let outcome
       if (uncertain) {
         if (!uncertain.confirmed) {
           try {
@@ -116,18 +121,24 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
           if (outcome.ok || !dirty || !current()) break
         }
       }
-      if (outcome.refused === 'unknown') uncertain = {text:draft.text,confirmed:false}
+      if (outcome.refused === 'unknown') pending = uncertain = {text:draft.text,confirmed:false}
       if (outcome.ok) {
         try { await read() } catch { view = unavailable() }
         if (current()) changed()
       }
       if (outcome.refused === 'recipient_changed') close()
-      return outcome
     } finally {
       busy = false
       sending = undefined
       if (dirty) await refresh()
     }
+    // The connection may already have returned while the original call
+    // was unwinding. Only the verified lookup for this exact attempt counts.
+    if (pending?.confirmed && pending === uncertain && connected && current() && accepts(sender)) {
+      uncertain = undefined
+      return {ok:true}
+    }
+    return outcome
   })
   return {
     close,

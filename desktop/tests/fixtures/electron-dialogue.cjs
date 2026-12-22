@@ -95,8 +95,12 @@ async function run() {
       handle(name,()=>result)
     let chosen = false
     handle('journal-choose',(_wc,slug)=>{chosen = slug===voyage;return chosen})
-    let navigate = false, lostKey, lookups = 0
+    let navigate = false, cutBefore = false, lostKey, lookups = 0
     const transport = async call=>{
+      if (cutBefore && call.op === 'crew.roles') {
+        cutBefore = false
+        events.emit('connection',false)
+      }
       if (navigate && call.op === 'crew.roles') {
         navigate = false
         const started = once(wc,'did-start-navigation')
@@ -106,6 +110,17 @@ async function run() {
       assert.notEqual(call.op,'threads.post')
       if (call.op === 'threads.post_to_holder') posts++
       const reply = JSON.parse(await ask(JSON.stringify(call),'RESULT '))
+      if (call.op === 'threads.post_to_holder' && posts === 4) {
+        assert.equal(reply.ok,true)
+        lostKey = call.idempotency_key
+        events.emit('connection',false)
+        await until(box+'.innerText.includes("Delivery is unconfirmed")','interrupted send')
+        const bounds = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+        fs.writeFileSync(join(base,'disconnected.png'),(await wc.capturePage(bounds)).toPNG())
+        assert.deepEqual(JSON.parse(await ask('restart','REOPENED ')),seat)
+        events.emit('connection',true)
+        throw Error('Transport lost after saving')
+      }
       if (call.op === 'threads.post_to_holder' && (posts === 2 || posts === 3)) {
         assert.equal(reply.ok,true)
         lostKey = call.idempotency_key
@@ -162,6 +177,15 @@ async function run() {
     await until(field,'composer')
     await evaluate(field+'.focus()')
     await wc.insertText('Which checks block the desktop change?')
+    cutBefore = true
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until(box+'.innerText.includes("Your draft is still in this window")','lost preflight')
+    assert.deepEqual(await lastAction,{refused:'work'})
+    assert.equal(posts,0)
+    assert.equal(await evaluate(field),null)
+    events.emit('connection',true)
+    await until(field+'?.value==="Which checks block the desktop change?"','restored draft')
+    assert.equal(posts,0)
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.querySelectorAll("[data-exchange] p").length===1 && '+field+'.value===""','owner message')
     await evaluate(field+'.focus()')
@@ -171,7 +195,7 @@ async function run() {
     await ask('answer','ANSWERED ')
     await until(box+'.innerText.includes("The API review and the restart test.")','automatic reply')
     assert.equal(await evaluate(field+'.value'),'Does that affect the review order?')
-    assert.equal(actions,1)
+    assert.equal(actions,2)
     assert.equal(posts,1)
     assert.equal(wakes,1)
     const rect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
@@ -181,7 +205,7 @@ async function run() {
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.querySelectorAll("[data-exchange] p").length===3 && '+field+'.value===""','follow-up')
     assert.equal(await evaluate(box+'.querySelector("[data-exchange] p:last-child").innerText.includes("Does that affect the review order?")'),true)
-    assert.equal(actions,2)
+    assert.equal(actions,3)
     assert.ok(lostKey)
     assert.equal(lookups,2)
     assert.equal(posts,2)
@@ -193,7 +217,8 @@ async function run() {
     await wc.insertText('Can you confirm the merge order?')
     connected = false
     events.emit('connection',false)
-    assert.equal(await evaluate('window.offlineVoyage.crew.read().then(r=>r.state)'),'unavailable')
+    assert.equal(await evaluate('window.offlineVoyage.crew.read().then(r=>r.state)'),'unreachable')
+    await until(box+'.innerText.includes("Your draft is still in this window")','offline draft notice')
     assert.deepEqual(JSON.parse(await ask('restart','REOPENED ')),seat)
     await ask('answer','ANSWERED ')
     for (let n=0;wakes<2 && n<100;n++) await sleep(10)
@@ -228,6 +253,19 @@ async function run() {
     await until(box+'.querySelectorAll("[data-exchange] p").length===6','silent loss on return')
     assert.equal(posts,3)
     assert.equal(lookups,4)
+    // A quick reconnect races the return of an interrupted send. Recovery
+    // must use its exact key, without making the owner press send again.
+    await evaluate(field+'.focus()')
+    await wc.insertText('Please check the API review first.')
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until(box+'.innerText.includes("Please check the API review first.") && '+field+'?.value===""','post confirmed by reconnect')
+    assert.deepEqual(await lastAction,{ok:true})
+    assert.equal(posts,4)
+    assert.equal(lookups,5)
+    await click('[data-voyage-contact] [data-earlier-messages]')
+    await until(box+'.querySelectorAll("[data-exchange] p").length===7','complete history after restart')
+    assert.equal(await evaluate(box+'.querySelector("[data-exchange] p").innerText.includes("Which checks block")'),true)
+    assert.equal(actions,6)
     // Invalidate the sending page while its roster read is in flight.
     await evaluate(field+'.focus()')
     await wc.insertText('Do not send after navigation')
@@ -236,14 +274,14 @@ async function run() {
     for (let n=0;!invalidated && n<100;n++) await sleep(20)
     assert.ok(invalidated)
     assert.deepEqual(await lastAction,{refused:'work'})
-    assert.equal(actions,5)
-    assert.equal(posts,3)
+    assert.equal(actions,7)
+    assert.equal(posts,4)
     assert.equal(win.listenerCount("focus"),focusListeners)
     assert.equal(events.listenerCount('connection'),0)
     assert.equal(events.listenerCount('posted'),0)
-    assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3,replaced:false})
+    assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:4,engineer:3,replaced:false})
     assert.equal((await exited)[0],0)
-    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, two Engine reopens, reconnect and focus recovery')
+    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, three Engine reopens, reconnect and focus recovery')
   } finally {
     host?.close()
     win?.destroy()

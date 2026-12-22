@@ -2546,7 +2546,8 @@ function voyageComposer(port: CrewPort) {
     const slug = host.dataset.voyageContact!
     const workKey = host.dataset.workKey
     if (!workKey) return
-    const address = (role: CrewView['roles'][number]) => JSON.stringify([slug,host.dataset.draftStep,role.name,role.conversation])
+    const addressFor = (recipient:string) => JSON.stringify([slug,host.dataset.draftStep,recipient])
+    const address = (role: CrewView['roles'][number]) => addressFor(key(role))
     const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
     const ready = rows.filter(r => !r.providerBlocked && (r.running || (r.offline && r.messagingOnly)) && r.holding && Number.isSafeInteger(r.conversation) &&
@@ -2561,7 +2562,7 @@ function voyageComposer(port: CrewPort) {
     const blocked = mates.length === 1 ? heldSession(mates[0]) : undefined
     // Changes to other recipients only update the picker. Keep this
     // conversation's DOM, draft, focus and history position intact.
-    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,!!ready.length,r?.title,r?.assignment,r?.offline,r?.messagingOnly])
+    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,view.state,!!ready.length,r?.title,r?.assignment,r?.offline,r?.messagingOnly])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
@@ -2584,7 +2585,13 @@ function voyageComposer(port: CrewPort) {
         setupButton.textContent = 'Set up First mate'
         host.append(setupButton)
       }
-      if (!r && to) {
+      if (view.state === 'unreachable') {
+        const note = document.createElement('p')
+        note.setAttribute('role','status')
+        note.dataset.connectionLost = ''
+        note.textContent = 'Connection lost. Sending is paused.'
+        host.append(note)
+      } else if (!r && to) {
         const note = document.createElement('p')
         note.textContent = 'Conversation unavailable. Your draft stayed with the previous session.'
         note.setAttribute('role','status')
@@ -2704,7 +2711,7 @@ function voyageComposer(port: CrewPort) {
           field.onkeydown = ev => {
             if (ev.isComposing) return
             if (ev.repeat && ev.key === 'Enter') { ev.preventDefault(); return }
-            if (ev.key === '@' && !field.value && ready.length > 1) {
+            if (ev.key === '@' && !field.value && pick.options.length > 1) {
               ev.preventDefault()
               pick.focus()
               try { pick.showPicker() } catch { /* use the native keyboard selection */ }
@@ -2716,6 +2723,14 @@ function voyageComposer(port: CrewPort) {
         }
       }
       if (focused) (host.querySelector('select') ?? host.querySelector('button') ?? host.closest('section')?.querySelector('h1'))?.focus({preventScroll:true})
+    }
+    if (view.state === 'unreachable') {
+      const note = host.querySelector<HTMLElement>('[data-connection-lost]')!
+      const draft = to && drafts.get(JSON.stringify([addressFor(to),workKey]))
+      const message = draft && draft.pending ? 'Connection lost. Delivery is unconfirmed.' :
+        draft && draft.text ? 'Connection lost. Your draft is still in this window.' : 'Connection lost. Sending is paused.'
+      if (note.textContent !== message) note.textContent = message
+      return
     }
     const pick = host.querySelector('select')
     if (pick) {
