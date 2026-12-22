@@ -190,11 +190,45 @@ function connect(journal, native, show = (win, options) => require('electron').d
     if ([snapshot.firstMate, snapshot.engineer].includes('held'))
       lines.push('An assignment doesn’t confirm that messaging is ready.')
     if (!snapshot.supported) lines.push('This Engine can’t verify messaging permissions.')
-    if ([snapshot.firstMate, snapshot.engineer].includes('reviewable'))
+    const choices = []
+    if (ship === 'fixture' && typeof native.reviewMessaging === 'function' &&
+        typeof native.answerMessaging === 'function') {
+      if (snapshot.firstMate === 'reviewable') choices.push(['first-mate','First mate'])
+      if (snapshot.engineer === 'reviewable') choices.push(['engineer','Engineer'])
+    }
+    if (!choices.length && [snapshot.firstMate, snapshot.engineer].includes('reviewable'))
       lines.push('Review is limited to messaging across this Ship. Approval is disabled in this build.')
-    await display(win, { message: 'Crew connections · ' + ship, detail: lines.join('\n'),
-      buttons: ['Close'], defaultId: 0, cancelId: 0, signal })
-    return 'dismissed'
+    const answer = await display(win, { message: 'Crew connections · ' + ship, detail: lines.join('\n'),
+      buttons: ['Close', ...choices.map(([,label]) => 'Compare ' + label + '…')], defaultId: 0, cancelId: 0, signal })
+    if (!valid() || !Number.isInteger(answer?.response)) return 'dismissed'
+    const choice = choices[answer.response - 1]
+    if (!choice) return 'dismissed'
+    const [role,label] = choice
+    const prompt = await native.reviewMessaging(role)
+    let submitted = false
+    try {
+      if (!valid() || prompt.ship !== ship || prompt.role !== role ||
+          !Number.isSafeInteger(prompt.ticket) || prompt.ticket < 1 ||
+          typeof prompt.code !== 'string' || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(prompt.code)) return 'dismissed'
+      const match = await display(win, { message: 'Test connection · ' + label + ' on ' + ship,
+        detail: 'Compare with the code in the session you chose.\n\n' + prompt.code +
+          '\n\nThis tests messaging across the entire Ship. No live session will connect.',
+        buttons: ['Cancel','Codes match'], defaultId: 0, cancelId: 0, signal })
+      if (!valid() || match?.response !== 1) return 'cancelled'
+      const result = await submit(() => {
+        submitted = true
+        return native.answerMessaging(prompt.ticket,true)
+      })
+      if (valid()) {
+        const message = result === 'allowed' ? 'Test messaging approved for ' + label + '. No live session connected.'
+          : result === 'changedHolder' ? 'Test session changed. No approval sent.'
+          : 'Test outcome uncertain. Check the test record before retrying.'
+        await display(win, { message, buttons: ['OK'], signal })
+      }
+      return 'dismissed'
+    } finally {
+      if (!submitted) await native.answerMessaging(prompt.ticket,false)
+    }
   }
   function menu(focused, review, refresh) {
     const item = (label, action) => ({ label, click: () => run(focused(), action) })

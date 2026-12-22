@@ -51,3 +51,13 @@ test('the optional connection check must be an own method, never a getter', () =
   Object.defineProperty(n,'messagingConnections',{get(){ throw Error('read') }})
   refused(a)
 })
+
+test('comparison requires two own methods without invoking getters', () => {
+  const a = fixture(), n = a.NativeCrew.prototype
+  n.reviewMessaging = () => {}
+  refused(a)
+  n.answerMessaging = () => {}
+  checkAddon(a)
+  Object.defineProperty(n,'reviewMessaging',{get() { throw Error('read') }})
+  refused(a)
+})

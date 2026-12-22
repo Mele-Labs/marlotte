@@ -12,11 +12,11 @@ async function run() {
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
-  let current, legacy = false, runtime, win, closeAt
+  let respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
-    const {op, v, input} = JSON.parse(Buffer.concat(chunks))
+    const {op, v, input, idempotency_key} = JSON.parse(Buffer.concat(chunks))
     assert.equal(req.headers['marlotte-owner'],undefined)
     assert.equal(v,1)
     calls.push(op)
@@ -27,10 +27,15 @@ async function run() {
     } else if (op === 'crew.roles') {
       assert.equal(input.scope.ship,ship)
       result = current.roster
+    } else if (op === 'crew.bind') {
+      assert.equal(idempotency_key,'owner-card-'+current.card.request)
+      assert.deepEqual(input,{claim:current.card.claim,code:'ABCD-1234'})
+      if (lose) return res.destroy()
+      result = {binding:'bd_new',epoch:1}
     } else {
       assert.equal(op,'authority.requests')
       assert.equal(input.ship,ship)
-      assert.equal(input.state,'pending')
+      assert.ok(input.state === null || input.state === 'pending')
       result = {as_of:'2026-12-21T00:00:00Z',requests:[current.card]}
     }
     const body = JSON.stringify({ok:true,result,receipt:{op,v,id:'rc_fixture',at:'2026-12-21T00:00:00Z',
@@ -52,7 +57,7 @@ async function run() {
     win = electron ? new electron.BrowserWindow({show:false,webPreferences:{sandbox:true}})
       : Object.assign(window(),{webContents:window()})
     runtime = main('crew-runtime').connect({home,repo,state:pinned.state,crew:{ship,...pinned}},native,
-      async (_,opts)=>{shown.push(opts);return {response:0}})
+      async (_,opts)=>{shown.push(opts);return {response:respond?.(opts) ?? 0}})
     const template = runtime.menu(()=>win)
     const label = 'Crew connections…'
     const item = template.submenu.find(i=>i.label===label)
@@ -87,11 +92,37 @@ async function run() {
       assert.equal(shown.length,i+1)
       const dialog=shown[i]
       assert.deepEqual(calls,['catalogue.list','crew.roles',...(i<4 ? ['authority.requests']:[])])
-      assert.deepEqual(dialog.buttons,['Close'])
+      assert.deepEqual(dialog.buttons,['Close',...(i===2?['Compare First mate…']:i===3?['Compare Engineer…']:[])])
       assert.match(dialog.detail,expected[i])
       assert.doesNotMatch(JSON.stringify(dialog),/ABCD-1234|cl_|rq_|cr_|au_|bd_/)
       console.log('PASS',dialog.detail.split('\n').join(' / '))
     }
+    legacy = false
+    for (const mode of ['cancel','changed','approve','lost']) {
+      current = mode === 'lost' ? rows[3] : rows[2]
+      lose = mode === 'lost'
+      calls.length = 0
+      const start = shown.length
+      respond = opts => {
+        if (opts.buttons[0] === 'Close') return 1
+        if (opts.buttons[0] !== 'Cancel') return 0
+        if (mode === 'changed') current = rows[4]
+        return mode === 'cancel' ? 0 : 1
+      }
+      await click()
+      const prompt = shown[start+1]
+      assert.deepEqual(prompt.buttons,['Cancel','Codes match'])
+      assert.equal(prompt.defaultId,0)
+      assert.equal(prompt.cancelId,0)
+      assert.match(prompt.detail,/ABCD-1234/)
+      assert.equal(calls.filter(op=>op==='crew.bind').length,['approve','lost'].includes(mode)?1:0)
+      if (mode === 'cancel') assert.equal(shown.length,start+2)
+      else assert.match(shown.at(-1).message,({changed:/^Test session changed/,approve:/^Test messaging approved for First mate. No live session connected/,lost:/^Test outcome uncertain/})[mode])
+      console.log('PASS comparison',mode)
+    }
+    respond = undefined
+    current = rows[2]
+    shown.length = 0
     if (electron) {
       for (const op of ['crew.roles','authority.requests']) {
         closeAt = op
@@ -101,7 +132,7 @@ async function run() {
         await click()
         assert.deepEqual(calls,['catalogue.list','crew.roles',...(legacy ? [] : ['authority.requests'])])
         assert.equal(win.isDestroyed(),true)
-        assert.equal(shown.length,6)
+        assert.equal(shown.length,0)
         console.log('PASS no late sheet after window destruction during',op)
       }
     }

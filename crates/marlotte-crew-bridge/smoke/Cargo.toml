@@ -17,7 +17,7 @@ crate-type = ["cdylib"]
 unsafe_code = "forbid"
 
 [dependencies]
-marlotte-crew-bridge = { path = "..", features = ["node"] }
+marlotte-crew-bridge = { path = "..", features = ["node", "messaging-rehearsal"] }
 marlotte-approvals = { path = "../../marlotte-approvals", features = ["disposable-desktop"] }
 marlotte-engine-client = { path = "../../marlotte-engine-client" }
 napi = { version = "2.16.17", default-features = false, features = ["napi6"] }

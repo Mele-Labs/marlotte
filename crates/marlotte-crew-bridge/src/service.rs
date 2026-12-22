@@ -1,5 +1,7 @@
 //! Native main owns the enrolled service. No JS constructor, raw Engine
 //! client, credential, generic operation or filesystem authority crosses it.
+#[cfg(feature = "messaging-rehearsal")]
+mod comparison;
 mod release;
 mod structure;
 use crate::SessionThreads;
@@ -35,6 +37,8 @@ pub struct NativeCrew {
     repo: PathBuf,
     worktrees: PathBuf,
     pending: Lock<Option<(u32, Role)>>,
+    #[cfg(feature = "messaging-rehearsal")]
+    comparison: Lock<Option<comparison::Pending>>,
     opening: Lock<Option<std::fs::File>>,
 }
 impl NativeCrew {
@@ -54,6 +58,8 @@ impl NativeCrew {
             repo: repo.into(),
             worktrees: worktrees.into(),
             pending: Lock::new(None),
+            #[cfg(feature = "messaging-rehearsal")]
+            comparison: Lock::new(None),
             opening: Lock::new(None),
         })
     }
