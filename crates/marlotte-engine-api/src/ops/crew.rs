@@ -104,6 +104,7 @@ operation!(List, "crew.list", 1, None, false, NoInput, Members);
 operation!(Set, "crew.set", 1, None, true, Member, Enrollment);
 operation!(Send, "crew.send", 1, None, true, SendMessage, MessageId);
 operation!(Read, "crew.inbox", 1, None, false, NoInput, Inbox);
+operation!(Note, "crew.note", 1, None, false, MessageId, Message);
 operation!(Ack, "crew.ack", 1, None, true, MessageId, MessageId);
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

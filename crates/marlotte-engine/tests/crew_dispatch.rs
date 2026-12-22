@@ -40,6 +40,7 @@ fn no_crew_catalogue_dispatch_or_tables_by_default() {
         "wake",
         "wakes",
         "take_wake",
+        "note",
     ] {
         let reply = db.dispatch(Call::new(format!("crew.{op}"), json!({})), &caller);
         assert_eq!(
@@ -204,6 +205,42 @@ mod offline {
             .ok
         );
         assert!(unread(&db, "other").is_empty());
+    }
+
+    #[test]
+    fn wake_beyond_first_page_remains_retrievable_only_by_its_recipient() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Engine::open(tmp.path()).unwrap();
+        assert!(set(&db, "first-mate", "mate", 0, "create").ok);
+        let mut target = slot("review", "worker", 0);
+        target["provider"] = json!("codex");
+        assert!(apply(&db, "owner", "set", target, "review").ok);
+        assert!(set(&db, "other", "peer", 0, "other").ok);
+        let mut last = Value::Null;
+        for n in 0..33 {
+            let note = json!({"scope":"voyage:local","role":"review","epoch":1,"body":n.to_string()});
+            last = apply(&db, "mate", "send", note, &n.to_string()).result.unwrap();
+        }
+        let first = unread(&db, "worker");
+        assert_eq!(first.len(), 32);
+        assert!(first.iter().all(|m| m["id"] != last["id"]));
+        assert!(apply(&db, "mate", "wake", last.clone(), "signal").ok);
+        let taken = apply(&db, "worker", "take_wake", json!({}), "take").result.unwrap();
+        assert_eq!(taken, last);
+        drop(db);
+        let db = Engine::open(tmp.path()).unwrap();
+        let read = |who| apply(&db, who, "note", taken.clone(), "");
+        let note = read("worker").result.expect("wake ID must resolve past the inbox page");
+        assert_eq!(note["body"], "32");
+        assert_eq!(note["id"], last["id"]);
+        for other in ["mate", "peer", "observer", "owner", "unknown"] {
+            assert!(!read(other).ok);
+        }
+        assert!(set(&db, "review", "replacement", 1, "replace").result.is_none());
+        assert_eq!(unread(&db, "worker"), first);
+        assert!(apply(&db, "worker", "ack", last, "ack").ok);
+        assert!(!read("worker").ok);
+        assert_eq!(unread(&db, "worker"), first);
     }
 
     #[test]

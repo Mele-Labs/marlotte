@@ -158,6 +158,8 @@ fn operations() -> Vec<Op> {
         #[cfg(voyage_offline)]
         op::<registry::Read>(crew::inbox),
         #[cfg(voyage_offline)]
+        op::<registry::Note>(crew::note),
+        #[cfg(voyage_offline)]
         op::<registry::Ack>(crew::ack),
         #[cfg(voyage_offline)]
         op::<registry::Presence>(crew::presence),

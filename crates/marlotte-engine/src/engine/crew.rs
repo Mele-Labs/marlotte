@@ -71,7 +71,7 @@ pub(super) fn authorize(
             CallerKind::Agent,
             id,
             "crew.list" | "crew.send" | "crew.inbox" | "crew.ack" | "crew.presence" | "crew.leave"
-            | "crew.delivery" | "crew.wake" | "crew.wakes" | "crew.take_wake",
+            | "crew.note" | "crew.delivery" | "crew.wake" | "crew.wakes" | "crew.take_wake",
         ) if slug(id)
             && db
                 .query_row(
@@ -343,6 +343,33 @@ fn queue(ctx: &mut Ctx<'_>, msg: SendMessage, allow_timeout: bool) -> Result<Mes
     Ok(MessageId { id })
 }
 
+fn incoming(r: &Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        id: r.get(0)?,
+        scope: r.get(1)?,
+        role: r.get(2)?,
+        epoch: r.get(3)?,
+        from: r.get(4)?,
+        session: r.get(5)?,
+        body: r.get(6)?,
+    })
+}
+
+// A signal can identify a note beyond the oldest inbox page. Resolve it
+// under the same recipient identity without advancing or acknowledging mail.
+pub(super) fn note(ctx: &mut Ctx<'_>, msg: MessageId) -> Result<Message> {
+    ctx.db
+        .query_row(
+            "SELECT id,scope,role,epoch,sender_role,sender,body
+             FROM crew_mail WHERE recipient=?1 AND id=?2",
+            params![ctx.caller.id, msg.id],
+            incoming,
+        )
+        .optional()
+        .internal()?
+        .ok_or_else(|| EngineError::not_found("No such pending note."))
+}
+
 pub(super) fn inbox(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Inbox> {
     let mut stmt = ctx
         .db
@@ -352,17 +379,7 @@ pub(super) fn inbox(ctx: &mut Ctx<'_>, _: NoInput) -> Result<Inbox> {
         )
         .internal()?;
     let messages = stmt
-        .query_map([&ctx.caller.id], |r| {
-            Ok(Message {
-                id: r.get(0)?,
-                scope: r.get(1)?,
-                role: r.get(2)?,
-                epoch: r.get(3)?,
-                from: r.get(4)?,
-                session: r.get(5)?,
-                body: r.get(6)?,
-            })
-        })
+        .query_map([&ctx.caller.id], incoming)
         .internal()?
         .collect::<rusqlite::Result<_>>()
         .internal()?;

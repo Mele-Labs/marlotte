@@ -251,3 +251,27 @@ run("call", ship, ticket("design"), "crew.list", data=" " * 8193, success=False)
 run("mcp", ship, ticket("observer"), data=" " * 8193, success=False)
 assert call("observer", "list")["ok"]
 print("PASS foreign and linked tickets, oversize input and operation isolation")
+
+# A wake points at a specific note even when 32 unrelated notes come first.
+for n in range(33):
+    last = call("successor", "send", **dict(note, role="architecture",
+                body=f"Fixture {n}", idempotency_key=f"overflow-{n}"))["result"]
+page = call("build", "inbox")["result"]
+assert page["incoming_count"] == 33 and len(page["messages"]) == 32
+assert all(m["id"] != last["id"] for m in page["messages"])
+assert mcp("successor", "wake", **last, idempotency_key="signal-last")["ok"]
+signal = json.loads(run("wait", ship, ticket("build"), "2"))
+assert signal == {"status": "signal", **last}
+found = mcp("build", "note", **last)["result"]
+assert found == call("build", "note", **last)["result"]
+assert found["id"] == last["id"] and found["body"] == "Fixture 32"
+assert found["session"] == "successor" and found["from"] == "first-mate"
+assert call("build", "inbox")["result"] == page
+for actor in ("design", "successor"):
+    assert not mcp(actor, "note", **last)["ok"]
+for actor in ("observer", "owner"):
+    assert mcp(actor, "note", **last) is None
+assert mcp("build", "ack", **last, idempotency_key="ack-last")["ok"]
+assert not call("build", "note", **last)["ok"]
+assert call("build", "inbox")["result"] == dict(page, incoming_count=32)
+print("PASS signal 33 retrieved only by its recipient over CLI and MCP, 32 earlier notes undisturbed")

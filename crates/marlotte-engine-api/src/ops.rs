@@ -212,6 +212,8 @@ pub fn catalogue() -> Catalogue {
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::Read>(),
             #[cfg(voyage_offline)]
+            OpInfo::of::<crew::Note>(),
+            #[cfg(voyage_offline)]
             OpInfo::of::<crew::Ack>(),
             #[cfg(voyage_offline)]
             OpInfo::of::<crew::Presence>(),

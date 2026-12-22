@@ -594,6 +594,8 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(voyage_offline)]
             ("crew.inbox".into(), 1, Value::Null),
             #[cfg(voyage_offline)]
+            ("crew.note".into(), 1, Value::Null),
+            #[cfg(voyage_offline)]
             ("crew.ack".into(), 1, Value::Null),
             #[cfg(voyage_offline)]
             ("crew.presence".into(), 1, Value::Null),
