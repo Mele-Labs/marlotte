@@ -172,7 +172,7 @@ impl Fixture {
     /// A session's claim to `engineer`, ready for the owner to bind.
     fn claim(&self, label: &str) -> Value {
         let input = json!({"scope":{"ship":SHIP},"role":"engineer","provider":"Fixture","harness":"Test","label":label,
-            "token_sha256":sha256_hex(label.as_bytes())});
+            "token_sha256":sha256_hex(fixture_token(label).as_bytes())});
         let claim = self.ok(&Caller::socket(CallerKind::Agent, "engineer", Some(501)), "crew.claim", input, &format!("claim-{label}"));
         json!({"claim":claim["claim"],"code":claim["code"]})
     }
@@ -236,8 +236,13 @@ impl Shown {
     }
 }
 
+// The public label is returned in roster replies. Never use it as the synthetic secret.
+fn fixture_token(label: &str) -> String {
+    format!("disposable-guarded-binding-{label}-test-only")
+}
+
 fn session(label: &str) -> Caller {
-    Caller::presenting(Credential::Binding { token_sha256: sha256_hex(label.as_bytes()) }, Some(501))
+    Caller::presenting(Credential::Binding { token_sha256: sha256_hex(fixture_token(label).as_bytes()) }, Some(501))
 }
 
 fn send(engine: &Engine, who: &Caller, op: &str, input: Value, key: &str) -> Reply {

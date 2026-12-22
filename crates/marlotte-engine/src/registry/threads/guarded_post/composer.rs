@@ -166,10 +166,17 @@ impl Harness {
     }
 }
 
+fn publish(pipe: &mut Pipe, line: String) {
+    for token in [String::from_utf8(OWNER.to_vec()).unwrap(), fixture_token("first"), fixture_token("second")] {
+        assert!(!line.contains(&token) && !line.contains(&sha256_hex(token.as_bytes())), "private fixture data");
+    }
+    (pipe.write)(line);
+}
+
 fn serve(pipe: &mut Pipe) {
     let mut harness = Harness::new();
     let mut notifier = notify(&harness.f.engine);
-    (pipe.write)(format!("SEAT {}", harness.f.seat()));
+    publish(pipe, format!("SEAT {}", harness.f.seat()));
     for _ in 0..LINES {
         let line = (pipe.read)();
         if matches!(line.trim(), "finish" | "restart") {
@@ -177,7 +184,7 @@ fn serve(pipe: &mut Pipe) {
                 stop(&harness.f.engine);
             }
             if line.trim() == "finish" {
-                return (pipe.write)(format!("DONE {}", harness.done()));
+                return publish(pipe, format!("DONE {}", harness.done()));
             }
             let before = harness.f.seat();
             let count = harness.f.messages();
@@ -191,10 +198,10 @@ fn serve(pipe: &mut Pipe) {
             assert_eq!(harness.f.seat(), before);
             assert_eq!(harness.f.messages(), count);
             notifier = notify(&harness.f.engine);
-            (pipe.write)(format!("REOPENED {}", harness.f.seat()));
+            publish(pipe, format!("REOPENED {}", harness.f.seat()));
             continue;
         }
-        (pipe.write)(harness.line(line.trim()));
+        publish(pipe, harness.line(line.trim()));
     }
     panic!("the owner sent more than {LINES} lines");
 }
