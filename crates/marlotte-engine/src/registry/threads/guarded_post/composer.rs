@@ -28,6 +28,10 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use super::*;
 
+#[cfg(crew_rehearsal)]
+#[allow(unexpected_cfgs)]
+mod socket;
+
 const SERVED: [&str; 5] = ["crew.roles", "threads.open", "threads.list", "threads.read", PostToHolder::NAME];
 const ANSWER: &str = "The API review and the restart test.";
 const LINES: usize = 200;

@@ -75,3 +75,16 @@ Run `scripts/check-messaging-preview --electron /absolute/path/to/Electron` with
 An ordinary initial claim can include automatic Voyage edits. The test Engine declines it before any rule changes. The desktop then asks separately about persistent restrictions and assignment. Check that cancellation writes nothing. A dropped response must leave the first prohibition in place. Reopening requires another confirmation for the remaining changes. Injected holder, claim and rule changes must stop additional writes. Only a fresh matching claim with a complete, verified permission preview can proceed to comparison.
 
 This exercise cannot prove atomicity across roster reads and writes. A matching roster also cannot establish who set a rule or its future expiry. Keep restriction controls out of the sealed desktop until these limits have been resolved. No live setup or agent session is authorized by this check.
+
+## Recover an open Voyage after the Engine stops
+
+Run `scripts/check-voyage-dialogue --socket /absolute/path/to/Electron` with the trusted local Electron binary and cached dependencies. This uses a test build with `crew_messaging` and `crew_rehearsal`. It creates a temporary Ship, scripted owner and messaging-only Engineer. No provider or installed Engine participates.
+
+The test starts a sandboxed Electron window. Its main process talks through a pipe to the Rust test adapter, which holds the synthetic identities. The adapter sends calls over the Engine's Unix socket and reports connection changes from its event stream. The test controls when the listener stops and starts.
+
+1. Send a request and wait for a reply in the open Voyage.
+2. Send a follow-up, type another draft, then stop the Engine. The window must show a lost connection and disable sending.
+3. Reopen the store and commit the answer before the stream returns. Check that the answer appears once and that the unsent draft returns unchanged.
+4. Stop and reopen again. Send the draft. Verify three distinct replies linked to the three original requests in order.
+
+The command prints the evidence folder. Compare `socket-down.png` and `socket-recovered.png`. The message IDs and counts are checked by the test. Screenshots alone cannot establish delivery. Use `--electron` separately for injected faults during dispatch, confirmation and replacement. Neither test verifies that a live Claude or Codex session receives a message.

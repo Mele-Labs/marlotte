@@ -22,18 +22,29 @@ app.dock?.hide()
 const deadline = setTimeout(()=>{console.error('Electron dialogue timed out');app.exit(1)},25000)
 
 async function run() {
-  const engine = spawn(binary,['a_lost_reply_and_a_restart_leave_one_post_and_one_answer','--nocapture','--test-threads=1'],
-    {env:{MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1',TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:23000})
+  const socket = process.env.MARLOTTE_DIALOGUE_SOCKET === '1'
+  const test = socket ? 'a_lost_connection_resumes_with_the_answer_posted_while_it_was_down' :
+    'a_lost_reply_and_a_restart_leave_one_post_and_one_answer'
+  const mode = socket ? {MARLOTTE_SOCKET_REHEARSAL:'1'} : {MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1'}
+  const engine = spawn(binary,[test,'--nocapture','--test-threads=1'],
+    {env:{...mode,TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:23000})
   const exited = once(engine,'exit')
   const events = new EventEmitter()
-  const waiting = []
+  const waiting = [], transitions = [], sent = [], answers = [], links = new Map()
   let posts = 0, wakes = 0, actions = 0, host, win, connected = true
   const lines = createInterface({input:engine.stdout})
+  engine.once('close',()=>{
+    while (waiting.length) waiting.shift()('Engine closed before replying')
+  })
   lines.on('line',line=>{
-    if (line.startsWith('WAKE ')) {
+    if (socket && (line === 'CONNECTED' || line.startsWith('DISCONNECTED '))) {
+      connected = line === 'CONNECTED'
+      transitions.push(line)
+      events.emit('connection',connected)
+    } else if (line.startsWith('WAKE ')) {
       wakes++
       if (connected) events.emit('posted',line.slice(5))
-    } else if (/^(SEAT|REOPENED|RESULT|ANSWERED|DONE|REFUSED) /.test(line)) {
+    } else if (line === 'INTERRUPTED' || /^(SEAT|REOPENED|RESULT|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
       const next = waiting.shift()
       assert.ok(next,'Unexpected Engine line')
       next(line)
@@ -47,7 +58,7 @@ async function run() {
     return line.slice(prefix.length)
   }
   try {
-    const seat = JSON.parse(await ask(null,'SEAT '))
+    const seat = JSON.parse(await ask(socket ? 'start' : null,'SEAT '))
     const settings = {home:join(root,'pilot'),repo:join(root,'repo'),ship}
     for (const name of ['pilot','repo','pilot.crew-hosts/marlotte','pilot.crew-worktrees/marlotte'])
       fs.mkdirSync(join(root,name),{recursive:true,mode:0o700})
@@ -110,6 +121,13 @@ async function run() {
       assert.notEqual(call.op,'threads.post')
       if (call.op === 'threads.post_to_holder') posts++
       const reply = JSON.parse(await ask(JSON.stringify(call),'RESULT '))
+      if (socket) {
+        if (call.op === 'threads.post_to_holder') sent.push(reply.result.message)
+        if (call.op === 'threads.read') for (const m of reply.result.messages) {
+          if (m.reply_to) links.set(m.message,m.reply_to)
+        }
+        return reply
+      }
       if (call.op === 'threads.post_to_holder' && posts === 4) {
         assert.equal(reply.ok,true)
         lostKey = call.idempotency_key
@@ -177,6 +195,56 @@ async function run() {
     await until(field,'composer')
     await evaluate(field+'.focus()')
     await wc.insertText('Which checks block the desktop change?')
+    if (socket) {
+      const send = async count => {
+        await click('[data-voyage-contact] [data-crew-action=send]')
+        await until(box+'.querySelectorAll("[data-exchange] p").length==='+count+' && '+field+'?.value===""','socket send')
+        assert.deepEqual(await lastAction,{ok:true})
+      }
+      const capture = async name => {
+        const bounds = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+        fs.writeFileSync(join(base,name+'.png'),(await wc.capturePage(bounds)).toPNG())
+      }
+      assert.deepEqual(transitions,['CONNECTED'])
+      await send(1)
+      answers.push(await ask('answer','ANSWERED '))
+      await until(box+'.querySelectorAll("[data-exchange] p").length===2','first socket reply')
+      assert.equal(wakes,1)
+      await evaluate(field+'.focus()')
+      await wc.insertText('What still blocks the merge?')
+      await send(3)
+      await evaluate(field+'.focus()')
+      await wc.insertText('Please rerun both checks.')
+      // Only the stream listener can take the desktop offline or online.
+      await ask('interrupt','INTERRUPTED')
+      await until(box+'.innerText.includes("Your draft is still in this window")','socket outage')
+      assert.equal(await evaluate(field),null)
+      await capture('socket-down')
+      answers.push(await ask('reopen-answered','ANSWERED '))
+      await until(box+'.querySelectorAll("[data-exchange] p").length===4','reply during socket outage')
+      await until(field+'?.value==="Please rerun both checks."','socket draft')
+      assert.equal(wakes,2)
+      assert.equal(posts,2)
+      await capture('socket-recovered')
+      await ask('interrupt','INTERRUPTED')
+      await until(box+'.innerText.includes("Your draft is still in this window")','second socket outage')
+      assert.deepEqual(JSON.parse(await ask('reopen','REOPENED ')),seat)
+      await until(field+'?.value==="Please rerun both checks."','second socket restore')
+      await send(5)
+      answers.push(await ask('answer','ANSWERED '))
+      await until(box+'.querySelectorAll("[data-exchange] p").length===6','new reply on reopened socket')
+      assert.deepEqual(transitions,['CONNECTED','DISCONNECTED 1001','CONNECTED','DISCONNECTED 1001','CONNECTED'])
+      assert.deepEqual([actions,posts,wakes],[3,3,3])
+      assert.equal(new Set(answers).size,3)
+      assert.equal(new Set(sent).size,3)
+      assert.deepEqual(answers.map(id=>links.get(id)),sent)
+      host.close()
+      assert.equal(events.listenerCount('connection'),0)
+      assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3})
+      assert.equal((await exited)[0],0)
+      console.log('PASS sandboxed Electron, two actual socket outages, missed reply, restored draft and new exchange')
+      return
+    }
     cutBefore = true
     await click('[data-voyage-contact] [data-crew-action=send]')
     await until(box+'.innerText.includes("Your draft is still in this window")','lost preflight')

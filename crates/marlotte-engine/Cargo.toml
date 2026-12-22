@@ -27,5 +27,12 @@ sha2 = { version = "=0.10.9", default-features = false }
 [target.'cfg(crew_messaging)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["std", "fs", "process"] }
 
+# The daemon's listener and its client, for the socket rehearsal alone (src/rehearsal.rs). No build links them.
+[target.'cfg(all(crew_messaging, crew_rehearsal))'.dev-dependencies]
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+marlotte-engine-client = { path = "../marlotte-engine-client" }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+tokio = { version = "1", default-features = false, features = ["macros", "net", "rt", "sync", "time"] }
+
 [dev-dependencies]
 tempfile = { version = "3", default-features = false }

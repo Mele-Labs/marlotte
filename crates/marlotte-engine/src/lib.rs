@@ -44,6 +44,16 @@ mod crew_only {
 #[allow(unused_imports)]
 pub use crew_only::*;
 
+/// Tests only: the daemon's own listener over this test build. Empty without `--cfg crew_messaging --cfg crew_rehearsal`.
+#[cfg(test)]
+#[allow(unexpected_cfgs)]
+mod rehearsal;
+#[cfg(test)]
+extern crate self as marlotte_engine;
+#[cfg(test)]
+#[allow(unused_imports)]
+use rehearsal::*;
+
 mod witness;
 pub mod qualified;
 

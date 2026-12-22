@@ -179,7 +179,7 @@ pub(crate) async fn events(
         let audience = engine.audience(&engine.authenticate(&presented)?)?;
         #[cfg(not(crew_messaging))]
         let audience = Audience;
-        #[cfg(all(test, crew_messaging))]
+        #[cfg(all(test, crew_messaging, not(crew_rehearsal)))]
         tests::before_first_page();
         let first = engine.read_events(cursor, None)?;
         #[cfg(crew_messaging)]
@@ -328,7 +328,7 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &str) {
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
-#[cfg(all(test, crew_messaging))]
+#[cfg(all(test, crew_messaging, not(crew_rehearsal)))]
 mod tests {
     use std::path::PathBuf;
     use std::sync::mpsc as std_mpsc;
