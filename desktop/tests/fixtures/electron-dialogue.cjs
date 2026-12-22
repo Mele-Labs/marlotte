@@ -1,0 +1,207 @@
+'use strict'
+// Disposable Electron host. Real preload, renderer, input, IPC, Engine
+// dispatch and subscription. The journal, owner and Engineer are synthetic.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { once, EventEmitter } = require('node:events')
+const { spawn } = require('node:child_process')
+const { createInterface } = require('node:readline')
+const { setTimeout: sleep } = require('node:timers/promises')
+const { app, BrowserWindow, ipcMain, protocol, session } = require('electron')
+const [base,binary] = process.argv.slice(-2)
+assert.match(base,/^\/private\/tmp\/d21-crew-[\w-]+$/)
+assert.equal(fs.realpathSync(base),base)
+const src = join(base,'stage/src')
+const root = fs.mkdtempSync(join(base,'ipc-'))
+const ship = 'marlotte', voyage = 'review', workKey = 'review-2'
+const url = 'development://local/index.html'
+protocol.registerSchemesAsPrivileged([{scheme:'development',privileges:{standard:true,secure:true}}])
+app.on('window-all-closed',()=>{})
+app.dock?.hide()
+const deadline = setTimeout(()=>{console.error('Electron dialogue timed out');app.exit(1)},25000)
+
+async function run() {
+  const engine = spawn(binary,['a_lost_reply_and_a_restart_leave_one_post_and_one_answer','--nocapture','--test-threads=1'],
+    {env:{MARLOTTE_GUARDED_POST:'1',MARLOTTE_DIALOGUE_WAKE:'1',TMPDIR:root},stdio:['pipe','pipe','inherit'],timeout:23000})
+  const exited = once(engine,'exit')
+  const events = new EventEmitter()
+  const waiting = []
+  let posts = 0, wakes = 0, actions = 0, host, win, connected = true
+  const lines = createInterface({input:engine.stdout})
+  lines.on('line',line=>{
+    if (line.startsWith('WAKE ')) {
+      wakes++
+      if (connected) events.emit('posted',line.slice(5))
+    } else if (/^(SEAT|RESULT|ANSWERED|DONE|REFUSED) /.test(line)) {
+      const next = waiting.shift()
+      assert.ok(next,'Unexpected Engine line')
+      next(line)
+    }
+  })
+  async function ask(command,prefix) {
+    const answer = new Promise(resolve=>waiting.push(resolve))
+    if (command) engine.stdin.write(command+'\n')
+    const line = await answer
+    assert.ok(line.startsWith(prefix),'Expected '+prefix)
+    return line.slice(prefix.length)
+  }
+  try {
+    const seat = JSON.parse(await ask(null,'SEAT '))
+    const settings = {home:join(root,'pilot'),repo:join(root,'repo'),ship}
+    for (const name of ['pilot','repo','pilot.crew-hosts/marlotte','pilot.crew-worktrees/marlotte'])
+      fs.mkdirSync(join(root,name),{recursive:true,mode:0o700})
+    require('../fixture-enroll.cjs').enroll(settings)
+    const storage = {...settings,...require('../../crew-state.cjs').stage(settings)}
+    const isolated = session.fromPartition('dialogue')
+    isolated.setPermissionRequestHandler((_wc,_p,cb)=>cb(false))
+    isolated.setPermissionCheckHandler(()=>false)
+    const types = {'index.html':'text/html','theme.css':'text/css','page.js':'text/javascript'}
+    const files = new Set(Object.keys(types).map(f=>'development://local/'+f))
+    isolated.webRequest.onBeforeRequest((d,cb)=>cb({cancel:!files.has(d.url)}))
+    isolated.protocol.handle('development',req=>{
+      if (!files.has(req.url) || req.method !== 'GET') return new Response(null,{status:403})
+      const name = new URL(req.url).pathname.slice(1)
+      return new Response(fs.readFileSync(join(src,name)),{headers:{'Content-Type':types[name]+'; charset=utf-8'}})
+    })
+    win = new BrowserWindow({show:false,width:1440,height:900,webPreferences:{
+      session:isolated,sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,
+      preload:join(src,'preload.cjs'),additionalArguments:['--operator-view','--journal-view']}})
+    const wc = win.webContents
+    wc.setWindowOpenHandler(()=>({action:'deny'}))
+    wc.on('will-navigate',e=>e.preventDefault())
+    wc.on('preload-error',(_e,_f,err)=>console.error(err.message))
+    let invalidated = false, lastAction
+    const leaving = () => { invalidated = true; host?.close() }
+    const handle = (name,action)=>ipcMain.handle(name,(e,...args)=>{
+      if (e.sender !== wc || e.senderFrame !== wc.mainFrame || e.senderFrame.url !== url) throw Error('Unbound renderer')
+      if (name === 'crew-act') {
+        actions++
+        lastAction = action(wc,...args)
+        return lastAction
+      }
+      return action(wc,...args)
+    })
+    const at = '2026-12-22T18:00:00Z'
+    const sample = {slug:voyage,title:'Review the desktop change',status:'open',recorded:at}
+    const journal = {state:'ready',read:at,voyage:sample,revision:1,steps:[],decisions:[],decided:[],
+      omitted:0,partial:false,sitting:{},voyages:[{...sample,scope:'mission:development',started:true}],workKey}
+    const blank = {text:'',start:0,end:0}
+    const profile = {schema:1,revision:1,application:{theme:'midnight',art:true},device:{}}
+    const draft = {schema:1,revision:0,place:'home',home:blank,conversations:blank}
+    for (const [name,result] of Object.entries({preferences:{profile},commit:{profile},draft:{profile:draft},
+      save:{profile:draft},displayed:true,'turn-read':undefined,'operator-read':{journal},
+      'turn-history':{history:'',ship:{id:ship,name:'Test Ship',destinations:['home','conversations'],history:''}}}))
+      handle(name,()=>result)
+    let chosen = false
+    handle('journal-choose',(_wc,slug)=>{chosen = slug===voyage;return chosen})
+    let navigate = false
+    const transport = async call=>{
+      if (navigate && call.op === 'crew.roles') {
+        navigate = false
+        const started = once(wc,'did-start-navigation')
+        wc.reload()
+        await started
+      }
+      assert.notEqual(call.op,'threads.post')
+      if (call.op === 'threads.post_to_holder') posts++
+      return JSON.parse(await ask(JSON.stringify(call),'RESULT '))
+    }
+    host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
+      target:{ship,voyage,name:'engineer',title:'Engineer',since:seat.holder.since,peer:seat.role.id,
+        binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:7,workKey,storage,transport,current:()=>!wc.isDestroyed()},
+      handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
+      changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
+        events.on('posted',fn)
+        events.on('connection',online)
+        return ()=>{ events.off('posted',fn);events.off('connection',online) }
+      }
+    })
+    await win.loadURL(url)
+    wc.once('did-start-navigation',leaving)
+    wc.once('render-process-gone',leaving)
+    const evaluate = code=>wc.executeJavaScript(code)
+    const until = async (code,label)=>{
+      for(let i=0;i<100;i++) {
+        if (await evaluate('Boolean('+code+')')) return
+        await sleep(40)
+      }
+      throw Error(label+' '+await evaluate('document.body.innerText.slice(0,340)'))
+    }
+    async function click(selector) {
+      const el = 'document.querySelector('+JSON.stringify(selector)+')'
+      await until(el+'?.getClientRects().length',selector)
+      const pos = await evaluate('(()=>{const e='+el+';e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+      for (const type of ['mouseDown','mouseUp']) wc.sendInputEvent({type,...pos,button:'left',clickCount:1})
+    }
+    assert.equal(await evaluate('typeof require'), 'undefined')
+    assert.equal(await evaluate('window.offlineVoyage.crew.act({action:"send",role:"engineer",text:"untrusted",workKey:"review-2",conversation:7})'),false)
+    assert.equal(actions,0)
+    await click('#rail-mission-development > [data-row]')
+    await click('#group-voyage-review')
+    const box = 'document.querySelector("[data-voyage-contact]")'
+    await until(box+'?.querySelector("select")','recipient')
+    await evaluate('(()=>{const s='+box+'.querySelector("select");s.selectedIndex=1;s.dispatchEvent(new Event("change"))})()')
+    const field = box+'.querySelector("textarea")'
+    await until(field,'composer')
+    await evaluate(field+'.focus()')
+    await wc.insertText('Which checks block the desktop change?')
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until(box+'.querySelectorAll("[data-exchange] p").length===1 && '+field+'.value===""','owner message')
+    await evaluate(field+'.focus()')
+    await wc.insertText('Does that affect the review order?')
+    // No renderer refresh or test wake. Only the Engine subscription
+    // can tell the open window that the Engineer has answered.
+    await ask('answer','ANSWERED ')
+    await until(box+'.innerText.includes("The API review and the restart test.")','automatic reply')
+    assert.equal(await evaluate(field+'.value'),'Does that affect the review order?')
+    assert.equal(actions,1)
+    assert.equal(posts,1)
+    assert.equal(wakes,1)
+    const rect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+    fs.writeFileSync(join(base,'electron.png'),(await wc.capturePage(rect)).toPNG())
+    assert.equal(await evaluate(field+'.readOnly'),false)
+    assert.equal(await evaluate(box+'.querySelector("[data-crew-action=send]").disabled'),false)
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until(box+'.querySelectorAll("[data-exchange] p").length===3 && '+field+'.value===""','follow-up')
+    assert.equal(await evaluate(box+'.querySelector("[data-exchange] p:last-child").innerText.includes("Does that affect the review order?")'),true)
+    assert.equal(actions,2)
+    assert.equal(posts,2)
+    assert.equal(wakes,1)
+    // Deliberately drop the second hint. A new subscription must fetch
+    // committed history even when the dropped hint never arrives again.
+    connected = false
+    events.emit('connection',false)
+    assert.equal(await evaluate('window.offlineVoyage.crew.read().then(r=>r.state)'),'unavailable')
+    await ask('answer','ANSWERED ')
+    for (let n=0;wakes<2 && n<100;n++) await sleep(10)
+    assert.equal(wakes,2)
+    connected = true
+    events.emit('connection',true)
+    await until(box+'?.querySelectorAll("[data-exchange] p").length===4','missed reply on reconnect')
+    assert.equal(posts,2)
+    await until(box+'.innerText.includes("Merge the API change first")','follow-up response')
+    const finalRect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
+    fs.writeFileSync(join(base,'reconnected.png'),(await wc.capturePage(finalRect)).toPNG())
+    // Invalidate the sending page while its roster read is in flight.
+    await evaluate(field+'.focus()')
+    await wc.insertText('Do not send after navigation')
+    navigate = true
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    for (let n=0;!invalidated && n<100;n++) await sleep(20)
+    assert.ok(invalidated)
+    assert.deepEqual(await lastAction,{refused:'work'})
+    assert.equal(actions,3)
+    assert.equal(posts,2)
+    assert.equal(events.listenerCount('connection'),0)
+    assert.equal(events.listenerCount('posted'),0)
+    assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:false})
+    assert.equal((await exited)[0],0)
+    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft and missed reply recovery')
+  } finally {
+    host?.close()
+    win?.destroy()
+    if (engine.exitCode===null) engine.kill()
+  }
+}
+app.whenReady().then(run).then(()=>{clearTimeout(deadline);app.exit(0)},error=>{console.error(error);app.exit(1)})

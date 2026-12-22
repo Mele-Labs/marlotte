@@ -137,7 +137,8 @@ impl Harness {
         let Some((thread, request)) = self.unanswered.take() else { return "REFUSED answer".to_owned() };
         let page = self.f.ok(&self.holder, "threads.read", json!({ "thread": thread }), "");
         assert!(page["messages"].as_array().unwrap().iter().any(|m| m["message"] == request && m["from"] == "owner"));
-        let reply = json!({"thread":thread,"kind":"message","body":ANSWER,"reply_to":request});
+        let body = if self.answers == 0 { ANSWER } else { "Yes. Merge the API change first, then rerun the desktop restart test." };
+        let reply = json!({"thread":thread,"kind":"message","body":body,"reply_to":request});
         let answer = self.f.ok(&self.holder, "threads.post", reply, &format!("answer-{}", request.as_str().unwrap()));
         self.answers += 1;
         format!("ANSWERED {}", answer["message"].as_str().unwrap())
@@ -153,10 +154,37 @@ impl Harness {
 
 fn serve(pipe: &mut Pipe) {
     let mut harness = Harness::new();
+    // The Electron rehearsal uses real post-commit notifications. Only a
+    // thread id crosses the test pipe. No hint is a message or a receipt.
+    let notifier = if std::env::var("MARLOTTE_GUARDED_POST").as_deref() == Ok("1")
+        && std::env::var("MARLOTTE_DIALOGUE_WAKE").as_deref() == Ok("1")
+    {
+        // Never wait for a pipe reader while holding the Engine store lock.
+        // The bounded script permits at most one notification per command.
+        let (to, from) = channel::<String>();
+        let subscription = harness.f.engine.subscribe(move |event| {
+            if event.kind == "thread.posted" && event.data["to"] == json!(["owner"]) {
+                to.send(event.data["thread"].as_str().unwrap().to_owned()).unwrap();
+            }
+        }).unwrap();
+        let worker = std::thread::spawn(move || {
+            for thread in from {
+                println!("\nWAKE {thread}");
+                std::io::stdout().flush().unwrap();
+            }
+        });
+        Some((subscription, worker))
+    } else {
+        None
+    };
     (pipe.write)(format!("SEAT {}", harness.f.seat()));
     for _ in 0..LINES {
         let line = (pipe.read)();
         if line.trim() == "finish" {
+            if let Some((subscription, worker)) = notifier {
+                harness.f.engine.unsubscribe(subscription.id);
+                worker.join().unwrap();
+            }
             return (pipe.write)(format!("DONE {}", harness.done()));
         }
         (pipe.write)(harness.line(line.trim()));

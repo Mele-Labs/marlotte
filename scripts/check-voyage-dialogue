@@ -24,3 +24,9 @@ engine=$(node -e '
 node desktop/tests/fixtures/guarded-composer.cjs "$engine"
 test -s "$base/replacement.png"
 test -s "$base/exchange.png"
+if [ "${1:-}" = "--electron" ]; then
+  env -i HOME="$base" TMPDIR="$base" LANG=en_US.UTF-8 PATH=/usr/bin:/bin \
+    "$2" --user-data-dir="$base/user" desktop/tests/fixtures/electron-dialogue.cjs "$base" "$engine"
+  test -s "$base/electron.png"
+  test -s "$base/reconnected.png"
+fi

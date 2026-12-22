@@ -113,7 +113,7 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     writing = true
     try { return await action(...args) } finally { writing = false }
   }
-  return Object.freeze({send:exclusive(send),history,recover:exclusive(recover)})
+  return Object.freeze({send:exclusive(send),history,recover:exclusive(recover),matches:id=>id===thread})
 }
 
 module.exports = { voyageDialogue }
