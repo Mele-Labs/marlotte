@@ -25,6 +25,8 @@ use serde_json::{json, Value};
 use crate::out;
 use crate::{Ctx, Failure};
 
+mod inbox;
+
 /// Names the token file for one command, as `--binding` does.
 pub const BINDING_FILE_ENV: &str = "MARLOTTE_BINDING_FILE";
 /// Where `crew claim` keeps token files, under the Engine's home.
@@ -63,6 +65,8 @@ pub enum ThreadsVerb {
     List(ListArgs),
     /// Print a thread's messages. Marks them delivered to you, not read.
     Read(ReadArgs),
+    /// Print the oldest message in a thread that you have not read. Marks it delivered to you, not read.
+    Inbox(inbox::InboxArgs),
     /// Mark your messages in a thread read, through one message.
     MarkRead(MarkReadArgs),
 }
@@ -258,6 +262,7 @@ pub async fn threads(ctx: &Ctx, verb: ThreadsVerb) -> Result<(), Failure> {
         ThreadsVerb::Post(args) => post(ctx, args).await,
         ThreadsVerb::List(args) => list(ctx, args).await,
         ThreadsVerb::Read(args) => read(ctx, args).await,
+        ThreadsVerb::Inbox(args) => inbox::inbox(ctx, args).await,
         ThreadsVerb::MarkRead(args) => mark_read(ctx, args).await,
     }
 }
