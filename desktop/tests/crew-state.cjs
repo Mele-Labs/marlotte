@@ -542,3 +542,44 @@ test('expiry while comparing and a lost result do not grant twice or report succ
   assert.deepEqual(uncertain.answers,[[7,true]])
   assert.match(uncertain.shown.at(-1).message,/uncertain.*Check role decisions/)
 })
+
+test('owner draft survives slot changes but cannot be claimed by another assignment', t => {
+  const { config, options } = fixture(t)
+  const { dialogueOutbox } = require('../dialogue-outbox.cjs')
+  const base = {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work'}
+  const first = dialogueOutbox(config,base)
+  const saved = first.reserve('thread','Question')
+  const reopened = {...options,...stage(options)}
+  const next = dialogueOutbox(reopened,base)
+  assert.equal(next.openKey,first.openKey)
+  assert.deepEqual(next.load('thread'),saved)
+  assert.throws(() => next.reserve('thread','Other'))
+  assert.throws(() => next.load('another'))
+  for (const change of [{voyage:'other'},{peer:'mate'},{binding:'new'},{epoch:2},{workKey:'other'}]) {
+    const other = dialogueOutbox(reopened,{...base,...change})
+    assert.notEqual(other.openKey,next.openKey)
+    assert.equal(other.load('thread'),undefined)
+  }
+  next.settle('thread',saved)
+  const newer = first.reserve('thread','Next')
+  assert.throws(() => next.settle('thread',saved))
+  assert.deepEqual(first.load('thread'),newer)
+})
+
+test('owner draft refuses changed, public and aliased files', t => {
+  const {config,hostDir} = fixture(t)
+  const outbox = require('../dialogue-outbox.cjs').dialogueOutbox(config,
+    {ship:'demo',voyage:'review',peer:'engineer',binding:'first',epoch:1,workKey:'work'})
+  assert.throws(() => outbox.reserve('thread','x'.repeat(4097)))
+  const saved = outbox.reserve('thread','Private')
+  const file = join(hostDir,fs.readdirSync(hostDir).find(n=>n.startsWith('owner-message-')),saved.key)
+  fs.chmodSync(file,0o644)
+  assert.throws(() => outbox.load('thread'))
+  fs.chmodSync(file,0o600)
+  fs.linkSync(file,file+'.link')
+  assert.throws(() => outbox.load('thread'))
+  fs.unlinkSync(file+'.link')
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('Private','Changed'))
+  assert.throws(() => outbox.load('thread'))
+  assert.throws(() => outbox.reserve('thread','Replacement'))
+})

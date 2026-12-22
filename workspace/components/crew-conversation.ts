@@ -40,6 +40,7 @@ export type CrewReviews = {
 export type CrewRole = {
   offline?: boolean
   conversation?: number
+  recoveredDraft?: { voyage: string; workKey: string; conversation: number; text: string }
   assignment?: 'unknown' | 'vacant' | { harness: string; label: string }
   name: string; title: string; since?: string; status: string; notice?: string; composer?: string; local?: boolean; generation?: number
   busy?: boolean; running?: boolean; holding?: string; interruptedAt?: string; resumable?: boolean; resumeBlocked?: boolean; hosted?: boolean; unavailable?: boolean; providerBlocked?: boolean; recoveryChecked?: boolean

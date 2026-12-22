@@ -59,17 +59,35 @@ fn voyage_round_trip() {
 #[test]
 #[ignore = "requires Node and the desktop checkout"]
 fn owner_voyage_conversation() {
+    owner_exchange(false, false);
+}
+
+#[test]
+#[ignore = "requires Node and the desktop checkout"]
+fn owner_interrupted_before_dispatch() {
+    owner_exchange(true, false);
+}
+
+#[test]
+#[ignore = "requires Node and the desktop checkout"]
+fn competing_recovered_drafts() {
+    owner_exchange(true, true);
+}
+
+fn owner_exchange(interrupt: bool, competing: bool) {
     use std::io::{BufRead, BufReader, Write};
     let pair = Pair::start();
     let roster = pair.as_owner("crew.roles", json!({}), "");
     let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap();
+    let drafts = short_dir();
     let desktop = |step: &str| {
         let mut cmd = Command::new("node");
         cmd
             .arg("../../desktop/tests/fixtures/voyage-dialogue.cjs")
-            .arg(step).arg(seat.to_string()).env_clear()
+            .arg(step).arg(seat.to_string()).arg(drafts.path()).env_clear()
             .env("PATH", std::env::var_os("PATH").unwrap())
             .stdin(Stdio::piped()).stdout(Stdio::piped());
+        if interrupt { cmd.env("DRAFT_INTERRUPT", "1"); }
         if let Some(stage) = std::env::var_os("MARLOTTE_DIALOGUE_STAGE") {
             cmd.env("MARLOTTE_DIALOGUE_STAGE", stage).env("HOME", std::env::var_os("HOME").unwrap());
         }
@@ -85,7 +103,7 @@ fn owner_voyage_conversation() {
             assert!(matches!(op, "crew.roles" | "threads.open" | "threads.list" | "threads.post" | "threads.read"));
             if op == "threads.post" {
                 posts += 1;
-                assert_eq!(step, "send");
+                assert!(matches!(step, "send" | "competing"));
             }
             let mut call = Call::new(op, request["input"].clone());
             call.idempotency_key = request["idempotency_key"].as_str().map(str::to_owned);
@@ -94,16 +112,17 @@ fn owner_voyage_conversation() {
             writeln!(input, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
         }
         assert!(child.wait().unwrap().success());
-        assert_eq!(posts, usize::from(step == "send"));
+        assert_eq!(posts, usize::from(matches!(step, "send" | "competing")));
     };
+    if interrupt { desktop("interrupted"); }
     let listener = scoped_wait(&pair, &["--voyage", "review"]);
     until_listening(&pair.running, 1);
-    desktop("send");
+    desktop(if competing { "competing" } else { "send" });
     let (thread, request) = pair.receive(&pair.engineer, listener);
     assert_eq!(request["from"], "owner");
     assert_eq!(request["body"], "Which checks block the desktop change?");
     pair.reply(&pair.engineer, &thread, &request, "The API review and the restart test.");
-    desktop("resume");
+    if !competing { desktop("resume"); }
     assert_eq!(pair.history(&pair.engineer, &thread).len(), 2);
     let _next = pair.bind("engineer", "second");
     desktop("changed");

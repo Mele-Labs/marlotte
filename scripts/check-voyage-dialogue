@@ -11,4 +11,6 @@ node desktop/package.mjs "$base" stage test journal "$base/cli" "$base/home"
 export MARLOTTE_DIALOGUE_STAGE="$base/stage/src" MARLOTTE_DIALOGUE_SHOTS="$base"
 export RUSTFLAGS='--cfg crew_messaging'
 HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-cli --test cli -- gated::crew::desktop:: --ignored --nocapture --test-threads=1
-test -s "$base/send.png" && test -s "$base/resume.png"
+test -s "$base/draft.png"
+test -s "$base/send.png"
+test -s "$base/resume.png"

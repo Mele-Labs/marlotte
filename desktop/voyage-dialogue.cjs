@@ -5,12 +5,13 @@
 // The Engine addresses roles, so a successor can read the history. Do not
 // enable for live use until this is visible and the send boundary is reviewed.
 const { ownerThreadClient, ownerResult } = require('./thread-delivery.cjs')
+const { dialogueOutbox } = require('./dialogue-outbox.cjs')
 const need = ok => { if (!ok) throw Error('Voyage conversation unavailable') }
 
 async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conversation, workKey,
-  openKey, transport, current }) {
+  storage, transport, current }) {
   need([ship, voyage, name].every(x => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x)))
-  need(typeof openKey === 'string' && /^[!-~]{1,128}$/.test(openKey))
+  const outbox = dialogueOutbox(storage,{ship,voyage,peer,binding,epoch,workKey})
   need(Number.isSafeInteger(conversation) && typeof workKey === 'string' && workKey.length > 0)
   need(typeof binding === 'string' && Number.isSafeInteger(epoch) && epoch > 0)
   const scope = { ship, voyage }
@@ -30,26 +31,34 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   }
   await held()
   const op = 'threads.open'
-  const opened = ownerResult(null, await call({op,v:1,idempotency_key:openKey,
+  const opened = ownerResult(null, await call({op,v:1,idempotency_key:outbox.openKey,
     input:{scope,with:[{ship,role:name}],subject:'Voyage conversation'}}), op)
   const client = ownerThreadClient({ ...scope, peer, thread:opened.thread, transport:call })
   await client.attach()
-  let pending
+  const thread = opened.thread
   const topic = Object.freeze({workKey,conversation})
-  async function send(request, key) {
-    need(!pending && request.action === 'send' && request.role === name && request.conversation === conversation &&
+  let retry, unsettled
+  async function send(request) {
+    need(request.action === 'send' && request.role === name && request.conversation === conversation &&
       request.workKey === workKey && !request.local && typeof request.text === 'string')
     const body = request.text
-    pending = {key, body}
+    await held()
+    let intent = outbox.load(thread)
+    if (retry || intent || unsettled) {
+      // Only a fresh, explicit press can retry the identical draft after a
+      // lookup found no post. A late commit still has the exact same key.
+      need(intent && retry === intent.key && intent.body === body)
+      retry = undefined
+    } else intent = outbox.reserve(thread,body)
+    unsettled = intent
     try {
-      await held()
-      await client.post({key,body,kind:'request'})
-      pending = undefined
+      await client.post({key:intent.key,body,kind:'request'})
+      outbox.settle(thread,intent)
+      unsettled = undefined
       return {ok:true}
-    } catch (err) {
-      if (err.outcome === 'unknown') return {refused:'unknown'}
-      pending = undefined
-      throw err
+    } catch {
+      // Even a local failure after commit needs a lookup, never a retry.
+      return {refused:'unknown'}
     }
   }
   async function history() {
@@ -67,12 +76,24 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
     await held()
     return rows
   }
-  async function recover(key, text) {
-    need(!pending || (pending.key === key && pending.body === text))
+  async function recover() {
     await held()
-    const item = await client.recover({key})
-    need(item.found && item.message.body === text && item.message.kind === 'request')
-    pending = undefined
+    retry = undefined
+    const saved = outbox.load(thread)
+    const intent = unsettled ?? saved
+    if (!intent) return {pending:false}
+    unsettled = intent
+    const item = await client.recover({key:intent.key})
+    if (!item.found) {
+      await held()
+      need(outbox.load(thread)?.key === intent.key)
+      retry = intent.key
+      return {pending:true,draft:intent.body}
+    }
+    need(item.message.body === intent.body && item.message.kind === 'request')
+    await held()
+    if (outbox.load(thread)?.key === intent.key) outbox.settle(thread,intent)
+    unsettled = undefined
     return {ok:true}
   }
   // Recovery must never release a newer send. Reject overlapping operations

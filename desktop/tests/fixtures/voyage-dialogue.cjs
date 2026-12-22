@@ -5,21 +5,36 @@ const { voyageDialogue } = require('../../voyage-dialogue.cjs')
 const lines = createInterface({input:process.stdin})
 const incoming = lines[Symbol.asyncIterator]()
 const step = process.argv[2]
+const interrupted = !!process.env.DRAFT_INTERRUPT
 const seat = JSON.parse(process.argv[3])
 const timeout = setTimeout(() => process.exit(2), 15000)
 
 async function transport(request) {
+  if (step === 'interrupted' && request.op === 'threads.post') {
+    // Exit between the durable reservation and the first byte of dispatch.
+    process.exit(0)
+  }
   process.stdout.write(JSON.stringify(request)+'\n')
   const reply = JSON.parse((await incoming.next()).value)
-  if (request.op === 'threads.post') throw Error('Lost confirmation')
+  if (request.op === 'threads.post' && step !== 'competing') throw Error('Lost confirmation')
   return reply
 }
 
 async function run() {
   let active = true
+  const fs = require('node:fs')
+  const {join} = require('node:path')
+  const root = fs.realpathSync(process.argv[4])
+  const settings = {home:join(root,'pilot'),repo:join(root,'repo'),ship:'marlotte'}
+  if (step === (interrupted ? 'interrupted' : 'send')) {
+    for (const name of ['pilot','repo','pilot.crew-hosts/marlotte','pilot.crew-worktrees/marlotte'])
+      fs.mkdirSync(join(root,name),{recursive:true,mode:0o700})
+    require('../fixture-enroll.cjs').enroll(settings)
+  }
+  const storage = {...settings,...require('../../crew-state.cjs').stage(settings)}
   const config = {ship:'marlotte',voyage:'review',name:'engineer',peer:seat.role.id,
-    binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:7,workKey:'review-2',
-    openKey:'open-review-2',transport,current:()=>active}
+    binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:step === 'send' ? 7 : 12,workKey:'review-2',
+    storage,transport,current:()=>active}
   if (step === 'changed') return assert.rejects(voyageDialogue(config), /unavailable/)
   if (step === 'send') {
     await assert.rejects(voyageDialogue({...config, transport:async req=>{
@@ -29,25 +44,43 @@ async function run() {
     }}), {code:'bad_receipt'})
   }
   const chat = await voyageDialogue(config)
-  const draft = {action:'send',role:'engineer',conversation:7,workKey:'review-2',
+  const draft = {action:'send',role:'engineer',conversation:step === 'send' ? 7 : 12,workKey:'review-2',
     text:'Which checks block the desktop change?'}
-  if (step === 'send') {
-    await assert.rejects(chat.send({...draft,workKey:'previous'},'old'))
-    await assert.rejects(chat.send({...draft,role:'first-mate'},'wrong'))
-    if (process.env.MARLOTTE_DIALOGUE_STAGE) await press(chat, draft, [])
-    else assert.deepEqual(await chat.send(draft,'review-request'),{refused:'unknown'})
-    await assert.rejects(chat.send(draft,'again'))
+  if (step === 'interrupted') {
+    await chat.send(draft)
+    assert.fail('Did not interrupt before dispatch')
+  }
+  if (step === 'competing') {
+    const second = await voyageDialogue(config)
+    for (const view of [chat,second]) assert.deepEqual(await view.recover(),{pending:true,draft:draft.text})
+    assert.deepEqual(await chat.send(draft),{ok:true})
+    await assert.rejects(second.send(draft), /unavailable/)
+    assert.deepEqual(await second.recover(),{ok:true})
     return
   }
-  const recovery = chat.recover('review-request',draft.text)
-  await assert.rejects(chat.send(draft,'overlap'), /unavailable/)
-  await assert.rejects(chat.recover('review-request',draft.text), /unavailable/)
+  if (step === 'send') {
+    const restored = await chat.recover()
+    if (interrupted) {
+      assert.deepEqual(restored,{pending:true,draft:draft.text})
+      await assert.rejects(chat.send({...draft,text:'Different question'}))
+    } else assert.deepEqual(restored,{pending:false})
+    await assert.rejects(chat.send({...draft,workKey:'previous'}))
+    await assert.rejects(chat.send({...draft,role:'first-mate'}))
+    if (process.env.MARLOTTE_DIALOGUE_STAGE) await press(chat,draft,[],restored.draft)
+    else assert.deepEqual(await chat.send(draft),{refused:'unknown'})
+    await assert.rejects(chat.send(draft))
+    return
+  }
+  const recovery = chat.recover()
+  await assert.rejects(chat.send(draft), /unavailable/)
+  await assert.rejects(chat.recover(), /unavailable/)
   assert.deepEqual(await recovery,{ok:true})
+  assert.deepEqual(await chat.recover(),{pending:false})
   const items = await chat.history()
   assert.deepEqual(items.map(i=>[i.kind,i.text]),[
     ['you',draft.text],['role','The API review and the restart test.']
   ])
-  assert.ok(items.every(i=>i.topic.workKey === draft.workKey && i.topic.conversation === 7))
+  assert.ok(items.every(i=>i.topic.workKey === draft.workKey && i.topic.conversation === config.conversation))
   if (process.env.MARLOTTE_DIALOGUE_STAGE) await press(chat, draft, items)
   active = false
   await assert.rejects(chat.history())
@@ -60,7 +93,7 @@ run().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{
 
 // Optional staged workspace, with the real preload press checks. Only a
 // composer request crosses this test bridge. Engine operations stay in Node.
-async function press(chat, draft, thread) {
+async function press(chat, draft, thread, recovered) {
   const { open, showing, v, crewRole, mission, until, pw, EXE } = require('../../../workspace/tools/mission-press.cjs')
   const capture = async box => {
     if (process.env.MARLOTTE_DIALOGUE_SHOTS) await box.screenshot({
@@ -71,11 +104,12 @@ async function press(chat, draft, thread) {
   try {
     const journal = showing([v('review','Review the desktop change','mission:development',{started:true})],
       'review',{workKey:draft.workKey,decisions:[]})
-    const engineer = crewRole('engineer','Engineer','idle',{running:true,offline:true,conversation:7,
-      assignment:{harness:'Fixture',label:'Test'},thread})
+    const engineer = crewRole('engineer','Engineer','idle',{running:true,offline:true,conversation:draft.conversation,
+      assignment:{harness:'Fixture',label:'Test'},thread,
+      recoveredDraft:recovered && {voyage:'review',workKey:draft.workKey,conversation:draft.conversation,text:recovered}})
     const sendDraft = async request => {
       assert.deepEqual(request,draft)
-      return chat.send(request,'review-request')
+      return chat.send(request)
     }
     const {page} = await open(browser,{journal,theme:'midnight',crew:{state:'ready',roles:[engineer]},sendDraft})
     await page.locator(mission('development')).click()
@@ -89,7 +123,14 @@ async function press(chat, draft, thread) {
         ['You'+draft.text,'EngineerThe API review and the restart test.'])
     } else {
       const field = box.locator('textarea')
-      await field.fill(draft.text)
+      if (interrupted) {
+        await box.getByText(/Draft recovered/).waitFor()
+        assert.equal(await field.inputValue(),draft.text)
+        assert.equal(await page.evaluate(()=>window.__press.acts.length),0)
+        if (process.env.MARLOTTE_DIALOGUE_SHOTS) await box.screenshot({
+          path:require('node:path').join(process.env.MARLOTTE_DIALOGUE_SHOTS,'draft.png'),animations:'disabled'
+        })
+      } else await field.fill(draft.text)
       await field.press('Enter')
       await box.getByText(/Delivery unconfirmed/).waitFor()
       assert.equal(await field.inputValue(),draft.text)
