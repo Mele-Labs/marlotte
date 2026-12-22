@@ -137,6 +137,7 @@ Each proposed or accepted amendment, from the day it is written. See [docs/amend
 | [docs/amendments/A-008-first-mate-communication.md](amendments/A-008-first-mate-communication.md) | Accepted, 16 Dec 2026 | The First mate communication contract, Mission as a product concept, and the owner's dogfooding and interim desktop rulings. K1 stays open |
 | [docs/amendments/A-009-voyage-journal.md](amendments/A-009-voyage-journal.md) | Accepted, 16 Dec 2026 | docs/fleet/api.md: the Voyage journal's retention for the Voyage's life, durable deduplication for `voyage.record`, the `voyage.read` and `voyage.write` permissions, migration safety and `fullfsync`. K3, K4 and K6 stay open |
 | [docs/amendments/A-010-crew-messaging.md](amendments/A-010-crew-messaging.md) | Proposed, 17 Dec 2026. Not accepted. Its conflicts CM1 to CM9 were ruled by the owner on 17 Dec 2026; promotion conditions P1 to P6 remain | The `crew_messaging` pilot build only: role registration, per-role keys and the owner token, the credential headers, conversations, per-reader events, schema 5, and the verified `upgrade` and `rollback` |
+| [docs/amendments/A-013-messaging-only-crew.md](amendments/A-013-messaging-only-crew.md) | Proposed, 22 Dec 2026. Not accepted. Needs six owner decisions, listed in it. A-011 and A-012 are allocated on other branches | The `crew_messaging` pilot build only: a previewed, atomic messaging-only limit for a role nobody has held, an owner post held to the session shown, and how a running Claude or Codex session claims a role, receives and answers |
 
 ## Settled
 
