@@ -12,6 +12,21 @@ assert.match(__dirname,/^\/private\/tmp\/d21-crew-\w+\/stage\/src$/)
 const pkg=require('./package.json')
 const cfg=pkg.buildPlan.journal
 assert.ok(!app.isPackaged && !cfg.crew && cfg.pilot && cfg.home===join(pkg.base,'home'))
+// Main-process observations only. No renderer-supplied outcomes or paths.
+if(process.argv.includes('--recorded-proof')) {
+  const mod=require('./pilot-evidence.cjs'), original=mod.evidence
+  let n=0
+  mod.evidence=config=>{
+    const proof=original(config)
+    return {...proof,run(view,ticket){
+      if(!proof.run(view,ticket))return false
+      const cases=proof.project(view)?.result?.replay?.current
+      if(cases)fs.writeFileSync(join(pkg.base,'repeat-'+(++n)+'.json'),
+        JSON.stringify({version:1,ticket,recipe:require('./journal.cjs').trialRecipe(),cases,run:n}),{flag:'wx'})
+      return true
+    }}
+  }
+}
 const root=join(cfg.pilot.worktrees,'engineer')
 require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cfg.repo,root,
   {head:'a'.repeat(40),branch:'refs/heads/example',linked:true})
@@ -75,6 +90,17 @@ async function drive(win) {
   if (process.argv.includes('--recorded-proof')) {
     await click('#home-continue')
     await click('[data-plan] [data-open-step="proof"]')
+    if(process.argv.includes('--restore-runs')){
+      await click('[data-run-history] summary')
+      await until(()=>run('document.querySelectorAll("[data-run-history] li").length===3'),'three saved runs')
+      assert.ok(await run('Array.from(document.querySelectorAll("[data-run-history] li")).every(el=>el.innerText.includes("6 of 6 passed"))'))
+      assert.ok(await run('document.querySelector("[data-run-history] li").innerText.startsWith("Run 3")'))
+      assert.equal(await run('document.body.innerText.includes("Assignment checks ·")'),false)
+      assert.equal(parses,0)
+      await shot('saved-runs')
+      console.log('HISTORY_RESTORED')
+      return
+    }
     const button='[data-recorded-check] [data-recheck]'
     await click(button)
     await until(()=>run('document.body.textContent.includes("Same result")'),'saved result')

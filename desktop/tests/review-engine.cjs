@@ -29,8 +29,8 @@ async function exercise(bin,electron) {
   fs.copyFileSync(join(bin,'marlotte'),cli)
   fs.chmodSync(cli,0o700)
   const env={HOME:base,PATH:'/usr/bin:/bin',MARLOTTE_FLEET_HOME:home,TMPDIR:dir('tmp')}
-  const daemon=cp.spawn(join(bin,'marlotte-fleetd'),[],{env,stdio:['ignore','ignore','inherit']})
-  const stopped=once(daemon,'exit')
+  const start=()=>cp.spawn(join(bin,'marlotte-fleetd'),[],{env,stdio:['ignore','ignore','inherit']})
+  let daemon=start(),stopped=once(daemon,'exit')
   const call=(op,input,key)=>{
     const args=['--json','--caller','agent:first-mate-codex','call',op,'--op-version','2','--input',JSON.stringify(input)]
     if(key)args.push('--idempotency-key',key)
@@ -61,7 +61,7 @@ async function exercise(bin,electron) {
     fs.copyFileSync(join(__dirname,'review-window.cjs'),join(src,'exercise.cjs'))
     fs.copyFileSync(join(__dirname,'fixture-pilot.cjs'),join(src,'fixture-pilot.cjs'))
     const worker=process.env.PROPOSAL_FIXTURE==='1'
-    const {command,workerCommand,name,sha}=require('../pilot-evidence.cjs')
+    const {command,workerCommand,name,repeatCommand,sha}=require('../pilot-evidence.cjs')
     function identify() {
       const modules=fs.readdirSync(src).filter(n=>/\.(js|cjs)$/.test(n)).sort()
         .map(n=>[n,sha(fs.readFileSync(join(src,n)))])
@@ -122,6 +122,47 @@ async function exercise(bin,electron) {
     assert.equal(status,0)
     assert.ok(proofOutput.includes('EVIDENCE_REPLAYED'))
     assert.equal(call('voyage.entries',{voyage:slug}).entries.length,6)
+    // The desktop remains a read-only observer. The existing rehearsal writer
+    // links each successful execution (including failed assertions) to its input.
+    assert.deepEqual(fs.readdirSync(base).filter(n=>n.startsWith('repeat-')).sort(),
+      ['repeat-1.json','repeat-2.json','repeat-3.json'])
+    for(let run=1;run<=3;run++){
+      const bytes=fs.readFileSync(join(base,'repeat-'+run+'.json'))
+      const row=JSON.parse(bytes)
+      assert.equal(row.run,run)
+      assert.equal(row.recipe,measured.trial.recipe)
+      assert.equal(row.ticket,'proof-'+sha(JSON.stringify([slug,1,proof.id,verified.id,input.body.command,candidate,sha(log)])))
+      assert.ok(Array.isArray(row.cases)&&row.cases.length===6&&row.cases.every(v=>typeof v==='boolean'))
+      const hash=sha(bytes),path=join(repo,'assignment-'+hash+'.json')
+      fs.writeFileSync(path,bytes,{flag:'wx'})
+      const report={...input,body:{...input.body,command:repeatCommand,exit_code:row.cases.every(Boolean)?0:1},
+        refs:[...input.refs,{kind:'file',id:path,sha256:hash}]}
+      const key='assignment-repeat-'+hash
+      const entry=call('voyage.record',report,key)
+      assert.equal(entry.seq,6+run)
+      assert.deepEqual(call('voyage.record',report,key),entry)
+    }
+    assert.deepEqual(identify(),inputs)
+    const before=call('voyage.entries',{voyage:slug}).entries
+    assert.equal(before.length,9)
+    daemon.kill('SIGTERM')
+    await stopped
+    assert.equal(daemon.exitCode,0)
+    daemon=start()
+    stopped=once(daemon,'exit')
+    for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
+    assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+    assert.deepEqual(call('voyage.entries',{voyage:slug}).entries,before)
+    console.log('ENGINE_RESTORED · all nine entries unchanged')
+    child=cp.spawn(electron,['--user-data-dir='+dir('third'),join(src,'exercise.cjs'),'--build-marlotte',
+      '--recorded-proof','--restore-runs',...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
+      {env,stdio:['ignore','pipe','inherit'],timeout:35000})
+    let history=''
+    child.stdout.on('data',chunk=>{history+=chunk;process.stdout.write(chunk)})
+    const [restored]=await once(child,'close')
+    assert.equal(restored,0)
+    assert.ok(history.includes('HISTORY_RESTORED'))
+    assert.equal(call('voyage.entries',{voyage:slug}).entries.length,9)
   } finally {
     if(child && child.exitCode===null && !child.signalCode) child.kill()
     if(daemon.exitCode===null && !daemon.signalCode) daemon.kill('SIGTERM')

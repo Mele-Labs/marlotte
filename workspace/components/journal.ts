@@ -60,7 +60,7 @@ export type JournalView =
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
-      observation?: { step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
+      observation?: { history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
       localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
@@ -293,10 +293,13 @@ function receipts(a: Assignment, recorded = false): string {
     files.some(r => r.hash === 'changed') ? 'Evidence changed' : '',
     files.some(r => r.hash === 'missing') ? 'Evidence missing' : '',
     files.some(r => r.hash === 'unchecked') ? 'Evidence not checked' : ''].filter(Boolean)
+  const summary = recorded && a.checks.length > 1
+    ? count + ' recorded results' + (failed ? ' · ' + failed + ' failed' : '')
+    : historical && result ? 'Original run · ' + result : result
   const notes = h?.claims.length ? '<ul>' + h.claims.map(c => '<li>' + e(c) + '</li>').join('') + '</ul>' : ''
   const reporter = h?.by && h.by !== a.holder.role ? 'From ' + e(person(h.by)) + ' · ' : ''
   return `${h ? `<p data-outcome>${e(h.outcome)}</p><p class="journey-note">${reporter}${when(h.at)}</p>` : ''}
-    ${result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, result && 'Original run · ' + result] : [result, ...flags]) + '</p>' : ''}
+    ${result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, summary] : [summary, ...flags]) + '</p>' : ''}
     ${listed.length || checks || notes ? '<details data-checks data-evidence="checks-' + e(a.entry) + '"><summary>Inspect evidence</summary>' +
       (notes ? '<p class="journey-note">Crew notes</p>' + notes : '') +
       (listed.length ? '<ul>' + listed.join('') + '</ul>' : '') + (checks ? '<ul>' + checks + '</ul>' : '') + '</details>' : ''}
@@ -737,10 +740,17 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
   const replay = r?.replay
   const count = replay?.current.filter(Boolean).length
   const changed = replay?.current.some((v,i) => v !== replay.previous[i])
-  const fresh = replay ? '<h3>Assignment checks · Run ' + o.runs + ' · ' + count + ' of 6 passed</h3>' +
+  const fresh = replay ? '<h3>Assignment checks · ' + (o.history?.length ? 'This session · Run ' : 'Run ') + o.runs + ' · ' + count + ' of 6 passed</h3>' +
     '<details' + (count === 6 && !changed ? '' : ' open') + '><summary>Compare original → latest</summary><ul>' +
     rules.map((rule,i) => '<li>' + rule + ' · ' + (replay.previous[i] ? 'Passed' : 'Failed') +
       ' → ' + (replay.current[i] ? 'Passed' : 'Failed') + '</li>').join('') + '</ul></details>' : ''
+  const history = o.history?.length && !o.unavailable ? '<details data-run-history><summary>Past assignment checks · ' +
+    (o.history[0].number > o.history.length ? 'Latest ' + o.history.length + ' of ' + o.history[0].number : o.history.length) +
+    '</summary><ul>' + o.history.map(h => {
+      const failed = h.cases ? rules.filter((_,i) => !h.cases![i]) : []
+      const label = !h.cases ? 'Evidence unavailable' : failed.length ? 'Failed · ' + failed.join(', ') : '6 of 6 passed'
+      return '<li>Run ' + h.number + ' · ' + label + ' · ' + when(h.at) + '</li>'
+    }).join('') + '</ul></details>' : ''
   const outcome = o.unavailable ? 'Evidence changed or unavailable. No result.' :
     r ? '<strong>Recheck ' + o.runs + ' · ' + (r.passed ? 'Passed' : 'Failed') + (o.original === r.passed ? ' · Same result' : ' · Result changed') + '</strong>' +
       (r.passed ? '<p>The late approval didn’t start a third check.</p>' : '') +
@@ -758,7 +768,7 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
     (o.unavailable ? outcome : '') + '</div>' +
     '<button type="button" data-recheck="' + e(o.ticket) + '">Run checks again</button>' +
     '<p class="journey-note">Checks the record and repeats any saved assignment tests. No crew session starts.</p>' +
-    (o.unavailable ? '' : record) + '</section>'
+    history + (o.unavailable ? '' : record) + '</section>'
 }
 
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {

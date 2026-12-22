@@ -352,6 +352,57 @@ test('saved observations bind the exact revision and record, and a refresh drops
   assert.equal(report.project(view).unavailable,true)
 })
 
+test('restored assignment runs stay tied to the source and do not execute on read',t=>{
+  const f=fixture(t)
+  const {evidence,command,name,sha,repeatCommand}=require('../pilot-evidence.cjs')
+  const journal=require('../journal.cjs')
+  const cfg={...f.config,pilot:f.config,voyage:'review-changes'}
+  const trial=journal.assignmentTrial(),candidate='a'.repeat(64)
+  const log=JSON.stringify({version:1,voyage:cfg.voyage,assignment:'job',candidate,trial,
+    prompts:3,parses:2,aborted:true,hidden:true,unchanged:true,released:true})
+  const file=join(cfg.repo,name)
+  fs.writeFileSync(file,log)
+  const ref={kind:'file',id:file,hash:'matches',sha256:sha(log)}
+  const source={entry:'original',candidate,command,exit:0,refs:[ref]}
+  const assignment={entry:'job',step:'proof',checks:[source]}
+  const view={state:'ready',revision:1,voyage:{slug:cfg.voyage},steps:[{id:'proof',assignment}]}
+  const ticket=evidence(cfg).project(view).ticket
+  function receipt(run,cases,extra={}){
+    const bytes=JSON.stringify({version:1,run,ticket,recipe:trial.recipe,cases,...extra})
+    const hash=sha(bytes),id=join(cfg.repo,'assignment-'+hash+'.json')
+    fs.writeFileSync(id,bytes)
+    return {entry:'replay-'+run,command:repeatCommand,candidate,independent:false,
+      exit:cases.every(Boolean)?0:1,refs:[ref,{kind:'file',id,sha256:hash,hash:'matches'}]}
+  }
+  const failed=[false,...trial.cases.slice(1)]
+  const pass=receipt(1,trial.cases),fail=receipt(2,failed)
+  const mock=t.mock.method(journal,'assignmentTrial',()=>{throw Error('read started a test')})
+  function read(...newest){
+    assignment.checks=[...newest,source]
+    const restored=evidence(cfg).project(view)
+    assert.equal(restored.result,undefined)
+    return restored.history
+  }
+  assert.deepEqual(read(fail,pass).map(x=>[x.number,x.cases]),[[2,failed],[1,trial.cases]])
+  for(const invalid of [{...pass,exit:1},{...pass,candidate:'b'.repeat(64)},
+    {...pass,independent:true},receipt(1,trial.cases,{ticket:'other'}),
+    receipt(1,trial.cases,{recipe:'different'}),receipt(1,[true]),
+    {...pass,refs:[{...ref,sha256:sha('other')},pass.refs[1]]}]){
+    assert.equal(read(invalid)[0].cases,undefined)
+  }
+  assert.deepEqual(read(pass,pass).map(x=>x.cases),[undefined,trial.cases])
+  assert.deepEqual(read({...pass,entry:'duplicate'},fail,pass).map(x=>x.cases),[undefined,failed,trial.cases])
+  assert.deepEqual(read(pass,fail).map(x=>x.cases),[undefined,undefined])
+  assert.equal(read(fail)[0].cases,undefined)
+  fs.writeFileSync(file,'{}')
+  assert.equal(read(pass)[0].cases,undefined)
+  fs.writeFileSync(file,log)
+  fs.writeFileSync(pass.refs[1].id,'{}')
+  assert.equal(read(pass)[0].cases,undefined)
+  assert.equal(read(fail,pass)[0].cases[0],false)
+  assert.equal(mock.mock.callCount(),0)
+})
+
 for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','early','missing-ready','invalid-ready','extra-ready','before-selection','directory-change','replaced','stale-assignment','stale-answer']){
   test('one-shot proposal via worker pipes · '+mode,{timeout:6000},async t=>{
     const f=fixture(t),{enrolledReview}=require('../pilot-turn.cjs')
