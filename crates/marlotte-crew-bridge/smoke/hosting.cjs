@@ -1,5 +1,5 @@
 'use strict'
-// Run by scripts/check-hosting-native: ADDON FLEETD DESKTOP serves|lacks|recovers. Trusted main's own startup
+// Run by scripts/check-hosting-native: ADDON FLEETD DESKTOP unified|serves|lacks|recovers. Trusted main's own startup
 // modules, from plain Node, through one native addon to a disposable Engine that serves hosted
 // claims, or to one that lacks them.
 const test = require('node:test'), assert = require('node:assert/strict')
@@ -7,8 +7,8 @@ const fs = require('node:fs'), http = require('node:http'), net = require('node:
 const { spawn } = require('node:child_process'), { EventEmitter } = require('node:events')
 // `crash` is the test's own child: an app that dies on the home it is given while its crew lives.
 const [addon, fleetd, desktop, engineKind, given] = process.argv.slice(2)
-assert.ok(['serves', 'lacks', 'recovers', 'crash'].includes(engineKind))
-const serves = engineKind === 'serves'
+assert.ok(['unified', 'serves', 'lacks', 'recovers', 'crash'].includes(engineKind))
+const serves = engineKind === 'serves' || engineKind === 'unified'
 const main = name => require(path.join(fs.realpathSync(desktop), name))
 
 const base = given ?? fs.mkdtempSync('/private/tmp/d21-crew-')
@@ -136,17 +136,44 @@ if (engineKind === 'crash') {
     const app = open('enroll')
     assert.equal((await app.click('Add Engineer…')).at(-1), 'Role added')
     const { handle, child, holder } = await approve(app, 'engineer', 'Engineer')
-    fs.writeFileSync(at('crashed.json'), JSON.stringify({ pid: child.pid, claim: handle.claim, request: handle.request, holder }))
+    assert.equal((await app.click('Add First mate…')).at(-1), 'Role added')
+    const mate = await approve(app, 'first-mate', 'First mate')
+    await owner('voyage.record', { voyage: 'recovery', kind: 'voyage', level: 'recorded',
+      body: { title: 'Recovery', goal: 'Keep the review', status: 'open' } }, 'recovery-voyage')
+    const sender = app.runtime.threads('first-mate')
+    const opened = JSON.parse(await sender.openThread('recovery', 'engineer', 'Review', 'open-recovery'))
+    assert.ok(opened.ok)
+    const thread = opened.result.thread
+    const from = await sender.conversation('recovery', 'engineer', thread)
+    const request = JSON.parse(await from.post('Check the changes', 'request', null, 'review-' + thread + '-request'))
+    assert.ok(request.ok)
+    const [intent] = JSON.parse(await from.pendingPosts())
+    await from.acknowledgePost(JSON.stringify(intent))
+    const senderPin = JSON.parse(from.identity())
+    mate.handle.invalidate()
+    await end(mate.child)
+    assert.equal((await mate.handle.finish()).state, 'allowed')
+    const recipient = await app.runtime.threads('engineer').conversation('recovery', 'first-mate', thread)
+    const page = JSON.parse(await recipient.readPage('0', 10))
+    const original = page.result.messages[0].message
+    assert.ok(original)
+    // Crash after the Engine committed the reply but before local acknowledgement.
+    assert.ok(JSON.parse(await recipient.post('Checked both files', 'message', original, 'review-' + thread + '-reply')).ok)
+    assert.equal(JSON.parse(await recipient.pendingPosts()).length, 1)
+    const receiverPin = JSON.parse(recipient.identity())
+    const pin = id => ({ id: id.role.id, binding: id.binding, epoch: id.epoch })
+    const review = { ship: 'fixture', voyage: 'recovery', thread, sender: pin(senderPin), recipient: pin(receiverPin) }
+    fs.writeFileSync(at('crashed.json'), JSON.stringify({ pid: child.pid, claim: handle.claim, request: handle.request, holder, review, original }))
     process.kill(process.pid, 'SIGKILL')
   })
-} else if (engineKind === 'recovers') test('an app that died with its crew alive is recovered by explicit Resume only', { timeout: 90_000 }, async () => {
+} else if (engineKind === 'recovers') test('explicit Resume after a crash reconciles the pending reply once', { timeout: 90_000 }, async () => {
   await startEngine()
   // The runner's own variable would make the child report to a parent runner.
   const { NODE_TEST_CONTEXT, ...env } = process.env
   const died = spawn(process.execPath, [__filename, addon, fleetd, desktop, 'crash', base], { env, stdio: ['ignore', 'inherit', 'inherit'] })
   children.push(died)
   assert.deepEqual(await new Promise(resolve => died.once('exit', (...how) => resolve(how))), [null, 'SIGKILL'])
-  const { pid, claim, request, holder } = JSON.parse(fs.readFileSync(at('crashed.json')))
+  const { pid, claim, request, holder, review, original } = JSON.parse(fs.readFileSync(at('crashed.json')))
   assert.ok(pid > 1)
   const alive = () => { try { process.kill(-pid, 0); return true } catch (error) { return error.code !== 'ESRCH' } }
   process.on('exit', () => { if (alive()) process.kill(-pid, 'SIGKILL') })
@@ -175,13 +202,39 @@ if (engineKind === 'crash') {
   again.activate()
   again.verified(holder)
   assert.equal(JSON.parse(runtime.threads('engineer').holder()).binding, holder.binding)
+  const { thread } = review
+  const restored = await runtime.threads('engineer').conversation('recovery', 'first-mate', thread)
+  const pending = JSON.parse(await restored.pendingPosts())
+  assert.equal(pending.length, 1)
+  const delivered = JSON.parse(await restored.lookup('review-' + thread + '-reply')).result.messages
+  assert.equal(delivered.length, 1)
+  assert.equal(delivered[0].reply_to, original)
+  assert.equal(delivered[0].body, 'Checked both files')
+  const { reconcile } = main('review-recovery.cjs')
+  const recover = (saved, access = role => runtime.threads(role)) => reconcile({
+    saved, access, hostDir: at('fixture.crew-hosts', 'fixture'),
+    valid: () => true, request: { message: original },
+    message: { message: delivered[0].message, seq: 2, kind: 'message', body: 'Checked both files', replyTo: original },
+  })
+  await assert.rejects(recover({ ...review, recipient: { ...review.recipient, epoch: holder.epoch + 1 } }))
+  assert.deepEqual(JSON.parse(await restored.pendingPosts()), pending)
+  await recover(review)
+  assert.deepEqual(JSON.parse(await restored.pendingPosts()), [])
+  const key = 'review-' + thread + '-reply'
+  const receipt = () => main('private-files.cjs').readJson(at('fixture.crew-hosts', 'fixture', key + '.json'))
+  const expected = { thread, key, message: delivered[0].message, seq: 2, settled: true }
+  assert.deepEqual(receipt(), expected)
+  await recover(review, () => assert.fail('a settled reply must not reopen the thread'))
+  assert.deepEqual(receipt(), expected)
+  const history = JSON.parse(await restored.readPage('0', 10)).result.messages
+  assert.deepEqual(history.map(m => m.message), [original, delivered[0].message])
   again.invalidate()
   await end(child)
   assert.equal((await again.finish()).state, 'allowed')
   await runtime.stop()
 })
 
-else test('an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }, async t => {
+else test(engineKind === 'unified' ? 'one Engine serves the chart and hosted claims' : 'an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }, async t => {
   await startEngine()
   const app = open('enroll'), { native, runtime, click, shown } = app
   const scope = ['fixture', at('fixture'), at('fixture.crew-hosts', 'fixture'), at('project'), at('fixture.crew-worktrees', 'fixture')]
@@ -220,8 +273,13 @@ else test('an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }
   }
 
   assert.equal(await native.checkDesktop(), true)
-  // This Engine predates the chart, so the pair refuses instead of guessing.
-  await assert.rejects(native.readStructure())
+  if (engineKind === 'unified') {
+    const chart = await native.readStructure()
+    assert.deepEqual(chart.roles.map(r => r.name).sort(), ['engineer', 'first-mate'])
+  } else {
+    // The older hosting Engine predates the chart.
+    await assert.rejects(native.readStructure())
+  }
 
   // Without trusted main in front: the native host itself waits for activation.
   const raw = await native.prepare({ ship: 'fixture', role: 'engineer', ...labels, label: 'Raw' })
@@ -243,7 +301,7 @@ else test('an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }
   crew.engineer = await approve(app, 'engineer', 'Engineer')
   const mate = runtime.threads('first-mate'), engineer = runtime.threads('engineer')
 
-  let thread
+  let thread, requestId, replyId
   await t.test('each session speaks only as its own role', async () => {
     for (const [role, session] of [['first-mate', mate], ['engineer', engineer]]) {
       const { binding, epoch } = crew[role].holder
@@ -277,11 +335,14 @@ else test('an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }
     assert.equal(page.receipt.caller.binding, crew.engineer.holder.binding)
     const [message] = page.result.messages
     assert.equal(message.body, 'Review this')
+    requestId = message.message
     const reply = JSON.parse(await to.post('Reviewed', 'message', message.message, 'reply-1'))
     assert.ok(reply.ok)
     assert.equal(reply.receipt.caller.binding, crew.engineer.holder.binding)
     const found = JSON.parse(await to.lookup('reply-1')).result.messages
     assert.deepEqual([found.length, found[0].reply_to], [1, message.message])
+    replyId = found[0].message
+    assert.ok(requestId && replyId && requestId !== replyId)
     feed.close()
     assert.equal(JSON.parse(await feed.next()).value, 'closed')
   })
@@ -328,6 +389,12 @@ else test('an Engine that ' + engineKind + ' hosted claims', { timeout: 90_000 }
     assert.throws(() => runtime.threads('engineer'))
     again.verified(holder)
     assert.equal(JSON.parse(runtime.threads('engineer').holder()).binding, binding)
+    const restored = await runtime.threads('engineer').conversation('crew-test', 'first-mate', thread)
+    const history = JSON.parse(await restored.readPage('0', 10))
+    assert.equal(history.receipt.caller.binding, binding)
+    const messages = history.result.messages
+    assert.deepEqual(messages.map(m => [m.message, m.body]), [[requestId, 'Review this'], [replyId, 'Reviewed']])
+    assert.equal(messages[1].reply_to, requestId)
     again.invalidate()
     await end(child)
     assert.equal((await again.finish()).state, 'allowed')

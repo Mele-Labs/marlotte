@@ -1,18 +1,16 @@
 #!/bin/sh
 # Runs trusted main's crew startup modules through the native host to disposable Engines.
 #
-#     scripts/check-hosting-native /path/to/desktop /path/to/hosting/marlotte-fleetd
+#     scripts/heavy scripts/check-hosting-native [desktop [hosting-only-fleetd [chart-only-fleetd]]]
 #
-# Neither is in this tree yet. The modules are the desktop folder of a desktop/verify-briefing
-# checkout. The hosting Engine is marlotte-engined built from desktop/native-thread-bridge with
-# --cfg crew_messaging. This tree's own Engine lacks hosted claims, and the check proves that it is
-# refused. Without the second path only that half runs, and the script says so and fails.
-#
-# It needs macOS, Node, and the crates in the Cargo cache. It uses no network, and shares the test
-# addon and the limits of scripts/check-structure-native: plain Node stands in for Electron.
+# With no arguments, exercise this checkout's desktop and unified Engine.
+# For compatibility runs, supply trusted older binaries built with --cfg crew_messaging.
+# The hosting-only binary lacks the chart. The chart-only binary lacks hosted claims.
+# Plain Node stands in for Electron. Requires macOS and cached Cargo dependencies.
 set -eu
-[ $# -ge 1 ] || { sed -n '2,5p' "$0" >&2; exit 2; }
+[ $# -le 3 ] || exit 2
 root=$(cd "$(dirname "$0")/.." && pwd)
+desktop=${1:-"$root/desktop"}
 smoke="$root/crates/marlotte-crew-bridge/smoke"
 out="$root/target/structure-smoke"
 # Either would build something other than what is loaded below.
@@ -22,11 +20,23 @@ for manifest in "$root/crates/marlotte-engined" "$smoke"; do
     cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$manifest/Cargo.toml"
 done
 addon="$out/debug/libmarlotte_structure_smoke.dylib"
-for file in crew-startup.cjs crew-runtime.cjs native-hosting.cjs; do
-    echo "module: $(shasum -a 256 "$1/$file")"
+for file in crew-startup.cjs crew-runtime.cjs native-hosting.cjs review-recovery.cjs thread-delivery.cjs; do
+    echo "module: $(shasum -a 256 "$desktop/$file")"
 done
 # Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
-env -i PATH="$PATH" node "$smoke/hosting.cjs" "$addon" "$out/debug/marlotte-fleetd" "$1" lacks
-[ $# -ge 2 ] || { echo "hosted claims NOT checked: name an Engine that serves them" >&2; exit 1; }
-env -i PATH="$PATH" node "$smoke/hosting.cjs" "$addon" "$2" "$1" serves
-exec env -i PATH="$PATH" node "$smoke/hosting.cjs" "$addon" "$2" "$1" recovers
+check() {
+    env -i PATH="$PATH" node "$smoke/hosting.cjs" "$addon" "$1" "$desktop" "$2"
+}
+check "$out/debug/marlotte-fleetd" unified
+check "$out/debug/marlotte-fleetd" recovers
+if [ $# -ge 2 ]; then
+    check "$2" serves
+    check "$2" recovers
+else
+    echo "Compatibility with the older hosting-only Engine was not tested."
+fi
+if [ $# -ge 3 ]; then
+    check "$3" lacks
+else
+    echo "Refusal of the older chart-only Engine was not tested."
+fi

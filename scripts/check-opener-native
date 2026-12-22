@@ -3,7 +3,7 @@
 #
 #     scripts/heavy scripts/check-opener-native /path/to/desktop /path/to/hosting/marlotte-fleetd
 #
-# The arguments are those of scripts/check-hosting-native. The release builds here are the shipped
+# Both paths are required here. The release builds here are the shipped
 # source and features: one without a seal, and one sealed to the fixture, which it has to refuse
 # because it is not the dogfood home. The build that does open the fixture differs by the
 # disposable-desktop feature. No build here is sealed to a real home.
