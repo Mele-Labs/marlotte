@@ -61,3 +61,145 @@ fn messaging_scope_must_cover_every_other_default_before_first_binding() {
         }
     }
 }
+
+#[test]
+fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
+    use crate::api::{Call, CallerKind, Credential};
+    use crate::registry::sha256_hex;
+    use crate::Engine;
+    let dir = tempfile::tempdir().unwrap();
+    let engine = Engine::open(dir.path()).unwrap();
+    // Only the synthetic owner identity is injected. No credential file is
+    // read by the test and all role, authority and thread changes use dispatch.
+    let hash = sha256_hex(b"temporary fixture owner");
+    let db = Connection::open(dir.path().join("fleet.sqlite")).unwrap();
+    assert_eq!(
+        db.execute(
+            "UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1",
+            [&hash]
+        )
+        .unwrap(),
+        1
+    );
+    drop(db);
+    let owner = Caller::presenting(Credential::Owner { token_sha256: hash }, Some(501));
+    let call = |who: &Caller, op: &str, input: Value, key: &str| {
+        let mut call = Call::new(op, input);
+        if !key.is_empty() {
+            call = call.with_idempotency_key(key);
+        }
+        let reply = engine.dispatch(call, who);
+        assert!(reply.ok, "{op}: {:?}", reply.error);
+        reply.result.unwrap()
+    };
+    call(
+        &owner,
+        "voyage.record",
+        json!({"voyage":"review","kind":"voyage","level":"recorded",
+        "body":{"title":"Review","goal":"Check a change","status":"open"}}),
+        "voyage",
+    );
+    for (name, title) in [(FIRST_MATE, "First mate"), ("engineer", "Engineer")] {
+        let reg = call(
+            &owner,
+            "crew.register",
+            json!({"scope":{"ship":"marlotte"},"role":name,"title":title}),
+            &format!("reg-{name}"),
+        );
+        for (cap, scope, _) in defaults(name, "marlotte") {
+            if cap != "threads" {
+                call(
+                    &owner,
+                    "authority.grant",
+                    json!({"role":reg["role"],"capability":cap,"scope":scope,
+                    "mode":"prohibited","reason":"Limit to messaging"}),
+                    &format!("limit-{name}-{cap}"),
+                );
+            }
+        }
+    }
+    let bind = |name: &str, label: &str| {
+        let token_sha256 = sha256_hex(label.as_bytes());
+        let session = Caller::socket(CallerKind::Agent, name, Some(501));
+        let request = call(
+            &session,
+            "crew.claim",
+            json!({"scope":{"ship":"marlotte"},"role":name,
+            "provider":"Fixture","harness":"Test","label":label,"token_sha256":token_sha256}),
+            &format!("claim-{label}"),
+        );
+        let cards = call(&owner, "authority.requests", json!({"state":"pending"}), "");
+        let pending = cards["requests"].as_array().unwrap();
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0]["claim"], request["claim"]);
+        let rules = pending[0]["facts"]["preview"]["rules"].as_array().unwrap();
+        let active: Vec<_> = rules.iter().filter(|r| r["mode"] != "prohibited").collect();
+        assert_eq!(active.len(), 1);
+        assert_eq!(active[0]["capability"], "threads");
+        assert_eq!(active[0]["scope"], "ship:marlotte");
+        assert_eq!(active[0]["mode"], "automatic");
+        call(
+            &owner,
+            "crew.bind",
+            json!({"claim":request["claim"],"code":request["code"]}),
+            &format!("bind-{label}"),
+        );
+        let role = Caller::presenting(Credential::Binding { token_sha256 }, Some(501));
+        let denied = engine.dispatch(Call::new("voyage.list", json!({})), &role);
+        assert!(!denied.ok && denied.result.is_none());
+        let error = denied.error.unwrap();
+        assert_eq!(error.code, ErrorCode::Refused);
+        assert_eq!(error.details["reason"], "prohibited", "{error:?}");
+        role
+    };
+    let mate = bind(FIRST_MATE, "initial-mate");
+    let engineer = bind("engineer", "initial-engineer");
+    let thread = call(
+        &mate,
+        "threads.open",
+        json!({"with":[{"ship":"marlotte","role":"engineer"}],
+        "subject":"Review a change","scope":{"ship":"marlotte","voyage":"review"}}),
+        "open",
+    )["thread"]
+        .clone();
+    let request = call(
+        &mate,
+        "threads.post",
+        json!({"thread":thread,"kind":"request","body":"Check the change."}),
+        "ask",
+    );
+    let read = |who| call(who, "threads.read", json!({"thread":thread}), "")["messages"].clone();
+    let inbox = call(
+        &engineer,
+        "threads.list",
+        json!({"scope":{"ship":"marlotte","voyage":"review"}}),
+        "",
+    );
+    assert_eq!(inbox["threads"][0]["thread"], thread);
+    assert_eq!(read(&engineer)[0]["kind"], "request");
+    assert_eq!(read(&engineer)[0]["body"], "Check the change.");
+    let reply = || {
+        call(
+            &engineer,
+            "threads.post",
+            json!({"thread":thread,"kind":"message","reply_to":request["message"],"body":"Reviewed."}),
+            "reply",
+        )
+    };
+    assert_eq!(reply(), reply());
+    let history = read(&mate);
+    assert_eq!(history.as_array().unwrap().len(), 2);
+    assert_eq!(history[1]["reply_to"], request["message"]);
+
+    // Replacing a session must not restore any broader role defaults.
+    let next = bind(FIRST_MATE, "next-mate");
+    let stale = engine.dispatch(Call::new("threads.read", json!({"thread":thread})), &mate);
+    assert!(!stale.ok && stale.result.is_none());
+    let error = stale.error.unwrap();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(error.details["reason"], "binding_ended");
+    let restored = read(&next);
+    assert_eq!(restored.as_array().unwrap().len(), 2);
+    assert_eq!(restored[1]["reply_to"], request["message"]);
+    assert_eq!(restored[1]["body"], "Reviewed.");
+}
