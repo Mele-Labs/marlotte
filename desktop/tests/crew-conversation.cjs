@@ -496,3 +496,22 @@ test('registered roles, uncertain recovery and an assignment remain distinct dur
     assert.match(html,/Check previous session/)
   }
 })
+
+test('Voyage saved review only follows an explicitly shown matching review and hides on loss', () => {
+  const item = { voyage:'pilot', request:{text:'Check <input>'}, reply:{text:'<script> & done'}, reviewerState:'changed' }
+  const reviews = {state:'shown', id:'review-1', items:[item]}
+  const mate = role({name:'first-mate',running:true,holding:'held',reviews})
+  const show = (rows, state='ready') => c.savedVoyageReview({state,roles:rows},'pilot')
+  const html = show([mate])
+  assert.match(html,/Saved Engineer review · Answered/)
+  assert.match(html,/Engineer · Earlier session/)
+  assert.match(html,/Check &lt;input&gt;/)
+  assert.match(html,/&lt;script&gt; &amp; done/)
+  assert.doesNotMatch(html,/ open|data-crew-action/)
+  assert.equal(show([mate], 'unreachable'),'')
+  assert.equal(show([mate,mate]),'')
+  for (const change of [{holding:undefined},{running:false},{notice:'lost'},{unavailable:true}])
+    assert.equal(show([{...mate,...change}]),'')
+  for (const change of [{state:'ready'},{state:'reading'},{items:[item,item]},{items:[{...item,failed:true}]},{items:[{...item,voyage:'other'}]}])
+    assert.equal(show([{...mate,reviews:{...reviews,...change}}]),'')
+})

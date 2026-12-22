@@ -1104,7 +1104,10 @@ function changeStatus(v: Ready, s: Step) {
 
 function crewReview(v: Ready): string {
   const review = v.crewReview
-  if (!review || review.voyage !== v.voyage.slug || v.lost || v.partial || v.omitted) return ''
+  if (v.lost || v.partial || v.omitted) return ''
+  if (!review) return v.workKey && v.voyage.status === 'open'
+    ? `<div data-saved-review="${e(v.voyage.slug)}" hidden></div>` : ''
+  if (review.voyage !== v.voyage.slug) return ''
   const replies = review.replies
   const status = !review.connected ? 'Disconnected · Last update' : replies.length ? 'Answered' : 'Awaiting reply'
   const line = (role: string, title: string, text: string) =>

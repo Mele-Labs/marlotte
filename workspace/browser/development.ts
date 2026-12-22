@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { face, working, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -54,6 +54,20 @@ function vacantMate(view?: CrewView) {
 
 // Overlay local session activity without redrawing the plan, polling or moving focus.
 function sessionActivity(root: HTMLElement, view?: CrewView) {
+  const saved = root.querySelector<HTMLElement>('[data-saved-review]')
+  if (saved) {
+    const html = saved.closest('[hidden]:not([data-saved-review])') ? '' : savedVoyageReview(view, saved.dataset.savedReview!)
+    if (!html) { saved.replaceChildren(); saved.hidden = true }
+    else {
+      const previous = saved.querySelector('details')
+      const next = document.createElement('template')
+      next.innerHTML = html
+      const details = next.content.querySelector('details')!
+      if (previous?.open && previous.dataset.savedShowing === details.dataset.savedShowing) details.open = true
+      if (!previous?.isEqualNode(details)) saved.replaceChildren(details)
+      saved.hidden = false
+    }
+  }
   const contacts = root.querySelector<HTMLElement>('[data-voyage-contact]')
   if (contacts && view && !contacts.closest('[hidden]')) crew?.voyage(contacts, view)
   const output = root.querySelector<HTMLElement>('[data-session-readout]')
@@ -1552,6 +1566,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     closePlayer()
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
+    const saved = pane.querySelector<HTMLElement>('[data-saved-review]')
+    if (saved) { saved.replaceChildren(); saved.hidden = true }
     const chat = pane.querySelector('[data-voyage-contact]')
     chat?.replaceChildren()
     chat?.removeAttribute('data-options')

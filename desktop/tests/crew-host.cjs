@@ -421,7 +421,7 @@ test('the package carries every module the crew host requires', () => {
   const list = pkg.match(/for \(const name of (\[[^\]]*'crew-host'[^\]]*\])\) emit/)
   assert.ok(list, 'package.mjs names the crew modules in one list')
   const packed = new Set(JSON.parse(list[1].replace(/'/g, '"')).map(n => n + '.cjs'))
-  for (const name of ['journal.cjs', 'sitting.cjs', 'private-files.cjs']) {
+  for (const name of ['journal.cjs', 'sitting.cjs', 'private-files.cjs', 'past-voyages.cjs']) {
     assert.ok(pkg.includes(`emit('${name}'`), name)
     packed.add(name)
   }
@@ -431,7 +431,16 @@ test('the package carries every module the crew host requires', () => {
     if (seen.has(name)) continue
     seen.add(name)
     const text = fs.readFileSync(join(desktop, name), 'utf8')
-    for (const [, dep] of text.matchAll(/require\('\.\/([a-z0-9-]+\.cjs)'\)/g)) queue.push(dep)
+    for (const [, dep] of text.matchAll(/require\('\.\/([a-z0-9-]+\.cjs)'\)/g)) {
+      // Optional journal-only stages are mutually exclusive with a crew package.
+      const flag = dep === 'visual-evidence.cjs' ? '--visuals' : dep === 'crew-enrollment-status.cjs' ? '--crew-status' : null
+      if (name === 'journal.cjs' && flag) {
+        const stage = pkg.split(`else if (process.argv[10] === '${flag}') {`)[1]?.split('} else')[0]
+        assert.ok(stage?.includes('assert(!CREW_CLAUDE') && stage.includes(`emit('${dep}'`), dep)
+        continue
+      }
+      queue.push(dep)
+    }
   }
   for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew host but not packaged`)
   assert.ok(seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))

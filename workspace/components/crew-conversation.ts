@@ -364,6 +364,27 @@ function gap(role: CrewRole, boxed: boolean): string {
   return `<p data-crew-gap>${history}${next}</p>`
 }
 
+// Only a review already opened by the owner in First mate's conversation.
+// This is a saved exchange, not a live update or a new request to the Engine.
+export function savedVoyageReview(view: CrewView | undefined, slug: string): string {
+  if (!slug || view?.state !== 'ready') return ''
+  const mates = view.roles.filter(role => role.name === firstMate)
+  if (mates.length !== 1) return ''
+  const mate = mates[0], history = mate.reviews
+  if (!mate.holding || !mate.running || mate.notice || mate.unavailable ||
+      history?.state !== 'shown' || !history.id) return ''
+  const matches = history.items.filter(item => item.voyage === slug)
+  if (matches.length !== 1) return ''
+  const item = matches[0]
+  if (item.failed || !item.request?.text) return ''
+  const label = item.reviewerState === 'changed' ? 'Engineer · Earlier session'
+    : item.reviewerState === 'vacant' ? 'Engineer · Role now vacant' : 'Engineer'
+  const line = (name: string, text: string) =>
+    `<div data-saved-line><strong>${name}</strong><p>${e(text)}</p></div>`
+  return `<details data-saved-showing="${e(history.id)}"><summary>Saved Engineer review · ${item.reply ? 'Answered' : 'Request only'}</summary>` +
+    line('First mate', item.request.text) + (item.reply ? line(label, item.reply.text) : '') + '</details>'
+}
+
 function reviews(role: CrewRole, now: Date): string {
   const r = role.reviews
   if (!r) return ''
