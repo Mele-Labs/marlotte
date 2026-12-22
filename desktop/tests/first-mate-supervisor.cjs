@@ -1899,3 +1899,31 @@ for (const action of ['send', 'allow']) {
     } else await h.s.stop()
   })
 }
+
+test('hosted verification pins the role registration and rejects ambiguous identities', async () => {
+  let verified = 0
+  function setupRole() {
+    const h = harness({onVerified() { verified++ }})
+    h.reply.receipt.caller.id = 'first-mate@' + SHIP
+    return h
+  }
+  for (const problem of ['kind','missing','ambiguous','alias','epoch']) {
+    const h = setupRole()
+    const row = h.reply.result.roles[0]
+    if (problem === 'kind') row.role.kind = 'agent'
+    if (problem === 'missing') delete row.role.id
+    if (problem === 'ambiguous') h.reply.result.roles.push({...row, name:'other', holder:undefined})
+    if (problem === 'alias') h.reply.result.roles.push({...row, name:'other', role:{kind:'role',id:'cr_other'}})
+    if (problem === 'epoch') row.holder.epoch = h.reply.receipt.caller.epoch = 0
+    assert.equal(await h.s.check(), 'not-bound', problem)
+  }
+  assert.equal(verified,0)
+  const h = setupRole(), row = h.reply.result.roles[0]
+  assert.equal(await h.s.check(), 'bound')
+  assert.equal(h.s.matchesHolder(row.holder,row.role.id),true)
+  assert.equal(h.s.matchesHolder(row.holder,'cr_other'),false)
+  assert.equal(h.s.matchesHolder(row.holder),false)
+  row.role.id = 'cr_other'
+  assert.equal(await h.s.recheck(),'given-away')
+  assert.equal(verified,1)
+})

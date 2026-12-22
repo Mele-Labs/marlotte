@@ -762,13 +762,20 @@ function supervisor(options) {
     if (known && (known.binding !== binding || holder.binding !== binding)) return { identity: 'given-away', why: 'moved' }
     if (holder.binding !== binding) return { identity: 'held', label: redact(holder.label ?? '', o.env.HOME, hidden()) }
     if (holder.epoch !== epoch || (known && known.epoch !== epoch)) return { identity: 'given-away', why: 'epoch' }
+    // Hosted work must stay with the exact Engine role, even if a
+    // replacement reuses the display name and reports the same holder.
+    const roleId = role.role?.id
     if (o.onVerified) {
-      if (caller.kind !== 'agent' || caller.id !== o.role + '@' + o.ship || receipt.op !== 'crew.roles' ||
+      if (known?.roleId && known.roleId !== roleId) return { identity: 'given-away', why: 'moved' }
+      if (role.role?.kind !== 'role' || typeof roleId !== 'string' || !/^cr_[A-Za-z0-9_-]{1,64}$/.test(roleId) ||
+        !/^bd_[A-Za-z0-9_-]{1,64}$/.test(binding) || epoch < 1 || epoch > 0xffffffff ||
+        roles.some(r => r !== role && (r?.role?.id === roleId || r?.holder?.binding === binding)) ||
+        caller.kind !== 'agent' || caller.id !== o.role + '@' + o.ship || receipt.op !== 'crew.roles' ||
         receipt.v !== 1 || receipt.outcome !== 'ok' || !receipt.id || reply.error ||
         roles.filter(r => r && r.name === o.role && r.ship === o.ship).length !== 1) return { identity: 'not-bound', why: 'refused' }
       o.onVerified(holder)
     }
-    known = { binding, epoch }
+    known = { binding, epoch, roleId: o.onVerified ? roleId : undefined }
     return { identity: 'bound' }
   }
 
@@ -1218,8 +1225,9 @@ function supervisor(options) {
     get pending() { return stream && child ? stream.pending : [] },
     get pid() { return child ? child.pid : undefined },
     get identity() { return identity },
-    matchesHolder(holder) {
+    matchesHolder(holder, roleId) {
       return identity === 'bound' && !!known && !!holder &&
+        (!known.roleId || known.roleId === roleId) &&
         holder.binding === known.binding && holder.epoch === known.epoch
     },
     start, send, answer, interrupt, stop, check, recheck, retire,

@@ -38,6 +38,7 @@ async function setup(t, options = {}) {
     },
   }
   function supervisor(o) {
+    const binding = o.role === 'engineer' ? 'bd_engineer' : 'bd_saved'
     const s = {
       state: 'starting', pid: options.pid ?? 777,
       async start() {
@@ -47,8 +48,11 @@ async function setup(t, options = {}) {
         return s.state === 'stopped' ? { refused: 'stopped' } : { ok: true }
       },
       failedSpawn() { o.onProcess('unused'); s.end() },
+      matchesHolder(holder,id) {
+        return s.identity === 'bound' && id === 'cr_' + o.role && holder?.binding === binding && holder.epoch === 1
+      },
       identity(identity) { o.onEvent({ kind: 'identity', identity }) },
-      verify() { o.onVerified({ binding: 'bd_saved', epoch: 1, provider: 'Anthropic', harness: 'Claude Code',
+      verify() { o.onVerified({ binding, epoch: 1, provider: 'Anthropic', harness: 'Claude Code',
         label: 'Marlotte on this Mac', since: '2026-12-17T12:00:00Z' }) },
       init(session = 'saved') { if (!options.delayVerify) s.verify(); o.onEvent({ kind: 'init', mode: 'default', session }) },
       result(usage) { o.onEvent({ kind: 'result', outcome: 'done', usage }) },
@@ -836,11 +840,10 @@ test('a live review shows only what each role wrote, exactly, and none of the de
   }
   const answer = body => { const { text, receive } = prompts.at(-1); receive(text.split('\n')[1] + '\n' + body) }
   const signal = new AbortController().signal
-  children[1].matchesHolder = h => h?.binding === 'bd_saved' && h.epoch === 1
   children[1].check = children[1].recheck = async () => children[1].identity
-  const reviewer = { id: 'cr_engineer', binding: 'bd_saved', epoch: 1 }
+  const reviewer = { id: 'cr_engineer', binding: 'bd_engineer', epoch: 1 }
   const inbox = name => host.signalInbox({ thread, voyage: 'work', peer: 'cr_engineer',
-    role: { name, id: 'cr_' + name }, binding: 'bd_saved', epoch: 1 }, () => running, signal,
+    role: { name, id: 'cr_' + name }, binding: name === 'engineer' ? 'bd_engineer' : 'bd_saved', epoch: 1 }, () => running, signal,
     name === 'first-mate' ? reviewer : undefined)
   assert.equal(await host.reviewRole('first-mate').request(thread, () => running), true)
   answer(request)
@@ -872,7 +875,7 @@ test('a live review shows only what each role wrote, exactly, and none of the de
 
 function reviewRoster() {
   return ['first-mate','engineer'].map(name => ({
-    ship: 'test', name, role: { id: 'cr_' + name }, holder: { binding: 'bd_saved', epoch: 1 },
+    ship: 'test', name, role: { id: 'cr_' + name }, holder: { binding: name === 'engineer' ? 'bd_engineer' : 'bd_saved', epoch: 1, since: '2026-12-17T12:00:00Z' },
   }))
 }
 test('a changed observer roster blocks a review and inbox wake before the child rechecks', async t => {
@@ -1193,4 +1196,67 @@ test('words for a local session reach that one only, never the one that replaced
   assert.deepEqual(sent, [0, 1])
   assert.deepEqual(await say(at().generation), { ok: true })
   assert.deepEqual(sent, [0, 1, 2])
+})
+
+test('a new role id cannot inherit the old review route even with the same binding and epoch', async t => {
+  const roster = reviewRoster()
+  const {host, act, children} = await setup(t, {roster})
+  await act('start')
+  const s = children[0]
+  s.spawn(); s.init(); s.identity = 'bound'
+  s.recheck = async () => 'bound'
+  s.send = async () => { assert.fail('replacement was given the old session') }
+  const seat = host.reviewRole('first-mate')
+  roster[0].role.id = 'cr_replacement'
+  await host.refresh()
+  assert.equal(seat.ready(), false)
+  assert.throws(() => host.reviewRole('first-mate'))
+  assert.equal(host.view().roles[0].conversation, undefined)
+  for (const id of [seat.id, 'cr_replacement']) {
+    assert.equal(await host.signalInbox({role:{name:'first-mate', id}, binding:seat.binding, epoch:seat.epoch},
+      () => true, new AbortController().signal), false)
+  }
+})
+
+for (const field of ['name','id','binding']) test('an ambiguous observer ' + field + ' withdraws direct and review routes', async t => {
+  const roster = reviewRoster()
+  const {host,act,children} = await setup(t,{roster})
+  await act('start')
+  const s = children[0]
+  s.spawn(); s.init(); s.identity = 'bound'
+  s.send = async () => {assert.fail('ambiguous recipient')}
+  const seat = host.reviewRole('first-mate')
+  const conversation = host.view().roles[0].conversation
+  assert.ok(Number.isSafeInteger(conversation))
+  if(field==='name') roster[1].name=roster[0].name
+  if(field==='id') roster[1].role.id=roster[0].role.id
+  if(field==='binding') roster[1].holder.binding=roster[0].holder.binding
+  await host.refresh()
+  assert.equal(host.view().state,'unavailable')
+  assert.equal(host.view().roles[0].composer,'checking')
+  assert.equal(host.view().roles[0].conversation,undefined)
+  assert.equal(seat.ready(),false)
+  assert.throws(()=>host.reviewRole('first-mate'))
+  for(const target of [{conversation},{}])
+    assert.equal((await host.act({action:'send',role:'first-mate',text:'private',...target})).refused,'identity')
+})
+
+test('an ordinary role message checks the observer again after the binding probe', async t => {
+  const roster = reviewRoster()
+  const {host,act,children} = await setup(t,{roster})
+  await act('start')
+  const s = children[0]
+  s.spawn(); s.init(); s.identity = 'bound'
+  let probed = false
+  s.send = async (text,current) => {
+    assert.equal(current(),true)
+    roster[1].holder.binding = roster[0].holder.binding
+    await host.refresh()
+    probed = true
+    assert.equal(current(),false)
+    return {refused:'identity'}
+  }
+  assert.equal((await host.act({action:'send',role:'first-mate',text:'private'})).refused,'identity')
+  assert.ok(probed)
+  assert.ok(!host.view().roles[0].thread.some(row=>row.kind==='you'))
 })

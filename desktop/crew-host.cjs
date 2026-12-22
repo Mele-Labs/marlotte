@@ -172,7 +172,8 @@ function open(cfg, options = {}) {
     if (roster.state !== 'ready' || !id) return false
     const rows = roster.list.filter(x => x.name === name)
     return rows.length === 1 && rows[0].id === id &&
-      rows[0].holder?.binding === binding && rows[0].holder.epoch === epoch
+      rows[0].holder?.binding === binding && rows[0].holder.epoch === epoch &&
+      roles.get(name)?.sup?.matchesHolder?.(rows[0].holder, id) === true
   }
   function reviewRole(name) {
     const rows = roster.list.filter(x => x.name === name)
@@ -570,9 +571,9 @@ function open(cfg, options = {}) {
         // Verification may see approval, or the end of a binding, before the
         // next observer poll. The roster read before it can't say who holds it,
         // nor can one read before a first verdict say a request is gone.
-        if (e.identity === 'bound') { r.disputed = false; holds(r, listed(r.name)?.holder) }
+        if (e.identity === 'bound') { r.disputed = false; holds(r, listed(r.name)) }
         if (e.identity === 'given-away') r.lost = r.hosted?.holder ?? r.hosted?.expected ?? r.tenure
-        if (e.identity === 'given-away' || (e.identity === 'not-bound' && r.awaiting) || (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder) === false)) reread(r)
+        if (e.identity === 'given-away' || (e.identity === 'not-bound' && r.awaiting) || (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder, listed(r.name)?.id) === false)) reread(r)
         if (r.hosted && e.identity !== 'bound') {
           const h = r.hosted
           h.holder = h.reviews = undefined
@@ -999,9 +1000,13 @@ function open(cfg, options = {}) {
         need(text(request.text, 32 * 1024) && request.text.trim())
         if (!s) return { refused: 'state' }
         const addressed = request.conversation !== undefined
-        const current = () => request.conversation === r.conversation && r.sup === s && roster.state === 'ready' &&
-          s.matchesHolder?.(listed(r.name)?.holder) === true && (!hosted || (r.hosted?.active && !r.hosted.invalid))
+        const current = () => {
+          const seat = listed(r.name)
+          return (!addressed || request.conversation === r.conversation) && r.sup === s && roster.state === 'ready' &&
+            s.matchesHolder?.(seat?.holder, seat?.id) === true && (!hosted || (r.hosted?.active && !r.hosted.invalid))
+        }
         if (addressed && !current()) return { refused: 'identity' }
+        if (hosted && s.identity === 'bound' && roster.state !== 'ready') return { refused: 'identity' }
         // The words go to whoever the page named, or nowhere: asked now, and
         // again once the supervisor's fresh check is in. What that check found
         // decides: the roster read it is compared with may be older.
@@ -1011,7 +1016,11 @@ function open(cfg, options = {}) {
         const before = now()
         if (before.composer) return { refused: 'state' }
         if (!same(before)) return { refused: 'recipient' }
-        const out = await s.send(request.text, addressed ? current : undefined, undefined,
+        // The regular composer has no conversation handle. It still needs
+        // a current seat both now and after the asynchronous binding probe.
+        const pin = addressed || (hosted && !local)
+        if (pin && !current()) return { refused: 'identity' }
+        const out = await s.send(request.text, pin ? current : undefined, undefined,
           identity => r.sup === s && (identity === 'bound') === !local && same(now()))
         if (out.ok) push(r, { kind: 'you', text: request.text })
         changed()
@@ -1056,8 +1065,9 @@ function open(cfg, options = {}) {
   }
   // Remembers the binding this session was verified with, to tell it later
   // from a replacement's.
-  function holds(r, holder) {
-    if (r.sup?.identity !== 'bound' || r.sup.matchesHolder?.(holder) !== true) return false
+  function holds(r, seat) {
+    const holder = seat?.holder
+    if (r.sup?.identity !== 'bound' || r.sup.matchesHolder?.(holder, seat?.id) !== true) return false
     r.tenure = { binding: holder.binding }
     return true
   }
@@ -1075,7 +1085,9 @@ function open(cfg, options = {}) {
   function standing(r, l) {
     const identity = r.sup?.identity
     const fresh = read > (r.needs ?? 0), down = roster.state === 'unreachable' || roster.state === 'unavailable'
-    if (identity === null) return 'checking'
+    // A failed observer read retains display labels only. Do not enable
+    // the role composer on the strength of the previous roster.
+    if (identity === null || (hosted && identity === 'bound' && down)) return 'checking'
     if (identity === 'not-bound') return down ? 'engine' : !fresh || r.rechecking?.sup === r.sup ? 'checking' : undefined
     if (identity === 'given-away') {
       // The binding is known to have ended; only a later read says what followed.
@@ -1083,7 +1095,7 @@ function open(cfg, options = {}) {
       if (!l.holder) return 'released'
       return r.lost && l.holder.binding !== r.lost.binding ? 'given' : 'ended'
     }
-    if (identity === 'bound' && r.sup.matchesHolder?.(l?.holder) === false) {
+    if (identity === 'bound' && r.sup.matchesHolder?.(l?.holder, l?.id) === false) {
       if (roster.state === 'loading') return 'checking'
       if (roster.state !== 'ready') return 'engine'
       return fresh && r.disputed ? 'not-held' : 'checking'
@@ -1096,6 +1108,19 @@ function open(cfg, options = {}) {
       const reply = await o.exec(['--caller', 'app:observer', 'call', 'crew.roles', '--op-version', String(VERSION), '--input', JSON.stringify({ scope: { ship: cfg.ship } })])
       need(reply && reply.ok === true && Array.isArray(reply.result?.roles))
       if (mine !== reading) return
+      // Reject an ambiguous observer snapshot before any review or
+      // message can select a seat by name. No first-match fallback.
+      if (hosted) {
+        const names = new Set(), ids = new Set(), bindings = new Set()
+        for (const row of reply.result.roles) {
+          need(row && row.ship === cfg.ship && typeof row.name === 'string' && NAME.test(row.name))
+          for (const [set, key] of [[names,row.name], [ids,row.role?.id], [bindings,row.holder?.binding]]) {
+            if (key === undefined) continue
+            need(!set.has(key))
+            set.add(key)
+          }
+        }
+      }
       const list = reply.result.roles.filter(x => x && x.ship === cfg.ship && typeof x.name === 'string' && NAME.test(x.name)).map(x => ({
         id: x.role?.id, name: x.name, title: typeof x.role?.title === 'string' ? x.role.title : x.name,
         holder: x.holder ? {
@@ -1109,9 +1134,9 @@ function open(cfg, options = {}) {
       for (const [name, r] of roles) {
         const before = roster.list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
         const after = list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
-        const holder = list.find(x => x.name === name)?.holder
-        const moved = r.sup?.identity === 'bound' && r.sup.matchesHolder?.(holder) === false
-        if (holds(r, holder)) r.disputed = false
+        const seat = list.find(x => x.name === name)
+        const moved = r.sup?.identity === 'bound' && r.sup.matchesHolder?.(seat?.holder, seat?.id) === false
+        if (holds(r, seat)) r.disputed = false
         // Approved before any read listed it: it never left a list, so check once.
         const missed = r.awaiting && !after && mine > r.needs && r.sup?.identity === 'not-bound'
         if (after || missed) r.awaiting = false
@@ -1144,7 +1169,7 @@ function open(cfg, options = {}) {
         const outdated = p.running && (p.notice === 'ended' || (r.sup?.identity === 'bound' && !(read > (r.needs ?? 0))))
         const assignment = roster.state !== 'ready' || !l || outdated ? 'unknown'
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
-        const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder)
+        const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
         return { name, title: title(name), ...(reviewTurns ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
@@ -1167,7 +1192,7 @@ function open(cfg, options = {}) {
     const holder = engineer && bound(engineer)
     const current = pin && holder && !engineer.stopping && Number.isSafeInteger(engineer.conversation) &&
       listedHolder('engineer', pin.id, pin.binding, pin.epoch) &&
-      pin.binding === holder.binding && pin.epoch === holder.epoch && engineer.sup.matchesHolder?.(seat.holder)
+      pin.binding === holder.binding && pin.epoch === holder.epoch && engineer.sup.matchesHolder?.(seat.holder, seat.id)
     const source = { voyage: row.voyage }
     if (current) return { ...source, author: { conversation: engineer.conversation, label: seat.holder.label } }
     // A stopped session is not evidence of a changed appointment.
