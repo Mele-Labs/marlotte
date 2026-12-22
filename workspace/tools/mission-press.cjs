@@ -465,6 +465,54 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    part('Messaging role history', async () => {
+      const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
+        'crew-conversations',{workKey:'overview',steps:[{...going,title:'Recover replies after a restart',
+          assignment:{...going.assignment,holder:{role:'engineer',provider:'claude'}}}],decisions:[]})
+      const recent = [
+        'What did the restart test show?',
+        'The reply arrived once. The reconnect check still needs review.',
+        'Who’s reviewing it?',
+        'Inspector found a timeout issue. Engineer is checking the fix.'
+      ]
+      const message = i => ({kind:i%2===0?'role':'you',text:recent[i-25] ?? 'Review '+i+' · Confirm the assignment before reopening the saved change.',
+        topic:{workKey:'overview',conversation:1}})
+      const mate=crewRole('first-mate','First mate','idle',{running:false,conversation:1,offline:true,messagingOnly:true,
+        assignment:{harness:'Fixture',label:'Test'},thread:[{...message(99),topic:{workKey:'other',conversation:1}},
+          ...Array.from({length:28},(_,i)=>message(i))]})
+      const {page,context}=await open(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('development')).click()
+      await page.locator('#group-voyage-crew-conversations').click()
+      await until(page,'journal-title')
+      const chat=page.locator('[data-voyage-contact]')
+      const log=chat.locator('[data-exchange]')
+      const lines=log.locator('p')
+      const field=chat.locator('textarea')
+      await field.waitFor()
+      check('role history visible before typing',await chat.getByText(/Anyone who takes over/).isVisible() &&
+        await field.getAttribute('aria-describedby')==='voyage-role-history' && await lines.count()===6)
+      await field.fill('How long should we wait?')
+      await shoot(page,'role-recent')
+      await chat.getByRole('button',{name:'Show 20 earlier messages'}).click()
+      await chat.getByRole('button',{name:'Show 2 earlier messages'}).click()
+      check('earlier messages stay scoped',await lines.count()===28 && (await lines.first().innerText()).includes('Review 0 ·'))
+      await log.evaluate(el=>{el.scrollTop=0})
+      mate.thread.push(message(28))
+      await page.evaluate(role=>window.__press.setCrew({state:'ready',roles:[role]}),mate)
+      await log.getByText(/Inspector found/).waitFor()
+      check('incoming answer preserves reading position',await log.evaluate(el=>el.scrollTop===0))
+      const other = crewRole('engineer','Engineer','idle',{running:true,conversation:2,assignment:{harness:'Fixture',label:'Test'}})
+      await log.evaluate(el=>{el.scrollTop=75})
+      await page.evaluate(roles=>window.__press.setCrew({state:'ready',roles}),[mate,other])
+      await chat.locator('option').filter({hasText:'Engineer'}).waitFor({state:'attached'})
+      check('another role joining preserves history and position',await lines.count()===29 && await log.evaluate(el=>el.scrollTop===75))
+      await chat.getByRole('button',{name:'Jump to latest'}).click()
+      check('latest message and unsent draft',await log.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop<4) &&
+        await field.inputValue()==='How long should we wait?' && !(await pressed(page)).acts.length)
+      await shoot(page,'role-history')
+      await context.close()
+    })
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

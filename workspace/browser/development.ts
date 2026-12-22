@@ -2537,6 +2537,7 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
   const selected = new Map<string,string>()
+  const rendered = new WeakMap<HTMLElement,{thread:CrewView['roles'][number]['thread'];first?:string}>()
   const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; changed?:boolean; recovered?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
   let latest: CrewView | undefined
@@ -2558,7 +2559,9 @@ function voyageComposer(port: CrewPort) {
     const setup = vacantMate(view)
     const mates = rows.filter(x => x.name === firstMate)
     const blocked = mates.length === 1 ? heldSession(mates[0]) : undefined
-    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
+    // Changes to other recipients only update the picker. Keep this
+    // conversation's DOM, draft, focus and history position intact.
+    const stamp = JSON.stringify([slug,workKey,to,setup,blocked,!!ready.length,r?.title,r?.assignment,r?.offline,r?.messagingOnly])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
@@ -2593,12 +2596,6 @@ function voyageComposer(port: CrewPort) {
         box.setAttribute('aria-label','Ship conversation')
         box.innerHTML = '<header><span data-recipient-art></span><label for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent messages about this work"></div>'
         const pick = box.querySelector('select')!
-        if (!r) pick.add(new Option('Choose crew…',''))
-        for (const other of ready) {
-          const label = ready.some(x => x !== other && x.title === other.title) ? other.title + ' · @' + other.name : other.title
-          pick.add(new Option(label,key(other)))
-        }
-        pick.value = r ? key(r) : ''
         pick.onchange = () => {
           if (!pick.value || !host.isConnected || !latest) return
           selected.set(slug,pick.value)
@@ -2618,6 +2615,39 @@ function voyageComposer(port: CrewPort) {
           box.insertAdjacentHTML('beforeend',crewComposer(r))
           const field = box.querySelector('textarea')!
           field.toggleAttribute('data-thread-limit',!!r.messagingOnly)
+          if (r.messagingOnly) {
+            const note = document.createElement('div')
+            note.id = 'voyage-role-history'
+            note.textContent = 'Anyone who takes over this role can read these messages.'
+            field.setAttribute('aria-describedby',note.id)
+            const log = box.querySelector<HTMLElement>('[data-exchange]')!
+            log.before(note)
+            const earlier = document.createElement('button')
+            earlier.type = 'button'
+            earlier.dataset.earlierMessages = ''
+            earlier.onclick = () => {
+              if (!box.isConnected || !latest) return
+              const distance = log.scrollHeight - log.scrollTop
+              log.dataset.first = String(Math.max(0,Number(log.dataset.first) - 20))
+              paint(host,latest)
+              log.scrollTop = log.scrollHeight - distance
+              log.focus({preventScroll:true})
+            }
+            log.tabIndex = 0
+            log.before(earlier)
+            const jump = document.createElement('button')
+            jump.type = 'button'
+            jump.dataset.latestMessages = ''
+            jump.textContent = 'Jump to latest'
+            jump.hidden = true
+            jump.onclick = () => {
+              log.scrollTop = log.scrollHeight
+              log.focus({preventScroll:true})
+              jump.hidden = true
+            }
+            log.onscroll = () => { jump.hidden = log.scrollHeight - log.scrollTop - log.clientHeight < 4 }
+            log.after(jump)
+          }
           field.dataset.workKey = workKey
           field.dataset.conversation = String(r.conversation)
           const previous = document.createElement('details')
@@ -2682,10 +2712,24 @@ function voyageComposer(port: CrewPort) {
             if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send() }
           }
           box.querySelector('form')!.onsubmit = ev => ev.preventDefault()
-          box.querySelector('button')!.onclick = send
+          box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.onclick = send
         }
       }
       if (focused) (host.querySelector('select') ?? host.querySelector('button') ?? host.closest('section')?.querySelector('h1'))?.focus({preventScroll:true})
+    }
+    const pick = host.querySelector('select')
+    if (pick) {
+      const choices = JSON.stringify(ready.map(x=>[key(x),x.title]))
+      if (pick.dataset.choices !== choices) {
+        pick.dataset.choices = choices
+        pick.replaceChildren()
+        if (!r) pick.add(new Option('Choose crew…',''))
+        for (const other of ready) {
+          const label = ready.some(x => x !== other && x.title === other.title) ? other.title + ' · @' + other.name : other.title
+          pick.add(new Option(label,key(other)))
+        }
+        pick.value = r ? key(r) : ''
+      }
     }
     if (!r) return
     const field = host.querySelector('textarea')!
@@ -2708,8 +2752,22 @@ function voyageComposer(port: CrewPort) {
     const state = host.querySelector<HTMLElement>('[data-availability]')!
     if (state.textContent !== status) state.textContent = status
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
-    const recent = r.thread.filter(i=>(i.kind === 'role' || i.kind === 'you') &&
-      i.topic?.workKey===workKey && i.topic.conversation===r.conversation).slice(-6)
+    // Typing repaints the composer on every keystroke. Reuse the history
+    // until a fresh thread snapshot arrives or the owner asks for more.
+    const drawn = rendered.get(exchange)
+    if (drawn?.thread === r.thread && drawn.first === exchange.dataset.first) return
+    const scoped = r.thread.filter(i=>(i.kind === 'role' || i.kind === 'you') &&
+      i.topic?.workKey===workKey && i.topic.conversation===r.conversation)
+    const first = r.messagingOnly && exchange.dataset.first !== undefined ?
+      Math.min(Number(exchange.dataset.first), Math.max(0,scoped.length-6)) : Math.max(0,scoped.length-6)
+    const earlierMessages = host.querySelector<HTMLButtonElement>('[data-earlier-messages]')
+    if (earlierMessages) {
+      if (exchange.dataset.first === undefined) exchange.dataset.first = String(first)
+      earlierMessages.hidden = !first
+      earlierMessages.textContent = 'Show '+Math.min(first,20)+' earlier '+(first===1?'message':'messages')
+    }
+    rendered.set(exchange,{thread:r.thread,first:exchange.dataset.first})
+    const recent = scoped.slice(first)
     const content = document.createElement('div')
     for (const line of recent) {
       if (line.kind !== 'role' && line.kind !== 'you') continue
@@ -2719,8 +2777,10 @@ function voyageComposer(port: CrewPort) {
       content.append(p)
     }
     if (exchange.innerHTML !== content.innerHTML) {
+      const reading = r.messagingOnly && exchange.scrollHeight - exchange.clientHeight - exchange.scrollTop >= 4
+      const top = exchange.scrollTop
       exchange.replaceChildren(...content.childNodes)
-      exchange.scrollTop = exchange.scrollHeight
+      exchange.scrollTop = reading ? top : exchange.scrollHeight
     }
   }
   return paint
