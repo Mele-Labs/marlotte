@@ -77,6 +77,72 @@ fn comparison_supported(operations: &[OpInfo]) -> bool {
     })
 }
 
+// A first connection proposed for messaging may not silently inherit the
+// normal Voyage and crew defaults. This tests the pinned standing rules only.
+// It never grants permissions, edits a role, or promises future isolation.
+fn messaging_preview(claim: &Claim) -> bool {
+    use marlotte_engine_api::{Mode, Source};
+    let Some(preview) = claim.preview() else {
+        return false;
+    };
+    if claim.0.epoch != Some(0) || claim.holder().is_some() || display_code(claim).is_none() {
+        return false;
+    }
+    let scope = format!("ship:{}", preview.ship);
+    // Require the complete first-bind preview, including explicit denials.
+    let mut expected = std::collections::HashSet::from([
+        "threads",
+        "voyage.read",
+        "voyage.write",
+        "voyage.close",
+        "assignments.manage",
+        "crew.bind",
+        "crew.roles",
+        "authority.delegate",
+        "ship.settings",
+        "app.settings",
+        "external.merge",
+        "external.release",
+    ]);
+    if preview.name == Role::FirstMate.name() {
+        expected.insert("narrative.write");
+    }
+    let mut ids = std::collections::HashSet::new();
+    for rule in &preview.rules {
+        if rule.held
+            || rule.expired
+            || rule.delegable
+            || rule.parent.is_some()
+            || rule.conditions.is_some()
+            || rule.not_after.is_some()
+            || !expected.remove(rule.capability.as_str())
+            || rule.scope
+                != if rule.capability == "app.settings" {
+                    "app"
+                } else {
+                    &scope
+                }
+        {
+            return false;
+        }
+        if rule.capability == "threads" {
+            if rule.mode != Mode::Automatic || !rule.new || rule.source != Source::Default {
+                return false;
+            }
+        } else if rule.mode != Mode::Prohibited
+            || rule.source != Source::Owner
+            || rule.new
+            || !rule
+                .id
+                .as_deref()
+                .is_some_and(|id| id.starts_with("au_") && id.len() > 3 && ids.insert(id))
+        {
+            return false;
+        }
+    }
+    expected.is_empty()
+}
+
 impl Window {
     pub fn new(client: Approvals) -> Self {
         Self {
@@ -98,12 +164,33 @@ impl Window {
         role_id: &str,
         request: &str,
     ) -> Result<Prompt<'_>, Outcome> {
+        self.checked_role(role, role_id, request, false).await
+    }
+
+    /// Narrower first-connection review. Keep the ordinary role flow separate.
+    /// Never fall back to a broader prompt when this lookup fails.
+    pub async fn present_first_messaging(
+        &mut self,
+        role: Role,
+        role_id: &str,
+        request: &str,
+    ) -> Result<Prompt<'_>, Outcome> {
+        self.checked_role(role, role_id, request, true).await
+    }
+
+    async fn checked_role(
+        &mut self,
+        role: Role,
+        role_id: &str,
+        request: &str,
+        messaging: bool,
+    ) -> Result<Prompt<'_>, Outcome> {
         self.dismiss();
         let (catalogue, _) = self.client.call::<CatalogueList>(&NoInput {}, None).await?;
         if !comparison_supported(&catalogue.operations) {
             return Err(Outcome::ReviewRequired);
         }
-        self.select(request, Some((role, role_id))).await
+        self.select(request, Some((role, role_id, messaging))).await
     }
 
     /// A selection is only a hint. Read all facts from this window's own client.
@@ -115,7 +202,7 @@ impl Window {
     async fn select(
         &mut self,
         request: &str,
-        selected: Option<(Role, &str)>,
+        selected: Option<(Role, &str, bool)>,
     ) -> Result<Prompt<'_>, Outcome> {
         let mut rows = self
             .client
@@ -127,7 +214,7 @@ impl Window {
         if rows.next().is_some() {
             return Err(Outcome::Changed);
         }
-        if let Some((role, id)) = selected {
+        if let Some((role, id, messaging)) = selected {
             if claim.0.role.kind != "role"
                 || claim.role() != (id, role.title())
                 || !id.starts_with("cr_")
@@ -135,9 +222,10 @@ impl Window {
             {
                 return Err(Outcome::Changed);
             }
-            if claim
-                .preview()
-                .is_none_or(|preview| preview.name != role.name())
+            if (messaging && !messaging_preview(&claim))
+                || claim
+                    .preview()
+                    .is_none_or(|preview| preview.name != role.name())
             {
                 return Err(Outcome::ReviewRequired);
             }

@@ -846,3 +846,86 @@ async fn an_interrupted_lookup_invalidates_the_prompt_already_shown() {
     assert!(fixture.ops().iter().all(|op| op == READ || op == CATALOGUE));
     assert!(window.outstanding().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn first_messaging_review_never_offers_a_broader_or_replacement_claim() {
+    let thread = json!({"capability":"threads","scope":"ship:fixture","source":"default","new":true,
+        "mode":"automatic","known":true,"held":false,"expired":false,"delegable":false});
+    let deny = json!({"id":"au_deny","capability":"voyage.write","scope":"ship:fixture","source":"owner",
+        "mode":"prohibited","known":true,"held":false,"expired":false,"delegable":false});
+    let mut rules = vec![thread.clone(), deny];
+    for cap in [
+        "voyage.read",
+        "voyage.close",
+        "assignments.manage",
+        "crew.bind",
+        "crew.roles",
+        "authority.delegate",
+        "ship.settings",
+        "app.settings",
+        "external.merge",
+        "external.release",
+        "narrative.write",
+    ] {
+        let mut row = rules[1].clone();
+        row["capability"] = json!(cap);
+        row["id"] = json!(format!("au_{}", rules.len()));
+        if cap == "app.settings" {
+            row["scope"] = json!("app");
+        }
+        rules.push(row);
+    }
+    let mut engineering = engineer();
+    engineering["facts"]["preview"]["rules"] = json!(&rules[..rules.len() - 1]);
+    let fixture = Fixture::new([vec![engineering]]);
+    let mut window = fixture.window();
+    let prompt = window
+        .present_first_messaging(Role::Engineer, "cr_engineer", REQUEST)
+        .await
+        .unwrap();
+    assert_eq!(prompt.code, Some(CODE));
+    window.dismiss();
+    assert_eq!(fixture.ops(), [CATALOGUE, READ]);
+
+    let good = with(&[("/facts/preview/rules", json!(rules))]);
+    let fixture = Fixture::new([vec![good.clone()]]);
+    let mut window = fixture.window();
+    let prompt = window
+        .present_first_messaging(Role::FirstMate, "cr_mate", REQUEST)
+        .await
+        .unwrap();
+    assert_eq!(prompt.code, Some(CODE));
+    let cancel_ticket = prompt.ticket;
+    window
+        .finish(cancel_ticket, NativeButton::Cancel)
+        .await
+        .unwrap();
+    assert_eq!(fixture.ops(), [CATALOGUE, READ]);
+    for (path, value) in [
+        ("/epoch", json!(1)),
+        ("/facts/preview/rules", json!([])),
+        ("/facts/preview/rules", json!([thread])),
+        ("/facts/preview/rules/2/id", json!("au_deny")),
+        ("/facts/preview/rules/2/capability", json!("voyage.write")),
+        ("/facts/preview/rules/1/scope", json!("app")),
+        ("/facts/preview/rules/0/scope", json!("ship:other")),
+        ("/facts/preview/rules/0/delegable", json!(true)),
+        ("/facts/preview/rules/0/held", json!(true)),
+        ("/facts/preview/rules/0/expired", json!(true)),
+        ("/facts/preview/rules/1/mode", json!("automatic")),
+        ("/facts/preview/rules/1/mode", json!("notify")),
+        ("/facts/preview/rules/1/mode", json!("approval_required")),
+    ] {
+        let mut bad = good.clone();
+        *bad.pointer_mut(path).unwrap() = value;
+        let fixture = Fixture::new([vec![row()], vec![bad]]);
+        let mut window = fixture.window();
+        let old = ticket(&mut window).await;
+        let result = window
+            .present_first_messaging(Role::FirstMate, "cr_mate", REQUEST)
+            .await;
+        assert_eq!(result.err(), Some(Outcome::ReviewRequired), "{path}");
+        dead(&mut window, old, path).await;
+        assert_eq!(fixture.ops(), [READ, CATALOGUE, READ]);
+    }
+}
