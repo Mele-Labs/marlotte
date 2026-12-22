@@ -2007,7 +2007,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view)
-      if (place.view === 'overview') sessionActivity(pane, crew?.snapshot())
+      if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       const mission = place.view === 'overview' ? shownMission(view) : undefined
       if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
@@ -2354,12 +2354,16 @@ type CrewPort = {
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
   const selected = new Map<string,string>()
-  const drafts = new Map<string,{text:string; pending?:boolean; error?:string}>()
+  const drafts = new Map<string,{address:string; text:string; pending?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
   let latest: CrewView | undefined
   function paint(host: HTMLElement, view: CrewView) {
     latest = view
     const slug = host.dataset.voyageContact!
+    const workKey = host.dataset.workKey
+    if (!workKey) return
+    const address = (role: CrewView['roles'][number]) => JSON.stringify([slug,host.dataset.draftStep,role.name,role.conversation])
+    const draftKey = (role: CrewView['roles'][number]) => JSON.stringify([address(role),workKey])
     const rows = view.state === 'ready' ? view.roles : []
     const ready = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) &&
       r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
@@ -2369,7 +2373,7 @@ function voyageComposer(port: CrewPort) {
     const to = selected.get(slug)
     const r = ready.find(r => key(r) === to)
     const setup = vacantMate(view)
-    const stamp = JSON.stringify([slug,to,setup,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
+    const stamp = JSON.stringify([slug,workKey,to,setup,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
@@ -2408,17 +2412,23 @@ function voyageComposer(port: CrewPort) {
         host.append(box)
         if (r) {
           box.querySelector('[data-recipient-art]')!.innerHTML = face(r,'thread')
-          const id = JSON.stringify([slug,r.name,r.conversation])
+          const id = draftKey(r)
           const get = () => drafts.get(id)
           box.insertAdjacentHTML('beforeend',crewComposer(r))
           const field = box.querySelector('textarea')!
+          field.dataset.workKey = workKey
           field.dataset.conversation = String(r.conversation)
+          const previous = document.createElement('details')
+          previous.dataset.previousDraft = ''
+          previous.innerHTML = '<summary>Work changed · Earlier draft</summary><p></p>'
+          previous.hidden = true
+          box.append(previous)
           field.value = get()?.text ?? ''
           const active = () => host.isConnected && !host.closest('[hidden]') && host.contains(field) && host.dataset.options === stamp
           const refresh = () => { if (active() && latest) paint(host,latest) }
           field.oninput = () => {
             if (!active()) return
-            drafts.set(id,{text:field.value})
+            drafts.set(id,{address:address(r),text:field.value})
             refresh()
           }
           const send = () => {
@@ -2426,18 +2436,18 @@ function voyageComposer(port: CrewPort) {
               box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.disabled) return
             const draft = get()!
             draft.pending = true
-            const result = port.act({action:'send',role:r.name,conversation:r.conversation!,text:draft.text})
+            const result = port.act({action:'send',role:r.name,conversation:r.conversation!,workKey,text:draft.text})
             refresh()
-            const settle = (ok:boolean) => {
+            const settle = (ok:boolean,stale=false) => {
               if (get() !== draft) return
               draft.pending = false
               if (ok) draft.text = ''
-              else draft.error = 'Message not sent. Check the recipient and try again.'
+              else draft.error = stale ? 'Work changed or unavailable. Message not sent.' : 'Message not sent. Check the recipient and try again.'
               if (active()) field.value = draft.text
               const current = document.querySelector<HTMLElement>('[data-voyage-contact]')
               if (current && latest && !current.closest('[hidden]')) paint(current,latest)
             }
-            void result.then(out=>settle(!!out && out.ok === true),()=>settle(false))
+            void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work'),()=>settle(false))
           }
           field.onkeydown = ev => {
             if (ev.isComposing) return
@@ -2457,7 +2467,12 @@ function voyageComposer(port: CrewPort) {
     }
     if (!r) return
     const field = host.querySelector('textarea')!
-    const draft = drafts.get(JSON.stringify([slug,r.name,r.conversation]))
+    const draft = drafts.get(draftKey(r))
+    const earlier = [...drafts.values()].reverse().find(d=>d !== draft && d.address === address(r) && d.text.trim() && !d.pending)
+    const previous = host.querySelector<HTMLDetailsElement>('[data-previous-draft]')!
+    previous.hidden = !earlier
+    const old = previous.querySelector('p')!
+    if (old.textContent !== (earlier?.text ?? '')) old.textContent = earlier?.text ?? ''
     if (field.value !== (draft?.text ?? '')) field.value = draft?.text ?? ''
     field.disabled = false
     field.readOnly = !!draft?.pending

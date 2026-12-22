@@ -182,7 +182,8 @@ function install(base, trusted) {
   }
   // Simulate focus for the isolated test only.
   BrowserWindow.prototype.isFocused = () => true
-  const suites = { ...trusted, localLogs:(run,rows)=>localLogs(base,run,rows), async execute(signal,confirm,progress,run) {
+  const suites = { ...trusted, ...require('./pilot-suite-history.cjs'),
+    controller:require('./pilot-suites.cjs').suites, localLogs:(run,rows)=>localLogs(base,run,rows), async execute(signal,confirm,progress,run) {
     const archive = fs.readFileSync(join(base,'snapshot.tar'))
     assert.equal(sha(archive),archiveHash)
     // Only after approval, preserve incomplete attempts outside the next run.
@@ -196,6 +197,8 @@ function install(base, trusted) {
       if (run === 2 && fs.existsSync(join(base,'run-2-hosted-session.log'))) {
         for (let i=0;i<100 && !fs.existsSync(join(base,'replaced'));i++) await new Promise(done=>setTimeout(done,50))
         assert.ok(fs.existsSync(join(base,'replaced')))
+  await until(async()=>{const next=await workKey(); return !!next && next!==reviewed},'new work key')
+  console.log('PASS · same work across Voyage and review, new work after reassignment')
       }
       await confirm()
     }
@@ -225,6 +228,9 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await pause(900)
   await click('#home-continue')
   await pause(1300)
+  const workKey = () => run('document.querySelector("[data-voyage-contact]")?.dataset.workKey')
+  const reviewed = await workKey()
+  assert.match(reviewed,/^[a-f0-9]{64}$/)
   const inline = process.argv.includes('--inline-review')
   if (inline) {
     await shot('voyage')
@@ -249,6 +255,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   const button = '[data-suite-review] button'
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')
   await until(()=>visible(button),'test action')
+  assert.equal(await workKey(),reviewed)
   if (process.argv.includes('--check-local')) {
     assert.ok(await says('Local run 1'))
     assert.ok(await says('140 of 140 passed'))
@@ -339,6 +346,8 @@ async function drive({win,run,click,until,visible,shot,base}) {
   assert.equal(launches,restoring?1:2)
   assert.equal(asks,restoring?1:4)
   assert.ok(fs.existsSync(join(base,'replaced')))
+  await until(async()=>{const next=await workKey(); return !!next && next!==reviewed},'new work key')
+  console.log('PASS · same work across Voyage and review, new work after reassignment')
   console.log('PASS · cancel, 140 test outcomes, altered archive and source refused, reassignment stopped remaining suites')
 }
 module.exports = { stage, install, drive }

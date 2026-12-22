@@ -1054,12 +1054,20 @@ function open(cfg, options = {}) {
         need(text(request.text, 32 * 1024) && request.text.trim())
         if (!s) return { refused: 'state' }
         const addressed = request.conversation !== undefined
-        const current = () => {
+        const scoped = request.workKey !== undefined
+        if (scoped && (!addressed || request.local || typeof request.workKey !== 'string')) return { refused:'work' }
+        let work
+        const verifyWork = async () => {
+          work = await o.pinMessage?.(request.workKey)
+          return !!work && work()
+        }
+        const seatCurrent = () => {
           const seat = listed(r.name)
-          return (!addressed || request.conversation === r.conversation) && r.sup === s && roster.state === 'ready' &&
+          return !closed && (!addressed || request.conversation === r.conversation) && r.sup === s && roster.state === 'ready' &&
             s.matchesHolder?.(seat?.holder, seat?.id) === true && (!hosted || (r.hosted?.active && !r.hosted.invalid))
         }
-        if (addressed && !current()) return { refused: 'identity' }
+        const current = () => seatCurrent() && (!scoped || work?.())
+        if (addressed && !seatCurrent()) return { refused: 'identity' }
         if (hosted && s.identity === 'bound' && roster.state !== 'ready') return { refused: 'identity' }
         // The words go to whoever the page named, or nowhere: asked now, and
         // again once the supervisor's fresh check is in. What that check found
@@ -1073,9 +1081,9 @@ function open(cfg, options = {}) {
         // The regular composer has no conversation handle. It still needs
         // a current seat both now and after the asynchronous binding probe.
         const pin = addressed || (hosted && !local)
-        if (pin && !current()) return { refused: 'identity' }
+        if (pin && !seatCurrent()) return { refused: 'identity' }
         const out = await s.send(request.text, pin ? current : undefined, undefined,
-          identity => r.sup === s && (identity === 'bound') === !local && same(now()))
+          identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined)
         if (out.ok) push(r, { kind: 'you', text: request.text })
         changed()
         return out
@@ -1310,14 +1318,14 @@ function open(cfg, options = {}) {
 // from a trusted press of its own control. Stop crew and quit asks the app to
 // quit, which readies every window before host.quit marks the busy roles
 // Interrupted and stops every role.
-function serve(journal, handle, broadcast, quit, hosting) {
+function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
   // Missing main-process wiring must never select the standalone CLI path.
   // Neither the stage configuration nor an IPC request can opt out.
   // Never let an unpinned package start a native session.
   if (journal.state !== undefined || hosting !== undefined) need(typeof journal.crew.crewStorageId === 'string')
   const host = open({ ...journal.crew, state: journal.state, cli: journal.cli, cliHash: journal.cliHash,
     home: journal.home, repo: journal.repo, requiresHosted: true },
-    { hosting, changed: () => broadcast('crew-changed') })
+    { hosting, pinMessage, changed: () => broadcast('crew-changed') })
   handle('crew-read', () => host.view())
   handle('crew-act', (_, request) => host.act(request))
   // The app quits only once every window is ready; it then calls host.quit.

@@ -1176,12 +1176,15 @@ function supervisor(options) {
   // verifying, nothing is sent and nothing is kept to send later.
   // sameRecipient, when given, is asked once the fresh check is in: words
   // named for the role or for this session alone go there or nowhere.
-  async function send(text, stillBound, receive, sameRecipient) {
+  async function send(text, stillBound, receive, sameRecipient, verifyWork) {
     if (!child || state !== 'idle' || run.sending) return { refused: 'state' }
     const me = run
     me.sending = true
     let now
-    try { now = await checkForAction(me) } finally { me.sending = false }
+    try {
+      now = await checkForAction(me)
+      if (verifyWork && now === 'bound' && !await verifyWork()) return { refused:'work' }
+    } finally { me.sending = false }
     if (run !== me || me.done || !child || state !== 'idle') return { refused: 'state' }
     // An inbox signal can never fall back to an unbound briefing. Recheck
     // the exact route after the async probe, immediately before encoding.

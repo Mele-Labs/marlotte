@@ -46,7 +46,7 @@ if (process.argv.includes('--operator-view')) {
       crewPressed = permit
       setTimeout(() => { crewPressed = undefined }, 0)
     }
-    const words = field => field ? [field.value, field.dataset.conversation ?? null, field.dataset.crewTarget ?? null] : null
+    const words = field => field ? [field.value, field.dataset.conversation ?? null, field.dataset.crewTarget ?? null, field.dataset.workKey ?? null] : null
     const composer = role => document.querySelector(`textarea[data-crew-composer="${CSS.escape(role)}"]`)
     window.addEventListener('click', event => {
       const b = event.isTrusted && event.target.closest?.('button[data-crew-action]:enabled')
@@ -67,7 +67,7 @@ if (process.argv.includes('--operator-view')) {
     actions.crew = {
       read: () => ipc.invoke('crew-read'),
       act: request => request && typeof request === 'object' &&
-        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role'] : null]))
+        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation), request.local === true ? `local:${request.generation ?? ''}` : 'role', request.workKey ?? null] : null]))
         ? ipc.invoke('crew-act', request) : Promise.resolve(false),
       quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
       changed: fn => subscribe('crew-changed', fn),

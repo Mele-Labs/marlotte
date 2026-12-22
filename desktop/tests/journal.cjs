@@ -1263,3 +1263,32 @@ test('file recheck binds the handback and links only the same bytes on the same 
     assert.equal(await again(ticket),false)
   } finally { fs.writeFileSync(path,'same');mode('');fixture() }
 })
+
+test('a Voyage message pins the reviewed assignment and refuses stale or offline work',async()=>{
+  fixture(); mode('')
+  const {port,read}=await opened()
+  const key=read().journal.workKey
+  assert.match(key,/^[a-f0-9]{64}$/)
+  const current=await port.pinMessage(key)
+  assert.equal(current(),true)
+  fixture({brief:{...brief,voyage:{...summary,entries:summary.entries+1,through:summary.through+1}}})
+  assert.equal(await port.pinMessage(key),undefined)
+  assert.equal(current(),false)
+  fixture()
+  await port.refresh()
+  assert.equal(current(),true)
+  const replacement={...d1,id:'ve_456',seq:summary.through+1}
+  const changed={...summary,through:replacement.seq,entries:entries.length+1}
+  fixture({voyages:[changed],entries:[...entries,replacement],
+    brief:{...brief,voyage:changed,assignments:[{...brief.assignments[0],entry:replacement.id,last_kind:'assignment'},
+      ...brief.assignments]}})
+  assert.equal(await port.pinMessage(key),undefined)
+  assert.equal(current(),false)
+  const next=read().journal.workKey
+  assert.ok(next && next!==key)
+  assert.equal(read().journal.steps[1].assignment.entry,replacement.id)
+  assert.equal((await port.pinMessage(next))(),true)
+  mode('down')
+  assert.equal(await port.pinMessage(next),undefined)
+  mode(''); fixture()
+})

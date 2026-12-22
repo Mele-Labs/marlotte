@@ -389,6 +389,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         steps: [{ ...going, title: 'Keep drafts separate when switching crew', assignment: { ...going.assignment, holder: { role: 'engineer' } } }],
         decisions: [], handoff: { ...handoff, next: 'Check that a replacement cannot receive the previous session’s drafts.' },
       })
+      journal.workKey = 'review-a'
       journal.voyage.goal = 'Ask for a briefing or open a conversation with a crew member.'
       const { page, context } = await open(browser, { journal, theme: 'midnight', crew: { state: 'ready', roles: [{ ...mate, status: 'working', composer: 'busy' }, engineer] } })
       await page.locator(mission('development')).click()
@@ -413,7 +414,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await inline.fill('Review this')
       await inline.press('Enter')
       const sent = (await pressed(page)).acts
-      check('only Engineer receives the typed text', sent.length === 1 && sent[0].role === 'engineer' && sent[0].conversation === 2 && sent[0].text === 'Review this')
+      check('only Engineer receives the typed text', sent.length === 1 && sent[0].role === 'engineer' && sent[0].conversation === 2 && sent[0].workKey === 'review-a' && sent[0].text === 'Review this')
       await page.evaluate(() => { window.__press.acts.length = 0 })
       await pick.selectOption({label:'First mate'})
       check('First mate draft survives switching', await inline.inputValue() === 'Keep this')
@@ -429,6 +430,28 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await page.evaluate(() => { window.finishSend(); window.__press.defer = false; window.__press.acts.length = 0 })
       check('late Ship confirmation leaves Voyage draft alone', await inline.inputValue() === 'New draft')
 
+      await page.locator('[data-current-work] [data-open-step=d3]').click()
+      await page.locator('[data-view=step] [data-voyage-chat]').waitFor()
+      check('one-step review keeps the draft with the work', await inline.inputValue() === 'New draft')
+      await inline.fill('Can you check that the saved session still opens?')
+      await page.evaluate(() => {
+        const p = window.__press
+        const next = structuredClone(p.journal)
+        next.workKey = 'review-b'
+        next.steps[0].assignment.entry = 've_90'
+        p.change(next)
+      })
+      await chat.locator('[data-previous-draft] summary').click()
+      check('same crew, new assignment keeps the old draft read-only', await inline.inputValue() === '' &&
+        (await chat.locator('[data-previous-draft] p').innerText()) === 'Can you check that the saved session still opens?')
+      await inline.press('Enter')
+      check('Return cannot send the previous draft', !(await pressed(page)).acts.length)
+      await page.setViewportSize({width:390,height:844})
+      await shoot(page,'work-changed')
+      await page.setViewportSize({width:1280,height:900})
+      await page.locator('nav [data-view=overview]').click()
+      await inline.waitFor()
+      await inline.fill('New draft')
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [{ ...mate, conversation: 3 }] })
       await chat.getByText('Conversation unavailable', {exact:false}).waitFor()
       check('a replacement cannot inherit a Voyage draft', await inline.count() === 0)

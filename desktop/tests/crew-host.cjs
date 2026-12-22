@@ -181,7 +181,9 @@ test('no Engine reached is said as such; a changed CLI copy is refused', async (
 
 test('Start claims the role, runs one supervisor on the shared login, and the owner approves in Needs you', async () => {
   roster(['first-mate', 'architecture'])
-  const h = host()
+  let probes = 0
+  const h = host(config(), { pinMessage: async key => key === 'old' ? undefined :
+    () => key === 'valid' || ++probes === 1 })
   await until(() => h.view().state === 'ready')
   assert.deepEqual(await h.act({ role: 'first-mate', action: 'start' }), { ok: true })
   const claimCall = calls().find(c => c.argv[1] === 'crew')
@@ -214,6 +216,11 @@ test('Start claims the role, runs one supervisor on the shared login, and the ow
   const conversation = role(h).conversation
   assert.ok(Number.isSafeInteger(conversation))
   const sendTo = number => h.act({ action: 'send', role: 'first-mate', conversation: number, text: 'scenario quiet' })
+  const draft = workKey => h.act({action:'send',role:'first-mate',conversation,text:'scenario quiet',workKey})
+  assert.deepEqual(await draft('old'),{refused:'work'})
+  assert.deepEqual(await draft('changed'),{refused:'identity'})
+  assert.deepEqual(await draft('valid'),{ok:true})
+  await until(() => role(h).status === 'idle')
   assert.deepEqual(await sendTo(conversation + 1), { refused: 'identity' })
   assert.deepEqual(await sendTo(conversation), { ok: true })
   await until(() => role(h).status === 'idle')

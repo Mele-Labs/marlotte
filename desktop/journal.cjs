@@ -316,6 +316,7 @@ function oldestAsk(v, brief) {
 // that raced a write. Such a projection cannot authorize a review.
 const consistent = new WeakMap()
 const consistentReports = new WeakSet()
+const messageSteps = new WeakSet()
 async function observe(binding, check, chosen) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -333,7 +334,19 @@ async function observe(binding, check, chosen) {
       new Set(all.map(x=>x.id)).size === all.length &&
       all.every((x,i)=>x.voyage === v.slug && x.seq > (all[i-1]?.seq ?? 0)) &&
       Object.values(brief.omitted).every(n=>n === 0) &&
-      all.some(x=>x.kind === 'plan' && x.id === brief.plan?.entry && x.body.revision === result.revision)) {
+      (brief.plan ? all.some(x=>x.kind === 'plan' && x.id === brief.plan.entry && x.body.revision === result.revision)
+        : !all.some(x=>x.kind === 'plan'))) {
+    // The brief includes earlier unaccepted assignments, even on a retired
+    // step. Validate their records too, without treating them as current work.
+    const records = new Map(all.map(x=>[x.id,x]))
+    if (brief.handbacks.every(h=>{
+      const x = records.get(h.entry)
+      return x?.kind === 'handback' && x.body.assignment === h.assignment
+    }) && brief.assignments.every(a=>{
+      const x = records.get(a.entry)
+      return x?.kind === 'assignment' && x.body.step === a.step && x.body.holder?.role === a.holder?.role
+    })) messageSteps.add(result.steps)
+    if (!brief.plan) return result
     for (const row of result.steps) {
       const a = row.assignment
       if (!a) continue
@@ -410,6 +423,18 @@ async function open(pkg, handle, broadcast, options = {}) {
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
+  // Local draft identity only. A role conversation is still Ship-wide. Never
+  // send this key, the assignment or evidence to the provider as message text.
+  function workKey() {
+    if (closed || view?.state !== 'ready' || view.lost || view.partial || view.omitted ||
+        view.voyage.status !== 'open' || (wanted && wanted !== view.voyage.slug)) return
+    if (!messageSteps.has(view.steps)) return
+    const steps = view.steps.map(s=>{
+      const a = s.assignment, h = a?.handback
+      return [s.id,s.status,a?.entry,h?.entry,h?.commits,!!h?.returned,!!a?.accepted]
+    })
+    return createHash('sha256').update(JSON.stringify([view.voyage.slug,view.revision,steps])).digest('hex')
+  }
   // The oldest question in each other Voyage, kept in memory while its list row is unchanged.
   let rows = [], peeking = false
   const asks = new Map()
@@ -506,17 +531,17 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
   // Only a disposable main-process harness can supply a fixed suite runner.
   // Match the exact Engine entries and every recorded input before offering it.
-  const history = cfg.pilot && options.suites && require('./pilot-suite-history.cjs').history(cfg,options.suites)
+  const history = cfg.pilot && options.suites && options.suites.history(cfg,options.suites)
   const recorded = () => view?.steps?.[0]?.assignment?.checks.filter(c =>
-    c.command === require('./pilot-suite-history.cjs').command).reverse() ?? []
-  const suites = history && require('./pilot-suites.cjs').suites(options.suites, () => {
+    c.command === options.suites.command).reverse() ?? []
+  const suites = history && options.suites.controller(options.suites, () => {
     if (closed || pinned || preview || view?.state !== 'ready' || view.voyage.status !== 'open' ||
         view.voyage.slug !== cfg.voyage || view.steps.length !== 1) return
     const [row] = view.steps
     const a = row.assignment
     if (!fileOffer(view,row) || a.accepted || a.handback.returned) return
     const refs = item => item.refs.map(r => [r.id, r.sha256])
-    const checks = a.checks.filter(c => c.command !== require('./pilot-suite-history.cjs').command)
+    const checks = a.checks.filter(c => c.command !== options.suites.command)
     if ([a.handback,...checks].some(item => item.refs.some(r => r.kind !== 'file' || !r.label || r.hash !== 'matches'))) return
     return { voyage: view.voyage.slug, revision: view.revision, step: row.id, assignment: a.entry,
       report: a.handback.entry, commits: a.handback.commits, files: refs(a.handback),
@@ -524,7 +549,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }, () => refresh(true), () => { if (!closed) broadcast('voyage-changed') }, undefined,
   {read: () => history.read(recorded()), save: history.save})
   function eligibility(v) {
-    return v?.state === 'ready' ? v.steps.map(row => consistentReports.has(row.assignment)) : []
+    return v?.state === 'ready' ? [messageSteps.has(v.steps), ...v.steps.map(row => consistentReports.has(row.assignment))] : []
   }
   async function refresh(full = false) {
     clearTimeout(timer)
@@ -651,7 +676,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!view) return view
     let journal = sitting && view.state === 'ready'
       ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
-    if (journal.state === 'ready') journal = { ...journal, steps: journal.steps.map(row => {
+    if (journal.state === 'ready') journal = { ...journal, workKey:workKey(), steps: journal.steps.map(row => {
       const offer = fileOffer(journal,row)
       if (!offer) return row
       const files = { ...(suites ? { suites: suites.project(row) } : {}), ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
@@ -699,6 +724,10 @@ async function open(pkg, handle, broadcast, options = {}) {
       need(eligible.length === 1)
       const [row] = eligible
       return {step:row.id,entry:row.assignment.entry,role}
+    },
+    async pinMessage(key) {
+      const current = () => typeof key === 'string' && key === workKey()
+      if (current() && await refresh(true) && current()) return current
     },
     reviewVoyage() {
       if (!closed && view?.state === 'ready' && !view.lost && view.voyage.status === 'open' &&

@@ -243,7 +243,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
   }
 }
 
-async function serve(journal, handle, broadcast, quit) {
+async function serve(journal, handle, broadcast, quit, pinMessage) {
   if (started) throw Error('Crew service already started')
   started = true
   const take = supplied
@@ -255,7 +255,7 @@ async function serve(journal, handle, broadcast, quit) {
     await integrity.checkEngine()
     runtime = connect(journal, integrity.native, undefined, integrity)
   }
-  const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting)
+  const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting, pinMessage)
   if (!runtime) return host
   if (runtime.structure) {
     handle('structure-read', runtime.structure.read)

@@ -131,7 +131,7 @@ async function start(root) {
       }
       if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
-        crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm())
+        crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
       }
     } catch (error) {
       if (!silent) await dialog.showMessageBox(require('./crew-startup.cjs').refusal(error))

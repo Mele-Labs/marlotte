@@ -60,6 +60,7 @@ export type JournalView =
   | {
       state: 'ready'
       read: string
+      workKey?: string
       lost?: 'unreachable' | 'unavailable' | 'outdated'
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
@@ -877,6 +878,12 @@ function changeStatus(v: Ready, s: Step) {
   return `<p data-local-change>Private copy · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
+function contact(v: Ready, step?: Step): string {
+  if (!v.workKey || v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return ''
+  const target = step ?? (v.steps.length === 1 ? v.steps[0] : undefined)
+  return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
+}
+
 export function stepHTML(v: JournalView | null, id: string, reassigned = false): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const n = v.steps.findIndex(s => s.id === id)
@@ -896,6 +903,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
+    ${contact(v,s)}
     ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
@@ -1013,7 +1021,7 @@ export function journalHTML(v: JournalView | null): string {
       ${open.length && !inline ? requests : ''}
       ${replay ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(review?.handback?.outcome ?? '')}</p>${suiteEvidence(replay)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
-      ${complete ? `<div data-voyage-contact="${e(v.voyage.slug)}"></div>` : ''}
+      ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length && !inline ? '' : requests}
       <div data-plan-column>

@@ -26,8 +26,8 @@ function load(chart = false) {
   const document = { querySelector: sel => {
     const m = /^textarea\[data-crew-composer="([^"]*)"\]$/.exec(sel)
     if (!m || !(m[1] in composers)) return null
-    const { value, conversation, target } = typeof composers[m[1]] === 'string' ? { value: composers[m[1]], target: 'role' } : composers[m[1]]
-    return { value, dataset: { crewComposer: m[1], conversation, crewTarget: target } }
+    const { value, conversation, target, workKey } = typeof composers[m[1]] === 'string' ? { value: composers[m[1]], target: 'role' } : composers[m[1]]
+    return { value, dataset: { crewComposer: m[1], conversation, workKey, crewTarget: target } }
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
@@ -242,3 +242,14 @@ for (const [way, go] of Object.entries(ways)) {
     assert.deepEqual(p.sent, [['crew-act', request]])
   })
 }
+
+test('a Voyage press cannot drop or substitute its work key',async()=>{
+  const p=load()
+  p.composers.architecture={value:'hi',target:'role',conversation:'3',workKey:'shown'}
+  for (const workKey of [undefined,'new','shown']) {
+    p.press({crewAction:'send',crewRole:'architecture'})
+    await p.crew.act({action:'send',role:'architecture',conversation:3,text:'hi',workKey})
+  }
+  assert.equal(p.sent.length,1)
+  assert.equal(p.sent[0][1].workKey,'shown')
+})
