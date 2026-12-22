@@ -124,7 +124,8 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   const child = recovery ? launch('restored','--check-engine',...(multi?['--multi-review']:[])) : launch('profile',...args)
   let replaced = false
   const stopped = once(child,'exit')
-  const trigger = join(base,'run-2-hosted-session.log')
+  const interrupted = recovery ? 3 : 2
+  const trigger = join(base,'run-'+interrupted+'-hosted-session.log')
   while (child.exitCode === null && !child.signalCode) {
     if (!replaced && fs.existsSync(trigger)) {
       const next = record('assignment',{step:'identity',holder:{role:'engineer'}},'replace')
@@ -141,7 +142,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   assert.equal(after.length,before.length+(recovery?2:1))
   assert.deepEqual(after.slice(0,before.length),before)
   assert.equal(after.at(-1).kind,'assignment')
-  assert.ok(!fs.existsSync(join(base,'run-2-crew-state.log')))
+  assert.ok(!fs.existsSync(join(base,'run-'+interrupted+'-crew-state.log')))
   assert.deepEqual(paths.map(ref),refs)
   const repeats = original.map(({name},i) => {
     const suite = ['hosted-session','crew-state','agent-transport'][i]
@@ -174,7 +175,7 @@ function install(base, recipe) {
   // Simulate focus for the isolated test only.
   BrowserWindow.prototype.isFocused = () => true
   const suites = replay(base,trusted,()=>launches++,async run=>{
-    if (run === 2 && fs.existsSync(join(base,'run-2-hosted-session.log'))) {
+    if (run === (process.argv.includes('--check-engine') ? 3 : 2) && fs.existsSync(join(base,'run-'+run+'-hosted-session.log'))) {
       for (let i=0;i<100 && !fs.existsSync(join(base,'replaced'));i++) await new Promise(done=>setTimeout(done,50))
       assert.ok(fs.existsSync(join(base,'replaced')))
     }
@@ -323,6 +324,18 @@ async function drive({win,run,click,until,visible,shot,base}) {
     }
     assert.equal(asks+launches,0)
     console.log('PASS · Engine only, altered and missing logs refused, no automatic execution')
+    await click(button)
+    for(let i=0;i<300 && !await says('Local run 2');i++) await new Promise(r=>setTimeout(r,100))
+    assert.ok(await says('Local run 2 · 140 of 140 passed'))
+    await click('[data-replay-history] summary')
+    assert.ok(await says('Run 1 · Engine record · All passed'))
+    assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'),true)
+    await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
+    await shot('history')
+    assert.equal(asks,1)
+    assert.equal(launches,1)
+    console.log('PASS · verified Engine history beside a second independent execution')
+
   } else {
   await pause(2200)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
@@ -380,8 +393,8 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await click(button)
   await until(()=>says('Running saved tests'),'second attempt')
   await until(async()=>!await run('!!document.querySelector("[data-suite-review]")'),'withdrawn during run')
-  assert.equal(launches,restoring?1:2)
-  assert.equal(asks,restoring?1:4)
+  assert.equal(launches,2)
+  assert.equal(asks,restoring?2:4)
   assert.ok(fs.existsSync(join(base,'replaced')))
   await until(async()=>{const next=await workKey(); return !!next && next!==reviewed},'new work key')
   console.log('PASS · same work across Voyage and review, new work after reassignment')
