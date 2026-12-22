@@ -353,7 +353,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await page.locator(mission('learning')).click()
       await page.locator('#group-voyage-daily-quiz').click()
       await until(page,'journal-title')
-      check('Voyage reports syntax only '+width, await page.locator('[data-local-change]').innerText() === 'Private copy · Syntax passed')
+      check('Voyage reports syntax only '+width, await page.locator('[data-local-change]').innerText() === 'Private copy · Syntax passed · Behavior untested')
       await shoot(page,'local-overview-'+width)
       await page.locator('[data-current-work] [data-open-step]').click()
       await until(page,'step-title')

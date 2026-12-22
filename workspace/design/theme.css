@@ -2888,3 +2888,11 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development .journey [data-pilot-review] h2 { margin-block: var(--talk-space-8); }
 .development .journey [data-pilot-review] h3 { margin-block: var(--talk-space-12) var(--talk-space-4); }
+
+/* Keep the current task together. Keyboard destinations remain available on focus. */
+.development .journey [data-current-work] { padding-block:var(--talk-space-4); column-gap:var(--talk-space-8); }
+.development .journey [data-current-work] > button { flex-basis:100%; font-weight:600; padding-inline:0; }
+.development .journey [data-current-work] > :is(span,[data-local-change]) { margin:0; font-size:.9em; }
+.development .journey [data-current-work] > [data-local-change] { color:var(--muted); }
+.development .journey [data-columns]:has([data-current-work]) [data-nothing]:not(:focus):not(:has(+ [data-settled])),
+.development .journey [data-single-active]:not(:focus-within) { position:absolute; clip-path:inset(50%); width:1em; height:1em; overflow:hidden; }

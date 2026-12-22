@@ -732,7 +732,7 @@ function changeStatus(v: Ready, s: Step) {
   if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
-  return `<p data-local-change>Private copy · ${text}</p>`
+  return `<p data-local-change>Private copy · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
 export function stepHTML(v: JournalView | null, id: string): string {
@@ -852,8 +852,8 @@ export function journalHTML(v: JournalView | null): string {
   const route = complete ? chart(v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'ask' :
     status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
-    <span>${s.assignment ? face(s.assignment.holder.role) + holder(s.assignment.holder) : 'In progress'}</span>
-    <button type="button" data-open-step="${e(s.id)}">Step ${v.steps.indexOf(s) + 1} · ${e(s.title)}${icon('chev')}</button>${changeStatus(v,s)}</div>`).join('') : ''
+    <button type="button" data-open-step="${e(s.id)}">${steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : ''}${e(s.title)}${icon('chev')}</button>
+    <span>${s.assignment ? holder(s.assignment.holder) : 'In progress'}</span>${changeStatus(v,s)}</div>`).join('') : ''
   const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
@@ -869,7 +869,7 @@ export function journalHTML(v: JournalView | null): string {
       ${work ? '<div data-session-readout></div>' : ''}
       ${open.length ? '' : requests}
       <div data-plan-column>
-        <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+        <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
           ${steps ? v.steps.map((s, i) => row(s, i, shared)).join('') : '<p>No plan recorded.</p>'}
