@@ -744,8 +744,23 @@ function open(cfg, options = {}) {
     if (hosted && r.resumeBlocked && !explicitResume) return { refused: 'may-still-run' }
     if (hosted && r.cancelStart) return { refused: 'stopped' }
     if (hosted && (r.unavailable || r.hosted || unsettled(r))) return { refused: 'hosting-unavailable' }
-    // Explicit recovery can still reconcile a prior process before the native claim gate.
-    if (providerBlocked && !explicitResume) return { refused: 'hosting-unavailable' }
+    // Recovery under a hold must never enter workspace setup or claim preparation.
+    if (providerBlocked) {
+      if (!hosted || !explicitResume || !resume || move || fresh) return { refused:'hosting-unavailable' }
+      r.recoveryChecked = false
+      try {
+        const saved = savedSession(r.name)
+        need(saved && saved.session === resume && isDeepStrictEqual(r.saved,saved))
+        const outcome = await o.hosting.checkPrevious(saved)
+        if (closed || r.cancelStart) return { refused:closed ? 'closed' : 'stopped' }
+        need(isDeepStrictEqual(savedSession(r.name),r.saved))
+        need(outcome === 'may-still-run' || outcome === 'checked-only')
+        r.resumeBlocked = outcome === 'may-still-run'
+        r.recoveryChecked = !r.resumeBlocked
+        changed()
+        return { refused:r.resumeBlocked ? 'may-still-run' : 'hosting-unavailable' }
+      } catch { return unavailable(r) }
+    }
     let dir
     try {
       storage?.()
@@ -778,11 +793,6 @@ function open(cfg, options = {}) {
           return { refused: 'may-still-run' }
         }
         r.resumeBlocked = false
-        if (saved && providerBlocked && explicitResume && handle?.refused === 'provider-blocked') {
-          r.recoveryChecked = true
-          changed()
-          return { refused: 'hosting-unavailable' }
-        }
         const { claim, request } = handle
         need(handle.ship === cfg.ship && handle.role === r.name &&
           typeof claim === 'string' && /^cl_[A-Za-z0-9_-]{1,64}$/.test(claim) &&

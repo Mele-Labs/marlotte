@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, localTarget, type CrewView } from '../components/crew-conversation'
+import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -2373,16 +2373,23 @@ function voyageComposer(port: CrewPort) {
     const to = selected.get(slug)
     const r = ready.find(r => key(r) === to)
     const setup = vacantMate(view)
-    const blocked = rows.some(x => x.name === firstMate && x.providerBlocked && !x.running && !x.unavailable && !x.notice)
+    const mates = rows.filter(x => x.name === firstMate)
+    const blocked = mates.length === 1 ? heldSession(mates[0]) : undefined
     const stamp = JSON.stringify([slug,workKey,to,setup,blocked,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
     if (host.dataset.options !== stamp) {
       const focused = host.contains(document.activeElement)
       host.dataset.options = stamp
       host.replaceChildren()
-      if (blocked && !to && !ready.length) {
-        const note = document.createElement('p')
-        note.textContent = 'First mate · Live chat unavailable in this build'
-        host.append(note)
+      if (blocked && !r) {
+        const status = document.createElement('section')
+        status.dataset.chatHold = ''
+        status.setAttribute('role','status')
+        const label = document.createElement('strong')
+        label.textContent = 'First mate · ' + blocked
+        const why = document.createElement('p')
+        why.textContent = 'Live chat is off. ' + liveHoldReason
+        status.append(label, why)
+        host.append(status)
       }
       if (setup) {
         const setupButton = document.createElement('button')

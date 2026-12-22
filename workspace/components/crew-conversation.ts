@@ -127,7 +127,7 @@ export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram
 // once, for screen readers.
 export function crewRailRow(role: CrewRole): string {
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + mark(role.status)
-    + `<span class="visually-hidden">, ${e(crewGlyph(role.status).words)}</span>`
+    + `<span class="visually-hidden">, ${e(heldSession(role) ?? crewGlyph(role.status).words)}</span>`
 }
 // What the crew group says in place of rows, when it has none to show.
 export function crewRailEmpty(view: CrewView): string | undefined {
@@ -153,10 +153,22 @@ function stateTime(role: CrewRole, now: Date): string {
 // A running session that isn't the role's holder.
 const roleLost = new Set(['held', 'given', 'released', 'ended', 'not-held'])
 type Notice = { title: string; body: string; actions: string; note?: string }
+export const liveHoldReason = 'Marlotte can’t verify account isolation or rule out extra charges.'
+export function heldSession(role: CrewRole): string | undefined {
+  if (!role.providerBlocked || role.running) return
+  if (role.resumeBlocked || role.notice === 'may-still-run') return 'Previous session may still be running'
+  if (role.unavailable || role.assignment==='unknown') return 'Session unverified'
+  if (role.assignment==='vacant') return 'Registered · No session assigned'
+  if (role.assignment) return 'Role assigned'
+  return 'Live chat unavailable'
+}
+
 function notice(role: CrewRole): Notice | undefined {
   const t = e(role.title), n = role.name
   if (role.unavailable && role.notice !== 'may-still-run') return {
     title: 'Session unavailable', body: 'Marlotte couldn’t verify the session. Further requests are blocked.', actions: '' }
+  if (role.resumeBlocked && role.providerBlocked && role.unavailable) return {
+    title: 'Previous session may still be running', body: 'Marlotte couldn’t verify the saved session. Live chat stays off.', actions: '' }
   if (role.resumeBlocked && role.providerBlocked) return {
     title: `${t} may still be running`,
     body: 'Check whether the previous session stopped. Live chat stays off.',
@@ -175,10 +187,11 @@ function notice(role: CrewRole): Notice | undefined {
     title: 'Review this role request',
     body: `This session asked to hold ${review}. Choose Crew → Review ${review}… to see the available options.`,
     actions: '' }
-  if (role.providerBlocked && !role.running && (!role.notice || ['held','stopped','interrupted','didnt-start','not-resumed'].includes(role.notice))) return {
+  if (role.providerBlocked && !role.running && role.notice!=='may-still-run') return {
     title: 'Live chat unavailable',
-    body: 'Marlotte can’t verify account isolation or rule out extra charges.',
-    note: role.recoveryChecked ? 'Previous session checked. No new session started.' : undefined,
+    body: liveHoldReason,
+    note: role.recoveryChecked ? 'Previous session checked. No new session started.' :
+      role.notice==='lost' || role.notice==='interrupted' ? 'The last turn’s outcome is unknown. Nothing was resent.' : undefined,
     actions: role.resumable && !role.recoveryChecked ? act('resume', n, 'Check previous session') : '' }
   if (role.hosted && review && role.notice === 'held') return {
     title: `${review} is already assigned`,
@@ -391,7 +404,7 @@ export function crewComposer(role: CrewRole, said = ''): string {
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
 const present = (r: CrewRole, before = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${mark(r.status)}<span>${r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : e(crewGlyph(r.status).words)}</span></span></button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${mark(r.status)}<span>${e(heldSession(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
@@ -445,10 +458,10 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const stop = role.running && role.status !== 'stopping'
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
   const head = `<div data-crew-head>${face(role, 'page')}${stop}<h1 tabindex="-1">${t}</h1></div>`
-  const state = `<p data-crew-state>${mark(role.status)}<strong>${e(g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
+  const state = `<p data-crew-state>${mark(role.status)}<strong>${e(heldSession(role) ?? g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
   const box = notice(role)
   const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
-  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
+  const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.providerBlocked ? 'Session details' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
     + roleMeasures(role.measures)
     + (role.providerBlocked ? '<dt>Runs</dt><dd>Live sessions are disabled in this build.</dd>' : role.offline
       ? '<dt>Runs</dt><dd>Local test session. No live agent replies.</dd>'

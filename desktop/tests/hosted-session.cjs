@@ -18,11 +18,16 @@ async function setup(t, options = {}) {
     history: options.history,
     offline: options.offline,
     providerBlocked: options.providerBlocked,
+    async checkPrevious(saved) {
+      log.push('probe')
+      assert.equal(saved.role,'first-mate')
+      if(options.probe)return options.probe()
+      return options.block?.() ? 'may-still-run' : 'checked-only'
+    },
     async prepare(input) {
       options.observeClaim?.(input)
       log.push(input.move ? 'move' : 'prepare')
       if (options.block?.(input)) return { refused: 'may-still-run' }
-      if (options.providerBlocked && input.explicitResume) return {refused:'provider-blocked'}
       await options.ready
       const claim = 'cl_' + input.role, request = 'rq_' + input.role
       if (input.resume) {
@@ -1396,7 +1401,10 @@ test('checking a saved session under a provider hold clears only the recovery wa
   await first.host.close()
   const record=fs.readFileSync(join(first.dir,'first-mate.hosted-session.json'))
   let alive=true
-  const {host,act,children}=await setup(t,{record,providerBlocked:true,block:()=>alive})
+  const {host,act,children,dir,log}=await setup(t,{record,providerBlocked:true,block:()=>alive})
+  const tree=join(dir,'first-mate')
+  fs.renameSync(tree,tree+'.aside')
+  const git=t.mock.method(require('node:child_process'),'execFileSync',()=>{throw Error('unexpected Git')})
   assert.equal((await act('resume')).refused,'may-still-run')
   assert.ok(host.view().roles[0].resumeBlocked)
   alive=false
@@ -1404,5 +1412,32 @@ test('checking a saved session under a provider hold clears only the recovery wa
   const role=host.view().roles[0]
   assert.ok(role.providerBlocked && role.recoveryChecked && role.resumable)
   assert.ok(!role.resumeBlocked && !role.unavailable)
+  assert.equal(git.mock.callCount(),0)
+  assert.equal(fs.existsSync(tree),false)
+  assert.deepEqual(log,['probe','probe'])
   assert.deepEqual(children,[])
+})
+
+test('a previous session under a hold cannot launch or report success from an unexpected reply or changed checkpoint',async t=>{
+  const first=await setup(t)
+  await first.act('start')
+  first.children[0].spawn()
+  first.children[0].init()
+  await first.host.close()
+  const record=fs.readFileSync(join(first.dir,'first-mate.hosted-session.json'))
+  for (const fault of ['before','during','reply']) {
+    const replace=()=>fs.writeFileSync(join(session.dir,'first-mate.hosted-session.json'),
+      JSON.stringify({...JSON.parse(record),session:'replacement'}))
+    const session=await setup(t,{record,providerBlocked:true,probe(){
+      if (fault==='during') replace()
+      return fault==='reply'?{claim:'cl_one'}:'checked-only'
+    }})
+    assert.ok(session.host.view().roles[0].resumable)
+    if (fault==='before') replace()
+    assert.equal((await session.act('resume')).refused,'hosting-unavailable')
+    assert.deepEqual(session.children,[])
+    assert.deepEqual(session.log,fault==='before'?[]:['probe'])
+    assert.ok(session.host.view().roles[0].unavailable)
+    assert.ok(!session.host.view().roles[0].recoveryChecked)
+  }
 })

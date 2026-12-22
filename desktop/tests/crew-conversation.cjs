@@ -473,3 +473,26 @@ test('blocked live chat explains the hold without inviting a start or move',()=>
   }
   assert.match(c.crewPageHTML(role({providerBlocked:true,resumeBlocked:true,notice:'may-still-run'})),/may still be running/)
 })
+
+test('registered roles, uncertain recovery and an assignment remain distinct during a live hold',()=>{
+  const mate=role({name:'first-mate',title:'First mate',hosted:true,providerBlocked:true,status:'nobody',assignment:'vacant'})
+  const home=r=>text(c.crewHomeMate({state:'ready',roles:[r]}))
+  assert.match(home(mate),/Registered · No session assigned/)
+  assert.doesNotMatch(home(mate),/Unstaffed|Open First mate/)
+  assert.match(home({...mate,assignment:'unknown'}),/Session unverified/)
+  assert.match(home({...mate,status:'held',assignment:{label:'Private',harness:'Private'}}),/Role assigned/)
+  assert.match(home({...mate,resumeBlocked:true}),/may still be running/)
+  const held={...mate,status:'held',assignment:{label:'Saved',harness:'Local'}}
+  for(const html of [c.crewRailRow(held),c.crewPageHTML(held),home(held)]){
+    assert.match(html,/Role assigned/)
+    assert.doesNotMatch(html,/another session/i)
+  }
+  const uncertain=c.crewPageHTML({...mate,notice:'may-still-run',resumeBlocked:true,unavailable:true})
+  assert.deepEqual(uncertain.match(/data-crew-action="[^"]+"/g),['data-crew-action="send"'])
+  assert.match(uncertain,/<button[^>]*data-crew-action="send"[^>]* disabled/)
+  for(const notice of ['lost','interrupted','held','engine','not-resumed']){
+    const html=c.crewPageHTML({...mate,notice,resumable:true})
+    assert.doesNotMatch(html,/Hosted on this Mac|data-crew-action="(start|claim|new|retry)"/)
+    assert.match(html,/Check previous session/)
+  }
+})

@@ -226,6 +226,14 @@ function connect(journal, native, show = (win, options) => require('electron').d
     hosting: {
       offline,
       providerBlocked: !offline,
+      async checkPrevious(saved) {
+        if (offline || stopped || saved?.ship !== ship || !saved.holder ||
+            typeof saved.role !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(saved.role))
+          throw Error('Recovery unavailable')
+        const outcome = await beforeResume(saved,true)
+        if (stopped || (outcome !== false && outcome !== 'checked-only')) throw Error('Recovery unavailable')
+        return outcome === false ? 'may-still-run' : outcome
+      },
       history: require('./crew-history.cjs').crewHistory({ ship, hostDir, check, threads: role => hosting.threads(role) }),
       // The signed package proves image identity, not the account,
       // subscription-only charging or an Engine work grant. Only the

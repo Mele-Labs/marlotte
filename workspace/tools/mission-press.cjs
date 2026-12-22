@@ -368,9 +368,9 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await page.locator('[data-recheck]').click()
       check('press sends only the ticket once '+width,await page.evaluate(async ()=>window.repeatTicket==='fixture' && !await window.offlineVoyage.recheck('fixture')))
       await change(page,{...journal,localChange:{...localChange,ticket:'next',runs:['passed','failed'],check:'failed',replay:'done'}})
-      await page.getByText('Result changed.').waitFor()
+      await page.locator('[data-inconsistent]').getByText('quiz.cjs · Passed in run 1, failed in run 2').waitFor()
       await page.locator('[data-repeat-syntax] summary').click()
-      check('both results remain visible '+width,(await page.locator('[data-repeat-syntax] li').allInnerTexts()).join() === 'Passed,Failed')
+      check('both results remain visible '+width,(await page.locator('[data-repeat-syntax] ol > li').allInnerTexts()).join() === 'Passed,Failed')
       await change(page,{...journal,localChange:{...localChange,copy:'proposed',check:'not-run'}})
       await page.getByText('Choose Crew → Review proposed change… to decide.').waitFor()
       check('proposal is separate from saving and checking '+width,
@@ -417,6 +417,33 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await chat.locator('textarea').press('Enter')
       const sent = (await pressed(page)).acts
       check('follow-up targets this step',sent.length===1 && sent[0].workKey==='compare')
+      await context.close()
+    })
+
+    part('Live session hold', async () => {
+      const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
+        'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})
+      const mate=crewRole('first-mate','First mate','nobody',{assignment:'vacant',holding:undefined,providerBlocked:true,hosted:true,composer:'nobody'})
+      const {page,context}=await open(browser,{journal,width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('development')).click()
+      await page.locator('#group-voyage-crew-conversations').click()
+      const chat=page.locator('[data-voyage-contact]')
+      const status=chat.locator('[data-chat-hold]')
+      await status.waitFor()
+      check('vacant role and provider hold are distinct', (await status.innerText()).includes('Registered · No session assigned') &&
+        (await status.innerText()).includes('extra charges') && !(await chat.locator('button,textarea').count()))
+      await shoot(page,'registered-hold')
+      const update=roles=>page.evaluate(roles=>window.__press.setCrew({state:'ready',roles}),roles)
+      const held={...mate,status:'held',notice:'held',assignment:{harness:'Private',label:'Private account'}}
+      await update([held])
+      await status.getByText(/Role assigned/).waitFor()
+      check('an assigned role is recognized without leaking labels',!(await status.innerText()).includes('Private account'))
+      await update([{...held,resumeBlocked:true,notice:'may-still-run'}])
+      await status.getByText(/may still be running/).waitFor()
+      await update([mate,held])
+      await status.waitFor({state:'detached'})
+      check('ambiguous roles cannot produce a hold for a named recipient',!(await chat.locator('button,textarea').count()) && !(await pressed(page)).acts.length)
       await context.close()
     })
 

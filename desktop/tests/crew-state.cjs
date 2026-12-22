@@ -292,7 +292,20 @@ for (const mode of ['direct','sealed','offline']) test('only explicit Resume rec
   await attempt(['probe','check','confirm','cancel'])
   receipt='rc_one'
   await attempt(['probe','check','confirm','cancel',...prepared])
+  await assert.rejects(runtime.hosting.checkPrevious({...saved,ship:'other'}))
+  if(mode==='offline') await assert.rejects(runtime.hosting.checkPrevious(saved))
+  else {
+    assert.equal(await runtime.hosting.checkPrevious(saved),'checked-only')
+    assert.deepEqual(seen,['probe','check','confirm','cancel'])
+    seen=[]
+    error='EPERM'
+    assert.equal(await runtime.hosting.checkPrevious(saved),'may-still-run')
+    assert.deepEqual(seen,['probe','check','cancel'])
+    seen=[]
+  }
   await runtime.stop()
+  await assert.rejects(runtime.hosting.checkPrevious(saved))
+  assert.deepEqual(seen,[])
 })
 
 test('a native handoff verifies the private plan and exact files before use, and consumes the grant once', async t => {
