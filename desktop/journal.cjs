@@ -360,7 +360,10 @@ async function observe(binding, check, chosen, proof) {
         try {
           const archive=proof.archivedChecks(binding.repo,all,a.entry)
           if (archive.length) checkArchives.set(a,archive)
-        } catch { continue }
+        } catch {
+          row.checkHistoryUnavailable=true
+          continue
+        }
       }
       const candidates = brief.assignments.filter(x=>x.step === row.id)
       if (candidates.length === 1 && candidates[0].entry === a.entry &&

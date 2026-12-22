@@ -19,7 +19,10 @@ require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cf
 const cp=require('node:child_process'),spawn=cp.spawn
 const group=process.argv.includes('--group')
 const comparisons=[]
-const restoring=process.argv.includes('--history-restore')
+const missingHistory=process.argv.includes('--history-missing')
+const failedHistory=process.argv.includes('--history-failure')
+const restoring=process.argv.includes('--history-restore') || failedHistory
+let declined=false
 let checks=0,aborted=false,parses=0
 cp.spawn=(file,...args)=>{
   if(file==='/usr/bin/sandbox-exec') parses++
@@ -41,7 +44,7 @@ dialog.showMessageBox=async (_,p)=>{
   }
   const action=p.buttons[1]
   assert.ok(['Next change','Stage copy once','Review check','Check once','Test once'].includes(action))
-  if(action==='Check once' && restoring) return {response:0}
+  if(action==='Check once' && restoring && !declined){declined=true;return {response:0}}
   if(action==='Check once' && ++checks===3){
     console.log('REPLACE_ASSIGNMENT')
     await new Promise(done=>p.signal.addEventListener('abort',()=>{aborted=true;done()},{once:true}))
@@ -151,14 +154,79 @@ async function drive(win) {
     console.log('EVIDENCE_REPLAYED · modified record refused')
     return
   }
-  if(group && (restoring || process.argv.includes('--history-seed'))){
+  let capture, busy=false, frames=0
+  function startCapture(){
+    const folder=join(pkg.base,'frames')
+    fs.mkdirSync(folder)
+    capture=setInterval(async()=>{
+      if(busy)return
+      busy=true
+      try {
+        const image=await wc.capturePage()
+        assert.ok(!image.isEmpty())
+        fs.writeFileSync(join(folder,String(++frames).padStart(5,'0')+'.jpg'),image.toJPEG(92))
+      } finally {busy=false}
+    },125)
+  }
+  if(group && (missingHistory || restoring || process.argv.includes('--history-seed'))){
     await click('#home-continue')
     await click('[data-current-work] [data-open-step="policy"]')
     assert.equal(await visible('[data-file-set]'),false)
+    if(missingHistory){
+      await until(()=>visible('[data-history-unavailable]'),'missing receipt warning')
+      assert.ok(!await run('document.querySelector("[data-view=step]").innerText.includes("No evidence recorded")'))
+      assert.equal(await run('document.querySelectorAll("[data-example],[data-repeat-syntax],[data-recheck]").length'),0)
+      await shot('missing-check')
+      assert.equal(parses,0)
+      console.log('PASS · missing receipt hides earlier pass, explains why and offers no rerun')
+      return
+    }
     const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
     items.find(i=>i.label.startsWith('Reopen visibility')).click(undefined,win)
     await until(()=>visible('[data-repeat-syntax]'),'reopened')
-    if(restoring){
+    if(failedHistory){
+      assert.equal(parses,0)
+      assert.ok(declined)
+      const title='Reassignment hides old work'
+      assert.ok(await run('document.querySelector("[data-inconsistent]").innerText.includes('+JSON.stringify(title)+')'))
+      const overview=async expected=>{
+        await run('document.querySelector("nav [data-view=overview]").click()')
+        await until(()=>visible('[data-current-work] [data-inconsistent]'),'overview warning')
+        assert.equal(await run('document.querySelector("[data-current-work] [data-inconsistent]").innerText'),expected)
+        await shot(expected.includes('Saved')?'saved-overview':'repeat-overview')
+        if(!capture) startCapture()
+        await sleep(3100)
+        if(expected.includes('Latest'))return
+        await click('[data-current-work] [data-open-step="policy"]')
+        await until(()=>visible('[data-repeat-syntax]'),'return to step')
+        await sleep(3600)
+        await click('[data-example] summary')
+        await run('document.querySelector("[data-example]").scrollIntoView({block:"start",behavior:"instant"})')
+        await sleep(3800)
+        await click('[data-example] summary')
+      }
+      assert.ok(await run('document.querySelector("[data-repeat-syntax]").innerText.includes("2 runs verified against the Engine")'))
+      assert.ok(await run('document.querySelector("[data-inconsistent]").innerText.includes("Passed in run 1, failed in run 2")'))
+      await shot('failed-requirement')
+      await overview('Inconsistent results · Saved · 1 requirement failed')
+      await click('[data-recheck]')
+      await until(()=>run('document.querySelector("[data-example] h2")?.innerText.includes("7 of 7")'),'corrected result')
+      assert.equal(parses,4)
+      assert.equal(await visible('[data-failed-requirements]'),false)
+      await run('document.querySelector("[data-example]").scrollIntoView({block:"start",behavior:"instant"})')
+      await sleep(2700)
+      await click('[data-repeat-syntax] summary')
+      assert.equal(await run('document.querySelectorAll("[data-repeat-syntax] ol > li").length'),3)
+      assert.equal(await run('document.querySelector("[data-repeat-syntax] ol > li:nth-child(2) ul li").innerText'),title)
+      await run('document.querySelector("[data-repeat-syntax]").scrollIntoView({block:"start",behavior:"instant"})')
+      assert.ok(await run('document.documentElement.scrollWidth<=innerWidth'))
+      assert.ok(await run('document.querySelector("[data-inconsistent]").innerText.includes("Failed in run 2, passed in run 3")'))
+      await shot('failure-history')
+      await sleep(4000)
+      await overview('Inconsistent results · Latest · 7 of 7 passed')
+      clearInterval(capture)
+      console.log('PASS · injected failure visible over older pass, retained after approved 7/7 repeat')
+    } else if(restoring){
       assert.equal(parses,0)
       assert.ok(await run('document.querySelector("[data-repeat-syntax]").innerText.includes("1 run verified against the Engine")'))
       assert.ok(await run('document.querySelector("[data-example] h2").innerText.includes("Last completed test · 7 of 7 passed")'))
@@ -171,19 +239,8 @@ async function drive(win) {
     } else assert.equal(parses,4)
     return
   }
-  let capture, busy=false, frames=0
   if(group){
-    const folder=join(pkg.base,'frames')
-    fs.mkdirSync(folder)
-    capture=setInterval(async()=>{
-      if(busy)return
-      busy=true
-      try {
-        const image=await wc.capturePage()
-        assert.ok(!image.isEmpty())
-        fs.writeFileSync(join(folder,String(++frames).padStart(5,'0')+'.jpg'),image.toJPEG(92))
-      } finally {busy=false}
-    },125)
+    startCapture()
     await sleep(1400)
   }
   await shot('home')

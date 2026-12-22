@@ -35,7 +35,7 @@ type Assignment = Source & {
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page still offers its handback while that waits.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
-type Step = Source & { messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
+type Step = Source & { checkHistoryUnavailable?: boolean; messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[] }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
@@ -873,7 +873,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
 // The local review is separate from recorded Engine evidence.
 function localReview(v: Ready, s: Step) {
   const c = v.localChange
-  if (!c || !(c.copy === 'saved' || (c.copy === 'proposed' && c.check === 'not-run')) || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' ||
+  if (s.checkHistoryUnavailable || !c || !(c.copy === 'saved' || (c.copy === 'proposed' && c.check === 'not-run')) || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' ||
       c.voyage !== v.voyage.slug || c.revision !== v.revision || c.step !== s.id ||
       !s.assignment || c.entry !== s.assignment.entry || s.status !== 'running') return
   return c
@@ -923,21 +923,28 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
 
 type ExampleRun = {before:string; after:string} | 'skipped' | null
 const score = (bits:string) => [...bits].filter(bit=>bit==='1').length + ' of 7'
-function exampleHTML(c: NonNullable<Ready['localChange']>) {
-  const cases = ['Current assignment can review','Reassignment hides old work','Revised plan hides the change',
+const visibilityCases = ['Current assignment can review','Reassignment hides old work','Revised plan hides the change',
     'Another Voyage cannot see it','Closed step hides the change','New assignment has its own ID','Review label reflects access']
+function failedRequirements(bits:string) {
+  return visibilityCases.filter((_,i)=>bits[i]==='0').map(name=>'<li>'+e(name)+'</li>').join('')
+}
+function exampleHTML(c: NonNullable<Ready['localChange']>) {
   const runs = c.experiments ?? []
   if (!runs.length && c.behavior===undefined) return ''
   const latest = [...runs].reverse().find(r=>r && r!=='skipped')
-  const notice = c.behavior===null ? 'Behavior check unavailable.' : c.behavior==='skipped' ? 'Behavior check skipped.' : ''
+  const notice = c.check==='not-run' && latest ? '' : c.behavior===null ? 'Behavior check unavailable.' : c.behavior==='skipped' ? 'Behavior check skipped.' : ''
   if (!latest || latest==='skipped') return '<p>'+notice+'</p>'
   const cell = (bit:string) => '<td>'+(bit==='1'?'Pass':'Fail')+'</td>'
-  const heading = (notice?'Last completed test':'Visibility checks') + ' · '+score(latest.after)+' passed'
+  const conflicts=inconsistentChecks(c)
+  const failures=visibilityCases.filter((name,i)=>latest.after[i]==='0' && !conflicts.some(line=>line.startsWith(e(name)+' · ')))
+    .map(name=>'<li>'+e(name)+'</li>').join('')
+  const heading = (notice || c.check==='not-run'?'Last completed test':'Visibility checks') + ' · '+score(latest.after)+' passed'
   return '<section data-example><h2>'+heading+'</h2>' +
     '<p>'+notice+' Original · '+score(latest.before)+' passed</p>' +
-    (latest.before[1]==='0' && latest.after[1]==='1' ? '<p>After reassignment, the original still showed the private change. The proposal hides it.</p>' : '') +
+    (failures ? '<div data-failed-requirements><strong>Failed requirements</strong><ul>'+failures+'</ul></div>' : '') +
+    (!failures && !conflicts.length && latest.before[1]==='0' && latest.after[1]==='1' ? '<p>After reassignment, the original still showed the private change. The proposal hides it.</p>' : '') +
     '<details><summary>Compare all seven checks</summary><table><thead><tr><th>Requirement</th><th>Original</th><th>Proposed</th></tr></thead><tbody>' +
-    cases.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+cell(latest.before[i])+cell(latest.after[i])+'</tr>').join('') +
+    visibilityCases.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+cell(latest.before[i])+cell(latest.after[i])+'</tr>').join('') +
     '</tbody></table></details></section>'
 }
 
@@ -955,6 +962,26 @@ function proposalHTML(c: NonNullable<Ready['localChange']>) {
       (c.copy==='saved' ? ' · '+state(f,i) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
 }
 
+// A later match cannot clear a contradictory result for the same inputs.
+function inconsistentChecks(c: NonNullable<Ready['localChange']>) {
+  const findings:string[]=[]
+  function compare(label:string, values:(boolean|undefined)[]) {
+    const pass=values.lastIndexOf(true), fail=values.lastIndexOf(false)
+    if (pass<0 || fail<0) return
+    findings.push(e(label)+' · '+(pass>fail ? 'Failed in run '+(fail+1)+', passed in run '+(pass+1)
+      : 'Passed in run '+(pass+1)+', failed in run '+(fail+1)))
+  }
+  const runs=c.experiments ?? []
+  visibilityCases.forEach((name,i)=>{
+    for (const side of ['after','before'] as const)
+      compare((side==='before'?'Original · ':'')+name,runs.map(r=>!r || r==='skipped'?undefined:r[side][i]==='1'))
+  })
+  const syntax=(value:PilotReview['check'])=>value==='passed'?true:value==='failed'?false:undefined
+  if (c.files) c.files.forEach((f,i)=>compare(f.relative,(c.fileRuns ?? []).map(row=>syntax(row[i]))))
+  else compare(c.relative,(c.runs ?? []).map(syntax))
+  return findings
+}
+
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
@@ -966,17 +993,21 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
       const value=c.fileRuns?.[i]?.[j]
       return value && value!=='passed' ? ['<br>'+e(f.relative)+' · '+e(labels[value])] : []
     }).join('') ?? ''
-    return '<li>' + (combined ? 'Syntax · '+e(labels[x])+'<br>Visibility · '+status : e(labels[x])) + problems + '</li>'
+    const failures=test && test!=='skipped' ? failedRequirements(test.after) : ''
+    return '<li>' + (combined ? 'Syntax · '+e(labels[x])+'<br>Visibility · '+status : e(labels[x])) + problems + (failures?'<ul aria-label="Failed requirements">'+failures+'</ul>':'') + '</li>'
   }
   const previous = c.runs.length > 1 || ((c.replay === 'expired' || c.check==='not-run') && c.runs.length) ? '<details><summary>'+(combined?'Check history · ':'Previous syntax checks · ') + c.runs.length +
     '</summary><ol>' + c.runs.map(report).join('') + '</ol></details>' : ''
   const prior = c.experiments?.at(-2)
+  const conflicts=inconsistentChecks(c)
+  const warning=conflicts.length ? '<div data-inconsistent role="status"><strong>Inconsistent results on the same files</strong><ul>'+
+    conflicts.map(item=>'<li>'+item+'</li>').join('')+'</ul></div>' : ''
   function comparison() {
     if (c.replay === 'pending') return 'Waiting for the local check…'
     if (c.replay === 'expired') return 'Can’t confirm the saved inputs. Reopen the review.'
     if (c.replay === 'skipped') return 'Skipped. No new result.'
     if (c.check==='not-run' && c.runs?.length) return 'Saved results only. No new checks ran.'
-    if (!c.runs || c.runs.length < 2) return ''
+    if (conflicts.length || !c.runs || c.runs.length < 2) return ''
     if (c.changed) return 'File results changed.'
     const sameSyntax = c.runs.at(-1) === c.runs.at(-2)
     if (!combined) return sameSyntax ? (c.files ? 'Same syntax results.' : 'Same result as before.') : 'Result changed.'
@@ -989,17 +1020,30 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   const local=c.runs.length-recorded
   const origin=recorded ? '<small>'+recorded+(recorded===1?' run':' runs')+' verified against the Engine'+
     (local?' · '+local+' local only':'')+'</small>' : ''
-  return '<div data-repeat-syntax><span role="status">' + comparison() + '</span>' + origin +
+  return '<div data-repeat-syntax><span role="status">' + comparison() + '</span>' + warning + origin +
     (combined && c.ticket ? '<small>Checks syntax and repeats the seven cases on the same saved versions.</small>' : '') +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
        (combined ? 'Run checks again…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + previous + '</div>'
 }
 
 function changeStatus(v: Ready, s: Step) {
+  if (s.checkHistoryUnavailable) return '<p data-history-unavailable>Check history unavailable</p>'
   const c = localReview(v,s)
   if (!c) return ''
   if (c.replay === 'expired') return '<p data-local-change>Private copy needs review</p>'
   if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
+  const last=c.runs?.at(-1)
+  const visibility=c.experiments?.at(-1)
+  const saved=c.check==='not-run'
+  const inconsistent=inconsistentChecks(c).length>0
+  const issues=visibility && visibility!=='skipped' ? visibility.after.split('0').length-1 : 0
+  if (inconsistent || issues || (saved && last)) {
+    const label=issues ? issues+(issues===1?' requirement failed':' requirements failed') :
+      last==='failed' ? 'Syntax failed' : last==='unavailable' ? 'Check unavailable' :
+      visibility && visibility!=='skipped' ? '7 of 7 passed' : 'Syntax passed'
+    return '<p data-local-change'+(inconsistent?' data-inconsistent':'')+'>'+
+      (inconsistent?'<strong>Inconsistent results</strong> · ':'')+(saved?'Saved':'Latest')+' · '+label+'</p>'
+  }
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
   return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.behavior && c.behavior!=='skipped' ? ' · ' + score(c.behavior.after) + ' visibility checks passed' : c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
@@ -1034,8 +1078,9 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${local ? (local.replay === 'expired' ? repeatSyntax(local) : exampleHTML(local) + repeatSyntax(local) + proposalHTML(local)) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
-    ${reassigned && !local ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
-    ${proof || (local || reassigned ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
+    ${s.checkHistoryUnavailable ? '<p role="status" data-history-unavailable><strong>Check history unavailable.</strong> Marlotte couldn’t verify the saved evidence. The private comparison and rerun controls are hidden until the evidence matches the Engine record.</p>' : ''}
+    ${reassigned && !local && !s.checkHistoryUnavailable ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
+    ${proof || (local || reassigned || s.checkHistoryUnavailable ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}
   </section>`
 }

@@ -1388,7 +1388,24 @@ test('multi-file review distinguishes a different failure on rerun and hides all
     const result={before:'1000000',after:'1111110'}
     const comparison=prior=>stepHTML({...snapshot(),localChange:{...snapshot().localChange,
       runs:['passed','passed'],behavior:result,experiments:[prior,result]}},'d1')
-    assert.match(comparison({...result,after:'1111101'}),/Check results changed/)
+    const moved=comparison({...result,after:'1111101'})
+    assert.match(moved,/New assignment has its own ID · Failed in run 1, passed in run 2/)
+    assert.match(moved,/Review label reflects access · Passed in run 1, failed in run 2/)
+    const repeated=stepHTML({...snapshot(),localChange:{...snapshot().localChange,
+      runs:Array(4).fill('passed'),behavior:result,experiments:[{...result,after:'1111111'},'skipped',result,result]}},'d1')
+    assert.match(repeated,/Inconsistent results.*Passed in run 1, failed in run 4/s)
+    assert.doesNotMatch(repeated,/Both checks matched/)
+    const pass={...result,after:'1111111'}
+    const summary=(check,experiments)=>journalHTML({...snapshot(),localChange:{...snapshot().localChange,
+      check,runs:experiments.map(()=>'passed'),behavior:check==='not-run'?'skipped':experiments.at(-1),experiments}})
+    assert.match(summary('not-run',[pass,result]),/Inconsistent results.*Saved · 1 requirement failed/)
+    assert.match(summary('passed',[pass,result,pass]),/Inconsistent results.*Latest · 7 of 7 passed/)
+    assert.match(summary('not-run',[result]),/Saved · 1 requirement failed/)
+    assert.doesNotMatch(summary('passed',[pass,pass]),/Inconsistent results/)
+    const perFile=stepHTML({...snapshot(),localChange:{...snapshot().localChange,
+      runs:['failed','failed'],fileRuns:[['passed','failed'],['failed','passed']]}},'d1')
+    assert.match(perFile,/policy.cjs · Passed in run 1, failed in run 2/)
+    assert.match(perFile,/status.cjs · Failed in run 1, passed in run 2/)
     assert.match(comparison(null),/No complete comparison available/)
     assert.match(comparison(result),/Both checks matched/)
     assert.match(comparison(result),/data-example.*data-recheck.*data-file-set/s)

@@ -91,7 +91,11 @@ async function exercise(bin,electron) {
     if(worker)cp.execFileSync(process.execPath,[join(__dirname,'fixture-dispatch.cjs'),src,...(group?['group']:[])],{
       cwd:base,env,stdio:['ignore','inherit','inherit'],timeout:15000
     })
-    if(group) for(const mode of ['seed','restore']) {
+    const failure=group && process.env.HISTORY_FAILURE==='1'
+    if(group) for(const mode of failure?['seed','missing','failure']:['seed','restore']) {
+      const second=join(repo,'private-check-'+first.id+'-2.json')
+      if(mode==='missing')fs.renameSync(second,join(base,'missing.json'))
+      if(mode==='failure')fs.renameSync(join(base,'missing.json'),second)
       const session=cp.spawn(electron,['--user-data-dir='+dir(mode),join(src,'exercise.cjs'),'--build-marlotte','--group','--phone-review','--history-'+mode],
         {env,stdio:'inherit',timeout:30000})
       assert.deepEqual(await once(session,'exit'),[0,null])
@@ -103,26 +107,51 @@ async function exercise(bin,electron) {
         const history=require('../pilot-change.cjs').checkHistory(stage,pair,3,true)(Array(3).fill('not-run'))
         assert.deepEqual(history.fileRuns,[Array(3).fill('passed')])
         assert.deepEqual(history.experiments,[{before:'1000000',after:'1111111'}])
-        const key='private-check-'+first.id+'-1'
-        const original=join(stage,'.check-001-'+history.head+'.json')
-        const file=join(repo,key+'.json')
-        fs.copyFileSync(original,file,fs.constants.COPYFILE_EXCL)
-        const {auditCommand}=require('../pilot-evidence.cjs')
-        const audit=cp.spawnSync(process.execPath,[__filename,'--audit-check'],{env,input:fs.readFileSync(file)})
-        assert.equal(audit.status,0,audit.stderr.toString())
-        const input={voyage:slug,level:'recorded',kind:'verification',
-          body:{assignment:proof.id,candidate:history.head,command:auditCommand,exit_code:audit.status,
-            run_by:'first-mate-codex',independent:false},refs:[{kind:'file',id:file,sha256:history.head}]}
-        const receipt=call('voyage.record',input,key)
-        assert.deepEqual(call('voyage.record',input,key),receipt)
-        assert.equal(receipt.seq,6)
-        fs.renameSync(original,join(base,'withheld-run.json'))
-        fs.renameSync(join(stage,'.checks.json'),join(base,'withheld-head.json'))
+        const receipts=[]
+        function audit(number,head,expected){
+          const key='private-check-'+first.id+'-'+number
+          const original=join(stage,'.check-'+String(number).padStart(3,'0')+'-'+head+'.json')
+          const file=join(repo,key+'.json')
+          fs.copyFileSync(original,file,fs.constants.COPYFILE_EXCL)
+          const {auditCommand}=require('../pilot-evidence.cjs')
+          const bytes=fs.readFileSync(file)
+          const audit=cp.spawnSync(process.execPath,[__filename,'--audit-check'],{env,input:bytes})
+          assert.equal(audit.status,expected,audit.stderr.toString())
+          const input={voyage:slug,level:'recorded',kind:'verification',
+            body:{assignment:proof.id,candidate:head,command:auditCommand,exit_code:audit.status,
+              run_by:'first-mate-codex',independent:false},refs:[{kind:'file',id:file,sha256:head}]}
+          const receipt=call('voyage.record',input,key)
+          assert.deepEqual(call('voyage.record',input,key),receipt)
+          assert.equal(receipt.seq,5+number)
+          receipts.push(bytes.toString())
+          return original
+        }
+        const original=audit(1,history.head,0)
+        const tail=join(stage,'.checks.json')
+        if(failure){
+          // Deliberately inject one failed case in an isolated negative test.
+          // Keep the first local pass and restore its head to simulate rollback.
+          const old=fs.readFileSync(tail)
+          const next=require('../pilot-change.cjs').checkHistory(stage,pair,3,true)(
+            Array(3).fill('passed'),{before:'1000000',after:'1011111'},history.head)
+          fs.renameSync(audit(2,next.head,1),join(base,'withheld-failure.json'))
+          fs.writeFileSync(tail,old)
+        } else {
+          fs.renameSync(original,join(base,'withheld-run.json'))
+          fs.renameSync(tail,join(base,'withheld-head.json'))
+        }
         await restart()
-        assert.deepEqual(require('../pilot-evidence.cjs').archivedChecks(repo,call('voyage.entries',{voyage:slug}).entries,first.id),
-          [fs.readFileSync(file,'utf8')])
-        console.log('PASS · one Engine verification persisted after restart, local run and head withheld')
+        assert.deepEqual(require('../pilot-evidence.cjs').archivedChecks(repo,call('voyage.entries',{voyage:slug}).entries,first.id),receipts)
+        console.log(failure?'PASS · recorded pass and injected failure survived restart, local history rolled back to pass':
+          'PASS · one Engine verification persisted after restart, local run and head withheld')
       }
+    }
+    if(failure){
+      const entries=call('voyage.entries',{voyage:slug}).entries
+      assert.equal(entries.length,7)
+      assert.deepEqual(entries.slice(-2).map(x=>x.body.exit_code),[0,1])
+      assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
+      return
     }
     child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(group?['--group']:worker?['--reopen-worker']:[]),...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
       {env,stdio:['ignore','pipe','inherit'],timeout:45000})
