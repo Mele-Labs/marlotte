@@ -16,7 +16,7 @@ pub(super) enum Passed {
     /// A call it is about to send on.
     Asked(Call),
     /// The Engine's answer to the first `threads.post`, held until [`Relay::lose`].
-    Kept(Reply),
+    Kept(Box<Reply>),
 }
 
 pub(super) struct Relay {
