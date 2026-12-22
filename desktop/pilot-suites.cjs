@@ -27,12 +27,12 @@ function checkedResult(row, original) {
 }
 function suites(recipe, current, refresh, notify, ask = approve, history) {
   const { original, pin } = recipe
-  let ticket, active, last, completed, runs = 0
+  let ticket, active, last, completed, outcomes, runs = 0
   const valid = () => isDeepStrictEqual(current(), pin)
   function invalidate() {
     ticket = undefined
     active?.abort()
-    last = completed = undefined
+    last = completed = outcomes = undefined
     runs = 0
   }
   let recorded = 0
@@ -44,6 +44,7 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
       runs = saved.runs
       recorded = saved.recorded
       completed = saved.latest
+      outcomes = saved.outcomes
       return true
     } catch {
       ticket = undefined
@@ -62,12 +63,14 @@ function suites(recipe, current, refresh, notify, ask = approve, history) {
     if (row.assignment?.entry !== pin.assignment || !valid()) return
     missing = !restore()
     if (missing) return { original, state:'missing', runs:0 }
-    if (!active && !ticket) ticket = 'suites-' + randomUUID()
-    return { ticket, inputs:recipe.inputs, changes:recipe.changes, labels:recipe.labels, original, runs, recorded, latest: completed, ...last }
+    if (history && runs >= 100) ticket = undefined
+    else if (!active && !ticket) ticket = 'suites-' + randomUUID()
+    return { ticket, outcomes, inputs:recipe.inputs, changes:recipe.changes, labels:recipe.labels, original, runs, recorded, latest: completed, ...last }
   }
   async function run(sender, key) {
     if (!ticket || key !== ticket || active || !valid() || !restore()) return false
     ticket = undefined
+    if (history && runs >= 100) return false
     const next = runs + 1
     const controller = new AbortController()
     active = controller

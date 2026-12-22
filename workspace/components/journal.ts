@@ -14,7 +14,7 @@ type Check = Source & { ranBy: string; candidate: string; command: string; exit:
 type SuiteResult = { outcomes?: string; name: string; passed: number; failed: number }
 type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
 type ReplayInputs = { candidate:string; archiveHash:string; binary:string; runner:string; runtime:string; timezone:string; locale:string; commands:string[] }
-type Replay = { inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+type Replay = { outcomes?:string[][]; inputs?:ReplayInputs; labels?:string[][]; changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
@@ -311,6 +311,32 @@ function caseResults(s: Replay): string {
   return groups.every(Boolean) ? groups.join('') : ''
 }
 
+// All rows came from the same verified recipe. A passing rerun must not
+// hide a failure between the original and the latest result.
+function replayHistory(s: Replay): string {
+  const runs=s.outcomes
+  if (!runs || runs.length<2 || runs.length!==s.runs || !s.latest) return ''
+  const prior=runs.slice(0,-1)
+  const failures=prior.filter(row=>row.some(bits=>bits.includes('0'))).length
+  const summary=prior.length===1 ? 'Previous run '+(failures?'failed':'passed') :
+    failures ? failures+' of '+prior.length+' earlier runs failed' :
+    prior.length+' earlier runs passed'
+  const items=prior.map((row,index)=>{
+    const failed:string[]=[]
+    row.forEach((bits,i)=>{
+      for (let j=0;j<bits.length;j++) if (bits[j]==='0') {
+        const label=s.labels?.[i]?.[j] ?? 'Test '+(j+1)
+        failed.push('<li>'+e(s.original[i].name)+' · '+e(label)+'</li>')
+      }
+    })
+    const source=index<(s.recorded ?? 0)?'Engine record':'Local'
+    return '<li><strong>Run '+(index+1)+' · '+source+'</strong> · '+
+      (failed.length ? failed.length+' failed<ul>'+failed.join('')+'</ul>' : 'All passed')+'</li>'
+  })
+  return '<details data-replay-history data-evidence="replay-'+e(s.inputs?.candidate ?? 'history')+'"><summary>'+
+    summary+'</summary><ol reversed>'+items.reverse().join('')+'</ol></details>'
+}
+
 function replayInputs(input?: ReplayInputs): string {
   if (!input) return ''
   const fields = [['Revision',input.candidate],['Source archive',input.archiveHash],
@@ -356,12 +382,14 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     (status && latest ? '<small>Last completed run</small>' : '') +
     (comparison ? '<strong'+(delta ? ' data-test-delta' : '')+'>'+comparison+'</strong>' : '') +
     '<p>' + completed + '</p>' + (latest ? '<small>'+original+'</small>' : '') + '</div>' +
+    replayHistory(s) +
+    (s.outcomes && s.runs>=100 ? '<p>Saved run limit reached.</p>' : '') +
     (outside.length ? '<details data-outside data-evidence="excluded-' + e(s.changes!.from+'-'+s.changes!.to) +
       '"><summary>' + outside.length + (outside.length===1 ? ' file' : ' files') + ' outside this replay</summary><ul>' +
       outside.map(f=>'<li><code>'+e(f.path)+'</code></li>').join('') + '</ul></details>' : '') +
     '<div data-test-actions>' +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
-    (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
+    (files && (s.ticket || (s.outcomes && s.runs>=100)) ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
       '">Check file hashes</button>' + (files.run ? '<small role="status">File check ' + files.run +
       ' · Submitted files and logs match</small>' : '') + '</span>' : '') + '</div>' +
     replayInputs(s.inputs) +

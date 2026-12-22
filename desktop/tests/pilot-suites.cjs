@@ -134,6 +134,7 @@ test('recovery keeps failures, refuses gaps, conflicting records and changed log
     assert.throws(()=>h.read([{...record,...edit}]))
   assert.throws(()=>history(cfg,{...recipe,binary:sha('new')}).read([record]))
   h.save(2,[pass])
+  assert.deepEqual(h.read([record]).outcomes,[['10'],['11']])
   assert.throws(()=>h.read([]))
   fs.appendFileSync(h.local(2),'x')
   assert.throws(()=>h.read([record]))
@@ -161,4 +162,20 @@ test('failed persistence cannot publish success and recovery changes trigger ref
   missing=false
   assert.ok(runner.update())
   assert.ok(view().ticket)
+})
+
+test('a full receipt history withdraws outstanding tickets before approval',async()=>{
+  const pin={assignment:'a'}
+  let runs=99, approvals=0
+  const runner=suites({pin,original:[pass]},()=>pin,async()=>true,()=>{},()=>{approvals++;return true},{
+    read:()=>({runs,recorded:runs,latest:[pass],outcomes:Array.from({length:runs},()=>['11'])})
+  })
+  const view=()=>runner.project({assignment:{entry:'a'}})
+  const ticket=view().ticket
+  assert.ok(ticket)
+  runs++
+  assert.equal(await runner.run({},ticket),false)
+  assert.equal(approvals,0)
+  assert.equal(view().ticket,undefined)
+  assert.equal(view().outcomes.length,100)
 })

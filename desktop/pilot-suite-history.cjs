@@ -32,6 +32,7 @@ function history(cfg, recipe) {
       const i = Number(n.slice(prefix.length,-5))
       return i>=1 && n===prefix+i+'.json'
     }))
+    const outcomes = []
     let latest
     for(let run=1;run<=count;run++) {
       const c = records[run-1]
@@ -58,8 +59,9 @@ function history(cfg, recipe) {
       }
       need(isDeepStrictEqual(row,receipt(run,row.latest,row.logs)))
       latest = row.latest
+      outcomes.push(latest.map(suite=>suite.outcomes))
     }
-    return {latest,runs:count,recorded:records.length}
+    return {latest,outcomes,runs:count,recorded:records.length}
   }
   function save(run,results) {
     verify()

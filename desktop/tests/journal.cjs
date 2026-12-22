@@ -1469,6 +1469,9 @@ test('equal suite scores surface changed cases first and escape test titles',asy
     assert.doesNotMatch(page(),/data-outside/)
     files.suites.state='cancelled'
     assert.match(page(),/Cancelled.*Last completed run.*1 newly failing/s)
+    Object.assign(files.suites,{runs:3,recorded:1,outcomes:[['100'],['111'],['110']],latest:files.suites.original})
+    assert.match(page(),/1 of 2 earlier runs failed.*Run 2 · Local.*All passed.*Run 1 · Engine record.*Example · &lt;img src=x&gt;/s)
+    assert.doesNotMatch(page(),/<img src=x>/)
     files.suites.state='missing'
     assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;|data-replay-inputs/)
   } finally {await port.close()}
