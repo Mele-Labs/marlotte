@@ -215,7 +215,7 @@ const shoot = async (page, name) => { if (shots) await page.screenshot({ path: p
       await sheet.locator('textarea').fill('Check the evidence independently.')
       await sheet.locator('[data-save-structure]').click()
       await sheet.getByText('Changes to Inspector saved.').waitFor()
-      check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Idle,Working,Vacant'))
+      check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Idle,Editing a file,Vacant'))
       check('active task and role-specific destinations are visible', await sheet.getByText('Editing a file').isVisible() &&
         await sheet.getByRole('button', { name: 'Set up role · Inspector' }).isVisible())
       await shoot(page, 'chart')

@@ -202,7 +202,7 @@ if (require.main === module) (async () => {
       const { page, context } = await open(browser, { journal: rich })
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
-      check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'AR Architecture Working', 'IN Inspector Unstaffed', 'EB Engine builder Stopped']), states)
+      check('each role shows the state the host reports', JSON.stringify(states) === JSON.stringify(['First mate Available', 'AR Architecture Turn in progress', 'IN Inspector Unstaffed', 'EB Engine builder Stopped']), states)
       const over='🛳'.repeat(16384)+'x'
       await field.fill(over)
       await field.press('Enter')
@@ -711,13 +711,21 @@ if (require.main === module) (async () => {
       const refresh = async (fields, state = 'ready') => {
         await page.evaluate(v => window.__press.setCrew(v), { state, roles: [{ ...role, ...fields }] })
       }
-      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-signal] i'); return el ? getComputedStyle(el).animationName : 'none' })
+      const motion = () => page.evaluate(() => { const el = document.querySelector('[data-session-readout] [data-signal] i'); return el ? getComputedStyle(el).animationName : 'none' })
       await page.emulateMedia({ reducedMotion: 'no-preference' })
-      await page.waitForSelector('[data-signal]')
+      await page.waitForSelector('[data-session-readout] [data-signal]')
       check('context and turn counts are separate and keep zero', (await info.innerText()).includes('1,240 in · 0 out') &&
         await info.locator('meter').getAttribute('value') === '48000')
       check('only a working session moves its signal, never the step', await motion() === 'crew-signal' &&
         await page.locator('[data-progress-view] [data-cutter]').evaluate(el => getComputedStyle(el).animationName === 'none'), await motion())
+      const signalLine = page.locator('[data-role-session] strong')
+      const read = {kind:'tool',name:'Read',running:true,subject:'private-path'}
+      await refresh({thread:[read,{kind:'tool',name:'Bash',running:false}]})
+      check('active tool named without leaking arguments or showing finished tools', (await signalLine.innerText()).endsWith('Reading a file') && !(await signalLine.innerText()).includes('private-path'))
+      await refresh({thread:[read,{kind:'tool',name:'Bash',running:true}]})
+      check('simultaneous work is counted without guessing progress', (await signalLine.innerText()).endsWith('2 tools active'))
+      await refresh({thread:[{kind:'tool',name:'Grep',running:true}]})
+      await shoot(page,'crew-activity')
       await page.emulateMedia({ reducedMotion: 'reduce' })
       check('system reduced motion stops activity', await motion() === 'none')
       await page.emulateMedia({ reducedMotion: 'no-preference' })

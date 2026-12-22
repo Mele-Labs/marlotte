@@ -1,6 +1,6 @@
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { face, messageAuthor, working, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
@@ -2798,9 +2798,13 @@ function voyageComposer(port: CrewPort) {
     const restored = !!draft?.recovered
     host.querySelector('[data-crew-said]')!.toggleAttribute('data-restored',restored)
     updateCrewDraft(field,restored ? 'Draft recovered. Review before sending.' : draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
-    const status = draft?.changed ? 'Disconnected' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : busy ? 'Working' : 'Available')
+    const live = !draft?.changed && !r.messagingOnly && activity(r)
+    const status = draft?.changed ? 'Disconnected' : r.messagingOnly ? 'Test inbox' : (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : live || (busy ? 'Unavailable' : 'Available'))
     const state = host.querySelector<HTMLElement>('[data-availability]')!
-    if (state.textContent !== status) state.textContent = status
+    if (state.textContent !== status) {
+      state.innerHTML = live ? activitySignal : ''
+      state.append(status)
+    }
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
     // Typing repaints the composer on every keystroke. Reuse the history
     // until a fresh thread snapshot arrives or the owner asks for more.
@@ -3421,9 +3425,10 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
       const label = work ? 'Working' : free ? 'Vacant' : typeof a !== 'object' ? 'Unknown'
         : local && r.status === 'waiting' ? 'Needs you' : local && r.status === 'idle' ? 'Idle' : 'Assigned'
       counts.set(label, (counts.get(label) ?? 0) + 1)
-      if (state.textContent !== label) {
-        state.innerHTML = work ? '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>' : ''
-        state.append(label)
+      const shown = work ? activity(r) ?? label : label
+      if (state.textContent !== shown || state.dataset.rosterState !== label) {
+        state.innerHTML = work ? activitySignal : ''
+        state.append(shown)
         state.dataset.rosterState = label
       }
       member.textContent = typeof a === 'object' ? 'Held by ' + ([...new Set([a.harness, a.label])].filter(Boolean).join(' · ') || 'unnamed session') : ''
@@ -3432,12 +3437,6 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
       const words = free ? 'Set up role' : local && a && typeof a === 'object' ? 'Message' : 'View role'
       action.textContent = words + ' ›'
       action.setAttribute('aria-label', words + ' · ' + node.querySelector('strong')!.textContent)
-      const current = node.querySelector<HTMLElement>('[data-activity]')!
-      const tool = work && r.thread.find(i => i.kind === 'tool' && i.running)
-      const task = tool && tool.kind === 'tool' && tool.name
-      current.textContent = task === 'Read' ? 'Reading a file' : task === 'Edit' ? 'Editing a file'
-        : task === 'Bash' ? 'Running a command' : task === 'Grep' ? 'Searching code' : ''
-      current.hidden = !current.textContent
     }
     page.querySelector('[data-chart-top] span')!.textContent =
       ['Needs you', 'Working', 'Idle', 'Assigned', 'Vacant', 'Unknown'].filter(k => counts.has(k))
@@ -3505,10 +3504,8 @@ function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: st
       line.innerHTML = '<span data-roster-state></span><bdi data-member></bdi>'
       const action = button('', () => visit(role.name))
       action.dataset.openRole = ''
-      const activity = document.createElement('span')
-      activity.dataset.activity = ''
       const tools = document.createElement('div')
-      tools.append(activity, action)
+      tools.append(action)
       card.append(words, line, tools)
       item.append(card)
       group.list.append(item)

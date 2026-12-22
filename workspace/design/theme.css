@@ -2806,7 +2806,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 }
 
 .development [data-chart-role] [data-open-role] { color: var(--ink); margin-inline-start: auto; padding-inline-end: 0; }
-.development [data-chart-role] [data-activity] { color: var(--ink-2); font-size: .92em; }
 .development [data-chart-role] > div:last-child { flex-wrap: wrap; gap: 0; }
 .development [data-chart-role] { padding-bottom: var(--talk-space-6); }
 .development [data-chart-role] [data-chart-person] .crew-face { background: var(--selection); color: var(--primary); }
@@ -2842,6 +2841,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-voyage-chat] [data-recipient-art] { display:flex; flex:none; width:var(--crew-face-page); }
 .development [data-recipient-art]:empty { display:none; }
 .development [data-recipient-art] img { object-fit:contain; }
+.development [data-availability] [data-signal] { margin-inline-end: var(--talk-space-6); vertical-align: middle; }
 .development [data-availability] { margin-left:auto; font-size:var(--talk-label); color:var(--ink-2); }
 .development #voyage-role-history { margin:var(--talk-space-4) 0 var(--talk-space-8); color:var(--muted); font-size:var(--talk-label); }
 .development [data-voyage-chat] :is([data-earlier-messages],[data-latest-messages]) { color:var(--primary); font-size:var(--talk-label); min-height:var(--desk-target); }

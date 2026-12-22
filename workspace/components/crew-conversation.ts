@@ -71,13 +71,36 @@ export function turnUsage(role: CrewRole): string {
 }
 
 export const working = (r: CrewRole) => !!r.running && r.status === 'working' && !r.notice && !r.unavailable
+// Use only host-observed activity. Never infer a task from the role's plan,
+// repeat command text, or present the count as a percentage complete.
+export const activitySignal = '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>'
+export function activity(r: CrewRole): string | undefined {
+  if (!working(r)) return
+  let count = 0, name = ''
+  for (const item of r.thread) {
+    if (item.kind === 'tool' && item.running) {
+      count++
+      name = item.name
+    }
+  }
+  if (count > 1) return `${count} tools active`
+  switch (name) {
+    case 'Read': return 'Reading a file'
+    case 'Edit': return 'Editing a file'
+    case 'Write': return 'Writing a file'
+    case 'Bash': return 'Running a command'
+    case 'Grep': return 'Searching code'
+    case 'Glob': return 'Finding files'
+    default: return count ? 'Using a tool' : 'Turn in progress'
+  }
+}
 export function roleSession(r: CrewRole): string {
   // This proves a current local binding only. Step holders are historical labels.
   if (!r.holding || !r.assignment || typeof r.assignment !== 'object') return ''
   const active = working(r), data = turnUsage(r)
   if (!active && !data) return ''
-  const signal = active ? '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>' : ''
-  return `<div data-role-session><strong>${signal}${e(r.title)} session${r.assignment.harness ? ' · ' + e(r.assignment.harness) : ''}${active ? ' · Working' : ''}</strong>${data}</div>`
+  const signal = active ? activitySignal : ''
+  return `<div data-role-session><strong>${signal}${e(r.title)} session${r.assignment.harness ? ' · ' + e(r.assignment.harness) : ''}${active ? ' · ' + activity(r) : ''}</strong>${data}</div>`
 }
 
 type Tone = 'muted' | 'ink' | 'ink-2' | 'attention' | 'failure'
@@ -439,7 +462,7 @@ export function crewComposer(role: CrewRole, said = ''): string {
 // conversation. First mate stands apart from the rest; with no First mate, the line says why.
 export const firstMate = 'first-mate'
 const present = (r: CrewRole, before = '') => `<button type="button" id="home-crew-${e(r.name)}" data-home-role="${e(r.name)}">${before}`
-  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${mark(r.status)}<span>${e(heldSession(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
+  + `<strong>${r.name === firstMate && r.status === 'nobody' && !r.providerBlocked ? 'Open ' : ''}${e(r.title)}</strong><span data-home-state>${working(r) ? activitySignal : mark(r.status)}<span>${e(heldSession(r) ?? activity(r) ?? (r.status === 'idle' ? 'Available' : r.status === 'nobody' ? 'Unstaffed' : crewGlyph(r.status).words))}</span></span></button>`
 export function crewHomeMate(view: CrewView): string {
   const mate = view.roles.find(r => r.name === firstMate)
   // The large portrait stands beside this line, so the monogram shows only without it.
@@ -493,7 +516,7 @@ export function crewPageHTML(role: CrewRole, open = false, now = new Date(), sai
   const stop = role.running && role.status !== 'stopping'
     ? act('stop', n, icon('stop') + (localTarget(role) ? 'Stop local session' : 'Stop'), false, ` data-crew-stop aria-label="Stop ${localTarget(role) ? 'local session' : t}"`) : ''
   const head = `<div data-crew-head>${face(role, 'page')}${stop}<h1 tabindex="-1">${t}</h1></div>`
-  const state = `<p data-crew-state>${mark(role.status)}<strong>${e(heldSession(role) ?? g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
+  const state = `<p data-crew-state>${working(role) ? activitySignal : mark(role.status)}<strong>${e(heldSession(role) ?? activity(role) ?? g.words)}</strong><span>${e(stateTime(role, now))}</span>${assignmentLine(role)}</p>`
   const box = notice(role)
   const holds = !box && role.holding && when(role.holding, now) ? ` · ${t} since ${e(when(role.holding, now))}` : ''
   const source = `<details data-crew-source${open ? ' open' : ''}><summary>${role.providerBlocked ? 'Session details' : role.offline ? 'Offline test · No provider connection' : role.status === 'held' ? 'Local session on this Mac' : 'Hosted on this Mac'}${holds}${icon('chevd')}</summary><dl>`
