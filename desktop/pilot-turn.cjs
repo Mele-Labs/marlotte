@@ -67,10 +67,23 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     if (workspace) pin.watchWorkspace(workspace.current)
   }
   catch (error) { pin.release(); throw error }
+  // Only main can reconstruct a check. Reacquire custody and compare the
+  // original pair of file stamps before presenting fresh native decisions.
+  let dialog
+  function repeat(relative,expectedPair) {
+    return async (fresh,confirm) => {
+      const held = reserve?.(fresh)
+      if (held) fresh.watchWorkspace(held.current)
+      const result = await reopen({parent:options.parent,relative,expectedPair,confirm,
+        root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
+        current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog).resume()
+      return result.status === 'staged' ? result.check : 'not-run'
+    }
+  }
   const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,
-    present:change=>{
+    present:(change,pair)=>{
       if (pin.current())
-        pin.present(options.parent.webContents,change,signal)
+        pin.present(options.parent.webContents,change,signal,repeat(change.relative,pair))
     },
     current:workspace ? workspace.current : pin.current}
   // A menu click can request the native decision sheet, never approve it.
@@ -109,6 +122,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     try { return await run() } finally { pin.release() }
   }
   function start(opts,stream,show) {
+    dialog = show
     const turn = pilotTurn(opts,stream,show)
     return Object.freeze({
       get line() {
@@ -131,6 +145,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       click:(_item,parent)=>requestDecision(parent),
     }),
     resume:(show,showPicker)=>once(()=>finish(async ()=>{
+      dialog = show
       if (!workspace) return reopen(bound,show).resume()
       const chosen = await require('./pilot-select.cjs').chooseSource({
         parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal

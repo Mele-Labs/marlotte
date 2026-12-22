@@ -1223,6 +1223,7 @@ type Port = {
   operator?: boolean
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
+  recheck?(ticket: string): Promise<boolean>
   choose?(slug: string): Promise<boolean>
   // 'too-long' when the owner's words don't fit one record; nothing was sent.
   answer?(request: Record<string, string>): Promise<boolean | 'too-long'>
@@ -1603,6 +1604,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         // earlier handback further down the page, on the handback.
         if (named.closest('[data-needs]') && !step.earlier) return void go({ view: 'step', step: step.id })
         void go({ view: 'step', step: step.id }).then(() => focusHandback(entry))
+        return
+      }
+      const rerun = (event.target as Element).closest<HTMLButtonElement>('button[data-recheck]')
+      if (rerun && port.journal) {
+        rerun.disabled = true
+        const unavailable = () => {
+          if (rerun.isConnected) rerun.textContent = 'Check unavailable · Reopen the review'
+        }
+        if (!port.recheck) return unavailable()
+        void port.recheck(rerun.dataset.recheck!).then(ok => { if (!ok) unavailable() }, unavailable)
         return
       }
       // A plan row, or a step in the Review, opens that step.

@@ -408,22 +408,24 @@ async function open(pkg, handle, broadcast, options = {}) {
     return digest(JSON.stringify([cfg.home,cfg.crew?.ship,view.voyage.slug,view.voyage.scope,
       view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
   }
-  function pinAssignment(step, entry, role, valid = () => true) {
+  function pinAssignment(step, entry, role, valid = () => true, retaining) {
     const key = assignmentKey(step,entry,role)
     need(key && !pinned && valid())
     const controller = new AbortController()
     const matches = () => valid() && assignmentKey(step,entry,role) === key
     const current = () => !controller.signal.aborted && matches()
     pinned = {controller,current}
-    clearPreview()
-    function present(sender,change,signal) {
+    if (!retaining || retaining !== preview) clearPreview()
+    function present(sender,change,signal,repeat) {
       if (!sender || !current() || signal?.aborted) return
       const {relative,oldText,newText,check,copy} = change
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
-        relative,oldText,newText,copy,check})
+        relative,oldText,newText,copy,check,
+        ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
+          runs:Object.freeze(check === 'not-run' ? [] : [check])} : {})})
       clearPreview()
-      preview = {sender,data,signal,matches}
+      preview = {sender,data,signal,matches,repeat,role,valid,key}
       signal?.addEventListener('abort',clearPreview,{once:true})
       broadcast('voyage-changed')
     }
@@ -474,6 +476,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
     timer = setTimeout(refresh, poll)
     if (!next.lost && next.state === 'ready') void peek()
+    return true
   }
 
   // After a poll that reached the Engine, at most one brief of another Voyage, and only when
@@ -505,6 +508,39 @@ async function open(pkg, handle, broadcast, options = {}) {
     broadcast('voyage-changed')
   }
 
+  // A ticket names one saved comparison in one window. It is not approval.
+  // Results stay local to the comparison and never enter Engine evidence.
+  handle('journal-recheck', async (sender,ticket) => {
+    revalidate()
+    const item = preview
+    if (pinned || !item || !item.repeat || item.sender !== sender || !item.data.ticket ||
+        item.data.ticket !== ticket || !item.matches()) return false
+    const {step,entry,runs} = item.data
+    let pin
+    const update = fields => {
+      item.data = Object.freeze({...item.data,...fields})
+      broadcast('voyage-changed')
+    }
+    try {
+      pin = pinAssignment(step,entry,item.role,item.valid,item)
+      item.signal?.addEventListener('abort',pin.release,{once:true,signal:pin.signal})
+      need(pin.key === item.key && !item.signal?.aborted)
+      const confirm = async () => {
+        need(await refresh(true) && preview === item && pin.current())
+      }
+      update({ticket:undefined,replay:'pending'})
+      await confirm()
+      const check = await item.repeat(pin,confirm)
+      need(preview === item && pin.current() && ['passed','failed','unavailable','not-run'].includes(check))
+      const skipped = check === 'not-run'
+      update({ticket:require('node:crypto').randomUUID(),replay:skipped ? 'skipped' : 'done',
+        ...(skipped ? {} : {check,runs:Object.freeze([...runs,check])})})
+      return true
+    } catch {
+      if (preview === item) update({ticket:undefined,replay:'expired'})
+      return false
+    } finally { pin?.release() }
+  })
   handle('operator-read', sender => {
     revalidate()
     if (!view) return view

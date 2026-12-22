@@ -1109,7 +1109,12 @@ test('switching the observed assignment while a review is open aborts a late All
   const now = assignmentReview(port,{...choice,entry:replacement.id},options)
   review.stop()
   assert.throws(()=>assignmentReview(port,{...choice,entry:replacement.id},options))
-  const approved = await now.pick(connector.session({isolatedWorktree:cwd}),pick,async ()=>({response:1}))
+  const dialogs = []
+  let allow = true
+  const approved = await now.pick(connector.session({isolatedWorktree:cwd}),pick,async (_,p)=>{
+    dialogs.push(p.buttons[1])
+    return {response:allow || p.buttons[1] === 'Review check' ? 1 : 0}
+  })
   const nextId = JSON.parse(JSON.parse(approved.line).message.content[0].text.split('\n')[1]).id
   assert.ok(approved.push(Buffer.from(rows.map(x=>JSON.stringify(x).replace(id,nextId)+'\n').join(''))))
   const ready = approved.close({code:0,signal:null})
@@ -1134,6 +1139,36 @@ test('switching the observed assignment while a review is open aborts a late All
   assert.doesNotMatch(stepHTML({...shown,lost:'unreachable'},'d1'),/data-pilot-review/)
   await port.refresh()
   assert.equal(snapshot().localChange.entry,replacement.id)
+  const again = handlers['journal-recheck']
+  const ticket = shown.localChange.ticket
+  assert.ok(ticket)
+  assert.match(stepHTML(shown,'d1'),/Run syntax check again/)
+  assert.equal(await again({},ticket),false)
+  assert.equal(await again(parent.webContents,'wrong'),false)
+  assert.deepEqual(dialogs,['Stage copy once','Check once'])
+  const repeating = again(parent.webContents,ticket)
+  assert.equal(snapshot().localChange.replay,'pending')
+  assert.equal(await again(parent.webContents,ticket),false)
+  assert.equal(await repeating,true)
+  assert.deepEqual(dialogs.slice(2),['Review check','Check once'])
+  assert.equal(await again(parent.webContents,ticket),false)
+  const finished = snapshot()
+  assert.deepEqual(finished.localChange.runs,[result.check,result.check])
+  assert.match(stepHTML(finished,'d1'),/Same result as before/)
+  allow = false
+  assert.equal(await again(parent.webContents,finished.localChange.ticket),true)
+  assert.deepEqual(snapshot().localChange.runs,finished.localChange.runs)
+  assert.equal(snapshot().localChange.replay,'skipped')
+  const n = dialogs.length
+  fs.writeFileSync(join(stage,relative),'const first = 3')
+  assert.equal(await again(parent.webContents,snapshot().localChange.ticket),false)
+  assert.equal(snapshot().localChange.replay,'expired')
+  assert.doesNotMatch(journalHTML(snapshot()),/Syntax passed/)
+  assert.doesNotMatch(stepHTML(snapshot(),'d1'),/data-pilot-review/)
+  assert.match(stepHTML(snapshot(),'d1'),/Previous syntax checks/)
+  assert.equal(dialogs.length,n)
+  assert.equal(snapshot().localChange.ticket,undefined)
+  assert.equal(fs.readFileSync(join(root,relative),'utf8'),'const first = 1')
   set(d1)
   await port.refresh()
   assert.equal(snapshot().localChange,undefined)
@@ -1141,5 +1176,47 @@ test('switching the observed assignment while a review is open aborts a late All
   await port.refresh()
   assert.equal(snapshot().localChange,undefined)
   now.stop()
+  await port.close()
+})
+
+test('a repeat refreshes before opening, follows cancellation immediately and checks again after approval',async ()=>{
+  reviewFixture(d1)
+  mode('')
+  const {port,handlers} = await opened()
+  const sender = {}
+  const replay = handlers['journal-recheck']
+  const show = (repeat,signal) => {
+    const pin=port.pinAssignment('d1',d1.id,d1.body.holder.role)
+    pin.present(sender,{relative:'main.cjs',copy:'saved',oldText:'a',newText:'b',check:'passed'},signal,repeat)
+    pin.release()
+    return handlers['operator-read'](sender).journal.localChange.ticket
+  }
+  let ran = false
+  const old = show(async ()=>{ran=true;return 'passed'})
+  reviewFixture(e('assignment',d1.body))
+  assert.equal(await replay(sender,old),false)
+  assert.equal(ran,false)
+  reviewFixture(d1)
+  await port.refresh()
+  const caller=new AbortController()
+  const {promise,resolve}=Promise.withResolvers()
+  const held=show(async pin=>{
+    resolve(pin)
+    return new Promise(done=>pin.signal.addEventListener('abort',()=>done('not-run')))
+  },caller.signal)
+  const waiting=replay(sender,held)
+  const fresh=await promise
+  caller.abort()
+  assert.ok(fresh.signal.aborted)
+  assert.equal(await waiting,false)
+  const changed=show(async (_pin,confirm)=>{
+    reviewFixture(e('assignment',d1.body))
+    await confirm()
+    ran=true
+    return 'passed'
+  })
+  assert.equal(await replay(sender,changed),false)
+  assert.equal(ran,false)
+  assert.equal(handlers['operator-read'](sender).journal.localChange,undefined)
   await port.close()
 })

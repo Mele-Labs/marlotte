@@ -64,8 +64,9 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       let api
       new Function('require', 'process', preload)(() => ({
         contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'offlineVoyage') api = value } },
-        ipcRenderer: { invoke: (channel, r) => channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
+        ipcRenderer: { invoke: (channel, r) => channel === 'journal-recheck' ? Promise.resolve(window.repeatTicket = r) : channel === 'crew-act' ? host.act(r) : Promise.reject(Error(channel)), on() {}, removeListener() {}, send() {} },
       }), { argv: ['--operator-view', '--journal-view'] })
+      window.offlineVoyage.recheck = api.recheck
       return { ...host, act: api.crew.act }
     }
     const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
@@ -342,7 +343,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
     for (const width of [360, 1440]) part('Local review ' + width, async () => {
       const task = { ...going, title: 'Raise the daily limit from 8 to 10 questions', assignment: { ...going.assignment, holder: { role: 'engineer' } } }
       const localChange = { voyage: 'daily-quiz', revision: 1, step: task.id, entry: task.assignment.entry,
-        relative: 'quiz.cjs', oldText: 'module.exports = {\n  dailyQuestions: 8\n}\n',
+        ticket:'fixture',runs:['passed'],relative: 'quiz.cjs', oldText: 'module.exports = {\n  dailyQuestions: 8\n}\n',
         newText: 'module.exports = {\n  dailyQuestions: 10\n}\n', copy: 'saved', check: 'passed' }
       const journal = showing([v('daily-quiz','Daily quiz','mission:learning',{started:true})], 'daily-quiz',
         {steps:[task],decisions:[],localChange})
@@ -362,6 +363,14 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('private comparison fits '+width, await review.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
       check('comparison never offers a decision '+width, !(await review.locator('button,form,input,a').count()))
       await shoot(page,'local-step-'+width)
+      await page.evaluate(()=>window.offlineVoyage.recheck('fixture'))
+      check('no replay without a press '+width,await page.evaluate(()=>!window.repeatTicket))
+      await page.locator('[data-recheck]').click()
+      check('press sends only the ticket once '+width,await page.evaluate(async ()=>window.repeatTicket==='fixture' && !await window.offlineVoyage.recheck('fixture')))
+      await change(page,{...journal,localChange:{...localChange,ticket:'next',runs:['passed','failed'],check:'failed',replay:'done'}})
+      await page.getByText('Result changed.').waitFor()
+      await page.locator('[data-repeat-syntax] summary').click()
+      check('both results remain visible '+width,(await page.locator('[data-repeat-syntax] li').allInnerTexts()).join() === 'Passed,Failed')
       await change(page,{...journal,localChange:{...localChange,copy:'proposed',check:'not-run'}})
       await page.getByText('Choose Crew → Review proposed change… to decide.').waitFor()
       check('proposal is separate from saving and checking '+width,

@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey, present}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey, present, expectedPair}, recovering) {
   need(typeof relative === 'string' && relative.length <= 160 &&
     /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.cjs$/.test(relative))
   const file = path.join(root,relative)
@@ -72,7 +72,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, assig
     const details = {relative,before,after:digest(saved.text)}
     ready()
     const report = check => {
-      present?.(Object.freeze({relative,oldText:original.text,newText:saved.text,copy:'saved',check}))
+      present?.(Object.freeze({relative,oldText:original.text,newText:saved.text,copy:'saved',check}),evidence(saved))
       return {...details,status:'staged',check}
     }
     const confirm = await prompt(Object.freeze({...details,kind:'syntax',text:saved.text}))
@@ -88,6 +88,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, assig
   let used = false
   if (recovering) {
     const saved = savedCopy()
+    if (expectedPair !== undefined) need(expectedPair === evidence(saved))
     return Object.freeze({async resume() {
       need(!used)
       used = true

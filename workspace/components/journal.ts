@@ -60,7 +60,7 @@ export type JournalView =
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
-      localChange?: PilotReview & { voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -726,9 +726,24 @@ function localReview(v: Ready, s: Step) {
   return c
 }
 
+function repeatSyntax(c: NonNullable<Ready['localChange']>) {
+  if (c.copy !== 'saved' || !c.runs) return ''
+  const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
+  const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>Previous syntax checks · ' + c.runs.length +
+    ' checks</summary><ol>' + c.runs.map(x => '<li>' + e(labels[x]) + '</li>').join('') + '</ol></details>' : ''
+  const state = c.replay === 'pending' ? 'Waiting for the local check…' :
+    c.replay === 'expired' ? 'Can’t confirm the saved inputs. Reopen the review.' :
+    c.replay === 'skipped' ? 'Skipped. No new result.' :
+    c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? 'Same result as before.' : 'Result changed.') : ''
+  return '<div data-repeat-syntax>' + previous + '<span role="status">' + state + '</span>' +
+    (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
+       (c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + '</div>'
+}
+
 function changeStatus(v: Ready, s: Step) {
   const c = localReview(v,s)
   if (!c) return ''
+  if (c.replay === 'expired') return '<p data-local-change>Private copy needs review</p>'
   if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
@@ -754,7 +769,7 @@ export function stepHTML(v: JournalView | null, id: string): string {
     <p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
-    ${local ? pilotReviewHTML(local) : ''}
+    ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${proof || (local ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}

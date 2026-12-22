@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -76,10 +76,12 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     }
     if (p.kind !== 'syntax') return 'deny'
     const detail = relative + '\nCopy ID  ' + p.after.slice(0,16) +
-      '\n\nParse this copy as CommonJS with JavaScriptCore offline. This does not run the code or test its behavior. Denying leaves the copy unchecked.'
-    return await ask('Check the staged copy’s syntax?', detail, 'Check once') ? 'allow-once' : 'deny'
+      '\n\nParse this copy as CommonJS with JavaScriptCore offline. This does not run the code or test its behavior. Denying skips this check.'
+    if (!await ask('Check the staged copy’s syntax?', detail, 'Check once')) return 'deny'
+    if (confirm) await confirm()
+    return 'allow-once'
   }
-  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,assignmentKey,present})
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,assignmentKey,present,expectedPair})
   async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)

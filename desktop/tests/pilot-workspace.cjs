@@ -100,7 +100,8 @@ test('enrolled source alone reaches a turn, with no Git calls per byte, then the
   fs.writeFileSync(source,'const value = 8')
   const picked=async()=>({canceled:false,filePaths:[source]})
   const seen=[]
-  const journal={pinAssignment(){ return {...f.pin(),watchWorkspace(check){assert.ok(check())},present(_sender,change){seen.push(change)}} }}
+  let repeat
+  const journal={pinAssignment(){ return {...f.pin(),watchWorkspace(check){assert.ok(check())},present(_sender,change,_signal,rerun){seen.push(change);repeat=rerun}} }}
   const open=()=>enrolledReview(journal,f.choice,{...f.options,root:f.config.repo,stage:f.config.repo})
   const first=open()
   assert.throws(open)
@@ -123,11 +124,25 @@ test('enrolled source alone reaches a turn, with no Git calls per byte, then the
   assert.equal(seen[1].copy,'saved')
   assert.equal(fs.readFileSync(source,'utf8'),req.source)
   assert.deepEqual(fs.readdirSync(f.config.repo),['.git'])
+  const retry=async()=>{
+    const fresh=journal.pinAssignment()
+    try { return await repeat(fresh,async()=>{assert.throws(open)}) }
+    finally { fresh.release() }
+  }
+  const competing=open()
+  await assert.rejects(retry())
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),true)
+  competing.stop()
+  assert.equal(await retry(),'not-run')
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
   const again=open()
   const prompts=[]
   const result=await again.resume(async (_,p)=>{prompts.push(p.buttons[1]);return {response:prompts.length===1?1:0}},picked)
   assert.deepEqual(prompts,['Review check','Check once'])
   assert.deepEqual(result,staged)
+  f.state.head='a'.repeat(40)===f.facts.baseline?'b'.repeat(40):'a'.repeat(40)
+  await assert.rejects(retry())
+  assert.deepEqual(prompts,['Review check','Check once'])
   assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
 })
 
