@@ -43,7 +43,7 @@ impl NativeCrew {
         repo: &Path,
         worktrees: &Path,
     ) -> napi::Result<Self> {
-        let host = DesktopHost::open(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
+        let host = DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
         Ok(Self {
             host,
             app,

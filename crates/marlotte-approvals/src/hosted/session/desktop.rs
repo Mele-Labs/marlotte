@@ -1,9 +1,11 @@
 //! Desktop pilot only. The supervisor and native main must agree on one
 //! stable private directory before either a new claim or a resume.
+mod roots;
 use super::{threads::outbox::Store, Approvals, Outcome, Session, Start};
 use std::{path::Path, sync::Arc};
 
 pub struct DesktopHost {
+    enrolled_repo: Option<std::path::PathBuf>,
     app: Arc<Approvals>,
     posts: Arc<Store>,
 }
@@ -135,7 +137,11 @@ impl DesktopHost {
             }
         }
         let posts = Arc::new(Store::open(&app, false)?);
-        Ok(Self { app, posts })
+        Ok(Self {
+            app,
+            posts,
+            enrolled_repo: None,
+        })
     }
 
     pub fn scope(&self) -> (&str, &Path) {
@@ -143,6 +149,9 @@ impl DesktopHost {
     }
 
     pub fn verify(&self) -> Result<(), Outcome> {
+        if let Some(repo) = &self.enrolled_repo {
+            self.verify_roots(repo)?;
+        }
         self.app.attempts.parent()?;
         self.posts.verify()
     }
