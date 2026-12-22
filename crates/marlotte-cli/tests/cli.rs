@@ -1455,5 +1455,244 @@ mod gated {
             assert_eq!(again.status.code(), Some(1));
             assert_eq!(text(&again.stderr), "This role was given to another session.\n");
         }
+
+        /// A First mate and an Engineer whose sessions may only exchange messages, on an Engine whose owner is made up.
+        /// `Engine::open` writes `private/owner.token` in every home. This removes the disposable one unread and puts the
+        /// hash of a fixed string in its place, so nothing here depends on an owner token.
+        struct Pair {
+            running: Running,
+            owner: Caller,
+            mate: PathBuf,
+            engineer: PathBuf,
+        }
+
+        impl Pair {
+            fn start() -> Self {
+                let running = Running::start();
+                std::fs::remove_file(running.home.join("private/owner.token")).unwrap();
+                let made_up = running.dir.path().join("made-up-owner");
+                std::fs::write(&made_up, "made-up owner").unwrap();
+                let token_sha256 = marlotte_engine_client::sha256_hex(&made_up).unwrap();
+                let db = rusqlite::Connection::open(running.home.join("fleet.sqlite")).unwrap();
+                let changed = db.execute("UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1", [&token_sha256]).unwrap();
+                assert_eq!(changed, 1);
+                let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
+                let mut pair = Self { running, owner, mate: PathBuf::new(), engineer: PathBuf::new() };
+                pair.as_owner(
+                    "voyage.record",
+                    json!({"voyage":"review","kind":"voyage","level":"recorded","body":{"title":"Review","status":"open"}}),
+                    "voyage",
+                );
+                for role in ["first-mate", "engineer"] {
+                    pair.limit_to_messages(role);
+                }
+                pair.mate = pair.bind("first-mate", "first");
+                pair.engineer = pair.bind("engineer", "first");
+                pair
+            }
+
+            fn as_owner(&self, op: &str, input: Value, key: &str) -> Value {
+                let call = Call::new(op, input);
+                let call = if key.is_empty() { call } else { call.with_idempotency_key(key) };
+                let reply = self.running.engine.dispatch(call, &self.owner);
+                assert!(reply.ok, "{op}: {:?}", reply.error);
+                reply.result.unwrap()
+            }
+
+            fn claim(&self, role: &str, label: &str) -> Value {
+                json_of(&self.running.ok(&[
+                    "--json", "crew", "claim", "--ship", "marlotte", "--role", role, "--provider", "Fixture", "--harness", "Test",
+                    "--label", label,
+                ]))["result"]
+                    .clone()
+            }
+
+            /// The rules the owner is shown for the one claim waiting.
+            fn previewed(&self, claim: &Value) -> Vec<Value> {
+                let waiting = self.as_owner("authority.requests", json!({"state":"pending"}), "");
+                let waiting = waiting["requests"].as_array().unwrap();
+                assert_eq!(waiting.len(), 1, "{waiting:?}");
+                assert_eq!(waiting[0]["claim"], claim["claim"]);
+                waiting[0]["facts"]["preview"]["rules"].as_array().unwrap().clone()
+            }
+
+            /// Prohibits everything a first claim would give the role, except threads.
+            fn limit_to_messages(&self, role: &str) {
+                let registered =
+                    self.as_owner("crew.register", json!({"scope":{"ship":"marlotte"},"role":role,"title":role}), &format!("register-{role}"));
+                let rules = self.previewed(&self.claim(role, "unlimited"));
+                assert!(rules.len() > 1, "{rules:?}");
+                for rule in rules.iter().filter(|rule| rule["capability"] != "threads") {
+                    let (capability, scope) = (rule["capability"].as_str().unwrap(), &rule["scope"]);
+                    self.as_owner(
+                        "authority.grant",
+                        json!({"role":registered["role"],"capability":capability,"scope":scope,"mode":"prohibited","reason":"Limit to messaging"}),
+                        &format!("limit-{role}-{capability}-{scope}"),
+                    );
+                }
+            }
+
+            /// Gives `role` to a new session and returns its token file. Any earlier holder is replaced.
+            fn bind(&self, role: &str, label: &str) -> PathBuf {
+                let claim = self.claim(role, label);
+                let rules = self.previewed(&claim);
+                let allowed: Vec<&Value> = rules.iter().filter(|rule| rule["mode"] != "prohibited").map(|rule| &rule["capability"]).collect();
+                assert_eq!(allowed, ["threads"], "a new holder may only message");
+                let id = claim["claim"].as_str().unwrap();
+                self.as_owner("crew.bind", json!({"claim":id,"code":claim["code"]}), &format!("bind-{id}"));
+                let file = self.running.home.join("bindings").join(format!("{id}.token"));
+                let refused = self.refused(&file, &["call", "voyage.list", "--input", "{}"]);
+                assert_eq!(refused["reason"], "prohibited", "{refused}");
+                file
+            }
+
+            fn session(&self, file: &Path, args: &[&str]) -> Output {
+                self.running.command(&[&["--json"], args].concat()).env(BINDING_FILE, file).output().unwrap()
+            }
+
+            fn ok(&self, file: &Path, args: &[&str]) -> Value {
+                let output = self.session(file, args);
+                assert_eq!(output.status.code(), Some(0), "{args:?}: {}{}", text(&output.stdout), text(&output.stderr));
+                json_of(&text(&output.stdout))["result"].clone()
+            }
+
+            /// The error the Engine refused the call with.
+            fn refused(&self, file: &Path, args: &[&str]) -> Value {
+                let output = self.session(file, args);
+                assert_eq!(output.status.code(), Some(1), "{args:?}: {}", text(&output.stdout));
+                json_of(&text(&output.stdout))["error"].clone()
+            }
+
+            /// Starts `crew wait` for the session and returns once the Engine has it listening.
+            fn listen(&self, file: &Path) -> Child {
+                let events = self.running.engine.read_events(None, Some(5000)).unwrap().events;
+                let before = events.iter().filter(|e| e.kind == "crew.listening" && e.data["listening"] == json!(true)).count();
+                let wait = waiting(&self.running, file, true);
+                until_listening(&self.running, before + 1);
+                wait
+            }
+
+            fn ask(&self, thread: &str, body: &str) -> String {
+                let posted = self.ok(
+                    &self.mate,
+                    &["threads", "post", thread, "--kind", "request", "--body", body, "--idempotency-key", "ask"],
+                );
+                posted["message"].as_str().unwrap().to_owned()
+            }
+
+            fn open(&self) -> String {
+                let opened = self.ok(
+                    &self.mate,
+                    &[
+                        "threads", "open", "--ship", "marlotte", "--voyage", "review", "--with", "engineer", "--subject",
+                        "Review a change", "--idempotency-key", "open",
+                    ],
+                );
+                opened["thread"].as_str().unwrap().to_owned()
+            }
+
+            fn history(&self, file: &Path, thread: &str) -> Vec<Value> {
+                self.ok(file, &["threads", "read", thread])["messages"].as_array().unwrap().clone()
+            }
+
+            /// What a woken session does first: reads the thread its wait named and takes the newest message from
+            /// whoever the wait said wrote.
+            fn receive(&self, file: &Path, wait: Child) -> (String, Value) {
+                let (code, stdout, stderr) = output_within(wait);
+                assert_eq!(code, Some(0), "{stdout}{stderr}");
+                let woken = json_of(&stdout);
+                // A message that was already there is listed under `unread`; one that arrives is named directly.
+                let woken = woken.get("unread").map_or(&woken, |unread| {
+                    assert_eq!(unread.as_array().unwrap().len(), 1, "{unread}");
+                    &unread[0]
+                });
+                let thread = woken["thread"].as_str().unwrap().to_owned();
+                let from = woken["from"].get(0).unwrap_or(&woken["from"]);
+                let message = self.history(file, &thread).into_iter().rfind(|message| &message["from"] == from);
+                (thread, message.unwrap_or_else(|| panic!("a message from {from}")))
+            }
+
+            /// Answers a message. The key comes from the message, so a session that starts over answers it once.
+            fn reply(&self, file: &Path, thread: &str, to: &Value, body: &str) -> Value {
+                let to = to["message"].as_str().unwrap();
+                let key = format!("reply-{to}");
+                self.ok(file, &["threads", "post", thread, "--reply-to", to, "--body", body, "--idempotency-key", &key])
+            }
+
+            fn done_with(&self, file: &Path, thread: &str, message: &Value) {
+                self.ok(file, &["threads", "mark-read", thread, "--through", message["message"].as_str().unwrap()]);
+            }
+
+            fn unread(&self, file: &Path) -> usize {
+                self.ok(file, &["threads", "list", "--unread", "--ship", "marlotte", "--voyage", "review"])["threads"].as_array().unwrap().len()
+            }
+        }
+
+        /// The whole exchange as two sessions run it, with nothing but `marlotte` and a token file each: the Engineer's
+        /// wait wakes on First mate's request, it reads and answers, and First mate's wait wakes on the answer.
+        #[test]
+        fn a_request_wakes_the_engineer_session_and_its_reply_wakes_first_mate() {
+            let pair = Pair::start();
+            let engineer_waits = pair.listen(&pair.engineer);
+            let thread = pair.open();
+            let asked = pair.ask(&thread, "Check the change.");
+
+            let (named, request) = pair.receive(&pair.engineer, engineer_waits);
+            assert_eq!(named, thread);
+            assert_eq!((&request["message"], &request["kind"], &request["body"]), (&json!(asked), &json!("request"), &json!("Check the change.")));
+
+            let mate_waits = pair.listen(&pair.mate);
+            let answered = pair.reply(&pair.engineer, &thread, &request, "Reviewed.");
+
+            // The Engineer stops before marking the request read. The next wait names it again, and answering it again
+            // returns the first answer.
+            let (_, again) = pair.receive(&pair.engineer, waiting(&pair.running, &pair.engineer, true));
+            assert_eq!(again["message"], request["message"]);
+            assert_eq!(pair.reply(&pair.engineer, &thread, &again, "Reviewed."), answered);
+            pair.done_with(&pair.engineer, &thread, &request);
+            assert_eq!(pair.unread(&pair.engineer), 0);
+
+            let (named, reply) = pair.receive(&pair.mate, mate_waits);
+            assert_eq!(named, thread);
+            assert_eq!((&reply["reply_to"], &reply["body"]), (&json!(asked), &json!("Reviewed.")));
+            assert_eq!(pair.unread(&pair.mate), 1, "reading a message does not mark it read");
+            pair.done_with(&pair.mate, &thread, &reply);
+            assert_eq!(pair.unread(&pair.mate), 0);
+            assert_eq!(pair.history(&pair.mate, &thread).len(), 2);
+            assert!(!pair.running.home.join("private/owner.token").exists());
+        }
+
+        /// A replaced Engineer can neither see nor answer what First mate asked. The session that took the role finds the
+        /// request unread and answers it.
+        #[test]
+        fn a_replaced_engineer_is_refused_and_the_new_session_answers_the_waiting_request() {
+            let pair = Pair::start();
+            let thread = pair.open();
+            let stale_waits = pair.listen(&pair.engineer);
+            let next = pair.bind("engineer", "second");
+            let (code, stdout, stderr) = output_within(stale_waits);
+            assert_eq!((code, stdout.contains(&thread)), (Some(1), false), "{stdout}{stderr}");
+
+            let asked = pair.ask(&thread, "Check the next change.");
+            for args in [
+                &["threads", "list"][..],
+                &["threads", "read", &thread],
+                &["threads", "post", &thread, "--reply-to", &asked, "--body", "Too late.", "--idempotency-key", "late"],
+                &["threads", "mark-read", &thread, "--through", &asked],
+            ] {
+                let refused = pair.refused(&pair.engineer, args);
+                assert_eq!((&refused["code"], &refused["reason"]), (&json!("forbidden"), &json!("binding_ended")), "{args:?}: {refused}");
+            }
+            assert_eq!(pair.history(&pair.mate, &thread).len(), 1, "the late answer was not posted");
+
+            let mate_waits = pair.listen(&pair.mate);
+            let (named, request) = pair.receive(&next, waiting(&pair.running, &next, true));
+            assert_eq!((&named, &request["message"]), (&thread, &json!(asked)));
+            pair.reply(&next, &thread, &request, "Reviewed by the new session.");
+            pair.done_with(&next, &thread, &request);
+            let (_, reply) = pair.receive(&pair.mate, mate_waits);
+            assert_eq!((&reply["reply_to"], &reply["body"]), (&json!(asked), &json!("Reviewed by the new session.")));
+            assert_eq!(pair.history(&pair.mate, &thread).len(), 2);
+        }
     }
 }

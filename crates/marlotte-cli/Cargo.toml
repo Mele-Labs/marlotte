@@ -29,5 +29,6 @@ tokio = { version = "1", default-features = false, features = ["macros", "rt", "
 [dev-dependencies]
 marlotte-engine = { path = "../marlotte-engine" }
 marlotte-engined = { path = "../marlotte-engined" }
+rusqlite = { version = "0.32", default-features = false, features = ["bundled"] }
 tempfile = { version = "3", default-features = false }
 tokio = { version = "1", default-features = false, features = ["net", "sync"] }
