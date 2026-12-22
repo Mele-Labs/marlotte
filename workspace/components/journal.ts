@@ -72,6 +72,8 @@ export type JournalView =
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
+      past?: { judgments: { title:string; text:string; remaining:string[] }[]
+        rows: { seq:number; recorded:string; title:string; replaced:boolean; lines:string[]; evidence:string[] }[] } | null
       visuals?: {ticket:string; title:string; seq:number; journal:number; kind:'image'|'video'}[]
       handoff?: Source & { from: string; next: string; inFlight: string[]; questions: string[] }
       omitted: number
@@ -647,6 +649,20 @@ function decided(list: Ruling[], shared: string): string {
     ${earlier.length ? `<details><summary>${earlier.length} earlier decision${earlier.length === 1 ? '' : 's'}</summary>
       ${earlier.map(d => ruling(d, shared)).join('')}</details>` : ''}
   </section>`
+}
+
+function pastRecord(v: Ready): string {
+  if (v.past === undefined) return ''
+  if (!v.past || v.lost || v.partial) return '<p role="status">Full history unavailable. Check the connection and refresh.</p>'
+  const { judgments, rows } = v.past
+  return `<section data-past-record>
+    ${judgments.map(j => `<h2>${e(j.title)}</h2><p>${e(j.text)}</p>${j.remaining.map(x => `<p><strong>Left open</strong> · ${e(x)}</p>`).join('')}`).join('')}
+    <details><summary>History and evidence · ${rows.length} entries</summary>
+      <ol>${rows.map(r => `<li><strong>${e(r.title)}</strong>${r.replaced ? ' · Replaced' : ''}
+        <small>#${r.seq} · ${e(when(r.recorded))}</small>
+        ${r.lines.map(x => '<p>' + e(x) + '</p>').join('')}
+        ${r.evidence.map(x => '<small>' + e(x) + '</small>').join('')}</li>`).join('')}</ol>
+    </details></section>`
 }
 
 function visuals(v:Ready):string {
@@ -1242,10 +1258,11 @@ export function journalHTML(v: JournalView | null): string {
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
         ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+      ${pastRecord(v)}
       ${visuals(v)}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
-      ${open.length && !inline ? '' : requests}
+      ${open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>

@@ -189,6 +189,7 @@ if (journaling) {
   // main reads this for every journal build. A bridge build writes its pins once the
   // bundle exists, so one that stops early has no file here and refuses to open.
   if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
+  emit('past-voyages.cjs', read(desktop + '/past-voyages.cjs'))
   emit('journal.cjs', read(desktop + '/journal.cjs'))
   emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))

@@ -93,22 +93,23 @@ function entry(x) {
     text(x.caller, 200) && text(x.occurred_at, 64) && text(x.recorded_at, 64) &&
     maybe(x.supersedes, 128) && list(x.refs, 64))
   for (const r of x.refs ?? [])
-    need(['commit', 'branch', 'file', 'pr', 'url'].includes(r.kind) && text(r.id, 2048) &&
+    need(['commit', 'branch', 'file', 'pr', 'url', 'request', 'receipt'].includes(r.kind) && text(r.id, 2048) &&
       (r.sha256 === undefined || /^[0-9a-f]{64}$/.test(r.sha256)))
   return x
 }
 
 async function entries(binding, voyage) {
-  const all = []
+  const all = [], pages = []
   let after
   do {
     const page = await send(binding, 'voyage.entries', { voyage, limit: PAGE, ...(after === undefined ? {} : { after }) })
     need(Array.isArray(page.entries) && page.entries.length <= PAGE)
+    pages.push(page)
     all.push(...page.entries.map(entry))
     need(page.next_after === undefined || (Number.isSafeInteger(page.next_after) && page.next_after > (after ?? -1)))
     after = page.next_after
   } while (after !== undefined && all.length < MAX_ENTRIES)
-  return { all, partial: after !== undefined }
+  return { all, pages, partial: after !== undefined }
 }
 
 // Whether a recorded file still has the bytes it was recorded with. Only files
@@ -320,6 +321,40 @@ const consistent = new WeakMap()
 const consistentReports = new WeakSet()
 const checkArchives = new WeakMap()
 const messageSteps = new WeakSet()
+// Reuse the observer's read. Only display text crosses to the renderer.
+// Never derive a destination or runnable action from a historical reference.
+function pastRecord(slug, brief, pages) {
+  const detail = require('./past-voyages.cjs').detail(slug, { brief, pages })
+  if (!detail.record.complete) return null
+  const judgments = [], rows = []
+  for (const { seq, kind, body: b, refs, replaced_by, recorded } of detail.entries) {
+    let title = 'Journal entry', lines = []
+    switch (kind) {
+      case 'voyage': title = 'Voyage · ' + b.status; lines = [b.title]; break
+      case 'plan': title = 'Plan · Revision ' + b.revision; lines = b.steps.map(s => s.title); break
+      case 'assignment': title = 'Assigned to ' + b.holder.role; lines = [b.step]; break
+      case 'decision': title = 'Decision · ' + b.status; lines = [b.question, b.resolution]; break
+      case 'verification': title = 'Check · exit ' + b.exit_code; lines = [b.command, b.candidate]; break
+      case 'handback': title = 'Work returned'; lines = [b.outcome, ...b.claims]; break
+      case 'handoff': title = 'Handoff'; lines = [...b.in_flight, b.next, ...b.questions]; break
+      case 'return': title = 'Returned for changes'; lines = [b.reason]; break
+      case 'acceptance':
+        title = b.assignment ? 'Assignment accepted' : 'Voyage accepted'
+        lines = [b.judgment, ...b.residual]
+        if (!replaced_by.length) judgments.push({ title, text: b.judgment, remaining: b.residual })
+        break
+    }
+    const evidence = refs.map(r => {
+      if (r.kind === 'file') return r.id.split('/').at(-1)
+      if (r.kind === 'commit' && /^[0-9a-f]{40}$/.test(r.id)) return 'Commit ' + r.id.slice(0, 8)
+      const pr = r.kind === 'pr' && r.exact && /^https:\/\/github[.]com\/([a-z0-9_.-]+\/[a-z0-9_.-]+)\/pull\/([0-9]+)$/i.exec(r.id)
+      return pr ? pr[1] + ' PR #' + pr[2] : r.kind + ' reference'
+    })
+    rows.push({ seq, recorded, title, replaced: !!replaced_by.length, lines: lines.filter(Boolean), evidence })
+  }
+  return { rows, judgments }
+}
+
 async function observe(binding, check, chosen, proof) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -331,6 +366,13 @@ async function observe(binding, check, chosen, proof) {
   const v = summary(brief.voyage)
   const result = { state:'ready', ...fold(v, brief, journal, check) }
   const all = journal.all
+  if (v.status === 'done' || v.status === 'archived') {
+    result.past = null
+    if (!journal.partial && mark(chosen) === mark(v) && chosen.status === v.status) {
+      try { result.past = pastRecord(v.slug, brief, journal.pages) }
+      catch { /* Never let an unreadable historical entry block navigation. */ }
+    }
+  }
   if (binding.visuals && !journal.partial && mark(chosen)===mark(v) &&
       all.length===brief.voyage.entries && all.at(-1)?.seq===v.through)
     result.visuals=require('./visual-evidence.cjs').list(binding,v.slug,all)
@@ -783,8 +825,8 @@ async function open(pkg, handle, broadcast, options = {}) {
     const observation = proof?.project(view)
     if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
-      return {journal:{...journal,localChange:preview.data}}
-    return {journal}
+      journal = {...journal,localChange:preview.data}
+    return {journal:require('./past-voyages.cjs').display(journal)}
   })
   // Show another listed Voyage, in place.
   handle('journal-choose', async (sender, slug) => {

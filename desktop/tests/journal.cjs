@@ -1479,3 +1479,34 @@ test('long descriptions in earlier assignments still open',async()=>{
   const {read}=await opened()
   assert.ok(read().journal.earlier.some(x=>x.title===step))
 })
+
+test('historical overviews and past rail rows apply the same privacy filtering before IPC', async () => {
+  const title = 'Past --password "long private phrase"'
+  const closed = {...summary, title, status:'done'}
+  const updated = entries.map(x => x === r1check ? {...x,body:{...x.body,command:'Bearer xy'},
+    refs:[{kind:'request',id:'req_1'},{kind:'receipt',id:'rc_1'},{kind:'url',id:'https://example.org/a?credential=private'}]} :
+    x === r1accept ? {...x,body:{...x.body,judgment:title}} : x)
+  fixture({voyages:[closed],brief:{...brief,voyage:closed,handoff:{...brief.handoff,next:title}},entries:updated})
+  mode('')
+  const {read} = await opened()
+  const {journal:v}=read()
+  assert.equal(v.state,'ready')
+  assert.doesNotMatch(JSON.stringify(v),/private phrase|credential=private|Bearer xy/)
+  assert.match(v.voyage.title,/hidden/)
+  assert.match(v.voyages[0].title,/hidden/)
+  assert.deepEqual(v.steps[0].assignment.checks[0].refs.map(r=>r.kind),['request','receipt','url'])
+  assert.equal(v.steps[0].assignment.checks[0].refs[2].id,'https://example.org/a')
+})
+
+test('a historical title is redacted independently of the exact Voyage selection key',async()=>{
+  const slug = 'sk-rehearsal'
+  const closed = {...summary, voyage:slug, title:'Bearer xy', status:'done'}
+  fixture({voyages:[summary,closed], briefs:{[slug]:{...brief,voyage:closed}}})
+  mode('')
+  const {read,handlers} = await opened()
+  const row=read().journal.voyages[1]
+  assert.equal(row.slug,slug)
+  assert.doesNotMatch(row.title,/Bearer xy/)
+  assert.equal(await handlers['journal-choose'](null,row.slug),true)
+  assert.equal(read().journal.voyage.slug,slug)
+})

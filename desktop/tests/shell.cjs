@@ -665,3 +665,23 @@ test('Review: each step with evidence, its receipts, a button to the step; Accep
   assert.match(empty, /No evidence recorded yet\./)
   assert.doesNotMatch(empty, /data-reviews/)
 })
+
+test('historical evidence is inert text and stale judgments are hidden', () => {
+  const past = {
+    judgments: [{title:'Assignment accepted',text:'Reviewed this assignment',remaining:['Restart pending']}],
+    rows:[{ seq:41, recorded:at, title:'Decision', replaced:true, lines:['<img src=x>'], evidence:['example PR #3'] }],
+  }
+  const voyage = { ...view().voyage, status:'done' }
+  const html = journalHTML(view({ voyage, past }))
+  assert.match(html, /Reviewed this assignment/)
+  assert.match(html, /Restart pending/)
+  assert.match(html, /Replaced/)
+  assert.match(html, /example PR #3/)
+  assert.doesNotMatch(html, /<img src=x>/)
+  assert.match(html, /&lt;img/)
+  for (const patch of [{partial:true},{lost:true},{past:null}]) {
+    const stale = journalHTML(view({voyage,past,...patch}))
+    assert.doesNotMatch(stale, /Reviewed this assignment|Restart pending|example PR #3/)
+    assert.match(stale,/Full history unavailable/)
+  }
+})

@@ -302,4 +302,28 @@ function detail(slug, { summary: listed, brief, pages }) {
   }
 }
 
-module.exports = { index, detail, PAGE, MAX_ENTRIES }
+// The ordinary overview and rail accompany the past record over IPC. Apply
+// the same display rules without altering the main process's journal or pins.
+function historicalDisplay(value) {
+  if (typeof value === 'string') return clean(value.replace(/(https?:\/\/[^?#\s]*)\?[^\s]*/gi, '$1'))
+  if (Array.isArray(value)) return value.map(historicalDisplay)
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k,v]) => {
+      // Journal routing keys are already validated by main. A reference id,
+      // unlike a step id, can contain a private path or signed URL.
+      const route = typeof v === 'string' && (
+        (k === 'slug' && SLUG.test(v)) || (k === 'scope' && SCOPE.test(v)) ||
+        (k === 'entry' && ID.test(v)) ||
+        ((k === 'step' || (k === 'id' && !value.kind && value.status)) && SLUG.test(v)))
+      return [k, route ? v : historicalDisplay(v)]
+    }))
+  }
+  return value
+}
+function display(journal) {
+  const historical = row => row?.status === 'done' || row?.status === 'archived'
+  const {voyages, ...rest} = journal
+  return { ...(historical(rest.voyage) ? historicalDisplay(rest) : rest),
+    ...(voyages ? { voyages: voyages.map(row => historical(row) ? historicalDisplay(row) : row) } : {}) }
+}
+module.exports = { index, detail, PAGE, MAX_ENTRIES, display }
