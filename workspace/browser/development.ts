@@ -1238,6 +1238,48 @@ type Port = {
   changed(fn: () => void): () => void
   dismissed(fn: (reason: string) => void): () => void
 }
+// Keep the Ship's search local and the input intact when the journal changes.
+// An archived Voyage may never have finished. Never infer completion from age.
+function pastLibrary() {
+  const el = document.createElement('details')
+  el.dataset.pastLibrary = ''
+  el.innerHTML = '<summary>Past Voyages</summary><input type="search" aria-label="Search past Voyages" placeholder="Search by Voyage or Mission"><div data-past-results></div>'
+  const input = el.querySelector('input')!
+  const results = el.querySelector<HTMLElement>('[data-past-results]')!
+  input.maxLength = 160
+  let view: JournalView | null = null
+  let rendered = ''
+  function draw() {
+    if (!el.open) { results.replaceChildren(); rendered = ''; return }
+    const ready = view?.state === 'ready' && !view.lost
+    const past = ready ? (view?.voyages ?? []).filter(v => v.status === 'done' || v.status === 'archived') : []
+    const terms = input.value.trim().toLowerCase().split(/\s+/)
+    const found = past.filter(v => {
+      const label = [v.title, v.slug, missionOf(v.scope)].join(' ').toLowerCase()
+      return terms.every(term => label.includes(term))
+    })
+    const signature = JSON.stringify([ready, past.length, found.map(v => [v.slug, v.title, v.scope, v.status, v.recorded])])
+    if (signature === rendered) return
+    rendered = signature
+    const focus = results.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.slug : null
+    const buttons = found.map(v => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.slug = v.slug
+      button.dataset.voyageRow = ''
+      const scope = missionOf(v.scope) ?? (v.scope === 'ship' ? 'Ship' : '')
+      button.innerHTML = voyageRow(v, [v.status === 'done' ? 'Completed' : 'Archived', scope].filter(Boolean).join(' · '))
+      return button
+    })
+    if (buttons.length) results.replaceChildren(...buttons)
+    else results.textContent = !ready ? 'Reconnect to see past Voyages.' : past.length ? 'No matching Voyages.' : 'No past Voyages recorded.'
+    if (focus) (buttons.find(b => b.dataset.slug === focus) ?? input).focus({ preventScroll: true })
+  }
+  input.oninput = draw
+  el.ontoggle = draw
+  return { el, update(next: JournalView | null) { view = next; draw() } }
+}
+
 function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: Port }).offlineVoyage
   if (!port) return
@@ -1318,6 +1360,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   crewPage.innerHTML = '<summary>Voyage report · Read only</summary><h3></h3>'
   const brief = document.createElement('div')
   brief.dataset.homeBrief = ''
+  const library = pastLibrary()
   if (port.buildPlan) {
     home.classList.add('build-home')
     const title = get('[data-home-heading]')
@@ -1369,7 +1412,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       title.tabIndex = -1
       hero.querySelector('[data-home-title]')!.prepend(title)
       home.classList.add('home-brief')
-      home.append(hero, brief, notes)
+      home.append(hero, library.el, brief, notes)
     } else {
       const columns = document.createElement('div')
       columns.className = 'home-columns'
@@ -1544,6 +1587,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     // A row for the Voyage shown opens it; any other is chosen first.
     const openListed = (slug: string) => lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug)
+    library.el.onclick = event => {
+      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-voyage-row]:enabled')
+      if (row?.dataset.slug) void openListed(row.dataset.slug)
+    }
     // Back to Home by its own path, which saves first, then to the Mission it left.
     const backHome = async (id: string) => {
       await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
@@ -1885,6 +1932,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         lastView = view
         voyageTitle = journalTitle(view)
         redraw(brief, homeHTML(view, shownMission(view)))
+        library.update(view)
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
         if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
         menu.hidden = false
