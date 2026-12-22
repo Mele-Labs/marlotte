@@ -169,3 +169,22 @@ test('the empty decision sheet closes on shutdown', async () => {
   await menu.at(-1).click()
   assert.equal(f.prompts[0].signal.aborted, true)
 })
+
+test('the atomic permission dialog refuses an old addon that ignored the requested mode', async () => {
+  const {window} = setup()
+  const answers = [], shown = []
+  const native = {
+    prepare() {}, matches:()=>true,
+    reviewLimits:async role=>({role,ship:'fixture',ticket:12,remaining:11}),
+    answerLimits:async (...args)=>answers.push(args),
+  }
+  const runtime = connect({crew:{ship:'fixture',atomicPreview:true}},native,async (_,opts)=>{
+    shown.push(opts)
+    return {response:1}
+  },{checkPlan(){}})
+  await runtime.menu(()=>window).submenu.find(x=>x.label==='Limit test Engineer…').click()
+  assert.deepEqual(answers,[[12,false]])
+  assert.equal(shown.length,1)
+  assert.doesNotMatch(shown[0].detail ?? '',/apply together/)
+  assert.deepEqual(shown[0].buttons,['OK'])
+})

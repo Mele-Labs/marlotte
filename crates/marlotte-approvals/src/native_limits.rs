@@ -11,9 +11,14 @@ pub struct Limits {
     id: String,
     applied: usize,
     changes: Vec<RosterRule>,
+    atomic: Option<(String, serde_json::Value)>,
 }
 
 impl Limits {
+    pub fn atomic(&self) -> bool {
+        self.atomic.is_some()
+    }
+
     pub fn remaining(&self) -> usize {
         self.changes.len() - self.applied
     }
@@ -86,6 +91,7 @@ impl Window {
             id: row.role.id.clone(),
             applied: rules.len(),
             changes,
+            atomic: None,
         })
     }
 
@@ -108,9 +114,24 @@ impl Window {
     /// broaden or retry automatically. Reopen to inspect any surviving prefix.
     pub async fn apply_limits(
         &self,
-        plan: Limits,
+        plan: &Limits,
         check: impl Fn() -> Result<(), Outcome>,
     ) -> Result<(), Outcome> {
+        if let Some((pin, expected)) = &plan.atomic {
+            let key = format!("messaging-limit-{}-{pin}", plan.id);
+            check()?;
+            let (result, receipt) = self
+                .client
+                .call::<atomic::Confirm>(&serde_json::json!({"role":plan.id,"pin":pin}), Some(key))
+                .await?;
+            if !receipt.starts_with("rc_")
+                || result["role"] != plan.id
+                || &result["first_binding"] != expected
+            {
+                return Err(Outcome::Unknown);
+            }
+            return Ok(());
+        }
         for (index, rule) in plan.changes.iter().enumerate().skip(plan.applied) {
             let current = self.restrictions(plan.role).await?;
             if current.id != plan.id || current.applied != index || current.changes != plan.changes
@@ -160,3 +181,5 @@ impl Window {
         Ok(())
     }
 }
+
+mod atomic;

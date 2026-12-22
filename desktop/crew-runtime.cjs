@@ -267,9 +267,11 @@ function connect(journal, native, show = (win, options) => require('electron').d
   // Only the disposable native addon supplies these methods. There is no
   // renderer route and no way to edit or remove an existing permission.
   const limit = (role,label) => async (win, valid, signal) => {
-    const plan = await native.reviewLimits(role)
+    const atomic = cfg.atomicPreview === true
+    const plan = await native.reviewLimits(role,atomic)
     let submitted = false
     try {
+      if ((plan.atomic === true) !== atomic) throw Error('Permission preview unavailable')
       if (!valid() || plan.ship !== ship || plan.role !== role || !Number.isSafeInteger(plan.ticket) ||
           plan.ticket < 1 || !Number.isInteger(plan.remaining) || plan.remaining < 0 ||
           plan.remaining > (role === 'engineer' ? 11 : 12)) return 'dismissed'
@@ -280,7 +282,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       const answer = await display(win, {
         message:'Limit the test ' + label + ' role to messaging?',
         detail:'This records ' + plan.remaining + ' standing restrictions on the disposable Ship. They apply to future holders too. ' +
-          'If interrupted, restrictions already recorded stay in place. ' +
+          (atomic ? 'All changes apply together or none do. ' : 'If interrupted, restrictions already recorded stay in place. ') +
           'Assigning a session still requires separate approval.',
         buttons:['Cancel','Limit to messaging'],defaultId:0,cancelId:0,signal,
       })
@@ -295,8 +297,29 @@ function connect(journal, native, show = (win, options) => require('electron').d
         if (!submitted) return 'cancelled'
         result = 'recheck'
       }
+      if (atomic && typeof result === 'string' && /^retry:[1-9][0-9]{0,9}$/.test(result)) {
+        const retry = Number(result.slice(6))
+        let used = false
+        try {
+          if (!valid()) return 'dismissed'
+          const choice = await display(win,{
+            message:'Could not confirm the test restrictions for ' + label + '.',
+            detail:'Retry the same change? If it already succeeded, the Engine returns the original receipt. Otherwise it checks the role again before applying it.',
+            buttons:['Leave unconfirmed','Retry same change'],defaultId:0,cancelId:0,signal,
+          })
+          if (!valid() || choice?.response !== 1) return 'cancelled'
+          result = await submit(() => {
+            used = true
+            return native.answerLimits(retry,true)
+          })
+        } finally {
+          if (!used) await native.answerLimits(retry,false)
+        }
+      }
       if (valid()) await display(win,{
         message:result === 'restricted' ? 'Test restrictions recorded. No session assigned.'
+          : atomic && result === 'refused' ? 'The Engine refused this change. No restrictions were applied.'
+          : atomic ? 'Could not confirm the change. Check the test role before continuing.'
           : 'Some test restrictions may have been recorded. Open Crew → Limit test ' + label + ' to review the remaining changes.',
         buttons:['OK'],signal,
       })

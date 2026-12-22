@@ -8,10 +8,11 @@ const electron = process.versions.electron ? require('electron') : null
 const main = name => require('../../../desktop/' + name + '.cjs')
 
 async function run() {
-  const { rows, catalogue, binary } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  const { rows, catalogue, binary, atomic } = JSON.parse(fs.readFileSync(0, 'utf8'))
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
+  let dropped, replayed, corrupt, race, childPipe
   let alterRoster, moveRepo, committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
@@ -21,7 +22,28 @@ async function run() {
     assert.equal(v,1)
     calls.push(op)
     if (dispatch) {
-      let body = await dispatch(Buffer.concat(chunks).toString())
+      const line = Buffer.concat(chunks).toString()
+      if (race && op === 'authority.limit_to_messaging') {
+        childPipe.write('claim-during-confirm\n')
+        race = false
+      }
+      let body = await dispatch(line)
+      if (corrupt && op === 'authority.preview_messaging_limit') {
+        const changed = JSON.parse(body)
+        changed.result.proposal.after[0].delegable = true
+        body = JSON.stringify(changed)
+        corrupt = false
+      }
+      if (dropped && op === 'authority.limit_to_messaging') {
+        assert.deepEqual(JSON.parse(line),JSON.parse(dropped.line))
+        assert.deepEqual(JSON.parse(body),JSON.parse(dropped.body))
+        replayed = true
+      }
+      if (lose && op === 'authority.limit_to_messaging') {
+        dropped = {line, body}
+        lose = false
+        return res.destroy()
+      }
       if (op === 'crew.roster' && alterRoster) {
         const reply = JSON.parse(body)
         alterRoster(reply.result.roles)
@@ -79,7 +101,7 @@ async function run() {
     const window = () => Object.assign(new EventEmitter(),{isDestroyed:()=>false})
     win = electron ? new electron.BrowserWindow({show:false,webPreferences:{sandbox:true}})
       : Object.assign(window(),{webContents:window()})
-    runtime = main('crew-runtime').connect({home,repo,state:pinned.state,crew:{ship,...pinned}},native,
+    runtime = main('crew-runtime').connect({home,repo,state:pinned.state,crew:{ship,...pinned,atomicPreview:atomic}},native,
       async (_,opts)=>{shown.push(opts);return {response:respond?.(opts) ?? 0}})
     const template = runtime.menu(()=>win)
     const label = 'Crew connections…'
@@ -101,8 +123,9 @@ async function run() {
     // Drive both initial claims through the menu against the same test Engine
     // that then exchanges a review and rejects the superseded session.
     const child = require('node:child_process').spawn(binary,
-      ['first_pair_can_exchange_a_review_after_restriction_through_dispatch','--nocapture','--test-threads=1'],
-      {env:{MARLOTTE_MENU_PIPE:'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:20000})
+      [atomic ? 'an_owner_menu_limits_and_binds_both_roles' : 'first_pair_can_exchange_a_review_after_restriction_through_dispatch','--nocapture','--test-threads=1'],
+      {env:{MARLOTTE_MENU_PIPE:'1',MARLOTTE_LIMIT_MENU:'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:20000})
+    childPipe = child.stdin
     const exited = once(child,'exit')
     const lines = require('node:readline').createInterface({input:child.stdout})[Symbol.asyncIterator]()
     async function next(prefix) {
@@ -119,7 +142,57 @@ async function run() {
       }
       for (const [role,title,count] of [['first-mate','First mate',12],['engineer','Engineer',11]]) {
         assert.equal(await next('LIMIT '),role)
-        const limit = template.submenu.find(i=>i.label==='Limit test '+title+'…').click
+        const entry = template.submenu.find(i=>i.label==='Limit test '+title+'…')
+        let limit = entry.click
+        if (electron && atomic) {
+          let pending
+          const invoke = limit
+          const menu = electron.Menu.buildFromTemplate([{...entry, click:()=>{pending=invoke()}}])
+          limit = () => { pending=undefined; menu.items[0].click({},win); assert.ok(pending); return pending }
+        }
+        if (atomic) {
+          const write = 'authority.limit_to_messaging'
+          calls.length = 0
+          respond = () => 0
+          await limit()
+          assert.equal(shown.at(-1).defaultId,0)
+          assert.match(shown.at(-1).detail,/All changes apply together/)
+          assert.ok(!calls.includes(write))
+          respond = opts=>opts.buttons[1] === 'Limit to messaging' ? 1 : 0
+          corrupt = true
+          await limit()
+          assert.ok(!corrupt && !calls.includes(write))
+          if (role === 'engineer') {
+            race = true
+            await limit()
+            assert.match(shown.at(-1).message,/Engine refused/)
+            const call = async (op,input,key) => JSON.parse(await dispatch(JSON.stringify({op,v:1,input,idempotency_key:key})))
+            const {result:{requests:[card]}} = await call('authority.requests',{state:'pending'})
+            const declined = await call('authority.decide',{request:card.request,answer:'declined'},'owner-card-'+card.request)
+            assert.equal(declined.result.state,'declined')
+          }
+          lose = true
+          replayed = false
+          respond = opts => {
+            if (opts.buttons[1] === 'Retry same change') {
+              assert.equal(opts.defaultId,0)
+              assert.equal(opts.cancelId,0)
+              return role === 'first-mate' ? 1 : 0
+            }
+            return opts.buttons[1] === 'Limit to messaging' ? 1 : 0
+          }
+          await limit()
+          assert.ok(dropped)
+          assert.equal(replayed,role==='first-mate')
+          if (replayed) assert.match(shown.at(-1).message,/restrictions recorded/)
+          else assert.match(shown.at(-1).message,/Could not confirm/)
+          dropped = undefined
+          assert.equal(calls.filter(x=>x===write).length,2)
+          assert.ok(!calls.includes('authority.grant'))
+          console.log('PASS atomic menu',role,role==='engineer'?'claim race':'lost receipt')
+          child.stdin.write('advance\n')
+          continue
+        }
         calls.length = 0
         respond = () => 0
         await limit()
@@ -197,9 +270,14 @@ async function run() {
         console.log('PASS Engine approval and fresh-process receipt',role,lose?'after dropped reply':'')
         child.stdin.write('advance\n')
       }
+      if (atomic) {
+        const done = JSON.parse(await next('DONE '))
+        assert.deepEqual(done.roles.map(r=>r.name),['first-mate','engineer'])
+        for (const role of done.roles) assert.deepEqual(role.allowed,[{capability:'threads',scope:'ship:fixture',mode:'automatic'}])
+      }
       await next('test result: ok. 1 passed')
       assert.equal((await exited)[0],0)
-      console.log('PASS same-store Voyage request, reply, replacement and stale session refusal')
+      console.log(atomic ? 'PASS atomic roles messaging only' : 'PASS same-store Voyage request, reply, replacement and stale session refusal')
     } finally {
       child.stdin.end()
       if (child.exitCode === null) child.kill()

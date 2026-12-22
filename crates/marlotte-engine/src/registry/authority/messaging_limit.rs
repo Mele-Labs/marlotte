@@ -173,7 +173,7 @@ impl Fixture {
     }
 
     fn register(&self, name: &str) -> String {
-        let input = json!({"scope":{"ship":SHIP},"role":name,"title":format!("Title of {name}")});
+        let input = json!({"scope":{"ship":SHIP},"role":name,"title":match name { FIRST_MATE => "First mate", "engineer" => "Engineer", _ => name }});
         self.ok(&self.owner, "crew.register", input, &format!("register-{name}"))["role"].as_str().unwrap().to_owned()
     }
 

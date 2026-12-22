@@ -48,11 +48,17 @@ if args.bridge or args.electron:
     binary, = [r['executable'] for r in map(json.loads, artifacts.splitlines())
                if r.get('executable') and r['target']['name'] == 'marlotte_engine']
     def run_menu(command, environment, runtime):
+        for atomic in (False, True):
+            check_menu(command, environment, runtime, atomic)
+
+    def check_menu(command, environment, runtime, atomic):
         run = subprocess.run([*command, smoke / 'connections.cjs'], cwd=root, env=environment,
                              stdout=subprocess.PIPE, timeout=30, text=True,
-                             input=json.dumps(dict(rows=rows, catalogue=catalogue, binary=binary)))
+                             input=json.dumps(dict(rows=rows, catalogue=catalogue, binary=binary, atomic=atomic)))
         print(run.stdout, end='')
         run.check_returncode()
+        if atomic and run.stdout.splitlines().count('PASS atomic roles messaging only') != 1:
+            raise SystemExit(f'{runtime} did not check the atomic menu')
         if run.stdout.splitlines().count(f'PASS connections {runtime} complete') != 1:
             raise SystemExit(f'{runtime} menu check did not finish')
 
