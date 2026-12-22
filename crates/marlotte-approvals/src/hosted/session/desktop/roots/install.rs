@@ -1,0 +1,200 @@
+//! Desktop pilot installation. No discovery via HOME, environment override,
+//! renderer input or fallback to the daily Engine. A test build can address
+//! only its disposable fixture, never the dogfood installation.
+use super::{identity, require, storage, Approvals, Outcome};
+use marlotte_engine_client::EngineClient;
+use rustix::fs::{mkdirat, open, openat, Mode, OFlags};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+#[cfg(any(test, feature = "disposable-desktop"))]
+pub(super) const TEMP: &str = if cfg!(target_os = "macos") {
+    "/private/tmp"
+} else {
+    "/tmp"
+};
+
+fn dogfood(home: &Path) -> bool {
+    let Some(user) = home.ancestors().nth(4) else {
+        return false;
+    };
+    user.parent() == Some(Path::new("/Users"))
+        && user
+            .join("Library/Application Support/Marlotte Dogfood/Fleet")
+            .as_os_str()
+            == home.as_os_str()
+}
+
+pub(super) fn target(home: &Path, ship: &str, repo: &Path) -> Result<(), Outcome> {
+    require(
+        !ship.is_empty()
+            && ship.len() <= 64
+            && !ship.starts_with('-')
+            && ship
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+    )?;
+    #[cfg(not(any(test, feature = "disposable-desktop")))]
+    require(dogfood(home))?;
+    #[cfg(any(test, feature = "disposable-desktop"))]
+    {
+        let base = home.parent().ok_or(Outcome::Storage)?;
+        require(
+            !dogfood(home)
+                && base.parent() == Some(Path::new(TEMP))
+                && base
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("d21-crew-"))
+                && base.join("fixture").as_os_str() == home.as_os_str()
+                && repo.starts_with(base),
+        )?;
+    }
+    // The checkout cannot contain App Support data, or lie inside it.
+    require(
+        repo.is_absolute()
+            && !repo.components().any(|c| {
+                c.as_os_str()
+                    .as_encoded_bytes()
+                    .eq_ignore_ascii_case(b"Application Support")
+            }),
+    )?;
+    let base = home.parent().ok_or(Outcome::Storage)?;
+    require(!base.starts_with(repo) && !repo.starts_with(home))?;
+    identity(base, false)?;
+    identity(home, true)?;
+    identity(repo, false)?;
+    for suffix in [".crew-hosts", ".crew-worktrees"] {
+        let path = PathBuf::from(format!(
+            "{}{suffix}",
+            home.to_str().ok_or(Outcome::Storage)?
+        ));
+        require(!repo.starts_with(&path) && !path.starts_with(repo))?;
+    }
+    Ok(())
+}
+
+const DIR: OFlags = OFlags::RDONLY
+    .union(OFlags::DIRECTORY)
+    .union(OFlags::NOFOLLOW)
+    .union(OFlags::CLOEXEC);
+
+fn present(path: &Path) -> Result<bool, Outcome> {
+    match path.symlink_metadata() {
+        Ok(_) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(Outcome::Storage),
+    }
+}
+
+fn create(parent: &File, name: &str, shared: bool) -> Result<File, Outcome> {
+    match mkdirat(parent, name, Mode::RWXU) {
+        Ok(()) => parent.sync_all().map_err(storage)?,
+        Err(rustix::io::Errno::EXIST) if shared => (),
+        Err(e) => return Err(storage(e)),
+    }
+    let child = File::from(openat(parent, name, DIR, Mode::empty()).map_err(storage)?);
+    crate::attempts::checked(&child, true)?;
+    Ok(child)
+}
+
+impl Approvals {
+    /// Explicit trusted setup only. An existing Ship on either side must
+    /// never be silently repaired, cleared or enrolled again.
+    pub fn install_desktop(
+        client: EngineClient,
+        ship: String,
+        repo: &Path,
+    ) -> Result<Arc<Self>, Outcome> {
+        let home = client.home();
+        target(home, &ship, repo)?;
+        let base = home.parent().ok_or(Outcome::Storage)?;
+        let parent = File::from(open(base, DIR, Mode::empty()).map_err(storage)?);
+        let name = home
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or(Outcome::Storage)?;
+        let hosts = format!("{name}.crew-hosts");
+        let work = format!("{name}.crew-worktrees");
+        for root in [&hosts, &work] {
+            let path = base.join(root);
+            if present(&path)? {
+                identity(&path, true)?;
+                require(!present(&path.join(&ship))?)?;
+            }
+        }
+        let h = create(&parent, &hosts, true)?;
+        let w = create(&parent, &work, true)?;
+        let _host = create(&h, &ship, false)?;
+        let _tree = create(&w, &ship, false)?;
+        Self::enroll_desktop(client, ship, repo)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        os::unix::fs::{symlink, PermissionsExt},
+    };
+
+    #[test]
+    fn only_exact_dogfood_path_qualifies() {
+        let valid = "/Users/someone/Library/Application Support/Marlotte Dogfood/Fleet";
+        assert!(dogfood(Path::new(valid)));
+        for bad in [
+            valid.replace(" Dogfood", ""),
+            valid.replace("Dogfood", "Dogfood copy"),
+            valid.replace("someone", "someone/nested"),
+            format!("{valid}/nested"),
+            valid.replace("Fleet", "../Marlotte/Fleet"),
+        ] {
+            assert!(!dogfood(Path::new(&bad)));
+        }
+    }
+
+    #[test]
+    fn installer_excludes_aliases_and_partial_ships_before_creating_state() {
+        let tmp = tempfile::Builder::new()
+            .prefix("d21-crew-")
+            .tempdir_in(TEMP)
+            .unwrap();
+        let base = tmp.path();
+        let home = base.join("fixture");
+        let repo = base.join("project");
+        let dir = |p: &Path| {
+            fs::create_dir(p).unwrap();
+            fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap()
+        };
+        dir(&home);
+        dir(&repo);
+        let install = |h: &Path, ship: &str, r: &Path| {
+            Approvals::install_desktop(EngineClient::at(h), ship.into(), r)
+        };
+        let hosts = base.join("fixture.crew-hosts");
+        let trees = base.join("fixture.crew-worktrees");
+        let alias = base.join("alias");
+        symlink(&home, &alias).unwrap();
+        assert!(install(&alias, "demo", &repo).is_err());
+        assert!(install(&home, "../bad", &repo).is_err());
+        assert!(install(&home, "demo", &alias).is_err());
+        assert!(!hosts.exists() && !trees.exists());
+        dir(&trees);
+        symlink(base.join("missing"), trees.join("alias")).unwrap();
+        assert!(install(&home, "alias", &repo).is_err());
+        assert!(!hosts.exists());
+        dir(&trees.join("partial"));
+        assert!(install(&home, "partial", &repo).is_err());
+        assert!(!hosts.exists());
+        install(&home, "demo", &repo).unwrap();
+        let marker = hosts.join("demo/desktop-roots-v2");
+        let bytes = fs::read(&marker).unwrap();
+        assert!(install(&home, "demo", &repo).is_err());
+        install(&home, "second", &repo).unwrap();
+        assert_eq!(fs::read(marker).unwrap(), bytes);
+    }
+}

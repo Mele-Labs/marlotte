@@ -1,5 +1,6 @@
 //! Only trusted native installation may provision storage. Launch and resume
 //! compare with that enrollment, even before a new Sitting has its own pins.
+mod install;
 use super::{Approvals, DesktopHost, Outcome, Store};
 use marlotte_engine_client::EngineClient;
 use rustix::fs::{open, openat, Mode, OFlags};
@@ -38,14 +39,7 @@ struct Layout {
 }
 impl Layout {
     fn read(home: &Path, ship: &str, repo: &Path) -> Result<Self, Outcome> {
-        require(
-            !ship.is_empty()
-                && ship.len() <= 64
-                && !ship.starts_with('-')
-                && ship
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
-        )?;
+        install::target(home, ship, repo)?;
         let name = home.to_str().ok_or(Outcome::Storage)?;
         let hosts = PathBuf::from(format!("{name}.crew-hosts"));
         let work = PathBuf::from(format!("{name}.crew-worktrees"));
@@ -123,7 +117,7 @@ impl Approvals {
     /// Offline one-shot setup for a trusted, preselected non-daily Engine.
     /// The caller provides empty private Ship storage. Partial installs need
     /// explicit review. Never adopt an earlier pilot's unpinned recovery data.
-    pub fn enroll_desktop(
+    fn enroll_desktop(
         client: EngineClient,
         ship: String,
         repo: &Path,
@@ -192,7 +186,10 @@ mod tests {
     use std::os::unix::fs::{symlink, PermissionsExt};
     #[test]
     fn only_original_recovery_directories_reopen() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tempfile::Builder::new()
+            .prefix("d21-crew-")
+            .tempdir_in(install::TEMP)
+            .unwrap();
         let base = tmp.path().canonicalize().unwrap();
         let dir = |p: &str| {
             let path = base.join(p);
@@ -200,11 +197,11 @@ mod tests {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
             path
         };
-        let home = dir("engine");
-        dir("engine.crew-hosts");
-        dir("engine.crew-worktrees");
-        let host = dir("engine.crew-hosts/demo");
-        let work = dir("engine.crew-worktrees/demo");
+        let home = dir("fixture");
+        dir("fixture.crew-hosts");
+        dir("fixture.crew-worktrees");
+        let host = dir("fixture.crew-hosts/demo");
+        let work = dir("fixture.crew-worktrees/demo");
         let repo = dir("repo");
         let other = dir("other");
         let install = || Approvals::enroll_desktop(EngineClient::at(&home), "demo".into(), &repo);
@@ -224,7 +221,7 @@ mod tests {
             let path = host.join(name);
             let saved = host.join("saved");
             fs::rename(&path, &saved).unwrap();
-            dir(&format!("engine.crew-hosts/demo/{name}"));
+            dir(&format!("fixture.crew-hosts/demo/{name}"));
             assert!(reopen().is_err());
             assert!(service.verify().is_err());
             fs::remove_dir(&path).unwrap();
