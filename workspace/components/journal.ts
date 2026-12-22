@@ -67,7 +67,7 @@ export type JournalView =
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
-      localChange?: PilotReview & { files?: PilotReview[]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -883,11 +883,29 @@ function recordedCheck(o: NonNullable<Ready['observation']>) {
     history + (o.unavailable ? '' : record) + '</section>'
 }
 
+type ExampleRun = {before:string; after:string} | 'skipped' | null
+const score = (bits:string) => [...bits].filter(bit=>bit==='1').length + ' of 7'
+function exampleHTML(c: NonNullable<Ready['localChange']>) {
+  const cases = ['Current assignment can review','Reassignment hides old work','Revised plan hides the change',
+    'Another Voyage cannot see it','Closed step hides the change','New assignment has its own ID','Review label reflects access']
+  const runs = c.experiments ?? []
+  if (!runs.length && c.behavior===undefined) return ''
+  const latest = [...runs].reverse().find(r=>r && r!=='skipped')
+  const notice = c.behavior===null ? 'Behavior check unavailable.' : c.behavior==='skipped' ? 'Behavior check skipped.' : ''
+  if (!latest || latest==='skipped') return '<p>'+notice+'</p>'
+  const cell = (bit:string) => '<td>'+(bit==='1'?'Pass':'Fail')+'</td>'
+  const heading = (notice?'Last completed test':'Visibility checks') + ' · '+score(latest.after)+' passed'
+  return '<section data-example><h2>'+heading+'</h2><p>'+notice+' Original · '+score(latest.before)+' passed</p>' +
+    '<details><summary>Compare all seven checks</summary><table><thead><tr><th>Requirement</th><th>Original</th><th>Proposed</th></tr></thead><tbody>' +
+    cases.map((name,i)=>'<tr><th scope="row">'+name+'</th>'+cell(latest.before[i])+cell(latest.after[i])+'</tr>').join('') +
+    '</tbody></table></details></section>'
+}
+
 function proposalHTML(c: NonNullable<Ready['localChange']>) {
   if (!c.files) return pilotReviewHTML(c)
   const state = (f:PilotReview) => f.check==='passed' ? 'Syntax passed' : f.check==='failed' ? 'Syntax failed' :
     f.check==='unavailable' ? 'Check unavailable' : 'Unchecked'
-  return '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' private copies' : ' proposed changes') +
+  return exampleHTML(c) + '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' private copies' : ' proposed changes') +
     '</h2>' + c.files.map(f=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
       (c.copy==='saved' ? ' · '+state(f) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
 }
@@ -895,15 +913,24 @@ function proposalHTML(c: NonNullable<Ready['localChange']>) {
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
-  const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>Previous syntax checks · ' + c.runs.length +
-    '</summary><ol>' + c.runs.map(x => '<li>' + e(labels[x]) + '</li>').join('') + '</ol></details>' : ''
+  const combined = c.behavior!==undefined
+  const report = (x:PilotReview['check'],i:number) => {
+    const test = c.experiments?.[i]
+    const status = test===null ? 'Unavailable' : !test || test==='skipped' ? 'Skipped' : score(test.after)+' passed'
+    return '<li>' + (combined ? 'Syntax · '+e(labels[x])+'<br>Visibility · '+status : e(labels[x])) + '</li>'
+  }
+  const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>'+(combined?'Check history · ':'Previous syntax checks · ') + c.runs.length +
+    '</summary><ol>' + c.runs.map(report).join('') + '</ol></details>' : ''
+  const prior = c.experiments?.at(-2)
+  const sameBehavior = c.behavior && c.behavior!=='skipped' && prior && prior!=='skipped' &&
+    prior.before===c.behavior.before && prior.after===c.behavior.after
   const state = c.replay === 'pending' ? 'Waiting for the local check…' :
     c.replay === 'expired' ? 'Can’t confirm the saved inputs. Reopen the review.' :
     c.replay === 'skipped' ? 'Skipped. No new result.' :
-    c.changed ? 'File results changed.' : c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? 'Same result as before.' : 'Result changed.') : ''
+    c.changed ? 'File results changed.' : sameBehavior ? 'Both checks matched the previous run.' : c.runs.length > 1 ? (c.runs.at(-1) === c.runs.at(-2) ? (c.files?'Same syntax results.':'Same result as before.') : 'Result changed.') : ''
   return '<div data-repeat-syntax>' + previous + '<span role="status">' + state + '</span>' +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
-       (c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + '</div>'
+       (combined ? 'Recheck syntax and visibility…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + '</div>'
 }
 
 function changeStatus(v: Ready, s: Step) {
@@ -913,7 +940,7 @@ function changeStatus(v: Ready, s: Step) {
   if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
-  return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
+  return `<p data-local-change>${c.files ? c.files.length+' private copies' : 'Private copy'} · ${text}${c.behavior && c.behavior!=='skipped' ? ' · ' + score(c.behavior.after) + ' visibility checks passed' : c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
 function contact(v: Ready, step?: Step): string {

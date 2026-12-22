@@ -24,7 +24,7 @@ function menu(journal,focused,dialog) {
   let active
   const pick = (win,opts) => dialog.showOpenDialog(win,{...opts,title:'Offline sample · Select review-policy.cjs'})
   const show = (win,opts) => dialog.showMessageBox(win,{...opts,message:'Offline sample · '+opts.message})
-  async function begin(parent,resume) {
+  async function begin(parent,resume,group=false) {
     if (!parent || active || !focused(parent)) return false
     const controller = new AbortController()
     const session = active = {parent,controller}
@@ -36,7 +36,8 @@ function menu(journal,focused,dialog) {
       const work = enrolledReview(journal,choice,{parent,signal:controller.signal,
         current:()=>!parent.isDestroyed(),task:'Review the sample visibility rule'})
       session.work = work
-      const result = await (resume ? work.resume(show,pick,proposal) : work.sample(proposal,pick,show))
+      const result = group ? await work.resume(show,(win,opts)=>dialog.showOpenDialog(win,{...opts,
+        title:'Select policy.cjs, review-key.cjs and status.cjs'}),undefined,3,true) : await (resume ? work.resume(show,pick,proposal) : work.sample(proposal,pick,show))
       return result.status === 'staged'
     } catch {
       if (!controller.signal.aborted && focused(parent)) {
@@ -62,6 +63,7 @@ function menu(journal,focused,dialog) {
       if (win === active?.parent) active.controller.abort()
       else journal.cancelReplay(win.webContents)
     }},
+    {label:'Reopen visibility sample (3 files)…',click:(_,win)=>begin(win,true,true)},
   ]}
 }
 module.exports = {menu,original}

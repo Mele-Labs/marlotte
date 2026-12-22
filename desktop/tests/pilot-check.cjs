@@ -211,3 +211,13 @@ test('reads the whole source or gives no answer', mac, async () => {
   mock.restoreAll()
   assert.equal(await status(source), 'failed')
 })
+
+test('the behavior example refuses substitutions before launching anything',async t=>{
+  const {checkExample}=require('../pilot-check.cjs')
+  const processStart=t.mock.method(cp,'spawn',()=>{throw Error('unexpected launch')})
+  const files=['policy.cjs','review-key.cjs','status.cjs'].map(relative=>({
+    relative,oldText:'module.exports = 1',newText:'module.exports = 2'
+  }))
+  for(const input of [files,[],null,files.slice(1)])await assert.rejects(checkExample(input),/Unexpected example/)
+  assert.equal(processStart.mock.callCount(),0)
+})

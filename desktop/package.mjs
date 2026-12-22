@@ -153,7 +153,7 @@ if (journaling) {
     const ship = 'demo'
     const storage = createRequire(import.meta.url)('./crew-state.cjs').stage({home, repo, ship})
     buildPlan.journal.pilot = {ship,...storage}
-    for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-change',
+    for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
   } else if (CREW_CLAUDE) {

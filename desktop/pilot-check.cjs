@@ -1,5 +1,5 @@
 'use strict'
-// A fixed syntax check for CommonJS (.cjs) source, for the local pilot. Not wired to anything.
+// A fixed syntax check for CommonJS (.cjs) source, for the local pilot. The separate example runner accepts only built-in sample modules.
 //
 //   await checkJavaScript(bytes) -> { status: 'passed' | 'failed' | 'unavailable', sha256 }
 //
@@ -72,9 +72,25 @@ async function parse(bytes) {
   } finally { fs.rmSync(home, { recursive: true, force: true }) }
 }
 
-function run(jsc, line, home) {
+async function checkExample(files) {
+  const {matches,script} = require('./pilot-example.cjs')
+  if (!matches(files)) throw Error('Unexpected example')
+  if (process.platform !== 'darwin') return null
+  const jsc = fs.realpathSync(JSC)
+  if (!jsc.startsWith('/System/')) return null
+  const home = fs.mkdtempSync(join(fs.realpathSync(os.tmpdir()), 'marlotte-check-'))
+  try {
+    const answer = await run(jsc,'',home,script)
+    if (typeof answer!=='string' || !/^[01]{7} [01]{7}$/.test(answer)) return null
+    const [before,after] = answer.split(' ')
+    return Object.freeze({before,after})
+  } catch { return null }
+  finally { fs.rmSync(home, { recursive: true, force: true }) }
+}
+
+function run(jsc, line, home, script=SCRIPT) {
   return new Promise((resolve, reject) => {
-    const child = cp.spawn(SANDBOX, ['-D', 'JSC=' + jsc, '-p', PROFILE, jsc, '--useJIT=false', '-e', SCRIPT],
+    const child = cp.spawn(SANDBOX, ['-D', 'JSC=' + jsc, '-p', PROFILE, jsc, '--useJIT=false', '-e', script],
       { cwd: home, env: { HOME: home, TMPDIR: home }, stdio: ['pipe', 'pipe', 'ignore'] })
     let out = '', over = false
     const stop = () => { over = true; child.kill('SIGKILL') }
@@ -90,4 +106,4 @@ function run(jsc, line, home) {
   })
 }
 
-module.exports = { checkJavaScript }
+module.exports = { checkJavaScript, checkExample }

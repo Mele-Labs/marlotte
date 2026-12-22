@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, assignmentKey, present, expectedPair}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, expectedPair}, recovering) {
   const group = Array.isArray(relative)
   const paths = group ? Array.from(relative) : [relative]
   need(!group || (paths.length >= 2 && paths.length <= 12 && /^[a-f0-9]{64}$/.test(assignmentKey)))
@@ -114,10 +114,18 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, assig
       results.push(Object.freeze({...id,status:'staged',check}))
     }
     const views = results.map(({relative,check},i)=>Object.freeze({relative,oldText:sources[i].text,newText:texts[i],copy:'saved',check}))
-    present?.(pack(views),evidence(saved))
+    let behavior = group && checkExample ? 'skipped' : undefined
+    if (group && checkExample && results.every(r=>r.check==='passed')) {
+      if (await ask('behavior',texts)==='allow-once') {
+        ready()
+        behavior = await checkExample(views)
+      }
+      ready()
+    }
+    present?.(pack(views),evidence(saved),behavior)
     if (!group) return results[0]
     const check = ['failed','unavailable','not-run','passed'].find(state=>results.some(r=>r.check===state))
-    return {status:'staged',check,files:results}
+    return {status:'staged',check,files:results,...(behavior===undefined?{}:{behavior})}
   }
   let used = false
   if (recovering) {

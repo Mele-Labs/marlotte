@@ -231,3 +231,31 @@ test('a new process can reopen a complete group only with fresh decisions', {ski
  assert.deepEqual(checked.actions,refused.actions)
  assert.deepEqual(checked.result,result)
 })
+
+for(const mode of ['denied','stale-deny','stale-allow','stale-check','skip-syntax']){
+ test('behavior approval · '+mode,async t=>{
+  const {opts,checks}=setup(t)
+  const other=path.join(opts.root,'b.cjs')
+  fs.writeFileSync(other,'const item = 1')
+  let ran=0,published=0,asked=0
+  const change=()=>fs.writeFileSync(other,'const item = 3')
+  const turn=select({...opts,relative:['a.cjs','b.cjs'],assignmentKey:'f'.repeat(64),
+    async prompt({kind}){
+      if(kind==='syntax' && mode==='skip-syntax')return 'deny'
+      if(kind!=='behavior')return 'allow-once'
+      asked++
+      if(mode==='stale-deny'||mode==='stale-allow')change()
+      return mode==='stale-deny'||mode==='denied'?'deny':'allow-once'
+    },
+    async checkExample(){ran++;change();return null},
+    present(){published++}
+  })
+  const done=turn.propose([next,'const item = 2'])
+  if(mode.startsWith('stale'))await assert.rejects(done)
+  else assert.equal((await done).behavior,'skipped')
+  assert.equal(published,mode.startsWith('stale')?0:1)
+  assert.equal(asked,mode==='skip-syntax'?0:1)
+  assert.equal(checks.length,mode==='skip-syntax'?0:2)
+  assert.equal(ran,mode==='stale-check'?1:0)
+ })
+}

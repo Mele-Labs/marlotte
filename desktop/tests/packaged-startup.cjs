@@ -165,7 +165,7 @@ test('a build without the bridge starts as before and never asks for the native 
     const plain = pack({}, crew)
     assert.ok(plain.ok, plain.stderr)
     assert.ok(!fs.existsSync(plain.resources))
-    for (const file of ['pilot-menu','pilot-suites','pilot-suite-history','fixture-suites'])
+    for (const file of ['pilot-menu','pilot-example','pilot-suites','pilot-suite-history','fixture-suites'])
       assert.ok(!fs.existsSync(join(plain.src,file+'.cjs')))
     const result = launch(plain.src, built.resources)
     opened(result)

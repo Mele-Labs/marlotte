@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm, expectedProposal}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm, expectedProposal, example}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -59,7 +59,12 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     if (p.changes) {
       if (expectedProposal) throw Error('Single file exercise only')
       const list = p.changes.map(c=>c.relative+'  ·  '+c.after.slice(0,12)).join('\n')
-      if (p.kind === 'syntax') {
+      if (example && p.kind!=='syntax' && !require('./pilot-example.cjs').matches(p.changes))
+        throw Error('Unexpected exercise copies')
+      if (p.kind === 'behavior') {
+        if (!example || !await ask('Test the visibility rule offline?',
+          'Run seven cases against the built-in original and proposed modules. All three files must match the saved example exactly. No network or checkout writes.', 'Test once')) return 'deny'
+      } else if (p.kind === 'syntax') {
         if (!await ask('Check syntax in all '+p.changes.length+' private copies?',
           list+'\n\nParse each file offline with JavaScriptCore. No code runs. Behavior remains untested.', 'Check once')) return 'deny'
       } else {
@@ -107,7 +112,7 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     if (confirm) await confirm()
     return 'allow-once'
   }
-  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,assignmentKey,present,expectedPair})
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,checkExample:example ? require('./pilot-check.cjs').checkExample : undefined,assignmentKey,present,expectedPair})
   async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)

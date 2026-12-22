@@ -83,21 +83,21 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   catch (error) { pin.release(); throw error }
   // Only main can reconstruct a check. Reacquire custody and compare the
   // original pair of file stamps before presenting fresh native decisions.
-  let dialog
+  let dialog,example=false
   function repeat(relative,expectedPair) {
     return async (fresh,confirm) => {
       const held = reserve?.(fresh)
       if (held) fresh.watchWorkspace(held.current)
-      const result = await reopen({parent:options.parent,relative,expectedPair,confirm,
+      const result = await reopen({parent:options.parent,relative,expectedPair,confirm,example,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
         current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog).resume()
       return result.status === 'staged' ? (result.files ? result : result.check) : 'not-run'
     }
   }
   const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,confirm:pin.confirm,
-    present:(change,pair)=>{
+    present:(change,pair,behavior)=>{
       if (pin.current())
-        pin.present(options.parent.webContents,change,signal,repeat(Array.isArray(change)?change.map(c=>c.relative):change.relative,pair))
+        pin.present(options.parent.webContents,change,signal,repeat(Array.isArray(change)?change.map(c=>c.relative):change.relative,pair),behavior)
     },
     current:workspace ? workspace.current : pin.current}
   // A menu click can request the native decision sheet, never approve it.
@@ -157,14 +157,15 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       label:'Review proposed change…',
       click:(_item,parent)=>requestDecision(parent),
     }),
-    resume:(show,showPicker,expectedProposal,count=1)=>once(()=>finish(async ()=>{
+    resume:(show,showPicker,expectedProposal,count=1,exercise=false)=>once(()=>finish(async ()=>{
       dialog = show
+      example=exercise===true && count===3
       if (!workspace) return reopen(bound,show).resume()
       const chosen = await require('./pilot-select.cjs').chooseSource({
         parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal,count
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
-      return reopen({...bound,relative:chosen.relative,expectedProposal},show).resume()
+      return reopen({...bound,relative:chosen.relative,expectedProposal,example},show).resume()
     })),
     // The offline driver owns a one-shot child and its transcript. No path,
     // executable or options can be supplied over the renderer bridge.

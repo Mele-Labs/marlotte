@@ -17,19 +17,21 @@ require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cf
   {head:'a'.repeat(40),branch:'refs/heads/example',linked:true})
 // Count actual parser launches, including any caused by a late dialog reply.
 const cp=require('node:child_process'),spawn=cp.spawn
+const group=process.argv.includes('--group')
+const comparisons=[]
 let checks=0,aborted=false,parses=0
 cp.spawn=(file,...args)=>{
   if(file==='/usr/bin/sandbox-exec') parses++
   return spawn(file,...args)
 }
-dialog.showOpenDialog=async()=>({canceled:false,filePaths:[join(root,'review-policy.cjs')]})
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:group?['policy.cjs','review-key.cjs','status.cjs'].map(x=>join(root,x)):[join(root,'review-policy.cjs')]})
 dialog.showMessageBox=async (_,p)=>{
   if(!p?.message?.startsWith('Offline sample · ')) {
     console.error('Unexpected dialog',p?.message)
     return {response:0}
   }
   const action=p.buttons[1]
-  assert.ok(['Next change','Stage copy once','Review check','Check once'].includes(action))
+  assert.ok(['Next change','Stage copy once','Review check','Check once','Test once'].includes(action))
   if(action==='Check once' && ++checks===3){
     console.log('REPLACE_ASSIGNMENT')
     await new Promise(done=>p.signal.addEventListener('abort',()=>{aborted=true;done()},{once:true}))
@@ -138,12 +140,51 @@ async function drive(win) {
     console.log('EVIDENCE_REPLAYED · modified record refused')
     return
   }
+  let capture, busy=false, frames=0
+  if(group){
+    const folder=join(pkg.base,'frames')
+    fs.mkdirSync(folder)
+    capture=setInterval(async()=>{
+      if(busy)return
+      busy=true
+      try {
+        const image=await wc.capturePage()
+        assert.ok(!image.isEmpty())
+        fs.writeFileSync(join(folder,String(++frames).padStart(5,'0')+'.jpg'),image.toJPEG(92))
+      } finally {busy=false}
+    },125)
+    await sleep(1400)
+  }
   await shot('home')
   await click('#home-continue')
   await shot('voyage')
+  if(group)await sleep(1900)
   await click('[data-current-work] button')
   const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
-  if(process.argv.includes('--reopen-worker')){
+  if(group){
+    assert.ok(!await visible('[data-file-set]'))
+    items.find(i=>i.label.startsWith('Reopen visibility')).click(undefined,win)
+    await until(()=>visible('[data-example]'),'behavior summary')
+    assert.equal(await run('document.querySelectorAll("[data-file-set] summary").length'),3)
+    const compare=async()=>{
+      await click('[data-example] summary')
+      const rows=await run('Array.from(document.querySelectorAll("[data-example] tbody tr"),r=>Array.from(r.cells,c=>c.innerText).slice(1))')
+      comparisons.push(rows)
+      assert.deepEqual(rows,[['Pass','Pass'],...Array.from({length:6},()=>['Fail','Pass'])])
+      await run('document.querySelector("[data-example]").scrollIntoView({block:"start",behavior:"instant"})')
+      await shot('cases-'+checks)
+    }
+    await sleep(2200)
+    await compare()
+    await sleep(4200)
+    await click('[data-file-set] summary')
+    await until(()=>visible('[data-pilot-review]'),'diff')
+    await run('document.querySelector("[data-pilot-review] h3").scrollIntoView({block:"start",behavior:"instant"})')
+    await shot('diff')
+    await sleep(3200)
+    await click('[data-file-set] summary')
+    await click('[data-example] summary')
+  } else if(process.argv.includes('--reopen-worker')){
     assert.equal(await visible('[data-pilot-review]'),false)
     items[2].click(undefined,win)
   } else {
@@ -155,13 +196,23 @@ async function drive(win) {
   await until(()=>visible('[data-recheck]'),'saved copy')
   await run('document.querySelector("[data-recheck]").scrollIntoView({block:"center",behavior:"instant"})')
   await shot('check')
+  if(group)await sleep(1200)
   await click('[data-recheck]')
-  await until(()=>run('document.body.innerText.includes("Same result as before.")'),'replayed')
+  await until(()=>run(group?'document.body.innerText.includes("Both checks matched the previous run.")':'document.body.innerText.includes("Same result as before.")'),'replayed')
+  if(group){
+    assert.equal(await run('document.querySelector("[data-example] h2").innerText'),'Visibility checks · 7 of 7 passed')
+    const repeated=await run('Array.from(document.querySelectorAll("[data-example] tbody tr"),r=>Array.from(r.cells,c=>c.textContent).slice(1))')
+    assert.deepEqual(repeated,comparisons[0])
+    comparisons.push(repeated)
+    assert.ok(await run('Array.from(document.querySelectorAll("[data-example] tbody tr td:last-child")).every(c=>c.textContent==="Pass")'))
+  }
   await click('[data-repeat-syntax] summary')
-  assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-repeat-syntax] li"),e=>e.innerText)'),['Passed','Passed'])
-  assert.equal(parses,2)
+  assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-repeat-syntax] li"),e=>e.innerText)'),group?Array(2).fill('Syntax · Passed\nVisibility · 7 of 7 passed'):['Passed','Passed'])
+  assert.equal(parses,group?8:2)
   console.log('Two approved parser results visible')
+  if(group)await run('document.querySelector("[data-repeat-syntax]").scrollIntoView({block:"end",behavior:"instant"})')
   await shot('history')
+  if(group)await sleep(3300)
   await click('[data-recheck]')
   await until(()=>checks===3,'checking')
   await shot('waiting')
@@ -169,16 +220,23 @@ async function drive(win) {
   await until(async()=>!await visible('[data-pilot-review]')&&!await visible('[data-recheck]'),'hidden')
   assert.equal(await run('document.body.innerText.includes("module.exports")'),false)
   assert.ok(await visible('[data-review-withdrawn]'))
+  if(group)assert.equal(await run('document.querySelectorAll("[data-file-set],[data-example],[data-pilot-review],[data-repeat-syntax],[data-recheck]").length'),0)
   await shot('revoked')
-  assert.equal(parses,2)
+  if(group){
+    await sleep(2600)
+    clearInterval(capture)
+    while(busy)await sleep(20)
+    console.log('Captured frames',frames)
+  }
+  assert.equal(parses,group?8:2)
   assert.equal(checks,3)
   const trial=require('./journal.cjs').assignmentTrial()
   assert.deepEqual(trial.cases,[true,true,true,true,true,true])
   fs.writeFileSync(join(pkg.base,'observations.json'),JSON.stringify({
-    trial,
+    trial,...(group?{comparisons}:{}),
     prompts:checks,parses,aborted,hidden:!await visible('[data-pilot-review]')&&!await visible('[data-recheck]')
   }),{flag:'wx'})
-  console.log('REVIEW_REVOKED · three prompts, two parser launches')
+  console.log('REVIEW_REVOKED · three prompts, '+parses+' isolated launches')
 }
 app.once('browser-window-created',(_,win)=>{
   win.webContents.on('did-finish-load',()=>drive(win).then(()=>app.exit(0),e=>{console.error(e);app.exit(1)}))

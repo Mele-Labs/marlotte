@@ -15,7 +15,7 @@ function run(turn,cwd,mode='clean',started) {
   started?.(child)
   return done
 }
-async function dispatch(src) {
+async function dispatch(src,group=false) {
   assert.match(src,/^\/private\/tmp\/d21-crew-\w+\/stage\/src$/)
   const pkg=require(join(src,'package.json'))
   const cfg=pkg.buildPlan.journal
@@ -33,7 +33,7 @@ async function dispatch(src) {
     const change=handlers['operator-read'](parent.webContents)?.journal?.localChange
     if(change?.copy!=='proposed')return
     seen=true
-    assert.equal(change.relative,'review-policy.cjs')
+    assert.equal(change.relative,group?'policy.cjs':'review-policy.cjs')
     assert.ok(change.newText.includes('change.entry === step.assignment.entry'))
     assert.ok(work.decisionItem().click(null,parent))
   })
@@ -42,12 +42,20 @@ async function dispatch(src) {
     const selected=join(root,'review-policy.cjs')
     const {original}=require(join(src,'pilot-menu.cjs'))
     assert.equal(fs.readFileSync(selected,'utf8'),original)
+    const inputs=group ? [{relative:'policy.cjs',text:original},
+      {relative:'review-key.cjs',text:'module.exports = change => change.step\n'},
+      {relative:'status.cjs',text:"module.exports = 'Ready'\n"}] : {relative:'review-policy.cjs',text:original}
+    const files=group?inputs.map(({relative,text})=>{
+      const file=join(root,relative)
+      fs.writeFileSync(file,text,{flag:'wx'})
+      return file
+    }):[selected]
     const signal=new AbortController().signal
     work=require(join(src,'pilot-turn.cjs')).enrolledReview(port,choice,{parent,signal,
       current:()=>true,task:'Review the sample visibility rule'})
-    const result=await work.exchange({relative:'review-policy.cjs',text:original},connector.session({isolatedWorktree:cwd}),turn=>run(turn,cwd),
-      async()=>({canceled:false,filePaths:[selected]}),
-      async (_,p)=>({response:['Next change','Stage copy once'].includes(p.buttons[1])?1:0}))
+    const result=await work.exchange(inputs,connector.session({isolatedWorktree:cwd}),turn=>run(turn,cwd,group?'group':'clean'),
+      async()=>({canceled:false,filePaths:files}),
+      async (_,p)=>({response:['Next change','Stage copy once','Stage copies once'].includes(p.buttons[1])?1:0}))
     assert.ok(seen)
     assert.equal(result.status,'staged')
     assert.equal(result.check,'not-run')
@@ -61,7 +69,7 @@ async function dispatch(src) {
   }
 }
 module.exports={dispatch,run}
-if(require.main===module && process.argv[2])dispatch(process.argv[2]).catch(error=>{
+if(require.main===module && process.argv[2])dispatch(process.argv[2],process.argv[3]==='group').catch(error=>{
   console.error(error)
   process.exitCode=1
 })

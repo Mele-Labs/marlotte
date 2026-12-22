@@ -483,7 +483,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     const current = () => !controller.signal.aborted && matches()
     pinned = {controller,current}
     if (!retaining || retaining !== preview) clearPreview()
-    function present(sender,change,signal,repeat) {
+    function present(sender,change,signal,repeat,behavior) {
       if (!sender || !current() || signal?.aborted) return
       const files = Array.isArray(change) ? Object.freeze(change.map(({relative,oldText,newText,check,copy})=>
         Object.freeze({relative,oldText,newText,check,copy}))) : undefined
@@ -492,7 +492,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       if (files) need(files.length>=2 && files.every(f=>f.copy===copy && (copy==='saved' || f.check==='not-run')))
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
-        relative,oldText,newText,copy,check,...(files ? {files} : {}),
+        relative,oldText,newText,copy,check,...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
         ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
           runs:Object.freeze(check === 'not-run' ? [] : [check])} : {})})
       clearPreview()
@@ -692,7 +692,9 @@ async function open(pkg, handle, broadcast, options = {}) {
       need(preview === item && pin.current() && ['passed','failed','unavailable','not-run'].includes(check))
       const skipped = check === 'not-run'
       update({ticket:require('node:crypto').randomUUID(),replay:skipped ? 'skipped' : 'done',
-        ...(skipped ? {} : {check,...(files ? {files,changed:files.some((f,i)=>f.check!==item.data.files[i].check)} : {}),runs:Object.freeze([...runs,check])})})
+        ...(skipped ? {} : {check,...(files ? {files,behavior:result.behavior,
+          experiments:result.behavior!==undefined ? [...item.data.experiments,result.behavior] : item.data.experiments,
+          changed:files.some((f,i)=>f.check!==item.data.files[i].check)} : {}),runs:Object.freeze([...runs,check])})})
       return true
     } catch {
       if (preview === item) update({ticket:undefined,replay:'expired'})

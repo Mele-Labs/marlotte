@@ -197,6 +197,6 @@ export function pilotReviewHTML(r: PilotReview): string {
     + (!named ? '<p>The file’s name can’t be shown.</p>' : file !== r.relative ? `<p data-pilot-path>${e(r.relative)}</p>` : '')
     + '<dl>' + stateRow('Original file', { icon: 'file', tone: 'ink', words: 'Unchanged by Marlotte', more: '' })
     + stateRow('Private copy', copy) + stateRow('Syntax check', check) + '</dl>'
-    + '<p>This check doesn’t run the code or show that it works.</p>'
+    + '<p>A syntax check doesn’t run the code or show that it works.</p>'
     + `<h3>What’s different</h3>${change}</section>`
 }
