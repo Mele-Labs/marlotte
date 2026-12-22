@@ -52,7 +52,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm, expectedProposal, example}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview, expectedPair, confirm, expectedProposal, example, validateHistory}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const showSheet = async (message, detail, action) => {
     if (!valid()) return false
@@ -137,7 +137,7 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     if (confirm) await confirm()
     return 'allow-once'
   }
-  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,checkExample:example ? require('./pilot-check.cjs').checkExample : undefined,assignmentKey,present,beforePublish:confirm,expectedPair})
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,checkExample:example ? require('./pilot-check.cjs').checkExample : undefined,assignmentKey,present,beforePublish:confirm,expectedPair,validateHistory})
   async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)

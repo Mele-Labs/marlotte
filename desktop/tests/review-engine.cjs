@@ -46,16 +46,16 @@ async function exercise(bin,electron) {
   try {
     for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
     assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+    const restart = async () => {
+      daemon.kill('SIGTERM')
+      await stopped
+      assert.equal(daemon.exitCode,0)
+      daemon=start()
+      stopped=once(daemon,'exit')
+      for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
+      assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+    }
     if (process.env.SUITE_FIXTURE === '1') {
-      const restart = async () => {
-        daemon.kill('SIGTERM')
-        await stopped
-        assert.equal(daemon.exitCode,0)
-        daemon=start()
-        stopped=once(daemon,'exit')
-        for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
-        assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
-      }
       await require('./suite-exercise.cjs').stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart})
       return
     }
@@ -95,6 +95,34 @@ async function exercise(bin,electron) {
       const session=cp.spawn(electron,['--user-data-dir='+dir(mode),join(src,'exercise.cjs'),'--build-marlotte','--group','--phone-review','--history-'+mode],
         {env,stdio:'inherit',timeout:30000})
       assert.deepEqual(await once(session,'exit'),[0,null])
+      if(mode==='seed'){
+        const slots=fs.readdirSync(host).filter(n=>/^pilot-[a-f0-9]{64}$/.test(n))
+        assert.equal(slots.length,1)
+        const stage=join(host,slots[0])
+        const pair=fs.readFileSync(join(stage,'review','.review.json'),'utf8')
+        const history=require('../pilot-change.cjs').checkHistory(stage,pair,3,true)(Array(3).fill('not-run'))
+        assert.deepEqual(history.fileRuns,[Array(3).fill('passed')])
+        assert.deepEqual(history.experiments,[{before:'1000000',after:'1111111'}])
+        const key='private-check-'+first.id+'-1'
+        const original=join(stage,'.check-001-'+history.head+'.json')
+        const file=join(repo,key+'.json')
+        fs.copyFileSync(original,file,fs.constants.COPYFILE_EXCL)
+        const {auditCommand}=require('../pilot-evidence.cjs')
+        const audit=cp.spawnSync(process.execPath,[__filename,'--audit-check'],{env,input:fs.readFileSync(file)})
+        assert.equal(audit.status,0,audit.stderr.toString())
+        const input={voyage:slug,level:'recorded',kind:'verification',
+          body:{assignment:proof.id,candidate:history.head,command:auditCommand,exit_code:audit.status,
+            run_by:'first-mate-codex',independent:false},refs:[{kind:'file',id:file,sha256:history.head}]}
+        const receipt=call('voyage.record',input,key)
+        assert.deepEqual(call('voyage.record',input,key),receipt)
+        assert.equal(receipt.seq,6)
+        fs.renameSync(original,join(base,'withheld-run.json'))
+        fs.renameSync(join(stage,'.checks.json'),join(base,'withheld-head.json'))
+        await restart()
+        assert.deepEqual(require('../pilot-evidence.cjs').archivedChecks(repo,call('voyage.entries',{voyage:slug}).entries,first.id),
+          [fs.readFileSync(file,'utf8')])
+        console.log('PASS · one Engine verification persisted after restart, local run and head withheld')
+      }
     }
     child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(group?['--group']:worker?['--reopen-worker']:[]),...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
       {env,stdio:['ignore','pipe','inherit'],timeout:45000})
@@ -115,7 +143,7 @@ async function exercise(bin,electron) {
     assert.equal(code,0,'Electron '+signal)
     assert.ok(replaced && output.includes('REVIEW_REVOKED'))
     const entries=call('voyage.entries',{voyage:slug}).entries
-    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan',...Array(group?4:3).fill('assignment')])
+    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan',...Array(group?3:2).fill('assignment'),...(group?['verification']:[]),'assignment'])
     assert.equal(fs.readFileSync(source,'utf8'),original)
     assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
     console.log('PASS · no extra journal writes, original unchanged, lock released')
@@ -148,7 +176,7 @@ async function exercise(bin,electron) {
       const receipt=call('voyage.record',input,'group-observations')
       assert.deepEqual(call('voyage.record',input,'group-observations'),receipt)
       const entries=call('voyage.entries',{voyage:slug}).entries
-      assert.equal(entries.length,7)
+      assert.equal(entries.length,8)
       assert.equal(entries.at(-1).kind,'verification')
       assert.equal(entries.at(-1).body.candidate,candidate)
       assert.equal(entries.at(-1).refs[0].sha256,sha(fs.readFileSync(file)))
@@ -240,3 +268,8 @@ async function exercise(bin,electron) {
   }
 }
 if(require.main===module && process.argv.length===4) exercise(...process.argv.slice(2)).catch(e=>{console.error(e);process.exitCode=1})
+
+if(require.main===module && process.argv.length===3 && process.argv[2]==='--audit-check'){
+  const row=JSON.parse(fs.readFileSync(0,'utf8'))
+  process.exitCode=require('../pilot-evidence.cjs').auditExit(row)
+}

@@ -37,7 +37,7 @@ function read(file) {
 }
 // The host calls this under the worktree lease after its final authority and
 // byte checks. Keep only outcomes and fingerprints, never source or tickets.
-function checkHistory(stage,pair,count,example) {
+function checkHistory(stage,pair,count,example,archive=[]) {
   const identity=digest(JSON.stringify([pair,example,process.platform,process.arch,require('node:os').release(),
     ...['pilot-check.cjs',...(example?['pilot-example.cjs']:[])].map(n=>digest(fs.readFileSync(path.join(__dirname,n))))]))
   const tail=path.join(stage,'.checks.json')
@@ -61,21 +61,38 @@ function checkHistory(stage,pair,count,example) {
   }
   const encode=(number,row)=>JSON.stringify({version:1,number,previous:head,...row})
   const filename=(number,bytes)=>'.check-'+String(number).padStart(3,'0')+'-'+digest(bytes)+'.json'
-  const rows=names.map((name,i)=>{
+  // Merge the authenticated-by-digest prefix in memory only. A local
+  // suffix must continue that same chain. Never choose between forks.
+  const bytesByRun=archive.slice()
+  const local=new Set()
+  for(const name of names){
     const file=path.join(stage,name)
     need(!(fs.lstatSync(file).mode & 0o077))
     const bytes=read(file).text
+    const n=JSON.parse(bytes).number
+    need(Number.isSafeInteger(n) && n>0 && n<=256 && !local.has(n) && name===filename(n,bytes))
+    need(n>archive.length || archive[n-1]===bytes)
+    local.add(n)
+    bytesByRun[n-1]=bytes
+  }
+  const heads=[]
+  const rows=Array.from(bytesByRun,(bytes,i)=>{
+    need(typeof bytes==='string')
     const x=JSON.parse(bytes)
     const row=normalize(x.checks,x.behavior)
-    need(bytes===encode(i+1,row) && name===filename(i+1,bytes))
+    need(bytes===encode(i+1,row))
     head=digest(bytes)
+    heads.push(head)
     return row
   })
   // A deleted last failure must never turn an earlier pass into the latest
   // run. A crash between the two durable writes leaves history unavailable.
-  if (rows.length || entries.includes('.checks.json')) {
+  if (local.size || entries.includes('.checks.json')) {
     need(!(fs.lstatSync(tail).mode & 0o077))
-    need(read(tail).text===JSON.stringify({count:rows.length,head}))
+    const text=read(tail).text
+    const n=JSON.parse(text).count
+    need(Number.isSafeInteger(n) && n>=1 && n<=rows.length && n>=Math.max(...local) &&
+      text===JSON.stringify({count:n,head:heads[n-1]}))
   }
   return (checks,behavior,expected)=>{
     if (expected!==undefined) need(expected===head)
@@ -90,11 +107,11 @@ function checkHistory(stage,pair,count,example) {
       require('./private-files.cjs').writeJson(tail,{count:rows.length,head})
     }
     const changed=count>1 && rows.length>1 && rows.at(-1).checks.some((x,i)=>x!==rows.at(-2).checks[i])
-    return {head,changed,runs:rows.map(r=>statuses.find(x=>r.checks.includes(x))),
+    return {head,changed,recorded:archive.length,runs:rows.map(r=>statuses.find(x=>r.checks.includes(x))),
       experiments:example?rows.map(r=>r.behavior):[],fileRuns:rows.map(r=>r.checks)}
   }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair, validateHistory}, recovering) {
   const group = Array.isArray(relative)
   const paths = group ? Array.from(relative) : [relative]
   need(!group || (paths.length >= 2 && paths.length <= 12 && /^[a-f0-9]{64}$/.test(assignmentKey)))
@@ -196,6 +213,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
   if (recovering) {
     const saved = savedCopies()
     if (expectedPair !== undefined) need(expectedPair === evidence(saved))
+    validateHistory?.(stage,evidence(saved),relative)
     const ready = () => need(evidence(savedCopies()) === evidence(saved))
     return Object.freeze({assertSaved:ready,async resume() {
       need(!used)

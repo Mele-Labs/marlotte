@@ -68,7 +68,7 @@ export type JournalView =
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
-      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; recordedRuns?:number; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -985,7 +985,11 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
     return sameSyntax && prior.before===c.behavior.before && prior.after===c.behavior.after
       ? 'Both checks matched the previous run.' : 'Check results changed.'
   }
-  return '<div data-repeat-syntax><span role="status">' + comparison() + '</span>' +
+  const recorded=c.recordedRuns ?? 0
+  const local=c.runs.length-recorded
+  const origin=recorded ? '<small>'+recorded+(recorded===1?' run':' runs')+' verified against the Engine'+
+    (local?' · '+local+' local only':'')+'</small>' : ''
+  return '<div data-repeat-syntax><span role="status">' + comparison() + '</span>' + origin +
     (combined && c.ticket ? '<small>Checks syntax and repeats the seven cases on the same saved versions.</small>' : '') +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
        (combined ? 'Run checks again…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + previous + '</div>'

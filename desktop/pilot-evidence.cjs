@@ -178,6 +178,7 @@ function evidence(cfg) {
     return {a,c,key:sha(JSON.stringify([view.voyage.slug,view.revision,a.entry,c.entry,c.command,c.candidate,c.refs[0].sha256]))}
   }
   return {
+    archivedChecks,
     project(view) {
       const item=selected(view)
       if(!item){last=undefined;attempts=0;return}
@@ -209,4 +210,34 @@ function evidence(cfg) {
     }
   }
 }
-module.exports={readRecord,evidence,pending,repeatCommand,name,command,workerCommand,sha}
+// Only the disposable rehearsal driver writes these verification entries.
+// A reference can corroborate an existing review, never select files or
+// authorize a check. Derive all names here, not from a supplied path.
+const auditCommand='node desktop/tests/review-engine.cjs --audit-check'
+function auditExit(row) {
+  if(row?.version!==1 || !Number.isSafeInteger(row.number) || row.number<1 ||
+     !/^[0-9a-f]{64}$/.test(row.previous) || !Array.isArray(row.checks) || row.checks.length!==3 ||
+     !row.checks.every(x=>['passed','failed','unavailable'].includes(x)))throw Error('Invalid visibility receipt')
+  return row.checks.every(x=>x==='passed') && row.behavior?.before==='1000000' && row.behavior?.after==='1111111' ? 0 : 1
+}
+function archivedChecks(repo,all,entry) {
+  const prefix='private-check-'+entry+'-'
+  const records=all.filter(x=>x.key?.startsWith(prefix))
+  if(!records.length)return []
+  if(!/^ve_[A-Za-z0-9]+$/.test(entry)||records.length>256)throw Error('Invalid check history')
+  return records.map((x,i)=>{
+    const key=prefix+(i+1),file=join(repo,key+'.json')
+    const proof=all.find(a=>a.id===x.body.assignment)
+    const ref=x.refs?.[0]
+    if(x.key!==key||x.kind!=='verification'||x.level!=='recorded'||x.caller!=='agent:first-mate-codex'||
+       x.body.command!==auditCommand||x.body.independent!==false||x.body.run_by!=='first-mate-codex'||
+       proof?.kind!=='assignment'||proof.body.step!=='proof'||
+       proof.body.holder?.role!=='first-mate'||x.supersedes||all.some(a=>a.supersedes===x.id)||
+       x.refs?.length!==1||ref.kind!=='file'||ref.id!==file||ref.sha256!==x.body.candidate||
+       !/^[0-9a-f]{64}$/.test(ref.sha256))throw Error('Unconfirmed check history')
+    const row=readRecord(file,ref)
+    if(!row || row.number!==i+1 || auditExit(row)!==x.body.exit_code)throw Error('Check receipt unavailable')
+    return JSON.stringify(row)
+  })
+}
+module.exports={auditExit,archivedChecks,auditCommand,readRecord,evidence,pending,repeatCommand,name,command,workerCommand,sha}

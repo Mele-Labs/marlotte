@@ -84,13 +84,15 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   // Only main can reconstruct a check. Reacquire custody and compare the
   // original pair of file stamps before presenting fresh native decisions.
   let dialog,example=false
-  const history = (stage,pair,relative) => (checks,behavior,expected) =>
-    require('./pilot-change.cjs').checkHistory(stage,pair,Array.isArray(relative)?relative.length:1,example)(checks,behavior,expected)
+  const openHistory = (stage,pair,relative) =>
+    require('./pilot-change.cjs').checkHistory(stage,pair,Array.isArray(relative)?relative.length:1,example,pin.receipts)
+  const validateHistory = (...args) => { if (pin.receipts) openHistory(...args) }
+  const history = (...args) => (...run) => openHistory(...args)(...run)
   function repeat(relative,expectedPair) {
     return async (fresh,confirm,watchSaved) => {
       const held = reserve?.(fresh)
       if (held) fresh.watchWorkspace(held.current)
-      const review = reopen({parent:options.parent,relative,expectedPair,confirm,example,
+      const review = reopen({parent:options.parent,relative,expectedPair,confirm,example,validateHistory,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
         current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog)
       watchSaved?.(review.assertSaved,history(held ? held.stage : options.stage,expectedPair,relative))
@@ -98,7 +100,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       return result.status === 'staged' ? (result.files ? result : result.check) : 'not-run'
     }
   }
-  const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,confirm:pin.confirm,
+  const bound = {...options,validateHistory,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,confirm:pin.confirm,
     present:(change,pair,behavior)=>{
       const relative=Array.isArray(change)?change.map(c=>c.relative):change.relative
       if (pin.current())

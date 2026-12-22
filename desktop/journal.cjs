@@ -318,8 +318,9 @@ function oldestAsk(v, brief) {
 // that raced a write. Such a projection cannot authorize a review.
 const consistent = new WeakMap()
 const consistentReports = new WeakSet()
+const checkArchives = new WeakMap()
 const messageSteps = new WeakSet()
-async function observe(binding, check, chosen) {
+async function observe(binding, check, chosen, proof) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
   const [brief, journal] = await Promise.all([
@@ -355,6 +356,12 @@ async function observe(binding, check, chosen) {
       if (a.handback && (a.accepted || a.handback.returned ||
           brief.handbacks.some(h => h.assignment === a.entry && h.entry === a.handback.entry)))
         consistentReports.add(a)
+      if (binding.pilot && a.holder.role==='engineer' && all.some(x=>x.key?.startsWith('private-check-'+a.entry+'-'))) {
+        try {
+          const archive=proof.archivedChecks(binding.repo,all,a.entry)
+          if (archive.length) checkArchives.set(a,archive)
+        } catch { continue }
+      }
       const candidates = brief.assignments.filter(x=>x.step === row.id)
       if (candidates.length === 1 && candidates[0].entry === a.entry &&
           candidates[0].holder?.role === a.holder.role && candidates[0].last_kind === 'assignment' &&
@@ -503,7 +510,9 @@ async function open(pkg, handle, broadcast, options = {}) {
     const key = assignmentKey(step,entry,role)
     need(key && !pinned && !choosing && valid())
     const controller = new AbortController()
-    const matches = () => valid() && assignmentKey(step,entry,role) === key
+    const archive = () => checkArchives.get(view.steps.find(s=>s.id===step)?.assignment)
+    const receipts = archive()
+    const matches = () => valid() && assignmentKey(step,entry,role) === key && isDeepStrictEqual(receipts,archive())
     const current = () => !controller.signal.aborted && matches()
     pinned = {controller,current}
     if (!retaining || retaining !== preview) clearPreview()
@@ -520,7 +529,7 @@ async function open(pkg, handle, broadcast, options = {}) {
         relative,oldText,newText,copy,check,...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
         ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
           runs:Object.freeze(saved?.runs ?? (check === 'not-run' ? [] : [check])),
-          ...(saved?{changed:saved.changed,experiments:saved.experiments,fileRuns:saved.fileRuns}: {})} : {})})
+          ...(saved?{recordedRuns:saved.recorded,changed:saved.changed,experiments:saved.experiments,fileRuns:saved.fileRuns}: {})} : {})})
       clearPreview()
       preview = {sender,data,signal,matches,repeat,role,valid,key,head:saved?.head}
       signal?.addEventListener('abort',clearPreview,{once:true})
@@ -538,7 +547,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       const {worktree,baseline,branch} = recorded
       return {config:{...enrollment,home:cfg.home,repo:cfg.repo,state:cfg.state ?? cfg.pilot.state},worktree,baseline,branch}
     }
-    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current, present, workspace, watchWorkspace,
+    return Object.freeze({key, receipts, voyage:view.voyage.slug, step, entry, role, current, present, workspace, watchWorkspace,
       async confirm() { need(current() && await refresh(true) && current()) },
       signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
   }
@@ -607,7 +616,7 @@ async function open(pkg, handle, broadcast, options = {}) {
           chosen.slug === last.voyage.slug && chosen.through === last.voyage.through) {
         next = { ...last, read, voyages: listed(all, oldest(chosen.slug)) }
       } else {
-        next = { ...(await observe(cfg, check, chosen ?? null)), read, voyages: listed(all, oldest(chosen?.slug)) }
+        next = { ...(await observe(cfg, check, chosen ?? null, proof)), read, voyages: listed(all, oldest(chosen?.slug)) }
         whole = Date.now()
       }
       if (ticket === generation) rows = all
@@ -727,7 +736,7 @@ async function open(pkg, handle, broadcast, options = {}) {
         item.head=saved.head
         update({ticket:require('node:crypto').randomUUID(),replay:'done',check,
           ...(files?{files,behavior:result.behavior,changed:saved.changed}:{}),
-          experiments:saved.experiments,fileRuns:saved.fileRuns,runs:Object.freeze(saved.runs)})
+          recordedRuns:saved.recorded,experiments:saved.experiments,fileRuns:saved.fileRuns,runs:Object.freeze(saved.runs)})
         return true
       }
       update({ticket:require('node:crypto').randomUUID(),replay:skipped ? 'skipped' : 'done',

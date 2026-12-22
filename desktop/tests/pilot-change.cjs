@@ -316,3 +316,65 @@ for (const fault of ['tail','latest','first','corrupt','symlink']) {
   assert.throws(open)
  })
 }
+
+test('Engine receipts restore the newer failure over an earlier local pass and preserve the next ordinal',t=>{
+ const {opts:{stage,root}}=setup(t)
+ const {checkHistory}=require('../pilot-change.cjs')
+ const open=(folder,archive)=>checkHistory(folder,'assignment',2,false,archive)
+ open(stage)(['passed','passed'])
+ const first=open(root)(['passed','passed'])
+ const failed=open(root)(['failed','passed'],undefined,first.head)
+ const archive=fs.readdirSync(root).filter(n=>n.startsWith('.check-')).sort().map(n=>fs.readFileSync(path.join(root,n),'utf8'))
+ const snapshot=fs.readdirSync(stage)
+ const restored=open(stage,archive)(['not-run','not-run'])
+ assert.equal(restored.head,failed.head)
+ assert.equal(restored.recorded,2)
+ assert.deepEqual(restored.runs,['passed','failed'])
+ assert.deepEqual(fs.readdirSync(stage),snapshot)
+ assert.throws(()=>open(stage,archive)(['passed','passed'],undefined,first.head))
+ const next=open(stage,archive)(['passed','passed'],undefined,restored.head)
+ assert.deepEqual(next.runs,['passed','failed','passed'])
+ assert.deepEqual(open(stage,archive)(['not-run','not-run']),next)
+ assert.throws(()=>open(stage,archive.slice(0,1)))
+ assert.throws(()=>open(stage,[archive[1]]))
+ assert.throws(()=>open(stage,[archive[0],archive[0]]))
+ assert.throws(()=>checkHistory(stage,'replacement',2,false,archive))
+})
+
+test('Engine and local receipts cannot disagree at the same ordinal',t=>{
+ const {opts:{stage,root}}=setup(t)
+ const {checkHistory}=require('../pilot-change.cjs')
+ checkHistory(stage,'assignment',1,false)(['passed'])
+ checkHistory(root,'assignment',1,false)(['failed'])
+ const other=fs.readFileSync(path.join(root,fs.readdirSync(root).find(n=>n.startsWith('.check-'))),'utf8')
+ assert.throws(()=>checkHistory(stage,'assignment',1,false,[other]))
+})
+
+test('archived checks accept only their assigned receipt, recorded digest and verification step',t=>{
+ const {opts:{root}}=setup(t)
+ const {archivedChecks,auditCommand}=require('../pilot-evidence.cjs')
+ const key='private-check-ve_1-1', file=path.join(root,key+'.json')
+ const row={version:1,number:1,previous:'a'.repeat(64),checks:Array(3).fill('passed'),behavior:{before:'1000000',after:'1111111'}}
+ const bytes=JSON.stringify(row), hash=sha(bytes)
+ fs.writeFileSync(file,bytes,{mode:0o600})
+ const proof={id:'ve_2',kind:'assignment',body:{step:'proof',holder:{role:'first-mate'}}}
+ const record={id:'ve_3',kind:'verification',level:'recorded',key,caller:'agent:first-mate-codex',
+   body:{assignment:proof.id,exit_code:0,candidate:hash,command:auditCommand,independent:false,run_by:'first-mate-codex'},
+   refs:[{kind:'file',id:file,sha256:hash}]}
+ const read=(row=record,...extra)=>archivedChecks(root,[proof,row,...extra],'ve_1')
+ assert.deepEqual(read(),[bytes])
+ assert.deepEqual(archivedChecks(root,[proof,record],'ve_4'),[])
+ for(const change of [{key:key+'2'},{caller:'agent:other'},{body:{...record.body,exit_code:1}},
+   {body:{...record.body,assignment:'ve_4'}},{refs:[{...record.refs[0],id:file+'.other'}]}])
+   assert.throws(()=>read({...record,...change}))
+ assert.throws(()=>read(record,{supersedes:record.id}))
+ const failed=JSON.stringify({...row,behavior:{...row.behavior,after:'1111110'}})
+ fs.writeFileSync(file,failed)
+ const bad={...record,body:{...record.body,candidate:sha(failed)},refs:[{kind:'file',id:file,sha256:sha(failed)}]}
+ assert.throws(()=>read(bad))
+ assert.deepEqual(read({...bad,body:{...bad.body,exit_code:1}}),[failed])
+ fs.writeFileSync(file,bytes+' ')
+ assert.throws(()=>read())
+ fs.unlinkSync(file)
+ assert.throws(()=>read())
+})

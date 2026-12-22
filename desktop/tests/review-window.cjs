@@ -160,6 +160,7 @@ async function drive(win) {
     await until(()=>visible('[data-repeat-syntax]'),'reopened')
     if(restoring){
       assert.equal(parses,0)
+      assert.ok(await run('document.querySelector("[data-repeat-syntax]").innerText.includes("1 run verified against the Engine")'))
       assert.ok(await run('document.querySelector("[data-example] h2").innerText.includes("Last completed test · 7 of 7 passed")'))
       await click('[data-repeat-syntax] summary')
       assert.equal(await run('document.querySelectorAll("[data-repeat-syntax] li").length'),1)
