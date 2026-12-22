@@ -99,14 +99,37 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         "body":{"title":"Review","goal":"Check a change","status":"open"}}),
         "voyage",
     );
+    let export = |row: &Value| {
+        // Optional cross-process contract check. Emit only synthetic rows
+        // with a dummy comparison code, never an actionable credential.
+        if std::env::var("MARLOTTE_PREVIEW_FIXTURE").as_deref() == Ok("1") {
+            let mut sample = row.clone();
+            assert!(sample["code"].is_string());
+            sample["code"] = json!("ABCD-1234");
+            println!("PREVIEW {sample}");
+        }
+    };
     for (name, title) in [(FIRST_MATE, "First mate"), ("engineer", "Engineer")] {
         let reg = call(
             &owner,
             "crew.register",
-            json!({"scope":{"ship":"marlotte"},"role":name,"title":title}),
+            json!({"scope":{"ship":"fixture"},"role":name,"title":title}),
             &format!("reg-{name}"),
         );
-        for (cap, scope, _) in defaults(name, "marlotte") {
+        // Inspect an ordinary broad first claim before restricting the role.
+        let session = Caller::socket(CallerKind::Agent, name, Some(501));
+        let broad = call(
+            &session,
+            "crew.claim",
+            json!({"scope":{"ship":"fixture"},"role":name,
+            "provider":"Fixture","harness":"Test","label":"broad","token_sha256":sha256_hex(format!("broad-{name}").as_bytes())}),
+            &format!("broad-{name}"),
+        );
+        let rows = call(&owner, "authority.requests", json!({"state":"pending"}), "");
+        let row = &rows["requests"][0];
+        assert_eq!(row["claim"], broad["claim"]);
+        export(row);
+        for (cap, scope, _) in defaults(name, "fixture") {
             if cap != "threads" {
                 call(
                     &owner,
@@ -124,7 +147,7 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         let request = call(
             &session,
             "crew.claim",
-            json!({"scope":{"ship":"marlotte"},"role":name,
+            json!({"scope":{"ship":"fixture"},"role":name,
             "provider":"Fixture","harness":"Test","label":label,"token_sha256":token_sha256}),
             &format!("claim-{label}"),
         );
@@ -132,11 +155,12 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         let pending = cards["requests"].as_array().unwrap();
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0]["claim"], request["claim"]);
+        export(&pending[0]);
         let rules = pending[0]["facts"]["preview"]["rules"].as_array().unwrap();
         let active: Vec<_> = rules.iter().filter(|r| r["mode"] != "prohibited").collect();
         assert_eq!(active.len(), 1);
         assert_eq!(active[0]["capability"], "threads");
-        assert_eq!(active[0]["scope"], "ship:marlotte");
+        assert_eq!(active[0]["scope"], "ship:fixture");
         assert_eq!(active[0]["mode"], "automatic");
         call(
             &owner,
@@ -157,8 +181,8 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
     let thread = call(
         &mate,
         "threads.open",
-        json!({"with":[{"ship":"marlotte","role":"engineer"}],
-        "subject":"Review a change","scope":{"ship":"marlotte","voyage":"review"}}),
+        json!({"with":[{"ship":"fixture","role":"engineer"}],
+        "subject":"Review a change","scope":{"ship":"fixture","voyage":"review"}}),
         "open",
     )["thread"]
         .clone();
@@ -172,7 +196,7 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
     let inbox = call(
         &engineer,
         "threads.list",
-        json!({"scope":{"ship":"marlotte","voyage":"review"}}),
+        json!({"scope":{"ship":"fixture","voyage":"review"}}),
         "",
     );
     assert_eq!(inbox["threads"][0]["thread"], thread);

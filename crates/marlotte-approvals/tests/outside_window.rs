@@ -929,3 +929,57 @@ async fn first_messaging_review_never_offers_a_broader_or_replacement_claim() {
         assert_eq!(fixture.ops(), [READ, CATALOGUE, READ]);
     }
 }
+
+/// The Engine test supplies actual synthetic request rows. Only the comparison
+/// code is replaced. The socket still scripts catalogue and receipt metadata.
+#[tokio::test]
+#[ignore = "run scripts/check-messaging-preview to supply Engine rows"]
+async fn compare_engine_messaging_previews() {
+    let rows: Vec<Value> =
+        serde_json::from_str(&std::env::var("MARLOTTE_PREVIEW_ROWS").unwrap()).unwrap();
+    let expected = [
+        (Role::FirstMate, false),
+        (Role::Engineer, false),
+        (Role::FirstMate, true),
+        (Role::Engineer, true),
+        (Role::FirstMate, false),
+    ];
+    assert_eq!(rows.len(), expected.len());
+    for (row, (role, eligible)) in rows.iter().zip(expected) {
+        assert_eq!(row["facts"]["preview"]["name"], role.name());
+        // A malformed request must not count as evidence of a policy refusal.
+        // First prove that the same row is usable in the general role flow.
+        let control = Fixture::new([vec![row.clone()]]);
+        let mut ordinary = control.window();
+        let prompt = ordinary
+            .present_for_role(
+                role,
+                row["role"]["id"].as_str().unwrap(),
+                row["request"].as_str().unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(prompt.code, Some(CODE));
+        ordinary.dismiss();
+        assert_eq!(control.ops(), [CATALOGUE, READ]);
+        let fixture = Fixture::new([vec![row.clone()]]);
+        let mut window = fixture.window();
+        let result = window
+            .present_first_messaging(
+                role,
+                row["role"]["id"].as_str().unwrap(),
+                row["request"].as_str().unwrap(),
+            )
+            .await;
+        if eligible {
+            let prompt = result.unwrap();
+            assert_eq!(prompt.code, Some(CODE));
+            let ticket = prompt.ticket;
+            window.finish(ticket, NativeButton::Cancel).await.unwrap();
+        } else {
+            assert!(matches!(result, Err(Outcome::ReviewRequired)));
+        }
+        assert_eq!(fixture.ops(), [CATALOGUE, READ]);
+        assert!(window.outstanding().unwrap().is_empty());
+    }
+}

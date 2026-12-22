@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Run Engine and desktop separately. Pass only generated test rows between them."""
+import json
+import os
+from pathlib import Path
+import subprocess
+
+root = Path(__file__).resolve().parents[1]
+env = dict(os.environ, RUSTFLAGS='--cfg crew_messaging')
+test = ['cargo', 'test', '--offline', '--locked', '-j', '2', '-p']
+producer = subprocess.run(
+    test + ['marlotte-engine', '--lib', 'messaging_scope', '--', '--nocapture', '--test-threads=1'],
+    cwd=root, env=dict(env, MARLOTTE_PREVIEW_FIXTURE='1'), stdout=subprocess.PIPE, text=True, check=True)
+rows = [json.loads(line.partition('PREVIEW ')[2]) for line in producer.stdout.splitlines() if 'PREVIEW ' in line]
+if len(rows) != 5 or any(row.get('code') != 'ABCD-1234' for row in rows):
+    raise SystemExit('Expected five synthetic comparison rows')
+consumer = subprocess.run(
+    test + ['marlotte-approvals', '--test', 'outside_window', 'compare_engine_messaging_previews',
+            '--', '--ignored', '--exact'],
+    cwd=root, env=dict(env, MARLOTTE_PREVIEW_ROWS=json.dumps(rows)), stdout=subprocess.PIPE, text=True)
+print(consumer.stdout, end='')
+consumer.check_returncode()
+if 'test compare_engine_messaging_previews ... ok' not in consumer.stdout:
+    raise SystemExit('Missing desktop comparison result')
