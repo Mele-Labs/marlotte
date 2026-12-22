@@ -121,6 +121,7 @@ function checkAddon(addon) {
     if (name === 'NativeCrew') {
       // Earlier builds may lack chart and release support. Never expose a
       // half-installed pair, or release without a chart to resolve role IDs.
+      if ('messagingConnections' in proto) need(typeof own(proto,'messagingConnections') === 'function')
       const chart = ['readStructure','saveStructure']
       const release = ['reviewHolder','releaseHolder']
       for (const pair of [chart,release]) {

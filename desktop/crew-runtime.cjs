@@ -140,7 +140,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
     const valid = () => !stopped && !controller.signal.aborted && !win.isDestroyed() && win.webContents === wc && !wc.isDestroyed()
     for (const [src,event] of events) src.once(event,cancel)
     // On lost enrollment, only fixed local guidance is safe to show.
-    let fallback = 'Crew action unavailable. Check role decisions before trying again.'
+    let fallback = action === connections ? 'Crew connections unavailable. Reopen to check again.'
+      : 'Crew action unavailable. Check role decisions before trying again.'
     try {
       check()
       if (!action) return await results(win, valid)
@@ -167,6 +168,34 @@ function connect(journal, native, show = (win, options) => require('electron').d
       busy = false
     }
   }
+  async function connections(win, valid, signal) {
+    const snapshot = await native.messagingConnections()
+    if (!valid()) return 'dismissed'
+    const states = {
+      missing: 'Role not added',
+      vacant: 'No session assigned',
+      held: 'Session assigned',
+      multiple: 'Several sessions are requesting access',
+      unverified: 'Session request could not be verified',
+      reviewable: 'Messaging request awaiting approval',
+    }
+    const state = key => {
+      const value = snapshot[key]
+      if (typeof value !== 'string' || !Object.hasOwn(states, value) ||
+          (!snapshot.supported && value === 'reviewable')) throw Error('Invalid connection state')
+      return states[value]
+    }
+    if (snapshot?.ship !== ship || typeof snapshot.supported !== 'boolean') throw Error('Invalid roster')
+    const lines = ['First mate · ' + state('firstMate'), 'Engineer · ' + state('engineer')]
+    if ([snapshot.firstMate, snapshot.engineer].includes('held'))
+      lines.push('An assignment doesn’t confirm that messaging is ready.')
+    if (!snapshot.supported) lines.push('This Engine can’t verify messaging permissions.')
+    if ([snapshot.firstMate, snapshot.engineer].includes('reviewable'))
+      lines.push('Review is limited to messaging across this Ship. Approval is disabled in this build.')
+    await display(win, { message: 'Crew connections · ' + ship, detail: lines.join('\n'),
+      buttons: ['Close'], defaultId: 0, cancelId: 0, signal })
+    return 'dismissed'
+  }
   function menu(focused, review, refresh) {
     const item = (label, action) => ({ label, click: () => run(focused(), action) })
     return { label: 'Crew', submenu: [
@@ -187,6 +216,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
           }
         },
       }),
+      ...(typeof native.messagingConnections === 'function' ? [item('Crew connections…', connections)] : []),
       item('Check role decisions…'),
       ...(review ? [item('Review request…', review)] : []),
     ] }

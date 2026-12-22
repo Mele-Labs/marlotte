@@ -144,6 +144,100 @@ fn messaging_preview(claim: &Claim) -> bool {
     expected.is_empty()
 }
 
+fn sole_candidate<'a>(row: &RoleShown, claims: &'a [Claim]) -> Result<&'a Claim, Outcome> {
+    let [pending] = row.claims.as_slice() else {
+        return Err(Outcome::Changed);
+    };
+    if !pending.claim.starts_with("cl_") || pending.claim.len() <= 3 || pending.code.is_none() {
+        return Err(Outcome::Changed);
+    }
+
+    let mut candidates = claims
+        .iter()
+        .filter(|c| c.0.role.id == row.role.id || c.0.claim.as_ref() == Some(&pending.claim));
+    let candidate = candidates.next().ok_or(Outcome::Changed)?;
+    if candidates.next().is_some()
+        || candidate.0.claim.as_ref() != Some(&pending.claim)
+        || candidate.0.code != pending.code
+        || candidate.labels()
+            != (
+                pending.provider.as_str(),
+                pending.harness.as_str(),
+                pending.label.as_str(),
+            )
+    {
+        return Err(Outcome::Changed);
+    }
+
+    if candidate.0.role != row.role
+        || claims
+            .iter()
+            .filter(|c| c.request() == candidate.request())
+            .count()
+            != 1
+    {
+        return Err(Outcome::Changed);
+    }
+    Ok(candidate)
+}
+
+/// Main-only snapshot. No session labels, codes, identifiers, or decision handles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    Missing,
+    Vacant,
+    Held,
+    Multiple,
+    Unverified,
+    Reviewable,
+}
+
+impl Approvals {
+    /// One roster for both seats. A snapshot is never accepted as a decision.
+    pub async fn messaging_connections(&self) -> Result<([Connection; 2], bool), Outcome> {
+        let (catalogue, _) = self.call::<CatalogueList>(&NoInput {}, None).await?;
+        let expected = OpInfo::of::<CrewRoles>();
+        let mut ops = catalogue
+            .operations
+            .iter()
+            .filter(|op| op.name == expected.name && op.v == expected.v);
+        if ops.next() != Some(&expected) || ops.next().is_some() {
+            return Err(Outcome::ReviewRequired);
+        }
+        let supported = comparison_supported(&catalogue.operations);
+        let roster = self.ship_roster().await?;
+        let roles = [Role::FirstMate, Role::Engineer];
+        let mut states = [Connection::Missing; 2];
+        let mut claims = None;
+        for (index, role) in roles.into_iter().enumerate() {
+            let Some(row) = Self::role_in(&roster, role)? else {
+                continue;
+            };
+            states[index] = match (row.holder.is_some(), row.claims.len()) {
+                (true, _) => Connection::Held,
+                (false, 0) => Connection::Vacant,
+                (false, 1) if supported => {
+                    if claims.is_none() {
+                        claims = Some(self.outside().await?)
+                    }
+                    match sole_candidate(row, claims.as_deref().unwrap_or_default()) {
+                        Ok(c)
+                            if c.preview().is_some_and(|p| p.name == role.name())
+                                && messaging_preview(c) =>
+                        {
+                            Connection::Reviewable
+                        }
+                        _ => Connection::Unverified,
+                    }
+                }
+                (false, 1) => Connection::Unverified,
+                _ => Connection::Multiple,
+            };
+        }
+        Ok((states, supported))
+    }
+}
+
 impl Window {
     pub fn new(client: Approvals) -> Self {
         Self {
@@ -203,29 +297,11 @@ impl Window {
         if row.holder.is_some() {
             return Err(Outcome::ReviewRequired);
         }
-        let [pending] = row.claims.as_slice() else {
-            return Err(Outcome::Changed);
-        };
-        if !pending.claim.starts_with("cl_") || pending.claim.len() <= 3 || pending.code.is_none() {
+        if row.claims.len() != 1 || row.claims[0].code.is_none() {
             return Err(Outcome::Changed);
         }
         let claims = self.client.outside().await?;
-        let mut candidates = claims
-            .iter()
-            .filter(|c| c.0.role.id == row.role.id || c.0.claim.as_ref() == Some(&pending.claim));
-        let candidate = candidates.next().ok_or(Outcome::Changed)?;
-        if candidates.next().is_some()
-            || candidate.0.claim.as_ref() != Some(&pending.claim)
-            || candidate.0.code != pending.code
-            || candidate.labels()
-                != (
-                    pending.provider.as_str(),
-                    pending.harness.as_str(),
-                    pending.label.as_str(),
-                )
-        {
-            return Err(Outcome::Changed);
-        }
+        let candidate = sole_candidate(&row, &claims)?;
         let request = candidate.request().to_owned();
         let id = row.role.id.clone();
         self.choose(

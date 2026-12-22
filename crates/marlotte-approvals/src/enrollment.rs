@@ -81,6 +81,10 @@ impl Approvals {
     }
 
     pub(crate) async fn roster_role(&self, role: Role) -> Result<Option<RoleShown>, Outcome> {
+        Ok(Self::role_in(&self.ship_roster().await?, role)?.cloned())
+    }
+
+    pub(crate) async fn ship_roster(&self) -> Result<Vec<RoleShown>, Outcome> {
         let (rows, _) = self
             .call::<CrewRoles>(
                 &ListRoles {
@@ -104,7 +108,11 @@ impl Approvals {
         {
             return Err(Outcome::Changed);
         }
-        let mut found = rows.roles.into_iter().filter(|r| r.name == role.name());
+        Ok(rows.roles)
+    }
+
+    pub(crate) fn role_in(rows: &[RoleShown], role: Role) -> Result<Option<&RoleShown>, Outcome> {
+        let mut found = rows.iter().filter(|r| r.name == role.name());
         let Some(row) = found.next() else {
             return Ok(None);
         };

@@ -41,3 +41,13 @@ test('chart and dismissal must be complete when present', () => {
   delete n.saveStructure
   refused(a)
 })
+
+test('the optional connection check must be an own method, never a getter', () => {
+  const a = fixture(), n = a.NativeCrew.prototype
+  Object.setPrototypeOf(n,{ messagingConnections() {} })
+  refused(a)
+  n.messagingConnections = () => {}
+  checkAddon(a)
+  Object.defineProperty(n,'messagingConnections',{get(){ throw Error('read') }})
+  refused(a)
+})

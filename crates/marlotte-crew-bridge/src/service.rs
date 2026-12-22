@@ -45,7 +45,8 @@ impl NativeCrew {
         repo: &Path,
         worktrees: &Path,
     ) -> napi::Result<Self> {
-        let host = DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
+        let host =
+            DesktopHost::open_enrolled(app.clone(), host_dir, repo, worktrees).map_err(fault)?;
         Ok(Self {
             host,
             app,
@@ -181,6 +182,28 @@ impl NativeCrew {
         }
         *lease = Some(self.host.opening_lease().map_err(fault)?);
         Ok(true)
+    }
+
+    /// Read-only status for the trusted Crew menu. No prompt or binding.
+    #[napi]
+    pub async fn messaging_connections(&self) -> napi::Result<serde_json::Value> {
+        use marlotte_approvals::native::Connection;
+        self.host.verify().map_err(fault)?;
+        let ([mate, engineer], supported) =
+            self.app.messaging_connections().await.map_err(fault)?;
+        self.host.verify().map_err(fault)?;
+        let state = |value| match value {
+            Connection::Missing => "missing",
+            Connection::Vacant => "vacant",
+            Connection::Held => "held",
+            Connection::Multiple => "multiple",
+            Connection::Unverified => "unverified",
+            Connection::Reviewable => "reviewable",
+        };
+        Ok(
+            serde_json::json!({"ship":self.host.scope().0,"supported":supported,
+            "firstMate":state(mate),"engineer":state(engineer)}),
+        )
     }
 
     /// Read only. Unknown outcomes retain their marker and cannot be acknowledged.

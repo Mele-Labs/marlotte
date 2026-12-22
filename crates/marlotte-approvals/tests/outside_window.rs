@@ -954,6 +954,26 @@ async fn compare_engine_messaging_previews() {
         let row = &sample["card"];
         let roster = &sample["roster"];
         assert_eq!(row["facts"]["preview"]["name"], role.name());
+        use marlotte_approvals::native::Connection;
+        let status = Fixture::new([vec![row.clone()]]);
+        status.script.lock().unwrap().roster = Some(roster.clone());
+        let (states, supported) = status.client().messaging_connections().await.unwrap();
+        assert!(supported);
+        let index = usize::from(role == Role::Engineer);
+        if row["epoch"] == 0 {
+            assert_eq!(
+                states[index],
+                if eligible {
+                    Connection::Reviewable
+                } else {
+                    Connection::Unverified
+                }
+            );
+            assert_eq!(status.ops(), [CATALOGUE, "crew.roles", READ]);
+        } else {
+            assert_eq!(states[index], Connection::Held);
+            assert_eq!(status.ops(), [CATALOGUE, "crew.roles"]);
+        }
         // A malformed request must not count as evidence of a policy refusal.
         // First prove that the same row is usable in the general role flow.
         let control = Fixture::new([vec![row.clone()]]);
@@ -1128,4 +1148,39 @@ async fn selecting_a_role_refuses_ambiguity_and_never_keeps_an_old_comparison() 
         dead(&mut window, old, case).await;
         assert_eq!(fixture.ops(), [READ, CATALOGUE, "crew.roles", READ]);
     }
+}
+
+#[tokio::test]
+async fn connection_status_never_reads_requests_without_a_supported_single_candidate() {
+    use marlotte_approvals::native::Connection::*;
+    let mut entry = json!({"ship":SHIP,"name":"first-mate","role":row()["role"],"claims":[]});
+    let fixture = Fixture::new([vec![row()]]);
+    let client = fixture.client();
+    let set =
+        |entry: &Value| fixture.script.lock().unwrap().roster = Some(json!({"roles":[entry]}));
+    set(&entry);
+    assert_eq!(
+        client.messaging_connections().await.unwrap(),
+        ([Vacant, Missing], true)
+    );
+    let claim = json!({"claim":"cl_first","provider":"fixture","harness":"synthetic",
+        "label":"local test","claimed_at":"2026-12-21T00:00:00Z","code":CODE});
+    let mut second = claim.clone();
+    second["claim"] = json!("cl_second");
+    entry["claims"] = json!([claim, second]);
+    set(&entry);
+    assert_eq!(
+        client.messaging_connections().await.unwrap(),
+        ([Multiple, Missing], true)
+    );
+    let mut ops = catalogue().operations;
+    ops.retain(|op| op.name != READ);
+    fixture.catalogue(Said::Ok(json!({"operations":ops})));
+    entry["claims"] = json!([claim]);
+    set(&entry);
+    assert_eq!(
+        client.messaging_connections().await.unwrap(),
+        ([Unverified, Missing], false)
+    );
+    assert_eq!(fixture.ops(), [CATALOGUE, "crew.roles"].repeat(3));
 }

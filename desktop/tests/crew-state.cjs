@@ -430,3 +430,44 @@ test('a pinned package and account claims cannot authorize a provider process or
   await rehearsal.stop()
   assert.equal(rehearsal.hosting.checkLaunch(),false)
 })
+
+test('Crew connections reports only role status and cannot approve or identify a session', async t => {
+  const { config } = fixture(t)
+  const win = () => Object.assign(new (require('node:events').EventEmitter)(), { isDestroyed: () => false })
+  const window = Object.assign(win(), { webContents: win() })
+  const base = { ship:config.ship, supported:true, firstMate:'held', engineer:'vacant', code:'secret', label:'private' }
+  let read = async () => base
+  const shown = []
+  const runtime = require('../crew-runtime.cjs').connect({ ...config, crew:config }, {
+    matches:()=>true, messagingConnections:()=>read(), prepare:assert.fail, register:assert.fail,
+  }, async (parent, opts) => { shown.push(opts); return {response:0} })
+  t.after(()=>runtime.stop())
+  const click = runtime.menu(()=>window).submenu.find(item=>item.label==='Crew connections…').click
+  await click()
+  assert.match(shown[0].detail,/First mate · Session assigned\nEngineer · No session assigned/)
+  assert.match(shown[0].detail,/doesn’t confirm/)
+  read = async () => ({...base, firstMate:'reviewable', engineer:'multiple'})
+  await click()
+  assert.match(shown[1].detail,/across this Ship/)
+  assert.match(shown[1].detail,/Approval is disabled/)
+  read = async () => ({...base, supported:false, firstMate:'missing', engineer:'unverified'})
+  await click()
+  assert.match(shown[2].detail,/can’t verify messaging permissions/)
+  for (const opts of shown) {
+    assert.deepEqual(opts.buttons,['Close'])
+    assert.doesNotMatch(JSON.stringify(opts),/secret|private/)
+  }
+  for (const invalid of [{ship:'other'},{firstMate:'constructor'},{supported:false,engineer:'reviewable'}]) {
+    read = async () => ({...base,...invalid})
+    await click()
+    assert.match(shown.at(-1).message,/Crew connections unavailable/)
+    assert.equal(shown.at(-1).detail,undefined)
+  }
+  const before = shown.length
+  read = async () => { window.emit('closed'); return base }
+  await click()
+  assert.equal(shown.length,before)
+  read = async () => base
+  await click()
+  assert.equal(shown.length,before+1)
+})
