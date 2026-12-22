@@ -49,11 +49,12 @@ async function exercise(bin,electron) {
     record('voyage',{title:'Private change review',goal:'Keep source on the assigned step',status:'open'},'pilot-voyage')
     record('plan',{revision:1,steps:[
       {id:'policy',title:'Hide the comparison when the assignment changes',role:'engineer',status:'running'},
-      {id:'proof',title:'Verify that stale evidence is withdrawn',role:'inspector',status:'waiting',needs:['policy']}
+      {id:'proof',title:'Check what happens on reassignment',role:'first-mate',status:'running'}
     ]},'pilot-plan')
     const first=record('assignment',assignment,'pilot-engineer')
     assert.deepEqual(record('assignment',assignment,'pilot-engineer'),first)
-    console.log('Engine assignment',first.seq)
+    const proof=record('assignment',{step:'proof',holder:{role:'first-mate'}},'pilot-inspection')
+    console.log('Engine assignments',first.seq,proof.seq)
     cp.execFileSync(process.execPath,['desktop/package.mjs',base,'stage','test','review',cli,home,repo,slug],
       {cwd:resolve(__dirname,'../..'),env:{...env,PATH:process.env.PATH},timeout:30000})
     const src=join(base,'stage/src')
@@ -78,10 +79,35 @@ async function exercise(bin,electron) {
     assert.equal(code,0,'Electron '+signal)
     assert.ok(replaced && output.includes('REVIEW_REVOKED'))
     const entries=call('voyage.entries',{voyage:slug}).entries
-    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan','assignment','assignment'])
+    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan','assignment','assignment','assignment'])
     assert.equal(fs.readFileSync(source,'utf8'),original)
     assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
     console.log('PASS · no extra journal writes, original unchanged, lock released')
+    const {command,name,sha}=require('../pilot-evidence.cjs')
+    const measured=JSON.parse(fs.readFileSync(join(base,'observations.json'),'utf8'))
+    const inputs=fs.readdirSync(src).filter(n=>/\.(js|cjs)$/.test(n)).sort()
+      .map(n=>[n,sha(fs.readFileSync(join(src,n)))])
+    const candidate=sha(JSON.stringify(inputs))
+    const log=JSON.stringify({version:1,voyage:slug,assignment:proof.id,candidate,...measured,
+      unchanged:fs.readFileSync(source,'utf8')===original,released:!fs.existsSync(join(host,'engineer.lock'))})
+    const file=join(repo,name)
+    fs.writeFileSync(file,log,{flag:'wx'})
+    const input={voyage:slug,kind:'verification',level:'recorded',
+      body:{assignment:proof.id,candidate,command,exit_code:0,run_by:'first-mate-codex',independent:false},
+      refs:[{kind:'file',id:file,sha256:sha(log)}]}
+    const verified=call('voyage.record',input,'pilot-observations')
+    assert.deepEqual(call('voyage.record',input,'pilot-observations'),verified)
+    console.log('Engine verification',verified.seq)
+    child=cp.spawn(electron,['--user-data-dir='+dir('second'),join(src,'exercise.cjs'),'--build-marlotte',
+      '--recorded-proof',...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],{env,stdio:['ignore','pipe','inherit'],timeout:35000})
+    const closed=once(child,'exit')
+    let proofOutput=''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data',chunk=>{proofOutput+=chunk;process.stdout.write(chunk)})
+    const [status]=await closed
+    assert.equal(status,0)
+    assert.ok(proofOutput.includes('EVIDENCE_REPLAYED'))
+    assert.equal(call('voyage.entries',{voyage:slug}).entries.length,6)
   } finally {
     if(child && child.exitCode===null && !child.signalCode) child.kill()
     if(daemon.exitCode===null && !daemon.signalCode) daemon.kill('SIGTERM')

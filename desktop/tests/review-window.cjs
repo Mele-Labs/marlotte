@@ -72,6 +72,29 @@ async function drive(win) {
     win.setContentSize(432,768)
     await sleep(420)
   }
+  if (process.argv.includes('--recorded-proof')) {
+    await click('#home-continue')
+    await click('[data-plan] [data-open-step="proof"]')
+    const button='[data-recorded-check] [data-recheck]'
+    await click(button)
+    await until(()=>run('document.body.innerText.includes("Same result")'),'saved result')
+    assert.equal(parses,0)
+    assert.ok(await run('document.body.innerText.includes("3 syntax approval prompts · 2 parser launches")'))
+    await shot('evidence')
+    const file=join(cfg.repo,'review-withdrawal-v1.json')
+    const saved=fs.readFileSync(file)
+    try {
+      fs.writeFileSync(file,'{}')
+      await click(button)
+      await until(()=>run('document.body.innerText.includes("No result.")'),'modified file refusal')
+      await shot('changed')
+    } finally { fs.writeFileSync(file,saved) }
+    await click(button)
+    await until(()=>run('document.body.innerText.includes("Same result")'),'restored file check')
+    assert.equal(parses,0)
+    console.log('EVIDENCE_REPLAYED · modified record refused')
+    return
+  }
   await shot('home')
   await click('#home-continue')
   await shot('voyage')
@@ -101,6 +124,9 @@ async function drive(win) {
   await shot('revoked')
   assert.equal(parses,2)
   assert.equal(checks,3)
+  fs.writeFileSync(join(pkg.base,'observations.json'),JSON.stringify({
+    prompts:checks,parses,aborted,hidden:!await visible('[data-pilot-review]')&&!await visible('[data-recheck]')
+  }),{flag:'wx'})
   console.log('REVIEW_REVOKED · three prompts, two parser launches')
 }
 app.once('browser-window-created',(_,win)=>{

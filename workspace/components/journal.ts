@@ -60,6 +60,8 @@ export type JournalView =
       voyage: { slug: string; title: string; goal?: string; status: string; recorded: string }
       revision?: number
       steps: Step[]
+      observation?: { step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
+        result?: { prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
       localChange?: PilotReview & { ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
@@ -726,6 +728,25 @@ function localReview(v: Ready, s: Step) {
   return c
 }
 
+function recordedCheck(o: NonNullable<Ready['observation']>) {
+  const r = o.result
+  const line = (ok:boolean, yes:string, no:string) => '<li>' + (ok ? yes : no) + '</li>'
+  const outcome = o.unavailable ? 'Evidence changed or unavailable. No result.' :
+    r ? '<strong>Recheck ' + o.runs + ' · ' + (r.passed ? 'Passed' : 'Failed') + (o.original === r.passed ? ' · Same result' : ' · Result changed') + '</strong>' +
+      (r.passed ? '<p>The late approval didn’t start a third check.</p>' : '') +
+      '<ul><li>' + r.prompts + ' syntax approval prompts · ' + r.parses + ' parser launches' +
+      (r.prompts === 3 && r.parses === 2 ? '' : ' (expected 3 and 2)') + '</li>' +
+      line(r.aborted,'Pending approval cancelled.','Approval was not cancelled.') +
+      line(r.hidden,'Private comparison hidden.','Private comparison still visible.') +
+      line(r.unchanged,'Original file unchanged.','Original file changed.') +
+      line(r.released,'Workspace released.','Workspace still reserved.') + '</ul>' : ''
+  return '<section data-recorded-check><h2>Late approval after reassignment</h2>' +
+    '<p>Recorded test · ' + (o.original ? 'Passed' : 'Failed') + '</p>' +
+    '<div role="status">' + outcome + '</div>' +
+    '<button type="button" data-recheck="' + e(o.ticket) + '">Recheck saved evidence</button>' +
+    '<p class="journey-note">Checks the recorded observations. No new session starts.</p></section>'
+}
+
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
@@ -771,6 +792,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
+    ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
     ${reassigned && !local ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
     ${proof || (local || reassigned ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}

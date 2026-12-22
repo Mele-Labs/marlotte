@@ -167,7 +167,7 @@ function fold(voyage, brief, journal, check) {
         const c = v.body
         need(text(c.run_by, 128) && text(c.candidate, 128) && text(c.command, 2048) &&
           Number.isSafeInteger(c.exit_code) && typeof c.independent === 'boolean')
-        return { ranBy: c.run_by, candidate: c.candidate, command: c.command, exit: c.exit_code,
+        return { entry:v.id, ranBy: c.run_by, candidate: c.candidate, command: c.command, exit: c.exit_code,
           independent: c.independent, refs: refs(v.refs, check), ...source(v) }
       }).reverse()
     const accepted = latest('acceptance', a => a.assignment === id)
@@ -364,6 +364,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
     require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
   }
+  const proof = cfg.pilot && require('./pilot-evidence.cjs').evidence(cfg)
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
@@ -477,6 +478,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!next.lost && ['ready', 'empty'].includes(next.state)) last = next
     const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 })
     view = next
+    proof?.project(view)
     revalidate()
     if (changed) broadcast('voyage-changed')
     // Once the Engine answers, held and unknown answers go again, each looked up first.
@@ -519,6 +521,12 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Results stay local to the comparison and never enter Engine evidence.
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
+    if (proof && !pinned && typeof ticket === 'string' && ticket.startsWith('proof-')) {
+      if (proof.project(view)?.ticket !== ticket || !await refresh(true) || pinned ||
+          !proof.run(view,ticket)) return false
+      broadcast('voyage-changed')
+      return true
+    }
     const item = preview
     if (pinned || !item || !item.repeat || item.sender !== sender || !item.data.ticket ||
         item.data.ticket !== ticket || !item.matches()) return false
@@ -551,8 +559,10 @@ async function open(pkg, handle, broadcast, options = {}) {
   handle('operator-read', sender => {
     revalidate()
     if (!view) return view
-    const journal = sitting && view.state === 'ready'
+    let journal = sitting && view.state === 'ready'
       ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
+    const observation = proof?.project(view)
+    if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
       return {journal:{...journal,localChange:preview.data}}
     return {journal}

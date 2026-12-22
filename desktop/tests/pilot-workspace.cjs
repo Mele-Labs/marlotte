@@ -278,3 +278,52 @@ console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'ap
   assert.deepEqual(dialogs.slice(count),['Offline review unavailable'])
   await b.port.close()
 })
+
+test('saved observations bind the exact revision and record, and a refresh drops a stale pass',t=>{
+  const f=fixture(t)
+  const {evidence,command,name,sha}=require('../pilot-evidence.cjs')
+  const cfg={...f.config,pilot:f.config,voyage:'review-changes'}
+  const report=evidence(cfg)
+  const file=join(cfg.repo,name),candidate='b'.repeat(64)
+  const observation={version:1,voyage:cfg.voyage,assignment:'job',candidate,prompts:3,parses:2,
+    aborted:true,hidden:true,unchanged:true,released:true}
+  const ref={kind:'file',id:file,hash:'matches'}
+  const check={entry:'record',candidate,refs:[ref],command,exit:0}
+  const assignment={entry:'job',step:'proof',checks:[check]}
+  const view={state:'ready',voyage:{slug:cfg.voyage},revision:1,steps:[{id:'proof',assignment}]}
+  function write(fields={}){
+    const log=JSON.stringify({...observation,...fields})
+    fs.writeFileSync(file,log)
+    ref.sha256=sha(log)
+  }
+  write()
+  const ticket=report.project(view).ticket
+  assert.equal(report.run(view,ticket),true)
+  assert.equal(report.project(view).result.passed,true)
+  ref.hash='changed'
+  assert.equal(report.project(view).result,undefined)
+  assert.equal(report.project(view).unavailable,true)
+  ref.hash='matches'
+  assert.equal(report.project(view).result,undefined)
+  assert.ok(report.run(view,ticket))
+  assignment.handback={commits:[candidate.slice(0,8)],refs:[]}
+  assert.equal(report.project(view),undefined)
+  assert.equal(report.run(view,ticket),false)
+  assignment.handback={commits:[candidate],refs:[]}
+  assert.equal(report.project(view).result,undefined)
+  write({parses:3})
+  assert.equal(report.run(view,ticket),false)
+  assert.ok(report.run(view,report.project(view).ticket))
+  assert.equal(report.project(view).result.passed,false)
+  for(const fields of [{assignment:'other'},{candidate:'c'.repeat(64)},{version:2},{aborted:1}]){
+    write(fields)
+    assert.ok(report.run(view,report.project(view).ticket))
+    assert.equal(report.project(view).unavailable,true)
+  }
+  write()
+  fs.writeFileSync(file,'{}')
+  assert.ok(report.run(view,ticket))
+  assert.equal(report.project(view).unavailable,true)
+  check.command='arbitrary'
+  assert.equal(report.project(view),undefined)
+})
