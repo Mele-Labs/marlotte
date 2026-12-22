@@ -33,12 +33,13 @@ function pages(oldText, newText) {
   return result
 }
 
-function review({parent, root, relative, stage, current}, show = openDialog) {
-  const valid = () => !parent.isDestroyed() && current() === true
+function review({parent, root, relative, stage, current, signal}, show = openDialog) {
+  const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
     const controller = new AbortController()
     const cancel = () => controller.abort()
+    signal?.addEventListener('abort', cancel, {once:true})
     parent.once('close', cancel)
     parent.once('closed', cancel)
     try {
@@ -49,6 +50,7 @@ function review({parent, root, relative, stage, current}, show = openDialog) {
       return !controller.signal.aborted && valid() && answer?.response === 1
     } catch { return false }
     finally {
+      signal?.removeEventListener('abort', cancel)
       parent.removeListener('close', cancel)
       parent.removeListener('closed', cancel)
     }
