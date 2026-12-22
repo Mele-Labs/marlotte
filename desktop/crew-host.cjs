@@ -169,7 +169,7 @@ function open(cfg, options = {}) {
   function reportDraft(r, s, failure, body) {
     if (closed || r.sup !== s || r.stopping || r.hosted?.invalid) return
     if (failure === 'draft') push(r, { kind: 'role', text: body })
-    else push(r, { kind: 'event', event: failure === 'unsent' ? 'draft-unsent' : 'draft-unknown', live: true })
+    else push(r, { kind: 'event', event: failure === 'too-large' ? 'draft-too-large' : failure === 'unsent' ? 'draft-unsent' : 'draft-unknown', live: true })
     changed()
   }
   // Observer updates can arrive before the supervisor's next identity

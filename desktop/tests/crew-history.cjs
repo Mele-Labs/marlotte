@@ -29,6 +29,10 @@ async function fixture(t, { request = 'Please check the holder.', reply = 'It ho
     fs.writeFileSync(join(hostDir, name), JSON.stringify(row)); fs.chmodSync(join(hostDir, name), mode)
   }
   f.save()
+  for(const [message,seq,body] of [[f.sent,1,request],[f.back,2,reply]])if(message){
+    const r=require('../review-recovery.cjs').receipt(thread,{message,seq,body,refs:[]})
+    f.save({...r,settled:true},r.key+'.json')
+  }
   f.history = crewHistory({ ship: engine.ship, hostDir, check() { f.checks?.() }, threads: name => {
     assert.equal(name, 'first-mate')
     return { conversation: async (voyage, peer, at) => {
@@ -47,13 +51,14 @@ async function fixture(t, { request = 'Please check the holder.', reply = 'It ho
 
 test('the request and its linked reply come back word for word, by reading alone', async t => {
   const f = await fixture(t)
+  const before=fs.readdirSync(f.hostDir)
   const out = await f.read()
   assert.equal(out.request.text, 'Please check the holder.')
   assert.equal(out.reply.text, 'It holds.')
   assert.ok(Date.parse(out.request.at) < Date.parse(out.reply.at))
   assert.deepEqual([...new Set(f.engine.calls.map(c => c.op))].sort(), ['threads.list', 'threads.read'])
   assert.equal(f.engine.state(f.thread, f.back, f.a.id).read_at, undefined)
-  assert.equal(fs.readdirSync(f.hostDir).length, 1)
+  assert.deepEqual(fs.readdirSync(f.hostDir),before)
 })
 
 test('JSON or code a role wrote is returned as written, never read or reshaped', async t => {
@@ -138,4 +143,19 @@ test('text read as its reminder is archived is dropped', async t => {
   const f = await fixture(t), file = join(f.hostDir, nameOf('work'))
   f.after = op => { if (op === 'threads.read') fs.renameSync(file, file + '.unresolved-1') }
   await assert.rejects(f.read())
+})
+
+test('read-only history withholds mismatched, incomplete or missing broker receipts',async t=>{
+  for(const suffix of ['request','reply']){
+    const f=await fixture(t)
+    const name='review-'+f.thread+'-'+suffix+'.json'
+    const file=join(f.hostDir,name)
+    const row=JSON.parse(fs.readFileSync(file))
+    for(const change of [{bodyHash:'0'.repeat(64)},{settled:false},{bodyHash:undefined}]){
+      f.save({...row,...change},name)
+      await assert.rejects(f.read())
+    }
+    fs.unlinkSync(file)
+    await assert.rejects(f.read())
+  }
 })

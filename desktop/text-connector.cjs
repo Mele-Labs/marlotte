@@ -52,8 +52,6 @@
 //     without a session id. All of those refuse here until a qualification run
 //     shows which are real. The same goes for a stop or terminal reason that
 //     SETTLED does not list.
-//   - Broker. review-turns.cjs quotes a body of up to 4096 bytes inside a
-//     longer prompt, which can pass MAX_MESSAGE.
 const { isAbsolute } = require('node:path')
 const fm = require('./first-mate-protocol.cjs')
 const { Refused, need } = require('./crew-supervisor.cjs')

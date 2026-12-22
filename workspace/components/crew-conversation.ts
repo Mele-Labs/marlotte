@@ -28,7 +28,7 @@ export type CrewItem =
   | { kind: 'role' | 'you'; text: string; at?: string; topic?: {workKey:string;conversation:number} }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
-  | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
+  | { kind: 'event'; event: 'review-request' | 'draft-review' | 'draft-too-large' | 'draft-unsent' | 'draft-unknown' | 'inbox' | 'stopping' | 'stopped-by-you' | 'pressed-stop'; live?: boolean; at?: string }
   | CrewCard
 // Role-to-role messages the Engine holds: never part of the owner's conversation.
 // `held` waits for the role's own session, `none` belongs to another one. `id` names
@@ -314,6 +314,7 @@ function item(i: CrewItem, role: CrewRole, now: Date): string {
     case 'event': {
       const words = i.event === 'review-request' ? 'Asked First mate to request an Engineer review'
         : i.event === 'draft-review' ? 'Reviewing First mate’s change'
+        : i.event === 'draft-too-large' ? 'The draft was too long to deliver. Nothing was sent from this turn. The review reminder is saved.'
         : i.event === 'draft-unsent' ? 'Couldn’t use the draft. Nothing was sent from this turn. The review reminder is saved.'
         : i.event === 'draft-unknown' ? 'Delivery unconfirmed. Check Review request before trying again.'
         : i.event === 'inbox' ? 'Checking a crew message' : i.event === 'stopping' ? `Stopping ${e(role.title)}` : i.event === 'stopped-by-you' ? 'Stopped by you' : 'You pressed Stop'

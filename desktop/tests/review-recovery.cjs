@@ -30,7 +30,7 @@ async function fixture(t, reply) {
     binding: author.binding, epoch: author.epoch }
   const file = join(hostDir, key + '.json')
   const events = []
-  const f = { hostDir, saved, request, message: { ...result, ...intent }, valid: () => true, file, id, events, pending: [intent] }
+  const f = { hostDir, saved, request, message: { ...result, ...intent, refs:[] }, valid: () => true, file, id, events, pending: [intent] }
   const call = async (op, input) => JSON.stringify(await engine.transportFor(author.binding)({ op, input, v: 1 }))
   f.access = name => {
     assert.equal(name, author.name)
@@ -73,4 +73,21 @@ for (const fault of ['epoch','empty','intent','prior','key']) test('retain unres
   if (fault === 'key') f.pending[0].key += '-other'
   await assert.rejects(reconcile(f))
   assert.deepEqual(f.events, [])
+})
+
+test('settled receipts bind the exact text and refuse added references without new calls',async t=>{
+  for(const reply of [false,true]){
+    const f=await fixture(t,reply)
+    await reconcile(f)
+    const old=readJson(f.file)
+    assert.ok(!Object.hasOwn(old,'body'))
+    for(const change of [{body:f.message.body+' '},{refs:[{kind:'file'}]}])
+      await assert.rejects(reconcile({...f,message:{...f.message,...change}}))
+    assert.deepEqual(f.events,['lookup','ack'])
+    delete old.bodyHash
+    writeJson(f.file,old)
+    await reconcile(f)
+    assert.deepEqual(f.events,['lookup','ack','lookup'])
+    assert.match(readJson(f.file).bodyHash,/^[0-9a-f]{64}$/)
+  }
 })

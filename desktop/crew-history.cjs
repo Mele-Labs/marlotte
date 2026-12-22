@@ -92,6 +92,12 @@ function crewHistory({ ship, hostDir, check, threads }) {
       const { request, reply } = await exchange({ ship, saved, threads, valid: still })
       need(request && (!reply || linked(saved, request, reply)))
       still()
+      if (saved.mode==='broker' || saved.version===1) {
+        const {verifySettled}=require('./review-recovery.cjs')
+        verifySettled(hostDir,saved.thread,request)
+        if(reply)verifySettled(hostDir,saved.thread,reply)
+        still()
+      }
       const message = m => ({ text: m.body, at: m.postedAt })
       return { request: message(request), ...(reply ? { reply: message(reply) } : {}) }
     },

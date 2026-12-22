@@ -214,7 +214,7 @@ if (engineKind === 'crash') {
   const recover = (saved, access = role => runtime.threads(role)) => reconcile({
     saved, access, hostDir: at('fixture.crew-hosts', 'fixture'),
     valid: () => true, request: { message: original },
-    message: { message: delivered[0].message, seq: 2, kind: 'message', body: 'Checked both files', replyTo: original },
+    message: { message: delivered[0].message, seq: 2, kind: 'message', body: 'Checked both files', replyTo: original, refs:[] },
   })
   await assert.rejects(recover({ ...review, recipient: { ...review.recipient, epoch: holder.epoch + 1 } }))
   assert.deepEqual(JSON.parse(await restored.pendingPosts()), pending)
@@ -222,7 +222,8 @@ if (engineKind === 'crash') {
   assert.deepEqual(JSON.parse(await restored.pendingPosts()), [])
   const key = 'review-' + thread + '-reply'
   const receipt = () => main('private-files.cjs').readJson(at('fixture.crew-hosts', 'fixture', key + '.json'))
-  const expected = { thread, key, message: delivered[0].message, seq: 2, settled: true }
+  const expected = { thread, key, message: delivered[0].message, seq: 2, settled: true,
+    bodyHash: require('node:crypto').createHash('sha256').update('Checked both files').digest('hex') }
   assert.deepEqual(receipt(), expected)
   await recover(review, () => assert.fail('a settled reply must not reopen the thread'))
   assert.deepEqual(receipt(), expected)

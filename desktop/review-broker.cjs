@@ -51,7 +51,7 @@ async function reviewBroker({access,ship,voyage,thread,live,client,record,settle
   }}))
   await Promise.all(clients.map(c=>c.attach()))
   need(valid())
-  let phase=0,request,reply
+  let phase=0,request,reply,expectedBody
   const stages=[[0,'request'],[1,'fetch'],[1,'reply'],[0,'fetch']]
   async function dispatch(role,input){
     need(enabled&&valid()&&phase<4&&Array.isArray(input)&&input[0]===thread)
@@ -66,9 +66,10 @@ async function reviewBroker({access,ship,voyage,thread,live,client,record,settle
       const page=await c.read({limit:3})
       need(valid()&&!page.nextAfter&&page.messages.length===(i?1:2))
       const m=page.messages.at(-1),peer=ids[1-i]
-      need(m.from==='peer'&&m.fromBinding===peer.binding&&m.fromEpoch===peer.epoch&&
+      need(m.body===expectedBody&&!m.refs.length&&m.from==='peer'&&m.fromBinding===peer.binding&&m.fromEpoch===peer.epoch&&
         m.deliveredBinding===ids[i].binding&&m.message===(i?request:reply)&&!m.corrects&&
         m.kind===(i?'request':'message')&&m.replyTo===(i?null:request))
+      expectedBody=undefined
       phase=step+1
       if(!i)close()
       return {ok:true,body:m.body}
@@ -88,11 +89,13 @@ async function reviewBroker({access,ship,voyage,thread,live,client,record,settle
     }
     need(valid()&&sent.seq===i+1)
     const intent={thread,key,body,kind,replyTo:i?request:null}
-    await record({thread,key,message:sent.message,seq:sent.seq})
+    const row=require('./review-recovery.cjs').receipt(thread,{message:sent.message,seq:sent.seq,body,refs:[]})
+    await record({...row})
     need(valid())
     await endpoints[i].acknowledgePost(JSON.stringify(intent))
     need(valid())
-    settled?.({thread,key,message:sent.message,seq:sent.seq,settled:true})
+    settled?.({...row,settled:true})
+    expectedBody=body
     if(i)reply=sent.message
     else request=sent.message
     phase=step+1

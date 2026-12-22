@@ -6,6 +6,21 @@ const { readJson, writeJson } = require('./private-files.cjs')
 const { createThreadClient } = require('./thread-delivery.cjs')
 const need = ok => { if (!ok) throw Error('Review recovery unavailable') }
 
+// A settled marker alone cannot prove which text was acknowledged.
+function receipt(thread, message) {
+  need(/^th_[0-9A-HJKMNP-TV-Z]{26}$/.test(thread) && [1,2].includes(message.seq) &&
+    typeof message.body==='string' && message.body.isWellFormed() &&
+    Array.isArray(message.refs) && message.refs.length===0)
+  const key='review-'+thread+(message.seq===2?'-reply':'-request')
+  const bodyHash=require('node:crypto').createHash('sha256').update(message.body).digest('hex')
+  return {thread,key,message:message.message,seq:message.seq,bodyHash}
+}
+function verifySettled(hostDir,thread,message) {
+  const row=receipt(thread,message)
+  const saved=readJson(join(hostDir,row.key+'.json'))
+  need(saved.settled===true && Object.keys(row).every(k=>saved[k]===row[k]))
+}
+
 async function reconcile({ saved, access, hostDir, valid, message, request }) {
   const { ship, voyage, thread } = saved
   const reply = message.seq === 2
@@ -13,15 +28,19 @@ async function reconcile({ saved, access, hostDir, valid, message, request }) {
   const peer = reply ? 'first-mate' : 'engineer'
   const pin = reply ? saved.recipient : saved.sender
   const other = reply ? saved.sender : saved.recipient
-  const key = 'review-' + thread + (reply ? '-reply' : '-request')
-  const file = join(hostDir, key + '.json')
-  const row = { thread, key, message: message.message, seq: message.seq }
-  need(valid() && /^th_[0-9A-HJKMNP-TV-Z]{26}$/.test(thread))
+  need(valid())
+  const row=receipt(thread,message)
+  const {key}=row
+  const file=join(hostDir,key+'.json')
   let prior
   try { prior = readJson(file) } catch (e) { if (e.code !== 'ENOENT') throw e }
   if (prior !== undefined) {
-    need(Object.keys(row).every(k => prior[k] === row[k]))
-    if (prior.settled === true) return
+    need(['thread','key','message','seq'].every(k => prior[k] === row[k]))
+    // Older markers need another verified lookup by the original caller.
+    if (Object.hasOwn(prior,'bodyHash')) {
+      need(prior.bodyHash===row.bodyHash)
+      if (prior.settled === true) return
+    }
   }
   const ep = await access(role).conversation(voyage, peer, thread)
   function check() {
@@ -61,4 +80,4 @@ async function reconcile({ saved, access, hostDir, valid, message, request }) {
   }
   writeJson(file, { ...row, settled: true })
 }
-module.exports = { reconcile }
+module.exports = { reconcile, receipt, verifySettled }

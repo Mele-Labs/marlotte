@@ -83,3 +83,51 @@ test('terminal answer is private, session bound and consumed once', () => {
   assert.equal(wire.takeFinal(event), answer.result)
   assert.equal(wire.takeFinal(event), undefined)
 })
+
+test('the full quoted review fits at the byte boundary in each direction',async()=>{
+  for(const reply of [false,true]){
+    async function trial(body,overflow){
+      const fetched={ok:true,body:reply?'check':body}
+      const f=setup(fetched)
+      const submit=(i,text)=>f.replies[i].receive(f.replies[i].tag+'\n'+text)
+      submit(0,reply?'check':body)
+      if(reply){
+        await f.turns.inbox('engineer',f.send,null,f.report)
+        fetched.body=body
+        submit(1,body)
+      }
+      if(overflow){
+        assert.equal(f.live.current(),false)
+        assert.equal(f.failures.at(-1),'too-large')
+        assert.equal(f.calls.length,reply?2:0)
+        assert.ok(!f.calls.some(call=>call.includes(body)))
+        return
+      }
+      await f.turns.inbox(reply?'first-mate':'engineer',f.send,()=>({ok:true}),f.report)
+      const prompt=f.replies.at(-1).text
+      assert.ok(prompt.includes(JSON.stringify(body)))
+      return Buffer.byteLength(prompt)
+    }
+    const sample='🛳"\n\\'
+    const exact=sample+'x'.repeat(4096-await trial(sample,false))
+    assert.equal(await trial(exact,false),4096)
+    await trial(exact+'x',true)
+    await trial('"'.repeat(2048),true)
+  }
+})
+
+test('a fetched message that expands past the limit cannot reach either recipient',async()=>{
+  for(const reply of [false,true]){
+    const fetched={ok:true,body:'ok'}
+    const f=setup(fetched)
+    f.replies[0].receive(f.replies[0].tag+'\ncheck')
+    if(reply){
+      await f.turns.inbox('engineer',f.send,null,f.report)
+      f.replies[1].receive(f.replies[1].tag+'\nfindings')
+    }
+    fetched.body='\u0001'.repeat(800)
+    const before=f.replies.length
+    await assert.rejects(f.turns.inbox(reply?'first-mate':'engineer',f.send,assert.fail,f.report))
+    assert.equal(f.replies.length,before)
+  }
+})
