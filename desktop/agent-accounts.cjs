@@ -40,7 +40,7 @@ function accounts(pins, changed, attended) {
   let busy = false
   const status = {
     connected:'confirmed', checking:'checking', expired:'expired',
-    unavailable:'unavailable', disconnected:'ready', unknown:'failed', 'signed-out':'failed',
+    unavailable:'unavailable', disconnected:'ready', unknown:'failed', 'signed-out':'signed-out',
   }
   function read() {
     return providers.map(provider => {

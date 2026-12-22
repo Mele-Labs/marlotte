@@ -193,7 +193,15 @@ function attendedAccounts(profiles, custody) {
             occupied = false
           })
           const actual = parseAccount(provider,stdout,code)
-          requireBound(actual === identity && valid() && !request.signal.aborted)
+          requireBound(valid() && !request.signal.aborted)
+          // Correlate the negative observation with the original request.
+          // No principal or tenant was established. Legacy unscoped replies
+          // cannot identify the profile checked here.
+          if (!codex && actual === null) {
+            requireBound(JSON.parse(stdout).configDirectory === profile.config)
+            return {provider,session,identity,nonce:request.nonce,code,stdout}
+          }
+          requireBound(actual === identity)
           const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)
           const context = codex ? [response.userId,response.account.workspaceName] : [response.orgId]
           requireBound(tenant(provider,context) === tenantDigest)

@@ -72,6 +72,7 @@ if (require.main === module) {
     confirmed: 'disconnect',
     changed: 'disconnect',
     failed: 'disconnect',
+    'signed-out': 'disconnect',
     expired: 'disconnect',
   }
   for (const provider of providers)
@@ -83,6 +84,11 @@ if (require.main === module) {
         assert.doesNotMatch(html, /data-journey/)
         assert.equal((html.match(/<button/g) || []).length, Number(Boolean(action)))
         if (action) assert(html.includes('data-account="' + action + '-' + provider + '" data-head="6"'))
+        if (status === 'signed-out') {
+          assert.match(html,/Signed out/)
+          assert.match(html,/Clear check/)
+          assert.doesNotMatch(html,/confirmed|failed|Sign in|until/i)
+        }
         if (status === 'offline') {
           assert.match(html, /offline/i)
           assert.doesNotMatch(html, /connected|confirmed/i)

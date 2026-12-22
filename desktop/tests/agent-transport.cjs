@@ -22,7 +22,16 @@ function fixture(provider, variation = '') {
   const home = dir('home'), config = dir('config'), work = dir('scratch')
   const codex = provider === 'codex'
   const login = variation === 'principal' ? 'other@example.invalid' : email
-  const account = codex ? {
+  const out = variation.startsWith('out-')
+  const reportedConfig = variation === 'out-profile' ? home : config
+  const account = out ? {
+    loggedIn:false, authMethod:'none', apiProvider:'firstParty', analyticsDisabled:false,
+    configDirectory:reportedConfig,
+    projectsDirectory:path.join(variation === 'out-projects' ? work : reportedConfig,'projects'),
+    loginExpiresAt:variation === 'out-expiry' ? 'unexpected' : null,
+    consoleProfileSignInOffered:false,
+    ...(variation === 'out-extra' ? { grant:true } : {}),
+  } : codex ? {
     id:2, result:{ account:{type:'chatgpt',email:login,planType:null,workspaceName:null},
       userId:'sample-user',requiresOpenaiAuth:true },
   } : {
@@ -55,6 +64,7 @@ function fixture(provider, variation = '') {
       ...(variation === 'failure' ? ['exit 7'] : []),
     ] : []),
     variation === 'oversize' ? '/usr/bin/head -c 17000 /dev/zero' : 'echo \'' + JSON.stringify(account) + "'",
+    ...(out && variation !== 'out-code' ? ['exit 1'] : []),
   ].join('\n') + '\n'
   const image = {path:path.join(base,'stand-in'),digest:hash(script)}
   fs.writeFileSync(image.path,script,{flag:'wx',mode:0o700})
@@ -262,4 +272,25 @@ test('a copied ready token cannot replace a held custody directory', async () =>
   assert(!fs.existsSync(path.join(f.profile.home,'calls')))
   assert.equal(fs.readFileSync(path.join(dir + '-original','held'),'utf8'),token)
   assert.equal(fs.readFileSync(path.join(dir,'ready'),'utf8'),token)
+})
+
+test('signed-out observation is negative, scoped to the checked profile and clearable', async t => {
+  const Module = require('node:module')
+  const original = Module._load
+  const parent = {isDestroyed:()=>false}
+  t.mock.method(Module,'_load',function(name,...args) {
+    if (name !== 'electron') return original.call(this,name,...args)
+    return { BrowserWindow:{fromWebContents:()=>parent}, dialog:{showMessageBox:async()=>({response:1})} }
+  })
+  for (const variation of ['out-valid','out-profile','out-projects','out-expiry','out-extra','out-code']) {
+    const {image,enrollment} = fixture('claude',variation)
+    const host = accounts({claude:image},()=>{},enrollment)
+    t.after(()=>host.close())
+    assert.equal(await host.act(parent,'check-claude',()=>true),false)
+    const row = host.read().find(r=>r.provider==='claude')
+    assert.equal(row.status,variation==='out-valid'?'signed-out':'failed',variation)
+    assert.ok(Object.keys(row).every(k=>['provider','status','expiresAt'].includes(k)))
+    assert.equal(await host.act(parent,'disconnect-claude',()=>true),true)
+    assert.equal(host.read().find(r=>r.provider==='claude').status,'ready')
+  }
 })

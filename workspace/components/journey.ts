@@ -248,7 +248,7 @@ export type BuildJourney = {
     automatic?: boolean
     accounts?: {
       provider: 'claude' | 'codex'
-      status: 'offline' | 'unavailable' | 'ready' | 'checking' | 'confirmed' | 'changed' | 'failed' | 'expired'
+      status: 'offline' | 'unavailable' | 'ready' | 'checking' | 'confirmed' | 'signed-out' | 'changed' | 'failed' | 'expired'
       expiresAt?: number
     }[]
     followup?: Followup
@@ -301,12 +301,13 @@ export function accountHTML(accounts: NonNullable<BuildJourney['build']['account
       checking: 'Checking account…',
       confirmed: 'Account confirmed' + (expiry ? ' until ' + expiry : ''),
       changed: 'Account changed · Check no longer valid',
+      'signed-out': 'Signed out of this profile',
       failed: 'Account check failed',
       expired: 'Account check expired',
     }
     const op = status === 'ready' ? 'check'
-      : ['confirmed', 'changed', 'failed', 'expired'].includes(status) ? 'disconnect' : ''
-    const label = op === 'check' ? 'Check account…' : 'Disconnect'
+      : ['confirmed', 'signed-out', 'changed', 'failed', 'expired'].includes(status) ? 'disconnect' : ''
+    const label = op === 'check' ? 'Check account…' : status === 'signed-out' ? 'Clear check' : 'Disconnect'
     return '<div><div><b>' + name + '</b><p>' + e(labels[status] ?? 'Status unavailable') + '</p></div>' +
       (op ? '<button type="button" data-account="' + op + '-' + provider + '" data-head="' + head +
         '" aria-label="' + label + ' · ' + name + '">' + label + '</button>' : '') + '</div>'

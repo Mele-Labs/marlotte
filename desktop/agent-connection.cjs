@@ -84,7 +84,16 @@ function claude(raw, code) {
   const value = object(raw)
   const base = ['loggedIn', 'authMethod', 'apiProvider']
   if (value.loggedIn === false) {
-    fields(value, base)
+    // 2.1.351, observed with an empty offline profile. Accept only the
+    // signed-out shape. Transport checks the path against its own pin.
+    if (Object.hasOwn(value, 'configDirectory')) {
+      fields(value, [...base, 'configDirectory', 'projectsDirectory', 'analyticsDisabled',
+        'loginExpiresAt', 'consoleProfileSignInOffered'])
+      requireValid(text(value.configDirectory) && value.configDirectory.startsWith('/') &&
+        value.projectsDirectory === value.configDirectory + '/projects' &&
+        typeof value.analyticsDisabled === 'boolean' && value.loginExpiresAt === null &&
+        typeof value.consoleProfileSignInOffered === 'boolean')
+    } else fields(value, base)
     requireValid(code === 1 && value.authMethod === 'none' && value.apiProvider === 'firstParty')
     return null
   }
