@@ -1,0 +1,14 @@
+#!/bin/sh
+# Local staged renderer and temporary Engine only. No installation or real roles.
+set -eu
+cd "$(dirname "$0")/.."
+base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
+echo "Disposable stage and composer screenshots in $base"
+printf '#!/bin/sh\nexit 2\n' > "$base/cli"
+chmod 700 "$base" "$base/cli"
+mkdir -m 700 "$base/home"
+node desktop/package.mjs "$base" stage test journal "$base/cli" "$base/home"
+export MARLOTTE_DIALOGUE_STAGE="$base/stage/src" MARLOTTE_DIALOGUE_SHOTS="$base"
+export RUSTFLAGS='--cfg crew_messaging'
+HEAVY_WAIT=60 scripts/heavy cargo test --locked --offline -j 2 -p marlotte-cli --test cli -- gated::crew::desktop:: --ignored --nocapture --test-threads=1
+test -s "$base/send.png" && test -s "$base/resume.png"

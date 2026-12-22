@@ -115,8 +115,32 @@ function holder(id, caller) {
 }
 
 function createThreadClient({ transport, displayed = [], ...given } = {}) {
+  return threadClient(identity(given), transport, displayed, verified)
+}
+
+// Main only. A distinct constructor so no role route can opt into an owner
+// receipt by adding a field to its identity. Always require attach before read:
+// the owner could otherwise fetch messages from a different pair.
+function ownerThreadClient({ ship, voyage, peer, thread, transport }) {
+  if (![ship, voyage].every(x => typeof x === 'string' && SLUG.test(x)) ||
+      typeof peer !== 'string' || !ROLE.test(peer) || typeof thread !== 'string' || !THREAD.test(thread))
+    fail('bad_identity', 'The owner needs an exact Voyage, role and thread.')
+  return threadClient({ ship, voyage, peer, thread, role: { id: OWNER } }, transport, [], ownerResult)
+}
+
+function ownerResult(_, reply, op) {
+  const r = reply?.receipt
+  const caller = r?.caller
+  if (reply?.ok !== true || reply.error !== undefined || !plain(reply.result) ||
+      r?.op !== op || r.v !== V || r.outcome !== 'ok' || typeof r.id !== 'string' || !RECEIPT.test(r.id) ||
+      caller?.kind !== 'person' || caller.id !== OWNER || caller.authenticated !== true ||
+      caller.binding !== undefined || caller.epoch !== undefined)
+    fail('bad_receipt', 'No verified owner result.')
+  return reply.result
+}
+
+function threadClient(id, transport, displayed, check) {
   if (typeof transport !== 'function') fail('bad_identity', 'The client needs a transport.')
-  const id = identity(given)
   const seen = new Map() // message id -> { seq, mine }: read, recovered or posted here, in this thread only
   const told = new Map() // the same for displayed, for attribution alone
   const places = new Set()
@@ -139,7 +163,7 @@ function createThreadClient({ transport, displayed = [], ...given } = {}) {
     } catch {
       fail('transport', 'The Engine did not answer.')
     }
-    return verified(id, reply, op, key)
+    return check(id, reply, op, key)
   }
   // A public method fails only with this module's own errors.
   const sealed = method => async (...args) => {
@@ -362,4 +386,4 @@ function compareLink({ request, reply, sender, recipient } = {}) {
 }
 
 // verified is shared so an explicit open checks its receipt the same way (thread-opening.cjs).
-module.exports = { createThreadClient, compareLink, ThreadDeliveryError, verified }
+module.exports = { ownerThreadClient, ownerResult, createThreadClient, compareLink, ThreadDeliveryError, verified }

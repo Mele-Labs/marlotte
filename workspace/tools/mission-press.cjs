@@ -10,7 +10,7 @@ const home = require('node:os').homedir()
 const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
 const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
 const ORIGIN = 'https://development.test/'
-const [src, shots] = process.argv.slice(2)
+const [src, shots] = require.main === module ? process.argv.slice(2) : [process.env.MARLOTTE_DIALOGUE_STAGE]
 if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: mission-press.cjs <staged src> [render folder]'); process.exit(64) }
 if (shots) fs.mkdirSync(shots, { recursive: true })
 const preload = fs.readFileSync(path.join(src, 'preload.cjs'), 'utf8')
@@ -49,7 +49,7 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 const scenarios = []
 const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
-async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew } = {}) {
+async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew, sendDraft } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -57,7 +57,8 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
     if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
     r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
   })
-  await context.addInitScript(({ journal, refuse, view, theme, preload }) => {
+  if (sendDraft) await context.exposeFunction('sendDialogueDraft', sendDraft)
+  await context.addInitScript(({ journal, refuse, view, theme, preload, dialogue }) => {
     // The real preload stands between the page and the fake host, so a press here
     // passes the same one-use permit the app's does.
     const permitted = host => {
@@ -89,9 +90,9 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         const x = p.journal.voyages.find(x => x.slug === slug)
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
-      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
+      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
-  }, { journal, refuse, view, theme, preload })
+  }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
@@ -110,7 +111,8 @@ const atHome = page => page.waitForSelector('[data-home-brief] >> visible=true')
 const goHome = page => page.locator('[data-place=home] >> visible=true').click().then(() => atHome(page))
 const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('aria-expanded')
 
-;(async () => {
+module.exports = { open, showing, v, crewRole, mission, until, pw, EXE }
+if (require.main === module) (async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
     part('Rail', async () => {

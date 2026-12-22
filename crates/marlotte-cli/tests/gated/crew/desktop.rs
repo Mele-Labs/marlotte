@@ -53,3 +53,58 @@ fn voyage_round_trip() {
     assert_eq!(error["reason"], "binding_ended");
     assert_eq!(pair.history(&replacement, &thread).len(), 2);
 }
+
+/// Only the disposable Engine holds the invented owner identity. Node receives
+/// replies over pipes and never sees an owner token or an Engine home.
+#[test]
+#[ignore = "requires Node and the desktop checkout"]
+fn owner_voyage_conversation() {
+    use std::io::{BufRead, BufReader, Write};
+    let pair = Pair::start();
+    let roster = pair.as_owner("crew.roles", json!({}), "");
+    let seat = roster["roles"].as_array().unwrap().iter().find(|r| r["name"] == "engineer").unwrap();
+    let desktop = |step: &str| {
+        let mut cmd = Command::new("node");
+        cmd
+            .arg("../../desktop/tests/fixtures/voyage-dialogue.cjs")
+            .arg(step).arg(seat.to_string()).env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .stdin(Stdio::piped()).stdout(Stdio::piped());
+        if let Some(stage) = std::env::var_os("MARLOTTE_DIALOGUE_STAGE") {
+            cmd.env("MARLOTTE_DIALOGUE_STAGE", stage).env("HOME", std::env::var_os("HOME").unwrap());
+        }
+        if let Some(shots) = std::env::var_os("MARLOTTE_DIALOGUE_SHOTS") {
+            cmd.env("MARLOTTE_DIALOGUE_SHOTS", shots);
+        }
+        let mut child = cmd.spawn().unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut posts = 0;
+        for line in BufReader::new(child.stdout.take().unwrap()).lines() {
+            let request = json_of(&line.unwrap());
+            let op = request["op"].as_str().unwrap();
+            assert!(matches!(op, "crew.roles" | "threads.open" | "threads.list" | "threads.post" | "threads.read"));
+            if op == "threads.post" {
+                posts += 1;
+                assert_eq!(step, "send");
+            }
+            let mut call = Call::new(op, request["input"].clone());
+            call.idempotency_key = request["idempotency_key"].as_str().map(str::to_owned);
+            let reply = pair.running.engine.dispatch(call, &pair.owner);
+            assert!(reply.ok, "{op}: {:?}", reply.error);
+            writeln!(input, "{}", serde_json::to_string(&reply).unwrap()).unwrap();
+        }
+        assert!(child.wait().unwrap().success());
+        assert_eq!(posts, usize::from(step == "send"));
+    };
+    let listener = scoped_wait(&pair, &["--voyage", "review"]);
+    until_listening(&pair.running, 1);
+    desktop("send");
+    let (thread, request) = pair.receive(&pair.engineer, listener);
+    assert_eq!(request["from"], "owner");
+    assert_eq!(request["body"], "Which checks block the desktop change?");
+    pair.reply(&pair.engineer, &thread, &request, "The API review and the restart test.");
+    desktop("resume");
+    assert_eq!(pair.history(&pair.engineer, &thread).len(), 2);
+    let _next = pair.bind("engineer", "second");
+    desktop("changed");
+}

@@ -2536,7 +2536,7 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
 // the Voyage title, a suggested question or other content into the message.
 function voyageComposer(port: CrewPort) {
   const selected = new Map<string,string>()
-  const drafts = new Map<string,{address:string; text:string; pending?:boolean; error?:string}>()
+  const drafts = new Map<string,{address:string; text:string; pending?:boolean; unknown?:boolean; error?:string}>()
   const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
   let latest: CrewView | undefined
   function paint(host: HTMLElement, view: CrewView) {
@@ -2617,7 +2617,12 @@ function voyageComposer(port: CrewPort) {
           previous.dataset.previousDraft = ''
           previous.innerHTML = '<summary>Work changed · Earlier draft</summary><p></p>'
           previous.hidden = true
-          box.append(previous)
+          const keep = document.createElement('button')
+          keep.type = 'button'
+          keep.dataset.keepDraft = ''
+          keep.textContent = 'Edit draft'
+          keep.hidden = true
+          box.append(previous,keep)
           field.value = get()?.text ?? ''
           const active = () => host.isConnected && !host.closest('[hidden]') && host.contains(field) && host.dataset.options === stamp
           const refresh = () => { if (active() && latest) paint(host,latest) }
@@ -2626,6 +2631,15 @@ function voyageComposer(port: CrewPort) {
             drafts.set(id,{address:address(r),text:field.value})
             refresh()
           }
+          keep.onclick = () => {
+            const draft = get()
+            if (!active() || !draft?.unknown) return
+            draft.unknown = false
+            draft.pending = false
+            draft.error = 'Check for the original message before sending again.'
+            refresh()
+            field.focus()
+          }
           const send = () => {
             if (!active() || !field.value.trim() || crewDraftWarning(field.value) || get()?.pending || get()?.text !== field.value ||
               box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.disabled) return
@@ -2633,16 +2647,19 @@ function voyageComposer(port: CrewPort) {
             draft.pending = true
             const result = port.act({action:'send',role:r.name,conversation:r.conversation!,workKey,text:draft.text})
             refresh()
-            const settle = (ok:boolean,stale=false) => {
+            const settle = (ok:boolean,stale=false,unknown=false) => {
               if (get() !== draft) return
-              draft.pending = false
-              if (ok) draft.text = ''
+              // No automatic retry. Editing is a separate, explicit choice.
+              draft.unknown = unknown
+              draft.pending = unknown
+              if (unknown) draft.error = 'Delivery unconfirmed. Check the conversation before sending again.'
+              else if (ok) draft.text = ''
               else draft.error = stale ? 'Work changed or unavailable. Message not sent.' : 'Message not sent. Check the recipient and try again.'
               if (active()) field.value = draft.text
               const current = document.querySelector<HTMLElement>('[data-voyage-contact]')
               if (current && latest && !current.closest('[hidden]')) paint(current,latest)
             }
-            void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work'),()=>settle(false))
+            void result.then(out=>settle(!!out && out.ok === true,!!out && out.refused === 'work',!!out && out.refused === 'unknown'),()=>settle(false,false,true))
           }
           field.onkeydown = ev => {
             if (ev.isComposing) return
@@ -2671,6 +2688,7 @@ function voyageComposer(port: CrewPort) {
     if (field.value !== (draft?.text ?? '')) field.value = draft?.text ?? ''
     field.disabled = false
     field.readOnly = !!draft?.pending
+    host.querySelector<HTMLButtonElement>('[data-keep-draft]')!.hidden = !draft?.unknown
     field.placeholder = ready.length > 1 ? 'Message '+r.title+' · @ to switch' : 'Message '+r.title+'…'
     const busy = r.composer !== undefined || r.status !== 'idle'
     updateCrewDraft(field,draft?.error ?? '',busy || !field.value.trim() || !!draft?.pending)
