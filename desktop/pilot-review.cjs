@@ -91,7 +91,7 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     try { return await run() } finally { active.delete(parent) }
   }
   return Object.freeze(recovering ? {resume:()=>exclusive(turn.resume)} :
-    {source:turn.source,propose:text=>exclusive(()=>turn.propose(text))})
+    {source:turn.source,assertSelected:turn.assertSelected,propose:text=>exclusive(()=>turn.propose(text))})
 }
 const review = (options,show = openDialog) => prepare(options,show,false)
 const reopen = (options,show = openDialog) => prepare(options,show,true)

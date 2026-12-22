@@ -100,10 +100,15 @@ async function drive(win) {
   await shot('voyage')
   await click('[data-current-work] button')
   const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
-  items[0].click(undefined,win)
-  await until(()=>visible('[data-pilot-review]'),'proposal')
-  await shot('proposal')
-  items[1].click(undefined,win)
+  if(process.argv.includes('--reopen-worker')){
+    assert.equal(await visible('[data-pilot-review]'),false)
+    items[2].click(undefined,win)
+  } else {
+    items[0].click(undefined,win)
+    await until(()=>visible('[data-pilot-review]'),'proposal')
+    await shot('proposal')
+    items[1].click(undefined,win)
+  }
   await until(()=>visible('[data-recheck]'),'saved copy')
   await run('document.querySelector("[data-recheck]").scrollIntoView({block:"center",behavior:"instant"})')
   await shot('check')

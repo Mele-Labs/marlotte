@@ -60,7 +60,22 @@ async function exercise(bin,electron) {
     const src=join(base,'stage/src')
     fs.copyFileSync(join(__dirname,'review-window.cjs'),join(src,'exercise.cjs'))
     fs.copyFileSync(join(__dirname,'fixture-pilot.cjs'),join(src,'fixture-pilot.cjs'))
-    child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
+    const worker=process.env.PROPOSAL_FIXTURE==='1'
+    const {command,workerCommand,name,sha}=require('../pilot-evidence.cjs')
+    function identify() {
+      const modules=fs.readdirSync(src).filter(n=>/\.(js|cjs)$/.test(n)).sort()
+        .map(n=>[n,sha(fs.readFileSync(join(src,n)))])
+      const files=['tests/review-engine.cjs','tests/fixture-enroll.cjs']
+      if(worker)files.push('tests/fixture-dispatch.cjs','tests/fixture-proposal.cjs','tests/fixture-pilot.cjs',
+        'pilot-exchange.cjs','text-connector.cjs','first-mate-protocol.cjs','crew-supervisor.cjs','journal.cjs')
+      const driver=files.map(n=>[n,sha(fs.readFileSync(join(__dirname,'..',n)))])
+      return {mode:worker?'fixture-worker':'built-in',node:process.version,modules,driver}
+    }
+    const inputs=identify()
+    if(worker)cp.execFileSync(process.execPath,[join(__dirname,'fixture-dispatch.cjs'),src],{
+      cwd:base,env,stdio:['ignore','inherit','inherit'],timeout:15000
+    })
+    child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(worker?['--reopen-worker']:[]),...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
       {env,stdio:['ignore','pipe','inherit'],timeout:45000})
     const exited=once(child,'exit')
     let output='',replaced=false
@@ -83,17 +98,16 @@ async function exercise(bin,electron) {
     assert.equal(fs.readFileSync(source,'utf8'),original)
     assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
     console.log('PASS · no extra journal writes, original unchanged, lock released')
-    const {command,name,sha}=require('../pilot-evidence.cjs')
     const measured=JSON.parse(fs.readFileSync(join(base,'observations.json'),'utf8'))
-    const inputs=fs.readdirSync(src).filter(n=>/\.(js|cjs)$/.test(n)).sort()
-      .map(n=>[n,sha(fs.readFileSync(join(src,n)))])
+    assert.deepEqual(identify(),inputs)
     const candidate=sha(JSON.stringify(inputs))
-    const log=JSON.stringify({version:1,voyage:slug,assignment:proof.id,candidate,...measured,
+    const log=JSON.stringify({version:1,voyage:slug,assignment:proof.id,candidate,inputs,...measured,
       unchanged:fs.readFileSync(source,'utf8')===original,released:!fs.existsSync(join(host,'engineer.lock'))})
     const file=join(repo,name)
+    assert.ok(Buffer.byteLength(log)<=4096)
     fs.writeFileSync(file,log,{flag:'wx'})
     const input={voyage:slug,kind:'verification',level:'recorded',
-      body:{assignment:proof.id,candidate,command,exit_code:0,run_by:'first-mate-codex',independent:false},
+      body:{assignment:proof.id,candidate,command:worker?workerCommand:command,exit_code:0,run_by:'first-mate-codex',independent:false},
       refs:[{kind:'file',id:file,sha256:sha(log)}]}
     const verified=call('voyage.record',input,'pilot-observations')
     assert.deepEqual(call('voyage.record',input,'pilot-observations'),verified)

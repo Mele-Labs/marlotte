@@ -1,0 +1,35 @@
+'use strict'
+// Only synthetic source. The fixture receives one line via stdin, never a
+// file, role key, provider profile or command. Deliberate failures for tests.
+const assert=require('node:assert/strict')
+async function worker(mode) {
+  let raw=''
+  for await (const part of process.stdin) raw+=part
+  assert.equal(raw.trim().split('\n').length,1)
+  const {id,task,source}=JSON.parse(JSON.parse(raw).message.content[0].text.split('\n')[1])
+  assert.equal(task,'Review the sample visibility rule')
+  const original="module.exports = function visible(change, step) {\n  return change.step === step.id\n}\n"
+  assert.equal(source,original)
+  const next=source.replace('  return change.step === step.id',[
+    '  if (!change || !step || !step.assignment) return false',
+    "  if (step.status !== 'running') return false",
+    '  return change.step === step.id &&',
+    '    change.revision === step.revision &&',
+    '    change.voyage === step.voyage &&',
+    '    change.entry === step.assignment.entry',
+  ].join('\n'))
+  const text=JSON.stringify([mode==='foreign'?'other':id,next])
+  const session_id='offline-review'
+  const rows=[
+    {type:'system',subtype:'init',session_id,permissionMode:'default',model:'fixture',
+      cwd:process.cwd(),apiKeySource:'none',tools:mode==='tools'?['Write']:[],mcp_servers:[],plugins:[]},
+    {type:'assistant',session_id,message:{content:[{type:'text',text}]}},
+    {type:'result',session_id,subtype:'success',is_error:false,result:text},
+  ]
+  if(mode==='hang')await new Promise(r=>setTimeout(r,30000))
+  for(const row of rows) process.stdout.write(JSON.stringify(row)+'\n')
+  if(mode==='exit')process.exitCode=7
+  if(mode==='late')process.stdout.write('unexpected')
+  if(mode==='stderr')process.stderr.write('fixture warning')
+}
+if(require.main===module && process.argv[2]==='fixture')worker(process.argv[3])

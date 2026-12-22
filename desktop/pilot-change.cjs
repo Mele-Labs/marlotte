@@ -102,6 +102,11 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, assig
   return Object.freeze({
     // Text only. Proposal never supplies a path, executable or approval.
     source: Object.freeze({relative, before, text:original.text}),
+    assertSelected() {
+      need(!used)
+      unchanged()
+      need(fs.readdirSync(stage).length === 0)
+    },
     async propose(text) {
       need(!used)
       used = true

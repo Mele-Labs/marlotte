@@ -6,6 +6,7 @@ const {join}=require('node:path')
 const {createHash}=require('node:crypto')
 const sha=data=>createHash('sha256').update(data).digest('hex')
 const command='node desktop/tests/review-engine.cjs <debug> <electron>'
+const workerCommand='PROPOSAL_FIXTURE=1 '+command
 const name='review-withdrawal-v1.json'
 function verify(cfg,assignment,check) {
   const file=join(cfg.repo,name)
@@ -27,6 +28,9 @@ function verify(cfg,assignment,check) {
     const x=JSON.parse(bytes.toString('utf8'))
     if(!bytes.equals(Buffer.from(JSON.stringify(x))) || x.version!==1 ||
        x.assignment!==assignment.entry || x.candidate!==check.candidate || x.voyage!=='review-changes')return
+    if(check.command===workerCommand) {
+      if(x.inputs?.mode!=='fixture-worker'||sha(JSON.stringify(x.inputs))!==x.candidate)return
+    } else if(x.inputs!==undefined && (x.inputs.mode!=='built-in'||sha(JSON.stringify(x.inputs))!==x.candidate))return
     const {prompts,parses,aborted,hidden,unchanged,released}=x
     if(![prompts,parses].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=999) ||
        ![aborted,hidden,unchanged,released].every(b=>typeof b==='boolean'))return
@@ -40,14 +44,14 @@ function evidence(cfg) {
     if(view?.state!=='ready'||view.partial||view.omitted||view.lost||view.voyage.slug!==cfg.voyage)return
     const a=view.steps.find(s=>s.id==='proof')?.assignment
     const c=a?.checks[0]
-    if(!c || a.unknown || a.changed || a.step!=='proof' || !c.entry || c.command!==command ||
+    if(!c || a.unknown || a.changed || a.step!=='proof' || !c.entry || ![command,workerCommand].includes(c.command) ||
        c.refs.length!==1 || c.refs[0].kind!=='file' || c.refs[0].id!==join(cfg.repo,name) ||
        !/^[0-9a-f]{64}$/.test(c.candidate) || !c.refs[0].sha256)return
     if(a.handback){
       const revisions=new Set([...a.handback.commits,...a.handback.refs.filter(r=>r.kind==='commit').map(r=>r.id)])
       if(revisions.size!==1 || !revisions.has(c.candidate))return
     }
-    return {a,c,key:sha(JSON.stringify([view.voyage.slug,view.revision,a.entry,c.entry,c.candidate,c.refs[0].sha256]))}
+    return {a,c,key:sha(JSON.stringify([view.voyage.slug,view.revision,a.entry,c.entry,c.command,c.candidate,c.refs[0].sha256]))}
   }
   return {
     project(view) {
@@ -69,4 +73,4 @@ function evidence(cfg) {
     }
   }
 }
-module.exports={evidence,name,command,sha}
+module.exports={evidence,name,command,workerCommand,sha}

@@ -326,4 +326,73 @@ test('saved observations bind the exact revision and record, and a refresh drops
   assert.equal(report.project(view).unavailable,true)
   check.command='arbitrary'
   assert.equal(report.project(view),undefined)
+  delete assignment.handback
+  check.command=require('../pilot-evidence.cjs').workerCommand
+  const inputs={mode:'fixture-worker',driver:[['fixture-proposal.cjs',sha('first')]]}
+  check.candidate=sha(JSON.stringify(inputs))
+  write({candidate:check.candidate,inputs})
+  assert.ok(report.run(view,report.project(view).ticket))
+  assert.equal(report.project(view).result.passed,true)
+  inputs.driver[0][1]=sha('substituted')
+  write({candidate:check.candidate,inputs})
+  assert.ok(report.run(view,report.project(view).ticket))
+  assert.equal(report.project(view).unavailable,true)
 })
+
+for(const mode of ['clean','exit','tools','foreign','late','stderr','hang','cancel','before-selection','replaced','stale-assignment','stale-answer']){
+  test('one-shot proposal via worker pipes · '+mode,{timeout:6000},async t=>{
+    const f=fixture(t),{enrolledReview}=require('../pilot-turn.cjs')
+    const {connector}=require('../text-connector.cjs')
+    const {run}=require('./fixture-dispatch.cjs')
+    const cwd=join(f.host,'isolated')
+    fs.mkdirSync(cwd,{mode:0o700})
+    const source=join(f.root,'review-policy.cjs')
+    const {original}=require('../pilot-menu.cjs')
+    fs.writeFileSync(source,original)
+    let checks=0,previews=0,prompts=0,child,work
+    const journal={pinAssignment(){
+      return {...f.pin(),watchWorkspace(valid){assert.ok(valid())},
+        async confirm(){
+          checks++
+          if(mode==='replaced' && checks===1)fs.writeFileSync(source,'changed')
+          if(mode==='stale-assignment' && checks===1 || mode==='stale-answer' && checks===2)
+            throw Error('assignment changed')
+        },
+        present(sender,change){
+          if(change.copy==='proposed'){
+            previews++
+            work.decisionItem().click(null,f.options.parent)
+          }
+        }}
+    }}
+    work=enrolledReview(journal,f.choice,{...f.options,task:'Review the sample visibility rule'})
+    const stream=connector.session({isolatedWorktree:cwd})
+    const result=work.exchange({relative:'review-policy.cjs',text:original},stream,
+      turn=>run(turn,cwd,mode,c=>{
+        child=c
+        if(mode==='cancel')c.once('spawn',()=>work.stop())
+      }),
+      async()=>{
+        if(mode==='before-selection')fs.writeFileSync(source,'changed')
+        return {canceled:false,filePaths:[source]}
+      },
+      async(_,p)=>{prompts++;return {response:p.buttons[1]==='Check once'?0:1}})
+    if(mode==='clean'){
+      assert.equal((await result).check,'not-run')
+      assert.equal(previews,1)
+      assert.ok(prompts>=2)
+    } else {
+      await assert.rejects(result)
+      assert.equal(previews,0)
+      assert.equal(prompts,0)
+      const slot=fs.readdirSync(f.host).find(n=>n.startsWith('pilot-'))
+      assert.deepEqual(fs.readdirSync(join(f.host,slot)),[])
+    }
+    if(mode==='before-selection')assert.equal(child,undefined)
+    else assert.ok(child.exitCode!==null || child.signalCode!==null)
+    if(['replaced','stale-assignment','cancel'].includes(mode))assert.equal(child.stdin.bytesWritten,0)
+    assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+    assert.equal(fs.readFileSync(source,'utf8'),['before-selection','replaced'].includes(mode)?'changed':original)
+    assert.deepEqual(fs.readdirSync(cwd),[])
+  })
+}
