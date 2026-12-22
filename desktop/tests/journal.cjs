@@ -1433,6 +1433,7 @@ test('equal suite scores surface changed cases first and escape test titles',asy
     files.suites={original:[{...suite,outcomes:'110'}],latest:[{...suite,outcomes:'101'}],
       labels:[['unchanged','<img src=x>','fixed']],runs:1,recorded:1}
     const page=()=>stepHTML(view,'r1')
+    assert.match(page(),/1 newly failing · 1 now passing/)
     assert.match(page(),/2 of 3 passed · 2 changed.*&lt;img src=x&gt;.*Pass → Fail.*fixed.*Fail → Pass.*unchanged/s)
     assert.doesNotMatch(page(),/<img src=x>|Same results/)
     assert.doesNotMatch(page(),/563da5b|data-replay-inputs/)
@@ -1441,6 +1442,8 @@ test('equal suite scores surface changed cases first and escape test titles',asy
       commands:['node <script>'],binary:'binary',archiveHash:'archive',runner:'runner'}
     assert.match(page(),/Tests on revision abcd123.*What will run.*node &lt;script&gt;/s)
     assert.doesNotMatch(page(),/<script>/)
+    files.suites.state='cancelled'
+    assert.match(page(),/Cancelled.*Last completed run.*1 newly failing/s)
     files.suites.state='missing'
     assert.doesNotMatch(page(),/data-case-results|&lt;img src=x&gt;|data-replay-inputs/)
   } finally {await port.close()}

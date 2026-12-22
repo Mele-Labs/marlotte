@@ -2932,6 +2932,10 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-suite-review] [data-running-suite] { color:var(--primary); font-weight:600; }
 .development [data-suite-review] button { color: var(--primary); min-height: var(--desk-target); }
 
+.development [data-suite-review] [data-test-actions] { display:flex; flex-wrap:wrap; gap:var(--talk-space-8); margin-top:var(--talk-space-12); }
+.development [data-suite-review] [data-test-actions] > button { background:var(--primary); color:var(--on-primary); padding-inline:var(--talk-space-12); border-radius:var(--r-md); font-weight:600; }
+.development [data-suite-review] :is([data-test-delta],small[data-outside]) { color:var(--attention); }
+.development [data-suite-review] [role=status] p { margin-block:var(--talk-space-4); }
 .development [data-inline-review] { min-width: 0; }
 .development [data-change-list] { margin-block: var(--talk-space-12); min-width: 0; }
 .development [data-change-list] summary { cursor: pointer; color: var(--primary); padding-block: var(--talk-space-10); }

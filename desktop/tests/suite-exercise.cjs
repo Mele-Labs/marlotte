@@ -201,6 +201,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   assert.match(reviewed,/^[a-f0-9]{64}$/)
   const inline = process.argv.includes('--inline-review')
   if (inline) {
+    assert.ok(await run('document.body.innerText.toLowerCase().includes("voyage · change review")'))
     await shot('voyage')
     await pause(2100)
     await click('[data-change-list] > summary')
@@ -304,6 +305,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   assert.equal(launches,1)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
   assert.ok(await says('Original run · 140 of 140 passed'))
+  assert.ok(await says('All 140 test outcomes match the original'))
   await shot('results')
   await pause(3500)
   if (capture) {

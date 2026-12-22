@@ -335,16 +335,31 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     '</td>' + (running ? '<td>' + progress(i) + '</td>' : latest ? '<td>' + result(latest[i]) + '</td>' : '') + '</tr>')
   const cases=caseResults(s)
   const revision = s.inputs?.candidate.slice(0,7) ?? s.changes?.to
+  let regressions = 0, fixes = 0
+  if (cases && latest) latest.forEach((suite,i) => {
+    const before = s.original[i].outcomes!
+    for (const [j,outcome] of [...suite.outcomes!].entries()) {
+      if (outcome !== before[j]) outcome === '0' ? regressions++ : fixes++
+    }
+  })
+  const delta = [regressions && regressions+' newly failing', fixes && fixes+' now passing'].filter(Boolean).join(' · ')
+  const comparison = latest && cases ? delta || 'All '+total+' test outcomes match the original' : ''
   return changeList(s) + '<section data-suite-review><h3>' + (revision ? 'Tests on revision '+e(revision) : 'Saved tests') + '</h3><div role="status">' +
-    (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p>' + (latest ? '<small>'+original+'</small>' : '') + '</div>' +
-    (cases || '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
-    (running ? '<th scope="col">In progress</th>' : latest ? '<th scope="col">Run ' + s.runs + '</th>' : '') +
-    '</tr></thead><tbody>' + rows.join('') + '</tbody></table>') +
-    (outside ? '<small>' + outside + (outside===1 ? ' file' : ' files') + ' outside this replay</small>' : '') + replayInputs(s.inputs) +
+    (status ? '<p>' + status + '</p>' : '') +
+    (status && latest ? '<small>Last completed run</small>' : '') +
+    (comparison ? '<strong'+(delta ? ' data-test-delta' : '')+'>'+comparison+'</strong>' : '') +
+    '<p>' + completed + '</p>' + (latest ? '<small>'+original+'</small>' : '') + '</div>' +
+    (outside ? '<small data-outside>' + outside + (outside===1 ? ' file' : ' files') + ' outside this replay</small>' : '') +
+    '<div data-test-actions>' +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
     (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
       '">Check file hashes</button>' + (files.run ? '<small role="status">File check ' + files.run +
-      ' · Submitted files and logs match</small>' : '') + '</span>' : '') + '</section>'
+      ' · Submitted files and logs match</small>' : '') + '</span>' : '') + '</div>' +
+    replayInputs(s.inputs) +
+    (cases || '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
+    (running ? '<th scope="col">In progress</th>' : latest ? '<th scope="col">Run ' + s.runs + '</th>' : '') +
+    '</tr></thead><tbody>' + rows.join('') + '</tbody></table>') +
+    '</section>'
 }
 
 function fileEvidence(a: Assignment, compact = false): string {
@@ -1186,7 +1201,7 @@ export function journalHTML(v: JournalView | null): string {
   const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
-    <p data-eyebrow>Voyage</p>
+    <p data-eyebrow>${report ? 'Voyage · Change review' : 'Voyage'}</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
