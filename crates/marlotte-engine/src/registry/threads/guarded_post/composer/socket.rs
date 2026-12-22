@@ -396,7 +396,12 @@ impl Rehearsal {
         let (thread, request) = self.unanswered.take().unwrap();
         let page = self.ok(&self.holder, "threads.read", json!({ "thread": thread }), "");
         assert!(page["messages"].as_array().unwrap().iter().any(|m| m["message"] == request && m["from"] == "owner"));
-        let reply = json!({"thread":thread,"kind":"message","body":ANSWER,"reply_to":request});
+        let body = match self.answers {
+            0 => ANSWER,
+            1 => "The API review passed. After restart, the draft came back but the last reply was missing.",
+            _ => "I can check those once you approve the run.",
+        };
+        let reply = json!({"thread":thread,"kind":"message","body":body,"reply_to":request});
         let answer = self.ok(&self.holder, "threads.post", reply, &format!("answer-{}", request.as_str().unwrap()));
         self.answers += 1;
         format!("ANSWERED {}", answer["message"].as_str().unwrap())

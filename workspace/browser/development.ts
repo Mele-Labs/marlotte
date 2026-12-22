@@ -2604,7 +2604,7 @@ function voyageComposer(port: CrewPort) {
         const box = document.createElement('section')
         box.dataset.voyageChat = ''
         box.setAttribute('aria-label','Ship conversation')
-        box.innerHTML = '<header><span data-recipient-art></span><label for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent messages about this work"></div>'
+        box.innerHTML = '<header><span data-recipient-art></span><label class="visually-hidden" for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent messages about this work"></div>'
         const pick = box.querySelector('select')!
         pick.onchange = () => {
           if (!pick.value || !host.isConnected || !latest) return
@@ -2614,7 +2614,7 @@ function voyageComposer(port: CrewPort) {
         }
         host.append(box)
         if (r) {
-          box.querySelector('[data-recipient-art]')!.innerHTML = face(r,'thread')
+          box.querySelector('[data-recipient-art]')!.innerHTML = face(r,'page')
           const id = draftKey(r)
           const get = () => drafts.get(id)
           const recovered = r.recoveredDraft
@@ -2628,7 +2628,7 @@ function voyageComposer(port: CrewPort) {
           if (r.messagingOnly) {
             const note = document.createElement('div')
             note.id = 'voyage-role-history'
-            note.textContent = 'Anyone who takes over this role can read these messages.'
+            note.textContent = 'Anyone who takes over this role can read this chat.'
             field.setAttribute('aria-describedby',note.id)
             const log = box.querySelector<HTMLElement>('[data-exchange]')!
             log.before(note)
@@ -2806,6 +2806,8 @@ function voyageComposer(port: CrewPort) {
       if (line.kind !== 'role' && line.kind !== 'you') continue
       const p = document.createElement('p'), who = document.createElement('b')
       who.textContent = line.kind === 'you' ? 'You' : messageAuthor(r,line.previousSession)
+      p.dataset.speaker = line.kind
+      if (line.kind === 'you' || !line.previousSession) who.className = 'visually-hidden'
       p.append(who,document.createTextNode(line.text))
       if (r.messagingOnly && line.kind === 'you' && line.delivery) {
         const row = document.createElement('div')

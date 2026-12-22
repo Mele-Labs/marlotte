@@ -108,3 +108,9 @@ This tests a deterministic worker. It does not establish that a live provider ca
 5. Select the replacement explicitly. Earlier answers must say “Earlier session” and the composer must be empty. Send fresh work and recreate the desktop conversation host. Expect three pairs with two earlier receipts and one current reply in `resumed.png`.
 
 Only this rehearsal opts into role history. The Ship, Voyage, role ID and work revision identify the shared thread. Each holder keeps a separate local outbox. Earlier pilot threads are left untouched. Recreating the host tests recovery from the Engine within a running desktop process.
+
+## Review the Voyage conversation
+
+In the local desktop rehearsal, the selected role and portrait identify incoming messages. Owner messages sit on the right. Keep author names available to screen readers, label earlier sessions visibly, and keep the history disclosure above the first send. Only redundant earlier “Replied” labels collapse visually. A role change must leave the original draft separate. Use the role’s own portrait or its initials when no artwork is assigned.
+
+Run the socket check above and compare `socket-phone.png` with `socket-recovered.png`. Both show the same conversation after the first outage. The API and restart answers are scripted. No product test was requested or executed by the chat.
