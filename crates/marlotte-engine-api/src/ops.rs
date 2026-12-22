@@ -252,6 +252,12 @@ pub fn catalogue() -> Catalogue {
             #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsPost>(),
             #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityPreviewMessagingLimit>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<AuthorityLimitToMessaging>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<ThreadsPostToHolder>(),
+            #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsList>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<ThreadsRead>(),

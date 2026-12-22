@@ -10,44 +10,8 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 
 use super::*;
 
-// ---------------------------------------------------------------------------------------------------------------
-// The proposed read
+use marlotte_engine_api::AuthorityPreviewMessagingLimit as Preview;
 
-pub(super) struct Preview;
-
-impl Operation for Preview {
-    const NAME: &'static str = "authority.preview_messaging_limit";
-    const V: u32 = 1;
-    const PERMISSION: Option<Permission> = None;
-    const MUTATING: bool = false;
-    type Input = Value;
-    type Output = Value;
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Asked {
-    role: String,
-}
-
-/// The [`proposal`] and its pin, or the reason [`limit`] would refuse the role now and nothing to confirm.
-pub(super) fn preview(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
-    if !is_owner(ctx.caller) {
-        return Err(owner_only(Preview::NAME));
-    }
-    let input: Asked = serde_json::from_value(input).map_err(|e| EngineError::bad_input("", e.to_string()))?;
-    let Some(target) = role(ctx.db, &input.role)? else {
-        return Err(EngineError::not_found(format!("There is no role {}.", input.role)));
-    };
-    if let Some(refusal) = blocked(ctx.db, &target)? {
-        return Ok(json!({"role":target.id,"title":target.title,"blocked":refusal.details["reason"],"proposal":null,"pin":null}));
-    }
-    let shown = proposal(ctx.db, &target, ctx.now_unix())?;
-    let pin = digest(&shown);
-    Ok(json!({"role":target.id,"title":target.title,"blocked":null,"proposal":shown,"pin":pin}))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // The harness
 
 /// Lines from and to whoever plays the owner.
@@ -204,8 +168,7 @@ fn binding(f: &Fixture, pipe: &mut Pipe, name: &str) -> Caller {
 
 /// Runs both phases for both roles, then checks what the two holders can do.
 fn serve(pipe: &mut Pipe) {
-    let mut f = Fixture::new();
-    f.engine = f.engine.serving::<Preview>(preview);
+    let f = Fixture::new();
     let names = [FIRST_MATE, "engineer"];
     let ids = names.map(|name| f.register(name));
     for (name, id) in names.iter().zip(&ids) {
@@ -353,8 +316,7 @@ fn an_owner_menu_limits_and_binds_both_roles() {
 
 #[test]
 fn only_the_owner_reads_the_preview_and_a_blocked_role_offers_nothing_to_confirm() {
-    let mut f = Fixture::new();
-    f.engine = f.engine.serving::<Preview>(preview);
+    let f = Fixture::new();
     let id = f.register("engineer");
     let ask = |who: &Caller, input: Value| f.send(who, Preview::NAME, input, "");
     let reason = |reply: Reply| {

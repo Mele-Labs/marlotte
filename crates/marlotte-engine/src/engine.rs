@@ -198,6 +198,12 @@ fn operations() -> Vec<Op> {
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsPost>(crate::registry::post),
         #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityPreviewMessagingLimit>(crate::registry::preview_messaging_limit),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::AuthorityLimitToMessaging>(crate::registry::limit_to_messaging),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::ThreadsPostToHolder>(crate::registry::post_to_holder),
+        #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsList>(crate::registry::list),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::ThreadsRead>(crate::registry::read),
@@ -395,14 +401,6 @@ impl Engine {
     pub fn with_build(mut self, build: EngineBuild, fleetd_sha256: Option<String>) -> Self {
         self.build = Some(build);
         self.fleetd_sha256 = fleetd_sha256;
-        self
-    }
-
-    /// Serves `handler` beside the shipped operations, so a test can run a proposed operation through `dispatch`.
-    /// The catalogue does not list it.
-    #[cfg(all(test, crew_messaging))]
-    pub(crate) fn serving<O: Operation>(mut self, handler: fn(&mut Ctx<'_>, O::Input) -> Result<O::Output, EngineError>) -> Self {
-        self.ops.push(op::<O>(handler));
         self
     }
 

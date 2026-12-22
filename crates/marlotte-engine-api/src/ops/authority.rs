@@ -728,3 +728,13 @@ operation!(
     /// Binding state, independently of assignment progress and harness activity.
     CrewRoster, "crew.roster", 1, None, false, ListRoster, RosterList
 );
+
+operation!(
+    /// A-013 local pilot, owner only.
+    AuthorityPreviewMessagingLimit, "authority.preview_messaging_limit", 1, None, false, serde_json::Value, serde_json::Value
+);
+
+operation!(
+    /// A-013 local pilot, owner only.
+    AuthorityLimitToMessaging, "authority.limit_to_messaging", 1, None, true, serde_json::Value, serde_json::Value
+);

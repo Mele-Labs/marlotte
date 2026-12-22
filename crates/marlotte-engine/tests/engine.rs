@@ -634,6 +634,12 @@ fn catalogue_lists_every_operation_with_schemas() {
             #[cfg(crew_messaging)]
             ("threads.post".into(), 1, json!("threads.write")),
             #[cfg(crew_messaging)]
+            ("authority.preview_messaging_limit".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("authority.limit_to_messaging".into(), 1, Value::Null),
+            #[cfg(crew_messaging)]
+            ("threads.post_to_holder".into(), 1, json!("threads.write")),
+            #[cfg(crew_messaging)]
             ("threads.list".into(), 1, json!("threads.read")),
             #[cfg(crew_messaging)]
             ("threads.read".into(), 1, json!("threads.read")),

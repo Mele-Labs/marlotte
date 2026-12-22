@@ -1,125 +1,13 @@
-//! A test-only proof for #44: the owner limits a role that nobody has held to messaging, in one operation.
-//!
-//! [`limit`] is served only by [`Fixture`], through the Engine's own `dispatch`, transaction, idempotency and
-//! receipts, on a store in a temporary folder. No shipped Engine serves it and no catalogue lists it.
+//! A-013 pilot operation tests on disposable stores.
 
 use std::sync::Arc;
 
-use marlotte_engine_api::{Call, CallerKind, Credential, Operation, Permission, Reply};
-use serde::Deserialize;
+use marlotte_engine_api::{Call, CallerKind, Credential, Operation, AuthorityLimitToMessaging as Limit, Reply};
 
 use super::*;
+use super::role_limit::{any, proposal};
 use crate::{Engine, ManualClock};
 
-// ---------------------------------------------------------------------------------------------------------------
-// The proposed operation
-
-struct Limit;
-
-impl Operation for Limit {
-    const NAME: &'static str = "authority.limit_to_messaging";
-    const V: u32 = 1;
-    const PERMISSION: Option<Permission> = None;
-    const MUTATING: bool = true;
-    type Input = Value;
-    type Output = Value;
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Confirmed {
-    role: String,
-    /// The digest of the [`proposal`] the owner confirmed.
-    pin: String,
-}
-
-/// What the owner confirms: the role, the rules its first binding would have now, and those it would have after.
-fn proposal(db: &Connection, target: &RoleInfo, now: i64) -> Result<Value, EngineError> {
-    let mut after: Vec<Value> = defaults(&target.name, &target.ship)
-        .into_iter()
-        .map(|(capability, scope, mode)| {
-            if capability == "threads" {
-                json!({"capability":capability,"scope":scope,"mode":mode,"source":"default","new":true,
-                    "delegable":false,"held":false,"expired":false,"known":true})
-            } else {
-                json!({"capability":capability,"scope":scope,"mode":Mode::Prohibited,"source":"owner","parent":null,
-                    "delegable":false,"held":false,"expired":false,"known":true,"not_after":null,"conditions":null})
-            }
-        })
-        .collect();
-    after.sort_by_cached_key(Value::to_string);
-    let before = preview::rules(db, target, now)?;
-    Ok(json!({"version":1,"role":target.id,"title":target.title,"before":before,"after":after}))
-}
-
-/// The rules a first binding would have now, without the ids of the rows behind them.
-fn first_binding(db: &Connection, target: &RoleInfo, now: i64) -> Result<Vec<Value>, EngineError> {
-    let mut rules = preview::rules(db, target, now)?["rules"].as_array().cloned().unwrap_or_default();
-    for rule in &mut rules {
-        rule.as_object_mut().map(|rule| rule.remove("id"));
-    }
-    rules.sort_by_cached_key(Value::to_string);
-    Ok(rules)
-}
-
-fn any(db: &Connection, sql: &str, role: &str) -> Result<bool, EngineError> {
-    db.query_row(&format!("SELECT EXISTS ({sql})"), [role], |r| r.get(0)).internal()
-}
-
-/// Why the role cannot be limited now, if it cannot.
-fn blocked(db: &Connection, target: &RoleInfo) -> Result<Option<EngineError>, EngineError> {
-    // An ended binding still counts: the role has had a holder.
-    if any(db, "SELECT 1 FROM crew_binding WHERE role = ?1", &target.id)? {
-        return Ok(Some(EngineError::refused("role_was_held", format!("{} has had a holder.", target.name))));
-    }
-    if any(db, "SELECT 1 FROM crew_claim WHERE role = ?1 AND state = 'pending'", &target.id)? {
-        return Ok(Some(EngineError::refused("claim_pending", format!("A session is waiting to hold {}.", target.name))));
-    }
-    // Revoked, expired, held and delegated rows count too. The roster does not show where a rule came from.
-    if any(db, "SELECT 1 FROM authority_authorization WHERE role = ?1", &target.id)? {
-        return Ok(Some(EngineError::refused("rules_exist", format!("{} already has rules or a history of them.", target.name))));
-    }
-    Ok(None)
-}
-
-fn limit(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
-    if !is_owner(ctx.caller) {
-        return Err(owner_only(Limit::NAME));
-    }
-    let input: Confirmed = serde_json::from_value(input).map_err(|e| EngineError::bad_input("", e.to_string()))?;
-    let (db, now) = (ctx.db, ctx.now_unix());
-    let Some(target) = role(db, &input.role)? else {
-        return Err(EngineError::not_found(format!("There is no role {}.", input.role)));
-    };
-    if let Some(refusal) = blocked(db, &target)? {
-        return Err(refusal);
-    }
-    let shown = proposal(db, &target, now)?;
-    if digest(&shown) != input.pin {
-        return Err(EngineError::refused("preview_changed", "The role or its rules differ from the preview."));
-    }
-    let by = actor(ctx.caller);
-    let mut written = Vec::new();
-    for (capability, scope, _) in pending_defaults(db, &target)?.into_iter().filter(|(c, _, _)| *c != "threads") {
-        let row = fresh(&target.id, capability, &scope, Mode::Prohibited, "standing", Source::Owner, "owner", "Limited to messaging.", ctx.now);
-        insert(db, &row).internal()?;
-        log(
-            db,
-            now,
-            Entry { kind: "authority.granted", role: Some(&target.id), capability: Some(capability), authorization: Some(&row.id), receipt: Some(ctx.receipt), ..Entry::default() },
-            &by,
-            &json!({ "scope": scope, "mode": Mode::Prohibited, "source": row.source, "parent": row.parent }),
-        )?;
-        written.push(row.id);
-    }
-    let result = first_binding(db, &target, now)?;
-    if json!(result) != shown["after"] {
-        return Err(EngineError::internal("The written rules differ from the preview."));
-    }
-    Ok(json!({ "role": target.id, "authorizations": written, "first_binding": result }))
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // The disposable store
 
 const SHIP: &str = "fixture";
@@ -137,7 +25,7 @@ type Counts = (i64, i64, i64, i64);
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open(dir.path()).unwrap().serving::<Limit>(limit);
+        let engine = Engine::open(dir.path()).unwrap();
         let fixture = Self { dir, engine, owner: Caller::presenting(Credential::Owner { token_sha256: sha256_hex(OWNER) }, Some(501)) };
         fixture.know_owner();
         fixture
@@ -153,7 +41,7 @@ impl Fixture {
     fn another(&self) -> Engine {
         // Removed unread, so opening makes a token of its own and does not read this one.
         std::fs::remove_file(self.dir.path().join("private/owner.token")).unwrap();
-        let other = Engine::open(self.dir.path()).unwrap().serving::<Limit>(limit);
+        let other = Engine::open(self.dir.path()).unwrap();
         self.know_owner();
         other
     }
@@ -310,15 +198,6 @@ fn one_call_limits_a_role_and_its_first_binding_matches_the_preview() {
 }
 
 #[test]
-fn a_shipped_engine_neither_serves_nor_lists_the_limit() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = Engine::open(dir.path()).unwrap();
-    let reply = send(&engine, &session("engineer"), Limit::NAME, json!({}), "limit");
-    assert_eq!(reply.error.unwrap().code, ErrorCode::UnknownOp);
-    assert!(marlotte_engine_api::catalogue().operations.iter().all(|op| op.name != Limit::NAME));
-}
-
-#[test]
 fn a_pending_claim_refuses_the_limit() {
     let f = Fixture::new();
     let id = f.register("engineer");
@@ -335,7 +214,7 @@ fn a_pending_claim_refuses_the_limit() {
 fn an_expired_claim_refuses_the_limit_until_it_is_closed() {
     let dir = tempfile::tempdir().unwrap();
     let clock = Arc::new(ManualClock::new(OffsetDateTime::now_utc()));
-    let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap().serving::<Limit>(limit);
+    let engine = Engine::open_with_clock(dir.path(), clock.clone()).unwrap();
     let f = Fixture { dir, engine, owner: Caller::presenting(Credential::Owner { token_sha256: sha256_hex(OWNER) }, Some(501)) };
     f.know_owner();
     let id = f.register("engineer");
@@ -503,14 +382,24 @@ fn a_racing_claim_is_either_refused_for_or_shown_the_limit() {
 
 mod menu;
 
-/// Compose both test operations with the guarded composer on one disposable Engine.
-pub(in crate::registry) fn with_messaging_limits(engine: Engine) -> Engine {
-    engine.serving::<menu::Preview>(menu::preview).serving::<Limit>(limit)
-}
-
 pub(in crate::registry) fn assert_messaging_role(db: &Connection, id: &str) {
     let target = role(db, id).unwrap().unwrap();
     let live = auths(db, "a.role = ?1 AND a.revoked_at IS NULL", [id]).unwrap();
     let rules = live.iter().map(|a| json!({"capability":a.capability,"scope":a.scope,"mode":a.mode})).collect();
     only_messaging_in(&target.name, &target.ship, &rules);
+}
+
+#[test]
+fn a_missing_or_invalid_key_leaves_the_role_untouched() {
+    let f = Fixture::new();
+    let id = f.register("fresh");
+    let input = f.confirmed(&id);
+    for key in [None, Some(""), Some("bad key"), Some("é"), Some("x".repeat(129).as_str())] {
+        let call = Call::new(Limit::NAME, input.clone());
+        let call = if let Some(key) = key { call.with_idempotency_key(key) } else { call };
+        let reply = f.engine.dispatch(call, &f.owner);
+        assert_eq!(reply.error.unwrap().code, ErrorCode::BadInput);
+        assert!(f.live_rules(&id).is_empty());
+    }
+    f.ok(&f.owner, Limit::NAME, input, "valid");
 }

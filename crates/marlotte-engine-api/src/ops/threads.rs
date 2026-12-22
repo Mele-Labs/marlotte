@@ -286,3 +286,8 @@ operation!(
     /// Marks the caller's messages in a thread read, through one message. Never goes backwards.
     ThreadsMarkRead, "threads.mark_read", 1, Some(Permission::ThreadsRead), false, MarkRead, MarkedRead
 );
+
+operation!(
+    /// A-013 local pilot, owner only.
+    ThreadsPostToHolder, "threads.post_to_holder", 1, Some(Permission::ThreadsWrite), true, serde_json::Value, Posted
+);

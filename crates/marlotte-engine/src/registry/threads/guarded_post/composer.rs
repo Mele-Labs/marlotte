@@ -77,8 +77,7 @@ struct Harness {
 
 impl Harness {
     fn new() -> Self {
-        let mut f = Fixture::new();
-        f.engine = authority::with_messaging_limits(f.engine);
+        let f = Fixture::new();
         f.register(SHIP, "engineer");
         // Restrict before claiming, just as the owner menu must. Neither
         // operation is added to the set accepted from the dialogue pipe.
@@ -207,8 +206,8 @@ fn serve(pipe: &mut Pipe) {
             // Only this test's fresh TempDir. Remove the generated file unread,
             // as in Fixture::another, and restore the synthetic owner identity.
             std::fs::remove_file(harness.f.dir.path().join("private/owner.token")).unwrap();
-            let engine = Engine::open(harness.f.dir.path()).unwrap().serving::<PostToHolder>(post_to_holder);
-            harness.f.engine = authority::with_messaging_limits(engine);
+            let engine = Engine::open(harness.f.dir.path()).unwrap();
+            harness.f.engine = engine;
             harness.f.know_owner();
             assert_eq!(harness.f.seat(), before);
             assert_eq!(harness.f.messages(), count);

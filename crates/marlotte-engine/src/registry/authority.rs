@@ -2497,8 +2497,11 @@ pub(crate) use desktop::{done, roster};
 #[cfg(test)]
 mod messaging_scope;
 
+mod role_limit;
+pub(crate) use role_limit::{limit_to_messaging, preview_messaging_limit};
+
 #[cfg(test)]
 mod messaging_limit;
 
 #[cfg(test)]
-pub(super) use messaging_limit::{assert_messaging_role, with_messaging_limits};
+pub(super) use messaging_limit::assert_messaging_role;

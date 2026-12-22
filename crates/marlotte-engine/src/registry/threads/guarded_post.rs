@@ -1,13 +1,8 @@
-//! A test-only proof for #44: the owner posts to a role only while the session the owner was shown still holds it.
-//!
-//! [`post_to_holder`] checks the thread and the holder, then calls the shipped [`post`](super::post) in the same
-//! transaction. Only [`Fixture`] serves it, through the Engine's own `dispatch`, on a store in a temporary folder.
-//! No shipped Engine serves it and no catalogue lists it.
+//! A-013 pilot operation tests on disposable stores.
 
 use std::sync::Barrier;
 
-use marlotte_engine_api::{Call, Caller, CallerKind, Credential, Operation, Permission, Reply};
-use serde::Deserialize;
+use marlotte_engine_api::{Call, Caller, CallerKind, Credential, Operation, ThreadsPostToHolder as PostToHolder, Reply};
 use serde_json::{json, Value};
 
 use super::super::{authority, sha256_hex};
@@ -16,89 +11,6 @@ use crate::Engine;
 
 mod composer;
 
-// ---------------------------------------------------------------------------------------------------------------
-// The proposed operation
-
-struct PostToHolder;
-
-impl Operation for PostToHolder {
-    const NAME: &'static str = "threads.post_to_holder";
-    const V: u32 = 1;
-    const PERMISSION: Option<Permission> = Some(Permission::ThreadsWrite);
-    const MUTATING: bool = true;
-    type Input = Value;
-    type Output = Posted;
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Guarded {
-    expected: Expected,
-    message: PostMessage,
-}
-
-/// What the owner was shown when they wrote the message.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Expected {
-    ship: String,
-    voyage: String,
-    /// The role's name in `ship`.
-    role: String,
-    binding: String,
-    epoch: i64,
-}
-
-fn post_to_holder(ctx: &mut Ctx<'_>, input: Value) -> Result<Posted, EngineError> {
-    if !authority::is_owner(ctx.caller) {
-        return Err(authority::owner_only(PostToHolder::NAME));
-    }
-    let Guarded { expected, message } =
-        serde_json::from_value(input).map_err(|e| EngineError::bad_input("", e.to_string()))?;
-    if !already_posted(ctx)? {
-        check_expected(ctx.db, &message.thread, &expected)?;
-    }
-    post(ctx, message)
-}
-
-/// Whether the owner already has a message under this key. `post` then answers from that message and never writes,
-/// so a retry learns the first outcome even when `dispatch` no longer remembers the key.
-fn already_posted(ctx: &Ctx<'_>) -> Result<bool, EngineError> {
-    let Some((key, _)) = ctx.key else { return Ok(false) };
-    ctx.db
-        .query_row("SELECT EXISTS (SELECT 1 FROM crew_message WHERE from_party = ?1 AND key = ?2)", [OWNER_PARTY, key], |r| r.get(0))
-        .internal()
-}
-
-fn check_expected(db: &Connection, thread: &str, expected: &Expected) -> Result<(), EngineError> {
-    participant(db, thread, OWNER_PARTY)?;
-    let scope: (String, Option<String>) =
-        db.query_row("SELECT ship, voyage FROM crew_thread WHERE id = ?1", [thread], |r| Ok((r.get(0)?, r.get(1)?))).internal()?;
-    if scope.0 != expected.ship || scope.1.as_ref() != Some(&expected.voyage) {
-        return Err(EngineError::refused("wrong_scope", "The thread belongs to another Ship or Voyage."));
-    }
-    let role: Option<String> = db
-        .query_row("SELECT id FROM crew_role WHERE ship = ?1 AND name = ?2", [&expected.ship, &expected.role], |r| r.get(0))
-        .optional()
-        .internal()?;
-    let others: Vec<String> = db
-        .prepare("SELECT party FROM crew_thread_party WHERE thread = ?1 AND party != ?2")
-        .and_then(|mut stmt| stmt.query_map([thread, OWNER_PARTY], |r| r.get(0))?.collect())
-        .internal()?;
-    let Some(role) = role.filter(|role| others == [role.as_str()]) else {
-        return Err(EngineError::refused("wrong_participants", "The thread is not between the owner and that role alone."));
-    };
-    let holder: Option<(String, i64)> = db
-        .query_row("SELECT id, epoch FROM crew_binding WHERE role = ?1 AND ended_at IS NULL", [&role], |r| Ok((r.get(0)?, r.get(1)?)))
-        .optional()
-        .internal()?;
-    if holder != Some((expected.binding.clone(), expected.epoch)) {
-        return Err(EngineError::refused("holder_changed", "Another session, or none, holds that role now."));
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // The disposable store
 
 const SHIP: &str = "marlotte";
@@ -121,7 +33,7 @@ struct Shown {
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let engine = Engine::open(dir.path()).unwrap().serving::<PostToHolder>(post_to_holder);
+        let engine = Engine::open(dir.path()).unwrap();
         let owner = Caller::presenting(Credential::Owner { token_sha256: sha256_hex(OWNER) }, Some(501));
         let f = Self { dir, engine, owner };
         f.know_owner();
@@ -143,7 +55,7 @@ impl Fixture {
     fn another(&self) -> Engine {
         // Removed unread, so opening makes a token of its own and does not read this one.
         std::fs::remove_file(self.dir.path().join("private/owner.token")).unwrap();
-        let other = Engine::open(self.dir.path()).unwrap().serving::<PostToHolder>(post_to_holder);
+        let other = Engine::open(self.dir.path()).unwrap();
         self.know_owner();
         other
     }
@@ -488,10 +400,24 @@ fn only_the_owner_posts_this_way() {
 }
 
 #[test]
-fn a_shipped_engine_neither_serves_nor_lists_the_guarded_post() {
-    let dir = tempfile::tempdir().unwrap();
-    let engine = Engine::open(dir.path()).unwrap();
-    let reply = send(&engine, &Caller::socket(CallerKind::Person, "fixture", Some(501)), PostToHolder::NAME, json!({}), "send");
-    assert_eq!(reply.error.unwrap().code, ErrorCode::UnknownOp);
-    assert!(marlotte_engine_api::catalogue().operations.iter().all(|op| op.name != PostToHolder::NAME));
+fn an_owner_only_operation_never_asks_for_permission() {
+    let f = Fixture::new();
+    let shown = f.shown();
+    let id: String = f.db().query_row(
+        "SELECT id FROM authority_authorization WHERE capability = 'threads' AND revoked_at IS NULL",
+        [], |r| r.get(0),
+    ).unwrap();
+    f.ok(&f.owner, "authority.set_mode", json!({"authorization":id,"mode":"approval_required","reason":"Fixture"}), "mode");
+    // Binding and the mode change can have their own recorded requests.
+    let before = f.count("SELECT count(*) FROM authority_request");
+    assert_eq!(f.count("SELECT count(*) FROM authority_request WHERE state = 'pending'"), 0);
+    for op in [PostToHolder::NAME, "authority.preview_messaging_limit", "authority.limit_to_messaging"] {
+        for input in [shown.input("Hello"), json!({})] {
+            let reply = send(&f.engine, &shown.holder, op, input, "reused");
+            assert_eq!(reply.error.unwrap().code, ErrorCode::Forbidden);
+        }
+    }
+    assert_eq!(f.count("SELECT count(*) FROM authority_request"), before);
+    assert_eq!(f.count("SELECT count(*) FROM authority_request WHERE state = 'pending'"), 0);
+    assert_eq!(f.messages(), 0);
 }

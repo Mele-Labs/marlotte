@@ -136,18 +136,13 @@ fn listen(engine: Engine) -> Worker<std::io::Result<()>> {
 }
 
 /// A shipped Engine on the store in `home`, whose last one has stopped, knowing the synthetic owner.
-fn shipped(home: &Path) -> Engine {
+fn reopened(home: &Path) -> Engine {
     // Only this test's fresh TempDir. The generated file is removed unread, as in Fixture::another.
     std::fs::remove_file(home.join("private/owner.token")).unwrap();
     let engine = Engine::open(home).unwrap();
     let db = Connection::open(home.join("fleet.sqlite")).unwrap();
     assert_eq!(db.execute("UPDATE crew_owner SET token_sha256 = ?1 WHERE singleton = 1", [sha256_hex(OWNER)]).unwrap(), 1);
     engine
-}
-
-/// As [`shipped`], with the three proposed operations.
-fn reopened(home: &Path) -> Engine {
-    authority::with_messaging_limits(shipped(home).serving::<PostToHolder>(post_to_holder))
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -248,7 +243,7 @@ impl Rehearsal {
         Self {
             watch: None,
             engine: None,
-            unopened: Some(authority::with_messaging_limits(engine)),
+            unopened: Some(engine),
             runtime: runtime(),
             owner: at.clone().with_owner_token(std::str::from_utf8(OWNER).unwrap()),
             holder: at.with_binding_token(HOLDER),
@@ -608,12 +603,12 @@ fn a_line_with_either_credential_or_its_hash_is_never_written() {
 }
 
 #[test]
-fn the_same_listener_over_a_shipped_engine_has_none_of_the_proposed_operations() {
+fn the_reopened_pilot_dispatches_all_three_owner_operations() {
     let mut rehearsal = Rehearsal::new(Arc::new(|_| {}));
     drop(rehearsal.unopened.take());
-    rehearsal.engine = Some(listen(shipped(&rehearsal.home())));
+    rehearsal.engine = Some(listen(reopened(&rehearsal.home())));
     for op in PROPOSED {
-        assert_eq!(why(&rehearsal.send(&rehearsal.owner, op, json!({}), "shipped")), "unknown_op", "{op}");
+        assert_eq!(why(&rehearsal.send(&rehearsal.owner, op, json!({}), "pilot")), "bad_input", "{op}");
     }
 }
 

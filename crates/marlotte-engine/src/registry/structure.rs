@@ -16,9 +16,12 @@ use super::authority::{is_owner, owner_only};
 use super::crew::{caller_name, slug};
 use super::threads::check_key;
 
-/// Refuses anyone but the proved owner before a remembered reply to `crew.set_structure` could answer them.
+/// Refuse before replay or the general authority gate can create a permission request.
 pub(crate) fn before_replay(caller: &Caller, op: &str) -> Result<(), EngineError> {
-    if op == CrewSetStructure::NAME && !is_owner(caller) {
+    use marlotte_engine_api::{AuthorityLimitToMessaging, AuthorityPreviewMessagingLimit, ThreadsPostToHolder};
+    let restricted = matches!(op, CrewSetStructure::NAME | AuthorityLimitToMessaging::NAME |
+        AuthorityPreviewMessagingLimit::NAME | ThreadsPostToHolder::NAME);
+    if restricted && !is_owner(caller) {
         return Err(owner_only(op));
     }
     Ok(())
