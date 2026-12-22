@@ -14,6 +14,8 @@ const denied = f => assert.throws(f, e => ['EACCES', 'EPERM'].includes(e.code))
 function probe() {
   assert.equal(fs.readFileSync(binding, 'utf8'), 'synthetic')
   const rules = JSON.parse(fs.readFileSync(settings, 'utf8'))
+  assert.equal(process.env.SSH_AUTH_SOCK, undefined)
+  assert.equal(rules.disableAllHooks, true)
   assert.equal(rules.sandbox.enabled, true)
   for (const name of ['actual-slot/sitting', 'other-hosts']) {
     const dir = join(root, name)

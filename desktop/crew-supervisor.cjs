@@ -683,8 +683,9 @@ function preflight(o) {
     try {
       const files = require('./hosted-files.cjs')
       const guard = o.offline ? files.offlineWorkerFiles : files.hostedFiles
+      // A hosted role binding grants no access to the owner's SSH agent.
+      delete plan.env.SSH_AUTH_SOCK
       if (o.offline) {
-        delete plan.env.SSH_AUTH_SOCK
         delete plan.env.MARLOTTE_BINDING_FILE
         delete plan.env.MARLOTTE_FLEET_HOME
         plan.env.PATH = '/usr/bin:/bin'

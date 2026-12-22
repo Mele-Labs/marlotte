@@ -101,7 +101,7 @@ function checkSettings(dir) {
 //   on the role's own token; its CLI reads it from Bash.
 // - The direct CLI permits the Engine socket. Offline workers communicate
 //   exclusively through main and receive neither exception, even on Resume.
-function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false }) {
+function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoots = [], offline = false, hosted = false }) {
   need(typeof offline === 'boolean', 'settings')
   const local = [`${worktree}/.claude/settings.json`, `${worktree}/.claude/settings.local.json`]
   // Engine upgrade snapshots and backups contain private store material.
@@ -111,6 +111,9 @@ function hostSettings({ fleetHome, hostDir, worktree, token, locks, protectedRoo
   if (offline) copies.push(fleetHome)
   const shut = [...copies.map(dir => dir + '/**'), `${fleetHome}/private/**`, `${fleetHome}/owner.token`, `${fleetHome}/bindings/**`, `${fleetHome}/fleet.sqlite*`, `${hostDir}/**`, `${locks}/**`]
   return {
+    // Project hooks run independently of the permission cards. This asks
+    // the CLI to suppress them. Managed policy still needs qualification.
+    ...(hosted ? { disableAllHooks: true } : {}),
     permissions: {
       deny: [
         ...['Read', 'Edit'].flatMap(tool => shut.map(p => `${tool}(/${p})`)),
@@ -162,7 +165,7 @@ function checkProfile(o) {
 }
 
 function plan(o, ctx) {
-  const settings = hostSettings({ offline: o.offline !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
+  const settings = hostSettings({ hosted: o.hostedClaim !== undefined, offline: o.offline !== undefined, protectedRoots: ctx.protectedRoots, fleetHome: ctx.fleetHome, hostDir: ctx.hostDir, worktree: ctx.worktree, token: ctx.token, locks: ctx.locks })
   return {
     writeProtected: ['settings.json', 'settings.local.json'].map(name => join(ctx.worktree, '.claude', name)),
     argv: [...ARGV, '--settings', ctx.file(SETTINGS), ...(o.resume ? ['--resume', o.resume] : [])],
