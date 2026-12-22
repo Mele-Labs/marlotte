@@ -16,7 +16,13 @@
 //            attempt. Both are read once, here, and reach nothing else.
 //   consumer a function that takes one page { thread, through, messages } in
 //            order and resolves once it has it. Each message carries its id.
-//            Delivery is at least once: a page can come again.
+//            Delivery is at least once: a page can come again. A reply to a
+//            message on an earlier page comes as its own row, and its answers
+//            names that message; the earlier row is not sent again.
+//   displayed optional: the rows of this thread the consumer already has from
+//            an earlier route, each { message, seq, from } as delivered. With
+//            start({ after }) it lets a later reply name one of them in
+//            answers without reading it again. Never a renderer's.
 //
 // The Engine is the authority on the identity. Every reply is checked against
 // it by the client (its receipt names this binding and epoch), and every
@@ -92,14 +98,14 @@ function createThreadRoutes() {
   const live = new Set()  // routes not yet ended
   let opened = 0
 
-  function open({ route, session, consumer, limit } = {}) {
+  function open({ route, session, consumer, limit, displayed } = {}) {
     const given = snapshot(route, ['ship', 'voyage', 'thread', 'role', 'peer', 'binding', 'epoch'], 'A route identity')
     given.role = snapshot(given.role, ['id', 'name'], 'A role')
     const native = { ...snapshot(session, ['call', 'subscribe'], 'A native session'), target: session }
     if (typeof native.call !== 'function' || typeof native.subscribe !== 'function') refuse('bad_input', 'The native session needs call and subscribe.')
     if (typeof consumer !== 'function') refuse('bad_input', 'A consumer is needed.')
 
-    const r = makeRoute(given, native, consumer, limit)
+    const r = makeRoute(given, native, consumer, limit, displayed)
     const id = r.id
 
     // Only a holder the Engine has proved can refuse another. An identity main
@@ -134,11 +140,11 @@ function createThreadRoutes() {
   return Object.freeze({ open })
 }
 
-function makeRoute(given, native, consumer, limit) {
+function makeRoute(given, native, consumer, limit, displayed) {
   const call = request => Reflect.apply(native.call, native.target, [request])
   let client
   try {
-    client = createThreadClient({ transport: call, ...given })
+    client = createThreadClient({ transport: call, displayed, ...given })
   } catch (e) {
     refuse('bad_input', e instanceof ThreadDeliveryError ? e.message : 'The route identity is malformed.')
   }

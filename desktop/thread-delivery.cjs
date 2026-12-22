@@ -15,8 +15,15 @@
 // naming it in reply_to, that this client has read, recovered or posted. An
 // empty list means none so far. A reply always comes later in the thread, so
 // it means unanswered only once read has gone from that message to a null
-// nextAfter. An error's text is always this module's own: nothing the transport
-// throws or returns is copied into it.
+// nextAfter. A peer's message names in answers the message of this role that it
+// replies to, when this client has read that message or was given it in
+// displayed: rows an earlier client read and main kept, each { message, seq,
+// from }. They are main's word, used only to tell whose message a reply names.
+// They are kept apart from what this client read, recovered or posted, so one
+// never lets post reply to it. The Engine's messages win: a displayed row they
+// contradict names nothing. Without either, answers is null and replyTo still
+// names the message. An error's text is always this module's own: nothing the
+// transport throws or returns is copied into it.
 
 const { createHash } = require('node:crypto')
 
@@ -107,10 +114,20 @@ function holder(id, caller) {
   if (caller.binding !== id.binding || caller.epoch !== id.epoch) fail('stale_holder', 'The receipt names another holder of the role.')
 }
 
-function createThreadClient({ transport, ...given } = {}) {
+function createThreadClient({ transport, displayed = [], ...given } = {}) {
   if (typeof transport !== 'function') fail('bad_identity', 'The client needs a transport.')
   const id = identity(given)
-  const seen = new Map() // message id -> { seq, mine }, for this thread only
+  const seen = new Map() // message id -> { seq, mine }: read, recovered or posted here, in this thread only
+  const told = new Map() // the same for displayed, for attribution alone
+  const places = new Set()
+  if (!Array.isArray(displayed)) fail('bad_input', 'displayed must be a list of messages.')
+  for (const row of displayed) {
+    const { message, seq, from } = plain(row) ? row : {}
+    if (typeof message !== 'string' || !MESSAGE.test(message) || !count(seq, 1, Number.MAX_SAFE_INTEGER) ||
+        (from !== 'me' && from !== 'peer') || told.has(message) || places.has(seq)) fail('bad_input', 'A displayed message is malformed or repeated.')
+    told.set(message, { seq, mine: from === 'me' })
+    places.add(seq)
+  }
   const links = new Map() // message id -> Map of the messages naming it in reply_to -> mine
   let attached = false
 
@@ -154,6 +171,13 @@ function createThreadClient({ transport, ...given } = {}) {
     }
   }
 
+  // Whether main displayed `message` as this role's, before `seq`, and nothing the
+  // Engine sent (`known`, which does not hold the message) has its place.
+  function displayedMine(message, seq, known) {
+    const row = told.get(message)
+    return !!row?.mine && row.seq < seq && ![...known.values()].some(m => m.seq === row.seq)
+  }
+
   // Session evidence: a role posts only through a binding, so its message names that binding
   // and epoch; the owner's names neither. Delivery names the binding that first fetched the
   // message, with no epoch, and the owner's delivery names none. Read and reply belong to the
@@ -192,7 +216,7 @@ function createThreadClient({ transport, ...given } = {}) {
       message: m.message, seq: m.seq, from: mine ? 'me' : 'peer', kind: m.kind, body: m.body, refs,
       replyTo: m.reply_to ?? null, corrects: m.corrects ?? null, postedAt: m.posted_at,
       // Explicit only: the peer named one of this role's messages in reply_to.
-      answers: !mine && target?.mine ? m.reply_to : null,
+      answers: !mine && (target ? target.mine : displayedMine(m.reply_to, m.seq, before)) ? m.reply_to : null,
       fromBinding: m.from_binding ?? null, fromEpoch: m.from_epoch ?? null, deliveredBinding: s.delivered_binding ?? null,
       delivered, read,
       ...(mine && { earlierHolder: m.from_binding !== id.binding }),
