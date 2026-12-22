@@ -2493,3 +2493,6 @@ pub(crate) fn usage(ctx: &mut Ctx<'_>, input: RecordUsage) -> Result<UsageRecord
 
 mod desktop;
 pub(crate) use desktop::{done, roster};
+
+#[cfg(test)]
+mod messaging_scope;
