@@ -276,7 +276,9 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await shot('running')
   for(let i=0;i<300 && !await says('Local run 1');i++) await new Promise(r=>setTimeout(r,100))
   assert.ok(await says('140 of 140 passed'))
-  for(const n of [80,24,36]) assert.ok(await says(n+' passed → '+n+' passed'))
+  assert.deepEqual(await run('Array.from('+section+'.querySelectorAll("tbody tr"),r=>Array.from(r.cells,c=>c.textContent))'),
+    [['Hosted session','80 passed','80 passed'],['Crew state','24 passed','24 passed'],['Agent transport','36 passed','36 passed']])
+  assert.equal(await run('document.documentElement.scrollWidth <= innerWidth'),true)
   assert.equal(launches,1)
   await run(section+'.scrollIntoView({block:"center",behavior:"instant"})')
   await shot('results')

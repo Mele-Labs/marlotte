@@ -292,11 +292,16 @@ function suiteEvidence(s?: Replay, files?: Assignment['files']): string {
     s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
   const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run · ' + s.original.reduce((n,r)=>n+r.passed,0) + ' of ' + total + ' passed'
   const outside = s.changes?.files.filter(f=>f.suite<0).length
+  const running = s.state === 'running'
+  const progress = (i:number) => s.index === undefined || i > s.index ? 'Queued'
+    : i === s.index ? '<span data-running-suite>Running</span>' : 'Finished'
+  const rows = s.original.map((r,i) => '<tr><th scope="row">' + e(r.name) + '</th><td>' + result(r) +
+    '</td>' + (running ? '<td>' + progress(i) + '</td>' : latest ? '<td>' + result(latest[i]) + '</td>' : '') + '</tr>')
   return changeList(s) + '<section data-suite-review><h3>Tests on revision ' + e(s.changes?.to ?? '563da5b') + '</h3><div role="status">' +
     (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
-    (latest ? '<small>Original → Last completed run</small>' : '') +
-    '<ul>' + s.original.map((r,i) => '<li><span>' + e(r.name) + '</span><span>' +
-      result(r) + (latest ? ' → ' + result(latest[i]) : '') + '</span></li>').join('') + '</ul>' +
+    '<table aria-label="Saved tests"><thead><tr><th scope="col">Suite</th><th scope="col">Original</th>' +
+    (running ? '<th scope="col">In progress</th>' : latest ? '<th scope="col">Run ' + s.runs + '</th>' : '') +
+    '</tr></thead><tbody>' + rows.join('') + '</tbody></table>' +
     (outside ? '<small>' + outside + ' files outside this replay · Native checks and scripts</small>' : '') +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') +
     (files && s.ticket ? '<span data-compare-files><button type="button" data-recheck="' + e(files.ticket) +
