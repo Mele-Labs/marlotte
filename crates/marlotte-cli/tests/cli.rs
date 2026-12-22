@@ -57,13 +57,27 @@ impl Running {
         let home = dir.path().join("h");
         let clock = Arc::new(ManualClock::new(now));
         let engine = Arc::new(Engine::open_with_clock(&home, clock.clone()).unwrap());
+        let mut running = Self {
+            dir,
+            home,
+            engine,
+            clock,
+            stop: None,
+            served: None,
+        };
+        running.serve();
+        running
+    }
+
+    /// Listens on the socket, on a thread of its own.
+    fn serve(&mut self) {
         let (stop, stopped) = oneshot::channel::<()>();
         let (ready, is_ready) = mpsc::channel();
-        let (serving, at) = (engine.clone(), home.clone());
+        let (serving, at) = (self.engine.clone(), self.home.clone());
         let served = std::thread::spawn(move || {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             runtime.block_on(async move {
-                let instance = Instance::acquire(&at).unwrap().expect("a fresh home is unlocked");
+                let instance = Instance::acquire(&at).unwrap().expect("the home is unlocked");
                 let server = Server::bind(serving, instance).unwrap();
                 ready.send(()).unwrap();
                 server
@@ -75,14 +89,8 @@ impl Running {
             });
         });
         is_ready.recv_timeout(WAIT).expect("Engine listens within 5 s");
-        Self {
-            dir,
-            home,
-            engine,
-            clock,
-            stop: Some(stop),
-            served: Some(served),
-        }
+        self.stop = Some(stop);
+        self.served = Some(served);
     }
 
     /// `marlotte` with this Engine's home, as the owner, in UTC, with no colour or width.
@@ -911,6 +919,7 @@ mod gated {
         use super::super::*;
 
         mod inbox;
+        mod restart;
         mod settle;
         mod desktop;
 
@@ -1473,14 +1482,7 @@ mod gated {
         impl Pair {
             fn start() -> Self {
                 let running = Running::start();
-                std::fs::remove_file(running.home.join("private/owner.token")).unwrap();
-                let made_up = running.dir.path().join("made-up-owner");
-                std::fs::write(&made_up, "made-up owner").unwrap();
-                let token_sha256 = marlotte_engine_client::sha256_hex(&made_up).unwrap();
-                let db = rusqlite::Connection::open(running.home.join("fleet.sqlite")).unwrap();
-                let changed = db.execute("UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1", [&token_sha256]).unwrap();
-                assert_eq!(changed, 1);
-                let owner = Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501));
+                let owner = Self::made_up_owner(&running);
                 let mut pair = Self { running, owner, mate: PathBuf::new(), engineer: PathBuf::new() };
                 pair.as_owner(
                     "voyage.record",
@@ -1493,6 +1495,18 @@ mod gated {
                 pair.mate = pair.bind("first-mate", "first");
                 pair.engineer = pair.bind("engineer", "first");
                 pair
+            }
+
+            /// Repeated after every `Engine::open`, which makes a new owner token when the file is missing.
+            fn made_up_owner(running: &Running) -> Caller {
+                std::fs::remove_file(running.home.join("private/owner.token")).unwrap();
+                let made_up = running.dir.path().join("made-up-owner");
+                std::fs::write(&made_up, "made-up owner").unwrap();
+                let token_sha256 = marlotte_engine_client::sha256_hex(&made_up).unwrap();
+                let db = rusqlite::Connection::open(running.home.join("fleet.sqlite")).unwrap();
+                let changed = db.execute("UPDATE crew_owner SET token_sha256=?1 WHERE singleton=1", [&token_sha256]).unwrap();
+                assert_eq!(changed, 1);
+                Caller::presenting(marlotte_engine::api::Credential::Owner { token_sha256 }, Some(501))
             }
 
             fn as_owner(&self, op: &str, input: Value, key: &str) -> Value {

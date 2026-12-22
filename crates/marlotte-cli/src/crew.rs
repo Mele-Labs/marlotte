@@ -9,7 +9,7 @@ use std::fs::{DirBuilder, OpenOptions};
 use std::io::{Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use clap::{Args, Subcommand};
 use marlotte_engine_api::{
@@ -35,7 +35,8 @@ const BINDINGS: &str = "bindings";
 const GIVEN_AWAY: &str = "This role was given to another session.";
 /// The WebSocket close code of a stream whose binding ended.
 const BINDING_ENDED: u16 = 1008;
-/// How long `crew wait` keeps trying to open its stream again after the Engine went away.
+/// How long `crew wait` goes without listening, over every attempt, before it gives up. Listening this long at a
+/// stretch earns the whole of it back.
 const REOPEN_FOR: Duration = Duration::from_secs(10);
 const REOPEN_AFTER: Duration = Duration::from_millis(250);
 
@@ -705,24 +706,32 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
     let named = binding_file(args.holder)
         .ok_or_else(|| Failure::Usage(format!("crew wait needs the role's token file: --binding FILE or {BINDING_FILE_ENV}.")))?;
     let client = as_binding(ctx, &named).await?;
-    let me = whoami(&client).await?;
-    let mut cursor = crate::events::head(&client).await.map_err(given_away)?;
-    let mut since = std::time::Instant::now();
+    let mut since = Instant::now();
+    let me = answered(since, whoami(&client)).await?;
+    let mut cursor = answered(since, crate::events::head(&client)).await.map_err(given_away)?;
     loop {
-        let mut stream = match client.events(Some(cursor)).await {
+        let mut stream = match answered(since, client.events(Some(cursor))).await {
             Ok(stream) => stream,
-            Err(ClientError::Rejected { error, .. }) => return Err(given_away(Failure::Rejected(error))),
-            Err(ClientError::Unreachable(_)) if since.elapsed() < REOPEN_FOR => {
+            Err(error) if connection_lost(&error) && may_retry(since) => {
                 tokio::time::sleep(REOPEN_AFTER).await;
                 continue;
             }
-            Err(error) => return Err(error.into()),
+            Err(error) => return Err(given_away(error)),
         };
         // Opened first, then reconciled: a message posted in between is in the list or on the stream.
-        if reconcile(ctx, &client, scope.as_ref()).await? {
-            return Ok(());
+        match answered(since, reconcile(ctx, &client, scope.as_ref())).await {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            // The same outage as a stream that does not open, so it has the same limit.
+            Err(error) if connection_lost(&error) && may_retry(since) => {
+                tokio::time::sleep(REOPEN_AFTER).await;
+                continue;
+            }
+            Err(error) => return Err(error),
         }
-        loop {
+        let opened = Instant::now();
+        // Silence is what an idle Engine sounds like, so nothing here times the stream out.
+        let lost = loop {
             match stream.next().await {
                 Some(Ok(StreamItem::Event(event))) => {
                     cursor = event.cursor;
@@ -736,8 +745,14 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
                     let thread = event.data["thread"].as_str().unwrap_or_default();
                     let from = event.data["from"].as_str().unwrap_or_default();
                     // A post event has no scope. Only the Engine's scoped list can establish membership.
-                    let Some((name, subject)) = described(&client, thread, from, scope.as_ref()).await? else {
-                        continue;
+                    let asked = Instant::now();
+                    let lookup = described(&client, thread, from, scope.as_ref());
+                    let (name, subject) = match answered(not_listening_since(since, opened, asked), lookup).await {
+                        Ok(Some(found)) => found,
+                        Ok(None) => continue,
+                        // The message stays unread, so the reconcile after the next open finds it.
+                        Err(error) if connection_lost(&error) => break asked,
+                        Err(error) => return Err(error),
                     };
                     let woken = Woken { thread, message: event.data["message"].as_str().unwrap_or_default(), from, subject: &subject };
                     match ctx.json {
@@ -750,11 +765,37 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
                 Some(Ok(StreamItem::Control(_))) => continue,
                 Some(Err(ClientError::Closed { code: BINDING_ENDED, .. })) => return Err(Failure::Rejected(ended_error())),
                 // The Engine stopped or this stream fell behind: open again from the cursor and reconcile again.
-                Some(Err(_)) | None => break,
+                Some(Err(_)) | None => break Instant::now(),
             }
+        };
+        since = not_listening_since(since, opened, lost);
+        if !may_retry(since) {
+            return Err(Failure::Unreachable("The Engine keeps closing the connection. Run crew wait again once it is steady.".to_owned()));
         }
-        since = std::time::Instant::now();
         tokio::time::sleep(REOPEN_AFTER).await;
+    }
+}
+
+/// Moves the start of the time spent not listening past a stretch of listening, from `opened` to `lost`. A stretch
+/// as long as the limit clears what was spent before it; a shorter one is only not counted.
+fn not_listening_since(since: Instant, opened: Instant, lost: Instant) -> Instant {
+    let listened = lost.duration_since(opened);
+    if listened >= REOPEN_FOR { lost } else { since + listened }
+}
+
+/// Whether another attempt would start inside the limit.
+fn may_retry(since: Instant) -> bool {
+    since.elapsed() + REOPEN_AFTER < REOPEN_FOR
+}
+
+/// A request's answer, if it comes within what is left of the limit.
+async fn answered<T, E>(since: Instant, request: impl std::future::Future<Output = Result<T, E>>) -> Result<T, Failure>
+where
+    Failure: From<E>,
+{
+    match tokio::time::timeout(REOPEN_FOR.saturating_sub(since.elapsed()), request).await {
+        Ok(answer) => Ok(answer?),
+        Err(_) => Err(Failure::Unreachable("The Engine took a request and did not answer it. Run crew wait again once it responds.".to_owned())),
     }
 }
 
@@ -812,6 +853,11 @@ fn name_of(thread: &marlotte_engine_api::ThreadShown, party: &str) -> String {
         .find(|p| p.party == party)
         .and_then(|p| p.role.as_ref().and_then(|role| role.title.clone()))
         .unwrap_or_else(|| party.to_owned())
+}
+
+/// Whether a read got no usable answer, as when the Engine stops during it. A refusal is an answer.
+fn connection_lost(error: &Failure) -> bool {
+    matches!(error, Failure::Unreachable(_) | Failure::Client(_))
 }
 
 /// The sender's name and the thread's subject, for a wake.
