@@ -2902,3 +2902,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 
 .development [data-recorded-check] { padding-block:var(--talk-space-12); border-top:var(--talk-rule) solid var(--divider); }
 .development [data-recorded-check] button { min-height:var(--desk-target); color:var(--primary); }
+
+.development [data-file-review] { margin-block: var(--talk-space-16); }
+.development [data-file-review] h3 { font-size: 1em; margin-bottom: var(--talk-space-6); }
+.development [data-file-review] ul { list-style: none; padding: 0; }
+.development [data-file-review] li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--talk-space-4) var(--talk-space-12); padding-block: var(--talk-space-4); }
+.development [data-file-review] li code { flex: 1 1 18em; overflow-wrap: anywhere; }
+.development [data-file-review] small { display: block; flex-basis: 100%; color: var(--muted); }
+.development [data-file-review] button { min-height:var(--desk-target); color:var(--primary); margin-bottom: var(--talk-space-6); }
+.development [data-file-group] { margin-top: var(--talk-space-12); padding-top: var(--talk-space-8); border-top: var(--talk-rule) solid var(--divider); }
+.development [data-file-group] ul { margin-block: var(--talk-space-4); }
+.development [data-file-suite] { display: block; font-weight: 600; overflow-wrap: anywhere; }
+.development [data-file-suite]::first-letter { text-transform: uppercase; }

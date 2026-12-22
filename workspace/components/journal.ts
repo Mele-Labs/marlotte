@@ -12,6 +12,7 @@ type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: '
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
 type Assignment = Source & {
+  files?: { ticket: string; run?: number }
   entry: string
   step: string
   holder: Holder
@@ -258,6 +259,42 @@ function phase(s: Step): string {
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
 // follows it: Accept and Send back, so the handback is read before it is judged.
+function fileEvidence(a: Assignment): string {
+  const files = a.handback?.refs.filter(r => r.kind === 'file') ?? []
+  if (files.length < 2) return ''
+  const matches = files.filter(r => r.hash === 'matches').length
+  const current = a.changed || a.unknown ? [] : a.checks.filter(c => applies(a,c))
+  // A shared digest is evidence of a citation, never of test coverage.
+  const groups = new Map<string, Ref[]>()
+  for (const r of files) {
+    const ids = current.flatMap((c,i) => r.sha256 && c.refs.some(x => x.kind === 'file' &&
+      x.id === r.id && x.sha256 === r.sha256) ? [i] : [])
+    const key = ids.join(',')
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key)!.push(r)
+  }
+  const lists = [...groups].map(([key, rows]) => {
+    const linked = key ? key.split(',').map(i => current[Number(i)]) : []
+    const label = linked.map(c => {
+      const suite = /^node --test desktop\/tests\/([a-z0-9-]+)\.cjs$/.exec(c.command)
+      const name = suite ? suite[1].replaceAll('-', ' ') : c.command
+      const stale = rows.some(r => r.hash !== 'matches') || c.refs.some(r => r.kind === 'file' && r.hash !== 'matches')
+      const outcome = stale ? (c.exit ? 'Failed on original' : 'Passed on original') : (c.exit ? 'Failed' : 'Passed')
+      return '<span data-file-suite>' + e(name) + ' · ' + outcome + '</span>'
+    }).join('')
+    return '<div data-file-group>' + (label || '<span>No linked check</span>') + '<ul>' +
+      rows.map(r => '<li><code>' + e(r.label ?? r.id) + '</code>' +
+        (r.hash === 'matches' ? '' : '<span data-hash="' + (r.hash ?? 'unchecked') + '">' +
+          (r.hash ? hashText.get(r.hash) : 'No recorded hash') + '</span>') + '</li>').join('') + '</ul></div>'
+  })
+  const run = a.files?.run
+  return '<section data-file-review><h3>Files by recorded check</h3>' +
+    '<p role="status">' + (run ? 'Recheck ' + run + ' · ' : '') + matches + ' of ' + files.length +
+    ' match the recorded version</p>' +
+    (a.files ? '<button type="button" data-recheck="' + e(a.files.ticket) + '">Check files again</button>' +
+      '<small>Compares file contents only. Tests are not rerun.</small>' : '') + lists.join('') + '</section>'
+}
+
 function evidence(a: Assignment, then = '', earlier = false, recorded = false): string {
   const h = a.handback
   if (!h && !a.checks.length && !a.accepted) return ''
@@ -266,14 +303,14 @@ function evidence(a: Assignment, then = '', earlier = false, recorded = false): 
   return `<section data-evidence="${e(a.entry)}"${earlier ? ' data-prior' : ''} aria-labelledby="${id}"><h2 id="${id}" tabindex="-1">${earlier ? 'Earlier result' : h ? 'What the crew reported' : 'Evidence'}</h2>
     ${earlier ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state ? `<p data-verification>${state}</p>` : ''}
-    ${receipts(a, recorded)}
+    ${receipts(a, recorded, !earlier)}
     ${then}
   </section>`
 }
 
 // What an assignment's record holds: the handback, the checks, and the owner's accept or send-back.
 // Who accepted is said once, in the verification line above; here only the reason.
-function receipts(a: Assignment, recorded = false): string {
+function receipts(a: Assignment, recorded = false, showFiles = false): string {
   const h = a.handback
   const checks = a.checks.map(c => `<li><span data-check data-meta>${meta([applies(a, c) ? '' : 'Other or unconfirmed revision', e(person(c.ranBy)) + (independent(a, c) ? '' : ' (not&nbsp;independent)'), 'Exit ' + e(String(c.exit)), 'at ' + commit(c.candidate), c.by && c.by !== c.ranBy ? 'reported by ' + e(person(c.by)) : ''])}</span>
     <code data-command>${e(c.command)}</code>${c.refs.length ? '<ul>' + c.refs.map(ref).join('') + '</ul>' : ''}</li>`).join('')
@@ -300,6 +337,7 @@ function receipts(a: Assignment, recorded = false): string {
   const reporter = h?.by && h.by !== a.holder.role ? 'From ' + e(person(h.by)) + ' · ' : ''
   return `${h ? `<p data-outcome>${e(h.outcome)}</p><p class="journey-note">${reporter}${when(h.at)}</p>` : ''}
     ${result || flags.length ? '<p data-proof-summary>' + meta(historical ? [...flags, summary] : [summary, ...flags]) + '</p>' : ''}
+    ${showFiles ? fileEvidence(a) : ''}
     ${listed.length || checks || notes ? '<details data-checks data-evidence="checks-' + e(a.entry) + '"><summary>Inspect evidence</summary>' +
       (notes ? '<p class="journey-note">Crew notes</p>' + notes : '') +
       (listed.length ? '<ul>' + listed.join('') + '</ul>' : '') + (checks ? '<ul>' + checks + '</ul>' : '') + '</details>' : ''}

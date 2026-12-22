@@ -212,8 +212,8 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
   assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  // Read only: the only buttons open a view or choose a decision to read; nothing records.
-  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page, /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  // Read only: navigation and file comparisons only. Nothing records.
+  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page, /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
@@ -1219,4 +1219,47 @@ test('a repeat refreshes before opening, follows cancellation immediately and ch
   assert.equal(ran,false)
   assert.equal(handlers['operator-read'](sender).journal.localChange,undefined)
   await port.close()
+})
+
+test('file recheck binds the handback and links only the same bytes on the same revision', async () => {
+  const refs = r1back.refs.slice(0, 2)
+  const check = { ...r1check, refs:[refs[0], { ...refs[1], sha256:sha('other') }] }
+  const data = entries.map(x => x.id === check.id ? check : x)
+  fixture({ entries:data }); mode('')
+  const { read, handlers, port, changes } = await opened()
+  const again = ticket => handlers['journal-recheck']({},ticket)
+  const page = () => stepHTML(read().journal, 'r1')
+  const ticket = read().journal.steps[0].assignment.files.ticket
+  assert.match(ticket,/^files-[a-f0-9]{64}$/)
+  assert.equal(await again(ticket+'x'),false)
+  assert.equal(await again(join(repo,'same.rs')),false)
+  assert.match(page(), /1 of 4 match the recorded version/)
+  assert.equal(page().match(/data-file-suite/g)?.length,1)
+  assert.equal(await again(ticket),true)
+  assert.match(page(), /Recheck 1 · 1 of 4/)
+  const path = join(repo,'same.rs')
+  try {
+    fs.writeFileSync(path,'diff')
+    assert.equal(await again(ticket),true)
+    assert.match(page(), /Recheck 2 · 0 of 4/)
+    assert.match(page(), /Passed on original/)
+    assert.equal(await again(ticket),true)
+    assert.match(page(), /Recheck 3 · 0 of 4/)
+    const before = changes.length
+    fixture({ entries:data, brief:{ ...brief,voyage:{ ...summary,entries:summary.entries+1 } } })
+    assert.equal(await again(ticket),false)
+    assert.ok(changes.length > before)
+    const hidden = changes.length
+    assert.doesNotMatch(page(),/data-recheck="files-|Recheck 3/)
+    fixture({ entries:data })
+    await port.refresh()
+    assert.ok(changes.length > hidden)
+    fixture({ entries:data.map(x => x.id === r1back.id ? {...x,body:{...x.body,commits:['another']}} : x) })
+    assert.equal(await again(ticket),false)
+    assert.doesNotMatch(page(),/data-file-suite|Recheck 2/)
+    mode('imposter')
+    await port.refresh()
+    assert.doesNotMatch(page(),/data-recheck="files-/)
+    assert.equal(await again(ticket),false)
+  } finally { fs.writeFileSync(path,'same');mode('');fixture() }
 })

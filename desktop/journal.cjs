@@ -8,6 +8,7 @@
 // sitting.cjs alone, and only when the packager enrolled a place for its pending
 // actions.
 const fs = require('node:fs')
+const { isDeepStrictEqual } = require('node:util')
 const os = require('node:os')
 const { join, isAbsolute, sep } = require('node:path')
 const { createHash } = require('node:crypto')
@@ -127,11 +128,12 @@ function checker(repo) {
       const meta = fs.statSync(real, { bigint: true })
       if (!meta.isFile() || meta.size > HASH_LIMIT) return 'unchecked'
       const key = [real, meta.dev, meta.ino, meta.size, meta.mtimeNs, meta.ctimeNs].join(':')
-      if (!cache.has(key)) cache.set(key, digest(fs.readFileSync(real)))
-      return cache.get(key) === ref.sha256 ? 'matches' : 'changed'
+      if (cache.get(ref.id)?.key !== key) cache.set(ref.id, { key, sha: digest(fs.readFileSync(real)) })
+      return cache.get(ref.id).sha === ref.sha256 ? 'matches' : 'changed'
     } catch { return 'missing' }
   }
   // A file in the bound repository is shown by its path inside it.
+  check.forget = ids => { for (const id of ids) cache.delete(id) }
   check.label = ref => ref.kind === 'file' && root && ref.id.startsWith(root + sep) ? ref.id.slice(root.length + 1) : undefined
   return check
 }
@@ -313,6 +315,7 @@ function oldestAsk(v, brief) {
 // Only main sees this evidence. A readable journal may combine two reads
 // that raced a write. Such a projection cannot authorize a review.
 const consistent = new WeakMap()
+const consistentReports = new WeakSet()
 async function observe(binding, check, chosen) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -334,6 +337,9 @@ async function observe(binding, check, chosen) {
     for (const row of result.steps) {
       const a = row.assignment
       if (!a) continue
+      if (a.handback && (a.accepted || a.handback.returned ||
+          brief.handbacks.some(h => h.assignment === a.entry && h.entry === a.handback.entry)))
+        consistentReports.add(a)
       const candidates = brief.assignments.filter(x=>x.step === row.id)
       if (candidates.length === 1 && candidates[0].entry === a.entry &&
           candidates[0].holder?.role === a.holder.role && candidates[0].last_kind === 'assignment' &&
@@ -480,6 +486,27 @@ async function open(pkg, handle, broadcast, options = {}) {
       signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
   }
 
+  // Re-read the recorded files only. The renderer never supplies a path,
+  // a digest to trust, a command, or a revision to run.
+  let lastFiles
+  function fileOffer(v, row) {
+    const a = row.assignment, h = a?.handback
+    if (!cfg.repo || !h || !consistentReports.has(a) || a.changed || a.unknown || v.lost || v.partial || v.omitted ||
+        (wanted && v.voyage.slug !== wanted) || a.step !== row.id ||
+        v.steps.filter(other => other.id === row.id).length !== 1) return
+    const files = h.refs.filter(r => r.kind === 'file')
+    if (files.length < 2 || !files.some(r => r.label && r.sha256)) return
+    const ticket = 'files-' + digest(JSON.stringify([v.voyage.slug,v.revision,a.entry,h.entry,h.commits,
+      files.map(r => [r.id,r.sha256])]))
+    return { ticket, ids: files.map(r => r.id), hashes: files.map(r => r.hash) }
+  }
+  function locateFiles(ticket) {
+    if (view?.state !== 'ready') return
+    return view.steps.map(row => fileOffer(view,row)).find(x => x?.ticket === ticket)
+  }
+  function eligibility(v) {
+    return v?.state === 'ready' ? v.steps.map(row => consistentReports.has(row.assignment)) : []
+  }
   async function refresh(full = false) {
     clearTimeout(timer)
     const ticket = ++generation
@@ -503,8 +530,10 @@ async function open(pkg, handle, broadcast, options = {}) {
     }
     if (closed || ticket !== generation) return
     if (!next.lost && ['ready', 'empty'].includes(next.state)) last = next
-    const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 })
+    const changed = JSON.stringify({ ...view, read: 0 }) !== JSON.stringify({ ...next, read: 0 }) ||
+      !isDeepStrictEqual(eligibility(view), eligibility(next))
     view = next
+    if (lastFiles && !isDeepStrictEqual(locateFiles(lastFiles.ticket)?.hashes,lastFiles.hashes)) lastFiles = undefined
     proof?.project(view)
     revalidate()
     if (changed) broadcast('voyage-changed')
@@ -548,6 +577,18 @@ async function open(pkg, handle, broadcast, options = {}) {
   // Results stay local to the comparison and never enter Engine evidence.
   handle('journal-recheck', async (sender,ticket) => {
     revalidate()
+    if (typeof ticket === 'string' && ticket.startsWith('files-')) {
+      const selected = locateFiles(ticket)
+      if (closed || pinned || !selected) return false
+      const run = lastFiles?.ticket === ticket ? lastFiles.run + 1 : 1
+      check.forget(selected.ids)
+      if (!await refresh(true)) return false
+      const result = locateFiles(ticket)
+      if (closed || pinned || !result) return false
+      lastFiles = { ...result, run }
+      broadcast('voyage-changed')
+      return true
+    }
     if (proof && !pinned && typeof ticket === 'string' && ticket.startsWith('proof-')) {
       if (proof.project(view)?.ticket !== ticket || !await refresh(true) || pinned ||
           !proof.run(view,ticket)) return false
@@ -588,6 +629,12 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!view) return view
     let journal = sitting && view.state === 'ready'
       ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
+    if (journal.state === 'ready') journal = { ...journal, steps: journal.steps.map(row => {
+      const offer = fileOffer(journal,row)
+      if (!offer) return row
+      const files = { ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
+      return { ...row, assignment: { ...row.assignment, files } }
+    }) }
     const observation = proof?.project(view)
     if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
