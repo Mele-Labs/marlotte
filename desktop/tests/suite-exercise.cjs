@@ -39,8 +39,13 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   const refs = paths.map(ref)
   const pairs = files => files.map(r => [r.id,r.sha256])
   record('voyage',{title:'Recover a crew session',goal:'Keep each crew member’s work with the right session',status:'open'},'voyage')
-  record('plan',{revision:1,steps:[{id:'identity',title:'Keep test sessions separate',
+  const multi = process.env.MULTI_REVIEW==='1'
+  if (multi) assert.ok(process.env.INLINE_REVIEW!=='1')
+  record('plan',{revision:1,steps:[
+    ...(multi ? [{id:'draft',title:'Restore the unsent draft after a restart',role:'engineer',status:'running'}] : []),
+    {id:'identity',title:'Keep test sessions separate',
     outcome:'An offline worker must never resume a provider session or take its place.',role:'first-mate',status:'running'}]},'plan')
+  if (multi) record('assignment',{step:'draft',holder:{role:'engineer'}},'draft')
   const assignment = record('assignment',{step:'identity',holder:{role:'first-mate'}},'assign').id
   const write = (kind,body,refs,key) => call('voyage.record',{voyage:slug,level:'recorded',kind,body,refs},key)
   const report = write('handback',{assignment,outcome:'A test session now refuses to resume a provider session. If the session doesn’t match, your saved work stays intact.',
@@ -70,18 +75,18 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
     .replace('.install(pkg.base)', ()=>'.install(pkg.base,'+JSON.stringify(trusted)+')')
   fs.writeFileSync(join(src,'exercise.cjs'),entry,{flag:'wx'})
   const before = call('voyage.entries',{voyage:slug}).entries
-  assert.equal(before.length,7)
+  assert.equal(before.length,multi?8:7)
   function launch(profile, ...extra) {
     return cp.spawn(electron,['--user-data-dir='+dir(profile),join(src,'exercise.cjs'),'--build-marlotte',
       '--suite-replay','--phone-review',...extra],{env,stdio:'inherit',timeout:90000})
   }
   const recovery = process.env.SUITE_RECOVERY === '1'
-  const args = [...(capture ? ['--capture-suites'] : []),...(process.env.INLINE_REVIEW==='1'?['--inline-review']:[])]
+  const args = [...(multi ? ['--multi-review'] : []),...(capture ? ['--capture-suites'] : []),...(process.env.INLINE_REVIEW==='1'?['--inline-review']:[])]
   if (recovery) {
     fs.writeFileSync(join(base,'run-1-hosted-session.log'),'unfinished',{flag:'wx'})
     assert.deepEqual(await once(launch('profile',...args,'--crash-after-run'),'exit'),[null,'SIGKILL'])
     assert.deepEqual(call('voyage.entries',{voyage:slug}).entries,before)
-    assert.deepEqual(await once(launch('local','--check-local'),'exit'),[0,null])
+    assert.deepEqual(await once(launch('local','--check-local',...(multi?['--multi-review']:[])),'exit'),[0,null])
     const cfg = require(join(src,'package.json')).buildPlan.journal
     const {history,command} = require('../pilot-suite-history.cjs')
     const store = history(cfg,{...trusted,localLogs:(run,rows)=>localLogs(base,run,rows)})
@@ -106,17 +111,17 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
       run_by:'first-mate-codex',independent:false},[ref(name),...logs],'suite-repeat-'+hash)
     const recorded = append()
     assert.deepEqual(append(),recorded)
-    assert.equal(recorded.seq,8)
+    assert.equal(recorded.seq,before.length+1)
     const persisted = call('voyage.entries',{voyage:slug}).entries
-    assert.equal(persisted.length,8)
-    assert.deepEqual(persisted.slice(0,7),before)
+    assert.equal(persisted.length,before.length+1)
+    assert.deepEqual(persisted.slice(0,before.length),before)
     // Withhold the local fallback. Only the Engine and its references remain.
     fs.renameSync(store.local(1),join(base,'saved-local.json'))
     await restart()
     assert.deepEqual(call('voyage.entries',{voyage:slug}).entries,persisted)
     console.log('PASS · one idempotent comparison persisted through Engine restart')
   }
-  const child = recovery ? launch('restored','--check-engine') : launch('profile',...args)
+  const child = recovery ? launch('restored','--check-engine',...(multi?['--multi-review']:[])) : launch('profile',...args)
   let replaced = false
   const stopped = once(child,'exit')
   const trigger = join(base,'run-2-hosted-session.log')
@@ -133,8 +138,8 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   assert.equal(code,0)
   const after = call('voyage.entries',{voyage:slug}).entries
   assert.ok(replaced)
-  assert.equal(after.length,recovery?9:8)
-  assert.deepEqual(after.slice(0,7),before)
+  assert.equal(after.length,before.length+(recovery?2:1))
+  assert.deepEqual(after.slice(0,before.length),before)
   assert.equal(after.at(-1).kind,'assignment')
   assert.ok(!fs.existsSync(join(base,'run-2-crew-state.log')))
   assert.deepEqual(paths.map(ref),refs)
@@ -148,7 +153,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   })
   fs.writeFileSync(join(base,'comparison.json'),JSON.stringify({candidate,archiveHash,binary,nodeVersion:process.version,
     runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs'))),assignment,report,repeats},null,2),{flag:'wx'})
-  console.log('PASS · saved source and seven original Engine entries unchanged')
+  console.log('PASS · saved source and all original Engine entries unchanged')
 }
 
 const {names,localLogs,replay} = require('./fixture-suites.cjs')
@@ -197,11 +202,36 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await click('#home-continue')
   await pause(1300)
   const workKey = () => run('document.querySelector("[data-voyage-contact]")?.dataset.workKey')
+  const multi = process.argv.includes('--multi-review')
+  if (multi) {
+    const need = 'document.querySelector("[data-needs]")'
+    assert.ok(await run(need+'.innerText.includes("Keep test sessions separate")'))
+    assert.ok(await run(need+'.innerText.includes("your saved work stays intact")'))
+    assert.ok(await run('document.querySelector("[data-current-work]").innerText.includes("Restore the unsent draft")'))
+    assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'))
+    assert.equal(await run('document.querySelectorAll("[data-suite-review]").length'),0)
+    if (!process.argv.includes('--check-engine') && !process.argv.includes('--check-local')) {
+      await click('[data-current-work] [data-open-step="draft"]')
+      await until(()=>visible('#step-title'),'sibling step')
+      assert.equal(await run('document.querySelector("#step-title").innerText'),'Restore the unsent draft after a restart')
+      assert.equal(await run('document.querySelectorAll("[data-suite-review],[data-recheck]").length'),0)
+      await pause(1700)
+      await click('header [data-crumb]')
+      await until(()=>visible('[data-needs] [data-open-handback]'),'return to overview')
+    }
+    await shot('overview')
+    await pause(4000)
+    await click('[data-needs] [data-open-handback]')
+    await until(()=>visible('[data-suite-review] button'),'review opened')
+    assert.equal(await run('document.querySelector("#step-title").innerText'),'Keep test sessions separate')
+    await shot('review')
+    await pause(3500)
+  }
   const reviewed = await workKey()
   assert.match(reviewed,/^[a-f0-9]{64}$/)
   const inline = process.argv.includes('--inline-review')
-  if (inline) {
-    assert.ok(await run('document.body.innerText.toLowerCase().includes("voyage · change review")'))
+  if (inline || multi) {
+    if (inline) assert.ok(await run('document.body.innerText.toLowerCase().includes("voyage · change review")'))
     await shot('voyage')
     await click('[data-outside] > summary')
     const excluded = await run('Array.from(document.querySelectorAll("[data-outside] li code"), el=>el.innerText)')
@@ -227,7 +257,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
     await pause(3700)
     await click('[data-change-file] > summary')
     await click('[data-change-list] > summary')
-  } else await click('[data-plan] [data-open-step="identity"]')
+  } else if (!multi) await click('[data-plan] [data-open-step="identity"]')
   const section = 'document.querySelector("[data-suite-review]")'
   const button = '[data-suite-review] button'
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')

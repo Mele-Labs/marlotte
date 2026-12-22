@@ -588,12 +588,18 @@ async function open(pkg, handle, broadcast, options = {}) {
     require('./crew-state.cjs').verify({...cfg.crew,home:cfg.home,repo:cfg.repo})
   }
   const history = recipe && recipe.history(cfg,recipe)
-  const recorded = () => view?.steps?.[0]?.assignment?.checks.filter(c =>
+  // History and execution must resolve the same unique assignment, in any plan position.
+  function replayStep() {
+    if (view?.state !== 'ready' || view.voyage.slug !== cfg.voyage) return
+    const matches = view.steps.filter(s => s.id === recipe.pin.step || s.assignment?.entry === recipe.pin.assignment)
+    if (matches.length === 1 && matches[0].id === recipe.pin.step &&
+        matches[0].assignment?.entry === recipe.pin.assignment) return matches[0]
+  }
+  const recorded = () => replayStep()?.assignment.checks.filter(c =>
     c.command === options.suites.command).reverse() ?? []
   const suites = history && options.suites.controller(options.suites, () => {
-    if (closed || pinned || preview || view?.state !== 'ready' || view.voyage.status !== 'open' ||
-        view.voyage.slug !== cfg.voyage || view.steps.length !== 1) return
-    const [row] = view.steps
+    const row = replayStep()
+    if (!row || closed || pinned || preview || view.voyage.status !== 'open') return
     const a = row.assignment
     if (!messageSteps.has(view.steps) || !fileOffer(view,row) || a.accepted || a.handback.returned) return
     const refs = item => item.refs.map(r => [r.id, r.sha256])

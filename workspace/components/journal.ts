@@ -257,7 +257,10 @@ const stepGlyph = new Map<string, Icon>([['waiting', 'ring'], ['queued', 'ring']
 // A finished step whose handback waits on the owner's acceptance takes the diamond and
 // "Needs you", the only plan words in --attention.
 function phase(s: Step): string {
-  if (s.assignment && standing(s.assignment).waiting) return `<span class="phase" data-tone="attention">${diamond}<span>Needs you</span></span>`
+  if (s.assignment && standing(s.assignment).waiting) {
+    const issue = s.status === 'failed' || s.status === 'held' ? status(s).text + ' · ' : ''
+    return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
+  }
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status)
   return `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? icon(mark) : ''}<span>${shown.text}</span></span>`
 }
@@ -1088,7 +1091,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     <h1 id="step-title" tabindex="-1">${e(s.title)}</h1>
     ${s.outcome ? '<section data-requirement><h2>Required outcome</h2><p class="voyage-goal">' + e(s.outcome) + '</p></section>' : ''}
     ${lostLine(v)}
-    <p data-meta class="journey-note">${meta(['Step ' + (n + 1), `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
+    <p data-meta class="journey-note">${meta(['Step ' + (n + 1), review && s.status === 'running' ? '' : `<span class="phase"${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${shown.text}</span>`, review ? '<span class="phase" data-tone="attention">In review</span>' : '', shared ? '' : (a ? 'Assignment ' + from.charAt(0).toLowerCase() + from.slice(1) : from)])}</p>
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
@@ -1153,12 +1156,12 @@ export function journalStatus(v: JournalView | null): string {
 // and, once pressed, how the press stands until it is recorded.
 type Handback = Exclude<Need, { decision: Decision }>
 const handbackName = (x: Handback) => `Review ${x.earlier ? 'earlier work for ' : ''}step ${x.n + 1}, ${x.step.title}`
-function reportPreview(x: Handback): string {
+function reportPreview(x: Handback, shared: string): string {
   const h = x.a.handback
   if (!h?.outcome) return ''
   const chars = Array.from(h.outcome.trim())
   const summary = chars.length > 160 ? chars.slice(0,160).join('') + '…' : chars.join('')
-  return source(h) + ' · “' + e(summary) + '”'
+  return (shared && source(h) === shared ? '' : source(h) + ' · ') + '“' + e(summary) + '”'
 }
 function handbackLine(x: Handback, sitting: Ready['sitting'], settled = false): string {
   const name = e(handbackName(x))
@@ -1186,7 +1189,7 @@ export function journalHTML(v: JournalView | null): string {
     ? { entry: x.decision.entry, question: x.decision.question, open: 'data-open-sitting',
         note: settled.includes(x) ? pressed(sitting![x.decision.entry]) : x.decision.recommendation ? 'Recommended: ' + e(x.decision.recommendation) : '' }
     : { entry: x.a.entry, question: handbackName(x), open: 'data-open-handback', note: x.mine && settled.includes(x) ? pressed(x.mine)
-        : v.steps.length > 1 ? reportPreview(x) : '' }
+        : v.steps.length > 1 ? reportPreview(x,shared) : '' }
   const lost = lostLine(v)
   const steps = v.steps.length
   const active = v.steps.filter(s => s.status === 'running' && !(s.assignment && standing(s.assignment).waiting))
@@ -1203,6 +1206,7 @@ export function journalHTML(v: JournalView | null): string {
     status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
   const review = complete && steps === 1 ? v.steps[0].assignment : undefined
   const replay = review?.files?.suites
+  const hasReplay = complete && v.steps.some(s => s.assignment?.files?.suites)
   const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
   const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
@@ -1215,7 +1219,7 @@ export function journalHTML(v: JournalView | null): string {
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : replay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <div data-columns>
       ${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>

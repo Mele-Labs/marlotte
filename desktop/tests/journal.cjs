@@ -173,6 +173,11 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   multi.steps[1].assignment.handback={...multi.steps[1].assignment.handback, level:'recorded',by:'first-mate',outcome:'a'.repeat(161)}
   assert.match(journalHTML(multi),/Reported by First mate · “a{160}…”/)
   assert.match(stepHTML(multi,'d1'),/a{161}/)
+  for(const [state,label] of [['failed','Failed'],['held','On hold']]){
+    multi.steps[1].status=state
+    assert.match(stepHTML(multi,'d1'),new RegExp(label+'.*In review','s'))
+    assert.ok(journalHTML(multi).includes(label+' · Needs you'))
+  }
   const sitting = sittingHTML(v)
   assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)

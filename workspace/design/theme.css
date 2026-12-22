@@ -2261,6 +2261,12 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-journal] kbd[data-keycap] { display: none; }
   /* A phone's top row keeps the place; the Voyage's title heads the page below it. */
   .development header :is([data-crumb], [data-crumb-gap]) { display: none; }
+  /* The step title already heads the page. Keep the way back to its Voyage. */
+  .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]:not([hidden]) {
+    display:block; max-width:42vw; color:var(--primary); min-height:var(--desk-target);
+  }
+  .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]::before { content:'‹ '; }
+  .development:has(.journey:not([hidden]) > [data-view=step]) header [data-crumb]:not([hidden]) ~ .current { display:none; }
 }
 .development [data-journal] [data-holder] { display: flex; align-items: center; gap: var(--talk-space-6); margin-top: var(--talk-space-6); }
 .development [data-journal] [data-holder] p[data-assignment] { margin: 0; }
