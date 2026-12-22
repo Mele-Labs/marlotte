@@ -95,7 +95,7 @@ async function run() {
       handle(name,()=>result)
     let chosen = false
     handle('journal-choose',(_wc,slug)=>{chosen = slug===voyage;return chosen})
-    let navigate = false
+    let navigate = false, lostKey, lookups = 0
     const transport = async call=>{
       if (navigate && call.op === 'crew.roles') {
         navigate = false
@@ -105,12 +105,28 @@ async function run() {
       }
       assert.notEqual(call.op,'threads.post')
       if (call.op === 'threads.post_to_holder') posts++
-      return JSON.parse(await ask(JSON.stringify(call),'RESULT '))
+      const reply = JSON.parse(await ask(JSON.stringify(call),'RESULT '))
+      if (call.op === 'threads.post_to_holder' && (posts === 2 || posts === 3)) {
+        assert.equal(reply.ok,true)
+        lostKey = call.idempotency_key
+        throw Error('Confirmation dropped after commit')
+      }
+      if (call.op === 'threads.read' && call.input.key) {
+        assert.equal(call.input.key,lostKey)
+        lookups++
+        if (lookups === 1) {
+          win.emit('focus')
+          throw Error('Lookup interrupted during focus')
+        }
+        if (lookups === 3) throw Error('Lookup unavailable until return')
+      }
+      return reply
     }
+    const focusListeners = win.listenerCount("focus")
     host = await require('../../voyage-dialogue-host.cjs').serveDialogue({
       target:{ship,voyage,name:'engineer',title:'Engineer',since:seat.holder.since,peer:seat.role.id,
         binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:7,workKey,storage,transport,current:()=>!wc.isDestroyed()},
-      handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
+      window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,pinMessage:async key=>()=>key===workKey,
       changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
         events.on('posted',fn)
         events.on('connection',online)
@@ -166,6 +182,8 @@ async function run() {
     await until(box+'.querySelectorAll("[data-exchange] p").length===3 && '+field+'.value===""','follow-up')
     assert.equal(await evaluate(box+'.querySelector("[data-exchange] p:last-child").innerText.includes("Does that affect the review order?")'),true)
     assert.equal(actions,2)
+    assert.ok(lostKey)
+    assert.equal(lookups,2)
     assert.equal(posts,2)
     assert.equal(wakes,1)
     // Deliberately drop the second hint. A new subscription must fetch
@@ -183,6 +201,29 @@ async function run() {
     await until(box+'.innerText.includes("Merge the API change first")','follow-up response')
     const finalRect = await evaluate('(()=>{const r='+box+'.getBoundingClientRect();return {x:Math.floor(r.x),y:Math.floor(r.y),width:Math.ceil(r.width),height:Math.ceil(r.height)}})()')
     fs.writeFileSync(join(base,'reconnected.png'),(await wc.capturePage(finalRect)).toPNG())
+    await evaluate(field+'.focus()')
+    await wc.insertText('Can you confirm the merge order?')
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until('!'+box+'.querySelector("[data-keep-draft]").hidden','unknown confirmation')
+    assert.equal(lookups,3)
+    win.emit('focus')
+    await until(box+'.querySelectorAll("[data-exchange] p").length===5 && !'+box+'.querySelector("[data-keep-draft]").hidden','late confirmation')
+    assert.equal(lookups,4)
+    await click('[data-voyage-contact] [data-keep-draft]')
+    await click('[data-voyage-contact] [data-crew-action=send]')
+    await until(field+'.value===""','retry settles the same message')
+    assert.equal(posts,3)
+    // Drop only the hint. No disconnect or reconnect is reported.
+    connected = false
+    await ask('answer','ANSWERED ')
+    for (let n=0;wakes<3 && n<100;n++) await sleep(10)
+    assert.equal(wakes,3)
+    assert.equal(await evaluate(box+'.querySelectorAll("[data-exchange] p").length'),5)
+    connected = true
+    win.emit('focus')
+    await until(box+'.querySelectorAll("[data-exchange] p").length===6','silent loss on return')
+    assert.equal(posts,3)
+    assert.equal(lookups,4)
     // Invalidate the sending page while its roster read is in flight.
     await evaluate(field+'.focus()')
     await wc.insertText('Do not send after navigation')
@@ -191,13 +232,14 @@ async function run() {
     for (let n=0;!invalidated && n<100;n++) await sleep(20)
     assert.ok(invalidated)
     assert.deepEqual(await lastAction,{refused:'work'})
-    assert.equal(actions,3)
-    assert.equal(posts,2)
+    assert.equal(actions,5)
+    assert.equal(posts,3)
+    assert.equal(win.listenerCount("focus"),focusListeners)
     assert.equal(events.listenerCount('connection'),0)
     assert.equal(events.listenerCount('posted'),0)
-    assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:false})
+    assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3,replaced:false})
     assert.equal((await exited)[0],0)
-    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft and missed reply recovery')
+    console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, reconnect and focus recovery')
   } finally {
     host?.close()
     win?.destroy()

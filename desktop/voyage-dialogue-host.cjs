@@ -6,11 +6,11 @@
 const { voyageDialogue } = require('./voyage-dialogue.cjs')
 const unavailable = () => ({state:'unavailable',roles:[]})
 
-async function serveDialogue({ target, handle, pinMessage, accepts, changed, subscribe }) {
+async function serveDialogue({ target, handle, pinMessage, accepts, changed, subscribe, window }) {
   target = Object.freeze({...target})
   const {name,workKey,conversation,voyage} = target
   let closed = false, busy = false, dirty = false, view = unavailable()
-  let sending, connected = true, generation = 0
+  let sending, uncertain, connected = true, generation = 0
 
   const pin = await pinMessage(workKey)
   const current = () => !closed && pin?.() === true && target.current() === true &&
@@ -20,6 +20,9 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
   const read = async () => {
     const started = generation
     const state = await chat.recover()
+    // A passive read can settle the outbox before the renderer learns
+    // that its send succeeded. Keep that result for its explicit retry.
+    if (uncertain && state.ok) uncertain.confirmed = true
     const thread = await chat.history()
     if (!current() || !connected || generation !== started) return
     view = {state:'ready',roles:[{
@@ -59,10 +62,15 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
     else if (connected) void refresh()
     else changed()
   })
+  // A dropped notification need not disconnect the stream. Reconcile on
+  // return to the window without polling while it sits in the background.
+  const onFocus = () => { void refresh() }
+  window?.on('focus',onFocus)
   function close() {
     if (closed) return
     closed = true
     view = unavailable()
+    window?.off('focus',onFocus)
     unsubscribe?.()
   }
   try { await read() } catch (error) { close(); throw error }
@@ -82,7 +90,33 @@ async function serveDialogue({ target, handle, pinMessage, accepts, changed, sub
       const fresh = await pinMessage(workKey)
       if (!fresh?.() || !connected || started !== generation || !accepts(sender) || !current()) return {refused:'work'}
       sending = {sender,fresh,generation:started}
-      const outcome = await chat.send(draft)
+      let outcome
+      if (uncertain) {
+        if (!uncertain.confirmed) {
+          try {
+            const state = await chat.recover()
+            if (state.ok) uncertain.confirmed = true
+            else if (!state.pending || state.draft !== draft.text) return {refused:'unknown'}
+          } catch { return {refused:'unknown'} }
+        }
+        if (!current()) return {refused:'unknown'}
+        if (uncertain.confirmed && uncertain.text === draft.text) outcome = {ok:true}
+        uncertain = undefined
+      }
+      outcome ??= await chat.send(draft)
+      // The post may have committed before the reply was lost. Only an
+      // exact outbox match can turn uncertainty into success. Never repost.
+      if (outcome.refused === 'unknown' && current()) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const result = await chat.recover()
+            if (result.ok && current()) outcome = {ok:true}
+          } catch { /* Keep the explicit unknown outcome and saved draft. */ }
+          // Honor one queued wake before telling the renderer the outcome.
+          if (outcome.ok || !dirty || !current()) break
+        }
+      }
+      if (outcome.refused === 'unknown') uncertain = {text:draft.text,confirmed:false}
       if (outcome.ok) {
         try { await read() } catch { view = unavailable() }
         if (current()) changed()
