@@ -203,6 +203,7 @@ impl NativeCrew {
             Connection::Vacant => "vacant",
             Connection::Held => "held",
             Connection::Multiple => "multiple",
+            Connection::AutomaticVoyageWrites => "voyageWrites",
             Connection::Unverified => "unverified",
             Connection::Reviewable => "reviewable",
         };

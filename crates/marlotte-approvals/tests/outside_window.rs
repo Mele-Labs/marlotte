@@ -966,13 +966,37 @@ async fn compare_engine_messaging_previews() {
                 if eligible {
                     Connection::Reviewable
                 } else {
-                    Connection::Unverified
+                    Connection::AutomaticVoyageWrites
                 }
             );
             assert_eq!(status.ops(), [CATALOGUE, "crew.roles", READ]);
         } else {
             assert_eq!(states[index], Connection::Held);
             assert_eq!(status.ops(), [CATALOGUE, "crew.roles"]);
+        }
+        if row["epoch"] == 0 && !eligible {
+            // Only a verified automatic default merits the specific explanation.
+            for (key, value) in [
+                ("mode", json!("approval_required")),
+                ("scope", json!("ship:other")),
+                ("held", json!(true)),
+                ("expired", json!(true)),
+                ("known", json!(false)),
+            ] {
+                let mut altered = row.clone();
+                let write = altered["facts"]["preview"]["rules"]
+                    .as_array_mut()
+                    .unwrap()
+                    .iter_mut()
+                    .find(|rule| rule["capability"] == "voyage.write")
+                    .unwrap();
+                write[key] = value;
+                let fixture = Fixture::new([vec![altered]]);
+                fixture.script.lock().unwrap().roster = Some(roster.clone());
+                let (states, _) = fixture.client().messaging_connections().await.unwrap();
+                assert_eq!(states[index], Connection::Unverified, "{key}");
+                assert_eq!(fixture.ops(), [CATALOGUE, "crew.roles", READ]);
+            }
         }
         // A malformed request must not count as evidence of a policy refusal.
         // First prove that the same row is usable in the general role flow.

@@ -144,6 +144,38 @@ fn messaging_preview(claim: &Claim) -> bool {
     expected.is_empty()
 }
 
+fn automatic_voyage_writes(claim: &Claim, role: Role) -> bool {
+    use marlotte_engine_api::{Mode, Source};
+    let Some(preview) = claim.preview() else {
+        return false;
+    };
+    if preview.name != role.name()
+        || claim.0.epoch != Some(0)
+        || claim.holder().is_some()
+        || display_code(claim).is_none()
+        || !claim.can_bind()
+    {
+        return false;
+    }
+    let mut writes = preview
+        .rules
+        .iter()
+        .filter(|r| r.capability == "voyage.write");
+    let Some(rule) = writes.next() else {
+        return false;
+    };
+    writes.next().is_none()
+        && rule.new
+        && rule.source == Source::Default
+        && rule.scope == format!("ship:{}", preview.ship)
+        && rule.mode == Mode::Automatic
+        && !rule.expired
+        && !rule.delegable
+        && rule.parent.is_none()
+        && rule.not_after.is_none()
+        && rule.conditions.is_none()
+}
+
 fn sole_candidate<'a>(row: &RoleShown, claims: &'a [Claim]) -> Result<&'a Claim, Outcome> {
     let [pending] = row.claims.as_slice() else {
         return Err(Outcome::Changed);
@@ -189,6 +221,7 @@ pub enum Connection {
     Held,
     Multiple,
     Unverified,
+    AutomaticVoyageWrites,
     Reviewable,
 }
 
@@ -226,6 +259,11 @@ impl Approvals {
                                 && messaging_preview(c) =>
                         {
                             Connection::Reviewable
+                        }
+                        // Explain the common first-claim refusal without making a broader
+                        // request selectable or treating other failures as verified defaults.
+                        Ok(c) if automatic_voyage_writes(c, role) => {
+                            Connection::AutomaticVoyageWrites
                         }
                         _ => Connection::Unverified,
                     }

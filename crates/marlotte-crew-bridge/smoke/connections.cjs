@@ -154,8 +154,8 @@ async function run() {
     }
     assert.equal(rows.length,5)
     const expected = [
-      /First mate · Session request could not be verified/,
-      /Engineer · Session request could not be verified/,
+      /First mate · Blocked · This role could edit Voyages without approval/,
+      /Engineer · Blocked · This role could edit Voyages without approval/,
       /First mate · Messaging request awaiting approval/,
       /Engineer · Messaging request awaiting approval/,
       /First mate · Session assigned/,

@@ -177,12 +177,13 @@ function connect(journal, native, show = (win, options) => require('electron').d
       held: 'Session assigned',
       multiple: 'Several sessions are requesting access',
       unverified: 'Session request could not be verified',
+      voyageWrites: 'Blocked · This role could edit Voyages without approval',
       reviewable: 'Messaging request awaiting approval',
     }
     const state = key => {
       const value = snapshot[key]
       if (typeof value !== 'string' || !Object.hasOwn(states, value) ||
-          (!snapshot.supported && value === 'reviewable')) throw Error('Invalid connection state')
+          (!snapshot.supported && ['reviewable','voyageWrites'].includes(value))) throw Error('Invalid connection state')
       return states[value]
     }
     if (snapshot?.ship !== ship || typeof snapshot.supported !== 'boolean') throw Error('Invalid roster')
@@ -190,6 +191,8 @@ function connect(journal, native, show = (win, options) => require('electron').d
     if ([snapshot.firstMate, snapshot.engineer].includes('held'))
       lines.push('An assignment doesn’t confirm that messaging is ready.')
     if (!snapshot.supported) lines.push('This Engine can’t verify messaging permissions.')
+    if ([snapshot.firstMate, snapshot.engineer].includes('voyageWrites'))
+      lines.push('The owner must restrict each blocked role to messaging before connecting it.')
     const choices = []
     if (typeof native.reviewMessaging === 'function' &&
         typeof native.answerMessaging === 'function') {
