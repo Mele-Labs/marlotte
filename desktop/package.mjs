@@ -156,6 +156,10 @@ if (journaling) {
     for (const name of ['crew-startup','native-package-check','pilot-menu','pilot-evidence','pilot-suites','pilot-suite-history','pilot-turn','pilot-review','pilot-select','pilot-check','pilot-example','pilot-change',
       'pilot-workspace','crew-state','crew-supervisor'])
       emit(name + '.cjs',read(desktop + '/' + name + '.cjs'))
+  } else if (process.argv[10] === '--crew-status') {
+    assert(!CREW_CLAUDE && !CREW_BRIDGE && !STOCK_ZIP && !PACK_TOOLS && process.argv.length === 12)
+    buildPlan.journal.statusShip = process.argv[11]
+    emit('crew-enrollment-status.cjs',read(desktop+'/crew-enrollment-status.cjs'))
   } else if (process.argv[10] === '--visuals') {
     assert(!CREW_CLAUDE && !CREW_BRIDGE && repo && voyage)
     buildPlan.journal.visuals = createRequire(import.meta.url)('./visual-evidence.cjs').enroll(repo)

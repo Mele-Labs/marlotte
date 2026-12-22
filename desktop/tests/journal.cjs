@@ -51,7 +51,9 @@ const op = argv[4], input = JSON.parse(flag('--input'))
 const v = Number(flag('--op-version') ?? 2) + (mode === 'other' ? 1 : 0)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
-if (op === 'voyage.list') result = { voyages: data.voyages }
+if (op === 'catalogue.list') result = { operations:[{name:'crew.roles',v:1,permission:null,mutating:false}] }
+else if (op === 'crew.roles') result = { roles: data.roster }
+else if (op === 'voyage.list') result = { voyages: data.voyages }
 else if (op === 'voyage.brief') {
   // One Voyage's brief can fail while the rest of the Engine answers.
   const fail = data.fail?.[input.voyage]
@@ -1509,4 +1511,37 @@ test('a historical title is redacted independently of the exact Voyage selection
   assert.doesNotMatch(row.title,/Bearer xy/)
   assert.equal(await handlers['journal-choose'](null,row.slug),true)
   assert.equal(read().journal.voyage.slug,slug)
+})
+
+test('the status stage pins the Ship, never returns a raw roster or reads with credentials', async () => {
+  const row = { name:'first-mate',ship:'example',role:{kind:'role',id:'cr_1',title:'private-title'},claims:[] }
+  mode('')
+  fixture({roster:[row]})
+  const sender = { isDestroyed:() => false }
+  const plain = await opened()
+  assert.equal(plain.handlers['journal-roster'], undefined)
+  assert.throws(()=>journal.validate(binding({statusShip:'../x'})))
+  assert.throws(()=>journal.validate(binding({statusShip:'example',state:home})))
+  const {handlers}=await opened({statusShip:'example'})
+  const check = handlers['journal-roster'], before = calls().length
+  assert.equal(await check(sender, {ship:'elsewhere'}),null)
+  assert.equal(await check({isDestroyed:()=>true}),null)
+  assert.equal(calls().length,before)
+  const pending=check(sender)
+  assert.equal(await check(sender),null)
+  const result=await pending
+  assert.deepEqual(result?.roles.map(r=>r.state),['unbound','missing'])
+  assert.doesNotMatch(JSON.stringify(result),/private-title|cr_1|example/)
+  const reads=calls().slice(before)
+  assert.deepEqual(reads.map(r=>r.argv[4]).sort(),['catalogue.list','crew.roles'])
+  for (const {argv,env} of reads) {
+    assert.deepEqual(argv.slice(0,4),['--json','--caller','app:observer','call'])
+    assert.deepEqual(JSON.parse(argv.at(-1)),argv[4]==='crew.roles'?{scope:{ship:'example'}}:{})
+    assert.deepEqual(env.filter(k => k !== '__CF_USER_TEXT_ENCODING'),['MARLOTTE_FLEET_HOME','PATH'])
+  }
+  fixture({roster:[{...row,ship:'elsewhere'}]})
+  assert.equal(await check(sender),null)
+  mode('imposter')
+  assert.equal(await check(sender),null)
+  mode('')
 })

@@ -2,7 +2,8 @@
 // View of a Voyage's journal, through the Engine's CLI alone.
 // The packager pins the CLI and the Engine home. The renderer supplies nothing
 // but which listed Voyage to show: no path, op, caller or input. Only the three
-// read operations are sent from here, as an observer. The Engine grants every
+// journal reads are sent from here, as an observer. A dedicated status stage
+// also allows two fixed reads on an explicit request, never on every poll. The Engine grants every
 // socket caller all permissions, so this allowlist, not the Engine, is what
 // keeps these reads read only. The Sitting's three kinds of record are written by
 // sitting.cjs alone, and only when the packager enrolled a place for its pending
@@ -47,11 +48,14 @@ class Unreachable extends Error {}
 class Outdated extends Error {}
 
 function send(binding, op, input) {
-  need(READS.has(op))
+  const roster = binding.statusShip !== undefined && (op === 'catalogue.list' || op === 'crew.roles')
+  need(READS.has(op) || roster)
+  if (roster) need(isDeepStrictEqual(input, op === 'crew.roles' ? { scope: { ship: binding.statusShip } } : {}))
+  const version = roster ? 1 : VERSION[op]
   need(digest(fs.readFileSync(binding.cli)) === binding.cliHash)
   return new Promise((resolve, reject) => {
     // Pinned, so a newer brief, list or entry page never arrives unannounced.
-    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--op-version', String(VERSION[op]), '--input', JSON.stringify(input)], {
+    execFile(binding.cli, ['--json', '--caller', CALLER, 'call', op, '--op-version', String(version), '--input', JSON.stringify(input)], {
       env: { MARLOTTE_FLEET_HOME: binding.home, PATH: '/usr/bin:/bin' },
       timeout: 5000, maxBuffer: 4 * 1024 * 1024,
     }, (error, stdout) => {
@@ -65,9 +69,14 @@ function send(binding, op, input) {
       }
       try {
         const reply = JSON.parse(stdout)
-        need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === VERSION[op] &&
+        need(reply.ok === true && reply.receipt?.op === op && reply.receipt.v === version &&
           reply.receipt.caller?.kind === 'app' && reply.receipt.caller.id === 'observer' &&
           reply.result && typeof reply.result === 'object')
+        if (roster) {
+          const caller = reply.receipt.caller
+          need(!reply.error && reply.receipt.outcome === 'ok' && caller.via === 'socket' &&
+            !caller.authenticated && !caller.binding && !caller.owner_channel && !reply.receipt.owner_channel)
+        }
         resolve(reply.result)
       } catch (e) { reject(e) }
     })
@@ -425,6 +434,9 @@ function validate(cfg) {
     (cfg.repo === undefined || isAbsolute(cfg.repo)) && (cfg.voyage === undefined || /^[a-z0-9-]{1,64}$/.test(cfg.voyage)) &&
     (cfg.state === undefined || isAbsolute(cfg.state)))
   need(!daily(cfg.home))
+  if (cfg.statusShip !== undefined) need(typeof cfg.statusShip === 'string' &&
+    /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/.test(cfg.statusShip) &&
+    !cfg.state && !cfg.crew && !cfg.pilot && !cfg.visuals)
   if (cfg.state !== undefined) {
     const info = fs.lstatSync(cfg.state)
     need(info.isDirectory() && info.uid === process.getuid() && !(info.mode & 0o077) && fs.realpathSync(cfg.state) === cfg.state)
@@ -728,6 +740,24 @@ async function open(pkg, handle, broadcast, options = {}) {
 
   // A ticket names one saved comparison in one window. It is not approval.
   // Results stay local to the comparison and never enter Engine evidence.
+  // Read-only status stage. Neither roster nor catalogue crosses IPC.
+  if (cfg.statusShip) {
+    let reading = false
+    handle('journal-roster', async (sender, ...args) => {
+      if (args.length || closed || reading || sender.isDestroyed()) return null
+      reading = true
+      try {
+        const ship = cfg.statusShip, start = Date.now()
+        const catalogue = await send(cfg, 'catalogue.list', {})
+        const crew = await send(cfg, 'crew.roles', {scope:{ship}})
+        if (closed || sender.isDestroyed() || !Array.isArray(crew.roles) || crew.roles.some(r => r.ship !== ship)) return null
+        const { enrollmentStatus } = require('./crew-enrollment-status.cjs')
+        return enrollmentStatus({ship, roles:['first-mate','engineer'], crew, catalogue,
+          crewScope:{ship}, catalogueAt:start, crewAt:start, now:Date.now()})
+      } catch { return null }
+      finally { reading = false }
+    })
+  }
   if (cfg.visuals) handle('journal-visual', (_,ticket) => {
     if (closed || (wanted && wanted!==view?.voyage?.slug)) return null
     return require('./visual-evidence.cjs').load(cfg,view,ticket)

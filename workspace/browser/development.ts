@@ -1219,7 +1219,10 @@ async function start() {
 }
 void start()
 
+type RoleRead = { title:string; state:string; claims:string; summary:string; next:string[] }
+type RosterRead = { roles:RoleRead[]; capabilities:{external:string;hosted:string} }
 type Port = {
+  roster?():Promise<RosterRead|null>
   operator?: boolean
   journal?: boolean
   act?(action: string, head: number, goal?: string): Promise<boolean>
@@ -1238,6 +1241,57 @@ type Port = {
   changed(fn: () => void): () => void
   dismissed(fn: (reason: string) => void): () => void
 }
+// Status only. No renderer input selects a Ship, role, session or operation.
+function crewStatus(read: NonNullable<Port['roster']>) {
+  const box = document.createElement('section')
+  box.dataset.rosterCheck = ''
+  box.innerHTML = '<button type="button" data-check-roster>Check crew connections</button><div role="status"></div>'
+  const button = box.querySelector('button')!, result = box.querySelector('div')!
+  let expiry: ReturnType<typeof setTimeout> | undefined
+  const expire = () => { result.textContent = 'Check again for the latest crew connections.' }
+  button.onclick = async () => {
+    if (button.disabled) return
+    clearTimeout(expiry)
+    const start = Date.now()
+    button.disabled = true
+    result.textContent = 'Reading crew connections…'
+    const snapshot = await read().catch(() => null)
+    button.disabled = false
+    if (!snapshot) { result.textContent = 'Crew connections unavailable. Check the Engine and try again.'; return }
+    const age = Date.now() - start
+    if (age < 0 || age >= 60000) return expire()
+    result.replaceChildren()
+    const labels = new Map([['unbound','No session'],['pending','Awaiting approval'],['missing','Role missing'],['held','Holder recorded']])
+    const notes = new Set<string>()
+    for (const role of snapshot.roles) {
+      const row = document.createElement('p'), title = document.createElement('strong')
+      title.textContent = role.title
+      row.append(title, document.createTextNode(labels.get(role.state) ?? 'Unverified'))
+      result.append(row)
+      if (role.state === 'unbound' && snapshot.capabilities.external === 'listed') {
+        notes.add('An existing session can request the role. You’ll need to compare its code before connecting it.')
+        notes.add('This desktop preview can’t approve connections.')
+      } else {
+        for (const text of role.next) notes.add(text)
+      }
+    }
+    const detail = document.createElement('details')
+    const summary = document.createElement('summary')
+    summary.textContent = 'Connection details'
+    detail.append(summary)
+    for (const text of notes) {
+      const note = document.createElement('p')
+      note.textContent = text
+      detail.append(note)
+    }
+    const caption = document.createElement('small')
+    caption.textContent = 'Engine record at ' + new Date(start).toLocaleTimeString() + ' · Delivery unverified'
+    result.append(caption, detail)
+    expiry = setTimeout(expire, 60000 - age)
+  }
+  return box
+}
+
 // Keep the Ship's search local and the input intact when the journal changes.
 // An archived Voyage may never have finished. Never infer completion from age.
 function pastLibrary() {
@@ -1412,6 +1466,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       title.tabIndex = -1
       hero.querySelector('[data-home-title]')!.prepend(title)
       home.classList.add('home-brief')
+      if (port.roster) hero.append(crewStatus(port.roster))
       home.append(hero, library.el, brief, notes)
     } else {
       const columns = document.createElement('div')

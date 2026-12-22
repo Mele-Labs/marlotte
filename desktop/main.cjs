@@ -122,6 +122,8 @@ async function start(root) {
       // Compiled in by the packager. Null means a build without the native bridge.
       // Read before the crew check, so a build with pins cannot open without its crew.
       const pins = require('./crew-pins.cjs')
+      if (journal.statusShip !== undefined && (app.isPackaged || pins !== null))
+        throw Error('Status inspection requires a disposable source stage')
       if (journal.pilot && (app.isPackaged || pins !== null || journal.crew || journal.state ||
           journal.home !== join(pkg.base,'home') || journal.repo !== join(pkg.base,'repo')))
         throw Error('Offline sample requires a disposable review stage')
@@ -269,7 +271,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(crewHost?.hasStructure ? ['--crew-structure'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
