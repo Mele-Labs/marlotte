@@ -1,0 +1,238 @@
+'use strict'
+// node --test desktop/tests/closing.cjs. Closing windows and quitting
+// (closing.cjs) against a mocked app: windows, their renderers' prepareClose,
+// and a crew host, each recording what happened and in what order. Nothing
+// is spawned and no window opens.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { closer } = require('../closing.cjs')
+
+function app({ windows = ['a'], busy = [], ready = () => true, voyage } = {}) {
+  const log = []
+  const views = new Set()
+  const crew = {
+    roles: [...busy],
+    // A role is its name, or the name and what its allows are doing.
+    busy: () => crew.roles.map((x) => (typeof x === 'string' ? { name: x, sending: false, granted: false } : { ...x })),
+    quit: async () => { log.push('crew.quit') },
+    close: async () => { log.push('crew.close') },
+  }
+  const made = windows.map((name) => {
+    const v = {
+      name, menu: [],
+      send: (channel, what) => { if (channel === 'menu') v.menu.push(what) },
+      executeJavaScript: async (code) => {
+        assert.equal(code, 'window.prepareClose()')
+        log.push(`prepare ${name}`)
+        return ready(name, crew)
+      },
+    }
+    v.window = { isFocused: () => name === windows.at(-1), destroy: () => { log.push(`destroy ${name}`); views.delete(v) } }
+    views.add(v)
+    return v
+  })
+  const a = { exit: (code) => log.push(`exit ${code}`) }
+  const c = closer({ app: a, views, windowOf: (v) => v.window, crew, voyage: voyage?.(log), chat: { close: async () => log.push('chat.close') } })
+  return { c, log, views, crew, made }
+}
+
+test('closing one window of several leaves the crew running and asks nothing', async () => {
+  const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'] })
+  assert.equal(await c.close([made[0]], false), true)
+  assert.deepEqual(log, ['prepare a', 'destroy a'])
+  assert.deepEqual(made[1].menu, ['resume'])
+})
+
+test('quitting with the crew busy asks in the focused window and stops nothing', async () => {
+  const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'] })
+  assert.equal(await c.close([...made], true), false)
+  assert.deepEqual(log, [])
+  assert.deepEqual(made[1].menu, ['crew-quit'])
+  assert.deepEqual(made[0].menu, [])
+})
+
+test('closing the last window with the crew busy asks too', async () => {
+  const { c, log, made } = app({ busy: ['architecture'] })
+  assert.equal(await c.close([made[0]], false), false)
+  assert.deepEqual(log, [])
+  assert.deepEqual(made[0].menu, ['crew-quit'])
+})
+
+test('Stop crew and quit readies every window before the crew stops, then quits', async () => {
+  const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'] })
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), true)
+  assert.deepEqual(log, ['prepare a', 'prepare b', 'crew.quit', 'destroy a', 'destroy b', 'chat.close', 'exit 0'])
+})
+
+test('a window that is not ready stops nothing and clears the confirmation', async () => {
+  let ok = false
+  const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'], ready: (name) => ok || name === 'a' })
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a', 'prepare b'])
+  assert.deepEqual(made[1].menu, ['crew-quit', 'resume'])
+  // The next quit asks again; the earlier confirmation is gone.
+  log.length = 0
+  ok = true
+  assert.equal(await c.close([...made], true), false)
+  assert.deepEqual(log, [])
+  assert.deepEqual(made[1].menu, ['crew-quit', 'resume', 'crew-quit'])
+})
+
+test('a window that fails to answer counts as not ready', async () => {
+  const { c, log, made } = app({ busy: ['architecture'] })
+  made[0].executeJavaScript = async () => { log.push('prepare a'); throw new Error('gone') }
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a'])
+  assert.equal(await c.close([...made], true), false, 'asks again')
+  assert.deepEqual(made[0].menu, ['crew-quit', 'resume', 'crew-quit'])
+})
+
+test('a role that got busy while windows readied is asked about before anything stops', async () => {
+  const { c, log, made } = app({ busy: ['architecture'], ready: (_, crew) => { crew.roles = ['architecture', 'first-mate']; return true } })
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a'])
+  assert.deepEqual(made[0].menu, ['crew-quit', 'crew-quit', 'resume'])
+  // Confirmed again, for both, it quits.
+  log.length = 0
+  assert.equal(await c.confirm(), true)
+  assert.deepEqual(log, ['prepare a', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('with the crew idle, the last window closes the crew without asking, after the window is ready', async () => {
+  const { c, log, made } = app()
+  assert.equal(await c.close([made[0]], false), true)
+  assert.deepEqual(log, ['prepare a', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('a failure while stopping exits with an error rather than hang', async () => {
+  const { c, log, made, crew } = app({ busy: ['architecture'] })
+  crew.quit = async () => { log.push('crew.quit'); throw new Error('stuck') }
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a', 'crew.quit', 'exit 1'])
+})
+
+test('a close while one is under way is ignored', async () => {
+  let release
+  const { c, log, made } = app({ ready: () => new Promise((r) => { release = r }) })
+  const first = c.close([made[0]], true)
+  assert.equal(c.closing, true)
+  assert.equal(await c.close([made[0]], true), false)
+  assert.equal(await c.confirm(), false)
+  release(true)
+  assert.equal(await first, true)
+  assert.deepEqual(log, ['prepare a', 'crew.close', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('an allow sent while windows readied asks again, with the sheet saying so, before anything stops', async () => {
+  const { c, log, made } = app({
+    busy: [{ name: 'first-mate', sending: true, granted: false }],
+    ready: (_, crew) => { crew.roles = [{ name: 'first-mate', sending: false, granted: true }]; return true },
+  })
+  await c.close([...made], true)
+  assert.deepEqual(made[0].menu, ['crew-quit'])
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a'])
+  assert.deepEqual(made[0].menu, ['crew-quit', 'crew-quit', 'resume'])
+  // Confirmed against the sheet that says it was sent, it quits.
+  log.length = 0
+  assert.equal(await c.confirm(), true)
+  assert.deepEqual(log, ['prepare a', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('an allow that began sending for a role already named asks again', async () => {
+  const { c, log, made } = app({
+    busy: ['first-mate', 'architecture'],
+    ready: (_, crew) => { crew.roles = ['first-mate', { name: 'architecture', sending: true, granted: false }]; return true },
+  })
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), false)
+  assert.deepEqual(log, ['prepare a'])
+  assert.deepEqual(made[0].menu, ['crew-quit', 'crew-quit', 'resume'])
+})
+
+test('an allow that settled while windows readied needs no second ask', async () => {
+  const { c, log, made } = app({
+    busy: [{ name: 'first-mate', sending: false, granted: true }],
+    ready: (_, crew) => { crew.roles = ['first-mate']; return true },
+  })
+  await c.close([...made], true)
+  assert.equal(await c.confirm(), true)
+  assert.deepEqual(log, ['prepare a', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
+  assert.deepEqual(made[0].menu, ['crew-quit'], 'asked once')
+})
+
+// A journal whose pending work and close each wait until released, and which
+// says whether it was closed.
+function journal() {
+  const j = { closed: false, drains: [], closes: [] }
+  j.make = (log) => ({
+    idle: () => { log.push('voyage.idle'); return new Promise((r) => j.drains.push(r)) },
+    close: () => { log.push('voyage.close'); j.closed = true; return new Promise((r) => j.closes.push(r)) },
+  })
+  return j
+}
+const turn = () => new Promise((r) => setImmediate(r))
+
+test('an allow sent while journal work drains asks again, and a cancel leaves the journal open', async () => {
+  const j = journal()
+  const { c, log, made, crew } = app({ busy: [{ name: 'first-mate', sending: true, granted: false }], voyage: j.make })
+  await c.close([...made], true)
+  const first = c.confirm()
+  await turn()
+  assert.deepEqual(log, ['prepare a', 'voyage.idle'], 'Held on the journal, nothing stopped')
+  crew.roles = [{ name: 'first-mate', sending: false, granted: true }]
+  j.drains.shift()()
+  assert.equal(await first, false)
+  assert.deepEqual(log, ['prepare a', 'voyage.idle'])
+  assert.equal(j.closed, false, 'The journal stays open')
+  assert.deepEqual(made[0].menu, ['crew-quit', 'crew-quit', 'resume'])
+  // Cancelled in the sheet: nothing else happens, and the journal is still open.
+  assert.equal(c.closing, false)
+  assert.equal(j.closed, false)
+  // Confirmed against the sheet that says it was sent, it drains again and quits.
+  log.length = 0
+  const second = c.confirm()
+  await turn()
+  j.drains.shift()()
+  await turn()
+  assert.deepEqual(log, ['prepare a', 'voyage.idle', 'voyage.close', 'crew.quit'])
+  j.closes.shift()()
+  assert.equal(await second, true)
+  assert.deepEqual(log, ['prepare a', 'voyage.idle', 'voyage.close', 'crew.quit', 'destroy a', 'chat.close', 'exit 0'])
+})
+
+test('the crew starts to stop in the same turn as the last look, before the journal has closed', async () => {
+  const j = journal()
+  const { c, log, made, crew } = app({ busy: [{ name: 'first-mate', sending: true, granted: false }], voyage: j.make })
+  // The allow is sent the moment the journal starts to close: too late to matter.
+  crew.quit = async () => { log.push(`crew.quit ${crew.busy()[0].granted ? 'granted' : 'sending'}`) }
+  await c.close([...made], true)
+  const done = c.confirm()
+  await turn()
+  j.drains.shift()()
+  await turn()
+  assert.deepEqual(log, ['prepare a', 'voyage.idle', 'voyage.close', 'crew.quit sending'])
+  crew.roles = [{ name: 'first-mate', sending: false, granted: true }]
+  j.closes.shift()()
+  assert.equal(await done, true)
+  assert.deepEqual(log.slice(4), ['destroy a', 'chat.close', 'exit 0'])
+  assert.deepEqual(made[0].menu, ['crew-quit'], 'asked once')
+})
+
+test('closing one window of several drains and closes the journal as before, and leaves the crew running', async () => {
+  const j = journal()
+  const { c, log, made } = app({ windows: ['a', 'b'], busy: ['architecture'], voyage: j.make })
+  const done = c.close([made[0]], false)
+  await turn()
+  j.drains.shift()()
+  await turn()
+  j.closes.shift()()
+  assert.equal(await done, true)
+  assert.deepEqual(log, ['prepare a', 'voyage.idle', 'voyage.close', 'destroy a'])
+  assert.deepEqual(made[1].menu, ['resume'])
+})

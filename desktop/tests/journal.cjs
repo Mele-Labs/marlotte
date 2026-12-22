@@ -20,7 +20,10 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, journalRow, when, clock } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, journalRow, when, clock, stepHTML, reviewHTML, railWork, sittingHTML, homeHTML, handbackStep } = require(join(out, 'components/journal.js'))
+// A step's evidence, its handback and Accept are in the step, opened from its plan row.
+// The overview and every step, as the owner reads them across the views.
+const whole = v => journalHTML(v) + v.steps.map(s => stepHTML(v, s.id)).join('')
 
 // A repository with one file as recorded, one changed and one gone.
 const repo = join(base, 'repo')
@@ -49,7 +52,14 @@ const v = Number(flag('--op-version') ?? 2) + (mode === 'other' ? 1 : 0)
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 let result
 if (op === 'voyage.list') result = { voyages: data.voyages }
-else if (op === 'voyage.brief') result = data.brief
+else if (op === 'voyage.brief') {
+  // One Voyage's brief can fail while the rest of the Engine answers.
+  const fail = data.fail?.[input.voyage]
+  if (fail === 'unreachable') { console.log('{"ok":false,"error":{"code":"unreachable"}}'); process.exit(2) }
+  if (fail === 'outdated') { console.log('{"ok":false,"error":{"code":"unknown_op"}}'); process.exit(1) }
+  if (fail === 'garbled') { console.log('{"ok":'); process.exit(0) }
+  result = data.briefs?.[input.voyage] ?? data.brief
+}
 else if (op === 'voyage.entries') {
   const rest = data.entries.filter(x => input.after === undefined || x.seq > input.after)
   const page = rest.slice(0, Math.min(input.limit, data.page ?? 500))
@@ -76,7 +86,7 @@ const steps = [
 ]
 const plan = e('plan', { revision: 2, steps })
 const r1 = e('assignment', { step: 'r1', holder: { role: 'engine-implementer', provider: 'claude' }, branch: 'engine/r1-voyage-journal' })
-const r1back = e('handback', { assignment: r1.id, outcome: 'Journal recorded through marlotte call.', commits: ['b1407f4'], claims: ['Four ops'] },
+const r1back = e('handback', { assignment: r1.id, outcome: 'Journal recorded through marlotte call.', commits: ['b1407f4c0ffee'], claims: ['Four ops'] },
   { caller: 'agent:engine-implementer', refs: [
     { kind: 'file', id: join(repo, 'same.rs'), sha256: sha('same') },
     { kind: 'file', id: join(repo, 'edited.rs'), sha256: sha('before') },
@@ -87,7 +97,7 @@ const r1check = e('verification', { assignment: r1.id, candidate: 'b1407f4c0ffee
   exit_code: 0, run_by: 'architecture-reviewer', independent: true })
 const r1accept = e('acceptance', { assignment: r1.id, accepted_by: 'first-mate', judgment: 'Meets the contract.' })
 const d1 = e('assignment', { step: 'd1', holder: { role: 'desktop-implementer', provider: 'codex' } }, { level: 'supervised' })
-const d1back = e('handback', { assignment: d1.id, outcome: 'View drafted.', commits: [], claims: [] }, { level: 'external', caller: 'agent:desktop-implementer' })
+const d1back = e('handback', { assignment: d1.id, outcome: 'View drafted.', commits: ['abc1234'], claims: [] }, { level: 'external', caller: 'agent:desktop-implementer' })
 // The writer flags its own check independent; the view must not believe it.
 const d1check = e('verification', { assignment: d1.id, candidate: 'abc1234', command: 'node --test', exit_code: 0, run_by: 'desktop-implementer', independent: true })
 const asked = e('decision', { question: 'Publish a Nightly tonight?', options: ['Yes', 'Wait for review'], recommendation: 'Wait for review', status: 'requested', waiting_on: 'owner' })
@@ -149,33 +159,62 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.equal(r.assignment.accepted.acceptedBy, 'first-mate')
 
   const html = journalHTML(v)
-  assert.match(html, /<h1 id="journal-title">Build Marlotte<\/h1>/)
-  // The brief shortens text; the entry it names is shown whole.
-  assert.match(html, /Waiting on you<\/h2>.*Publish a Nightly tonight\?.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
+  assert.match(html, /<h1 id="journal-title" tabindex="-1">Build Marlotte<\/h1>/)
+  // The brief shortens text; the entry it names is shown whole. Needs you lists it as a row
+  // that opens the Sitting, after the handback waiting beside it, which is older.
+  assert.match(html, /Needs you<\/span><span data-count>2<\/span><kbd data-keycap aria-hidden="true">⌘⇧D<\/kbd><\/h2>\s*<ul data-needs><li data-need="[^"]+">.*?Review step.*?<li data-need="ve_\d+">.*?<p id="need-ve_\d+">Publish a Nightly tonight\?<\/p>.*?data-open-sitting="ve_\d+"/s)
+  const sitting = sittingHTML(v)
+  assert.match(sitting, /<h2 id="q-ve_\d+" tabindex="-1">Publish a Nightly tonight\?<\/h2>.*<li>Yes<\/li><li>Wait for review <span data-recommended>Recommended<\/span><\/li>/s)
   assert.match(html, /Other open decisions<\/h2>.*Which shape.*Waiting on Architecture Principal/s)
   // Handbacks came from the implementers and one from outside, so no one reporter is named for the page.
   assert.match(text(html), /journey-note">Read only · Last recorded/)
   assert.doesNotMatch(text(html), /journey-note">[^<]*Reported by/)
   assert.match(html, /data-step="r1".*data-source>Assignment reported by First mate</s)
-  assert.match(text(html), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
+  assert.match(text(sitting), /Publish a Nightly tonight\?.*data-source>Reported by First mate · Asked \d/s)
   // The recorder is named when it is not the verifier.
   assert.match(text(html), /data-step="r1".*Engine implementer · Claude<\/p>/s)
   assert.match(text(html), /data-verification>Verified by Architecture reviewer at b1407f4c0ffee · reported by First mate · Accepted by First mate</)
   assert.match(html, /<code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code>/)
-  assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase">Done<\/span>/s)
-  assert.match(html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
-  assert.match(html, /<li>Commit <code>b1407f4<\/code><\/li>/)
-  assert.equal(html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
+  assert.match(html, /data-step="r1"(?:(?!<article).)*<span class="phase"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Done<\/span>/s)
+  const r1html = stepHTML(v, 'r1'), d1html = stepHTML(v, 'd1')
+  assert.match(r1html, /<code title="[^"]*\/repo\/same.rs">same.rs<\/code>&nbsp;· <span data-hash="matches">Matches the record.*Changed since recorded.*Missing.*outside.log<\/code>&nbsp;· <span data-hash="unchecked">Not checked/s)
+  const revised = { ...v, sitting: {}, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
+    handback: { ...r.assignment.handback, commits: ['revision-b'] },
+    checks: [{ ...r.assignment.checks[0], candidate: 'revision-b', independent: false, exit: 1 }, ...r.assignment.checks] } }] }
+  for (const page of [reviewHTML(revised), stepHTML(revised, 'r1')]) {
+    assert.doesNotMatch(page, /Verified by/)
+    assert.match(page, /Awaiting verification.*Awaiting acceptance.*1 check failed.*Other or unconfirmed revision/s)
+  }
+  assert.match(reviewHTML(revised), /data-review-action data-open-step="r1">Review step 1/)
+  assert.doesNotMatch(reviewHTML({ ...revised, sitting: undefined }), /data-review-action/)
+  assert.match(stepHTML(revised, 'r1'), /To send it back, say what should change/)
+  const delayed = { ...v, steps: [{ ...r, assignment: { ...r.assignment, accepted: undefined,
+    handback: { ...r.assignment.handback, seq: 7, commits: [], outcome: 'Updated report' },
+    checks: [{ ...r.assignment.checks[0], seq: 8 }] } }] }
+  for (const page of [reviewHTML(delayed), stepHTML(delayed, 'r1')]) {
+    assert.doesNotMatch(page, /Verified by|1 check passed/)
+    assert.match(page, /Awaiting verification.*Updated report.*Other or unconfirmed revision.*b1407f4c0ffee/s)
+  }
+  const mixedChecks = stepHTML({ ...v, steps: [{ ...r, assignment: { ...r.assignment,
+    checks: [...r.assignment.checks, { ...r.assignment.checks[0], exit: 1 }] } }] }, 'r1')
+  assert.match(mixedChecks, /1 of 2 checks failed.*<summary>Inspect evidence<\/summary>.*Crew notes.*Four ops/s)
+  assert.match(text(r1html), /Evidence changed.*Evidence missing.*Evidence not checked/s)
+  assert.match(d1html, /data-proof-summary>.*1 check passed.*<details data-checks[^>]*><summary>Inspect evidence/s)
+  assert.match(r1html, /<li>Commit <code data-short title="b1407f4c0ffee">b1407f4c0ffee<\/code><\/li>/)
+  assert.equal(r1html.match(/Branch <code>engine\/r1-voyage-journal<\/code>/g).length, 1, 'The branch is listed once, in the disclosure')
+  assert.doesNotMatch(html, /data-evidence/, 'The overview lists the plan; the evidence is in each step')
   assert.doesNotMatch(html, /data-assignment>[^<]*<code>|as reported/)
   // A check flagged independent by its own holder is not verification.
-  assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<.*In progress/s)
-  assert.match(text(html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
+  // Its handback waits on the owner, so its step reads Needs you, in attention.
+  assert.match(text(html), /data-step="d1".*Desktop implementer · Codex<\/p>.*data-verification>Awaiting verification<(?:(?!<article).)*Needs you/s)
+  assert.match(text(d1html), /Desktop implementer \(not(?:&nbsp;|\s)independent\) · Exit 0 · at abc1234 · reported by First mate\s*node --test/)
   // The qualifier wraps as one unit, never as "(not" over "independent)".
-  assert.match(html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
-  assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet">Not started</s)
+  assert.match(d1html, /<span data-check data-meta><span>Desktop implementer \(not&nbsp;independent\) ·<\/span> <span>Exit/)
+  assert.match(html, /data-step="nightly"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Not started</s)
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
-  assert.doesNotMatch(html, /Passed|Run in Marlotte|Observed|<button|<a |No handback recorded/)
-  // Every Voyage row carries the same fields; voyage.list has no waiting count to show.
+  // Read only: the only buttons open a view or choose a decision to read; nothing records.
+  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page, /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
   assert.doesNotMatch(journalRow(v), /Open|waiting/)
@@ -207,12 +246,12 @@ test('done is only done when an independent check passed', async () => {
   const strip = (s, change) => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, ...change } } : s
   const reported = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [] })) })
   assert.match(text(reported), /data-step="r1"(?:(?!<article).)*Awaiting verification · Accepted by First mate/s)
-  assert.match(reported, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
+  assert.match(reported, /data-step="r1"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Reported done</s)
   const failed = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], exit: 1 }] })) })
   assert.match(text(failed), /Verification failed · Architecture reviewer · reported by First mate/)
-  assert.match(failed, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
+  assert.match(failed, /data-step="r1"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Reported done</s)
   // A check run by whoever wrote the handback is not independent either.
-  const self = journalHTML({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
+  const self = whole({ ...v, steps: v.steps.map(s => strip(s, { checks: [{ ...s.assignment?.checks[0], ranBy: 'engine-implementer' }] })) })
   assert.match(self, /Engine implementer \(not(?:&nbsp;|\s)independent\)/)
   assert.doesNotMatch(self, /Verified by/)
   // Nor is one the holder or the handback's author recorded, whoever it names as runner.
@@ -220,17 +259,17 @@ test('done is only done when an independent check passed', async () => {
     const recorded = { ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
       handback: { ...s.assignment.handback, by: by ? 'someone-else' : 'first-mate' },
       checks: [{ ...s.assignment.checks[0], by: by ?? 'first-mate' }] } }) }
-    const html = journalHTML(recorded)
+    const html = whole(recorded)
     assert.match(html, /Architecture reviewer \(not(?:&nbsp;|\s)independent\)/)
     assert.doesNotMatch(html, /Verified by/)
-    assert.match(html, /data-step="r1"(?:(?!<article).)*data-tone="quiet">Reported done</s)
+    assert.match(html, /data-step="r1"(?:(?!<article).)*data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Reported done</s)
   }
   const states = journalHTML({ ...v, steps: [{ ...v.steps[2], status: 'failed' }, { ...v.steps[2], id: 'h', status: 'held' }] })
-  assert.match(states, /data-tone="failure">Failed</)
-  assert.match(states, /data-tone="quiet">On hold</)
-  // Without a handback the disclosure is the evidence alone.
-  const bare = journalHTML({ ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) })
-  assert.match(bare, /data-step="d1"(?:(?!<article).)*<summary>Evidence<\/summary>/s)
+  assert.match(states, /data-tone="failure"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>Failed</s)
+  assert.match(states, /data-tone="quiet"><svg[^>]*>(?:(?!<\/svg>).)*<\/svg><span>On hold</s)
+  // Without a handback the step's evidence is headed as the evidence alone.
+  const bare = { ...v, steps: v.steps.map(s => s.id === 'd1' ? { ...s, assignment: { ...s.assignment, handback: undefined } } : s) }
+  assert.match(stepHTML(bare, 'd1'), /<section data-evidence="[^"]+" aria-labelledby="[^"]+"><h2 id="[^"]+" tabindex="-1">Evidence<\/h2>/)
   assert.match(text(journalHTML({ ...v, voyage: { ...v.voyage, status: 'held' } })), /journey-note">On hold · Read only/)
 })
 
@@ -257,7 +296,7 @@ test('what was decided is shown from the journal, as the record says it was made
   assert.doesNotMatch(html, /earlier decision/)
   assert.doesNotMatch(html, /Hold it/)
   // Decided is not waiting on anyone.
-  assert.equal(html.match(/<section data-waiting[\s\S]*?<\/section>/)[0].match(/data-decision=/g).length, 1)
+  assert.equal(html.match(/<section data-waiting[\s\S]*?<\/section>/)[0].match(/data-decision=|data-open-sitting=/g).length, 1)
   assert.doesNotMatch(journalHTML({ ...v, decided: [] }), /Decided<\/h2>/)
   // A ruling the host could not prove whole is refused, not shown in part.
   fixture({ entries: [...entries, e('decision', { question: 'Q?', status: 'resolved' })] })
@@ -269,11 +308,12 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
   const v = (await opened()).read().journal
   const r = s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder: { role: 'first-mate', provider: 'anthropic' },
     accepted: { ...s.assignment.accepted, acceptedBy: 'owner', by: 'first-mate-claude' } } } : s
-  const html = journalHTML({ ...v, steps: v.steps.map(r) })
+  const html = whole({ ...v, steps: v.steps.map(r) })
   assert.match(text(html), /data-step="r1".*data-assignment>First mate · Claude<\/p>/s)
-  // The owner reads as you, as "Waiting on you" does.
+  // The owner reads as you, as "Needs you" does.
   assert.match(text(html), /data-verification>Awaiting verification · Accepted by you · reported by First mate \(Claude\)</)
-  assert.match(html, /<h3>Accepted by you<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
+  // Who accepted is said in that line; the receipts give the reason, and who reported it.
+  assert.match(html, /<h3>Your reason<\/h3>\s*<p class="journey-note">Reported by First mate \(Claude\)/)
   // A holder reads by its alias with the role in the title; an alias that names its provider isn't followed by it.
   const as = (holder) => text(journalHTML({ ...v, steps: v.steps.map(s => s.id === 'r1' ? { ...s, assignment: { ...s.assignment, holder } } : s) }))
   assert.match(as({ role: 'engine', alias: 'r1-implementer', provider: 'anthropic' }), /data-step="r1".*data-assignment>R1 implementer · Claude<\/p>/s)
@@ -283,7 +323,7 @@ test('a crew alias and a provider read as names, and a reported acceptance says 
     /<span title="Engine">R1 implementer<\/span>/)
   // A commit named both in the handback and as a ref is listed once, by its first 7 characters.
   const full = '73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee'
-  const twice = journalHTML({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
+  const twice = whole({ ...v, steps: v.steps.map(s => s.id !== 'r1' ? s : { ...s, assignment: { ...s.assignment,
     handback: { ...s.assignment.handback, commits: [full], refs: [{ kind: 'commit', id: full }] } } }) })
   assert.equal(twice.match(/<li>Commit <code data-short title="73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee">73a1da8b0392a3210b6afe03a5fa6f9db3cb23ee<\/code><\/li>/g).length, 1)
   const css = fs.readFileSync(join(__dirname, '../../workspace/design/theme.css'), 'utf8')
@@ -384,6 +424,175 @@ test('an unchanged Voyage costs one read a poll, and a new entry brings the whol
   assert(ops().slice(from).filter(op => op === 'voyage.brief').length >= 2)
 })
 
+test('voyage.list says whether an open Voyage has started; absent stays absent', async () => {
+  const later = { ...summary, voyage: 'later', title: 'Later', started: false }
+  const going = { ...summary, voyage: 'going', title: 'Going', started: true }
+  fixture({ voyages: [summary, later, going] }); mode('')
+  const { port, read } = await opened()
+  const listed = read().journal.voyages
+  assert.equal('started' in listed.find(v => v.slug === 'build-marlotte'), false)
+  assert.equal(listed.find(v => v.slug === 'later').started, false)
+  assert.equal(listed.find(v => v.slug === 'going').started, true)
+  await port.close()
+  // A value that isn't a boolean is not a claim the app will show.
+  fixture({ voyages: [{ ...summary, started: 'yes' }] })
+  const bad = await opened()
+  assert.notEqual(bad.read().journal.state, 'ready')
+  await bad.port.close()
+})
+
+test('owner decisions stay distinct from unknown, zero and malformed counts', async () => {
+  fixture({ voyages: [summary, { ...summary, voyage: 'clear', waiting: 0 }, { ...summary, voyage: 'asked', waiting: 2 }] }); mode('')
+  const { port, read } = await opened()
+  assert.deepEqual(read().journal.voyages.map(v => v.waiting), [undefined, 0, 2])
+  await port.close()
+  for (const waiting of [-1, '1', 0.2, 4294967296]) {
+    fixture({ voyages: [{ ...summary, waiting }] })
+    const bad = await opened()
+    assert.notEqual(bad.read().journal.state, 'ready')
+    await bad.port.close()
+  }
+})
+
+// Another Voyage in the list, and the brief the Engine would give for it: newest first.
+const row = (slug, waiting, extra = {}) => ({ ...summary, voyage: slug, title: 'Voyage ' + slug, waiting, ...extra })
+const ask = (question, recommendation, waiting_on = 'owner') => ({ entry: 've_secret', question, ...(recommendation ? { recommendation } : {}), waiting_on })
+const briefOf = (v, decisions, omitted = 0) => ({ voyage: v, assignments: [], decisions, handbacks: [], omitted: { ...brief.omitted, decisions: omitted } })
+const until = async (what, ok) => {
+  for (let i = 0; i < 400; i++) { if (ok()) return; await new Promise(r => setTimeout(r, 10)) }
+  assert.fail('Never came: ' + what)
+}
+const since = from => calls().slice(from).map(c => c.argv[4] + ' ' + (JSON.parse(c.argv[c.argv.indexOf('--input') + 1]).voyage ?? '')).map(s => s.trim())
+const oldest = (read, slug) => read().journal.voyages.find(v => v.slug === slug).oldest
+
+test('another Voyage shows its oldest owner question and nothing that could answer it', async t => {
+  const shown = { ...summary, waiting: 1 }, asked = row('asked', 2)
+  fixture({ voyages: [shown, asked, row('clear', 0), row('unknown', undefined)], briefs: { 'build-marlotte': { ...brief, voyage: shown },
+    asked: briefOf(asked, [ask('Newest?', 'No'), ask('Oldest?', 'Yes'), ask('Not yours?', 'No', 'architecture-principal')]) } }); mode('')
+  const from = calls().length
+  const { port, read, changes } = await opened()
+  t.after(() => port.close())
+  assert.equal(oldest(read, 'asked'), undefined, 'The Voyage shown is not held up')
+  await until('the question', () => oldest(read, 'asked'))
+  assert.deepEqual(oldest(read, 'asked'), { question: 'Oldest?', recommendation: 'Yes' })
+  assert(!JSON.stringify(read().journal.voyages).includes('ve_secret'))
+  assert.equal(changes.length, 2, 'Announced once more, when the question came')
+  // The Voyage shown, one with none and one with an unknown count are never asked about.
+  assert.deepEqual(read().journal.voyages.filter(v => v.oldest).map(v => v.slug), ['asked'])
+  const sent = since(from)
+  assert.deepEqual(sent.filter(s => s.startsWith('voyage.brief')).sort(), ['voyage.brief asked', 'voyage.brief build-marlotte'])
+  assert(sent.filter(s => s.startsWith('voyage.entries')).every(s => s === 'voyage.entries build-marlotte'), 'No other Voyage’s entries')
+})
+
+test('one other Voyage is read a poll, then an unchanged poll is one list again', async t => {
+  const others = ['a', 'b', 'c'].map(s => row(s, 1))
+  const briefs = Object.fromEntries(others.map(v => [v.voyage, briefOf(v, [ask('Ask ' + v.voyage + '?')])]))
+  fixture({ voyages: [summary, ...others], briefs: { 'build-marlotte': brief, ...briefs } }); mode('')
+  let read
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { if (n === 'operator-read') read = fn }, () => {}, { poll: 150 })
+  t.after(() => port.close())
+  const from = calls().length
+  await until('all three', () => others.every(v => oldest(read, v.voyage)))
+  await port.refresh(); await new Promise(r => setTimeout(r, 200))
+  const log = since(from)
+  for (let i = 1; i < log.length; i++) assert(!(/brief [abc]$/.test(log[i]) && /brief [abc]$/.test(log[i - 1])), log.join())
+  assert.equal(log.filter(s => /brief [abc]$/.test(s)).length <= 3, true, log.join())
+  const quiet = calls().length
+  await new Promise(r => setTimeout(r, 700))
+  const after = since(quiet)
+  assert(after.length >= 2 && after.every(s => s === 'voyage.list'), after.join())
+})
+
+test('a question the brief can’t establish leaves the count alone, and isn’t asked for again', async t => {
+  const v = row('asked', 1)
+  const cases = {
+    omitted: { briefs: briefOf(v, [ask('Newer?')], 1) },
+    'a different count': { briefs: briefOf(v, [ask('One?'), ask('Two?')]) },
+    'a changed record': { briefs: briefOf({ ...v, through: seq + 9 }, [ask('Later?')]) },
+    'another Voyage': { briefs: briefOf({ ...v, voyage: 'elsewhere' }, [ask('Theirs?')]) },
+    'another scope': { briefs: briefOf({ ...v, scope: 'mission:other' }, [ask('Theirs?')]) },
+    'no text': { briefs: briefOf(v, [ask('  …')]) },
+    'redacted text': { briefs: briefOf(v, [ask('[redacted]')]) },
+    'a malformed question': { briefs: briefOf(v, [ask({ html: 'x' })]) },
+    'a malformed omission': { briefs: briefOf(v, [ask('One?')], '0') },
+    'no decisions': { briefs: { voyage: v } },
+    unreachable: { fail: 'unreachable' }, outdated: { fail: 'outdated' }, garbled: { fail: 'garbled' },
+  }
+  for (const [name, c] of Object.entries(cases)) await t.test(name, async () => {
+    fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, asked: c.briefs }, fail: { asked: c.fail } }); mode('')
+    const from = calls().length
+    const { port, read, changes } = await opened()
+    const tries = () => since(from).filter(s => s === 'voyage.brief asked').length
+    await until('the read', () => tries() === 1)
+    await new Promise(r => setTimeout(r, 150))
+    await port.refresh(); await new Promise(r => setTimeout(r, 150))
+    const now = read().journal
+    assert.equal(now.lost, undefined, 'The Voyage shown stays current')
+    assert.equal(now.state, 'ready')
+    assert.deepEqual([now.voyages[1].waiting, now.voyages[1].oldest], [1, undefined])
+    assert.equal(tries(), 1)
+    assert.equal(changes.length, 1)
+    await port.close()
+  })
+})
+
+test('a redacted recommendation is left out and the question stays', async t => {
+  const v = row('asked', 1)
+  fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, asked: briefOf(v, [ask('Keep it?', '[redacted]')]) } }); mode('')
+  const { port, read } = await opened()
+  t.after(() => port.close())
+  await until('the question', () => oldest(read, 'asked'))
+  assert.deepEqual(oldest(read, 'asked'), { question: 'Keep it?' })
+})
+
+test('a question leaves as soon as its Voyage changes, stays as last seen when lost, and is read anew', async t => {
+  const v = row('asked', 1), set = (list, b) => fixture({ voyages: [summary, ...list], briefs: { 'build-marlotte': brief, asked: b } })
+  set([v], briefOf(v, [ask('First?')])); mode('')
+  const { port, read } = await opened()
+  t.after(() => port.close())
+  await until('the first', () => oldest(read, 'asked')?.question === 'First?')
+  mode('down'); await port.refresh()
+  assert.equal(read().journal.lost, 'unreachable')
+  assert.equal(oldest(read, 'asked').question, 'First?')
+  // Replaced by another question, the count the same: the old wording is gone in the same poll.
+  const next = { ...v, through: v.through + 1 }
+  set([next], briefOf(next, [ask('Second?')])); mode('')
+  await port.refresh()
+  assert.notEqual(oldest(read, 'asked')?.question, 'First?')
+  await until('the second', () => oldest(read, 'asked')?.question === 'Second?')
+  const none = { ...next, through: next.through + 1, waiting: 0 }
+  set([none], briefOf(none, [])); await port.refresh()
+  assert.equal(oldest(read, 'asked'), undefined)
+  set([], brief); await port.refresh()
+  assert.deepEqual(read().journal.voyages.map(x => x.slug), ['build-marlotte'])
+})
+
+test('a failed read is tried again after the recheck, and choosing the Voyage drops its summary', async t => {
+  const v = row('asked', 1), full = briefOf(v, [ask('Back?')])
+  fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, asked: full }, fail: { asked: 'unreachable' } }); mode('')
+  const handlers = {}, from = calls().length
+  const port = await journal.open({ buildPlan: { journal: binding() } }, (n, fn) => { handlers[n] = fn }, () => {}, { poll: 60, recheck: 500 })
+  t.after(() => port.close())
+  await until('the failure', () => since(from).includes('voyage.brief asked'))
+  fixture({ voyages: [summary, v], briefs: { 'build-marlotte': brief, asked: full } })
+  await until('the retry', () => oldest(handlers['operator-read'], 'asked')?.question === 'Back?')
+  assert.equal(await handlers['journal-choose'](null, 'asked'), true)
+  assert.equal(oldest(handlers['operator-read'], 'asked'), undefined, 'Its decisions are shown in full instead')
+})
+
+test('each listed Voyage keeps the scope the Engine recorded, exactly', async () => {
+  fixture({ voyages: [summary, { ...summary, voyage: 'loop', scope: 'mission:operator-loop' }, { ...summary, voyage: 'odd', scope: 'Mission:x' }] }); mode('')
+  const { port, read } = await opened()
+  assert.deepEqual(read().journal.voyages.map(v => [v.slug, v.scope]), [['build-marlotte', 'ship'], ['loop', 'mission:operator-loop'], ['odd', 'Mission:x']])
+  await port.close()
+  // A list with no scope isn't one this app was built to read, so nothing is shown from it.
+  const { scope, ...bare } = summary
+  fixture({ voyages: [bare] })
+  const bad = await opened()
+  assert.notEqual(bad.read().journal.state, 'ready')
+  await bad.port.close()
+})
+
 test('empty, unreachable and unreadable each say so, and show nothing invented', async () => {
   fixture({ voyages: [] }); mode('')
   assert.equal((await opened()).read().journal.state, 'empty')
@@ -404,7 +613,7 @@ test('empty, unreachable and unreadable each say so, and show nothing invented',
   assert.equal((await opened({ voyage: 'elsewhere' })).read().journal.voyage.slug, 'build-marlotte')
   assert.match(journalHTML(null), /data-journal="loading".*Reading the journal…/s)
   for (const html of [journalHTML(null), journalHTML({ state: 'empty' }), journalHTML({ state: 'unreachable' })])
-    assert.doesNotMatch(html, /Plan|Waiting on you|Handoff/)
+    assert.doesNotMatch(html, /Plan|Needs you|Nothing needs you|Handoff/)
 })
 
 test('a reply under a version it was not asked for is refused, and nothing from it is shown', async t => {
@@ -415,7 +624,7 @@ test('a reply under a version it was not asked for is refused, and nothing from 
   const v = o.read().journal
   assert.equal(v.state, 'unavailable')
   assert.deepEqual(Object.keys(v), ['state'], 'No Voyage, list or brief from the reply')
-  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Waiting on you/)
+  assert.doesNotMatch(journalHTML(v), /Build Marlotte|Dogfood|Plan|Needs you/)
   // A Voyage read under its pins and then answered otherwise keeps its last good read, marked as such.
   mode('')
   const p = await opened()
@@ -441,7 +650,7 @@ test('a handback sent back reads as sent back, with the newest reason and who se
   const a = v.steps.find(s => s.assignment?.entry === d1.id).assignment
   assert.deepEqual(a.handback.returned, { reason: 'Screens and tests missing.', level: 'recorded', by: 'owner', agent: false, at })
   assert.equal(a.accepted, undefined, 'Sent back is not accepted')
-  const html = journalHTML(v)
+  const html = whole(v)
   assert.match(html, /<h3>Sent back by you<\/h3>\s*<p data-outcome>Screens and tests missing\.<\/p>/)
   assert.doesNotMatch(html, /Screens missing\./, 'The superseded reason is not shown')
   assert.match(text(html.match(/<article data-step="d1".*?<p data-verification>.*?<\/p>/s)[0]), /Sent back/)
@@ -502,4 +711,225 @@ test('fails mid-poll', async t => {
   assert.equal(r.status, 1, r.stdout)
   assert.match(r.stdout, /on purpose/)
   assert(Date.now() - started < 15000)
+})
+
+// A Voyage whose plan was revised. Assignments name only a step ID, so which outcome a check
+// was for is read from the plan in force when its assignment was recorded.
+const revised = async (kinds, open = [], extra = {}, data = {}) => {
+  const all = [voyage, ...kinds], current = all.filter(x => x.kind === 'plan').at(-1)
+  fixture({ entries: all, brief: { ...brief, decisions: [], handbacks: [], handoff: undefined,
+    plan: { entry: current.id, ...current.body },
+    assignments: open.map(a => ({ entry: a.id, step: a.body.step, holder: a.body.holder, level: 'recorded', last_kind: 'assignment', last_recorded_at: at })), ...extra }, ...data })
+  mode('')
+  const { read } = await opened()
+  const { journal: v } = read()
+  assert.equal(v.state, 'ready')
+  return v
+}
+const planned = (revision, ...steps) => e('plan', { revision, steps: steps.map(([id, outcome, title = 'Search']) => ({ id, title, status: 'done', ...(outcome ? { outcome } : {}) })) })
+const assigned = (step = 's') => e('assignment', { step, holder: { role: 'builder' } })
+const handed = a => e('handback', { assignment: a.id, outcome: 'Search built.', commits: ['abc1234'], claims: [] }, { caller: 'agent:builder' })
+const checked = (a, exit_code = 0, extra = {}) => e('verification', { assignment: a.id, candidate: 'abc1234', command: 'npm test ' + a.id, exit_code, run_by: 'reviewer', independent: true, ...extra }, { caller: 'agent:reviewer' })
+const accepted = a => e('acceptance', { assignment: a.id, accepted_by: 'owner', judgment: 'Search works.' })
+
+test('a check of an earlier required outcome doesn’t verify a new one, and stays readable', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), ok = accepted(a)
+  const before = await revised([p1, a, back, pass, ok])
+  assert.match(text(stepHTML(before, 's')), /Verified by Reviewer/)
+
+  const p2 = planned(2, ['s', 'Finds by title and body'])
+  // A late check of the old assignment was still a check of the old work.
+  const late = checked(a)
+  const v = await revised([p1, a, back, pass, ok, p2, late])
+  for (const html of [stepHTML(v, 's'), reviewHTML(v), journalHTML(v)]) assert.doesNotMatch(text(html), /Verified by/)
+  const step = text(stepHTML(v, 's'))
+  assert.match(step, /Reported done/)
+  assert.match(step, /Assigned before this step changed/)
+  assert.match(step, /Accepted by/)
+  assert.match(step, /Search built\./)
+  assert.equal((step.match(/npm test /g) ?? []).length, 2)
+
+  // Work assigned for the new outcome counts, and the old record stays in the Review,
+  // also while the Engine still lists the old assignment as open.
+  const a2 = assigned(), pass2 = checked(a2)
+  const next = await revised([p1, a, back, pass, p2, a2, pass2], [a2, a])
+  assert.equal(next.steps[0].assignment.entry, a2.id)
+  assert.match(text(stepHTML(next, 's')), /Verified by Reviewer/)
+  assert.match(reviewHTML(next), new RegExp(`data-review="${a.id}"`))
+  assert.match(text(reviewHTML(next)), /Assigned before this step changed/)
+})
+
+test('a revision that keeps the outcome keeps its evidence', async () => {
+  const first = planned(1, ['s', 'Finds by title']), a = assigned(), pass = checked(a)
+  // Retitled, reordered, and changed and changed back.
+  const v = await revised([first, a, pass, planned(2, ['t', 'Else'], ['s', 'Finds by title', 'Find']),
+    planned(3, ['s', 'Finds by body']), planned(4, ['s', 'Finds by title'])])
+  assert.match(text(stepHTML(v, 's')), /Verified by Reviewer/)
+  assert.deepEqual(v.earlier, [])
+})
+
+test('a step with no recorded outcome is read by its title', async () => {
+  const p1 = planned(1, ['s']), a = assigned(), pass = checked(a)
+  assert.match(text(stepHTML(await revised([p1, a, pass, planned(2, ['s'])]), 's')), /Verified by/)
+  assert.doesNotMatch(text(stepHTML(await revised([p1, a, pass, planned(2, ['s', undefined, 'Export'])]), 's')), /Verified by/)
+  assert.doesNotMatch(text(stepHTML(await revised([p1, a, pass, planned(2, ['s', 'Finds by body'])]), 's')), /Verified by/)
+})
+
+test('the evidence of a retired step stays in the Review, outside the plan and its counts', async () => {
+  const p1 = planned(1, ['s', 'Finds by title'], ['t', 'Else', 'Other']), a = assigned(), back = handed(a), pass = checked(a, 1)
+  const v = await revised([p1, a, back, pass, planned(2, ['t', 'Else', 'Other'])], [a])
+  assert.deepEqual(v.steps.map(s => s.id), ['t'])
+  const review = reviewHTML(v)
+  assert.match(review, new RegExp(`data-review="${a.id}"`))
+  assert.match(text(review), /Not in the current plan/)
+  assert.match(text(review), /Search built\./)
+  assert.match(text(review), /Verification failed/)
+  assert.doesNotMatch(review, /data-open-step="s"/)
+  assert.doesNotMatch(journalHTML(v), /Search built/)
+})
+
+test('the newest independent check decides, a failure included', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), pass = checked(a), fail = checked(a, 1)
+  const v = await revised([p1, a, pass, fail])
+  assert.match(text(stepHTML(v, 's')), /Verification failed/)
+  assert.match(text(stepHTML(v, 's')), /Reported done/)
+})
+
+// Evidence whose step can't be established: not verified, not counted, still readable.
+const uncertain = (v, a) => {
+  const step = stepHTML(v, 's')
+  assert.doesNotMatch(text(step) + text(reviewHTML(v)) + text(journalHTML(v)), /Verified by|Assigned before this step changed/)
+  assert.match(text(step), /Reported done/)
+  assert.match(text(step), /Evidence may be out of date/)
+  assert.equal((step.match(/data-command/g) ?? []).length, 1)
+  assert.match(text(step), /Search built\./)
+  assert.match(text(step), /Accepted by/)
+  assert.match(reviewHTML(v), new RegExp(`data-review="${a.id}"`))
+  assert.match(railWork(v), /0\/\d+ verified/)
+}
+
+test('an assignment recorded before any plan named its step isn’t given a later plan’s outcome', async () => {
+  const a = assigned(), rest = [handed(a), checked(a), accepted(a)]
+  uncertain(await revised([a, ...rest, planned(1, ['s', 'Finds by title'])]), a)
+  const other = planned(1, ['t', 'Else']), b = assigned(), more = [handed(b), checked(b), accepted(b)]
+  uncertain(await revised([other, b, ...more, planned(2, ['s', 'Finds by title'])]), b)
+})
+
+test('work assigned while its step was retired isn’t matched to an earlier or later outcome', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), p2 = planned(2, ['t', 'Else']), a = assigned(), rest = [handed(a), checked(a), accepted(a)]
+  for (const outcome of ['Finds by body', 'Finds by title']) uncertain(await revised([p1, p2, a, ...rest, planned(3, ['s', outcome])]), a)
+})
+
+test('a handback waiting on the owner is still offered after its step changed', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a)
+  const v = await revised([p1, a, back, pass, planned(2, ['s', 'Finds by body'])], [a])
+  const step = stepHTML({ ...v, sitting: {} }, 's')
+  assert.match(step, /data-accept="/)
+  assert.match(text(step), /Assigned before this step changed/)
+})
+
+test('without the plan’s entry, a cut outcome matches nothing, whatever its lost suffix', async () => {
+  const words = 'x'.repeat(279), cut = words + '…'
+  // The same first 279 characters, then opposite endings, and one that really ends in "…".
+  for (const was of [words + ' and keeps the file', words + ' and deletes the file', cut]) {
+    const p1 = planned(1, ['s', was], ['t', 'Else']), a = assigned(), b = assigned('t'), rest = [handed(a), checked(a), accepted(a)], other = checked(b)
+    const v = await revised([p1, a, b, ...rest, other], [], { plan: { entry: 've_unread', revision: 2, steps: [{ id: 's', title: 'Search', status: 'done', outcome: cut }] } })
+    uncertain(v, a)
+    // A step the brief doesn't list keeps its evidence, and isn't called retired.
+    assert.match(reviewHTML(v), new RegExp(`data-review="${b.id}"`))
+    assert.doesNotMatch(text(reviewHTML(v)), /Not in the current plan/)
+  }
+})
+
+test('a journal read only in part verifies nothing, as a newer failure may be unread', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), rest = [handed(a), checked(a), accepted(a)]
+  const filler = () => Array.from({ length: 5000 }, () => e('note', { text: 'Filler.' }))
+  const v = await revised([p1, a, ...rest, ...filler(), checked(a, 1)], [], {}, { page: 500 })
+  assert.equal(v.partial, true)
+  uncertain(v, a)
+  // The brief can name an assignment whose entry wasn't read: the step then shows none.
+  const p2 = planned(1, ['s', 'Finds by title']), more = filler(), unread = assigned()
+  const none = await revised([p2, ...more, unread], [unread], {}, { page: 500 })
+  assert.equal(none.steps[0].assignment, undefined)
+  assert.match(text(stepHTML(none, 's')), /Reported done[^]*No evidence recorded yet/)
+})
+
+test('a newer failure outweighs an older pass, whoever ran it, until a newer independent pass', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a)
+  const own = checked(a, 1, { run_by: 'builder', independent: false }), ownPass = checked(a, 0, { run_by: 'builder', independent: false }), again = checked(a)
+  for (const [list, wanted] of [[[pass, own], /Verification failed · Builder/], [[pass, own, ownPass], /Verification failed · Builder/],
+    [[pass, own, again], /Verified by Reviewer/], [[pass, ownPass], /Verified by Reviewer/]]) {
+    const v = await revised([p1, a, back, ...list])
+    assert.match(text(stepHTML(v, 's')), wanted)
+    assert.equal(/1\/1 verified/.test(railWork(v)), /Verified/.test(wanted.source))
+  }
+})
+
+test('the newest assignment decides its step, and an older waiting handback stays answerable as its own', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), b = assigned()
+  // The brief lists open assignments newest first, as the Engine does.
+  const v = await revised([p1, a, back, pass, b], [b, a])
+  assert.equal(v.steps[0].assignment.entry, b.id)
+  assert.match(railWork(v), /0\/1 verified/)
+  const step = stepHTML({ ...v, sitting: {} }, 's'), [now, before] = step.split('data-prior')
+  assert.match(text(now), /Reported done/)
+  assert.doesNotMatch(text(now), /Verified by|Awaiting acceptance|Search built/)
+  // The older one keeps its own holder, checks and answer, under its own heading.
+  assert.match(text(before), /Earlier result.*Builder.*Verified by Reviewer.*Awaiting acceptance.*Search built/s)
+  assert.deepEqual([...step.matchAll(/data-accept="([^"]+)"/g)].map(m => m[1]), [a.id])
+  assert.equal(handbackStep(v, a.id)?.id, 's')
+  assert.match(text(journalHTML({ ...v, sitting: {} })), /Review earlier work for step 1, Search/)
+  assert.match(text(homeHTML({ ...v, sitting: {} })), /Review earlier work for step 1, Search/)
+  assert.doesNotMatch(text(journalHTML({ ...v, sitting: {} })), /Verified by/)
+
+  // The order the brief lists them in doesn't matter, nor whether it still lists them.
+  for (const open of [[a, b], [a], []]) assert.equal((await revised([p1, a, back, pass, b], open)).steps[0].assignment.entry, b.id)
+  // Accepting either one leaves the newest deciding.
+  const older = await revised([p1, a, back, pass, b, accepted(a)], [b])
+  assert.match(railWork(older), /0\/1 verified/)
+  assert.doesNotMatch(stepHTML({ ...older, sitting: {} }, 's'), /data-prior|data-accept=/)
+  const newer = await revised([p1, a, back, pass, b, handed(b), checked(b), accepted(b)], [a])
+  assert.equal(newer.steps[0].assignment.entry, b.id)
+  assert.match(railWork(newer), /1\/1 verified/)
+  assert.match(stepHTML({ ...newer, sitting: {} }, 's'), new RegExp(`data-accept="${a.id}"`))
+  // One that was sent back, or has no handback, has nothing to answer.
+  assert.doesNotMatch(stepHTML(await revised([p1, a, back, e('return', { assignment: a.id, handback: back.id, reason: 'Redo.' }), b], [b, a]), 's'), /data-prior/)
+  assert.doesNotMatch(stepHTML(await revised([p1, a, b], [b, a]), 's'), /data-prior/)
+
+  // A handback for an outcome that has since changed says so and stays answerable.
+  const p2 = planned(2, ['s', 'Finds by body']), c = assigned()
+  const changed = stepHTML({ ...await revised([p1, a, back, pass, p2, c], [c, a]), sitting: {} }, 's').split('data-prior')
+  assert.match(text(changed[1]), /Assigned before this step changed/)
+  assert.match(changed[1], new RegExp(`data-accept="${a.id}"`))
+  // A newer assignment the record can't place still comes before an older one it can.
+  const gone = planned(2, ['t', 'Else']), lost = assigned(), again = planned(3, ['s', 'Finds by title'])
+  assert.equal((await revised([p1, a, back, pass, gone, lost, again], [lost, a])).steps[0].assignment.entry, lost.id)
+  // A retired step has no page, so its handback is read in the Review.
+  const retired = await revised([p1, a, back, planned(2, ['t', 'Else'])], [a])
+  assert.equal(handbackStep(retired, a.id), undefined)
+  assert.match(reviewHTML(retired), new RegExp(`data-review="${a.id}"`))
+})
+
+test('a failure of one assignment outweighs a pass of another for the same outcome', async () => {
+  const p1 = planned(1, ['s', 'Finds by title']), a = assigned(), back = handed(a), pass = checked(a), b = assigned(), fail = checked(b, 1)
+  const v = await revised([p1, a, back, pass, b, fail], [b, a])
+  assert.equal(v.steps[0].assignment.entry, b.id)
+  const [now, before] = stepHTML({ ...v, sitting: {} }, 's').split('data-prior')
+  assert.match(text(now), /Verification failed · Reviewer/)
+  assert.match(text(before), /Another assignment failed verification · Reviewer/)
+  assert.match(railWork(v), /0\/1 verified/)
+
+  // Only a pass of the newest assignment verifies the step.
+  assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(a)], [b, a])), /0\/1 verified/)
+  assert.match(railWork(await revised([p1, a, back, pass, b, fail, checked(b)], [b, a])), /1\/1 verified/)
+  // An earlier assignment's own later failure shows on it, too.
+  const own = await revised([p1, a, back, pass, checked(a, 1, { run_by: 'builder', independent: false }), b], [b, a])
+  assert.match(text(stepHTML(own, 's').split('data-prior')[1]), /Verification failed · Builder/)
+  // A late failure of older work counts against the newer assignment shown, too.
+  const late1 = await revised([p1, a, back, b, checked(b), checked(a, 1)], [b])
+  assert.equal(late1.steps[0].assignment.entry, b.id)
+  assert.match(text(stepHTML(late1, 's')), /Another assignment failed verification/)
+  // Work for an outcome the plan has since changed says nothing about the new one.
+  const p2 = planned(2, ['s', 'Finds by body']), c = assigned(), good = checked(c), late = checked(b, 1)
+  assert.match(text(stepHTML(await revised([p1, a, b, p2, c, good, late], [c, b, a]), 's')), /Verified by Reviewer/)
 })

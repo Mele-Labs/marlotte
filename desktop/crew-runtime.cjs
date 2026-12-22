@@ -1,0 +1,243 @@
+'use strict'
+// Only trusted main can supply the enrolled service before startup.
+// No discovery from argv, environment, build metadata, files or IPC.
+let supplied, started = false
+function supply(bootstrap) {
+  if (started || supplied || !bootstrap) throw Error('Crew service unavailable')
+  // Bind the same package object main will consume. A supplied build can
+  // never fall through to an unverified journal if its crew section is lost.
+  const pkg = require('./package.json')
+  const journal = pkg.buildPlan?.journal
+  if (!journal?.crew) throw Error('Crew journal unavailable')
+  for (const item of [journal.crew, journal, pkg.buildPlan, pkg]) Object.freeze(item)
+  supplied = require('./crew-startup.cjs').handoff(bootstrap)
+}
+
+function connect(journal, native, show = (win, options) => require('electron').dialog.showMessageBox(win, options), integrity) {
+  const cfg = { ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state }
+  const { ship, home, hostDir, repo, worktrees } = cfg
+  function check() {
+    if (integrity) integrity.checkPlan()
+    else require('./crew-state.cjs').verify(cfg)
+    if (native.matches(ship, home, hostDir, repo, worktrees) !== true) throw Error('Crew scope changed')
+  }
+  check()
+  async function display(win, options) {
+    check()
+    const result = await show(win, options)
+    check()
+    return result
+  }
+  // Drain only submitted mutations. Never wait on an unanswered sheet.
+  const pending = new Set()
+  async function submit(write) {
+    if (stopped) throw Error('Crew service stopped')
+    check()
+    const operation = Promise.resolve(write())
+    pending.add(operation)
+    try { return await operation } finally { pending.delete(operation) }
+  }
+  const roles = require('./role-registration.cjs').registration({
+    firstMate: () => native.firstMate(), engineer: () => native.engineer(),
+    cancel: id => native.cancel(id), register: id => submit(() => native.register(id)),
+  }, ship, display)
+  const openings = new Map()
+  let exchange
+  function onInvalidate(role, reason) {
+    if (reason === 'unverified') offline?.retire()
+    else offline?.invalidate(role)
+    exchange?.invalidate(role)
+    for (const [session, name] of openings) if (role === name) session.stop()
+  }
+  // Explicit Resume only. A free file lock cannot prove the group exited.
+  // Keep the same publication locked through both independent exit checks.
+  async function beforeResume(saved, explicit) {
+    check()
+    const probe = native.interrupted(saved)
+    if (probe != null) {
+      try {
+        if (!explicit) return false
+        const group = probe.group
+        if (!Number.isSafeInteger(group) || group < 2 || group > 0x7fffffff) throw Error('Invalid process group')
+        let gone = false
+        try { process.kill(-group, 0) } catch (e) { gone = e.code === 'ESRCH' }
+        if (!gone) return false
+        const receipt = await submit(() => probe.confirmExit())
+        if (typeof receipt !== 'string' || !/^rc_[A-Za-z0-9_-]+$/.test(receipt)) throw Error('Unknown outcome')
+      } finally { probe.cancel() }
+    }
+    check()
+  }
+  const offline = integrity?.offlineReview === true
+    ? require('./review-broker.cjs').offlineReviews({ ship, hostDir, mode: 'turns', access(name) { check(); return hosting.threads(name) } })
+    : undefined
+  const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, show: display, onInvalidate, beforeResume })
+  let registry
+  function reserve() {
+    check()
+    if (!registry) {
+      if (native.reserveOpenings() !== true) throw Error('Opening unavailable')
+      const store = require('./opening-store.cjs').openingStore(cfg)
+      registry = require('./thread-opening.cjs').createThreadOpenings({ store })
+    }
+  }
+  function opening(pair) {
+    const threads = hosting.threads(pair.role.name)
+    reserve()
+    const session = registry.session({ threads, pair })
+    openings.set(session, pair.role.name)
+    session.closed.then(() => openings.delete(session))
+    return session
+  }
+  let busy, stopped = false, abort
+  async function results(win, valid) {
+    const decisions = await native.pendingDecisions()
+    if (!decisions.length && valid()) {
+      await display(win, { message: 'No outstanding role decisions for ' + ship, buttons: ['OK'] })
+    }
+    for (const ticket of decisions) {
+      if (!valid()) return
+      const { request, state, receipt } = ticket.display()
+      const known = ['Allowed','Declined','Expired','Withdrawn','Superseded'].includes(state)
+      if (!/^rq_[A-Za-z0-9_-]+$/.test(request) || (known && !/^rc_[A-Za-z0-9_-]+$/.test(receipt))) throw Error('Invalid decision')
+      const answer = await display(win, {
+        message: 'Role decision for ' + ship,
+        detail: (known ? state + '\nReceipt ' + receipt : 'Outcome unknown. Check again later.') + '\nRequest ' + request,
+        buttons: known ? ['Keep for later', 'Acknowledge'] : ['Close'], defaultId: 0, cancelId: 0, signal: abort.signal,
+      })
+      if (known && answer?.response === 1 && valid()) {
+        check()
+        await submit(() => ticket.acknowledge())
+      }
+    }
+  }
+  async function run(win, action) {
+    if (busy || stopped || !win || win.isDestroyed() || win.webContents.isDestroyed()) return
+    const wc = win.webContents
+    busy = true
+    const controller = abort = new AbortController()
+    const cancel = () => controller.abort()
+    const events = [[win,'close'],[win,'closed'],[wc,'destroyed'],[wc,'did-start-navigation'],[wc,'render-process-gone']]
+    const valid = () => !stopped && !controller.signal.aborted && !win.isDestroyed() && win.webContents === wc && !wc.isDestroyed()
+    for (const [src,event] of events) src.once(event,cancel)
+    // On lost enrollment, only fixed local guidance is safe to show.
+    let fallback = 'Crew action unavailable. Check role decisions before trying again.'
+    try {
+      check()
+      if (!action) return await results(win, valid)
+      const status = await action(win, valid, controller.signal)
+      if (!valid() || ['dismissed','cancelled'].includes(status)) return
+      if (['released','unknownRelease'].includes(status))
+        fallback = 'Release unconfirmed. Restore access and reopen the release sheet to check the current holder.'
+      const message = {
+        released: 'The reviewed session no longer holds this role.',
+        vacant: 'No session holds this role.', missingRole: 'This role has not been added to the Ship.',
+        changedHolder: 'The appointment changed. Review the current holder again.',
+        unknownRelease: 'Release unconfirmed. Reopen the release sheet to check the current holder.',
+        noVoyage: 'Select an open Voyage before requesting a review.',
+        registered: 'Role added', existing: 'Role already exists', allowed: 'Role binding approved',
+        declined: 'Role binding declined', refresh: 'Outcome uncertain. Check role decisions before trying again.' }[status]
+      await display(win, { message: message || 'Crew action unavailable', buttons: ['OK'], signal: controller.signal })
+    } catch {
+      if (valid()) {
+        try { await show(win, { message: fallback, buttons: ['OK'], signal: controller.signal }) } catch {}
+      }
+    } finally {
+      for (const [src,event] of events) src.off(event,cancel)
+      busy = false
+    }
+  }
+  function menu(focused, review, refresh) {
+    const item = (label, action) => ({ label, click: () => run(focused(), action) })
+    return { label: 'Crew', submenu: [
+      item('Add First mate…', roles.firstMate), item('Add Engineer…', roles.engineer),
+      item('Review First mate…', win => hosting.review('first-mate', win)),
+      item('Review Engineer…', win => hosting.review('engineer', win)),
+      ...require('./release-main.cjs').releaseItems({
+        native, ship, check, display, item,
+        // Refresh even after a lost reply or a closed sheet. Never retry the
+        // mutation or end a process by role. A successor may already be there.
+        async submit(write) {
+          try { return await submit(write) }
+          finally {
+            if (!stopped && refresh) {
+              // An observer timeout must not delay the owner's receipt.
+              try { check(); void Promise.resolve(refresh()).catch(() => {}) } catch { /* Access changed. */ }
+            }
+          }
+        },
+      }),
+      item('Check role decisions…'),
+      ...(review ? [item('Review request…', review)] : []),
+    ] }
+  }
+  return {
+    threads(role) { check(); return hosting.threads(role) },
+    arm(input, signalInbox) {
+      check()
+      exchange ??= require('./crew-exchange.cjs').exchanges(ship, role => hosting.threads(role), signalInbox)
+      return exchange.arm(input)
+    },
+    opening, menu,
+    structure: require('./structure-main.cjs').structure({
+      native, ship, check, run, display, submit, stopped: () => stopped,
+      parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
+    }),
+    review(host, arm, selected) {
+      return async (win, valid, signal) => {
+        const voyage = selected?.()
+        if (typeof voyage !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(voyage)) return 'noVoyage'
+        const current = () => valid() && selected() === voyage
+        const review = require('./crew-review.cjs').review({ ship, voyage, hostDir, check, reserve, host, offline,
+          opening, threads: role => hosting.threads(role), arm, show: display, busy: () => !!exchange?.busy() })
+        const status = await review(win, current, signal)
+        if (current() && status !== 'dismissed') {
+          const message = {
+            unsent: 'Review request not sent. Check that both crew sessions are ready and idle.',
+            requested: 'Instruction sent to First mate. Check Review request for the reply.',
+            pending: 'First mate posted the request. No linked reply yet.',
+            uncertain: 'Review status unavailable. Check both sessions before trying again.',
+          }[status]
+          await display(win, { message, detail: 'Ship ' + ship + ' · Voyage ' + voyage, buttons: ['OK'], signal })
+        }
+        return 'dismissed'
+      }
+    },
+    hosting: {
+      offline,
+      history: require('./crew-history.cjs').crewHistory({ ship, hostDir, check, threads: role => hosting.threads(role) }),
+      prepare(input) { check(); return hosting.prepare(input) },
+      checkLaunch() { check(); integrity?.checkLaunch(); return true },
+    },
+    stop() { stopped = true; offline?.stop(); exchange?.close(); abort?.abort(); roles.stop(); hosting.stop(); return Promise.allSettled([...pending]) },
+  }
+}
+
+async function serve(journal, handle, broadcast, quit) {
+  if (started) throw Error('Crew service already started')
+  started = true
+  const take = supplied
+  supplied = undefined
+  let runtime
+  if (take) {
+    if (require('./package.json').buildPlan.journal !== journal) throw Error('Unexpected crew journal')
+    const integrity = take(process.resourcesPath, journal)
+    await integrity.checkEngine()
+    runtime = connect(journal, integrity.native, undefined, integrity)
+  }
+  const host = require('./crew-host.cjs').serve(journal, handle, broadcast, quit, runtime?.hosting)
+  if (!runtime) return host
+  if (runtime.structure) {
+    handle('structure-read', runtime.structure.read)
+    handle('structure-edit', runtime.structure.save)
+  }
+  const armExchange = input => runtime.arm(input, host.signalInbox)
+  return { ...host, hasStructure: !!runtime.structure, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+    close() { return Promise.all([runtime.stop(), host.close()]) },
+    quit() { return Promise.all([runtime.stop(), host.quit()]) },
+  }
+}
+function supplyOffline(pins) {
+  supply(require('./crew-startup.cjs').offlineBootstrap(pins))
+}
+module.exports = { supply, supplyOffline, serve, connect }

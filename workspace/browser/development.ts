@@ -1,5 +1,9 @@
+import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { journalHTML, journalRow, journalTitle, journalWaiting, voyageRow, type JournalView } from '../components/journal'
+import { face, working, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, crewRailRow, firstMate, type CrewView } from '../components/crew-conversation'
+import { handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, type JournalView } from '../components/journal'
+import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
+import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
 import { accountHTML, buildHTML, buildRoute, type BuildJourney, holdText, journeyHTML, route, type Journey, unmatchedText } from '../components/journey'
 import type { WorkView } from '../application/assignment'
@@ -8,7 +12,7 @@ import { frame } from '../components/desktop'
 import { conversation, type Conversation } from '../application/turn'
 import type { Question, Snapshot, ComposerDraft } from '../application/turn'
 import { thread, renderThread, inspect, pendingTurn } from '../components/turn'
-import { scale, notices, preferences, type PreferenceHost } from '../application/preferences'
+import { rail, scale, notices, preferences, type PreferenceHost } from '../application/preferences'
 import { settings } from '../components/settings'
 
 type Place = 'home' | 'conversations'
@@ -39,6 +43,53 @@ declare global {
   }
 }
 let journey: ReturnType<typeof attachJourney>
+let crew: ReturnType<typeof attachCrew>
+
+// Overlay local session activity without redrawing the plan, polling or moving focus.
+function sessionActivity(root: HTMLElement, view?: CrewView) {
+  const contacts = root.querySelector<HTMLElement>('[data-voyage-contact]')
+  if (contacts) {
+    const rows = view?.state === 'ready' ? view.roles : []
+    const available = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) && typeof r.assignment === 'object' && r.assignment &&
+      !r.notice && !r.unavailable && ['working','waiting','idle'].includes(r.status) &&
+      rows.filter(other => other.name === r.name).length === 1)
+    const key = JSON.stringify(available.map(r => [r.name, r.title, r.assignment]))
+    if (contacts.dataset.options !== key) {
+      const before = contacts.contains(document.activeElement)
+      contacts.dataset.options = key
+      contacts.replaceChildren()
+      for (const role of available) {
+        const b = document.createElement('button')
+        b.type = 'button'
+        b.dataset.talkTo = role.name
+        if (role.name === firstMate) {
+          b.className = 'primary'
+          b.textContent = 'Ask First mate'
+          contacts.prepend(b)
+        } else {
+          let picker = contacts.querySelector('details')
+          if (!picker) {
+            picker = document.createElement('details')
+            picker.innerHTML = '<summary>Talk to crew</summary>'
+            contacts.append(picker)
+          }
+          const same = available.some(r => r !== role && r.title === role.title)
+          b.textContent = role.title + (same ? ' · @' + role.name : '')
+          picker.append(b)
+        }
+      }
+      if (before) contacts.closest('section')?.querySelector('h1')?.focus({ preventScroll: true })
+    }
+  }
+  const output = root.querySelector<HTMLElement>('[data-session-readout]')
+  if (!output) return
+  const names = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-running-role]'), row => row.dataset.runningRole))
+  const roles = view?.state === 'ready' ? view.roles.filter(r => names.has(r.name)) : []
+  const sessions = roles.filter(r => roles.filter(x => x.name === r.name).length === 1).map(roleSession).join('')
+  const html = sessions ? '<h2>Role sessions across Voyages</h2>' + sessions : ''
+  if (output.innerHTML !== html) output.innerHTML = html
+}
+declare const art: Record<string, string> | undefined
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
 // A hidden frame can keep playing. Destroy its browsing context on close
@@ -73,6 +124,8 @@ const p = preferences({
 })
 function focusEditor() {
   if (journey?.visible()) return journey.focus()
+  if (crew?.visible()) return crew.focus()
+  if (home.classList.contains('home-brief') && !home.hidden) return home.querySelector<HTMLElement>('[data-home-heading]')!.focus()
   const collapsed = editor.closest('details:not([open])')
   if (collapsed) collapsed.querySelector('summary')?.focus()
   else editor.focus()
@@ -87,6 +140,7 @@ const page = root.querySelector<HTMLElement>('.page')!
 const home = root.querySelector<HTMLElement>('.private')!
 const scope = root.querySelector<HTMLDialogElement>('dialog.scope')!
 const draft: ComposerDraft = { text: '', start: 0, end: 0, to: 'Codex', refs: [], participants: [] }
+let shipName = 'Marlotte'
 let turn: Conversation
 let publishing: Promise<Question | false> | undefined
 let rotation: ReturnType<typeof publish>
@@ -288,7 +342,7 @@ function refresh() {
   const last = turn.hidden() ? undefined : turn.rows().at(-1)
   const link = home.querySelector<HTMLButtonElement>('[data-return]')!
   home.querySelector('[data-home-heading]')!.textContent =
-    home.classList.contains('build-home') ? 'Marlotte' : last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
+    home.classList.contains('home-brief') ? shipName : home.classList.contains('build-home') ? 'Marlotte' : last ? 'Continue working' : turn.hidden() ? p.word('workspace') : 'Get started'
   link.querySelector('strong')!.textContent =
     last ? p.word('title') : turn.hidden() ? p.word('conversations') : 'Start a conversation'
   link.querySelector('small')!.textContent = journey ? 'Drafts only while offline' : turn.hidden() ? turn.historyNotice() || turn.problem() :
@@ -417,6 +471,7 @@ async function connect() {
   work=enrolled
   if (ship && (history !== ship.history || ship.destinations.join() !== 'home,conversations'))
     throw Error('Unbound workspace')
+  if (ship) shipName = ship.name
   frame(root, ship?.name ?? 'Marlotte Development')
   turn = conversation({revision: 0, sequence: 0, grant: 0}, {
     route: work ? work.snapshot.agent+' · '+work.snapshot.connection : connection ? connection.failed ? 'Codex · Unavailable' : 'Codex · ' + connection.model : (window as Window & {offlineVoyage?: Port}).offlineVoyage?.operator ? 'Crew · Draft only' : 'Fictional Codex · workspace',
@@ -713,9 +768,162 @@ function show() {
   }
   journey?.select()
 }
+// The rail's width: the saved one for this device, else the fluid default.
+function railPaint(width = p.profile().device.rail) {
+  if (typeof width === 'number') root.style.setProperty('--desk-rail', width + 'px')
+  else root.style.removeProperty('--desk-rail')
+  const edge = root.querySelector<HTMLElement>('[data-rail-edge]')
+  const nav = root.querySelector<HTMLElement>('nav')
+  if (!edge || !nav) return
+  const now = Math.round(nav.getBoundingClientRect().width) || width || rail.initial
+  edge.setAttribute('aria-valuenow', String(now))
+  edge.setAttribute('aria-valuetext', `${now} points`)
+}
+// The rail's edge: an 8 pt separator that drags or steps the width within its bounds.
+// The width shows live and is saved once, when the drag or key ends.
+function attachRailEdge() {
+  const nav = root.querySelector<HTMLElement>('nav')!
+  const edge = document.createElement('div')
+  edge.tabIndex = 0
+  edge.dataset.railEdge = ''
+  for (const [k, v] of Object.entries({ role: 'separator', 'aria-orientation': 'vertical', 'aria-controls': 'rail',
+    'aria-label': 'Sidebar width', 'aria-valuemin': String(rail.min), 'aria-valuemax': String(rail.max) }))
+    edge.setAttribute(k, v)
+  nav.after(edge)
+  const current = () => Math.round(nav.getBoundingClientRect().width)
+  // One write at a time, the latest width last. A failed write puts the saved width back
+  // and shows the profile's problem, so a width that wasn't saved never looks saved.
+  let saving = false, next: number | undefined
+  const save = async (width: number) => {
+    next = width
+    if (saving) return
+    saving = true
+    while (next !== undefined) {
+      const value = next
+      next = undefined
+      if (value === p.profile().device.rail) continue
+      if (await p.commit({ id: 'rail', scope: 'device', value })) {
+        next = undefined
+        paint()
+      }
+    }
+    saving = false
+  }
+  let drag: { x: number; from: number; width: number } | undefined
+  edge.addEventListener('pointerdown', ev => {
+    if (ev.button !== 0) return
+    ev.preventDefault()
+    edge.setPointerCapture(ev.pointerId)
+    drag = { x: ev.clientX, from: current(), width: current() }
+    root.toggleAttribute('data-rail-resizing', true)
+    // A drag doesn't focus the edge, so Escape is heard on the window while the drag lasts.
+    window.addEventListener('keydown', cancel, true)
+  })
+  const cancel = (ev: KeyboardEvent) => {
+    if (ev.key !== 'Escape' || !drag) return
+    ev.preventDefault()
+    ev.stopPropagation()
+    end(false)
+  }
+  edge.addEventListener('pointermove', ev => {
+    if (!drag) return
+    drag.width = railWidth(drag.from, ev.clientX - drag.x, rail)
+    railPaint(drag.width)
+  })
+  const end = (keep: boolean) => {
+    if (!drag) return
+    const { width } = drag
+    drag = undefined
+    window.removeEventListener('keydown', cancel, true)
+    root.removeAttribute('data-rail-resizing')
+    if (keep) void save(width)
+    else railPaint()
+  }
+  edge.addEventListener('pointerup', () => end(true))
+  edge.addEventListener('pointercancel', () => end(false))
+  // A held key steps the width as it repeats; it is saved once, when the key comes up.
+  let stepped: number | undefined
+  edge.addEventListener('keydown', ev => {
+    if (ev.metaKey || ev.ctrlKey || ev.altKey) return
+    const width = railKey(current(), ev.key, rail)
+    if (width === null) return
+    ev.preventDefault()
+    railPaint(width)
+    stepped = width
+  })
+  const settle = () => {
+    if (stepped !== undefined) void save(stepped)
+    stepped = undefined
+  }
+  edge.addEventListener('keyup', settle)
+  edge.addEventListener('blur', settle)
+  window.addEventListener('resize', () => railPaint())
+  railPaint()
+}
+// A rail row's full title, on hover and on keyboard focus, when the rail cuts it off.
+// The row's accessible name already holds the whole title, so the tip is for the eye only.
+function attachRailTitles(tree: HTMLElement) {
+  const tip = document.createElement('div')
+  tip.dataset.railTip = ''
+  tip.setAttribute('aria-hidden', 'true')
+  tip.hidden = true
+  root.append(tip)
+  let timer = 0
+  const hide = () => {
+    clearTimeout(timer)
+    tip.hidden = true
+  }
+  const nav = root.querySelector<HTMLElement>('nav')!
+  const show = (row: HTMLElement) => {
+    clearTimeout(timer)
+    const title = railCut(row)
+    if (!title) return hide()
+    // The tip takes the title's own type and ink, so its text lands where the cut-off text was
+    // and reads as that row does, focused or not.
+    const type = getComputedStyle(title)
+    tip.style.font = type.font
+    tip.style.letterSpacing = type.letterSpacing
+    tip.style.color = type.color
+    tip.textContent = title.textContent
+    tip.hidden = false
+    const pad = getComputedStyle(tip), box = tip.getBoundingClientRect(), from = title.getBoundingClientRect()
+    const at = railTip(from, { left: 0, top: 0, width: box.width, height: box.height,
+      padLeft: parseFloat(pad.paddingLeft) + parseFloat(pad.borderLeftWidth), padTop: parseFloat(pad.paddingTop) + parseFloat(pad.borderTopWidth) },
+      { top: nav.getBoundingClientRect().top, right: window.innerWidth, bottom: window.innerHeight })
+    tip.style.left = at.left + 'px'
+    tip.style.top = at.top + 'px'
+  }
+  const rowOf = (t: EventTarget | null) => (t as Element | null)?.closest?.<HTMLElement>('[role=treeitem]') ?? undefined
+  // Hover waits a moment, as a native tooltip does; moving on to the next row while a tip shows does not.
+  let over: HTMLElement | undefined
+  tree.addEventListener('pointerover', ev => {
+    const row = rowOf(ev.target)
+    if (row === over) return
+    over = row
+    if (!row) return hide()
+    if (!tip.hidden) return show(row)
+    clearTimeout(timer)
+    timer = window.setTimeout(() => show(row), 500)
+  })
+  tree.addEventListener('pointerleave', () => {
+    over = undefined
+    hide()
+  })
+  tree.addEventListener('focusin', ev => {
+    const row = rowOf(ev.target)
+    if (row?.matches(':focus-visible')) show(row)
+  })
+  tree.addEventListener('focusout', hide)
+  tree.addEventListener('keydown', ev => { if (ev.key === 'Escape') hide() })
+  tree.addEventListener('click', hide)
+  root.querySelector('nav')!.addEventListener('scroll', hide)
+  window.addEventListener('blur', hide)
+}
 function paint() {
   document.documentElement.dataset.theme = String(p.get('theme'))
+  document.documentElement.dataset.art = p.get('art') ? 'portraits' : 'initials'
   root.style.setProperty('--scale', String(Number(p.get('scale')) / scale.initial))
+  railPaint()
   panel.apply()
   refresh()
   root.querySelector<HTMLElement>('[data-problem]')!.textContent = p.problem()
@@ -871,6 +1079,7 @@ async function start() {
       if (saving) await saving
       if (saving || dirty || blocked || frozen || composing || staging) return
       journey?.leave()
+      crew?.leave()
       data.place = btn.dataset.place as Place
       show()
       save(false, false)
@@ -898,13 +1107,15 @@ async function start() {
     editor.focus()
     editor.select()
   }
-  journey = attachJourney(root, async () => {
+  const canLeave = async () => {
     if (blocked || frozen || composing) return false
     capture()
     if (staging) await rotation
     if (saving) await saving
     return !(saving || dirty || blocked || frozen || composing || staging)
-  })
+  }
+  journey = attachJourney(root, canLeave)
+  crew = attachCrew(root, canLeave)
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
@@ -951,6 +1162,53 @@ async function start() {
     else visit(item.dataset.link!)
   }
   root.querySelector<HTMLButtonElement>('[data-return]')!.onclick = () => visit('conversations')
+  // The rail: a tree, and below 1024 pt an overlay the toggle and ⌘\ open and close.
+  const tree = root.querySelector<HTMLElement>('nav [role=tree]')!
+  attachRail(tree)
+  rove(tree)
+  const toggle = root.querySelector<HTMLButtonElement>('[data-rail-toggle]')!
+  const narrow = matchMedia('(max-width: 63.99em)')
+  const scrim = document.createElement('div')
+  scrim.dataset.scrim = ''
+  scrim.hidden = true
+  root.querySelector('.shell')!.append(scrim)
+  const drawer = (open: boolean, back = true) => {
+    const was = root.hasAttribute('data-rail-open')
+    open &&= narrow.matches
+    root.toggleAttribute('data-rail-open', open)
+    toggle.setAttribute('aria-expanded', String(open))
+    toggle.title = (open ? 'Hide' : 'Show') + ' sidebar (⌘\\)'
+    scrim.hidden = !open
+    root.querySelector('main')!.inert = open
+    // Opened, focus goes to the current place when its row shows, else the rail's tab stop.
+    if (open) {
+      rove(tree)
+      tree.querySelector<HTMLElement>('[role=treeitem][tabindex="0"]')?.focus()
+    }
+    else if (was && back) toggle.focus()
+  }
+  attachRailEdge()
+  attachRailTitles(tree)
+  toggle.onclick = () => drawer(!root.hasAttribute('data-rail-open'))
+  scrim.onclick = () => drawer(false)
+  narrow.addEventListener('change', () => drawer(false, false))
+  // Closed before the pick is handled, so main is no longer inert when the page focuses its h1.
+  tree.addEventListener('click', ev => { const at = ev.target as Element; if (at.closest('[role=treeitem]') && !at.closest('[data-rail-fold]')) drawer(false, false) }, true)
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape' && root.hasAttribute('data-rail-open')) {
+      ev.preventDefault()
+      return drawer(false)
+    }
+    if (!ev.metaKey || ev.altKey || ev.ctrlKey) return
+    if (ev.key === '\\' && !ev.shiftKey && narrow.matches) {
+      ev.preventDefault()
+      drawer(!root.hasAttribute('data-rail-open'))
+    } else if (ev.shiftKey && ev.key.toLowerCase() === 'd' && journey?.needsYou) {
+      ev.preventDefault()
+      drawer(false, false)
+      void journey.needsYou()
+    }
+  })
   port.menu((id) => {
     if (id === 'resume') {
       frozen = false
@@ -958,6 +1216,8 @@ async function start() {
       refreshBar()
       return
     }
+    // Quitting with the crew busy asks here first, whatever else is open.
+    if (id === 'crew-quit') return void crew?.quit()
     if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
@@ -1008,7 +1268,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const home = get('.private'),
     page = get('.page'),
     main = get('main'),
-    path = get('.current')
+    path = get('.current'),
+    tree = get('nav [role=tree]'),
+    crumb = get('[data-crumb]'),
+    gap = get('[data-crumb-gap]')
   const pane = document.createElement('section')
   pane.className = 'journey'
   pane.hidden = true
@@ -1019,7 +1282,53 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const entry = document.createElement('button')
   entry.className = 'nav'
   entry.innerHTML = port.buildPlan ? buildRoute : route
-  const rail = entry.cloneNode(true) as HTMLButtonElement
+  // The rail's Voyage row. In the journal it is the open Voyage, expanded into its one view.
+  const rail = document.createElement('li')
+  rail.className = 'nav'
+  rail.setAttribute('role', 'treeitem')
+  rail.tabIndex = -1
+  rail.dataset.journeyRow = ''
+  rail.setAttribute('aria-describedby', 'rail-voyages')
+  rail.innerHTML = entry.innerHTML
+  // The open Voyage's views in the rail: Overview, the Sitting while a decision waits, and Review.
+  const views = { overview: document.createElement('li'), sitting: document.createElement('li'), review: document.createElement('li') }
+  if (port.journal) {
+    rail.innerHTML = railOpen()
+    for (const [name, li] of Object.entries(views)) {
+      li.className = 'nav'
+      li.setAttribute('role', 'treeitem')
+      li.tabIndex = -1
+      li.dataset.view = name
+      rail.querySelector('ul')!.append(li)
+    }
+    views.overview.innerHTML = railOverview()
+    views.review.innerHTML = railReview()
+    views.sitting.hidden = views.review.hidden = true
+    expand(rail, true)
+  }
+  // Where in the Voyage the pane is: its overview, the Sitting on a chosen decision, the
+  // Review, or one step opened from the plan.
+  // A Mission's page belongs to the Mission's own row, not to the Voyage shown.
+  type Place = { view: 'overview' | 'sitting' | 'review' | 'step'; chosen?: string; step?: string } | { view: 'mission'; mission: string; chosen?: undefined; step?: undefined }
+  let place: Place = { view: 'overview' }
+  // What the rail marks as the current page while the Voyage is shown. A step is part of the overview's plan.
+  const homeNav = get('[data-place=home]') as HTMLButtonElement
+  const missionItems = new Map<string, HTMLLIElement>()
+  const shown = () => !port.journal ? rail : place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : views[place.view === 'step' ? 'overview' : place.view]
+  const label = (id: string, text: string) => {
+    const li = document.createElement('li')
+    li.setAttribute('role', 'none')
+    li.dataset.railLabel = ''
+    li.setAttribute('aria-hidden', 'true')
+    li.id = id
+    li.textContent = text
+    return li
+  }
+  // In the journal the rail is grouped by the scope the Engine recorded: Missions holding
+  // their Voyages, then the Ship's own, then any whose scope can't be read.
+  const railMissions = label('rail-missions', 'Missions'), railLabel = label('rail-voyages', 'Voyages'), railOther = label('rail-other', 'Other Voyages')
+  railOther.title = 'Marlotte couldn’t tell whether these belong to a Mission.'
+  railMissions.hidden = railOther.hidden = true
   const menu = entry.cloneNode(true) as HTMLButtonElement
   menu.setAttribute('role', 'menuitem')
   menu.dataset.journeyLink = 'true'
@@ -1030,6 +1339,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   crewPage.className = 'rich-page'
   crewPage.hidden = true
   crewPage.innerHTML = '<summary>Voyage report · Read only</summary><h3></h3>'
+  const brief = document.createElement('div')
+  brief.dataset.homeBrief = ''
   if (port.buildPlan) {
     home.classList.add('build-home')
     const title = get('[data-home-heading]')
@@ -1071,10 +1382,23 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     }
     goal.id = 'build-goal'
     voyages.append(heading, goal, entry)
-    const columns = document.createElement('div')
-    columns.className = 'home-columns'
-    columns.append(pages, voyages)
-    home.append(columns)
+    if (port.journal) {
+      // Home on a Ship with a journal: First mate and a way to talk, then the briefing, then
+      // the owner's own notes. Crew fills its own parts of the opening.
+      const hero = document.createElement('div'), face = typeof art === 'undefined' ? undefined : art['art/first-mate.neutral.png']
+      hero.dataset.homeHero = ''
+      hero.innerHTML = '<div data-home-title><div data-home-mate></div></div>'
+        + (face ? '<img data-home-portrait alt="" src="' + face + '">' : '') + '<div data-home-ask></div><section data-home-crew aria-label="Crew"></section>'
+      title.tabIndex = -1
+      hero.querySelector('[data-home-title]')!.prepend(title)
+      home.classList.add('home-brief')
+      home.append(hero, brief, notes)
+    } else {
+      const columns = document.createElement('div')
+      columns.className = 'home-columns'
+      columns.append(pages, voyages)
+      home.append(columns)
+    }
     placeFeedback()
     context.id = 'build-status'
     entry.setAttribute('aria-describedby', goal.id + ' ' + context.id)
@@ -1083,7 +1407,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     entry.disabled = true
     rail.hidden = menu.hidden = true
   }
-  get('nav').append(rail)
+  tree.append(railLabel, rail)
+  if (port.journal) {
+    railLabel.before(railMissions)
+    rail.after(railOther)
+  }
+  // The label and the rows follow the Voyage row: shown together, hidden together.
+  new MutationObserver(() => {
+    if (!port.journal) railLabel.hidden = rail.hidden
+    rove(tree)
+  }).observe(rail, { attributes: true, attributeFilter: ['hidden'] })
+  railLabel.hidden = rail.hidden
   get('[data-link=settings]').before(menu)
   const layer = document.createElement('dialog')
   layer.className = 'inspection'
@@ -1120,36 +1454,55 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     home.hidden = true
     page.hidden = true
     path.removeAttribute('data-word')
-    path.textContent = port?.journal ? voyageTitle + ' / Home' : port?.operator ? 'Voyage / Home' : port?.buildPlan ? 'Build Marlotte / Home' : 'Page labels / Home'
+    // Ship / Voyage / view in the journal; Ship / place in the other modes.
+    const where = place.view === 'mission' ? { current: place.mission } : trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
+    const above = 'crumb' in where ? where.crumb : undefined
+    crumb.hidden = gap.hidden = !above
+    crumb.textContent = crumb.title = above ?? ''
+    path.textContent = where.current
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
-    for (const el of [rail, menu]) el.setAttribute('aria-current', 'page')
+    for (const el of Object.values(views)) el.removeAttribute('aria-current')
+    for (const el of missionItems.values()) el.removeAttribute('aria-current')
+    for (const el of place.view === 'mission' ? [shown()] : [shown(), menu]) el.setAttribute('aria-current', 'page')
+    rove(tree)
   }
-  let scroll = 0, voyageTitle = 'Voyage'
+  let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
   function leave() {
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
-    for (const el of [rail, menu]) el.removeAttribute('aria-current')
+    crumb.hidden = gap.hidden = true
+    for (const el of [shown(), menu]) el.removeAttribute('aria-current')
+    // Left with nothing listed, the Sitting leaves the rail.
+    if (port?.journal && (place.view === 'sitting' || place.view === 'mission')) { place = { view: 'overview' }; sync?.() }
+    rove(tree)
   }
+  // Set where the journal is drawn; it redraws the pane and the rail for `place`.
+  let sync: (() => void) | undefined
   const visit = async () => {
     get('#destinations').hidden = true
     get('.ship').setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return
     pane.hidden = false
     select()
-    pane.focus({ preventScroll: true })
+    // Every page takes focus at its title (v28 page frame), or the pane when it has none.
+    ;(pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane).focus({ preventScroll: true })
     main.scrollTop = scroll
   }
-  entry.onclick = rail.onclick = menu.onclick = visit
-  // The other Voyages, around the chosen one in the list's own order, so choosing
-  // one shows it in place and no row moves.
-  const above = document.createElement('div'), list = document.createElement('div')
-  above.dataset.voyageList = list.dataset.voyageList = ''
-  // What waits on the owner in the Voyage shown, said once under the heading.
-  const waiting = document.createElement('p')
-  waiting.dataset.voyageWaiting = ''
-  waiting.hidden = true
-  if (port.journal) { entry.before(waiting, above); entry.after(list) }
+  entry.onclick = menu.onclick = crumb.onclick = visit
+  rail.onclick = () => {
+    if (port.journal) expand(rail, true)
+    void visit()
+  }
+  // Redrawn only when it changes, keeping focus on the row it was on.
+  const redraw = (el: HTMLElement, html: string) => {
+    if (drawn.get(el) === html) return
+    const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
+    drawn.set(el, html)
+    el.innerHTML = html
+    if (id) document.getElementById(id)?.focus({ preventScroll: true })
+  }
+  const drawn = new Map<HTMLElement, string>()
   // The owner's unsent words, by field, kept across redraws and a refused answer.
   const drafts = new Map<string, string | boolean>()
   const answering = (target: Element) => target.closest<HTMLFormElement>('form')
@@ -1185,23 +1538,116 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (field instanceof HTMLInputElement && field.checked) form.querySelector('textarea')!.value = ''
   }
   if (port.operator) {
-    above.onclick = list.onclick = async event => {
-      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-slug]:enabled')
-      if (!row || !port.choose) return
-      for (const b of [...above.querySelectorAll('button'), ...list.querySelectorAll('button')]) b.disabled = true
-      const ok = await port.choose(row.dataset.slug!).catch(() => false)
+    const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
+    // Home's briefing opens the same places the Voyage's own pages do.
+    brief.onclick = event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
+      if (!button) return
+      const { mission, openSitting, openHandback } = button.dataset
+      if (button.dataset.slug) return void choose(button.dataset.slug, true)
+      if (mission) return void go({ view: 'mission', mission })
+      if (button.dataset.routeStep) return void go({ view: 'step', step: button.dataset.routeStep })
+      if (openSitting) return void go({ view: 'sitting', chosen: openSitting })
+      if (openHandback) {
+        const step = handbackStep(lastView, openHandback)
+        if (step) void go({ view: 'step', step: step.id }).then(() => { if (step.earlier) focusHandback(openHandback) })
+        return
+      }
+      if ('homeContinue' in button.dataset) void go({ view: 'overview' })
+    }
+    // A row for the Voyage shown opens it; any other is chosen first.
+    const openListed = (slug: string) => lastView?.state === 'ready' && lastView.voyage.slug === slug ? go({ view: 'overview' }) : choose(slug)
+    // Back to Home by its own path, which saves first, then to the Mission it left.
+    const backHome = async (id: string) => {
+      await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
+      if (!pane.hidden) return
+      const link = document.getElementById('home-mission-' + id) ?? home.querySelector<HTMLElement>('[data-home-heading]')
+      link?.focus()
+    }
+    // A Voyage row in the rail opens that Voyage on its overview, its one view.
+    tree.addEventListener('click', event => {
+      const row = (event.target as Element).closest<HTMLElement>('[role=treeitem][data-slug]')
+      if (row && !row.closest('[aria-disabled=true]')) void choose(row.dataset.slug!)
+      // A Mission's row opens its page and unfolds it; its chevron only folds or unfolds.
+      const mission = (event.target as Element).closest<HTMLElement>('[role=treeitem]')
+      if (!mission?.dataset.railMission) return
+      const fold = (event.target as Element).closest('[data-rail-fold]')
+      expand(mission, fold ? mission.getAttribute('aria-expanded') !== 'true' : true)
+      if (fold) rove(tree)
+      else {
+        if (!mission.contains(rail)) expand(rail, false)
+        void go({ view: 'mission', mission: mission.dataset.railMission })
+      }
+    })
+    const choose = async (slug: string, decisions = false) => {
+      if (!port.choose) return
+      const from = document.activeElement?.id
+      const rows = [home, pane].flatMap(el => [...el.querySelectorAll<HTMLButtonElement>('button[data-slug]')])
+      for (const b of rows) b.disabled = true
+      for (const r of railItems.values()) r.setAttribute('aria-disabled', 'true')
+      const ok = await port.choose(slug).catch(() => false)
       await observe()
-      if (ok) await visit()
+      // A list that didn't change keeps its rows, so they work again either way.
+      for (const b of rows) b.disabled = false
+      for (const r of railItems.values()) r.removeAttribute('aria-disabled')
+      if (ok) {
+        expand(rail, true)
+        // A list count authorizes no answer. Recheck the destination's current
+        // journal before opening the Sitting. It may have changed in transit.
+        const current = decisions && lastView?.state === 'ready' && !lastView.lost && lastView.voyage.slug === slug
+        await go(current && sittingListed(lastView) ? { view: 'sitting' } : { view: 'overview' })
+        return
+      }
+      // Not opened: focus stays on the row pressed.
+      if (from && document.activeElement === document.body) document.getElementById(from)?.focus()
     }
     pane.onclick = event => {
-      // A handback named under "Waiting on you" opens in its step, where it is judged.
+      if (port.journal) {
+        const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
+        if (button?.dataset.talkTo && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
+            !lastView.omitted && lastView.voyage.status === 'open' && place.view === 'overview') {
+          const { slug, title } = lastView.voyage
+          return void crew?.contact(button.dataset.talkTo, slug, title, () => openListed(slug))
+        }
+        if (button?.dataset.slug) return void openListed(button.dataset.slug)
+        if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
+        if (button?.id === 'mission-home' && place.view === 'mission') return void backHome(place.mission)
+      }
+      // A handback's Open, in Needs you or the Sitting, opens its step, where it is judged.
       const named = (event.target as Element).closest<HTMLButtonElement>('button[data-open-handback]')
-      if (named) {
-        const shown = pane.querySelector<HTMLDetailsElement>(`details[data-evidence="${CSS.escape(named.dataset.openHandback!)}"]`)
-        if (!shown) return
-        shown.open = true
-        shown.scrollIntoView({ block: 'start' })
-        shown.querySelector<HTMLElement>(':scope > summary')!.focus({ preventScroll: true })
+      if (named && port.journal) {
+        const entry = named.dataset.openHandback!
+        const step = handbackStep(lastView, entry)
+        if (!step) return
+        // Open in Needs you lands on the page's h1 (v28 page frame); the Sitting's line, or an
+        // earlier handback further down the page, on the handback.
+        if (named.closest('[data-needs]') && !step.earlier) return void go({ view: 'step', step: step.id })
+        void go({ view: 'step', step: step.id }).then(() => focusHandback(entry))
+        return
+      }
+      // A plan row, or a step in the Review, opens that step.
+      const step = (event.target as Element).closest<HTMLButtonElement>('button[data-open-step]')
+      if (step && port.journal) {
+        void go({ view: 'step', step: step.dataset.openStep! })
+        return
+      }
+      // A decision's Open in Needs you opens the Sitting on it.
+      const asked = (event.target as Element).closest<HTMLButtonElement>('button[data-open-sitting]')
+      if (asked && port.journal) {
+        const chosen = asked.dataset.openSitting!
+        // Open lands on the page's h1 (v28 page frame).
+        void go({ view: 'sitting', chosen })
+        return
+      }
+      // A row of the Sitting's list chooses its decision; the fold opens or closes the list.
+      const row = (event.target as Element).closest<HTMLButtonElement>('button[data-choose]')
+      if (row && port.journal) {
+        pick(row.dataset.choose!)
+        return
+      }
+      if ((event.target as Element).closest('button[data-sitting-fold]') && port.journal) {
+        unfolded = !unfolded
+        render(lastView)
         return
       }
       const sit = (event.target as Element).closest<HTMLButtonElement>('button[data-sitting]:enabled:not([aria-disabled=true])')
@@ -1209,7 +1655,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         const form = answering(sit)!, text = form.querySelector('textarea')!
         // Accept and Send back share a form and its words; an answer has its own.
         const action = sit.dataset.sittingAction === 'accept' || sit.dataset.sittingAction === 'return' ? sit.dataset.sittingAction : 'answer'
-        const label = sit.textContent
+        // Its markup, keycap and all, to give it back as it was.
+        const label = sit.innerHTML
         const words = form.querySelector<HTMLInputElement>('input[type=radio]:checked')?.value ?? text.value.trim()
         if (!words || new TextEncoder().encode(words).length > 2000) {
           invalid.set(text.id, words ? 'Keep it under 2,000 characters.' : action === 'accept' ? 'Say why you accept it.'
@@ -1229,13 +1676,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         text.readOnly = true
         sit.textContent = { accept: 'Accepting…', return: 'Sending back…', answer: 'Recording…' }[action]
         const request = { action, target: sit.dataset.sitting!, [{ accept: 'judgment', return: 'reason', answer: 'answer' }[action]]: words }
+        if (action === 'answer' && place.view === 'sitting') advancing = sit.dataset.sitting
         void port.answer(request).then(ok => {
           // Too long to record with its question: said here, and the form given back as it was.
           if (ok === 'too-long' && sit.isConnected) {
             for (const b of others) b.disabled = false
             sit.removeAttribute('aria-disabled')
             text.readOnly = false
-            sit.textContent = label
+            sit.innerHTML = label
             invalid.set(text.id, 'Too long to record. Shorten it.')
             explain(text)
             text.focus()
@@ -1265,69 +1713,170 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       void port.act(button.dataset.operatorAction!, Number(head)).catch(() => void observe())
     }
     let generation = 0
+    // The rail's rows by Voyage, kept across refreshes so focus and folds stay where they are.
+    const railItems = new Map<string, HTMLLIElement>()
+    // The current Ship window knows the details of one Voyage at a time.
+    // Retain only the fact of an open request, never its text or a permission.
+    const lastWaiting = new Set<string>(), lastReview = new Set<string>()
+    let railShown: string | undefined
+    const paintRail = (view: JournalView | null, shown: string) => {
+      const listed = view?.voyages ?? [], groups = grouped(listed)
+      const focused = tree.contains(document.activeElement) ? document.activeElement as HTMLElement : null
+      const status = view?.state === 'ready' ? view.voyage.status : '', waits = !!journalWaiting(view)
+      if (shown && view?.state === 'ready') {
+        if (pendingHandback(view)) lastReview.add(shown)
+        else if (!view.lost && !view.partial && !view.omitted) lastReview.delete(shown)
+        if (waits) lastWaiting.add(shown)
+        else if (!view.lost && !view.partial && !view.omitted) lastWaiting.delete(shown)
+      }
+      const ids = new Set(listed.map(v => v.slug))
+      for (const prior of [lastWaiting, lastReview]) for (const slug of prior) if (!ids.has(slug)) prior.delete(slug)
+      const previous = (v: { slug: string; waiting?: number }) =>
+        lastReview.has(v.slug) || ((view?.lost || v.waiting === undefined) && lastWaiting.has(v.slug))
+      const own = listed.find(v => v.slug === shown), mission = missionOf(own?.scope)
+      // Until the journal is read, the Voyage's status is unknown, and the row says so.
+      rail.querySelector('[data-row]')!.innerHTML = railVoyage({ title: voyageTitle, status, started: own?.started }, waits) + railWork(view)
+      const draw = (li: HTMLElement, html: string) => {
+        if (drawn.get(li) !== html) { drawn.set(li, html); li.innerHTML = html }
+      }
+      const item = (v: (typeof listed)[number], described?: string): HTMLLIElement => {
+        let li = rail
+        if (v.slug !== shown) {
+          li = railItems.get(v.slug) ?? document.createElement('li')
+          if (!railItems.has(v.slug)) {
+            // Native activation keeps the trusted, single-use Voyage press in the preload.
+            li.setAttribute('role', 'none')
+            const button = document.createElement('button')
+            button.type = 'button'
+            button.className = 'nav'
+            button.setAttribute('role', 'treeitem')
+            button.tabIndex = -1
+            button.id = 'rail-voyage-' + v.slug
+            button.dataset.slug = v.slug
+            button.dataset.voyageRow = ''
+            li.append(button)
+            railItems.set(v.slug, li)
+          }
+          const button = li.querySelector('button')!
+          draw(button, railVoyage(v, v.waiting && !view?.lost ? 'listed' : previous(v) || v.waiting ? 'previous' : false))
+          if (described) button.setAttribute('aria-describedby', described)
+          else button.removeAttribute('aria-describedby')
+          return li
+        }
+        if (described) li.setAttribute('aria-describedby', described)
+        else li.removeAttribute('aria-describedby')
+        return li
+      }
+      // Puts rows in order, moving only those out of place.
+      const arrange = (parent: Element, rows: Element[], after: Element | null) => {
+        for (const li of rows) {
+          const next = after ? after.nextElementSibling : parent.firstElementChild
+          if (next !== li) parent.insertBefore(li, next)
+          after = li
+        }
+      }
+      const missionRow = ([id, all]: [string, typeof listed]) => {
+        let li = missionItems.get(id)
+        if (!li) {
+          li = document.createElement('li')
+          li.className = 'nav'
+          li.setAttribute('role', 'treeitem')
+          li.tabIndex = -1
+          li.id = 'rail-mission-' + id
+          li.dataset.railMission = id
+          li.setAttribute('aria-describedby', 'rail-missions')
+          li.innerHTML = '<span data-row></span><ul role="group"></ul>'
+          expand(li, false)
+          missionItems.set(id, li)
+        }
+        const count = view?.lost ? 0 : all.reduce((n, v) => n + (v.waiting ?? 0), 0)
+        const prior = all.some(v => previous(v) || (view?.lost && v.waiting))
+        draw(li.querySelector('[data-row]')!, missionRail(id, waits && id === mission && !view?.lost ? true : prior ? 'previous' : false, count))
+        const group = li.querySelector(':scope > [role=group]')!
+        arrange(group, all.map(v => item(v)), null)
+        return li
+      }
+      const missions = [...groups.missions].map(missionRow)
+      const ship = groups.ship.map(v => item(v, 'rail-voyages')), other = groups.other.map(v => item(v, 'rail-other'))
+      // The Voyage shown keeps a row even when no list names it.
+      if (!own) { ship.unshift(rail); rail.setAttribute('aria-describedby', 'rail-voyages') }
+      arrange(tree, [railMissions, ...missions, railLabel, ...ship, railOther, ...other], railMissions.previousElementSibling)
+      for (const [slug, li] of railItems) if (slug === shown || !listed.some(v => v.slug === slug)) { li.remove(); railItems.delete(slug); drawn.delete(li.querySelector('button')!) }
+      for (const [id, li] of missionItems) if (!groups.missions.has(id)) { li.remove(); missionItems.delete(id) }
+      // With no Voyage recorded there is none to list, and its label goes with it.
+      rail.hidden = view?.state === 'empty'
+      railMissions.hidden = !missions.length
+      railLabel.hidden = !ship.some(li => !li.hidden)
+      railOther.hidden = !other.length
+      // A Voyage newly shown is never folded away.
+      if (railShown !== shown && mission) expand(missionItems.get(mission)!, true)
+      railShown = shown
+      if (focused && document.activeElement !== focused) (focused.isConnected ? focused : rail.hidden ? homeNav : rail).focus({ preventScroll: true })
+      rove(tree)
+    }
+    let lastView: JournalView | null = null
+    const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''
+    // The Sitting's list, opened under its one row in a narrow window.
+    let unfolded = false
+    // A decision answered in the Sitting, until the Engine says what became of it.
+    let advancing: string | undefined
+    // Opens a place in the Voyage, then focuses `focus` there, or the view.
+    const go = async (next: Place, focus?: string) => {
+      if (next.view !== place.view || next.step !== place.step || next.view === 'mission') scroll = 0
+      place = next
+      unfolded = false
+      render(lastView)
+      await visit()
+      if (pane.hidden) return
+      const target = focus ? document.getElementById(focus) : null
+      if (target && pane.contains(target)) {
+        const fold = target.closest('details')
+        if (fold) fold.open = true
+        target.focus()
+      } else (pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane.querySelector<HTMLElement>('[data-view]') ?? pane).focus({ preventScroll: true })
+    }
+    sync = () => render(lastView)
+    // Chooses a decision in the Sitting's list, keeping focus on its row.
+    const pick = (entry: string) => {
+      place = { view: 'sitting', chosen: entry }
+      render(lastView)
+      pane.querySelector<HTMLElement>(`button[data-choose="${CSS.escape(entry)}"]`)?.focus()
+    }
     const observe = async () => {
       const current = ++generation
       const data = await port.observe().catch(() => null)
       if (generation !== current) return
       if (port.journal) {
         const view = data && 'journal' in data ? data.journal : null
+        lastView = view
         voyageTitle = journalTitle(view)
-        goal.hidden = context.hidden = true
-        entry.className = ''
-        entry.dataset.voyageRow = ''
-        entry.innerHTML = journalRow(view)
-        waiting.innerHTML = journalWaiting(view)
-        waiting.hidden = !waiting.innerHTML
+        redraw(brief, homeHTML(view, shownMission(view)))
         const shown = view?.state === 'ready' ? view.voyage.slug : ''
-        entry.dataset.slug = shown
-        // The Voyage shown is the one the sidebar's Voyage opens.
-        if (shown) entry.setAttribute('aria-current', 'true')
-        else entry.removeAttribute('aria-current')
-        const listed = view?.voyages ?? [], at = listed.findIndex(v => v.slug === shown)
-        const row = (v: (typeof listed)[number]) => {
-          const b = document.createElement('button')
-          b.dataset.voyageRow = ''
-          b.dataset.slug = v.slug
-          b.innerHTML = voyageRow(v)
-          b.setAttribute('aria-label', 'Open ' + v.title)
-          return b
+        if (!pane.hidden) crumb.textContent = crumb.title = voyageTitle
+        menu.hidden = false
+        menu.querySelector('span')!.textContent = 'Voyage'
+        paintRail(view, shown)
+        views.review.hidden = view?.state !== 'ready'
+        // An answer pressed in the Sitting: once the Engine says what became of it, focus
+        // moves to the next open decision, or to "Nothing needs you", and the outcome is said.
+        // Refused, it stays where it is, its option still chosen.
+        const pressed = advancing && view?.state === 'ready' ? view.sitting?.[advancing] : undefined
+        let onward: string | undefined
+        if (advancing && view?.state === 'ready' && pressed?.state !== 'sending' && pressed?.state !== 'unknown') {
+          if (pressed?.state !== 'refused' && place.view === 'sitting' && !pane.hidden && pane.contains(document.activeElement)) {
+            const next = sittingNext(view)
+            if (next) place = { view: 'sitting', chosen: next }
+            onward = sittingFocus(view, next)
+            const told = document.createElement('div')
+            told.innerHTML = sittingOutcome(view, advancing)
+            // With none left, the answered card stays in view and already reads its outcome,
+            // so it is said to assistive technology only.
+            say(told.textContent ?? '', !next)
+          }
+          advancing = undefined
         }
-        above.replaceChildren(...listed.slice(0, Math.max(at, 0)).map(row))
-        list.replaceChildren(...listed.slice(at + 1).map(row))
-        entry.setAttribute('aria-label', 'Open ' + voyageTitle)
-        entry.setAttribute('aria-describedby', 'journal-row-status')
-        entry.disabled = false
-        if (!pane.hidden) path.textContent = voyageTitle + ' / Home'
-        rail.hidden = menu.hidden = false
-        for (const link of [rail, menu]) link.querySelector('span')!.textContent = 'Voyage'
-        // Keep disclosures, focus and scroll across refreshes.
-        // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
-        const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
-        const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
-        const wasInside = pane.contains(document.activeElement)
-        const top = main.scrollTop
-        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
-          drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
-        const active = document.activeElement as HTMLElement | null
-        const focusedField = wasInside ? active?.id : ''
-        // A pressed answer keeps focus on its card, now named by what became of it.
-        const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
-        const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
-        pane.innerHTML = journalHTML(view)
-        for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
-          if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
-        for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
-          const kept = drafts.get(field.id)
-          if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
-          else if (typeof kept === 'string') field.value = kept
-        }
-        for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
-        const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
-          || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
-          || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
-        if (again) again.focus({ preventScroll: true })
-        else if (wasInside) pane.focus({ preventScroll: true })
-        if (!pane.hidden) main.scrollTop = top
+        render(view)
+        if (onward) document.getElementById(onward)?.focus()
         return
       }
       const html = data && 'steps' in data ? crewUpdates(data) : ''
@@ -1419,10 +1968,111 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       if (!pane.hidden) main.scrollTop = top
     }
+    let sittingItem = ''
+    // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
+    const render = (view: JournalView | null) => {
+      if (!port.journal) return
+      // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
+      if (place.view === 'step' && !(view?.state === 'ready' && view.steps.some(s => s.id === place.step))) place = { view: 'overview' }
+      if (place.view === 'sitting') place.chosen = sittingChosen(view, place.chosen)
+      const step = place.view === 'step' && view?.state === 'ready' ? view.steps.find(s => s.id === place.step) : undefined
+      viewTitle = place.view === 'mission' ? place.mission : step?.title ?? { overview: 'Overview', sitting: 'Sitting', review: 'Review', step: 'Overview' }[place.view]
+      // The Sitting is listed while a decision waits or an answer is in flight, and while it is shown.
+      views.sitting.hidden = !(view?.state === 'ready' && (sittingListed(view) || place.view === 'sitting'))
+      // Redrawn only when it changes: a click on it must still find its row, so the narrow rail closes.
+      const item = railSitting(view)
+      if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
+      views.sitting.setAttribute('aria-label', sittingName(view))
+      if (!pane.hidden) select()
+      else rove(tree)
+      // Keep disclosures, focus and scroll across refreshes.
+      // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
+      const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
+      const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
+      const wasInside = pane.contains(document.activeElement)
+      const top = main.scrollTop
+      for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]'))
+        drafts.set(field.id, field instanceof HTMLInputElement ? field.checked : field.value)
+      const active = document.activeElement as HTMLElement | null
+      const focusedField = wasInside ? active?.id : ''
+      // A pressed answer keeps focus on its card, now named by what became of it.
+      const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
+      const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
+      pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
+        : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
+        : place.view === 'review' ? reviewHTML(view)
+        : place.view === 'step' ? stepHTML(view, place.step!) : journalHTML(view)
+      if (place.view === 'overview') sessionActivity(pane, crew?.snapshot())
+      const mission = place.view === 'overview' ? shownMission(view) : undefined
+      if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission))
+      for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
+        if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
+      for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
+        const kept = drafts.get(field.id)
+        if (typeof kept === 'boolean' && field instanceof HTMLInputElement) field.checked = kept
+        else if (typeof kept === 'string') field.value = kept
+      }
+      for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
+      const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
+        || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+        || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
+      if (again) again.focus({ preventScroll: true })
+      else if (wasInside) pane.focus({ preventScroll: true })
+      if (!pane.hidden) main.scrollTop = top
+    }
     const unsubscribe = port.changed(() => void observe())
     window.addEventListener('pagehide', unsubscribe, { once: true })
     void observe()
-    return { select, leave, menu, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
+    // ⌘⇧D: to the Sitting on the first open decision, its first option or its words; on the
+    // overview, to its band; with nothing open, the overview on "Nothing needs you".
+    // With no Voyage ever opened, a polite line where the owner is; focus stays put.
+    // Not knowing what waits, the overview's status line, which says why. Only the journal acts on it.
+    const said = document.createElement('p')
+    said.dataset.shortcutSaid = ''
+    said.setAttribute('role', 'status')
+    said.setAttribute('aria-live', 'polite')
+    root.append(said)
+    let quiet = 0
+    function say(text: string, offScreen = false) {
+      said.toggleAttribute('data-off-screen', offScreen)
+      said.textContent = text
+      clearTimeout(quiet)
+      quiet = window.setTimeout(() => { said.textContent = '' }, 4000)
+    }
+    const needsYou = async () => {
+      const where = needsYouShortcut(lastView, !pane.hidden && place.view === 'overview')
+      if ('say' in where) return say(where.say)
+      await go(where.open === 'sitting' ? { view: 'sitting', chosen: where.chosen } : { view: 'overview' }, where.focus)
+    }
+    // The Sitting's list is one tab stop: Up and Down move and choose, Home and End go to the ends.
+    if (port.journal) pane.addEventListener('keydown', ev => {
+      const row = (ev.target as Element).closest<HTMLButtonElement>('button[data-choose]')
+      if (!row || ev.metaKey || ev.ctrlKey || ev.altKey || ev.shiftKey) return
+      const rows = [...pane.querySelectorAll<HTMLButtonElement>('button[data-choose]')]
+      const at = rows.indexOf(row)
+      const to = { ArrowDown: Math.min(at + 1, rows.length - 1), ArrowUp: Math.max(at - 1, 0), Home: 0, End: rows.length - 1 }[ev.key]
+      if (to === undefined) return
+      ev.preventDefault()
+      pick(rows[to].dataset.choose!)
+    })
+    // ⌘↵ presses Record answer in the form it's typed in, so an empty form says what's missing, as a click does.
+    if (port.journal) pane.addEventListener('keydown', ev => {
+      if (ev.key !== 'Enter' || !ev.metaKey || ev.shiftKey || ev.altKey || ev.ctrlKey) return
+      const form = (ev.target as Element).closest<HTMLFormElement>('form[data-answer]')
+      const send = form?.querySelector<HTMLButtonElement>('button[data-sitting-action=answer]:enabled')
+      if (!form || !send) return
+      ev.preventDefault()
+      send.click()
+    })
+    if (port.journal) {
+      entry.onclick = menu.onclick = crumb.onclick = () => go({ view: 'overview' })
+      rail.onclick = event => {
+        expand(rail, true)
+        const view = (event.target as Element).closest<HTMLElement>('[data-view]')?.dataset.view
+        void go(view === 'sitting' ? { view: 'sitting', chosen: place.chosen } : { view: view === 'review' ? 'review' : 'overview' })
+      }
+    }
+    return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false }
   }
   const accountAction = async (event: Event) => {
     const btn = (event.target as Element).closest<HTMLButtonElement>('button[data-account]')
@@ -1672,5 +2322,722 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     visible: () => !pane.hidden,
     focus: () => pane.focus(),
     inspecting: () => layer.open,
+    needsYou: undefined,
   }
+}
+
+// The crew in the rail, and each role's conversation in its own pane (design ledger:
+// crew-in-rail, crew-conversation, crew-permission-in-conversation, quit-with-crew-working).
+// The host holds every role's state; the pane shows its view and sends each press as it is
+// made, inside the press itself, so the preload can tie the request to that press.
+type CrewOutcome = { ok?: boolean; refused?: string } | false
+type CrewPort = {
+  structure?: StructurePort
+  read(): Promise<CrewView>
+  act(request: Record<string, string | number>): Promise<CrewOutcome>
+  quit(): Promise<unknown>
+  changed(fn: () => void): () => void
+}
+function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
+  const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
+  if (!port) return
+  const get = (s: string) => root.querySelector<HTMLElement>(s)!
+  const home = get('.private'), page = get('.page'), main = get('main'), path = get('.current'),
+    tree = get('nav [role=tree]'), crumb = get('[data-crumb]'), gap = get('[data-crumb-gap]')
+  const pane = document.createElement('section')
+  pane.className = 'crew'
+  pane.hidden = true
+  pane.tabIndex = -1
+  main.append(pane)
+  const label = document.createElement('li')
+  label.setAttribute('role', 'none')
+  label.setAttribute('aria-hidden', 'true')
+  label.dataset.railLabel = ''
+  label.id = 'rail-crew'
+  label.textContent = 'Crew'
+  label.hidden = true
+  const empty = document.createElement('li')
+  empty.setAttribute('role', 'none')
+  empty.dataset.crewRailEmpty = ''
+  empty.hidden = true
+  tree.append(label, empty)
+  const chart = port.structure ? crewChart(port.structure, () => view, name => void visit(name)) : undefined
+  if (chart) {
+    const entry = document.createElement('li')
+    entry.className = 'nav'
+    entry.setAttribute('role', 'treeitem')
+
+    entry.tabIndex = -1
+    entry.dataset.crewChart = ''
+    entry.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M12 8v4H5v4m7-4h7v4"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg><span>Org chart</span>'
+    entry.onclick = () => void visit('@chart')
+    label.after(entry)
+  }
+  // Breadcrumb for role conversations.
+  const where = document.createElement('span')
+  where.dataset.crewCrumb = ''
+  where.hidden = true
+  where.innerHTML = 'Crew<span aria-hidden="true">/</span>'
+  path.before(where)
+  let view: CrewView = { state: 'loading', roles: [] }
+  let chosen: string | undefined
+  // What the owner left on each role's page: unsent words, the source disclosure, where
+  // the page was scrolled, and what became of the last press.
+  const rows = new Map<string, HTMLLIElement>()
+  // edits counts each change typed into a role's composer, so a late reply
+  // clears only words left as they were sent, even ones typed the same again.
+  const drafts = new Map<string, string>(), edits = new Map<string, number>(), opened = new Set<string>(), scrolled = new Map<string, number>(), said = new Map<string, string>()
+  // An answer pressed: focus follows its card to the outcome.
+  let answered: { id: string; behavior: string } | undefined
+  // A control that had focus and is disabled for now: focus returns when it can take it.
+  let paused: string | undefined
+  const role = (name = chosen) => view.roles.find(r => r.name === name)
+
+  function paintRail() {
+    label.hidden = view.state === 'loading'
+    const none = crewRailEmpty(view)
+    empty.hidden = !none
+    empty.textContent = none ?? ''
+    for (const [name, li] of rows) if (!role(name)) { li.remove(); rows.delete(name) }
+    let after: Element = empty
+    for (const r of view.roles) {
+      let li = rows.get(r.name)
+      if (!li) {
+        li = document.createElement('li')
+        li.className = 'nav'
+        li.setAttribute('role', 'treeitem')
+        li.tabIndex = -1
+        li.dataset.crewRail = r.name
+        li.setAttribute('aria-describedby', 'rail-crew')
+        li.onclick = () => void visit(r.name)
+        rows.set(r.name, li)
+      }
+      const html = crewRailRow(r)
+      if (li.innerHTML !== html) li.innerHTML = html
+      li.dataset.status = r.status
+      li.toggleAttribute('data-working-now', view.state === 'ready' && working(r))
+      if (after.nextElementSibling !== li) after.after(li)
+      after = li
+    }
+    if (!pane.hidden) mark()
+    rove(tree)
+  }
+
+  // Redraws the page in place: a part whose markup is unchanged stays the same node, so
+  // focus, a half-typed word and what a screen reader has already read all survive.
+  // Home's part of the crew: First mate's state and composer, and the rest as rows. The
+  // composer is there only while Home is, so a role never has two in the document.
+  const mateHost = home.querySelector<HTMLElement>('[data-home-mate]'), ask = home.querySelector<HTMLElement>('[data-home-ask]'),
+    strip = home.querySelector<HTMLElement>('[data-home-crew]')
+  const painted = new Map<HTMLElement, string>()
+  function paintHome() {
+    if (!mateHost || !ask || !strip) return
+    for (const [el, html] of [[mateHost, crewHomeMate(view)], [strip, crewHomeStrip(view)]] as const) {
+      if (painted.get(el) === html) continue
+      const id = el.contains(document.activeElement) ? document.activeElement!.id : ''
+      painted.set(el, html)
+      el.innerHTML = html
+      el.hidden = !html
+      if (id) document.getElementById(id)?.focus({ preventScroll: true })
+    }
+    const mate = role(firstMate), prev = ask.firstElementChild
+    if (home.hidden || !pane.hidden || !mate || mate.status === 'nobody') return ask.replaceChildren()
+    const next = document.createElement('div')
+    next.innerHTML = crewComposer(mate, said.get(firstMate) ?? '')
+    if (prev) return compose(prev, next.firstElementChild!)
+    next.querySelector('textarea')!.value = drafts.get(firstMate) ?? ''
+    ask.append(next.firstElementChild!)
+  }
+  function render() {
+    if (pane.hidden) return
+    const r = role()
+    if (chosen === '@chart' && chart) {
+      if (!pane.contains(chart.page)) { pane.append(chart.page); chart.load() }
+      chart.refresh()
+      return
+    }
+    const moved = origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
+      r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
+    const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(r.name)) : crewEmptyHTML(view)
+    const t = document.createElement('template')
+    t.innerHTML = html
+    const next = t.content.firstElementChild!
+    if (origin) {
+      const back = document.createElement('button')
+      back.type = 'button'
+      back.dataset.crewReturn = ''
+      back.textContent = '‹ ' + origin.title
+      next.prepend(back)
+    }
+    const prev = pane.firstElementChild
+    const at = main.scrollTop, bottom = at + main.clientHeight >= main.scrollHeight - 4
+    const focusKey = document.activeElement === document.body ? paused : keyOf(document.activeElement)
+    paused = undefined
+    if (!prev || prev.getAttribute('data-crew-page') !== next.getAttribute('data-crew-page')) pane.replaceChildren(next)
+    else {
+      for (const a of ['data-status']) {
+        const v = next.getAttribute(a)
+        if (v === null) prev.removeAttribute(a)
+        else prev.setAttribute(a, v)
+      }
+      morph(prev, next)
+    }
+    const field = pane.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
+    if (field && r) {
+      if (origin) field.dataset.conversation = String(origin.conversation)
+      const draft = drafts.get(draftKey(r.name)) ?? (origin && r.name === firstMate ?
+        'For Voyage ' + origin.slug + ', what is in progress, what is blocked, and what needs my attention?' : '')
+      if (field.value !== draft && document.activeElement !== field) field.value = draft
+    }
+    if (bottom) main.scrollTop = main.scrollHeight
+    if (answered) {
+      const card = pane.querySelector(`[data-card-id="${CSS.escape(answered.id)}"]`)
+      const outcome = card?.querySelector<HTMLElement>('[data-card-outcome]')
+      // The press may come back before the card changes, so a card still waiting isn't settled.
+      const settled = !card || !/^(waiting|allowing|denying)$/.test(card.getAttribute('data-crew-card') ?? '')
+      if (outcome) { if (document.activeElement !== outcome) outcome.focus({ preventScroll: true }) }
+      else card?.querySelector<HTMLElement>(`[data-crew-behavior="${answered.behavior}"]`)?.focus({ preventScroll: true })
+      if (settled) answered = undefined
+    } else if (focusKey && !pane.contains(document.activeElement)) {
+      const el = pane.querySelector<HTMLElement>(focusKey)
+      if (el?.matches(':disabled')) paused = focusKey
+      else (el ?? pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane).focus({ preventScroll: true })
+    }
+    reveal(false)
+  }
+  // A waiting card's answers stay in view above the composer: when the card
+  // arrives, when the window changes size and when the role is shown again.
+  // Only the scroll moves; focus stays where it is.
+  let revealed = ''
+  function reveal(again: boolean) {
+    if (pane.hidden) return
+    const cards = pane.querySelectorAll<HTMLElement>('[data-crew-card=waiting]')
+    const card = cards[cards.length - 1]
+    if (!card) { revealed = ''; return }
+    const id = `${chosen} ${card.dataset.cardId}`
+    if (!again && id === revealed) return
+    revealed = id
+    const answers = (card.querySelector<HTMLElement>('[data-card-actions]') ?? card).getBoundingClientRect()
+    const composer = pane.querySelector<HTMLElement>('[data-crew-compose]')
+    const view = main.getBoundingClientRect()
+    const room = parseFloat(getComputedStyle(pane).getPropertyValue('--talk-space-12')) || 0
+    const floor = (composer ? composer.getBoundingClientRect().top : view.bottom) - room
+    // Up to the card's foot, as far as its answers stay in view; at least the answers.
+    const by = Math.max(answers.bottom - floor, Math.min(card.getBoundingClientRect().bottom - floor, answers.top - view.top - room))
+    if (by > 0) main.scrollTop += by
+    else if (answers.top < view.top + room) main.scrollTop -= view.top + room - answers.top
+  }
+  new ResizeObserver(() => reveal(true)).observe(main)
+  // Where focus is on the page, as a selector that finds the same control after a redraw.
+  function keyOf(el: Element | null): string | undefined {
+    if (!el || !pane.contains(el)) return undefined
+    if (el instanceof HTMLTextAreaElement) return '#' + CSS.escape(el.id)
+    if (el.matches('[data-crew-reviews] button')) return '[data-crew-reviews] button'
+    if (el instanceof HTMLButtonElement && el.dataset.crewAction)
+      return `button[data-crew-action="${el.dataset.crewAction}"]` + (el.dataset.crewId ? `[data-crew-id="${CSS.escape(el.dataset.crewId)}"]` : '')
+        + (el.dataset.crewBehavior ? `[data-crew-behavior="${el.dataset.crewBehavior}"]` : '')
+    if (el.matches('[data-crew-go]')) return '[data-crew-go]'
+    if (el.matches('summary')) return 'details[data-crew-source] > summary'
+    return 'h1[tabindex="-1"]'
+  }
+  // Replaces only the parts that changed: the page's sections, each line of the thread,
+  // and the composer's parts, keeping its field.
+  function morph(prev: Element, next: Element) {
+    const old = [...prev.children]
+    const sig = (el: Element) => el.tagName + ' ' + el.getAttributeNames().filter(a => a.startsWith('data-crew')).sort().join(' ')
+    const keep = [...next.children].map(n => {
+      const i = old.findIndex(o => sig(o) === sig(n))
+      if (i < 0) return n
+      const o = old.splice(i, 1)[0]
+      if (o.outerHTML === n.outerHTML) return o
+      if (n.matches('ol[data-crew-thread]')) { lines(o, n); return o }
+      if (n.matches('form[data-crew-compose]')) { compose(o, n); return o }
+      // A changed section goes; its new one takes the place below.
+      o.remove()
+      return n
+    })
+    for (const o of old) o.remove()
+    keep.forEach((el, i) => { if (prev.children[i] !== el) prev.insertBefore(el, prev.children[i] ?? null) })
+  }
+  function lines(prev: Element, next: Element) {
+    const old = [...prev.children], fresh = [...next.children]
+    fresh.forEach((n, i) => {
+      if (!old[i]) prev.append(n)
+      else if (old[i].outerHTML !== n.outerHTML) old[i].replaceWith(n)
+    })
+    for (const o of old.slice(fresh.length)) o.remove()
+  }
+  function compose(prev: Element, next: Element) {
+    const field = prev.querySelector('textarea')!, nf = next.querySelector('textarea')!
+    for (const a of ['placeholder', 'disabled']) {
+      const v = nf.getAttribute(a)
+      if (v === null) field.removeAttribute(a)
+      else if (field.getAttribute(a) !== v) field.setAttribute(a, v)
+    }
+    const send = prev.querySelector('button')!, ns = next.querySelector('button')!
+    if (send.outerHTML !== ns.outerHTML) send.replaceWith(ns)
+    const line = prev.querySelector('[data-crew-said]')!, nl = next.querySelector('[data-crew-said]')!
+    if (line.textContent !== nl.textContent) line.textContent = nl.textContent
+  }
+
+  // The rail and the top row say which role is shown.
+  function mark() {
+    const r = role()
+    path.removeAttribute('data-word')
+    path.textContent = r?.title ?? 'Crew'
+    crumb.hidden = gap.hidden = true
+    where.hidden = !r
+    for (const el of root.querySelectorAll('[data-place],[data-link],nav [role=treeitem][aria-current]')) el.removeAttribute('aria-current')
+    if (chosen === '@chart') tree.querySelector('[data-crew-chart]')?.setAttribute('aria-current', 'page')
+    rows.get(chosen ?? '')?.setAttribute('aria-current', 'page')
+  }
+  type Origin = { title: string; slug: string; conversation: number; back: () => void }
+  let origin: Origin | undefined
+  const draftKey = (name: string) => !pane.hidden && origin ? JSON.stringify([name, origin.slug, origin.conversation]) : name
+  async function contact(name: string, slug: string, title: string, back: () => void) {
+    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) return
+    const recipient = role(name)
+    const valid = () => view.state === 'ready' && recipient && role(name) === recipient &&
+      view.roles.filter(r => r.name === name).length === 1 && recipient.running && recipient.holding &&
+      recipient.assignment && typeof recipient.assignment === 'object' && !recipient.notice && !recipient.unavailable
+    if (!valid() || !recipient || !Number.isSafeInteger(recipient.conversation)) return
+    await visit(name, { title, slug, conversation: recipient.conversation!, back })
+    if (!valid() || pane.hidden || chosen !== name || origin?.back !== back) return
+    const field = pane.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
+    if (!field || field.disabled) return
+    field.focus()
+  }
+  async function visit(name: string, from?: Origin, expected?: number) {
+    get('#destinations').hidden = true
+    get('.ship').setAttribute('aria-expanded', 'false')
+    if (!(await canLeave())) return
+    if (expected !== undefined && (view.state !== 'ready' || role(name)?.conversation !== expected ||
+        !role(name)?.holding || view.roles.filter(r => r.name === name).length !== 1)) {
+      const back = pane.querySelector<HTMLButtonElement>('[data-crew-return]')
+      if (back) back.textContent = 'Original First mate unavailable'
+      return
+    }
+    if (!pane.hidden && chosen) scrolled.set(chosen, main.scrollTop)
+    journey?.leave()
+    origin = from
+    chosen = name
+    home.hidden = page.hidden = true
+    pane.hidden = false
+    pane.replaceChildren()
+    paintHome()
+    render()
+    mark()
+    rove(tree)
+    main.scrollTop = scrolled.get(name) ?? (name === '@chart' ? 0 : main.scrollHeight)
+    reveal(true)
+    pane.querySelector<HTMLElement>('h1[tabindex="-1"]')?.focus({ preventScroll: true })
+  }
+  function leave() {
+    if (pane.hidden) return
+    if (chosen) scrolled.set(chosen, main.scrollTop)
+    pane.hidden = true
+    pane.replaceChildren()
+    where.hidden = true
+    tree.querySelector('[data-crew-chart]')?.removeAttribute('aria-current')
+    for (const li of rows.values()) li.removeAttribute('aria-current')
+    rove(tree)
+  }
+  // Another page shown, by any route, puts the crew away.
+  const others = [home, page, ...(root.querySelector('section.journey') ? [get('section.journey')] : [])]
+  const away = new MutationObserver(() => {
+    if (!pane.hidden && others.some(el => !el.hidden)) leave()
+    paintHome()
+  })
+  for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
+
+  function sent(name: string, out: CrewOutcome) {
+    const title = role(name)?.title ?? 'The role'
+    if (out && out.ok) return said.delete(name)
+    const why = out ? out.refused : undefined
+    said.set(name, why === 'state' ? `Not sent. ${title} isn't ready for a message.`
+      : why === 'identity' ? `Not sent. The Engine didn't confirm this session holds ${title}.`
+      : why === 'closed' ? `Not sent. ${title}'s session closed.` : 'Not sent. Try again.')
+  }
+  // Each press goes out inside the press, so the preload sees the press that made it.
+  function send(field: HTMLTextAreaElement) {
+    const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
+    if (!text.trim()) return
+    const target = pane.contains(field) ? origin : undefined
+    const task = port!.act({ action: 'send', role: name, text, ...(target ? { conversation: target.conversation } : {}) })
+    said.delete(name)
+    void task.then(out => {
+      if (key === draftKey(name)) sent(name, out)
+      // Only the words that went: any typed meanwhile, here or after a switch
+      // of role, stay in the field and the draft, even if they read the same.
+      if (out && out.ok && (edits.get(key) ?? 0) === edit) {
+        drafts.set(key, '')
+        if (key !== draftKey(name)) return
+        const now = main.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
+        if (now) now.value = ''
+      }
+      render()
+      paintHome()
+    }, () => { sent(name, false); render(); paintHome() })
+  }
+  pane.addEventListener('click', ev => {
+    const target = ev.target as Element
+    if (target.closest('[data-crew-return]')) return origin?.back()
+    const author = target.closest<HTMLButtonElement>('button[data-review-author]')
+    if (author && chosen === firstMate) {
+      const slug = author.dataset.reviewVoyage
+      if (!slug || role('engineer')?.conversation !== Number(author.dataset.reviewAuthor)) return
+      const previous = origin
+      const mate = role(firstMate)?.conversation
+      if (mate === undefined) return
+      return void contact('engineer', slug, 'First mate · ' + slug, () =>
+        void visit(firstMate, previous, mate))
+    }
+    const b = target.closest<HTMLButtonElement>('button[data-crew-action]')
+    if (!b || b.disabled) return
+    const { crewAction: action, crewRole: name, crewId: id, crewBehavior: behavior } = b.dataset
+    if (!action || !name) return
+    if (action === 'send') {
+      const field = pane.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
+      return field && send(field)
+    }
+    const request: Record<string, string> = { action, role: name }
+    if (id) request.id = id
+    if (behavior) request.behavior = behavior
+    const task = port.act(request)
+    if (action === 'answer' && id && behavior) answered = { id, behavior }
+    said.delete(name)
+    void task.then(out => {
+      // Refused, the card stays as it was, and focus with it.
+      if (action === 'answer' && !(out && typeof out === 'object' && 'ok' in out)) answered = undefined
+      if (out === false && action !== 'answer') said.set(name, "That didn't go through. Try again.")
+      render()
+    }, () => { if (action === 'answer') answered = undefined; said.set(name, "That didn't go through. Try again."); render() })
+  })
+  // Return sends; Shift-Return starts a new line.
+  strip?.parentElement!.addEventListener('click', ev => {
+    const b = (ev.target as Element).closest<HTMLButtonElement>('button:enabled')
+    if (b?.dataset.homeRole) return void visit(b.dataset.homeRole)
+    const field = b?.dataset.crewAction === 'send' && ask!.querySelector('textarea')
+    if (field) send(field)
+  })
+  const typed = (ev: KeyboardEvent) => {
+    // A held Return on Hide would go on to press the Show drawn in its place.
+    if (ev.repeat && (ev.target as Element).closest?.('[data-crew-reviews] button')) return ev.preventDefault()
+    const field = (ev.target as Element).closest?.('textarea[data-crew-composer]')
+    if (!(field instanceof HTMLTextAreaElement) || ev.key !== 'Enter' || ev.shiftKey || ev.isComposing || field.disabled) return
+    ev.preventDefault()
+    if (!ev.repeat) send(field)
+  }
+  const drafted = (ev: Event) => {
+    const field = ev.target
+    if (!(field instanceof HTMLTextAreaElement) || !field.dataset.crewComposer) return
+    const name = field.dataset.crewComposer
+    const key = draftKey(name)
+    drafts.set(key, field.value)
+    edits.set(key, (edits.get(key) ?? 0) + 1)
+  }
+  for (const el of ask ? [pane, ask] : [pane]) {
+    el.addEventListener('keydown', typed)
+    el.addEventListener('input', drafted)
+  }
+  pane.addEventListener('toggle', ev => {
+    const d = ev.target
+    if (!(d instanceof HTMLDetailsElement) || !chosen) return
+    if (d.open) opened.add(chosen)
+    else opened.delete(chosen)
+  }, true)
+
+  // Quitting with the crew busy: the sheet lists who a quit would stop, Cancel first.
+  const sheet = document.createElement('dialog')
+  sheet.className = 'crew-quit'
+  sheet.setAttribute('aria-labelledby', 'crew-quit-title')
+  sheet.setAttribute('aria-describedby', 'crew-quit-count')
+  root.append(sheet)
+  let opener: Element | null = null
+  sheet.addEventListener('click', ev => {
+    const target = ev.target as Element
+    if (target.closest('[data-crew-quit-cancel]')) return sheet.close()
+    const confirm = target.closest<HTMLButtonElement>('button[data-crew-quit-confirm]')
+    if (!confirm || confirm.disabled) return
+    const task = port.quit()
+    confirm.disabled = true
+    confirm.textContent = 'Stopping the crew…'
+    void task.then(out => {
+      if (out !== false) return
+      confirm.disabled = false
+      confirm.textContent = 'Stop crew and quit'
+    })
+  })
+  sheet.addEventListener('close', () => {
+    if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true })
+    opener = null
+  })
+  // Asked again while open (someone else got busy before the quit), the
+  // sheet lists who a quit would stop now and must be confirmed again.
+  async function quit() {
+    const now = await port!.read().catch(() => view)
+    view = now
+    paintRail()
+    if (!pane.hidden) render()
+    if (!sheet.open) opener = document.activeElement
+    sheet.innerHTML = crewQuitHTML(view.roles)
+    if (!sheet.open) sheet.showModal()
+    sheet.querySelector<HTMLElement>('[data-crew-quit-cancel]')!.focus()
+  }
+
+  // Reads overlap when changes come quickly; only the latest read is shown.
+  let reading = 0
+  async function refresh() {
+    const mine = ++reading
+    let next: CrewView
+    try { next = await port!.read() } catch { next = { state: 'unavailable', roles: view.roles } }
+    if (mine !== reading) return
+    // A failed bridge read can leave an old roster in memory. Keep local
+    // session controls available, but never present a cached assignment.
+    view = next.state === 'ready' ? next : { ...next, roles: next.roles.map(r => ({
+      ...r, assignment: 'unknown' as const, holding: undefined,
+      ...(['held', 'nobody', 'given', 'not-held'].includes(r.status)
+        ? { status: 'engine', notice: 'engine', unavailable: true } : {}),
+    })) }
+    sessionActivity(root, view)
+    paintRail()
+    render()
+    paintHome()
+  }
+  const off = port.changed(() => void refresh())
+  window.addEventListener('pagehide', () => off(), { once: true })
+  void refresh()
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, snapshot: () => view }
+}
+
+// Crew structure editor.
+
+// Main supplies the Ship and checks the proposed edit against its own snapshot.
+// An uncertain result never triggers another write from this page.
+type StructurePort = {
+  read(): Promise<Chart>
+  save(change: Change): Promise<{ state: 'saved'; chart: Chart } | { state: 'conflict' | 'cancelled' | 'unknown' }>
+}
+
+function crewChart(port: StructurePort, roster: () => CrewView, visit: (name: string) => void) {
+  const page = document.createElement('div')
+  page.dataset.orgChart = ''
+  page.innerHTML = '<div data-chart-top><h1 tabindex="-1">Crew</h1><span></span></div><p data-chart-summary></p><section></section>' +
+    '<dialog aria-labelledby="edit-title"><button type="button">Close</button><p></p><section></section></dialog>'
+  const modal = page.querySelector('dialog')!, body = page.querySelector('section')!
+  const close = modal.querySelector('button')!, status = page.querySelector('p')!, feedback = modal.querySelector('p')!
+  let generation = 0, saving = false, dirty = false
+  function say(words: string) {
+    const current = modal.open ? feedback : status
+    for (const el of [feedback, status]) {
+      if (el === current) el.setAttribute('role', 'status')
+      else el.removeAttribute('role')
+    }
+    current.textContent = words
+  }
+  function refresh() {
+    const view = roster()
+    const counts = new Map<string, number>()
+    const nodes = page.querySelectorAll<HTMLElement>('[data-chart-role]')
+    for (const node of nodes) {
+      const matches = view.roles.filter(r => r.name === node.dataset.chartRole)
+      const r = view.state === 'ready' && matches.length === 1 ? matches[0] : undefined
+      const local = !!r?.holding && r.running && !r.notice && !r.unavailable
+      const work = local && working(r) && typeof r.assignment === 'object'
+      const state = node.querySelector<HTMLElement>('[data-roster-state]')!
+      const member = node.querySelector<HTMLElement>('[data-member]')!
+      const a = r?.assignment
+      const free = a === 'vacant'
+      const label = work ? 'Working' : free ? 'Vacant' : typeof a !== 'object' ? 'Unknown'
+        : local && r.status === 'waiting' ? 'Needs you' : local && r.status === 'idle' ? 'Idle' : 'Assigned'
+      counts.set(label, (counts.get(label) ?? 0) + 1)
+      if (state.textContent !== label) {
+        state.innerHTML = work ? '<span data-signal aria-hidden="true"><i></i><i></i><i></i></span>' : ''
+        state.append(label)
+        state.dataset.rosterState = label
+      }
+      member.textContent = typeof a === 'object' ? 'Held by ' + ([...new Set([a.harness, a.label])].filter(Boolean).join(' · ') || 'unnamed session') : ''
+      const action = node.querySelector<HTMLButtonElement>('[data-open-role]')!
+      action.disabled = !r
+      const words = free ? 'Set up role' : local && a && typeof a === 'object' ? 'Message' : 'View role'
+      action.textContent = words + ' ›'
+      action.setAttribute('aria-label', words + ' · ' + node.querySelector('strong')!.textContent)
+      const current = node.querySelector<HTMLElement>('[data-activity]')!
+      const tool = work && r.thread.find(i => i.kind === 'tool' && i.running)
+      const task = tool && tool.kind === 'tool' && tool.name
+      current.textContent = task === 'Read' ? 'Reading a file' : task === 'Edit' ? 'Editing a file'
+        : task === 'Bash' ? 'Running a command' : task === 'Grep' ? 'Searching code' : ''
+      current.hidden = !current.textContent
+    }
+    page.querySelector('[data-chart-top] span')!.textContent =
+      ['Needs you', 'Working', 'Idle', 'Assigned', 'Vacant', 'Unknown'].filter(k => counts.has(k))
+        .map(k => counts.get(k) + ' ' + k.toLowerCase()).join(' · ')
+  }
+  function button(label: string, run: () => void) {
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.textContent = label
+    b.onclick = run
+    return b
+  }
+  function discard() {
+    return !saving && (!dirty || window.confirm('Discard your changes to this role?'))
+  }
+  close.onclick = () => { if (discard()) modal.close() }
+  modal.oncancel = e => { if (!discard()) e.preventDefault() }
+  modal.onclose = () => { dirty = false }
+
+  function display(chart: Chart, role: Role) {
+    const titles = new Set(chart.roles.map(r => r.title.trim().toLowerCase()))
+    return titles.size === chart.roles.length ? role.title : role.title + ' · @' + role.name
+  }
+
+  function show(chart: Chart, selected?: string) {
+    dirty = false
+    if (modal.open) modal.close()
+    body.replaceChildren()
+    refresh()
+    const list = document.createElement('ul')
+    body.append(list)
+    if (!chart.roles.length) { say('This Ship has no registered roles.'); return }
+    const children = new Map<string, Role[]>()
+    for (const role of chart.roles) {
+      const key = role.reports_to ?? ''
+      if (!children.has(key)) children.set(key, [])
+      children.get(key)!.push(role)
+    }
+    const queue = [{ id: '', list }]
+    for (const group of queue) for (const role of children.get(group.id) ?? []) {
+      const item = document.createElement('li'), card = document.createElement('div')
+      card.dataset.chartRole = role.name
+      const name = document.createElement('div')
+      name.dataset.chartPerson = ''
+      name.innerHTML = face({ name: role.name, title: role.title, status: '', thread: [] }, 'page')
+      const title = document.createElement('strong')
+      title.textContent = display(chart, role)
+      name.append(title)
+      const edit = button('Edit', () => editor(chart, role))
+      edit.setAttribute('aria-label', 'Edit ' + display(chart, role))
+      const row = document.createElement('div')
+      row.append(name, edit)
+      card.append(row)
+      const parent = chart.roles.find(r => r.id === role.reports_to)
+      if (parent) {
+        const link = button('Reports to ' + display(chart, parent), () => editor(chart, role))
+        link.dataset.reportsTo = ''
+        link.setAttribute('aria-label', display(chart, role) + ' reports to ' + display(chart, parent) + '. Change supervisor')
+        card.append(link)
+      }
+      const words = document.createElement('p')
+      words.textContent = role.responsibilities || 'No responsibilities set'
+      const line = document.createElement('div')
+      line.dataset.holderLine = ''
+      line.innerHTML = '<span data-roster-state></span><bdi data-member></bdi>'
+      const action = button('', () => visit(role.name))
+      action.dataset.openRole = ''
+      const activity = document.createElement('span')
+      activity.dataset.activity = ''
+      const tools = document.createElement('div')
+      tools.append(activity, action)
+      card.append(words, line, tools)
+      item.append(card)
+      group.list.append(item)
+      if (selected === role.id) edit.focus()
+      if (children.has(role.id)) {
+        const nested = document.createElement('ul')
+        const count = children.get(role.id)!.length
+        if (!group.id && count >= 2 && count <= 3) nested.dataset.reports = String(count)
+        nested.setAttribute('aria-label', 'Reports to ' + display(chart, role))
+        item.append(nested)
+        queue.push({ id: role.id, list: nested })
+      }
+    }
+    refresh()
+  }
+
+  function editor(chart: Chart, role: Role) {
+    const body = modal.querySelector('section')!
+    modal.showModal()
+    body.innerHTML = '<h3 id="edit-title"></h3><label>Reports to<select></select></label>' +
+      '<label>Responsibilities<textarea rows="5"></textarea></label>' +
+      '<p>Reporting lines do not change permissions.</p><footer data-crew-actions></footer>'
+    body.querySelector('h3')!.textContent = display(chart, role)
+    const parent = body.querySelector('select')!, words = body.querySelector('textarea')!
+    const footer = body.querySelector('footer')!
+    const excluded = descendants(chart, role.id)
+    parent.add(new Option('No supervisor', ''))
+    for (const r of chart.roles) if (!excluded.has(r.id)) parent.add(new Option(display(chart, r), r.id))
+    parent.value = role.reports_to ?? ''
+    words.value = role.responsibilities ?? ''
+    say('')
+    parent.focus({ preventScroll: true })
+    modal.scrollTop = 0
+    const back = button('Cancel', () => { if (discard()) { say(''); show(chart, role.id) } })
+    let uncertain = false
+    const save = button('Save changes', async () => {
+      if (saving || uncertain || !dirty) return
+      const change = proposal()
+      if (!change) return
+      saving = true
+      close.disabled = back.disabled = save.disabled = parent.disabled = words.disabled = true
+      say('Saving…')
+      let result: Awaited<ReturnType<StructurePort['save']>>
+      try { result = await port.save(change) } catch { result = { state: 'unknown' } }
+      saving = false
+      close.disabled = back.disabled = parent.disabled = words.disabled = false
+      if (result?.state === 'saved' && confirmed(change, result.chart)) {
+        show(result.chart, role.id)
+        say('Changes to ' + display(result.chart, role) + ' saved.')
+        const message = status.textContent
+        window.setTimeout(() => { if (status.textContent === message) status.textContent = '' }, 3500)
+      } else if (result?.state === 'cancelled') {
+        save.disabled = false
+        say('Changes were not saved.')
+      } else {
+        uncertain = true
+        say((result?.state === 'conflict' ? 'The crew changed while you were editing.' : 'Couldn’t confirm the save.') +
+          ' Copy any changes you want to keep before reloading.')
+        words.readOnly = true
+        parent.disabled = true
+        back.remove()
+        save.replaceWith(button('Reload crew', () => { if (discard()) void load() }))
+        words.focus({ preventScroll: true })
+        modal.scrollTop = 0
+      }
+    })
+    function proposal() {
+      try { return editRole(chart, role.id, parent.value, words.value) }
+      catch { say('Use plain text up to 1,024 bytes and a valid supervisor.'); return }
+    }
+    function changed() {
+      if (saving || uncertain) return
+      dirty = parent.value !== (role.reports_to ?? '') || words.value !== (role.responsibilities ?? '')
+      say('')
+      save.disabled = !dirty || !proposal()
+    }
+    parent.onchange = words.oninput = changed
+    save.disabled = true
+    save.dataset.saveStructure = role.id
+    save.dataset.revision = String(chart.revision)
+    save.className = 'primary'
+    footer.append(back, save)
+  }
+
+  async function load() {
+    const mine = ++generation
+    if (modal.open) modal.close()
+    dirty = false
+    body.replaceChildren()
+    say('Reading the crew…')
+    try {
+      const chart = await port.read()
+      if (!validateChart(chart)) throw Error()
+      if (generation === mine && page.isConnected) { say(''); show(chart) }
+    } catch {
+      if (generation !== mine || !page.isConnected) return
+      say('Couldn’t verify the crew structure.')
+      body.append(button('Try again', load))
+    }
+  }
+  return { page, load, refresh }
 }

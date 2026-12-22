@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000007","model":"example-model","permissionMode":"default"}
+{"type":"control_response","response":{"subtype":"success","request_id":"init-1","response":{"account":{"email":"CANARY-fm-5e1d@example.invalid","organization":"CANARY-fm-5e1d Org"},"stored_login_organization_uuid":"CANARY-fm-5e1d-org","pid":1}}}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1,"session_id":"00000000-0000-4000-8000-000000000007"}

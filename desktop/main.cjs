@@ -115,6 +115,27 @@ async function start(root) {
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
+  const journal = pkg.buildPlan?.journal
+  let crewHost
+  if (journal) {
+    try {
+      // Compiled in by the packager. Null means a build without the native bridge.
+      // Read before the crew check, so a build with pins cannot open without its crew.
+      const pins = require('./crew-pins.cjs')
+      if (pins !== null) {
+        if (!app.isPackaged || __dirname !== join(process.resourcesPath, 'app.asar')) throw Error('Packaged desktop required')
+        require('./crew-runtime.cjs').supplyOffline(pins)
+      }
+      if (journal.crew) {
+        require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
+        crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm())
+      }
+    } catch (error) {
+      if (!silent) await dialog.showMessageBox(require('./crew-startup.cjs').refusal(error))
+      app.exit(1)
+      return
+    }
+  }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast)
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
@@ -227,32 +248,12 @@ async function start(root) {
     if (!silent) win.show()
     else win.rendered = true
   })
-  let closing = false
-  async function close(list, quit) {
-    if (closing) return
-    closing = true
-    try {
-      const ready = await Promise.all(
-        list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
-      )
-      if (ready.every(Boolean)) {
-        await voyage?.close()
-        for (const v of list) BrowserWindow.fromWebContents(v)?.destroy()
-        if (quit || !views.size) {
-          await work?.close?.()
-          await chat?.close()
-          app.exit(0)
-        }
-      }
-    } catch {
-      app.exit(1)
-    } finally {
-      closing = false
-      for (const v of views) v.send('menu', 'resume')
-    }
-  }
+  const closing = require('./closing.cjs').closer({
+    app, views, windowOf: (v) => BrowserWindow.fromWebContents(v), crew: crewHost, voyage, work, chat,
+  })
+  const close = closing.close
   function windowForDraft() {
-    if (views.size >= (codex || work || journey ? 1 : 2) || closing) return
+    if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return
     const win = new BrowserWindow({
       show: false,
       focusable: !silent,
@@ -264,7 +265,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view'] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost?.hasStructure ? ['--crew-structure'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -313,6 +314,10 @@ async function start(root) {
           ],
         },
         { role: 'editMenu' },
+        ...(crewHost?.menu ? [crewHost.menu(() => {
+          const win = BrowserWindow.getFocusedWindow()
+          if (!closing.closing && win && views.has(win.webContents) && win.webContents.getURL() === url) return win
+        }, () => voyage?.reviewVoyage?.())] : []),
         {
           label: 'View',
           submenu: model.commands.map((id) =>
@@ -331,7 +336,7 @@ async function start(root) {
     void close([...views], true)
   })
   app.on('window-all-closed', () => {
-    if (!closing) void Promise.resolve(voyage?.close() ?? work?.close?.() ?? chat?.close()).then(() => app.exit(0), () => app.exit(1))
+    if (!closing.closing) void Promise.all([crewHost?.close(), voyage?.close() ?? work?.close?.() ?? chat?.close()]).then(() => app.exit(0), () => app.exit(1))
   })
   if (!silent)
     app.on('activate', () => {

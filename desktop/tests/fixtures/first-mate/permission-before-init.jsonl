@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"req-example-6","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"true"}}}
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000006","model":"example-model","permissionMode":"default","cwd":"/work/example","tools":["Bash"],"uuid":"u-0501"}

@@ -1,0 +1,140 @@
+'use strict'
+// node --test desktop/tests/missions.cjs. The rail's Missions group the Voyages the Engine
+// lists by the scope it recorded, and say nothing it didn't record.
+const { test, after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+
+const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'missions-')))
+after(() => fs.rmSync(base, { recursive: true, force: true }))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck', '--outDir', base,
+  'workspace/components/missions.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const { missionOf, grouped, missionHTML, missionBack, missionRail, shownMission } = require(join(base, 'components/missions.js'))
+const { homeHTML, when } = require(join(base, 'components/journal.js'))
+
+const early = '2026-12-10T09:00:00Z', late = '2026-12-16T21:30:00Z'
+const v = (slug, scope, more = {}) => ({ slug, title: 'Voyage ' + slug, status: 'open', recorded: early, ...(scope === undefined ? {} : { scope }), ...more })
+const ready = (voyages, slug = voyages[0].slug, more = {}) => ({ state: 'ready', read: late, voyage: { slug, title: 'Voyage ' + slug, status: 'open', recorded: early },
+  steps: [], decisions: [], decided: [], omitted: 0, partial: false, voyages, ...more })
+const words = html => html.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+
+test('only the Engine\'s own Mission scope names a Mission', () => {
+  assert.equal(missionOf('mission:operator-loop'), 'operator-loop')
+  assert.equal(missionOf('mission:' + 'a'.repeat(64)), 'a'.repeat(64))
+  for (const bad of [undefined, '', 'ship', 'mission', 'mission:', 'mission:-a', 'mission:A', 'mission:a b', 'mission:a\n', 'mission:a:b', ' mission:a',
+    'mission:a/b', 'Mission:a', 'mission:' + 'a'.repeat(65), 'mission:\u0430']) assert.equal(missionOf(bad), undefined, JSON.stringify(bad))
+})
+
+test('mixed scopes: each Voyage is in exactly one group, by exact ID, in the list\'s order', () => {
+  const all = [v('a', 'mission:loop'), v('b', 'ship'), v('c', 'mission:loop-2'), v('d', 'fleet:x'), v('e', 'mission:loop'), v('f'), v('g', 'ship')]
+  const g = grouped(all)
+  assert.deepEqual([...g.missions].map(([id, list]) => [id, list.map(x => x.slug)]), [['loop', ['a', 'e']], ['loop-2', ['c']]])
+  assert.deepEqual(g.ship.map(x => x.slug), ['b', 'g'])
+  assert.deepEqual(g.other.map(x => x.slug), ['d', 'f'])
+})
+
+test('IDs that are property names elsewhere are only IDs', () => {
+  const g = grouped([v('a', 'mission:constructor'), v('b', 'mission:valueof'), v('c', 'mission:constructor')])
+  assert.deepEqual([...g.missions].map(([id, list]) => [id, list.length]), [['constructor', 2], ['valueof', 1]])
+})
+
+test('a Mission\'s page lists only its Voyages, with only the state recorded', () => {
+  const all = [v('a', 'mission:loop', { started: true }), v('b', 'mission:loop', { started: false }), v('c', 'mission:loop'), v('d', 'mission:loop', { status: 'held' }),
+    v('e', 'mission:loop', { status: 'new-word' }), v('x', 'ship'), v('y', 'mission:loop-2'), v('z')]
+  const html = missionHTML(ready(all, 'x'), 'loop')
+  const rows = html.split('<button').filter(x => x.includes('data-slug')).map(x => words('<button' + x))
+  const at = `Last recorded ${when(early)}`
+  assert.deepEqual(rows.map(r => r.replace(/ <.*$/, '')), [`Voyage a Running · ${at}`, `Voyage b Not started · ${at}`, `Voyage c ${at}`, `Voyage d On hold · ${at}`, `Voyage e Unknown · ${at}`])
+  assert.doesNotMatch(html, /aria-current/)
+  assert.doesNotMatch(words(html), /next|progress|health|%|wait/i)
+})
+
+test('what waits on the owner is said only in the Mission of the Voyage shown', () => {
+  const all = [v('a', 'mission:loop'), v('b', 'mission:solo')]
+  const asks = ready(all, 'a', { decisions: [{ entry: 've_1', question: 'Q?', options: [], waiting: 'owner', level: 'recorded' }] })
+  assert.match(missionHTML(asks, 'loop'), /1 question waits on you in Voyage a/)
+  assert.match(missionHTML(asks, 'loop'), /data-slug="a" aria-current="true"/)
+  assert.doesNotMatch(missionHTML(asks, 'solo'), /waits on you/)
+})
+
+test('a Mission gone from the list, a list not read and a lost connection each say so', () => {
+  assert.match(missionHTML(ready([v('a', 'ship')]), 'loop'), /No Voyages recorded in this Mission\./)
+  assert.match(missionHTML(null, 'loop'), /role="status">Reading the journal…/)
+  const down = missionHTML({ state: 'unreachable' }, 'loop')
+  assert.match(down, /role="status">Engine not answering/)
+  assert.doesNotMatch(down, /No Voyages recorded/)
+  const lost = missionHTML(ready([v('a', 'mission:loop')], 'a', { lost: 'unreachable' }), 'loop')
+  assert.match(lost, /role="status">Connection lost · As of/)
+  assert.match(lost, /data-slug="a"/)
+})
+
+test('hostile titles, slugs and scopes are only text', () => {
+  const x = '"><img src=x onerror=alert(1)>'
+  const all = [v(x, 'mission:loop', { title: x }), v('b' + x, x, { title: x })]
+  for (const html of [missionHTML(ready(all, x), 'loop'), missionRail(x, true), missionBack(x), missionHTML(null, x), homeHTML(ready(all, x), x)])
+    assert.doesNotMatch(html, /<img|"">/)
+})
+
+test('the way back from a Voyage is only to a Mission recorded for the one shown', () => {
+  const all = [v('a', 'mission:loop'), v('b', 'ship'), v('c')]
+  assert.equal(shownMission(ready(all, 'a')), 'loop')
+  assert.equal(shownMission(ready(all, 'b')), undefined)
+  assert.equal(shownMission(ready(all, 'c')), undefined)
+  assert.equal(shownMission({ ...ready(all, 'a'), voyages: undefined }), undefined)
+  assert.equal(shownMission(null), undefined)
+  assert.match(missionBack('loop'), /data-mission="loop"/)
+})
+
+test('a Mission\'s rail row is its ID, and says what waits only when something does', () => {
+  assert.equal(words(missionRail('operator-loop', false)), 'operator-loop')
+  assert.equal(words(missionRail('operator-loop', true)), 'operator-loop , Needs you')
+  assert(!missionRail('operator-loop', false).includes('data-rail-waits'))
+  assert(!missionRail('<img src=x>', true).includes('<img'))
+})
+
+const holder = { role: 'crew:engineer', provider: 'claude' }
+const step = (id, status, more = {}) => ({ id, title: 'Step ' + id, status, order: 1, ...more })
+
+test('Home shows the Voyage read and its Mission, and leaves out what isn\'t recorded', () => {
+  const html = homeHTML(ready([v('a', 'mission:operator-loop')]), 'operator-loop')
+  assert.match(html, /data-mission="operator-loop"/)
+  assert.equal(words(html), 'operator-loop Voyage a Open Voyage Nothing needs you in this Voyage.')
+  assert(!/data-home-needs|data-home-underway|blockquote/.test(html))
+  assert.match(html, /id="home-continue" data-home-continue/)
+})
+
+test('Home lists each question once with one primary action, and each step once with its assigned holder', () => {
+  const html = homeHTML(ready([v('a', 'ship')], 'a', {
+    decisions: [{ entry: 'd1', question: 'Keep <b>it</b>?', recommendation: 'Yes', waiting: 'owner', options: [], at: early }, { entry: 'd2', question: 'And this?', waiting: 'owner', options: [], at: early }],
+    steps: [step('s1', 'running', { assignment: { entry: 'a1', holder, checks: [] } }), step('s2', 'running'), step('s3', 'done', { assignment: { entry: 'a3', holder, checks: [] } })],
+  }))
+  assert.equal(html.match(/data-open-sitting=/g).length, 2)
+  assert.equal(html.match(/class="primary"/g).length, 1)
+  assert.match(html, /Keep &lt;b&gt;it&lt;\/b&gt;\?/)
+  assert.deepEqual([...html.matchAll(/data-route-step="([^"]+)"/g)].map(m => m[1]), ['s1','s2','s3'])
+  assert(!html.includes('Nothing needs you'))
+})
+
+test('Home gives another Voyage its oldest question when read, and its count when not', () => {
+  const other = more => homeHTML(ready([v('a', 'ship'), { ...v('b', 'ship'), waiting: 1, ...more }], 'a'))
+  assert.match(words(other({})), /Voyage b 1 decision Open/)
+  assert.match(other({}), /aria-describedby="need-ask-b"/)
+  const html = other({ oldest: { question: 'Keep <b>it</b>?', recommendation: 'Yes <i>' } })
+  assert.match(html, /Keep &lt;b&gt;it&lt;\/b&gt;\?/)
+  assert.doesNotMatch(html, /Recommended:|Yes &lt;i&gt;/)
+  assert.match(html, /id="need-voyage-b"[^>]*aria-describedby="need-ask-b"/)
+  assert(!/data-open-sitting|Oldest:/.test(html))
+  assert.match(words(other({ waiting: 3, oldest: { question: 'Which?' } })), /Oldest: Which\? Voyage b · 3 decisions Open/)
+  assert(!other({ oldest: { question: 'Which?' } }).includes('Recommended'))
+})
+
+test('Home says a list not read or a lost Engine, and doesn\'t claim nothing is waiting', () => {
+  for (const view of [null, { state: 'unreachable' }, ready([v('a', 'ship')], 'a', { lost: true })]) {
+    const html = homeHTML(view)
+    assert.match(html, /role="status"/)
+    assert(!html.includes('Nothing needs you'))
+  }
+})

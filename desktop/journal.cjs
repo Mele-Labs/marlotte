@@ -76,9 +76,14 @@ function send(binding, op, input) {
 function summary(v) {
   need(text(v.voyage, 64) && text(v.title, 1024) && maybe(v.goal, 4096) && text(v.scope, 128) &&
     ['open', 'held', 'done', 'archived'].includes(v.status) && LEVELS.includes(v.level) &&
-    Number.isSafeInteger(v.through) && text(v.last_recorded_at, 64))
+    Number.isSafeInteger(v.through) && text(v.last_recorded_at, 64) &&
+    (v.waiting === undefined || (Number.isInteger(v.waiting) && v.waiting >= 0 && v.waiting <= 0xffffffff)) &&
+    (v.started === undefined || typeof v.started === 'boolean'))
+  // `started` is optional until every Engine sends it; absent stays absent, never guessed.
   return { slug: v.voyage, title: v.title, goal: v.goal, scope: v.scope, status: v.status,
-    level: v.level, through: v.through, recorded: v.last_recorded_at }
+    ...(v.waiting === undefined ? {} : { waiting: v.waiting }),
+    level: v.level, through: v.through, recorded: v.last_recorded_at,
+    ...(v.started === undefined ? {} : { started: v.started }) }
 }
 
 function entry(x) {
@@ -168,8 +173,9 @@ function fold(voyage, brief, journal, check) {
     const accepted = latest('acceptance', a => a.assignment === id)
     if (accepted) need(text(accepted.body.accepted_by, 128) && text(accepted.body.judgment))
     return {
-      entry: id, step: b.step, holder: b.holder, branch: b.branch, ...source(x),
-      handback: back && { entry: back.id, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
+      entry: id, step: b.step, holder: b.holder, branch: b.branch, failed: outweighing(x), ...source(x),
+      ...({ changed: { changed: true }, unknown: { unknown: true } }[basis(x)]),
+      handback: back && { entry: back.id, seq: back.seq, outcome: back.body.outcome, claims: back.body.claims ?? [], commits: back.body.commits ?? [],
         refs: refs(back.refs, check), ...source(back),
         ...(returned ? { returned: { reason: returned.body.reason, ...source(returned) } } : {}) },
       checks,
@@ -180,24 +186,73 @@ function fold(voyage, brief, journal, check) {
   need(Array.isArray(brief.assignments) && Array.isArray(brief.decisions) && Array.isArray(brief.handbacks))
   const plan = brief.plan
   if (plan) need(text(plan.entry, 128) && Number.isSafeInteger(plan.revision) && Array.isArray(plan.steps) && plan.steps.length <= 256)
-  const open = new Map(brief.assignments.map(a => [a.step, a.entry]))
-  // A step whose assignment was accepted leaves the brief; its record stays.
-  const held = step => open.get(step) ?? latest('assignment', b => b.step === step)?.id
   const planEntry = plan && byId.get(plan.entry)
   const planned = planEntry?.body.steps ?? plan?.steps ?? []
   need(Array.isArray(planned) && planned.length <= 256)
+  // An assignment names only its step's ID, which a later plan can give another outcome or
+  // retire. What it was for is that step in the plan in force when it was recorded. No other
+  // plan, earlier or later, says.
+  const plans = journal.all.filter(x => x.kind === 'plan' && Array.isArray(x.body.steps))
+  const stepIn = (p, id) => p?.body.steps.find(s => s?.id === id)
+  const replacedAt = new Map()
+  for (const x of journal.all) if (x.supersedes && !replacedAt.has(x.supersedes)) replacedAt.set(x.supersedes, x.seq)
+  const assignedFor = x => stepIn(plans.filter(p => p.seq < x.seq && !(replacedAt.get(p.id) < x.seq))
+    .reduce((a, b) => a && a.body.revision > b.body.revision ? a : b, undefined), x.body.step)
+  // How an assignment stands to its step as the plan states it now, by outcome or, with none
+  // recorded, by title. `unknown` when the record can't say: nothing states what it was for,
+  // the newest entries weren't read, or only the brief's words are known, which it may have cut.
+  function basis(x) {
+    const now = planned.find(s => s?.id === x.body.step), was = assignedFor(x)
+    if (planEntry && !now) return 'retired'
+    if (!planEntry || journal.partial || !was) return 'unknown'
+    return (now.outcome ? was.outcome === now.outcome : !was.outcome && was.title === now.title) ? 'same' : 'changed'
+  }
+  const live = journal.all.filter(x => x.kind === 'assignment' && !superseded.has(x.id))
+  // The assignment that decides a step: the newest not known to be for an earlier outcome,
+  // or the newest of all. Whether an older one was checked, accepted or still waits on the
+  // owner says nothing about it. One the brief names whose entry wasn't read is newer still.
+  function deciding(step) {
+    const unread = brief.assignments.find(a => a.step === step && !byId.has(a.entry))
+    const all = live.filter(x => x.body.step === step)
+    return unread?.entry ?? (all.filter(x => ['same', 'unknown'].includes(basis(x))).at(-1) ?? all.at(-1))?.id
+  }
+  // The failed check that outweighs an assignment's newest independent pass: any newer
+  // failure, whoever ran it, of this work or of other work for the same step that isn't known
+  // to be for another outcome. An independent pass of the same assignment since then clears it.
+  function outweighing(x) {
+    const checks = a => journal.all.filter(v => v.kind === 'verification' && v.body.assignment === a.id && !superseded.has(v.id))
+    const passed = a => {
+      const own = [a.body.holder.role, who(latest('handback', h => h.assignment === a.id)?.caller ?? '')]
+      return checks(a).filter(v => v.body.exit_code === 0 && v.body.independent && ![v.body.run_by, who(v.caller)].some(r => own.includes(r))).at(-1)?.seq
+    }
+    const since = passed(x)
+    if (since === undefined) return undefined
+    const failure = live.filter(a => a.id === x.id || (a.body.step === x.body.step && ['same', 'unknown'].includes(basis(a))))
+      .flatMap(a => checks(a).filter(v => v.body.exit_code !== 0 && v.seq > Math.max(since, passed(a) ?? 0)))
+      .sort((a, b) => a.seq - b.seq).at(-1)
+    return failure && { ranBy: failure.body.run_by, other: failure.body.assignment !== x.id, ...source(failure) }
+  }
   const steps = planned.map(s => {
     need(text(s.id, 128) && text(s.title, 1024) && maybe(s.outcome, 4096) && maybe(s.role, 128) && list(s.needs, 64) &&
       ['waiting', 'queued', 'running', 'done', 'failed', 'held'].includes(s.status))
-    const id = held(s.id)
     return { id: s.id, title: s.title, outcome: s.outcome, role: s.role, status: s.status, ...source(planEntry),
-      assignment: id && assignment(id) }
+      assignment: assignment(deciding(s.id)) }
   })
+  // Assignments that decide no step above: the step was retired, changed or assigned again, or
+  // the brief left it out. Each keeps its record, and none counts toward a step. `step` is the
+  // plan's step it was for, whose page still offers its handback while that waits on the owner.
+  // A journal read in part may miss its acceptance, so then only the brief says it waits.
+  const shown = new Set(steps.map(s => s.assignment?.entry))
+  const earlier = live.filter(x => !shown.has(x.id))
+    .map(x => ({ title: assignedFor(x)?.title ?? x.body.step, retired: basis(x) === 'retired', assignment: assignment(x.id),
+      ...(steps.some(s => s.id === x.body.step) && (!journal.partial || brief.assignments.some(a => a.entry === x.id)) ? { step: x.body.step } : {}) }))
+    .reverse()
+  for (const x of earlier) need(text(x.title, 1024))
   const decisions = brief.decisions.map(d => {
     need(text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
     const x = byId.get(d.entry), whole = x?.body ?? {}
     need(maybe(whole.question, 4096) && maybe(whole.recommendation, 4096))
-    return { entry: d.entry, question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
+    return { entry: d.entry, ...(x ? { seq: x.seq } : {}), question: whole.question ?? d.question, recommendation: whole.recommendation ?? d.recommendation, waiting: d.waiting_on,
       options: Array.isArray(x?.body.options) ? x.body.options.filter(o => text(o, 1024)).slice(0, 16) : [], ...source(x) }
   })
   // The brief keeps open decisions only. What was decided stays in the journal.
@@ -215,7 +270,7 @@ function fold(voyage, brief, journal, check) {
   }
   const o = brief.omitted
   need(o && ['steps', 'assignments', 'decisions', 'handbacks'].every(k => Number.isSafeInteger(o[k])))
-  return { voyage, revision: plan?.revision, steps, decisions, decided, handoff,
+  return { voyage, revision: plan?.revision, steps, earlier, decisions, decided, handoff,
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 
@@ -228,7 +283,32 @@ async function choose(binding, slug = binding.voyage) {
   return { all, chosen: all.find(v => v.slug === slug) ?? all[0] }
 }
 
-const listed = all => all.map(v => ({ slug: v.slug, title: v.title, status: v.status, recorded: v.recorded }))
+// `oldest` is only for a Voyage not shown; the one shown has its decisions in full.
+const listed = (all, oldest = () => null) => all.map(v => ({ slug: v.slug, title: v.title, scope: v.scope, status: v.status, recorded: v.recorded,
+  ...(v.waiting === undefined ? {} : { waiting: v.waiting }),
+  ...(v.started === undefined ? {} : { started: v.started }),
+  ...(oldest(v) ? { oldest: oldest(v) } : {}) }))
+
+// What a list row and a brief must agree on to be the same record of the same Voyage.
+const mark = v => JSON.stringify([v.slug, v.scope, v.through, v.recorded, v.waiting])
+const said = s => typeof s === 'string' && /[^\s.…]/.test(s.replace(/\[redacted\]/gi, ''))
+
+// The oldest question waiting on the owner in a listed Voyage, in the brief's own words.
+// The brief lists open decisions newest first and leaves out the oldest first, so once it
+// left any out the oldest isn't known: null, and the count stands alone. A brief that
+// disagrees with the list, or can't be read, throws. No entry ID is kept, so nothing here
+// can be answered.
+function oldestAsk(v, brief) {
+  need(brief?.voyage && mark(summary(brief.voyage)) === mark(v))
+  const { decisions, omitted } = brief
+  need(Array.isArray(decisions) && decisions.length <= 256 && Number.isSafeInteger(omitted?.decisions) && omitted.decisions >= 0)
+  for (const d of decisions) need(d && text(d.entry, 128) && text(d.question, 4096) && maybe(d.recommendation, 4096) && maybe(d.waiting_on, 128))
+  if (omitted.decisions) return null
+  const mine = decisions.filter(d => d.waiting_on === 'owner')
+  need(mine.length === v.waiting)
+  const { question, recommendation } = mine.at(-1)
+  return said(question) ? { question, ...(said(recommendation) ? { recommendation } : {}) } : null
+}
 
 async function observe(binding, check, chosen) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
@@ -258,6 +338,13 @@ async function open(pkg, handle, broadcast, options = {}) {
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
+  // The oldest question in each other Voyage, kept in memory while its list row is unchanged.
+  let rows = [], peeking = false
+  const asks = new Map()
+  const oldest = shown => v => {
+    const kept = asks.get(v.slug)
+    return v.slug !== shown && v.waiting > 0 && kept?.mark === mark(v) ? kept.ask : null
+  }
   const Sitting = cfg.state === undefined ? undefined : require('./sitting.cjs')
   const sitting = Sitting?.open(cfg, {
     // The whole journal, as the observer, for the check that an answer is still wanted.
@@ -276,11 +363,12 @@ async function open(pkg, handle, broadcast, options = {}) {
       // While the shown Voyage has nothing new, a poll is the one list read.
       if (!full && chosen && last?.state === 'ready' && Date.now() - whole < recheck &&
           chosen.slug === last.voyage.slug && chosen.through === last.voyage.through) {
-        next = { ...last, read, voyages: listed(all) }
+        next = { ...last, read, voyages: listed(all, oldest(chosen.slug)) }
       } else {
-        next = { ...(await observe(cfg, check, chosen ?? null)), read, voyages: listed(all) }
+        next = { ...(await observe(cfg, check, chosen ?? null)), read, voyages: listed(all, oldest(chosen?.slug)) }
         whole = Date.now()
       }
+      if (ticket === generation) rows = all
     } catch (error) {
       // Keep the last view, marked with when it was read. Never blank a known record.
       const reason = error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable'
@@ -294,6 +382,36 @@ async function open(pkg, handle, broadcast, options = {}) {
     // Once the Engine answers, held and unknown answers go again, each looked up first.
     if (sitting && !next.lost && next.state === 'ready') void sitting.resume()
     timer = setTimeout(refresh, poll)
+    if (!next.lost && next.state === 'ready') void peek()
+  }
+
+  // After a poll that reached the Engine, at most one brief of another Voyage, and only when
+  // its list row changed since it was last read. The one read longest ago goes first, so a
+  // busy Voyage can't keep the rest waiting. It has no timer, never holds up the Voyage
+  // shown, and a failure leaves that Voyage's count standing until the next recheck.
+  async function peek() {
+    if (peeking) return
+    const waiting = rows.filter(v => v.waiting > 0)
+    for (const slug of asks.keys()) if (!waiting.some(v => v.slug === slug)) asks.delete(slug)
+    const due = v => {
+      const kept = asks.get(v.slug)
+      return kept?.mark !== mark(v) || (kept.failed && Date.now() - kept.at >= recheck)
+    }
+    const at = v => asks.get(v.slug)?.at ?? 0
+    const [v] = waiting.filter(v => v.slug !== view.voyage.slug && due(v)).sort((a, b) => at(a) - at(b))
+    if (!v) return
+    peeking = true
+    const kept = { mark: mark(v), at: Date.now(), ask: null }
+    try { kept.ask = oldestAsk(v, await send(cfg, 'voyage.brief', { voyage: v.slug })) } catch { kept.failed = true }
+    peeking = false
+    if (closed) return
+    asks.set(v.slug, kept)
+    // A view marked lost stays as it was last seen. The next poll that gets through redraws it.
+    if (view.lost || view.state !== 'ready') return
+    const voyages = listed(rows, oldest(view.voyage.slug))
+    if (JSON.stringify(voyages) === JSON.stringify(view.voyages)) return
+    last = view = { ...view, voyages }
+    broadcast('voyage-changed')
   }
 
   handle('operator-read', () => view && { journal: sitting && view.state === 'ready'
@@ -316,9 +434,15 @@ async function open(pkg, handle, broadcast, options = {}) {
   })
   await refresh()
   return {
+    reviewVoyage() {
+      if (!closed && view?.state === 'ready' && !view.lost && view.voyage.status === 'open' &&
+          (!wanted || wanted === view.voyage.slug)) return view.voyage.slug
+    },
     dismiss() {},
     refresh: () => refresh(true),
     sitting,
+    // Pending journal work finished, the journal still open: a quit can be cancelled.
+    idle: () => sitting?.idle(),
     async close() { closed = true; clearTimeout(timer); await sitting?.idle() },
   }
 }

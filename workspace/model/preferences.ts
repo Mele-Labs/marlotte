@@ -2,7 +2,8 @@ import { english, type Word } from './words'
 export type Scope = 'application' | 'device'
 export const scopes: Scope[] = ['application', 'device']
 export type Scalar = string | number | boolean
-type Section = 'appearance' | 'motion' | 'keys' | 'behavior' | 'labels'
+// Layout is remembered, not set in Settings: no Settings group lists it.
+type Section = 'appearance' | 'motion' | 'keys' | 'behavior' | 'labels' | 'layout'
 export type Definition = {
   label: Word
   section: Section
@@ -44,6 +45,19 @@ export const scale = {
   step: 10,
   initial: 100,
 } as const
+// The rail's width in points, set by dragging its edge (v19: 200 to 320).
+// Until a width is saved the rail keeps its fluid default (`--desk-rail`), so
+// the app reads the saved value, never this initial one.
+export const rail = {
+  label: 'navigation',
+  section: 'layout',
+  kind: 'scale',
+  allowed: local,
+  min: 200,
+  max: 320,
+  step: 1,
+  initial: 240,
+} as const
 const fixed = {
   theme: {
     section: 'appearance',
@@ -68,6 +82,7 @@ const fixed = {
     ],
   },
   scale,
+  rail,
   focus: {
     section: 'appearance',
     label: 'focus',

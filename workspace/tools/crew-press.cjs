@@ -1,0 +1,670 @@
+// Development only. The crew's rail, pages, permission cards and quit sheet, rendered and
+// pressed in headless Chromium against a staged renderer with its bridges stubbed. Not the
+// packaged Electron build: the press, focus and styles are Chromium's; the host is a fake.
+//
+//   B=$(mktemp -d /private/tmp/d21-crew-XXXX) && printf '#!/bin/sh\nexit 2\n' > $B/cli && chmod 700 $B $B/cli && mkdir -m 700 $B/home
+//   node desktop/package.mjs $B stage test journal $B/cli $B/home
+//   node workspace/tools/crew-press.cjs $B/stage/src [render folder]
+//
+// Prints one line per check and exits 1 if any fails. With a render folder, it also
+// writes one picture per state there.
+const fs = require('node:fs'), path = require('node:path')
+const home = require('node:os').homedir()
+const pw = require(process.env.PW_MODULE || home + '/.npm/_npx/9833c18b2d85bc59/node_modules/playwright')
+const EXE = home + '/Library/Caches/ms-playwright/chromium_headless_shell-1255/chrome-headless-shell-mac-arm64/chrome-headless-shell'
+const ORIGIN = 'https://development.test/'
+const [src, shots] = process.argv.slice(2)
+if (!src || !fs.existsSync(path.join(src, 'page.js'))) { console.error('usage: crew-press.cjs <staged src> [render folder]'); process.exit(64) }
+if (shots) fs.mkdirSync(shots, { recursive: true })
+
+// Times are today's, so the page says them as times of day.
+const today = (h, m) => { const d = new Date(); d.setHours(h, m, 0, 0); return d.toISOString() }
+const at = today(9, 12)
+const chat = [
+  { kind: 'you', text: 'Can the hosted roles share one Engine binding, or does each need its own?', at: today(11, 18) },
+  { kind: 'role', text: "Each needs its own. A binding is the role's identity in the Engine, so two roles on one binding couldn't be told apart in a receipt. I'll check the host against the enrollment contract.", at: today(11, 20) },
+  { kind: 'tool', name: 'Read', subject: 'enrollment.md and d3-plan.md', at: today(11, 21) },
+  { kind: 'tool', name: 'Searched the Engine for', subject: 'binding_ended', at: today(11, 22) },
+]
+const card = (state, extra = {}) => ({ kind: 'card', id: 'c1', tool: 'Bash', fields: [{ name: 'command', text: 'cargo test -p marlotte-engine-api' }],
+  reason: 'Run the Engine API tests.', state, at: today(11, 34), ...extra })
+const answered = { answeredAt: today(11, 36) }
+const role = (name, title, status, more = {}) => ({ name, title, since: at, status, busy: false, running: false, holding: at, thread: [], ...more })
+// The rest of the crew, as in the reference pictures; Architecture takes each state in turn.
+const others = [
+  role('first-mate', 'First mate', 'idle', { running: true }),
+  role('ux-principal', 'UX Principal', 'not-held', { notice: 'not-held', running: true }),
+  role('inspector', 'Inspector', 'nobody', { composer: 'nobody' }),
+  role('desktop-builder', 'Desktop builder', 'working', { busy: true, running: true, composer: 'busy' }),
+  role('engine-builder', 'Engine builder', 'stopped', { composer: 'stopped', resumable: true }),
+]
+const arch = more => role('architecture', 'Architecture', 'idle', { running: true, since: today(11, 34), thread: chat, ...more })
+// First mate after Marlotte reopens. Its page is the one that carries the Engineer review.
+const back = more => role('first-mate', 'First mate', 'idle', { running: true, hosted: true, resumable: true, earlier: true, since: today(11, 34), ...more })
+const review = { voyage: 'enrollment-recovery',
+  request: { text: 'Please check that a saved session can only resume under the holder that started it.', at: today(9, 40) },
+  reply: { text: 'It does. A changed holder is refused before anything starts, and the saved session stays as it was.', at: today(9, 52) } }
+const said = [{ kind: 'you', text: 'Where did we leave the recovery work?', at: today(11, 35) },
+  { kind: 'role', text: 'Engineer approved the holder check. The restart test is next.', at: today(11, 36) }]
+const crewOf = a => ({ state: 'ready', login: 'shared', roles: a.name === 'first-mate' ? [a, arch({}), ...others.slice(1)] : [others[0], a, ...others.slice(1)] })
+const states = {
+  ask: arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...chat, card('waiting')] }),
+  allowing: arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...chat, card('allowing')] }),
+  sent: arch({ status: 'working', busy: true, composer: 'busy', thread: [...chat, card('sent', answered)] }),
+  allowed: arch({ status: 'working', busy: true, composer: 'busy', thread: [...chat, card('allowed', answered),
+    { kind: 'tool', name: 'Ran', subject: 'cargo test -p marlotte-engine-api', running: true, at: today(11, 36) }] }),
+  denied: arch({ thread: [...chat, card('denied', answered)] }),
+  withdrawn: arch({ thread: [...chat, card('withdrawn')] }),
+  changed: arch({ thread: [...chat, card('changed')] }),
+  unknown: arch({ status: 'lost', notice: 'lost', running: false, composer: 'lost', since: today(11, 40), thread: [...chat, card('unknown', answered)] }),
+  ready: arch({}),
+  working: arch({ status: 'working', busy: true, composer: 'busy', thread: [...chat, { kind: 'tool', name: 'Ran', subject: 'cargo test -p marlotte-engine-api', running: true, at: today(11, 36) }] }),
+  stopping: arch({ status: 'stopping', composer: 'stopping', thread: [...chat, { kind: 'event', event: 'stopping', live: true, at: today(11, 41) }] }),
+  stopped: arch({ status: 'stopped', running: false, composer: 'stopped', resumable: true, since: today(11, 41), thread: [...chat, { kind: 'event', event: 'stopped-by-you', at: today(11, 41) }] }),
+  stopunsure: arch({ status: 'may-still-run', notice: 'may-still-run', running: false, composer: 'may-still-run', since: today(11, 41), thread: [...chat, { kind: 'event', event: 'pressed-stop', at: today(11, 41) }] }),
+  lost: arch({ status: 'lost', notice: 'lost', running: false, composer: 'lost', since: today(11, 40) }),
+  interrupted: arch({ status: 'interrupted', notice: 'interrupted', running: false, composer: 'interrupted', resumable: true, interruptedAt: today(11, 40) }),
+  startfail: arch({ status: 'didnt-start', notice: 'didnt-start', running: false, composer: 'didnt-start', thread: [] }),
+  nobody: arch({ status: 'nobody', running: false, composer: 'nobody', thread: [] }),
+  claim: arch({ status: 'waiting', notice: 'claim' }),
+  held: arch({ status: 'held', notice: 'held', assignment: { harness: 'Codex', label: 'Architecture review' } }),
+  given: arch({ status: 'given', notice: 'given' }),
+  engine: arch({ status: 'engine', notice: 'engine' }),
+  reopened: back({ status: 'stopped', running: false, composer: 'stopped', holding: undefined, since: undefined, reviews: { state: 'held', items: [] } }),
+  reinterrupted: back({ status: 'interrupted', notice: 'interrupted', running: false, composer: 'interrupted', holding: undefined, interruptedAt: today(11, 20), reviews: { state: 'held', items: [] } }),
+  resumed: back({ thread: said, reviews: { state: 'ready', id: 'review-1', items: [] } }),
+  returned: back({ thread: said, reviews: { state: 'shown', id: 'review-1', items: [review] } }),
+  unread: back({ thread: said, reviews: { state: 'shown', id: 'review-1', elsewhere: true, items: [{ voyage: 'enrollment-recovery', failed: true }] } }),
+}
+
+const results = []
+const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' — ' + JSON.stringify(seen))) }
+const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
+
+async function open(browser, { width = 1440, height = 900, theme = 'midnight', crew = crewOf(states.ready), next = {}, reply = { ok: true }, delay = 0, chart = false, wait = true } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
+  await context.route('**/*', r => {
+    const name = r.request().url().slice(ORIGIN.length) || 'index.html'
+    const type = { 'index.html': 'text/html', 'page.js': 'text/javascript', 'theme.css': 'text/css' }[name]
+    if (!r.request().url().startsWith(ORIGIN) || !type) return r.abort()
+    r.fulfill({ status: 200, contentType: type + '; charset=utf-8', body: fs.readFileSync(path.join(src, name)) })
+  })
+  await context.addInitScript(({ crew, next, reply, delay, chart }) => {
+    const listeners = {}, sub = k => fn => { (listeners[k] ??= []).push(fn); return () => {} }
+    const blank = { text: '', start: 0, end: 0 }
+    const profile = { schema: 1, revision: 0, application: {}, device: {} }
+    const draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
+    const fire = k => (listeners[k] ?? []).forEach(f => f())
+    window.__crew = { view: crew, acts: [], quits: 0, menu: id => (listeners.menu ?? []).forEach(f => f(id)), set: v => { window.__crew.view = v; fire('crew') } }
+    window.development = {
+      read: async () => ({ profile }), commit: async () => ({ profile }), subscribe: sub('changed'),
+      draft: async () => ({ profile: draft }), displayed: async () => {}, save: async () => ({ profile: draft }),
+      follow: sub('saved'), menu: sub('menu'),
+      history: async () => ({ history: '', ship: { id: 'ship', name: 'Marlotte', destinations: ['home', 'conversations'], history: '' } }),
+      readTurn: async () => undefined, submit: async () => false, interrupt: async () => {}, observe: sub('turn-changed'), ready: () => {},
+    }
+    // The host: each press is answered at once; what it changes arrives a moment later.
+    // As the preload gives it: the journey's bridge beside the crew's, with no journey to show.
+    window.offlineVoyage = { buildPlan: true, operator: true, journal: false,
+      observe: async () => ({ journal: { state: 'none' } }), answer: async () => false, changed: sub('voyage'), dismissed: sub('dismissed'),
+      crew: {
+      structure: chart ? {
+        read: async () => {
+          const id = i => 'cr_' + String(i).repeat(26)
+          window.__crew.chart ??= { ship: 'marlotte', revision: 1, roles: [
+            { id: id(1), name: 'first-mate', title: 'First mate', responsibilities: 'Coordinate the crew and report progress.' },
+            { id: id(2), name: 'engineer', title: 'Engineer', reports_to: id(1), responsibilities: 'Implement changes and run checks.' },
+            { id: id(3), name: 'inspector', title: 'Inspector' },
+          ] }
+          return structuredClone(window.__crew.chart)
+        },
+        save: async change => {
+          window.__crew.writes = (window.__crew.writes ?? 0) + 1
+          const current = window.__crew.chart
+          if (current.revision !== change.expected_revision) return { state: 'conflict' }
+          current.roles = current.roles.map(({ id, name, title }) => ({ name, title, ...change.roles.find(r => r.id === id) }))
+          current.revision++
+          if (window.__crew.lost) throw Error('uncertain response')
+          return { state: 'saved', chart: structuredClone(current) }
+        },
+      } : undefined,
+      read: async () => structuredClone(window.__crew.view),
+      act: async r => {
+        window.__crew.acts.push(r)
+        // Each change the press makes arrives in turn: the card as it goes, then what became of it.
+        ;[next[r.action + (r.behavior ? ':' + r.behavior : '')] ?? []].flat()
+          .forEach((then, i) => setTimeout(() => { window.__crew.view = then; fire('crew') }, 300 + 500 * i))
+        // A host slow to say it took the press.
+        if (delay) await new Promise(done => setTimeout(done, delay))
+        return reply
+      },
+      quit: async () => { window.__crew.quits++; return new Promise(() => {}) },
+      changed: sub('crew'),
+    } }
+  }, { crew, next, reply, delay, chart })
+  const page = await context.newPage()
+  page.on('pageerror', e => console.log('page error: ' + e.message))
+  page.setDefaultTimeout(4000)
+  await page.goto(ORIGIN + 'index.html')
+  await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
+  if (wait) await page.waitForSelector('nav li[data-crew-rail=architecture]')
+  return { page, context }
+}
+// A role is reached the way a person reaches it: its row in the rail, or below
+// 1024 pt, where the rail is put away, the sidebar toggle first and then the row,
+// which closes the drawer again. No click is dispatched to a hidden row.
+const visit = async (page, name = 'architecture') => {
+  const row = page.locator(`nav li[data-crew-rail=${name}]`)
+  if (!(await row.isVisible())) {
+    await page.locator('[data-rail-toggle]').click()
+    await row.waitFor({ state: 'visible' })
+  }
+  await row.click()
+  await page.waitForSelector(`section.crew article[data-crew-page=${name}]`)
+  if (await page.evaluate(() => document.querySelector('main-host').hasAttribute('data-rail-open'))) throw new Error('the drawer stayed open')
+}
+const focused = page => page.evaluate(() => {
+  const a = document.activeElement
+  if (!a || a === document.body) return 'body'
+  return a.tagName.toLowerCase() + [...a.attributes].filter(x => x.name.startsWith('data-')).map(x => `[${x.name}${x.value ? '=' + x.value : ''}]`).join('')
+})
+const shoot = async (page, name) => { if (shots) await page.screenshot({ path: path.join(shots, name + '.png') }) }
+
+;(async () => {
+  const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
+  try {
+    await part('crew chart', async () => {
+      const { page, context } = await open(browser, { chart: true, wait: false, crew: { state: 'ready', roles: [
+        role('first-mate', 'First mate', 'idle', { running: true, assignment: { harness: 'Codex', label: '' } }),
+        role('engineer', 'Engineer', 'working', { running: true, thread: [{ kind: 'tool', name: 'Edit', running: true }], assignment: { harness: 'Claude Code', label: '' } }),
+        role('inspector', 'Inspector', 'nobody', { assignment: 'vacant' }),
+      ] } })
+      await page.locator('[data-crew-chart]').click()
+      const sheet = page.locator('[data-org-chart]')
+      await page.evaluate(() => { document.documentElement.dataset.art = 'initials' })
+      await sheet.waitFor()
+      check('turning off route artwork keeps the crew usable', await sheet.isVisible())
+      await page.evaluate(() => { document.documentElement.removeAttribute('data-art') })
+      await sheet.getByRole('button', { name: 'Edit First mate' }).waitFor()
+      check('reports are nested under their supervisor', await sheet.locator('li ul li').count() === 1)
+      await shoot(page, 'chart-before')
+      await sheet.getByRole('button', { name: 'Edit First mate' }).click()
+      check('self and descendants excluded', await sheet.locator('option').allTextContents().then(a => a.join() === 'No supervisor,Inspector'))
+      await sheet.getByText('Cancel').click()
+      await sheet.getByRole('button', { name: 'Edit Inspector' }).click()
+      await sheet.locator('select').selectOption({ label: 'First mate' })
+      await sheet.locator('textarea').fill('🛟'.repeat(257))
+      check('limit counts UTF-8 bytes', await sheet.locator('[data-save-structure]').isDisabled())
+      await sheet.locator('textarea').fill('Check the evidence independently.')
+      await sheet.locator('[data-save-structure]').click()
+      await sheet.getByText('Changes to Inspector saved.').waitFor()
+      check('shows activity and vacancies from the roster', await sheet.locator('[data-roster-state]').allTextContents().then(a => a.join() === 'Idle,Working,Vacant'))
+      check('active task and role-specific destinations are visible', await sheet.getByText('Editing a file').isVisible() &&
+        await sheet.getByRole('button', { name: 'Set up role · Inspector' }).isVisible())
+      await shoot(page, 'chart')
+      check('confirmed revision moves Inspector under First mate', await sheet.locator('li ul li').count() === 2)
+      await page.setViewportSize({ width: 360, height: 844 })
+      check('phone chart fits without horizontal scrolling', await sheet.evaluate(el => el.scrollWidth <= el.clientWidth))
+      await shoot(page, 'chart-phone')
+      await sheet.getByRole('button', { name: 'Edit Engineer' }).click()
+      await sheet.locator('textarea').fill('Keep this draft.')
+      await page.evaluate(() => { window.__crew.chart.revision++ })
+      await sheet.locator('[data-save-structure]').click()
+      await sheet.getByText('Reload crew').waitFor()
+      check('a stale save preserves the draft and cannot be resubmitted', await sheet.locator('textarea').inputValue() === 'Keep this draft.' &&
+        await sheet.locator('[data-save-structure]').count() === 0 && await page.evaluate(() => window.__crew.writes === 2))
+      await shoot(page, 'chart-conflict')
+      page.once('dialog', d => d.accept())
+      await sheet.getByText('Reload crew').click()
+      await sheet.getByRole('button', { name: 'Edit Engineer' }).click()
+      check('reload reads latest confirmed responsibilities', await sheet.locator('textarea').inputValue() === 'Implement changes and run checks.')
+      await page.evaluate(() => { window.__crew.lost = true })
+      await sheet.locator('textarea').fill('Verify the release.')
+      await sheet.locator('[data-save-structure]').click()
+      await sheet.getByText('Reload crew').waitFor()
+      check('lost response is unconfirmed with no automatic retry', await sheet.getByRole('status').innerText().then(t => t.includes('confirm')) &&
+        await page.evaluate(() => window.__crew.writes === 3))
+      page.once('dialog', d => d.accept())
+      await sheet.getByText('Reload crew').click()
+      await sheet.getByText('Verify the release.').waitFor()
+      check('read after lost response restores committed change once', await page.evaluate(() => window.__crew.writes === 3))
+      if (await sheet.locator('dialog').isVisible()) await sheet.getByText('Close').click()
+      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await page.locator('[data-rail-toggle]').click()
+      await page.evaluate(() => {
+        const id = i => 'cr_' + String(i).repeat(26)
+        for (const [i, name, title, parent] of [[4,'architecture','Architecture',1],[5,'designer','Designer',4],[6,'ux-principal','UX Principal',4],[7,'reviewer','Reviewer',2]]) {
+          window.__crew.chart.roles.push({ id: id(i), name, title, reports_to: id(parent),
+            ...(i === 6 ? { responsibilities: 'Check how comfortably a new crew member can move from the Ship to a Mission, find a Voyage, and read the evidence for a requirement.' } : {}) })
+          window.__crew.view.roles.push({ name, title, status: 'nobody', assignment: 'vacant', thread: [] })
+        }
+        window.__crew.set(window.__crew.view)
+      })
+      await page.locator('[data-crew-chart]').click()
+      await sheet.getByRole('button', { name: 'Edit Designer' }).waitFor()
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: width === 360 ? 1850 : 1320 })
+        check('seven roles at ' + width + ' fit the available width', await sheet.evaluate(el =>
+          el.querySelectorAll('li').length === 7 && el.scrollWidth <= el.clientWidth && Array.from(el.querySelectorAll('[data-chart-role]')).every(c => c.scrollWidth <= c.clientWidth)))
+        await shoot(page, 'chart-seven-' + width)
+      }
+      await sheet.getByRole('button', { name: 'Designer reports to Architecture. Change supervisor' }).click()
+      check('reporting link edits the right role', await sheet.locator('h3').innerText() === 'Designer')
+      await sheet.getByText('Cancel').click()
+      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await page.evaluate(() => { window.__crew.chart.roles[1].title = 'Inspector' })
+      await page.locator('[data-crew-chart]').click()
+      await sheet.getByRole('button', { name: 'Edit Inspector · @engineer' }).click()
+      check('duplicate titles show unique role names in the editor and reporting options',
+        await sheet.locator('h3').innerText() === 'Inspector · @engineer' &&
+        (await sheet.locator('option').allTextContents()).includes('Inspector · @inspector'))
+      if (await sheet.locator('dialog').isVisible()) await sheet.getByText('Close').click()
+      await sheet.getByRole('button', { name: 'Message · First mate' }).click()
+      await page.evaluate(() => { window.__crew.chart.roles[0].reports_to = window.__crew.chart.roles[1].id })
+      await page.locator('[data-crew-chart]').click()
+      await sheet.getByText('Try again').waitFor()
+      check('cyclic stored snapshot cannot be edited', await sheet.locator('li').count() === 0)
+      await context.close()
+    })
+    // One picture per state, as the references are cut.
+    if (shots) for (const theme of ['midnight', 'fieldnotes']) for (const [name, a] of Object.entries(states)) {
+      if (theme === 'fieldnotes' && !['ask', 'lost', 'given', 'claim', 'interrupted', 'reopened', 'returned'].includes(name)) continue
+      await part(`${theme} ${name}`, async () => {
+        const { page, context } = await open(browser, { theme, crew: crewOf(a) })
+        await visit(page, a.name)
+        await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+        await shoot(page, `${theme}-1440-${name}`)
+        if (['ask', 'claim', 'returned', 'held'].includes(name)) for (const width of [390, 360]) {
+          await page.setViewportSize({ width, height: 844 })
+          await shoot(page, `${theme}-${width}-${name}`)
+        }
+        await context.close()
+      })
+    }
+    // A Ship with no crew listed: the rail says so in place of rows.
+    await part('No crew', async () => {
+      const { page, context } = await open(browser, { crew: { state: 'none', roles: [] }, wait: false })
+      await page.waitForSelector('nav [data-crew-rail-empty]:not([hidden])')
+      check('the rail says there is no crew yet', (await page.locator('nav [data-crew-rail-empty]').innerText()) === 'No crew yet', null)
+      await shoot(page, 'midnight-1440-none')
+      await context.close()
+    })
+
+    // The rail: each role once, its state said for screen readers, and no portrait announced.
+    await part('Rail', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ask) })
+      const rows = await page.locator('nav li[data-crew-rail]').evaluateAll(ls => ls.map(l => l.textContent))
+      check('the rail lists the crew in roster order, each with its state', JSON.stringify(rows) === JSON.stringify([
+        'FMFirst mate, Waiting for your message', 'ARArchitecture, Waiting on you', "UXUX Principal, Doesn't hold the role",
+        'INInspector, Nobody holds this', 'DBDesktop builder, Working', 'EBEngine builder, Stopped']), rows)
+      await visit(page)
+      check('opening a role marks its row as the current page', await page.locator('nav li[data-crew-rail=architecture][aria-current=page]').count() === 1, null)
+      const top = (await page.locator('main-host > header').innerText()).replace(/\s+/g, '')
+      check('the top row says Crew / the role', top.includes('Crew/Architecture'), top)
+      check('focus starts on the role title', (await focused(page)) === 'h1', await focused(page))
+      check('there is no Always allow', !(await page.locator('section.crew').innerText()).includes('Always'), null)
+      await context.close()
+    })
+
+    // Allow once: the press names the card and the answer; focus follows the card to what became of it.
+    await part('Allow once', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:allow': [crewOf(states.allowing), crewOf(states.sent)] } })
+      await visit(page)
+      await page.locator('button[data-crew-behavior=allow]').focus()
+      await page.keyboard.press('Space')
+      const sent = await page.evaluate(() => window.__crew.acts)
+      check('Allow once sends one answer naming the card and allow', JSON.stringify(sent) === JSON.stringify([{ action: 'answer', role: 'architecture', id: 'c1', behavior: 'allow' }]), sent)
+      await page.waitForSelector('[data-crew-card=allowing]')
+      check('both answers are disabled while it goes', await page.locator('[data-card-actions] button:enabled').count() === 0, null)
+      check('focus is on the card\'s outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
+      await page.waitForSelector('[data-crew-card=sent]')
+      check('after the host settles it, focus is still on the outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
+      check('the outcome says it was allowed once and sent', /Allowed once at .* · sent, waiting for Architecture/.test(await page.locator('[data-card-outcome]').innerText()),
+        await page.locator('[data-card-outcome]').innerText())
+      await context.close()
+    })
+    // In flight the answer pressed keeps the card's ink; the other gives way to muted.
+    for (const theme of ['midnight', 'fieldnotes']) for (const [going, other, state] of [['allow', 'deny', 'allowing'], ['deny', 'allow', 'denying']]) {
+      await part(`${theme} ${state} ink`, async () => {
+        const { page, context } = await open(browser, { theme, crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...chat, card(state)] })) })
+        await visit(page)
+        const ink = await page.evaluate(([going, other]) => {
+          const c = s => getComputedStyle(document.querySelector(s)).color
+          const probe = document.createElement('span'); probe.style.color = 'var(--muted)'
+          document.querySelector('[data-crew-card]').append(probe)
+          const muted = getComputedStyle(probe).color; probe.remove()
+          return { card: c('[data-crew-card]'), muted, pressed: c(`button[data-crew-behavior=${going}]`), other: c(`button[data-crew-behavior=${other}]`),
+            marked: [...document.querySelectorAll('[data-card-actions] button[data-pressed]')].map(b => b.dataset.crewBehavior) }
+        }, [going, other])
+        check(`${theme} ${state}: only the pressed answer is marked`, JSON.stringify(ink.marked) === JSON.stringify([going]), ink.marked)
+        check(`${theme} ${state}: the pressed answer keeps the card's ink`, ink.pressed === ink.card && ink.card !== ink.muted, ink)
+        check(`${theme} ${state}: the other answer is muted`, ink.other === ink.muted, ink)
+        await context.close()
+      })
+    }
+    await part('Deny', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ask), next: { 'answer:deny': crewOf(states.denied) } })
+      await visit(page)
+      await page.locator('button[data-crew-behavior=deny]').click()
+      const sent = await page.evaluate(() => window.__crew.acts)
+      check('Deny sends one answer naming the card and deny', JSON.stringify(sent) === JSON.stringify([{ action: 'answer', role: 'architecture', id: 'c1', behavior: 'deny' }]), sent)
+      await page.waitForSelector('[data-crew-card=denied]')
+      check('focus lands on the denied outcome', (await focused(page)) === 'p[data-card-outcome]', await focused(page))
+      await context.close()
+    })
+
+    // A refused answer lets go: a later change doesn't pull focus back to the card.
+    await part('Answer refused', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ask), reply: { refused: 'stale' } })
+      await visit(page)
+      await page.locator('button[data-crew-behavior=deny]').click()
+      await page.waitForTimeout(100)
+      await page.locator('section.crew h1').focus()
+      await page.evaluate(v => window.__crew.set(v), crewOf(arch({ status: 'waiting', busy: true, composer: 'busy',
+        thread: [...chat, card('waiting'), { kind: 'role', text: 'Still waiting on that.', at: today(11, 50) }] })))
+      await page.waitForFunction(() => document.querySelectorAll('[data-crew-thread] > li').length === 6)
+      check('after a refused answer, a new line leaves focus where you put it', (await focused(page)) === 'h1', await focused(page))
+      await context.close()
+    })
+
+    // Sending: Return sends, Shift-Return doesn't, and a refusal is said under the field.
+    await part('Send', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready) })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      await field.fill('Check the receipts too.')
+      await field.press('Shift+Enter')
+      check('Shift-Return sends nothing', (await page.evaluate(() => window.__crew.acts.length)) === 0, null)
+      await field.fill('Check the receipts too.')
+      await field.press('Enter')
+      const sent = await page.evaluate(() => window.__crew.acts)
+      check('Return sends the words to the role', JSON.stringify(sent) === JSON.stringify([{ action: 'send', role: 'architecture', text: 'Check the receipts too.' }]), sent)
+      await page.waitForFunction(() => document.querySelector('textarea[data-crew-composer]').value === '')
+      check('the field empties once the host takes it', true, null)
+      await context.close()
+    })
+    await part('Send refused', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready), reply: { refused: 'identity' } })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      await field.fill('Check the receipts too.')
+      await page.locator('button[data-crew-action=send]').click()
+      await page.waitForFunction(() => document.querySelector('[data-crew-said]').textContent !== '')
+      check('a refusal is said under the field', (await page.locator('[data-crew-said]').innerText()) === "Not sent. The Engine didn't confirm this session holds Architecture.",
+        await page.locator('[data-crew-said]').innerText())
+      check('the words stay in the field', (await field.inputValue()) === 'Check the receipts too.', await field.inputValue())
+      await shoot(page, 'midnight-1440-notsent')
+      await context.close()
+    })
+
+    // Switching roles keeps each one's unsent words.
+    await part('Drafts', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready) })
+      await visit(page)
+      await page.locator('textarea[data-crew-composer=architecture]').fill('Half a thought')
+      await visit(page, 'first-mate')
+      await visit(page, 'architecture')
+      check('unsent words come back with the role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Half a thought', null)
+      await context.close()
+    })
+
+    // A live change keeps focus and the field where they were.
+    await part('Live change', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready) })
+      await visit(page)
+      await page.evaluate(() => { window.__first = document.querySelector('[data-crew-thread] > li') })
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      await field.fill('Typing')
+      await page.evaluate(v => window.__crew.set(v), crewOf(arch({ thread: [...chat, { kind: 'role', text: 'One more thing.', at: today(11, 50) }] })))
+      await page.waitForFunction(() => document.querySelectorAll('[data-crew-thread] > li').length === 5)
+      check('a new line arrives with the field and its focus untouched', (await field.inputValue()) === 'Typing' &&
+        (await focused(page)).startsWith('textarea'), await focused(page))
+      check('the lines already there are the same lines', await page.evaluate(() => !!window.__first && window.__first === document.querySelector('[data-crew-thread] > li')), null)
+      await context.close()
+    })
+
+    // At phone widths a waiting card's answers stay above the composer: when the card
+    // arrives, after a resize and when the role is shown again. Focus stays put.
+    const long = [...chat, ...[1, 2, 3, 4].map(i => ({ kind: 'role', text: `Note ${i}: the binding is checked again at each start, and a receipt names the role that acted, so two roles on one binding would read as one.`, at: today(11, 24 + i) }))]
+    const asking = crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...long, card('waiting')] }))
+    const bounds = page => page.evaluate(() => {
+      const r = el => el.getBoundingClientRect()
+      const card = document.querySelector('[data-crew-card=waiting]'), compose = document.querySelector('[data-crew-compose]'), main = document.querySelector('main')
+      return { buttons: [...card.querySelectorAll('[data-card-actions] button')].map(b => ({ label: b.textContent.trim(), top: Math.round(r(b).top), bottom: Math.round(r(b).bottom) })),
+        composer: Math.round(r(compose).top), view: Math.round(r(main).top) }
+    })
+    const above = b => b.buttons.length === 2 && b.buttons.every(x => x.top >= b.view && x.bottom <= b.composer)
+    for (const theme of ['midnight', 'fieldnotes']) for (const width of [360, 390]) await part(`${theme} ${width} answers`, async () => {
+      const { page, context } = await open(browser, { width, height: 844, theme, crew: crewOf(arch({ thread: long })), wait: false })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      check(`${theme} ${width}: the thread is taller than the window`, await page.evaluate(() => { const m = document.querySelector('main'); return m.scrollHeight > m.clientHeight }), null)
+      await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
+      await page.evaluate(v => window.__crew.set(v), asking)
+      await page.waitForSelector('[data-crew-card=waiting]')
+      await page.waitForTimeout(50)
+      let b = await bounds(page)
+      check(`${theme} ${width}: on arrival Deny and Allow once are above the composer`, above(b), b)
+      check(`${theme} ${width}: and focus stays on the title`, (await focused(page)) === 'h1', await focused(page))
+      const parts = await page.evaluate(() => [...document.querySelector('article[data-crew-page=architecture]').children].map(c => c.tagName + (c.matches('[data-crew-state]') ? ' ' + c.textContent : '')))
+      check(`${theme} ${width}: the page has one state line, the new one, and no part twice`,
+        parts.filter(x => x.startsWith('P ')).length === 1 && parts.some(x => x.startsWith('P Waiting on you')) && new Set(parts).size === parts.length, parts)
+      await shoot(page, `${theme}-${width}-arrived`)
+      await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
+      await page.setViewportSize({ width, height: 640 })
+      await page.waitForTimeout(100)
+      b = await bounds(page)
+      check(`${theme} ${width}: after a resize they are above the composer`, above(b), b)
+      await visit(page, 'first-mate')
+      await visit(page)
+      await page.waitForTimeout(50)
+      b = await bounds(page)
+      check(`${theme} ${width}: shown again, they are above the composer`, above(b), b)
+      check(`${theme} ${width}: and focus is on the title`, (await focused(page)) === 'h1', await focused(page))
+      await context.close()
+    })
+    // Below 1024 pt the rail is a drawer: the toggle opens it over the page, and
+    // Escape, the scrim, ⌘\ or a pick close it. This is how a person reaches a role there.
+    for (const theme of ['midnight', 'fieldnotes']) for (const width of [360, 390]) await part(`${theme} ${width} drawer`, async () => {
+      const { page, context } = await open(browser, { width, height: 844, theme, crew: crewOf(states.ready), wait: false })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      const toggle = page.locator('[data-rail-toggle]')
+      const row = page.locator('nav li[data-crew-rail=architecture]')
+      const state = () => page.evaluate(() => ({
+        open: document.querySelector('main-host').hasAttribute('data-rail-open'),
+        expanded: document.querySelector('[data-rail-toggle]').getAttribute('aria-expanded'),
+        inert: document.querySelector('main').inert,
+        scrim: !document.querySelector('[data-scrim]').hidden,
+      }))
+      const shut = s => !s.open && s.expanded === 'false' && !s.inert && !s.scrim
+      check(`${theme} ${width}: the rail starts put away, its rows hidden`, shut(await state()) && !(await row.isVisible()), await state())
+      await toggle.click()
+      let st = await state()
+      check(`${theme} ${width}: the toggle opens it over an inert page`, st.open && st.expanded === 'true' && st.inert && st.scrim, st)
+      const box = await row.boundingBox()
+      check(`${theme} ${width}: the crew rows show inside the window`, !!box && box.x >= 0 && box.x + box.width <= width && box.y + box.height <= 844, box)
+      check(`${theme} ${width}: focus goes into the rail`, await page.evaluate(() => !!document.activeElement.closest('nav [role=tree]')), await focused(page))
+      await shoot(page, `${theme}-${width}-drawer`)
+      await page.keyboard.press('Escape')
+      check(`${theme} ${width}: Escape closes it and focus comes back to the toggle`, shut(await state()) && (await focused(page)) === 'button[data-rail-toggle]', [await state(), await focused(page)])
+      await toggle.click()
+      await page.locator('[data-scrim]').click({ position: { x: width - 8, y: 400 } })
+      check(`${theme} ${width}: the scrim closes it`, shut(await state()) && (await focused(page)) === 'button[data-rail-toggle]', [await state(), await focused(page)])
+      await page.keyboard.press('Meta+Backslash')
+      check(`${theme} ${width}: ⌘\\ opens it`, (await state()).open, await state())
+      await page.keyboard.press('Meta+Backslash')
+      check(`${theme} ${width}: and closes it`, shut(await state()), await state())
+      // By keyboard: down the tree to the role, then Enter.
+      await toggle.click()
+      for (let i = 0; i < 30; i++) {
+        if (await page.evaluate(() => document.activeElement.closest('[data-crew-rail]')?.dataset.crewRail === 'architecture')) break
+        await page.keyboard.press('ArrowDown')
+      }
+      await page.keyboard.press('Enter')
+      await page.waitForSelector('section.crew article[data-crew-page=architecture]')
+      check(`${theme} ${width}: a role picked by keyboard opens, the drawer closed and the page live`, shut(await state()), await state())
+      // By pointer: the toggle, then the row.
+      await visit(page, 'first-mate')
+      check(`${theme} ${width}: a role picked by pointer opens, the drawer closed`, shut(await state()) && (await page.locator('section.crew article[data-crew-page=first-mate]').count()) === 1, await state())
+      await context.close()
+    })
+    // A request that can't be shown exactly: Allow once is off and looks it, the
+    // reason says why, and both answers stay above the composer at 360.
+    const longCommand = 'cargo test -p marlotte-engine-api -- --nocapture ' + 'binding_ended_after_restart '.repeat(40)
+    const unclear = {
+      long: card('waiting', { unclear: 'long', fields: [{ name: 'command', text: longCommand.slice(0, 1200), cut: true }] }),
+      field: card('waiting', { unclear: 'field' }),
+    }
+    for (const theme of ['midnight', 'fieldnotes']) for (const [why, c] of Object.entries(unclear)) await part(`${theme} 360 unclear ${why}`, async () => {
+      const { page, context } = await open(browser, { width: 360, height: 844, theme, wait: false,
+        crew: crewOf(arch({ status: 'waiting', busy: true, composer: 'busy', thread: [...chat, c] })) })
+      await page.waitForSelector('nav li[data-crew-rail=architecture]', { state: 'attached' })
+      await visit(page)
+      await page.waitForSelector('[data-crew-card=waiting]')
+      const deny = page.locator('[data-crew-behavior=deny]'), allow = page.locator('[data-crew-behavior=allow]')
+      check(`${theme} ${why}: Deny is on and Allow once is off`, !(await deny.isDisabled()) && (await allow.isDisabled()), null)
+      check(`${theme} ${why}: the card says why`, /so Allow once is off\.$/.test(await page.locator('[data-card-unclear]').innerText()), await page.locator('[data-card-unclear]').innerText())
+      const look = () => page.evaluate(() => [...document.querySelectorAll('[data-card-actions] button')].map(b => {
+        const c = getComputedStyle(b)
+        return { color: c.color, border: c.borderTopColor, background: c.backgroundColor, cursor: c.cursor }
+      }))
+      const [on, off] = await look()
+      check(`${theme} ${why}: Allow once looks off, in ink, rule and pointer, beside Deny`,
+        on.color !== off.color && on.border !== off.border && off.cursor === 'default' && on.cursor === 'pointer', { on, off })
+      await allow.hover({ force: true })
+      const [, hovered] = await look()
+      check(`${theme} ${why}: and does not answer the pointer`, JSON.stringify(hovered) === JSON.stringify(off), { off, hovered })
+      await page.evaluate(() => { document.querySelector('main').scrollTop = 0 })
+      await page.locator('[data-card-actions]').scrollIntoViewIfNeeded()
+      const b = await bounds(page)
+      check(`${theme} ${why}: both answers are above the composer`, above(b), b)
+      await page.mouse.move(0, 0)
+      await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur())
+      await shoot(page, `${theme}-360-unclear-${why}`)
+      await context.close()
+    })
+    await part('Resized from 1440', async () => {
+      const { page, context } = await open(browser, { crew: asking })
+      await visit(page)
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.waitForTimeout(100)
+      const b = await bounds(page)
+      check('narrowed from 1440 to 390, the answers are above the composer', above(b), b)
+      await context.close()
+    })
+
+    // A host slow to take a message: words typed meanwhile, here or after a switch, stay.
+    await part('Delayed send', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.ready), delay: 600 })
+      await visit(page)
+      const field = page.locator('textarea[data-crew-composer=architecture]')
+      await field.fill('First')
+      await field.press('Enter')
+      await field.fill('Second')
+      await page.waitForTimeout(800)
+      check('newer words typed while a message goes stay in the field', (await field.inputValue()) === 'Second', await field.inputValue())
+      await field.fill('Third')
+      await field.press('Enter')
+      await field.fill('Fourth')
+      await visit(page, 'first-mate')
+      await page.waitForTimeout(800)
+      await visit(page)
+      check('and stay after a switch of role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Fourth',
+        await page.locator('textarea[data-crew-composer=architecture]').inputValue())
+      await page.locator('textarea[data-crew-composer=architecture]').fill('Fifth')
+      await page.locator('textarea[data-crew-composer=architecture]').press('Enter')
+      await visit(page, 'first-mate')
+      await page.waitForTimeout(800)
+      await visit(page)
+      check('words that went are not put back after a switch', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === '',
+        await page.locator('textarea[data-crew-composer=architecture]').inputValue())
+      // The same words typed again while the first went are a new draft, kept.
+      const again = page.locator('textarea[data-crew-composer=architecture]')
+      await again.fill('Sixth')
+      await again.press('Enter')
+      await again.fill('')
+      await again.pressSequentially('Sixth')
+      await page.waitForTimeout(800)
+      check('the same words typed again while they went stay', (await again.inputValue()) === 'Sixth', await again.inputValue())
+      await visit(page, 'first-mate')
+      await visit(page)
+      check('the retyped words stay after a switch of role', (await page.locator('textarea[data-crew-composer=architecture]').inputValue()) === 'Sixth',
+        await page.locator('textarea[data-crew-composer=architecture]').inputValue())
+      const sent = (await page.evaluate(() => window.__crew.acts)).map(a => a.text)
+      check('each message went once, as typed', JSON.stringify(sent) === JSON.stringify(['First', 'Third', 'Fifth', 'Sixth']), sent)
+      await context.close()
+    })
+
+    // Show, Reading and Hide take turns in one place: focus comes back to it, each press
+    // names its own showing, and nothing goes out while reading or from a held key.
+    await part('Engineer review', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.resumed), next: {
+        'show-reviews': [crewOf({ ...states.resumed, reviews: { state: 'reading', id: 'review-1', items: [] } }), crewOf(states.returned)],
+        'hide-reviews': crewOf({ ...states.resumed, reviews: { state: 'ready', id: 'review-2', items: [] } }) } })
+      await visit(page, 'first-mate')
+      const press = page.locator('[data-crew-reviews] button')
+      await press.focus()
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('[data-crew-reviews] button')?.textContent === 'Reading…')
+      check('Reading is disabled', await press.isDisabled(), null)
+      await shoot(page, 'midnight-1440-reading')
+      await press.evaluate(b => b.click())
+      await page.keyboard.press('Enter')
+      await page.waitForFunction(() => document.querySelector('[data-crew-reviews] button')?.textContent === 'Hide messages')
+      check('the review opens with focus on its button', await press.evaluate(b => b === document.activeElement), await focused(page))
+      check('and asked the host once', JSON.stringify(await page.evaluate(() => window.__crew.acts)) === '[{"action":"show-reviews","role":"first-mate","id":"review-1"}]', await page.evaluate(() => window.__crew.acts))
+      check('its messages stay out of the conversation', (await page.locator('[data-crew-thread] [data-crew-body]').count()) === 2 && (await page.locator('[data-crew-reviews] [data-crew-body]').count()) === 2, null)
+      await page.keyboard.down('Enter')
+      await page.waitForFunction(() => document.querySelector('[data-crew-reviews] button')?.textContent === 'Show messages')
+      await page.keyboard.down('Enter')
+      await page.keyboard.up('Enter')
+      const asked = (await page.evaluate(() => window.__crew.acts)).slice(1)
+      check('Hide goes out once from a held Return, and Show not at all', JSON.stringify(asked) === '[{"action":"hide-reviews","role":"first-mate","id":"review-1"}]', asked)
+      check('and focus stays on the button', await press.evaluate(b => b === document.activeElement), await focused(page))
+      await context.close()
+    })
+    // Quit with the crew busy: the sheet names who stops, Cancel first, and focus comes back.
+    for (const theme of ['midnight', 'fieldnotes']) await part(`${theme} quit`, async () => {
+      const busy = crewOf(states.sent)
+      const { page, context } = await open(browser, { theme, crew: busy })
+      await visit(page)
+      await page.locator('section.crew h1').focus()
+      await page.evaluate(() => window.__crew.menu('crew-quit'))
+      await page.waitForSelector('dialog.crew-quit[open]')
+      const rows = await page.locator('[data-crew-quit-roles] li strong').allInnerTexts()
+      check(`${theme}: the sheet lists the busy roles`, JSON.stringify(rows) === JSON.stringify(['Architecture', 'Desktop builder']), rows)
+      check(`${theme}: Cancel has focus`, (await focused(page)) === 'button[data-crew-quit-cancel]', await focused(page))
+      await shoot(page, `${theme}-1440-quit`)
+      await page.keyboard.press('Escape')
+      check(`${theme}: Escape closes it and focus comes back`, (await page.locator('dialog.crew-quit[open]').count()) === 0 && (await focused(page)) === 'h1', await focused(page))
+      await page.evaluate(() => window.__crew.menu('crew-quit'))
+      await page.locator('button[data-crew-quit-confirm]').click()
+      check(`${theme}: Stop crew and quit asks the host once`, (await page.evaluate(() => window.__crew.quits)) === 1, null)
+      check(`${theme}: and can't be pressed again`, await page.locator('button[data-crew-quit-confirm]').isDisabled(), null)
+      await shoot(page, `${theme}-1440-quitsent`)
+      await context.close()
+    })
+    // The allow went from sending to sent before the quit went ahead: the app
+    // asks again, and the open sheet now says what a quit would leave unknown.
+    await part('Quit asked again', async () => {
+      const { page, context } = await open(browser, { crew: crewOf(states.allowing) })
+      await page.evaluate(() => window.__crew.menu('crew-quit'))
+      await page.waitForSelector('dialog.crew-quit[open]')
+      const words = () => page.locator('[data-crew-quit-roles] li small').first().innerText()
+      check('the sheet says the allow is still sending', (await words()).startsWith('Sending Allow once'), await words())
+      // Confirmed; meanwhile the allow is sent, and the app asks again.
+      await page.locator('button[data-crew-quit-confirm]').click()
+      await page.evaluate(v => window.__crew.set(v), crewOf(states.sent))
+      await page.evaluate(() => window.__crew.menu('crew-quit'))
+      await page.waitForFunction(() => document.querySelector('[data-crew-quit-roles] li small')?.textContent.startsWith('Allowed once'))
+      check('asked again, it says the allow was sent and not yet confirmed', /not yet confirmed/.test(await words()), await words())
+      const confirm = page.locator('button[data-crew-quit-confirm]')
+      check('and must be confirmed again', !(await confirm.isDisabled()) && (await confirm.innerText()) === 'Stop crew and quit', await confirm.innerText())
+      check('with Cancel focused', (await focused(page)) === 'button[data-crew-quit-cancel]', await focused(page))
+      await shoot(page, 'midnight-1440-quitagain')
+      await context.close()
+    })
+  } finally { await browser.close() }
+  console.log(`${results.filter(Boolean).length}/${results.length} passed`)
+  if (results.some(r => !r)) process.exitCode = 1
+})()

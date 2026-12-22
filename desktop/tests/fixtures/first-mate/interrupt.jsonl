@@ -1,0 +1,12 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000007","model":"example-model","permissionMode":"default","tools":["Bash"],"uuid":"u-1"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu-int-1","name":"Bash","input":{"command":"touch c.txt"}}]},"session_id":"00000000-0000-4000-8000-000000000007"}
+{"type":"control_request","request_id":"req-int-1","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"touch c.txt"},"tool_use_id":"toolu-int-1"}}
+{"type":"control_cancel_request","request_id":"req-int-1"}
+{"type":"control_response","response":{"subtype":"success","request_id":"marlotte-interrupt-1","response":{"still_queued":[]}}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Partial"}]},"session_id":"00000000-0000-4000-8000-000000000007","aborted":true}
+{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu-int-1","content":"The user doesn't want to proceed with this tool use.","is_error":true}]},"session_id":"00000000-0000-4000-8000-000000000007","tool_result_meta":[{"id":"toolu-int-1","non_execution_kind":"user-rejected"}]}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]},"session_id":"00000000-0000-4000-8000-000000000007"}
+{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_streaming","duration_ms":75000,"session_id":"00000000-0000-4000-8000-000000000007","permission_denials":[],"errors":[]}
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000007","model":"example-model","permissionMode":"default","uuid":"u-2"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Back."}]},"session_id":"00000000-0000-4000-8000-000000000007"}
+{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","duration_ms":10,"session_id":"00000000-0000-4000-8000-000000000007"}

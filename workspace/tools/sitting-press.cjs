@@ -36,7 +36,13 @@ const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' 
 // A step that can't go on fails as one check, and the next starts afresh.
 const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
 
-async function open(browser, { width = 1180, theme = 'fieldnotes', next } = {}) {
+// The Sitting's list with one decision in each row state.
+const ask = (entry, question) => ({ ...by, entry, seq: Number(entry.slice(3)), question, options: ['Yes', 'No'], waiting: 'owner' })
+const asked = (state) => ({ state, kind: 'decision', said: 'Yes' })
+const listed = { ...view({}, { ve_8: asked('sending'), ve_9: asked('held'), ve_10: asked('refused') }),
+  decisions: [ask('ve_7', 'Keep the rail?'), ask('ve_8', 'Publish?'), ask('ve_9', 'Rename?'), ask('ve_10', 'Split?')] }
+
+async function open(browser, { width = 1180, theme = 'fieldnotes', next, journal = offered } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 820 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -64,16 +70,21 @@ async function open(browser, { width = 1180, theme = 'fieldnotes', next } = {}) 
         setTimeout(() => { window.__press.journal = next[r.action]; listeners['voyage-changed']?.forEach(f => f()) }, 800)
         return true },
       changed: sub('voyage-changed') }
-  }, { journal: offered, next: next ?? after })
+  }, { journal, next: next ?? after })
   const page = await context.newPage()
   page.setDefaultTimeout(4000)
   await page.goto(ORIGIN + 'index.html')
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
-  await page.locator('[data-voyage-row] >> visible=true').first().click()
+  await page.locator('#home-continue').click()
   await page.waitForSelector('[data-journal=ready] >> visible=true')
   return { page, context }
 }
 
+// The handback is judged in its step, which the plan row opens.
+const openStep = async page => {
+  await page.locator('button[data-open-step=d2] >> visible=true').click()
+  await page.waitForSelector('[data-view=step] section[data-evidence=ve_3]')
+}
 const focused = page => page.evaluate(() => {
   const a = document.activeElement
   if (!a || a === document.body) return 'body'
@@ -91,22 +102,42 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
-    // "Waiting on you" names the handback and opens it in its step.
-    await part('Waiting on you', async () => {
+    // Needs you names the handback, and its Open opens the step on the page's h1.
+    await part('Needs you', async () => {
       const { page, context } = await open(browser)
       const named = page.locator('[data-waiting] button[data-open-handback]')
-      check('Waiting on you names the handback', (await named.count()) === 1 && (await named.textContent()) === 'Handback for step 1, Decide in the desktop',
+      const said = await named.evaluate(b => document.getElementById(b.getAttribute('aria-describedby')).textContent)
+      check('Needs you names the handback', (await named.count()) === 1 && said === 'Review step 1, Decide in the desktop',
         await page.locator('[data-waiting]').textContent())
-      await page.evaluate(() => { for (const d of document.querySelectorAll('details[data-evidence]')) d.open = false })
       await named.focus()
       await page.keyboard.press('Enter')
-      check('it opens the step\'s handback and moves focus there',
-        await page.evaluate(() => document.querySelector('details[data-evidence=ve_3]').open) && (await focused(page)) === 'summary', await focused(page))
+      check('its Open opens the step and moves focus to its h1',
+        await page.evaluate(() => document.activeElement === document.querySelector('[data-view=step] h1#step-title')), await focused(page))
+      await context.close()
+    })
+    // A decision waiting with nothing pressed takes the decision diamond, in the attention
+    // colour, as the rail and Needs you do; the pressed states keep their own glyphs.
+    for (const theme of ['fieldnotes', 'midnight']) await part(`${theme} Sitting list glyphs`, async () => {
+      const { page, context } = await open(browser, { theme, journal: listed })
+      await page.locator('nav li[data-view=sitting]').click()
+      await page.waitForSelector('[data-sitting-list]')
+      const rows = await page.locator('[data-sitting-list] button').evaluateAll(bs => bs.map(b => {
+        const svg = b.querySelector('svg'), probe = document.createElement('span')
+        b.append(probe); probe.style.color = 'var(--attention)'
+        const out = { state: b.dataset.rowState, diamond: !!svg.closest('[data-diamond]'), color: getComputedStyle(svg).color, attention: getComputedStyle(probe).color }
+        probe.remove()
+        return out
+      }))
+      const states = rows.map(r => r.state).join(' ')
+      const waiting = rows.find(r => r.state === 'waiting')
+      check(`${theme}: the list has a row in each state`, states === 'waiting recording held refused', states)
+      check(`${theme}: waiting shows the diamond in the attention colour`, waiting?.diamond && waiting.color === waiting.attention, waiting)
+      check(`${theme}: only the waiting row shows the diamond`, rows.filter(r => r.diamond).length === 1, rows)
       await context.close()
     })
     for (const width of [380, 1180]) await part(`Buttons at ${width}`, async () => {
       const { page, context } = await open(browser, { width })
-      await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+      await openStep(page)
       const tops = () => page.locator('[data-accept] button[data-sitting]').evaluateAll(bs => bs.map(b => Math.round(b.getBoundingClientRect().top)))
       const before = await tops()
       check(`Accept and Send back share one row at ${width}`, before.length === 2 && before[0] === before[1], before)
@@ -121,7 +152,7 @@ const styles = (page, sel) => page.locator(sel).evaluate(b => {
     for (const theme of ['fieldnotes', 'midnight'])
       for (const action of ['return', 'accept']) await part(`${theme} ${action}`, async () => {
         const { page, context } = await open(browser, { theme })
-        await page.evaluate(() => { document.querySelector('details[data-evidence=ve_3]').open = true })
+        await openStep(page)
         await page.locator('[data-accept] textarea').fill(said)
         const pressed = `[data-accept] button[data-sitting-action=${action}]`
         const other = `[data-accept] button[data-sitting-action=${action === 'return' ? 'accept' : 'return'}]`

@@ -37,6 +37,28 @@ const P = {
   reset: '<path d="M3.2 8a4.8 4.8 0 1 0 1.4-3.4M3.2 2.6v2.6h2.6"/>',
   voyage: '<path d="M2.5 11.5h11l-1.6 2H4.1z"/><path d="M8 2.5v8M8 3.5l4 6H8"/>',
   person: '<circle cx="8" cy="5.5" r="2.5"/><path d="M3 13.5a5 5 0 0 1 10 0"/>',
+  // The decision diamond, 12 pt, with a "!" cut out of it so it reads without its colour.
+  diamond: '<path fill-rule="evenodd" d="M8 2 14 8 8 14 2 8zM7.25 4.9h1.5v3.7h-1.5zM7.25 9.7h1.5v1.45h-1.5z" fill="currentColor" stroke="none"/>',
+  sidebar: '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.5 3v10"/>',
+  pause: '<path d="M6 5v6M10 5v6"/>',
+  stop: '<rect x="4.5" y="4.5" width="7" height="7" rx="1"/>',
+  archive: '<path d="M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3"/>',
+  sitting: '<circle cx="8" cy="8" r="5.5"/><path d="M6.3 6.4a1.8 1.8 0 1 1 2.4 1.7c-.5.2-.7.6-.7 1.1M8 11.2h.01"/>',
+  review: '<path d="M2.5 4h7M2.5 8h5M2.5 12h4M9.5 11l1.8 1.8 3-3.3"/>',
+  // The status glyphs are 12 pt: a ring of radius 5.25 and a 1.5 stroke, in the 16 pt box
+  // (v28 status-glyphs). Ring is only "not started".
+  ring: '<circle cx="8" cy="8" r="5.25"/>',
+  running: '<circle cx="8" cy="8" r="5.25" stroke-opacity=".6"/><circle cx="8" cy="8" r="2.75" fill="currentColor" stroke="none"/>',
+  pending: '<circle cx="8" cy="8" r="5.25" stroke-dasharray="2.75 2.75"/>',
+  done: '<circle cx="8" cy="8" r="5.25"/><path d="m5.75 8.1 1.5 1.5 3-3.2"/>',
+  reported: '<circle cx="8" cy="8" r="5.25" stroke-dasharray="2.75 2.75"/><path d="m5.75 8.1 1.5 1.5 3-3.2"/>',
+  held: '<circle cx="8" cy="8" r="5.25"/><path d="M6.9 6.1v3.8M9.1 6.1v3.8"/>',
+  refused: '<circle cx="8" cy="8" r="5.25"/><path d="m6.1 6.1 3.8 3.8M9.9 6.1l-3.8 3.8"/>',
+  blocked: '<circle cx="8" cy="8" r="5.25"/><path d="m4.3 11.7 7.4-7.4"/>',
+  // v29 additions: Idle is live and doing nothing until you write, with no centre dot so it
+  // can't read as Running; Unknown is an outcome Marlotte doesn't know.
+  idle: '<circle cx="8" cy="8" r="5.25"/><path d="M5.6 8h4.8"/>',
+  unknown: '<circle cx="8" cy="8" r="5.25"/><path d="M6.6 6.7a1.45 1.45 0 1 1 2 1.3c-.4.2-.6.5-.6.9M8 10.8h.01"/>',
 }
 export type Icon = keyof typeof P
 export function icon(name: Icon) {
@@ -53,8 +75,15 @@ export function escape(s: string) {
 export function button(action: string, content: string, label = '', cls = '') {
   return `<button type="button" data-do="${escape(action)}" class="${cls}" ${label ? 'aria-label="' + escape(label) + '" title="' + escape(label) + '"' : ''}>${content}</button>`
 }
-export function portrait(id: string, name: string, enabled = false) {
+export function portrait(id: string, name: string, enabled = false, attrs = '') {
   return enabled
-    ? `<img class="face" alt="" src="${art['art/' + id + '.neutral.png']}">`
+    ? `<img class="face"${attrs} alt="" src="${art['art/' + id + '.neutral.png']}">`
     : `<span class="face">${escape(name[0])}</span>`
+}
+// A role's face: its monogram, after its own portrait when it has one. No role borrows
+// another's. The page's `data-art` says which of the two shows, so changing the setting
+// repaints nothing.
+export function roleFace(role: string, monogram: string, attrs = ''): string {
+  const own = typeof art !== 'undefined' && Object.hasOwn(art, 'art/' + role + '.neutral.png')
+  return (own ? portrait(role, role, true, ' data-face' + attrs) : '') + monogram
 }

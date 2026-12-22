@@ -55,7 +55,7 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'profile', 'location', 'startup', 'conversation'])
+for (const id of ['main', 'closing', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 const preload = read(desktop + '/preload.cjs')
 emit('preload.cjs', sourceOnly ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
@@ -65,7 +65,7 @@ if (fixture) emit('exercise.cjs', read(desktop + '/tests/attended.cjs'))
 // run time. Every trial and every preview or test build stays disposable,
 // in the folder this slot names under base.
 const kind = profile === 'dev' && !trial ? 'development' : profile === 'dev' ? 'test' : profile
-let buildPlan
+let buildPlan, bridge
 if (observing) {
   const [directory, bin] = process.argv.slice(6)
   const compose = process.argv[8] === '--compose'
@@ -136,12 +136,45 @@ if (journaling) {
   fs.copyFileSync(cli, copy, fs.constants.COPYFILE_EXCL)
   fs.chmodSync(copy, 0o700)
   assert.equal(sha(read(copy)), sha(read(cli)))
-  const state = path.join(out, 'sitting')
-  fs.mkdirSync(state, {mode: 0o700})
-  buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage, state}}
+  buildPlan = {version:1, journal:{cli:copy, cliHash:sha(read(copy)), home, repo, voyage}}
+  // Crew roles, when CREW_CLAUDE names the claude binary and CREW_SHIP the Ship. Each role's
+  // worktree and private state survive replacement of this stage.
+  const { CREW_CLAUDE, CREW_SHIP, CREW_PATH, CREW_BRIDGE, CREW_BRIDGE_SHA256 } = process.env
+  // The reviewed native bridge and its digest come together, for an enrolled Ship only,
+  // and only into a sealed app. A source stage never carries pins.
+  assert(!CREW_BRIDGE === !CREW_BRIDGE_SHA256)
+  assert(!CREW_BRIDGE || (CREW_CLAUDE && STOCK_ZIP && PACK_TOOLS))
+  if (CREW_CLAUDE) {
+    assert(repo && path.isAbsolute(CREW_CLAUDE) && fs.statSync(CREW_CLAUDE).isFile() && /^[a-z0-9][a-z0-9-]{0,63}$/.test(CREW_SHIP))
+    assert(fs.realpathSync.native(CREW_CLAUDE) === CREW_CLAUDE)
+    const launcher = fs.lstatSync(CREW_CLAUDE)
+    assert(launcher.nlink === 1 && !(launcher.mode & 0o7022) &&
+      [0,process.getuid()].includes(launcher.uid) && launcher.size > 0 && launcher.size <= 1024 * 1024 * 1024)
+    fs.accessSync(CREW_CLAUDE,fs.constants.X_OK)
+    createRequire(import.meta.url)('./native-package-check.cjs').protectedRoot(path.dirname(CREW_CLAUDE))
+    const storage = createRequire(import.meta.url)('./crew-state.cjs').stage({ home, repo, ship: CREW_SHIP })
+    buildPlan.journal.state = storage.state
+    buildPlan.journal.crew = {claude: CREW_CLAUDE, ship: CREW_SHIP, ...storage,
+      path: CREW_PATH ?? `${path.dirname(CREW_CLAUDE)}:/usr/bin:/bin`}
+    createRequire(import.meta.url)('./crew-host.cjs').validate({...buildPlan.journal, ...buildPlan.journal.crew})
+    if (CREW_BRIDGE) {
+      const { checkBridge, BRIDGE } = createRequire(import.meta.url)('./native-package-check.cjs')
+      assert(path.basename(CREW_BRIDGE) === BRIDGE)
+      assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
+      bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
+    }
+    for (const name of ['crew-host', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+  } else {
+    buildPlan.journal.state = path.join(out, 'sitting')
+    fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})
+  }
   // Refuses this Mac's own Engine home, here and again at run time.
   createRequire(import.meta.url)('./journal.cjs').validate(buildPlan.journal)
+  // main reads this for every journal build. A bridge build writes its pins once the
+  // bundle exists, so one that stops early has no file here and refuses to open.
+  if (!bridge) emit('crew-pins.cjs', 'module.exports = null\n')
   emit('journal.cjs', read(desktop + '/journal.cjs'))
+  emit('private-files.cjs', read(desktop + '/private-files.cjs'))
   emit('sitting.cjs', read(desktop + '/sitting.cjs'))
 }
 if (building) {
@@ -262,71 +295,32 @@ emit(
 <dialog class="prefs" aria-labelledby="pref-title"></dialog><dialog class="scope"></dialog></main-host>
 <script src="page.js"></script></html>`,
 )
-if (sourceOnly) process.exit(0)
-const requireTool = createRequire(path.join(PACK_TOOLS, 'package.json'))
-const asar = requireTool('@electron/asar')
-const { flipFuses, FuseVersion, FuseV1Options: O } = requireTool('@electron/fuses')
-run('/usr/bin/ditto', '-x', '-k', STOCK_ZIP, out)
-fs.renameSync(out + '/Electron.app', app)
-const plist = c + '/Info.plist'
-const pb = (cmd) => run('/usr/libexec/PlistBuddy', '-c', cmd, plist)
-assert.equal(pb('Print :CFBundleShortVersionString'), '45.7.0')
-fs.renameSync(c + '/MacOS/Electron', c + '/MacOS/' + name)
-for (const key of ['CFBundleName', 'CFBundleDisplayName', 'CFBundleExecutable'])
-  pb('Set :' + key + ' ' + name)
-pb(
-  'Set :CFBundleIdentifier com.melelabs.marlotte.development' +
-    (profile === 'dev' ? '' : '.' + profile),
-)
-if (silent)
-  pb(pb('Print').includes('LSUIElement') ? 'Set :LSUIElement true' : 'Add :LSUIElement bool true')
-fs.unlinkSync(c + '/Resources/default_app.asar')
-const a = c + '/Resources/app.asar'
-await asar.createPackage(stage, a)
-if (pb('Print').includes('ElectronAsarIntegrity')) pb('Delete :ElectronAsarIntegrity')
-pb('Add :ElectronAsarIntegrity dict')
-pb('Add :ElectronAsarIntegrity:Resources/app.asar dict')
-pb('Add :ElectronAsarIntegrity:Resources/app.asar:algorithm string SHA256')
-pb(
-  'Add :ElectronAsarIntegrity:Resources/app.asar:hash string ' +
-    sha(asar.getRawHeader(a).headerString),
-)
-await flipFuses(app, {
-  version: FuseVersion.V1,
-  resetAdHocDarwinSignature: false,
-  [O.RunAsNode]: false,
-  [O.EnableNodeOptionsEnvironmentVariable]: false,
-  [O.EnableNodeCliInspectArguments]: false,
-  [O.EnableEmbeddedAsarIntegrityValidation]: true,
-  [O.OnlyLoadAppFromAsar]: true,
-  [O.EnableCookieEncryption]: false,
-  [O.GrantFileProtocolExtraPrivileges]: false,
-  [O.LoadBrowserProcessSpecificV8Snapshot]: false,
+if (sourceOnly && !bridge) process.exit(0)
+const { prepareBundle } = await import('./development-bundle.mjs')
+const { sign, archive, seal, a, plist } = await prepareBundle({
+  out, stage, name, profile, silent, STOCK_ZIP, PACK_TOOLS,
 })
-const ent = out + '/local.plist'
-fs.writeFileSync(
-  ent,
-  '<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.disable-library-validation</key><true/></dict></plist>',
-)
-const sign = (file, allow = false) =>
-  run(
-    '/usr/bin/codesign',
-    '--force',
-    '--sign',
-    '-',
-    '--timestamp=none',
-    '--options',
-    'runtime',
-    ...(allow ? ['--entitlements', ent] : []),
-    file,
-  )
-const f = c + '/Frameworks'
-for (const lib of run('/usr/bin/find', f, '-type', 'f', '-name', '*.dylib')
-  .split('\n')
-  .filter(Boolean))
-  sign(lib)
-for (const fw of fs.readdirSync(f).filter((x) => x.endsWith('.framework'))) sign(f + '/' + fw)
-for (const h of fs.readdirSync(f).filter((x) => x.endsWith('.app'))) sign(f + '/' + h, true)
+if (bridge) {
+  // Pins are code sealed in the archive. Copy the reviewed bytes without signing them:
+  // signing would change the pinned digest. The app's own seal covers the file.
+  const { journal } = JSON.parse(read(stage + '/package.json')).buildPlan
+  emit('crew-pins.cjs', `module.exports = ${JSON.stringify({ bridgeDigest: bridge.digest,
+    journalDigest: sha(JSON.stringify(journal)), launcherDigest: sha(read(journal.crew.claude)) })}\n`)
+  // The source tree is never a launchable copy of an enrolled package.
+  try {
+    await archive()
+  } finally {
+    fs.unlinkSync(path.join(stage, 'crew-pins.cjs'))
+  }
+  const resources = c + '/Resources'
+  fs.copyFileSync(bridge.file, path.join(resources, bridge.name), fs.constants.COPYFILE_EXCL)
+  fs.chmodSync(path.join(resources, bridge.name), 0o500)
+  const cdhash = seal()
+  assert(bridge.checkBridge({ root: resources, digest: bridge.digest }).ok)
+  console.log('prepared', pin, slot, cdhash)
+  process.exit(0)
+}
+await archive()
 // Produce both siblings from this checkout, even when the UI is packaged
 // from a private snapshot. Never copy a previous attended target by name.
 const source = process.env.D22_SOURCE || path.resolve(desktop, '..')
@@ -366,8 +360,7 @@ for (const name of attended || native ? ['workspace_interaction'] : ['workspace_
   sign(dest)
   helpers[name] = sha(read(dest))
 }
-sign(app, true)
-run('/usr/bin/codesign', '--verify', '--deep', '--strict', app)
+seal()
 const meta = JSON.stringify({
   pin,
   profile: kind,

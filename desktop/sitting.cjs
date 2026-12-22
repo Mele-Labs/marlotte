@@ -125,22 +125,20 @@ function request(r) {
 
 function open(binding, { read, changed }) {
   const file = join(binding.state, 'pending.json')
+  const records = require('./private-files.cjs')
+  const check = () => {
+    if (binding.crew) require('./crew-state.cjs').verify({ ...binding.crew, home: binding.home, repo: binding.repo, state: binding.state })
+  }
+  check()
   const save = actions => {
-    const tmp = file + '.tmp'
-    const fd = fs.openSync(tmp, 'w', 0o600)
-    fs.writeSync(fd, JSON.stringify({ version: 1, actions }))
-    fs.fsyncSync(fd)
-    fs.closeSync(fd)
-    fs.renameSync(tmp, file)
-    const dir = fs.openSync(binding.state, 'r')
-    fs.fsyncSync(dir)
-    fs.closeSync(dir)
+    check()
+    records.writeJson(file, { version: 1, actions })
   }
   // An action that was being sent when the app stopped has an unknown outcome.
   // One already recorded, refused or stale was shown; it is not kept.
   let actions = []
   try {
-    const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const stored = records.readJson(file)
     need(stored.version === 1 && Array.isArray(stored.actions))
     actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
       .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
@@ -218,6 +216,9 @@ function open(binding, { read, changed }) {
     }
   }
 
+  // The assignment a step's page offers: the one deciding the step, or an earlier one of it.
+  const answerable = (view, target) => [...view?.steps ?? [], ...(view?.earlier ?? []).filter(x => x.step)]
+    .map(x => x.assignment).find(a => a?.entry === target)
   const serial = fn => (busy = busy.then(fn, fn))
 
   return {
@@ -227,7 +228,7 @@ function open(binding, { read, changed }) {
     // recorded for an earlier handback no longer holds it once a newer one is shown.
     act(raw, view) {
       const r = request(raw)
-      const shownBack = view?.steps?.map(s => s.assignment).find(x => x?.entry === r.target)?.handback?.entry
+      const shownBack = answerable(view, r.target)?.handback?.entry
       const first = actions.find(a => a.target === r.target && !['refused', 'stale'].includes(a.state) &&
         !(a.state === 'recorded' && a.input.kind === 'return' && a.handback !== shownBack))
       if (first) return first.key
@@ -241,7 +242,7 @@ function open(binding, { read, changed }) {
         input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
           body: { question: d.question, status: 'resolved', resolution: r.answer.trim(), source: SOURCE } })
       } else {
-        const a = view.steps.map(s => s.assignment).find(x => x?.entry === r.target)
+        const a = answerable(view, r.target)
         need(a?.handback && !a.accepted && !a.handback.returned)
         // The handback shown, kept here for an accept too, though its record names only the assignment.
         handback = a.handback.entry

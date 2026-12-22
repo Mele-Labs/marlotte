@@ -1,0 +1,410 @@
+'use strict'
+// node --test desktop/tests/crew-conversation.cjs. The crew conversation component
+// (workspace/components/crew-conversation.ts) against the design ledger's crew entries:
+// every state says its words, permissions offer Deny and Allow once only, every press
+// names its crew action, and nothing the host sends reaches the page unescaped.
+const { test, after } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { execFileSync } = require('node:child_process')
+const { tmpdir } = require('node:os')
+const { join } = require('node:path')
+
+const base = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'crew-conversation-')))
+after(() => fs.rmSync(base, { recursive: true, force: true }))
+execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
+  '--outDir', base, 'workspace/components/crew-conversation.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
+const c = require(join(base, 'components/crew-conversation.js'))
+
+const now = new Date('2026-12-21T11:40:00')
+const at = (h, m) => new Date(2026, 11, 21, h, m).toISOString()
+const role = extra => ({ name: 'architecture', title: 'Architecture', status: 'idle', since: at(11, 34), thread: [], ...extra })
+const card = extra => ({ kind: 'card', id: 'c1', tool: 'Bash', fields: [{ name: 'command', text: 'cargo test' }], reason: 'Run the tests.', state: 'waiting', at: at(11, 34), ...extra })
+// What a page reads as, with markup dropped.
+const text = html => html.replace(/<[^>]+>/g, '')
+const buttons = html => [...html.matchAll(/<button\b[^>]*>/g)].map(m => m[0])
+
+test('each state has a glyph, a tone and words, and an unknown state says so', () => {
+  const expect = {
+    nobody: ['ring', 'muted', 'Nobody holds this'], working: ['running', 'ink-2', 'Working'],
+    idle: ['idle', 'ink-2', 'Waiting for your message'], waiting: ['diamond', 'attention', 'Waiting on you'],
+    'didnt-start': ['refused', 'failure', "Didn't start"], lost: ['unknown', 'ink', 'Lost'],
+    held: ['blocked', 'muted', 'Held by another session'], interrupted: ['blocked', 'muted', 'Interrupted'],
+  }
+  for (const [s, [icon, tone, words]] of Object.entries(expect)) assert.deepEqual(c.crewGlyph(s), { icon, tone, words }, s)
+  assert.deepEqual(c.crewGlyph('something-new'), { icon: 'unknown', tone: 'ink', words: 'Unknown' })
+})
+
+test('initials take two words, keep a short acronym, or a single word’s first two letters', () => {
+  assert.equal(c.initials('Desktop builder'), 'DB')
+  assert.equal(c.initials('UX Principal'), 'UX')
+  assert.equal(c.initials('Architecture'), 'AR')
+  assert.equal(c.initials('  '), '?')
+})
+
+test('the rail row says the state once, for screen readers, and escapes the title', () => {
+  const row = c.crewRailRow(role({ title: '<b>X</b>', status: 'waiting' }))
+  assert.match(row, /&lt;b&gt;X&lt;\/b&gt;/)
+  assert.doesNotMatch(row, /<b>X/)
+  assert.match(row, /data-crew-glyph="attention"/)
+  assert.equal((row.match(/Waiting on you/g) ?? []).length, 1)
+  assert.equal(c.crewRailEmpty({ state: 'loading', roles: [] }), undefined)
+  assert.equal(c.crewRailEmpty({ state: 'none', roles: [] }), 'No crew yet')
+  assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [] }), 'Engine not reached')
+  assert.equal(c.crewRailEmpty({ state: 'unreachable', roles: [role()] }), undefined)
+  assert.equal(c.crewRailEmpty({ state: 'ready', roles: [] }), 'No crew yet')
+})
+
+test('a waiting card offers Deny and Allow once, each naming its card, and nothing else', () => {
+  const html = c.crewPageHTML(role({ status: 'waiting', thread: [card()] }), false, now)
+  const answers = buttons(html).filter(b => /data-crew-action="answer"/.test(b))
+  assert.equal(answers.length, 2)
+  assert.match(answers[0], /data-crew-role="architecture" data-crew-id="c1" data-crew-behavior="deny"/)
+  assert.match(answers[1], /data-crew-role="architecture" data-crew-id="c1" data-crew-behavior="allow"/)
+  assert.doesNotMatch(html, /always/i)
+  assert.match(text(html), /Architecture asks to run a command/)
+  assert.match(text(html), /Architecture says: “Run the tests.”/)
+  for (const b of answers) assert.doesNotMatch(b, /disabled/)
+})
+
+test('while an answer is on its way both answers are disabled and the card says which', () => {
+  for (const [state, words] of [['allowing', 'Allowing…'], ['denying', 'Denying…']]) {
+    const html = c.crewPageHTML(role({ status: 'waiting', thread: [card({ state })] }), false, now)
+    const answers = buttons(html).filter(b => /data-crew-action="answer"/.test(b))
+    assert.equal(answers.length, 2, state)
+    for (const b of answers) assert.match(b, /disabled/, state)
+    assert.match(text(html), new RegExp(words))
+  }
+})
+
+test('a settled card says its outcome, never claims a grant it did not make, and offers no answer', () => {
+  const outcome = state => text(c.crewPageHTML(role({ thread: [card({ state, answeredAt: at(11, 36) })] }), false, now))
+  assert.match(outcome('sent'), /Allowed once at .* · sent, waiting for Architecture/)
+  assert.match(outcome('allowed'), /Allowed once at /)
+  assert.match(outcome('denied'), /Denied at /)
+  assert.match(outcome('withdrawn'), /Architecture stopped asking\. Nothing was granted\./)
+  assert.match(outcome('changed'), /changed after it reached you\. Nothing was granted\./)
+  assert.match(outcome('unknown'), /Outcome unknown\./)
+  for (const state of ['sent', 'allowed', 'denied', 'withdrawn', 'changed', 'unknown']) {
+    const html = c.crewPageHTML(role({ thread: [card({ state })] }), false, now)
+    assert.doesNotMatch(html, /data-crew-action="answer"/, state)
+  }
+})
+
+test('a card shows each field of the request under its name, exactly as the host spelled it', () => {
+  const html = c.crewPageHTML(role({ thread: [card({ tool: 'Edit', reason: undefined, fields: [
+    { name: 'file_path', text: 'src/a.rs' }, { name: 'old_string', text: 'a\\x20\\x20' },
+    { name: 'new_string', text: '', empty: true }, { name: 'replace_all', text: 'true' }, { name: 'constructor', text: 'x' },
+  ] })] }), false, now)
+  const fields = [...html.matchAll(/<div data-card-field><p data-card-label>(.*?)<\/p>(?:<pre data-card-subject>(.*?)<\/pre>)?<\/div>/g)]
+    .map(m => [text(m[1]), m[2]])
+  assert.deepEqual(fields, [['File', 'src/a.rs'], ['Replace', 'a\\x20\\x20'], ['WithEmpty', undefined],
+    ['Every match', 'true'], ['constructor', 'x']])
+  // Text is never collapsed or trimmed by the card: the pre keeps it as sent.
+  const spaced = c.crewPageHTML(role({ thread: [card({ fields: [{ name: 'command', text: 'a  b\\n\n c' }] })] }), false, now)
+  assert.match(spaced, /<pre data-card-subject>a  b\\n\n c<\/pre>/)
+})
+
+test('a request the card cannot show exactly can be denied, and Allow once is off, saying why', () => {
+  for (const [unclear, words] of [['long', /too long to show in full, so Allow once is off/], ['field', /can't show this request exactly, so Allow once is off/],
+    ['use', /can't tie this request to its result, so Allow once is off/]]) {
+    const html = c.crewPageHTML(role({ status: 'waiting', thread: [card({ unclear, fields: [{ name: 'content', text: 'x', cut: unclear === 'long' }] })] }), false, now)
+    const [deny, allow] = buttons(html).filter(b => /data-crew-action="answer"/.test(b))
+    assert.doesNotMatch(deny, /disabled/, unclear)
+    assert.match(allow, /data-crew-behavior="allow" disabled/, unclear)
+    assert.match(text(html), words)
+    if (unclear === 'long') assert.match(text(html), /New content·?Shown in part/)
+  }
+  assert.doesNotMatch(c.crewPageHTML(role({ status: 'waiting', thread: [card()] }), false, now), /data-card-unclear/)
+})
+
+test('cards ask by the tool they want', () => {
+  const asks = tool => text(c.crewPageHTML(role({ thread: [card({ tool })] }), false, now))
+  assert.match(asks('Edit'), /asks to change a file/)
+  assert.match(asks('Read'), /asks to read files/)
+  assert.match(asks('WebFetch'), /asks to open a page/)
+  assert.match(asks('<i>Odd</i>'), /asks to use &lt;i&gt;Odd&lt;\/i&gt;/)
+  assert.doesNotMatch(c.crewPageHTML(role({ thread: [card({ tool: '<i>Odd</i>' })] }), false, now), /<i>Odd/)
+})
+
+test('every notice has its words and its action, and only interrupted offers Resume', () => {
+  const page = notice => c.crewPageHTML(role({ notice, status: notice, resumable: true }), false, now)
+  const cases = {
+    claim: [/Waiting for you to approve its claim[\s\S]*Approving it isn't available in Marlotte yet/, /data-crew-notice="claim"/],
+    'not-held': [/doesn't hold Architecture/, /data-crew-action="claim"/],
+    held: [/Another session holds Architecture/, /data-crew-action="claim"/],
+    given: [/Architecture moved to another session/, /data-crew-action="claim"/],
+    engine: [/The Engine wasn't reached/, /data-crew-action="retry"/],
+    'didnt-start': [/Architecture didn't start/, /data-crew-action="retry"/],
+    'not-resumed': [/Architecture didn't resume[\s\S]*Your last message may have reached it/, /data-crew-action="new"/],
+    'may-still-run': [/Architecture may still be running/, /data-crew-action="stop-again"/],
+    lost: [/Marlotte lost the session mid-turn/, /data-crew-action="new"/],
+    interrupted: [/Interrupted when Marlotte quit/, /data-crew-action="resume"/],
+  }
+  for (const [n, [words, action]] of Object.entries(cases)) {
+    const html = page(n)
+    assert.match(html, new RegExp(`data-crew-notice="${n}"`), n)
+    assert.match(html, words, n)
+    assert.match(html, action, n)
+    if (n !== 'interrupted') assert.doesNotMatch(html, /data-crew-action="resume"/, n)
+  }
+  // Without hosted review, no control
+  // pretends to lead to one, and nothing claims you can approve it here.
+  const claim = page('claim').match(/<section data-crew-notice="claim"[\s\S]*?<\/section>/)[0]
+  assert.doesNotMatch(claim, /<button|data-crew-go|data-crew-actions|Needs you/)
+  for (const n of ['not-held', 'held', 'given']) assert.doesNotMatch(page(n), /Needs you/, n)
+  assert.doesNotMatch(page('not-resumed'), /Nothing was sent/)
+  const gone = c.crewPageHTML(role({ notice: 'interrupted', status: 'interrupted', resumable: false }), false, now)
+  assert.doesNotMatch(gone, /data-crew-action="resume"/)
+  assert.match(gone, /class="primary" data-crew-action="new"/)
+})
+
+test('nobody offers Start; a confirmed stop offers Resume under the thread', () => {
+  const nobody = c.crewPageHTML(role({ status: 'nobody', composer: 'nobody' }), false, now)
+  assert.match(nobody, /class="primary" data-crew-action="start"[^>]*>Start Architecture</)
+  const stopped = c.crewPageHTML(role({ status: 'stopped', composer: 'stopped', resumable: true }), false, now)
+  assert.match(stopped, /data-crew-after>.*data-crew-action="resume"/)
+  const unresumable = c.crewPageHTML(role({ status: 'stopped', composer: 'stopped', resumable: false }), false, now)
+  assert.doesNotMatch(unresumable, /data-crew-action="resume"/)
+})
+
+test('Stop shows only while the role runs and not while it already stops', () => {
+  assert.match(c.crewPageHTML(role({ running: true, status: 'working' }), false, now), /data-crew-action="stop"/)
+  assert.doesNotMatch(c.crewPageHTML(role({ running: true, status: 'stopping' }), false, now), /data-crew-action="stop"/)
+  assert.doesNotMatch(c.crewPageHTML(role({ running: false }), false, now), /data-crew-action="stop"/)
+})
+
+test('the composer says why it is closed and is disabled whenever the host closes it', () => {
+  const said = (composer, status = 'idle') => c.crewPlaceholder(role({ composer, status }))
+  assert.equal(said(undefined), 'Message Architecture…')
+  assert.equal(said('nobody'), 'Start Architecture to send a message')
+  assert.equal(said('starting'), 'Architecture is starting')
+  assert.equal(said('stopping'), 'Architecture is stopping')
+  assert.equal(said('busy', 'working'), 'Architecture is working')
+  assert.equal(said('busy', 'waiting'), 'Answer the request above first')
+  assert.equal(said('lost'), 'Start a new session to send a message')
+  assert.equal(said('interrupted'), 'Resume to send a message')
+  assert.equal(said('stopped'), 'Resume to send a message')
+  assert.equal(said('may-still-run'), 'Try stopping again before sending a message')
+  assert.equal(said('didnt-start'), 'Try again to send a message')
+  assert.equal(said('anything-else'), 'Not ready for a message')
+  const open = c.crewPageHTML(role(), false, now)
+  assert.doesNotMatch(open.match(/<textarea[^>]*>/)[0], /disabled/)
+  assert.doesNotMatch(buttons(open).find(b => /data-crew-action="send"/.test(b)), /disabled/)
+  const shut = c.crewPageHTML(role({ composer: 'busy', status: 'working' }), false, now)
+  assert.match(shut.match(/<textarea[^>]*>/)[0], /disabled/)
+  assert.match(buttons(shut).find(b => /data-crew-action="send"/.test(b)), /disabled/)
+})
+
+test('the said line carries the last press’s outcome, escaped, as a status', () => {
+  const html = c.crewPageHTML(role(), false, now, 'Not sent: <script>')
+  assert.match(html, /<p data-crew-said role="status">Not sent: &lt;script&gt;<\/p>/)
+})
+
+test('nothing the host sends reaches the page unescaped', () => {
+  const evil = '"><img src=x onerror=1>'
+  const html = c.crewPageHTML({
+    name: evil, title: evil, status: evil, notice: 'held', since: at(11, 0), thread: [
+      { kind: 'you', text: evil }, { kind: 'role', text: evil }, { kind: 'tool', name: evil, subject: evil },
+      card({ id: evil, fields: [{ name: evil, text: evil }, { name: 'content', text: evil, cut: true }], reason: evil, tool: evil, unclear: evil }),
+    ],
+  }, false, now)
+  assert.doesNotMatch(html, /<img/)
+  assert.doesNotMatch(c.crewRailRow({ name: evil, title: evil, status: evil, thread: [] }), /<img/)
+  assert.doesNotMatch(c.crewQuitHTML([{ name: evil, title: evil, status: evil, busy: true, thread: [] }], now), /<img/)
+})
+
+test('the source disclosure keeps how the owner left it and names the holding time', () => {
+  assert.match(c.crewPageHTML(role(), true, now), /<details data-crew-source open>/)
+  assert.match(c.crewPageHTML(role(), false, now), /<details data-crew-source>/)
+  assert.match(text(c.crewPageHTML(role({ holding: at(9, 12) }), false, now)), /Hosted on this Mac · Architecture since /)
+  assert.doesNotMatch(text(c.crewPageHTML(role({ holding: at(9, 12), notice: 'held' }), false, now)), /Architecture since /)
+})
+
+test('the empty page says why there is no role', () => {
+  assert.match(c.crewEmptyHTML({ state: 'loading', roles: [] }), /Reading the crew/)
+  assert.match(c.crewEmptyHTML({ state: 'unreachable', roles: [] }), /Engine wasn't reached/)
+  assert.match(c.crewEmptyHTML({ state: 'none', roles: [] }), /No crew yet/)
+})
+
+test('the quit sheet lists only busy roles, with what quitting does to each', () => {
+  const roles = [
+    role({ busy: true, status: 'working', title: 'Architecture', thread: [card({ state: 'sent', answeredAt: at(11, 36) })] }),
+    role({ busy: true, status: 'waiting', name: 'design', title: 'Design', thread: [card({ state: 'allowing' })] }),
+    role({ busy: true, status: 'waiting', name: 'ux', title: 'UX Principal' }),
+    role({ busy: true, status: 'working', name: 'desk', title: 'Desktop builder' }),
+    role({ busy: false, status: 'idle', name: 'first-mate', title: 'First mate' }),
+  ]
+  const html = c.crewQuitHTML(roles, now)
+  assert.match(text(html), /4 of the crew are busy\. Quitting stops them now/)
+  // Sent and still sending are told apart: one was given, the other may never arrive.
+  const rows = [...html.matchAll(/<li>.*?<\/li>/g)].map(m => text(m[0]))
+  assert.match(rows[0], /ArchitectureAllowed once at .*, not yet confirmed\. Quitting may leave its outcome unknown\.$/)
+  assert.match(rows[1], /DesignSending Allow once… Quitting now may stop it before it arrives\.$/)
+  assert.doesNotMatch(rows[1], /Allowed once/)
+  assert.match(text(html), /Waiting on you · since .*\. Its request closes unanswered\./)
+  assert.match(text(html), /Working · since /)
+  assert.doesNotMatch(text(html), /First mate/)
+  assert.match(html, /data-crew-action="quit" data-crew-quit-confirm/)
+  assert.match(text(c.crewQuitHTML([roles[3]], now)), /1 of the crew is busy\. Quitting stops it now; you can resume it/)
+  const none = c.crewQuitHTML([roles[4]], now)
+  assert.match(text(none), /The crew has finished what it was doing\./)
+  assert.doesNotMatch(none, /data-crew-quit-roles/)
+  assert.match(none, /data-crew-action="quit"/)
+})
+
+test('an interrupted previous host offers only explicit Resume to check again', () => {
+  const html = c.crewPageHTML(role({hosted:true,resumeBlocked:true,resumable:true,
+    status:'may-still-run',notice:'may-still-run',composer:'may-still-run'}))
+  assert.match(html,/data-crew-action="resume"/)
+  assert.doesNotMatch(html,/data-crew-action="(retry|stop-again|new|claim)"/)
+  assert.match(html,/Resume checks again/)
+  assert.match(html,/Resume to check the previous session/)
+})
+
+test('hosted requests point to the trusted menu by role, without an approval control', () => {
+  for (const [name, title] of [['first-mate', 'First mate'], ['engineer', 'Engineer']]) {
+    const page = notice => c.crewPageHTML(role({ name, title: 'Wrong title', hosted: true, notice }), false, now)
+    const claim = page('claim').match(/<section data-crew-notice="claim"[\s\S]*?<\/section>/)[0]
+    assert.ok(claim.includes(`Crew → Review ${title}…`))
+    assert.doesNotMatch(claim, /Wrong title|<button|isn't available/)
+    assert.doesNotMatch(page('held'), /isn't available|still talk|data-crew-action="resume"/)
+    assert.ok(page('held').includes(`Request ${title} here`))
+    assert.match(page('held'), /data-crew-action="claim"/)
+    assert.match(page('held'), /until you approve the move/)
+  }
+  assert.doesNotMatch(c.crewPageHTML(role({ hosted: true, notice: 'claim' }), false, now), /Crew →/)
+})
+
+test('a page with an earlier conversation says it isn’t shown and what Resume does', () => {
+  const page = extra => c.crewPageHTML(role({ earlier: true, resumable: true, ...extra }), false, now)
+  const gap = html => text(html.match(/<p data-crew-gap>.*?<\/p>/)?.[0] ?? '')
+  const said = 'Messages from before Marlotte opened aren’t shown. Marlotte doesn’t keep a copy.'
+  assert.equal(gap(page({ status: 'stopped', since: undefined })), said + ' Resume continues the conversation.')
+  assert.equal(gap(page({ status: 'idle' })), said)
+  // The interrupted notice already says what Resume does.
+  assert.equal(gap(page({ status: 'interrupted', notice: 'interrupted' })), said)
+  assert.equal(gap(page({ earlier: undefined })), '')
+  assert.doesNotMatch(text(page({ status: 'stopped', since: undefined })), /Invalid|undefined|NaN/)
+})
+
+test('a saved review stands apart from the conversation, with one button at most', () => {
+  const page = (reviews, extra) => c.crewPageHTML(role({ name: 'first-mate', title: 'First mate', resumable: true, reviews: { items: [], ...reviews }, ...extra }), false, now)
+  const section = html => html.match(/<section data-crew-reviews[\s\S]*?<\/section>/)?.[0] ?? ''
+  assert.equal(section(c.crewPageHTML(role({}), false, now)), '')
+  const held = section(page({ state: 'held' }))
+  assert.match(held, /Resume First mate to read it/)
+  assert.equal(buttons(held).length, 0)
+  assert.match(section(page({ state: 'held' }, { resumable: false })), /once First mate is running/)
+  assert.match(section(page({ state: 'ready', id: 'review-1' })), /data-crew-action="show-reviews"[^>]*data-crew-id="review-1">Show messages</)
+  assert.match(section(page({ state: 'shown', id: 'review-1' })), /data-crew-action="hide-reviews"[^>]*data-crew-id="review-1">Hide messages</)
+  // Reading can't be pressed, and names nothing a press could send.
+  const reading = section(page({ state: 'reading', id: 'review-1' }))
+  assert.match(reading, /<button type="button" disabled>Reading…</)
+  assert.doesNotMatch(reading, /data-crew-(action|id)=/)
+  const item = { voyage: '<i>v</i>', request: { text: '<b>ask</b>', at: at(9, 40) }, reply: { text: '<img src=x>', at: at(9, 52) } }
+  const whole = page({ state: 'shown', items: [item, { voyage: 'w', request: { text: 'x' } }, { voyage: 'z', failed: true }] }, { thread: [{ kind: 'you', text: 'Hello', at: at(11, 35) }] })
+  const shown = section(whole)
+  assert.doesNotMatch(shown, /<i>|<b>|<img|Hello/)
+  assert.match(text(shown), /First mate to Engineer.*ask.*Engineer to First mate.*Hide messages/)
+  assert.match(shown, /No reply yet\./)
+  assert.match(shown, /couldn’t be read\. Choose Crew → Review request…/)
+  assert.equal(buttons(shown).length, 1)
+  assert.doesNotMatch(whole.replace(shown, ''), /&lt;b&gt;ask/)
+  const other = section(page({ state: 'none', elsewhere: true, unreadable: true }))
+  assert.match(other, /belongs to another First mate session/)
+  assert.match(other, /A saved review request couldn’t be read/)
+  assert.equal(buttons(other).length, 0)
+})
+
+test('Home shows First mate apart from the rest, each with the state the host reports', () => {
+  const view = { state: 'ready', roles: [role({ name: 'first-mate', title: 'First mate' }), role({ status: 'working' }), role({ name: 'x', title: '<img src=x>', status: 'stopped' })] }
+  assert.match(text(c.crewHomeMate(view)), /First mate.*Available/)
+  const rest = c.crewHomeStrip(view)
+  assert.deepEqual([...rest.matchAll(/data-home-role="([^"]+)"/g)].map(m => m[1]), ['architecture', 'x'])
+  assert.match(text(rest), /Architecture.*Working/)
+  assert(!rest.includes('<img src=x>'))
+})
+
+test('a role carries its own portrait beside its monogram, and no other role borrows it', () => {
+  const mate = role({ name: 'first-mate', title: 'First mate' }), posing = role({ name: 'x', title: 'First mate' })
+  assert.doesNotMatch(c.crewRailRow(mate), /<img/)
+  global.art = { 'art/first-mate.neutral.png': 'data:image/png;base64,AA' }
+  try {
+    assert.match(c.crewRailRow(mate), /<img class="face" data-face data-size="rail" alt="" src="data:image\/png;base64,AA"><span class="crew-face" data-monogram data-size="rail" aria-hidden="true">FM</)
+    for (const other of [role(), posing]) assert.doesNotMatch(c.crewRailRow(other), /<img/)
+  } finally { delete global.art }
+})
+
+test('Home says why there is no First mate, and says nothing while the crew loads', () => {
+  assert.equal(c.crewHomeMate({ state: 'loading', roles: [] }), '')
+  assert.equal(text(c.crewHomeMate({ state: 'ready', roles: [role()] })), 'No First mate yet')
+  assert.equal(text(c.crewHomeMate({ state: 'none', roles: [] })), 'No crew yet')
+  assert.equal(c.crewHomeStrip({ state: 'none', roles: [] }), '')
+})
+
+test('a turn is neither context occupancy nor a subscription allowance', () => {
+  const r = role({ running: true, usage: { input: 1234, output: 0, cacheRead: 500, contextLimit: 200000, cost_usd: 27 } })
+  const html = c.crewPageHTML(r)
+  assert.match(text(html), /Context unavailable.*Last turn · 1,234 in · 0 out · 500 cache read tokens/s)
+  assert.doesNotMatch(html, /<meter|cost_usd|\$27|200,000/)
+  assert.equal(c.turnUsage({ ...r, running: false }), '')
+  assert.equal(c.turnUsage({ ...r, notice: 'lost' }), '')
+  assert.equal(c.turnUsage({ ...r, unavailable: true }), '')
+  assert.equal(c.turnUsage({ ...r, usage: { input: -1, output: 1.5, contextUsed: '33' } }), '')
+})
+
+test('a context meter needs a directly reported count within a positive limit', () => {
+  const show = usage => c.turnUsage(role({ running: true, usage }))
+  assert.match(show({ contextUsed: 0, contextLimit: 1 }), /<meter min="0" max="1" value="0"/)
+  assert.match(show({ contextUsed: 8000 }), /Context 8,000 tokens/)
+  for (const usage of [{ contextUsed: 1, contextLimit: 0 }, { contextUsed: 3, contextLimit: 2 },
+    { contextLimit: 100 }, { contextUsed: Number.MAX_SAFE_INTEGER + 1 }, { contextUsed: '<img>' }]) {
+    assert.equal(show(usage), '')
+  }
+})
+
+test('role holder and local process are separate, and session labels are plain text', () => {
+  const page = assignment => c.crewPageHTML(role({ assignment, status: 'stopped' }), false, now)
+  const html = page({ harness: 'Codex', label: '<img>\u202etest' })
+  assert.match(text(html), /Stopped.*Assigned to Codex · &lt;img&gt; test/)
+  assert.doesNotMatch(html, /<img>|\u202e/)
+  const held = text(c.crewPageHTML(role({ status: 'held', assignment: { harness: 'Codex', label: 'Review' } }), false, now))
+  assert.doesNotMatch(held, /since 11:34/)
+  assert.match(page('vacant'), /Role vacant/)
+  assert.match(page('unknown'), /Role holder unavailable/)
+})
+
+test('the local controls never address a replacement as the recipient', () => {
+  for (const status of ['held', 'working', 'waiting']) {
+    const page = c.crewPageHTML(role({ status, running: true, notice: 'held' }))
+    assert.match(page, /Stop local session/)
+    assert.match(page, /Message local session/)
+    assert.match(page, /Send to local session/)
+    assert.doesNotMatch(page, /Stop Architecture|Message Architecture/)
+  }
+})
+
+test('role measures stay separate from turn usage and survive an idle replacement', () => {
+  const m = { turns: 3, failed: 1, interrupted: 1, permissions: 2, incomplete: true, input: 1234, output: 0 }
+  const r = role({ measures: m, assignment: 'vacant', running: false })
+  const html = c.crewPageHTML(r, true)
+  assert.match(html, /All local sessions since the app opened/)
+  assert.match(html, /3 turns · 1 failed · 1 interrupted · 2 permission requests/)
+  assert.match(html, /1,234 in · 0 out tokens/)
+  assert.match(html, /Some usage was not reported/)
+  assert.doesNotMatch(html, /data-turn-usage/)
+  assert.equal(c.roleSession(r), '')
+  assert.doesNotMatch(c.crewPageHTML({ ...r, measures: { ...m, turns: 1 } }), /data-role-measures/)
+})
+
+test('review contact comes from the verified appointment and escapes its label and Voyage', () => {
+  const review = { kind: 'review', text: '<button data-review-author="6">fake</button>', voyage: 'local-review' }
+  const page = line => c.crewPageHTML(role({ name:'first-mate', title:'First mate', thread:[line] }), false, now)
+  assert.equal(buttons(page(review)).filter(b => b.includes('data-review-author')).length, 0)
+  assert.match(page(review), /Original reviewer unavailable/)
+  const html = page({ ...review, voyage:'<img>', author:{ conversation:7, label:'<script>' } })
+  assert.doesNotMatch(html, /<img>|<script>/)
+  assert.equal(buttons(html).filter(b => b.includes('data-review-author="7"')).length, 1)
+  assert.match(html, /&lt;script&gt;/)
+})

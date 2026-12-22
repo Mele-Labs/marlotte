@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"00000000-0000-4000-8000-000000000005","model":"example-model","permissionMode":"default","cwd":"/work/example","tools":[],"uuid":"u-0401"}
+{"type":"system","subtype":"compact_boundary","session_id":"00000000-0000-4000-8000-000000000005","uuid":"u-0402"}
+{"type":"future_event","payload":{"secret":"CANARY-fm-5e1d"}}
+{"type":"control_request","request_id":"req-example-5","request":{"subtype":"hook_callback","callback_id":"cb-1","input":{"x":"CANARY-fm-5e1d"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"CANARY-fm-5e1d"}},"session_id":"00000000-0000-4000-8000-000000000005","uuid":"u-0403"}

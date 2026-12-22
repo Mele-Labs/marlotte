@@ -1,0 +1,386 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { enroll } = require('./fixture-enroll.cjs')
+const { stage, verify } = require('../crew-state.cjs')
+const { open } = require('../crew-host.cjs')
+
+function fixture(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'crew-roots-')))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const dir = name => {
+    const p = join(root, name)
+    fs.mkdirSync(p, { recursive: true, mode: 0o700 })
+    return p
+  }
+  const home = dir('Fleet'), repo = dir('repo')
+  const ship = 'demo'
+  const options = { home, repo, ship }
+  const hostDir = dir('Fleet.crew-hosts/demo')
+  const worktrees = dir('Fleet.crew-worktrees/demo')
+  assert.throws(() => stage(options))
+  enroll(options)
+  assert.throws(() => enroll(options))
+  const config = { ...options, ...stage(options), cli: home, cliHash: 'a'.repeat(64), claude: repo, requiresHosted: true }
+  return { dir, options, config, hostDir, worktrees }
+}
+
+test('a replacement slot keeps the same enrolled state and worktree, guarding its own Sitting', t => {
+  const { dir, config, hostDir, worktrees } = fixture(t)
+  const record = join(hostDir, 'first-mate.hosted-session.json')
+  const pending = join(dir('Fleet.crew-hosts/demo/thread-posts-v1-demo'), 'pending')
+  const work = join(worktrees, 'local-change')
+  for (const path of [record, pending, work]) fs.writeFileSync(path, 'keep', { mode: 0o600 })
+  const second = stage(config)
+  assert.equal(second.hostDir, hostDir)
+  assert.equal(second.worktrees, worktrees)
+  assert.deepEqual(verify({ ...config, ...second }), [config.hosts, second.state])
+  assert.throws(() => verify({ ...config, state: second.state }))
+  for (const path of [record, pending, work]) assert.equal(fs.readFileSync(path, 'utf8'), 'keep')
+  dir('Fleet.crew-hosts/other')
+  dir('Fleet.crew-worktrees/other')
+  enroll({ ...config, ship: 'other' })
+  assert.notEqual(stage({ ...config, ship: 'other' }).hostDir, hostDir)
+  assert.throws(() => verify({ ...config, ship: 'other' }))
+})
+
+for (const key of ['home', 'hostDir', 'worktrees', 'state', 'hosts', 'repo']) {
+  test('missing or replaced ' + key + ' stops the host before it can recreate or use the folder', t => {
+    const { config } = fixture(t)
+    const path = config[key]
+    fs.renameSync(path, path + '.old')
+    assert.throws(() => open(config))
+    assert.equal(fs.existsSync(path), false)
+    fs.mkdirSync(path, { mode: 0o700 })
+    assert.throws(() => open(config))
+    assert.deepEqual(fs.readdirSync(path), [])
+  })
+}
+
+test('aliases, insecure modes, overlap and escaping names fail before any storage creation', t => {
+  const { dir, options, hostDir, worktrees } = fixture(t)
+  for (const ship of ['../demo', '', '/demo', 'a/b']) assert.throws(() => stage({ ...options, ship }))
+  for (const repo of [hostDir, dir('Fleet.crew-hosts/demo/inside'), worktrees, options.home])
+    assert.throws(() => stage({ ...options, repo }))
+  fs.chmodSync(hostDir, 0o750)
+  assert.throws(() => stage(options))
+  fs.renameSync(hostDir, hostDir + '.old')
+  fs.symlinkSync(hostDir + '.old', hostDir)
+  assert.throws(() => stage(options))
+})
+
+test('a new slot cannot repin a different project, replaced worktree root or marker', t => {
+  const { dir, options, hostDir, worktrees } = fixture(t)
+  assert.throws(() => stage({ ...options, repo: dir('project-two') }))
+  const marker = join(hostDir, 'desktop-roots-v2')
+  fs.linkSync(marker, marker + '.other')
+  assert.throws(() => stage(options))
+  fs.unlinkSync(marker + '.other')
+  fs.renameSync(worktrees, worktrees + '.previous')
+  fs.mkdirSync(worktrees, {mode:0o700})
+  assert.throws(() => stage(options))
+  fs.unlinkSync(marker)
+  assert.throws(() => stage(options))
+  assert.equal(fs.existsSync(marker), false)
+})
+
+
+test('renaming both per-Ship roots does not transfer enrollment', t => {
+  const { options, hostDir, worktrees } = fixture(t)
+  for (const dir of [hostDir, worktrees]) fs.renameSync(dir, join(dir, '..', 'renamed'))
+  assert.throws(() => stage({ ...options, ship: 'renamed' }))
+})
+
+test('Sitting ignores stale temporary names and never follows an existing link on read or append', t => {
+  const { config, hostDir } = fixture(t)
+  const canary = join(hostDir, 'outside')
+  const records = require('../private-files.cjs')
+  fs.writeFileSync(canary, 'unchanged', { mode: 0o600 })
+  const pending = join(config.state, 'pending.json')
+  fs.symlinkSync(canary, pending + '.tmp')
+  require('../sitting.cjs').open(config, {})
+  assert.equal(fs.readFileSync(canary, 'utf8'), 'unchanged')
+  assert.deepEqual(records.readJson(pending), { version: 1, actions: [] })
+  fs.unlinkSync(pending)
+  for (const link of [fs.symlinkSync, fs.linkSync]) {
+    link(canary, pending)
+    assert.throws(() => require('../sitting.cjs').open(config, {}))
+    assert.throws(() => records.append(pending, { name: 'attempt' }))
+    assert.equal(fs.readFileSync(canary, 'utf8'), 'unchanged')
+    fs.unlinkSync(pending)
+  }
+})
+
+test('only an explicit, current native result dismissal acknowledges the exact decision', async t => {
+  const { config } = fixture(t)
+  const { connect } = require('../crew-runtime.cjs')
+  const journal = { ...config, crew: config }
+  const window = () => Object.assign(new (require('node:events').EventEmitter)(), { isDestroyed: () => false })
+  const win = Object.assign(window(), { webContents: window() })
+  let seen = 0, acknowledged = 0, matches = true, state = 'Allowed'
+  const native = {
+    matches: () => matches,
+    prepare() { assert.fail() },
+    pendingDecisions: async () => [{
+      display: () => ({ request: 'rq_1', state, receipt: 'rc_1' }),
+      acknowledge: async () => { acknowledged++ },
+    }],
+  }
+  assert.throws(() => connect(journal, { ...native, matches: () => false }))
+  let reply = () => 0
+  const runtime = connect(journal, native, async (parent, options) => {
+    if (options.detail) seen++
+    return { response: reply() }
+  })
+  const check = runtime.menu(() => win).submenu.at(-1).click
+  await check()
+  reply = () => { win.webContents.emit('did-start-navigation'); return 1 }
+  await check()
+  reply = () => { matches = false; return 1 }
+  await check()
+  matches = true
+  state = 'Unknown'
+  reply = () => 1
+  await check()
+  assert.equal(seen, 4)
+  assert.equal(acknowledged, 0)
+  state = 'Allowed'
+  await check()
+  assert.equal(acknowledged, 1)
+  reply = () => { runtime.stop(); return 1 }
+  await check()
+  await check()
+  assert.equal(acknowledged, 1)
+  assert.equal(seen, 6)
+})
+
+for (const index of [0, 4]) test('quit drains a submitted ' + (index ? 'acknowledgement' : 'registration'), async t => {
+  const { config } = fixture(t)
+  const { connect } = require('../crew-runtime.cjs')
+  const window = () => Object.assign(new (require('node:events').EventEmitter)(), { isDestroyed: () => false })
+  const win = Object.assign(window(), { webContents: window() })
+  const started = Promise.withResolvers(), done = Promise.withResolvers()
+  const submit = () => { started.resolve(); return done.promise }
+  const runtime = connect({ ...config, crew: config }, {
+    matches: () => true, prepare() { assert.fail() },
+    firstMate: async () => ({ ship: 'demo', role: 'first-mate', existing: false, ticket: 1 }),
+    register: submit,
+    pendingDecisions: async () => [{
+      display: () => ({ request: 'rq_1', state: 'Allowed', receipt: 'rc_1' }),
+      acknowledge: submit,
+    }],
+  }, async () => ({ response: 1 }))
+  const click = runtime.menu(() => win).submenu[index].click()
+  await started.promise
+  let closed = false
+  const stop = runtime.stop().then(() => { closed = true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(closed, false)
+  done.resolve('rc_1')
+  await Promise.all([stop, click])
+  assert.equal(closed, true)
+})
+
+test('two independent workers reserve the same opening once and the next build can settle it', async t => {
+  const { Worker } = require('node:worker_threads')
+  const { config } = fixture(t)
+  const { openingStore } = require('../opening-store.cjs')
+  const intent = { key: '../../Open', ship: config.ship, subject: 'Review' }
+  const gate = new SharedArrayBuffer(4)
+  const start = () => new Promise((resolve,reject) => {
+    const w = new Worker(`
+      const { parentPort, workerData: d } = require('node:worker_threads')
+      const store = require(d.module).openingStore(d.config)
+      const gate = new Int32Array(d.gate)
+      Atomics.add(gate,0,1)
+      Atomics.notify(gate,0)
+      if (Atomics.load(gate,0) < 2) Atomics.wait(gate,0,1,5000)
+      parentPort.postMessage(store.record(d.intent))
+    `, { eval: true, workerData: { config, intent, gate, module: require.resolve('../opening-store.cjs') } })
+    w.once('message',resolve)
+    w.once('error',reject)
+  })
+  assert.deepEqual((await Promise.all([start(),start()])).sort(),[false,true])
+  const reopened = openingStore({ ...config, ...stage(config) })
+  assert.deepEqual(reopened.pending(),[intent])
+  reopened.settle(intent.key,{thread:'th_'+'A'.repeat(26)})
+  const after = openingStore(config)
+  assert.deepEqual(after.pending(),[])
+  assert.equal(after.record(intent),false)
+  after.settle(intent.key,{thread:'th_'+'A'.repeat(26)})
+  assert.throws(() => after.settle(intent.key,{thread:'th_'+'B'.repeat(26)}))
+  assert.throws(() => after.record({...intent,ship:'other'}))
+})
+
+test('an unsafe opening record blocks retry without exposing its contents', t => {
+  const { config, hostDir } = fixture(t)
+  const store = require('../opening-store.cjs').openingStore(config)
+  const intent = { key:'one', ship:config.ship, subject:'Private' }
+  assert.equal(store.record(intent),true)
+  const file = join(hostDir,fs.readdirSync(hostDir).find(n => n.startsWith('thread-open-v1-')))
+  fs.chmodSync(file,0o644)
+  assert.throws(() => store.pending())
+  fs.chmodSync(file,0o600)
+  fs.truncateSync(file,1)
+  assert.throws(() => store.pending())
+  assert.equal(store.record(intent),false)
+})
+
+test('a malformed outcome cannot discard a pending subject even when its intent hash matches', t => {
+  const { config, hostDir } = fixture(t)
+  const store = require('../opening-store.cjs').openingStore(config)
+  const intent = { ship:config.ship, key:'exact', subject:'Review' }
+  store.record(intent)
+  const file = join(hostDir,fs.readdirSync(hostDir).find(n => /^thread-open-v1-[a-f0-9]{64}$/.test(n)))
+  const row = JSON.parse(fs.readFileSync(file))
+  for (const outcome of [true, {}, { thread:'th_bad' }, { refused:'invalid', extra:true }, { refused:'bad', reason:1 }]) {
+    assert.throws(() => store.settle(intent.key,outcome))
+    fs.writeFileSync(file+'.result',JSON.stringify({ ...row, outcome }),{mode:0o600})
+    assert.throws(() => store.pending())
+    assert.equal(fs.existsSync(file+'.pending'),true)
+  }
+  fs.writeFileSync(file+'.result',JSON.stringify({ ...row, outcome:{refused:'denied',reason:'not_participant'} }))
+  assert.deepEqual(store.pending(),[])
+  assert.equal(fs.existsSync(file+'.pending'),false)
+})
+
+test('only an explicit Resume can reconcile an interrupted launch and only on ESRCH', async t => {
+  const { config } = fixture(t)
+  const { connect } = require('../crew-runtime.cjs')
+  const saved = { ship: config.ship, role: 'engineer', holder: { binding: 'bd_one', epoch: 1 } }
+  const input = { ship: config.ship, role: 'engineer', resume: true, explicitResume: true, move: false,
+    provider:'test', harness:'fake', label:'demo', saved }
+  let group = 123, error, receipt, seen = []
+  const runtime = connect({ ...config, crew: config }, {
+    matches: () => true,
+    interrupted(row) {
+      assert.equal(row,saved)
+      seen.push('probe')
+      return { group, cancel() { seen.push('cancel') }, async confirmExit() { seen.push('confirm'); return receipt } }
+    },
+    async prepare() { seen.push('prepare'); throw Error('stop at native verification') },
+  })
+  t.mock.method(process, 'kill', (pid, signal) => {
+    assert.equal(pid,-123)
+    assert.equal(signal,0)
+    seen.push('check')
+    if (error) throw Object.assign(Error(), { code:error })
+    return true
+  })
+  async function attempt(expected, args = input) {
+    if (expected.includes('cancel') && !expected.includes('confirm') && group === 123) {
+      assert.deepEqual(await runtime.hosting.prepare(args),{ refused: 'may-still-run' })
+    } else await assert.rejects(runtime.hosting.prepare(args))
+    assert.deepEqual(seen,expected)
+    seen = []
+  }
+  await attempt(['prepare'],{...input,resume:false,saved:undefined})
+  await attempt(['probe','check','cancel'])
+  error='EPERM'
+  await attempt(['probe','check','cancel'])
+  group=1
+  await attempt(['probe','cancel'])
+  group=123
+  error='ESRCH'
+  await attempt(['probe','cancel'],{...input,explicitResume:false})
+  await attempt(['probe','check','confirm','cancel'])
+  receipt='rc_one'
+  await attempt(['probe','check','confirm','cancel','prepare'])
+  await runtime.stop()
+})
+
+test('a native handoff verifies the private plan and exact files before use, and consumes the grant once', async t => {
+  const { config, dir } = fixture(t)
+  const { handoff } = require('../crew-startup.cjs')
+  const sha = bytes => require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+  const root = dir('Resources')
+  const exe = (name, bytes) => {
+    const file = join(root,name)
+    fs.writeFileSync(file,bytes,{flag:'wx',mode:0o700})
+    return file
+  }
+  const bridge = exe('crew_bridge.node','native')
+  const claude = exe('launcher','actor')
+  const cli = exe('engine-cli','cli')
+  const journal = { ...config,cli,cliHash:sha('cli'),crew:{ ...config,claude } }
+  const native = Object.fromEntries('matches checkDesktop prepare interrupted reserveOpenings pendingDecisions firstMate engineer register cancel'.split(' ').map(k=>[k,()=>true]))
+  let count = 0
+  const pins = { bridgeDigest:sha('native'), launcherDigest:sha('actor'), journalDigest:sha(JSON.stringify(journal)),
+    acquire(...args) { assert.equal(args.length,0); count++; return native } }
+  const take = handoff(pins)
+  const integrity = take(root,journal)
+  assert.equal(integrity.native,native)
+  await integrity.checkEngine()
+  for (const value of [false, 1, 'true', undefined]) {
+    native.checkDesktop = async () => value
+    await assert.rejects(integrity.checkEngine())
+  }
+  native.checkDesktop = async () => { throw Error('private detail') }
+  const { refusal } = require('../crew-startup.cjs')
+  await assert.rejects(integrity.checkEngine(), error => {
+    const notice = refusal(error)
+    assert.match(notice.message, /crew Engine/)
+    assert.deepEqual(notice.buttons, ['Quit'])
+    assert.doesNotMatch(JSON.stringify(notice), /private detail/)
+    return true
+  })
+  const bad = refusal(Error('private path'))
+  assert.match(bad.message, /crew build/)
+  assert.doesNotMatch(JSON.stringify(bad), /private path/)
+  let checks = 0
+  native.matches = () => ++checks === 1
+  native.checkDesktop = async () => true
+  await assert.rejects(integrity.checkEngine())
+  assert.equal(checks,2)
+  native.matches = () => true
+  assert.throws(()=>take(root,journal))
+  for (const key of ['bridgeDigest','journalDigest','launcherDigest']) {
+    const bad = handoff({...pins,[key]:sha('wrong')})
+    assert.throws(()=>bad(root,journal))
+    assert.throws(()=>bad(root,journal))
+  }
+  for (const file of [claude,cli,bridge]) {
+    const saved = fs.readFileSync(file)
+    fs.writeFileSync(file,'altered')
+    assert.throws(()=>handoff(pins)(root,journal))
+    if (file !== bridge) assert.throws(()=>integrity.checkLaunch())
+    fs.writeFileSync(file,saved)
+  }
+  assert.equal(count,1)
+  assert.throws(()=>handoff({...pins,acquire(){
+    fs.renameSync(bridge,bridge+'.previous')
+    fs.writeFileSync(bridge,'native',{mode:0o700})
+    return native
+  }})(root,journal))
+  journal.crew.ship='changed'
+  assert.throws(()=>integrity.checkPlan())
+})
+
+test('fixed offline startup accepts only three digest values and never selects a service in Node', () => {
+  const { offlineBootstrap } = require('../crew-startup.cjs')
+  const pins = { bridgeDigest: 'a'.repeat(64), journalDigest: 'b'.repeat(64), launcherDigest: 'c'.repeat(64) }
+  for (const key of ['acquire','offlineReview','path','role','credential']) {
+    assert.throws(() => offlineBootstrap({ ...pins, [key]: false }))
+  }
+  assert.throws(() => offlineBootstrap({ ...pins, get bridgeDigest() { return pins.bridgeDigest } }))
+  assert.throws(() => offlineBootstrap({ ...pins, journalDigest: 'bad' }))
+  const fixed = offlineBootstrap(pins)
+  pins.bridgeDigest = '0'.repeat(64)
+  assert.equal(fixed.bridgeDigest, 'a'.repeat(64))
+  assert.equal(fixed.offlineReview, true)
+  assert.ok(Object.isFrozen(fixed))
+  assert.throws(() => fixed.acquire())
+})
+
+for (const name of ['claim-attempts-v1-demo', 'thread-posts-v1-demo']) {
+  test('reopening refuses a replacement ' + name, t => {
+    const { config, hostDir } = fixture(t)
+    const path = join(hostDir, name)
+    fs.renameSync(path, path + '.old')
+    fs.mkdirSync(path, { mode: 0o700 })
+    assert.throws(() => stage(config))
+    assert.throws(() => verify(config))
+  })
+}

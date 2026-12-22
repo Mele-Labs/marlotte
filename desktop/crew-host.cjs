@@ -1,0 +1,1142 @@
+'use strict'
+// Hosts crew roles in the desktop (D3 plan H1 and H5): one supervisor per
+// role, each with its own claim, token file, worktree and child, all on the
+// owner's normal Claude login (H3, "Using your Claude login").
+//
+// The renderer names a role and an action, and the owner's words or answer.
+// It supplies no path, op, caller or input. Engine reads go through the
+// pinned CLI copy as app:observer. Desktop IPC requires the main process
+// hosting adapter for claims and Resume. Only standalone callers of open()
+// can use the legacy CLI claim path. This host cannot approve a claim.
+//
+// What is kept on this Mac, in the host folder: each role's claim id, its
+// last CLI session id (for Resume), an Interrupted marker written at quit,
+// and the per-turn record (H7): outcome, usage and state changes as compact
+// lines. No transcript is copied; the thread shown is held in memory only.
+const fs = require('node:fs')
+const { join, isAbsolute, dirname } = require('node:path')
+const { createHash } = require('node:crypto')
+const { execFile, execFileSync } = require('node:child_process')
+const { isDeepStrictEqual } = require('node:util')
+const sup = require('./first-mate-supervisor.cjs')
+
+const POLL = 2500
+const DOUBLE_PRESS = 500
+const VERSION = 1
+const KEPT = 400
+const NAME = /^[a-z][a-z0-9-]{0,63}$/
+const PROVIDER = 'Anthropic', HARNESS = 'Claude Code', LABEL = 'Marlotte on this Mac'
+const need = (c, why = 'Unavailable') => { if (!c) throw Error(why) }
+const digest = data => createHash('sha256').update(data).digest('hex')
+const text = (s, max) => typeof s === 'string' && s.length > 0 && s.length <= max
+
+class Unreachable extends Error {}
+
+// When a process began, as ps says: '' when there is no such process,
+// undefined when ps couldn't tell.
+function leader(pid) {
+  try {
+    return execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' }, timeout: 2000 }).trim()
+  } catch (error) { return error.status === 1 && !String(error.stdout ?? '').trim() ? '' : undefined }
+}
+
+function validate(cfg) {
+  need(cfg && isAbsolute(cfg.cli) && /^[0-9a-f]{64}$/.test(cfg.cliHash) && isAbsolute(cfg.home) &&
+    isAbsolute(cfg.claude) && isAbsolute(cfg.hostDir) && isAbsolute(cfg.worktrees) && isAbsolute(cfg.repo) &&
+    typeof cfg.ship === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(cfg.ship))
+  // Never this Mac's own Engine home, here and again in the supervisor.
+  need(!require('./journal.cjs').daily(cfg.home))
+  return cfg
+}
+
+// One CLI call. Exit 2 is "no Engine answered"; the CLI copy has no Engine
+// beside it and PATH has none, so it never starts one.
+function cli(cfg, args) {
+  need(digest(fs.readFileSync(cfg.cli)) === cfg.cliHash)
+  return new Promise((resolve, reject) => {
+    execFile(cfg.cli, ['--json', ...args], { env: { MARLOTTE_FLEET_HOME: cfg.home, PATH: '/usr/bin:/bin' }, timeout: 10000, maxBuffer: 1024 * 1024 },
+      (error, stdout) => {
+        if (error && error.code === 2) return reject(new Unreachable())
+        let reply
+        try { reply = JSON.parse(stdout) } catch { return reject(error ?? Error('Unavailable')) }
+        resolve(reply)
+      })
+  })
+}
+
+// What the rail and the page say about a role, from the supervisor and the
+// roster. Pure, so the tests can walk every case.
+//   status: nobody | stopped | starting | working | stopping | idle | waiting
+//     | didnt-start | lost | may-still-run | not-held | held | given | engine
+//     | interrupted | claim
+//   notice: claim | not-held | held | given | engine | didnt-start | not-resumed
+//     | may-still-run | lost | interrupted
+function present(r, listed) {
+  const s = r.sup
+  const state = s ? s.state : 'stopped'
+  const identity = s ? s.identity : null
+  const running = s && ['starting', 'idle', 'working', 'waiting-on-owner', 'stopping'].includes(state)
+  const ours = r.claim && listed && Array.isArray(listed.claims) && listed.claims.some(c => c && c.claim === r.claim)
+  let notice
+  if (r.unavailable && !running && !r.sup?.pid && s?.reason !== 'may_still_be_running') notice = 'engine'
+  else if (r.resumeBlocked && !running) notice = 'may-still-run'
+  else if (r.interrupted && !running) notice = 'interrupted'
+  else if (state === 'failed' && s.reason === 'may_still_be_running' && !r.settled) notice = 'may-still-run'
+  else if (state === 'lost') notice = 'lost'
+  else if (state === 'refused' && s.reason === 'resume-changed') notice = 'not-resumed'
+  else if (state === 'failed' || state === 'refused') notice = 'didnt-start'
+  else if (running) {
+    // Only while the session runs: once it has ended, confirmed, the page
+    // offers Resume or a new session instead. A claim made while this child
+    // runs is for its next start.
+    if (r.rebind && ours) notice = 'claim'
+    else if (identity === 'not-bound') notice = ours ? 'claim' : 'not-held'
+    else if (identity === 'held') notice = 'held'
+    else if (identity === 'given-away') notice = 'given'
+    else if (identity === 'engine-not-reached') notice = 'engine'
+  }
+  let status
+  if (state === 'waiting-on-owner' || r.answering) status = 'waiting'
+  else if (state === 'starting' || state === 'working' || state === 'stopping') status = state
+  else if (notice === 'claim') status = 'waiting'
+  else if (notice) status = { 'not-held': 'not-held', held: 'held', given: 'given', engine: 'engine', 'didnt-start': 'didnt-start',
+    'not-resumed': 'didnt-start', 'may-still-run': 'may-still-run', lost: 'lost', interrupted: 'interrupted' }[notice]
+  else if (state === 'idle') status = 'idle'
+  else if (r.ended || r.session) status = 'stopped'
+  else status = listed && listed.holder ? 'held' : 'nobody'
+  if (!notice && status === 'held') notice = 'held'
+  // The composer: open whenever the session runs and is ready for a message.
+  const reason = state === 'idle' && !r.answering ? undefined
+    : running ? (state === 'starting' ? 'starting' : state === 'stopping' ? 'stopping' : 'busy')
+    : status === 'nobody' ? 'nobody' : notice === 'may-still-run' ? 'may-still-run' : status === 'didnt-start' ? 'didnt-start'
+    : notice === 'lost' ? 'lost' : notice === 'interrupted' ? 'interrupted' : 'stopped'
+  const busy = ['starting', 'working', 'waiting-on-owner'].includes(state) || !!r.answering
+  return { status, notice, composer: reason, busy, running: !!running }
+}
+
+function open(cfg, options = {}) {
+  validate(cfg)
+  const o = { poll: POLL, now: () => new Date(), supervisor: sup.supervisor, exec: args => cli(cfg, args),
+    git: '/usr/bin/git', changed: () => {}, kill: process.kill, leader, ...options }
+  const roles = new Map()
+  let roster = { state: 'loading', list: [] }, timer, closed = false, notify
+  const starts = new Set()
+  const hosted = cfg.requiresHosted === true || o.hosting !== undefined
+  const endings = new Set()
+  const iso = () => o.now().toISOString()
+  const storage = cfg.crewStorageId === undefined ? undefined : () => require('./crew-state.cjs').verify(cfg)
+  const file = (role, ext) => {
+    storage?.()
+    return join(cfg.hostDir, `${role}.${ext}`)
+  }
+  if (storage) storage()
+  else {
+    fs.mkdirSync(cfg.hostDir, { recursive: true, mode: 0o700 })
+    fs.mkdirSync(cfg.worktrees, { recursive: true, mode: 0o700 })
+  }
+
+  const records = require('./private-files.cjs')
+  function readJson(f) { try { return records.readJson(f) } catch { return undefined } }
+  const writeJson = records.writeJson
+  // H7: one compact line per turn outcome and state change. Never text.
+  function record(e) {
+    try {
+      storage?.()
+      records.append(join(cfg.hostDir, 'crew-events.jsonl'), { at: iso(), ...e })
+    } catch { /* the record is best effort */ }
+  }
+  // Only main can ask for a review. Pin both running sessions across
+  // confirmation and opening. A replacement must get its own confirmation.
+  const reviewTurns = o.hosting?.offline?.mode === 'turns' ? o.hosting.offline : undefined
+  function reportDraft(r, s, failure, body) {
+    if (closed || r.sup !== s || r.stopping || r.hosted?.invalid) return
+    if (failure === 'draft') push(r, { kind: 'role', text: body })
+    else push(r, { kind: 'event', event: failure === 'unsent' ? 'draft-unsent' : 'draft-unknown', live: true })
+    changed()
+  }
+  // Observer updates can arrive before the supervisor's next identity
+  // check. A missing or ambiguous seat cannot route another review turn.
+  function listedHolder(name, id, binding, epoch) {
+    if (roster.state !== 'ready' || !id) return false
+    const rows = roster.list.filter(x => x.name === name)
+    return rows.length === 1 && rows[0].id === id &&
+      rows[0].holder?.binding === binding && rows[0].holder.epoch === epoch
+  }
+  function reviewRole(name) {
+    const rows = roster.list.filter(x => x.name === name)
+    const r = roles.get(name), h = r?.hosted, s = r?.sup
+    need(roster.state === 'ready' && rows.length === 1 && h?.holder)
+    const { binding, epoch } = h.holder
+    const { id } = rows[0]
+    const ready = () => !closed && !r.stopping && !r.unavailable && !r.answering &&
+      r.hosted === h && h.active && !h.invalid && r.sup === s && s.identity === 'bound' &&
+      s.state === 'idle' && h.holder?.binding === binding && h.holder.epoch === epoch &&
+      listedHolder(name, id, binding, epoch)
+    need(ready())
+    return { name, id, binding, epoch, ready, async request(thread, valid) {
+      need(name === 'first-mate' && /^th_[0-9A-HJKMNP-TV-Z]{26}$/.test(thread))
+      const send = async () => {
+        if (!ready() || !valid()) return false
+        const bound = () => ready() && valid()
+        const out = reviewTurns
+          ? await reviewTurns.turn(thread).start((text, receive) => s.send(text, bound, receive), (status, body) => reportDraft(r, s, status, body))
+          : await s.send('Ask Engineer to review your current change. Post one request to Engine thread ' +
+          thread + ' with the intended outcome, exact revision or diff, and checks run. ' +
+          'Request findings only. Do not grant access, merge, push, or publish.', bound)
+        if (!out.ok) return false
+        push(r, { kind: 'event', event: 'review-request' })
+        changed()
+        return true
+      }
+      const sent = (r.queue ?? Promise.resolve()).then(send)
+      r.queue = sent.catch(() => {})
+      return sent
+    } }
+  }
+  // Main-only, never dispatched by act(). Wait for an idle child without
+  // holding its queue or blocking Stop or a permission answer.
+  const waiting = new Set()
+  function signalInbox(id, current, signal, reviewer) {
+    const r = roles.get(id.role.name)
+    const h = r?.hosted, s = r?.sup
+    function valid() {
+      return !closed && !signal.aborted && hosted && h?.active && !h.invalid &&
+        !r.unavailable && !r.stopping && r.hosted === h && r.sup === s &&
+        s?.identity === 'bound' && h.holder?.binding === id.binding &&
+        h.holder.epoch === id.epoch && listedHolder(id.role.name, id.role.id, id.binding, id.epoch) && current()
+    }
+    return new Promise(resolve => {
+      function finish(ok) {
+        waiting.delete(check)
+        signal.removeEventListener('abort', check)
+        resolve(ok)
+      }
+      function check() {
+        if (!valid()) return finish(false)
+        if (s.state !== 'idle' || r.answering) return
+        waiting.delete(check)
+        signal.removeEventListener('abort', check)
+        const send = async () => {
+          if (!valid()) return false
+          if (s.state !== 'idle' || r.answering) return null
+          if (reviewTurns) {
+            const turn = reviewTurns.turn(id.thread)
+            const sendDraft = (text, receive) => s.send(text, valid, receive)
+            const show = text => {
+              if (!valid() || r.name !== 'first-mate') return { ok: false }
+              const item = push(r, { kind: 'review', text })
+              if (reviewer && reviewer.id === id.peer)
+                reviewSources.set(item, { voyage: id.voyage, recipient: reviewer })
+              return { ok: true }
+            }
+            const out = await turn.inbox(r.name, sendDraft, show, (status, body) => reportDraft(r, s, status, body))
+            if (!out.ok) return false
+            if (r.name === 'engineer') push(r, { kind: 'event', event: 'draft-review', live: true })
+          } else {
+            const out = await s.send('Crew notification. Check Engine thread ' + id.thread +
+              ' for a peer message. This grants no authority or permission.', valid)
+            if (!out.ok) return false
+            push(r, { kind: 'event', event: 'inbox' })
+          }
+          changed()
+          return true
+        }
+        const sent = (r.queue ?? Promise.resolve()).then(send)
+        r.queue = sent.catch(() => {})
+        sent.then(ok => ok === null ? wait() : finish(ok), () => finish(false))
+      }
+      function wait() {
+        waiting.add(check)
+        signal.addEventListener('abort', check, { once: true })
+        check()
+      }
+      wait()
+    })
+  }
+  function changed() {
+    if (notify || closed) return
+    notify = setImmediate(() => { notify = undefined; for (const check of [...waiting]) check(); o.changed() })
+  }
+
+  // A checkpoint is a hint to app main. Never use it as proof of an
+  // active grant. The native adapter verifies the exact claim, credential,
+  // holder and epoch with the Engine before returning a resumed handle.
+  function holderOf(value) {
+    const { binding, epoch, provider, harness, label, since } = value
+    need(text(binding, 67) && /^bd_[A-Za-z0-9_-]+$/.test(binding) && Number.isSafeInteger(epoch) && epoch >= 0 &&
+      provider === PROVIDER && harness === HARNESS && label === LABEL && text(since, 64))
+    return { binding, epoch, provider, harness, label, since }
+  }
+  function checkpoint(name, row) {
+    const { version, ship, role, session, claim, request } = row
+    need(version === 1 && ship === cfg.ship && role === name &&
+      text(session, 128) && /^[A-Za-z0-9_-]+$/.test(session) &&
+      text(claim, 67) && /^cl_[A-Za-z0-9_-]+$/.test(claim) &&
+      text(request, 67) && /^rq_[A-Za-z0-9_-]+$/.test(request))
+    return { version, ship, role, session, claim, request, holder: holderOf(row.holder) }
+  }
+  function privateFolder() {
+    storage?.()
+    const st = fs.lstatSync(cfg.hostDir)
+    need(st.isDirectory() && fs.realpathSync(cfg.hostDir) === cfg.hostDir &&
+      st.uid === process.getuid() && (st.mode & 0o7777) === 0o700)
+  }
+  function savedSession(name) {
+    if (!hosted) {
+      const row = readJson(file(name, 'session.json'))
+      return row && Object.keys(row).length === 1 && typeof row.session === 'string' ? row : undefined
+    }
+    const path = file(name, 'hosted-session.json')
+    privateFolder()
+    const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+    let fd
+    try { fd = fs.openSync(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) }
+    catch (e) { if (e.code === 'ENOENT') return; throw e }
+    try {
+      const st = fs.fstatSync(fd)
+      need(st.isFile() && st.nlink === 1 && st.uid === process.getuid() &&
+        (st.mode & 0o7777) === 0o600 && st.size > 0 && st.size <= 4096)
+      const data = Buffer.alloc(st.size + 1)
+      need(fs.readSync(fd, data) === st.size)
+      return checkpoint(name, JSON.parse(data.toString('utf8', 0, st.size)))
+    } finally { fs.closeSync(fd) }
+  }
+  function remember(r, h) {
+    if (r.hosted !== h || !h.active || h.invalid || !h.session || !h.holder || h.saved) return
+    const row = checkpoint(r.name, { version: 1, ship: cfg.ship, role: r.name, session: h.session,
+      claim: h.claim, request: h.request, holder: h.holder })
+    privateFolder()
+    writeJson(file(r.name, 'hosted-session.json'), row)
+    h.saved = true
+    r.saved = row
+    r.session = row.session
+    changed()
+  }
+
+  function role(name) {
+    let r = roles.get(name)
+    if (!r) {
+      const claim = !hosted && readJson(file(name, 'claim.json'))
+      let session, invalid = false
+      try { session = savedSession(name) } catch { invalid = true }
+      const interrupted = readJson(file(name, 'interrupted.json'))
+      r = { name, thread: [], uses: new Map(), since: iso(), claim: claim && typeof claim.claim === 'string' ? claim.claim : undefined,
+        session: session && typeof session.session === 'string' ? session.session : undefined,
+        interrupted: interrupted && typeof interrupted.at === 'string' ? interrupted : undefined }
+      if (hosted) { r.saved = session; r.unavailable = invalid || typeof o.hosting?.prepare !== 'function' }
+      // A conversation from before this opening: its text was never kept here,
+      // and when it was last active isn't known, so neither is made up.
+      r.earlier = !!r.session
+      if (r.interrupted) r.since = r.interrupted.at
+      else if (r.earlier) r.since = undefined
+      roles.set(name, r)
+    }
+    return r
+  }
+  const listed = name => roster.list.find(x => x.name === name)
+  const title = name => listed(name)?.title ?? name
+  // The thread keeps its last KEPT items, but never drops a card still open:
+  // one waiting on the owner, or an answer whose outcome isn't known yet.
+  const held = i => i.kind === 'card' && ['waiting', 'allowing', 'denying', 'sent'].includes(i.state)
+  function push(r, item) {
+    const line = { at: iso(), ...item }
+    r.thread.push(line)
+    for (let i = 0; r.thread.length > KEPT && i < r.thread.length;) held(r.thread[i]) ? i++ : r.thread.splice(i, 1)
+    return line
+  }
+  const cards = r => r.thread.filter(i => i.kind === 'card')
+  // A card has the host's own id, unique for the life of this host, and the
+  // run it came from; the CLI's request id is used only toward that run.
+  let seq = 0
+  const card = (r, id) => cards(r).find(c => c.id === id)
+  const asked = (r, request) => cards(r).find(c => c.request === request && c.run === r.run)
+  // Each tool use id this run has seen, and how often as a tool use and as a
+  // request, kept for the whole run: the thread drops old items, these never.
+  function use(r, id, as) {
+    const u = r.uses.get(id) ?? { tool: 0, card: 0 }
+    u[as] += 1
+    r.uses.set(id, u)
+  }
+  const reused = (r, id) => { const u = r.uses.get(id); return !!u && (u.tool > 1 || u.card > 1) }
+
+  // The role's worktree, made once under the host's worktrees folder from the
+  // main checkout, with .marlotte/crew linked to the checkout's own.
+  function worktree(name) {
+    const dir = join(cfg.worktrees, name)
+    if (!fs.existsSync(dir)) {
+      const env = { PATH: '/usr/bin:/bin', GIT_CONFIG_NOSYSTEM: '1' }
+      require('node:child_process').execFileSync(o.git, ['-C', cfg.repo, 'worktree', 'add', '-q', '--detach', dir], { env, stdio: 'ignore' })
+      const crew = join(cfg.repo, '.marlotte', 'crew')
+      if (fs.existsSync(crew) && !fs.existsSync(join(dir, '.marlotte', 'crew'))) {
+        fs.mkdirSync(join(dir, '.marlotte'), { recursive: true })
+        fs.symlinkSync(crew, join(dir, '.marlotte', 'crew'))
+      }
+    }
+    if (storage) require('./crew-state.cjs').checkTree(o.git, cfg.repo, dir)
+    return dir
+  }
+
+  async function claim(r) {
+    const reply = await o.exec(['crew', 'claim', '--ship', cfg.ship, '--role', r.name, '--provider', PROVIDER, '--harness', HARNESS, '--label', LABEL])
+    need(reply && reply.ok === true && reply.result && /^cl_[A-Za-z0-9_-]{1,64}$/.test(reply.result.claim))
+    r.claim = reply.result.claim
+    writeJson(file(r.name, 'claim.json'), { claim: r.claim, at: iso() })
+    // A new claim is a new token: the next start gets a supervisor for it.
+    // The current one keeps its child, and its end, until both are settled.
+    if (r.sup) r.rebind = true
+  }
+
+  function verify({ bindingFile }) {
+    return o.exec(['call', 'crew.roles', '--op-version', String(VERSION), '--binding', bindingFile, '--input', JSON.stringify({ scope: { ship: cfg.ship } })])
+  }
+
+  // Main-process only. prepare durably registers the launch before publishing
+  // a binding, or verifies an existing grant. A fresh handle belongs to one
+  // process, even on Resume. Only the trusted adapter may show a comparison.
+  function unavailable(r) {
+    r.unavailable = true
+    record({ role: r.name, kind: 'hosting-unavailable' })
+    changed()
+    return { refused: 'hosting-unavailable' }
+  }
+  // A comparison gate must take effect in this turn, before any other
+  // gesture can run. Only a synchronous true acknowledges the transition.
+  function gate(result) {
+    if (result === true) return
+    Promise.resolve(result).catch(() => {})
+    throw Error('Unavailable')
+  }
+  function invalidate(r) {
+    const h = r.hosted
+    if (!h || h.invalid) return
+    h.invalid = true
+    try { gate(h.handle.invalidate()) } catch { h.uncertain = true; unavailable(r) }
+  }
+  // Only main receives process identity. Null requires positive evidence
+  // that no child was created. Never infer that from a late or missing PID.
+  function register(r, pid) {
+    const h = r.hosted
+    if (!h || h.uncertain || h.registration) return false
+    // Keep Stop and Quit synchronous up to invalidation while native main
+    // records the child. A timeout is uncertain, never an unused launch.
+    h.registration = (async () => {
+      let timer
+      try {
+        need(pid === null || (Number.isSafeInteger(pid) && pid > 1))
+        if (pid !== null) r.group = { pgid: pid, born: o.leader(pid) }
+        const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(false), o.registrationTimeout ?? 5000) })
+        need(await Promise.race([h.handle.recordProcess(pid), deadline]) === true)
+        need(r.hosted === h)
+        h.recorded = true
+        h.pid = pid
+        return true
+      } catch {
+        h.uncertain = true
+        if (r.hosted === h) { invalidate(r); unavailable(r) }
+        return false
+      } finally { clearTimeout(timer) }
+    })()
+    return h.registration
+  }
+  function unused(r) {
+    if (r.hosted && !r.hosted.registration) register(r, null)
+    return finish(r)
+  }
+  function finish(r) {
+    const h = r.hosted
+    if (!h || h.ending) return h?.ending
+    invalidate(r)
+    if (h.uncertain) return
+    if (!h.registration) return unavailable(r)
+    h.ending = h.registration.then(async registered => {
+      if (!registered || h.uncertain || r.hosted !== h) return
+      const result = await h.handle.finish()
+      need(result.claim === h.claim && result.request === h.request &&
+        ['allowed', 'withdrawn', 'declined', 'expired', 'superseded'].includes(result.state) &&
+        typeof result.receipt === 'string' && /^rc_[A-Za-z0-9_-]{1,64}$/.test(result.receipt))
+      r.hosted = undefined
+      r.claim = undefined
+      record({ role: r.name, kind: 'hosting-ended', state: result.state })
+      changed()
+    }).catch(() => unavailable(r))
+    endings.add(h.ending)
+    h.ending.then(() => endings.delete(h.ending))
+    return h.ending
+  }
+  function abortStart(r, s) {
+    invalidate(r)
+    unavailable(r)
+    try { Promise.resolve(s.stop()).catch(() => unavailable(r)) } catch { /* retain until confirmed */ }
+    return { refused: 'hosting-unavailable' }
+  }
+  function supervise(r, dir) {
+    const s = o.supervisor({
+      role: r.name, ship: cfg.ship, binary: cfg.claude, path: cfg.path ?? '/usr/bin:/bin', login: 'shared',
+      bindingFile: join(cfg.home, 'bindings', `${r.claim}.token`), worktree: dir, hostDir: cfg.hostDir, fleetHome: cfg.home,
+      verify, ...(o.supervisorOptions ?? {}),
+      protectedRoots: storage && (() => {
+        const paths = storage()
+        require('./crew-state.cjs').checkTree(o.git, cfg.repo, dir)
+        return paths
+      }),
+      offline: o.hosting?.offline,
+      checkLaunch: hosted ? o.hosting?.checkLaunch : undefined,
+      hostedClaim: hosted ? r.claim : undefined,
+      expectedBinding: r.hosted?.expected,
+      onVerified: hosted ? holder => {
+        const h = r.hosted
+        if (r.sup !== s || !h?.active || h.invalid) return
+        try { h.holder = holderOf(holder); h.handle.verified?.(h.holder); remember(r, h) }
+        catch { abortStart(r, s); throw Error('Unavailable') }
+      } : undefined,
+      registerChild: hosted ? pid => r.sup === s && register(r, pid) : undefined,
+      onProcess: phase => {
+        if (r.sup !== s || !r.hosted) return
+        const h = r.hosted
+        if (phase === 'unused') return register(r, null)
+        if (phase === 'exit') return invalidate(r)
+        if (phase !== 'spawn' || closed || h.invalid || h.active) return
+        if (!h.recorded || !h.pid || h.pid !== s.pid) { invalidate(r); unavailable(r); return false }
+        h.active = true
+        try {
+          gate(h.handle.activate())
+          if (h.fresh) {
+            fs.rmSync(file(r.name, 'hosted-session.json'), { force: true })
+            records.syncFolder(cfg.hostDir)
+            r.saved = undefined
+            r.session = undefined
+            r.earlier = false
+          }
+          return true
+        } catch { invalidate(r); unavailable(r); return false }
+      },
+      onEvent: e => { if (r.sup === s) event(r, e) },
+    })
+    r.sup = s
+    r.conversation = (r.conversation ?? 0) + 1
+    return s
+  }
+
+  // A turn's own token counts, named for the window. The provider's cost stays
+  // out. Neither the context in use nor its limit is reported here, and a
+  // turn's totals are not the context in use, so both are left off.
+  function counts(u) {
+    const out = {}
+    for (const [name, key] of [['input', 'input_tokens'], ['output', 'output_tokens'],
+      ['cacheRead', 'cache_read_input_tokens'], ['cacheWrite', 'cache_creation_input_tokens']]) {
+      if (Number.isSafeInteger(u?.[key]) && u[key] >= 0) out[name] = u[key]
+    }
+    return Object.keys(out).length ? out : undefined
+  }
+
+  // What this host has observed of a role since it opened, across every run and
+  // session: absent until there is something to count, and kept in memory only.
+  // `incomplete` says something was missed, so the totals are what was reported
+  // and no more. Nothing clears it.
+  const measured = r => r.measures ??= { turns: 0, failed: 0, interrupted: 0, permissions: 0, incomplete: false }
+  function tally(r, e) {
+    const m = measured(r)
+    m.turns += 1
+    if (e.outcome === 'failed' || e.outcome === 'interrupted') m[e.outcome] += 1
+    // Before its session began, a result can't be tied to this run's work: its
+    // tokens are left out.
+    const used = e.beforeInit ? {} : counts(e.usage) ?? {}
+    if (used.input === undefined || used.output === undefined) m.incomplete = true
+    for (const [name, n] of Object.entries(used)) {
+      const sum = (m[name] ?? 0) + n
+      if (Number.isSafeInteger(sum)) m[name] = sum
+      else m.incomplete = true
+    }
+  }
+
+  function event(r, e) {
+    const now = iso()
+    switch (e.kind) {
+      case 'identity':
+        // Verification may see approval before the next observer poll.
+        if (e.identity === 'bound' && r.sup?.matchesHolder?.(listed(r.name)?.holder) === false) void refresh()
+        if (r.hosted && e.identity !== 'bound') {
+          const h = r.hosted
+          h.holder = h.reviews = undefined
+          if (!h.invalid && h.handle.unverified) {
+            try { gate(h.handle.unverified()) }
+            catch { invalidate(r); unavailable(r) }
+          }
+        }
+        break
+      case 'state':
+        if (['stopping', 'refused', 'failed'].includes(e.state)) invalidate(r)
+        r.since = now
+        record({ role: r.name, kind: 'state', state: e.state, ...(e.reason ? { reason: e.reason } : {}) })
+        break
+      case 'init':
+        if (hosted && (!r.hosted?.active || r.hosted.invalid || r.unavailable)) break
+        // Kept for Resume only when it is the session asked for, in the mode
+        // that sends every permission here; the protocol refuses the rest.
+        if (hosted && e.mode === 'default' && (!r.resume || e.session === r.resume)) {
+          try {
+            const h = r.hosted
+            need(!h.session || h.session === e.session)
+            h.session = e.session
+            remember(r, h)
+          } catch { abortStart(r, r.sup) }
+        } else if (e.mode === 'default' && (!r.resume || e.session === r.resume) && r.session !== e.session) {
+          r.session = e.session
+          writeJson(file(r.name, 'session.json'), { session: e.session })
+        }
+        break
+      case 'assistant':
+        for (const b of e.blocks) {
+          if (b.kind === 'text' && b.text.trim()) push(r, { kind: 'role', text: b.text })
+          if (b.kind !== 'tool') continue
+          if (b.use) use(r, b.use, 'tool')
+          push(r, { kind: 'tool', name: b.name, subject: b.preview, running: true, ...(b.use ? { use: b.use, run: r.run } : {}) })
+        }
+        break
+      case 'user':
+        // An allow is confirmed only by the result of its own tool use, and
+        // only when that result says plainly it is no error; anything else,
+        // a missing or malformed is_error included, leaves it unknown.
+        for (const b of e.blocks) {
+          if (b.kind !== 'tool-result') continue
+          const tool = b.use ? r.thread.find(i => i.kind === 'tool' && i.running && i.use === b.use && i.run === r.run)
+            : r.thread.find(i => i.kind === 'tool' && i.running)
+          if (tool) tool.running = false
+          const c = b.use && cards(r).find(c => c.state === 'sent' && c.use === b.use && c.run === r.run)
+          // A use id this run gave to more than one request or tool use can't
+          // say whose result this is: the allow stays unconfirmed.
+          if (c) c.state = b.error === false && !reused(r, b.use) ? 'allowed' : 'unknown'
+        }
+        break
+      case 'permission': {
+        // A use id already asked about in this run can't tie an outcome to
+        // this request: it can be denied, never allowed.
+        const unclear = e.unclear ?? (e.use && r.uses.get(e.use)?.card ? 'use' : undefined)
+        if (e.use) use(r, e.use, 'card')
+        measured(r).permissions += 1
+        push(r, { kind: 'card', id: `c${++seq}`, request: e.id, run: r.run, ...(e.use ? { use: e.use } : {}), tool: e.tool,
+          fields: e.fields.map(f => ({ ...f })), ...(e.reason ? { reason: e.reason } : {}), ...(unclear ? { unclear } : {}), state: 'waiting' })
+        break
+      }
+      case 'stale':
+        for (const id of e.ids) {
+          const c = asked(r, id)
+          if (c && c.state === 'waiting') c.state = 'withdrawn'
+        }
+        break
+      case 'refused':
+        // Nothing after a refusal is read, so a turn's result may be missed.
+        measured(r).incomplete = true
+        // In isolated mode a malformed or out-of-turn result is a terminal refusal.
+        if (e.reason === 'terminal') r.usage = undefined
+        // A request asked again is changed only while it waits; an answer
+        // already sent or settled keeps its history, and the end that follows
+        // leaves a sent allow unknown.
+        if (e.reason === 'duplicate-permission' && e.id) {
+          const c = asked(r, e.id)
+          if (c && c.state === 'waiting') c.state = 'changed'
+        }
+        break
+      case 'result':
+        tally(r, e)
+        for (const i of r.thread) if (i.kind === 'tool') i.running = false
+        // The turn ended without the allowed use's own result.
+        for (const c of cards(r)) if (c.state === 'sent') c.state = 'unknown'
+        // The last completed turn's counts, whole: one that reported none
+        // leaves none. A failed or interrupted turn didn't complete.
+        if (e.outcome === 'done' && !e.beforeInit) r.usage = counts(e.usage)
+        record({ role: r.name, kind: 'turn', outcome: e.outcome, ...(e.duration !== undefined ? { duration_ms: e.duration } : {}),
+          ...(e.usage ? { usage: e.usage } : {}) })
+        break
+      case 'unsupported':
+        // A result that couldn't be read may have completed a turn, so the
+        // counts held may no longer be the last one's.
+        if (e.type === 'result') r.usage = undefined
+        // A line that couldn't be parsed at all may have been a result too.
+        if (e.type === 'result' || e.reason === 'malformed' || e.reason === 'not-object') measured(r).incomplete = true
+        break
+      case 'ended':
+        // A turn that never gave its result, or a process that may still run.
+        if (e.outcome === 'unknown' || e.may_still_be_running) measured(r).incomplete = true
+        invalidate(r)
+        if (e.may_still_be_running === false) void finish(r)
+        r.ended = { how: e.how, at: now }
+        for (const c of cards(r)) {
+          if (c.state === 'waiting' || c.state === 'allowing' || c.state === 'denying') c.state = 'withdrawn'
+          if (c.state === 'sent') c.state = 'unknown'
+        }
+        for (const i of r.thread) if (i.kind === 'tool') i.running = false
+        if (r.stopping) push(r, { kind: 'event', event: e.may_still_be_running ? 'pressed-stop' : 'stopped-by-you' })
+        r.stopping = false
+        record({ role: r.name, kind: 'ended', how: e.how, ...(e.outcome ? { outcome: e.outcome } : {}), may_still_be_running: e.may_still_be_running })
+        break
+    }
+    changed()
+  }
+  const live = s => !!s && ['starting', 'idle', 'working', 'waiting-on-owner', 'stopping'].includes(s.state)
+  const unsettled = r => r.sup?.state === 'failed' && r.sup.reason === 'may_still_be_running' && !r.settled
+
+  // One start at a time per role, tracked until it settles so close waits for it.
+  function start(r, resume, move = false, fresh = false, explicitResume = false) {
+    const p = begin(r, resume, move, fresh, explicitResume)
+    starts.add(p)
+    const done = () => starts.delete(p)
+    p.then(done, done)
+    return p
+  }
+  async function begin(r, resume, move, fresh, explicitResume) {
+    if (closed) return { refused: 'closed' }
+    if (live(r.sup)) return { refused: 'busy' }
+    if (hosted && r.resumeBlocked && !explicitResume) return { refused: 'may-still-run' }
+    if (hosted && r.cancelStart) return { refused: 'stopped' }
+    if (hosted && (r.unavailable || r.hosted || unsettled(r))) return { refused: 'hosting-unavailable' }
+    let dir
+    try {
+      storage?.()
+      dir = worktree(r.name)
+    } catch (error) {
+      if (storage) return unavailable(r)
+      throw error
+    }
+    if (hosted) {
+      r.sup = r.usage = undefined
+      try {
+        const saved = resume && !move ? r.saved : undefined
+        if (resume && !move) need(saved && saved.session === resume)
+        const handle = await o.hosting.prepare({ ship: cfg.ship, role: r.name, provider: PROVIDER, harness: HARNESS, label: LABEL, move, resume: !!resume,
+          ...(saved ? { explicitResume, saved: checkpoint(r.name, saved) } : {}) })
+        if (saved && handle?.refused === 'may-still-run') {
+          r.resumeBlocked = true
+          changed()
+          return { refused: 'may-still-run' }
+        }
+        r.resumeBlocked = false
+        const { claim, request } = handle
+        need(handle.ship === cfg.ship && handle.role === r.name &&
+          typeof claim === 'string' && /^cl_[A-Za-z0-9_-]{1,64}$/.test(claim) &&
+          typeof request === 'string' && /^rq_[A-Za-z0-9_-]{1,64}$/.test(request) &&
+          ['recordProcess', 'activate', 'invalidate', 'finish'].every(k => typeof handle[k] === 'function'))
+        // A resumed conversation may not silently switch to an unbound
+        // briefing if the role moves after main checked the saved holder.
+        const expected = handle.expectedBinding
+        if (expected !== undefined || (resume && !move)) {
+          need(expected && typeof expected.binding === 'string' && /^bd_[A-Za-z0-9_-]{1,64}$/.test(expected.binding) &&
+            Number.isSafeInteger(expected.epoch) && expected.epoch >= 0)
+        }
+        if (saved) need(claim === saved.claim && request === saved.request &&
+          expected.binding === saved.holder.binding && expected.epoch === saved.holder.epoch)
+        r.hosted = { handle, claim, request, fresh,
+          expected: expected && { binding: expected.binding, epoch: expected.epoch } }
+        r.claim = claim
+      } catch { return unavailable(r) }
+      if (closed || r.cancelStart) {
+        await unused(r)
+        return { refused: closed ? 'closed' : 'stopped' }
+      }
+    }
+    // The host claims by itself when it starts or resumes unbound, unless the
+    // role moved away from this session (then only Move here claims again).
+    if (!hosted && (!r.claim || !fs.existsSync(join(cfg.home, 'bindings', `${r.claim}.token`)))) await claim(r)
+    if (closed) return { refused: 'closed' }
+    // A supervisor whose child may still run stays until that is settled.
+    if (r.rebind && r.sup) {
+      if (unsettled(r)) return { refused: 'may-still-run' }
+      r.sup = r.usage = undefined
+    }
+    r.rebind = false
+    let s
+    try { s = r.sup ?? supervise(r, dir) } catch (error) {
+      if (!hosted) throw error
+      await unused(r)
+      return { refused: 'spawn' }
+    }
+    // A start the supervisor refuses before any process exists leaves the
+    // role's run as it was, so the cards and results of that run still match.
+    const was = { run: r.run, uses: r.uses, ended: r.ended, settled: r.settled, resume: r.resume, group: r.group, usage: r.usage }
+    r.run = (r.run ?? 0) + 1
+    r.uses = new Map()
+    r.ended = undefined
+    r.settled = undefined
+    r.resume = resume
+    r.group = undefined
+    r.usage = undefined
+    let out
+    try {
+      out = s.start(resume ? { resume } : {})
+      if (hosted) out = await out
+    } catch (error) {
+      if (!hosted) throw error
+      // A throw after spawning is not proof of exit.
+      return abortStart(r, s)
+    }
+    if (hosted && ['hosting-unavailable', 'stopped'].includes(out.refused)) return out
+    if (!out.ok && hosted) {
+      if (r.hosted?.recorded && r.hosted.pid !== null) return abortStart(r, s)
+      await unused(r)
+    }
+    if (!out.ok && out.refused !== 'spawn') Object.assign(r, was)
+    if (out.ok) {
+      // The group this start made, and when its leader began, so a later
+      // stop can tell it from another process given the same id.
+      if (s.pid && !r.group) r.group = { pgid: s.pid, born: o.leader(s.pid) }
+      if (!hosted || (r.hosted?.active && !r.hosted.invalid && !closed)) {
+        fs.rmSync(file(r.name, 'interrupted.json'), { force: true })
+        r.interrupted = undefined
+        if (!hosted && !resume) r.earlier = false
+      }
+    }
+    return out
+  }
+
+  async function stop(r) {
+    if (hosted) {
+      r.epoch = (r.epoch ?? 0) + 1
+      invalidate(r)
+      if (!live(r.sup)) {
+        r.cancelStart = true
+        await r.opening
+        r.cancelStart = false
+        return { refused: 'state' }
+      }
+    } else await r.opening
+    if (!live(r.sup)) return { refused: 'state' }
+    r.stopping = true
+    push(r, { kind: 'event', event: 'stopping', live: true })
+    const p = r.sup.stop()
+    changed()
+    await p
+    await r.hosted?.ending
+    r.thread = r.thread.filter(i => !(i.kind === 'event' && i.event === 'stopping'))
+    changed()
+    return { ok: true }
+  }
+
+  const alive = pgid => { try { o.kill(-pgid, 0); return true } catch (error) { return error.code !== 'ESRCH' } }
+  // Try stopping again: the group whose end was never confirmed. It is
+  // signalled only when it is the one this host started: its leader is the
+  // process that began then. A group whose leader is gone can't be told from
+  // another given the same id, so it is never signalled: it is confirmed only
+  // once it has gone. Otherwise the role stays as it was, its supervisor kept.
+  // Once confirmed, the supervisor drops its own locks and its tracking of the
+  // group before anything else may replace it, and the role reads stopped.
+  function stopAgain(r) {
+    if (!unsettled(r)) return { refused: 'state' }
+    const g = r.group
+    let confirmed = false, how, leaderless = false
+    if (g && g.born && !alive(g.pgid)) { confirmed = true; how = 'gone' }
+    else if (g && g.born) {
+      const now = o.leader(g.pgid)
+      if (now && now !== g.born) { confirmed = true; how = 'gone' }
+      else if (now === g.born) {
+        try { o.kill(-g.pgid, 'SIGKILL') } catch { /* gone */ }
+        if (!alive(g.pgid)) { confirmed = true; how = 'sigkill' }
+      } else leaderless = true
+    }
+    if (confirmed) {
+      if (!r.sup.retire().ok) return { refused: 'unverified' }
+      void finish(r)
+      r.settled = true
+    }
+    const unverified = !(g && g.born) || leaderless
+    record({ role: r.name, kind: 'stop-again', confirmed, ...(how ? { how } : {}), ...(unverified ? { unverified: true } : {}) })
+    return confirmed ? { ok: true } : { refused: unverified ? 'unverified' : 'still-running' }
+  }
+
+  // Each role's actions run one after another, but Stop: it waits only for an
+  // action that may start a child, never for a send or an answer verifying.
+  const OPENS = new Set(['start', 'resume', 'new', 'retry', 'claim'])
+  async function act(request) {
+    need(request && typeof request === 'object' && typeof request.role === 'string' && NAME.test(request.role))
+    need(roster.list.some(x => x.name === request.role) || roles.has(request.role))
+    const r = role(request.role)
+    if (request.action === 'stop') return stop(r)
+    // Reads only, so it neither waits for a turn nor holds one up.
+    if (request.action === 'show-reviews' || request.action === 'hide-reviews') return reviews(r, request)
+    if (hosted && ['send', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
+    const epoch = r.epoch
+    const p = (r.queue ?? Promise.resolve()).then(() =>
+      hosted && r.epoch !== epoch ? { refused: 'stopped' } : perform(r, request))
+    r.queue = p.catch(() => {})
+    if (OPENS.has(request.action)) r.opening = r.queue
+    return p
+  }
+
+  // Crew messages the Engine holds, on First mate's page. The saved pointers
+  // say that some exist; their text is read only when the owner asks, as the
+  // exact holder that sent them, and lives no longer than that holder's hold
+  // or its own pointer.
+  const history = hosted ? o.hosting?.history : undefined
+  let kept = { rows: [], unreadable: 0 }, showings = 0
+  const saved = row => kept.rows.some(x => isDeepStrictEqual(x, row))
+  function pointers() {
+    if (!history) return
+    try { kept = history.saved() } catch { kept = { rows: [], unreadable: 1 } }
+    // A pointer cleared, archived or replaced takes its messages with it for good.
+    const h = roles.get('first-mate')?.hosted, open = h?.reviews
+    if (!open?.items.length) return
+    open.items = open.items.filter(i => saved(i.row))
+    if (!open.items.length && open.state === 'shown') h.reviews = undefined
+  }
+  const bound = r => r.hosted?.active && !r.hosted.invalid && !r.unavailable && r.sup?.identity === 'bound' ? r.hosted.holder : undefined
+  const sentBy = (row, holder) => !!holder && row.sender.binding === holder.binding && row.sender.epoch === holder.epoch
+  // One showing, from the offer until it is hidden or its session ends. A press
+  // names the showing it was drawn for, so a late one does nothing.
+  const showing = h => h.reviews ??= { id: `review-${++showings}`, state: 'ready', items: [] }
+  async function reviews(r, { action, id }) {
+    const h = r.hosted, mine = h?.reviews
+    if (closed || !history || r.name !== 'first-mate' || !bound(r) || !mine || mine.id !== id) return { refused: 'state' }
+    if (mine.state === 'reading') return { refused: 'busy' }
+    if (action === 'hide-reviews') {
+      if (mine.state !== 'shown') return { refused: 'state' }
+      h.reviews = undefined
+      h.hidden = +o.now()
+      changed()
+      return { ok: true }
+    }
+    if (mine.state !== 'ready') return { refused: 'state' }
+    // The second half of a double press on Hide lands on the Show drawn in its
+    // place. It reads nothing; a held key is refused for as long as it repeats.
+    if (Math.abs(+o.now() - h.hidden) < DOUBLE_PRESS) { h.hidden = +o.now(); return { refused: 'state' } }
+    pointers()
+    const rows = kept.rows.filter(row => sentBy(row, bound(r)))
+    if (!rows.length) { changed(); return { refused: 'state' } }
+    mine.state = 'reading'
+    changed()
+    const live = row => !closed && r.hosted === h && h.reviews === mine && sentBy(row, bound(r))
+    for (const row of rows) {
+      pointers()
+      if (!live(row)) break
+      if (!saved(row)) continue
+      let read
+      try { read = await history.read(row, () => live(row)) } catch { read = { failed: true } }
+      mine.items.push({ row, ...read })
+    }
+    const ok = live(rows[0])
+    if (ok) {
+      mine.state = 'shown'
+      pointers()
+      if (!mine.items.length) h.reviews = undefined
+    } else if (h.reviews === mine) h.reviews = undefined
+    changed()
+    return ok && h.reviews === mine ? { ok: true } : { refused: 'state' }
+  }
+  function reviewsShown(r) {
+    if (r.name !== 'first-mate') return
+    // What is on show is checked against its pointer at every display.
+    if (r.hosted?.reviews?.items.length) pointers()
+    if (!kept.rows.length && !kept.unreadable) return
+    const holder = bound(r), own = holder ?? r.saved?.holder
+    const rows = kept.rows.filter(row => sentBy(row, own))
+    const open = holder && rows.length ? showing(r.hosted) : undefined
+    return {
+      state: !rows.length ? 'none' : open?.state ?? 'held', ...(open ? { id: open.id } : {}),
+      ...(rows.length < kept.rows.length ? { elsewhere: true } : {}), ...(kept.unreadable ? { unreadable: true } : {}),
+      items: open?.state === 'shown' ? open.items.map(({ row, ...i }) => ({ ...i, ...(i.reply ? reviewSource(row) : { voyage: row.voyage }) })) : [],
+    }
+  }
+
+  async function perform(r, request) {
+    // Queued before a close, run after it: refused, so nothing starts, sends
+    // or answers once the crew is stopping.
+    if (closed) return { refused: 'closed' }
+    const s = r.sup
+    if (hosted && request.action !== 'stop-again' && (r.unavailable || r.hosted?.invalid)) return { refused: 'hosting-unavailable' }
+    if (hosted && ['send', 'answer'].includes(request.action) && !r.hosted?.active) return { refused: 'state' }
+    switch (request.action) {
+      case 'start': return start(r)
+      case 'resume': need(r.session); return start(r, r.session, false, false, true)
+      case 'new':
+        if (live(s)) return { refused: 'busy' }
+        if (hosted) return start(r, undefined, false, true)
+        r.session = undefined; fs.rmSync(file(r.name, 'session.json'), { force: true }); return start(r)
+      case 'retry':
+        if (live(s)) { await s.check(); changed(); return { ok: true } }
+        return start(r, r.session)
+      case 'claim':
+        if (hosted) return start(r, r.session, true)
+        // Ask to hold, or Move here: a new claim for the owner to approve. A
+        // child running now keeps its token; the next start uses the new one.
+        await claim(r)
+        await refresh()
+        if (!live(s)) return start(r, r.session)
+        return { ok: true }
+      case 'stop-again': { const out = stopAgain(r); await r.hosted?.ending; changed(); return out }
+      case 'send': {
+        need(text(request.text, 32 * 1024) && request.text.trim())
+        if (!s) return { refused: 'state' }
+        const addressed = request.conversation !== undefined
+        const current = () => request.conversation === r.conversation && r.sup === s && roster.state === 'ready' &&
+          s.matchesHolder?.(listed(r.name)?.holder) === true && (!hosted || (r.hosted?.active && !r.hosted.invalid))
+        if (addressed && !current()) return { refused: 'identity' }
+        const out = await s.send(request.text, addressed ? current : undefined)
+        if (out.ok) push(r, { kind: 'you', text: request.text })
+        changed()
+        return out
+      }
+      case 'answer': {
+        need(request.behavior === 'allow' || request.behavior === 'deny')
+        const c = s && card(r, request.id)
+        need(c && c.state === 'waiting' && c.run === r.run)
+        // A request Marlotte can't show exactly can be denied, never allowed.
+        if (request.behavior === 'allow' && c.unclear) return { refused: 'unclear' }
+        c.state = request.behavior === 'allow' ? 'allowing' : 'denying'
+        r.answering = true
+        changed()
+        let out
+        try { out = await s.answer(c.request, request.behavior) } finally { r.answering = false }
+        if (out.ok) {
+          c.answeredAt = iso()
+          c.state = request.behavior === 'allow' ? 'sent' : 'denied'
+        } else if (c.state === 'allowing' || c.state === 'denying') {
+          c.state = out.refused === 'stale' || out.refused === 'closed' ? 'withdrawn' : 'waiting'
+        }
+        record({ role: r.name, kind: 'answer', behavior: request.behavior, outcome: out.ok ? 'sent' : 'refused' })
+        changed()
+        return out
+      }
+    }
+    throw Error('Unavailable')
+  }
+
+  let reading = 0
+  async function refresh() {
+    const mine = ++reading
+    clearTimeout(timer)
+    try {
+      const reply = await o.exec(['--caller', 'app:observer', 'call', 'crew.roles', '--op-version', String(VERSION), '--input', JSON.stringify({ scope: { ship: cfg.ship } })])
+      need(reply && reply.ok === true && Array.isArray(reply.result?.roles))
+      if (mine !== reading) return
+      const list = reply.result.roles.filter(x => x && x.ship === cfg.ship && typeof x.name === 'string' && NAME.test(x.name)).map(x => ({
+        id: x.role?.id, name: x.name, title: typeof x.role?.title === 'string' ? x.role.title : x.name,
+        holder: x.holder ? {
+          binding: x.holder.binding, epoch: x.holder.epoch,
+          label: typeof x.holder.label === 'string' ? sup.redact(x.holder.label, process.env.HOME, [x.holder.binding, x.role?.id]) : '',
+          harness: typeof x.holder.harness === 'string' ? sup.redact(x.holder.harness, process.env.HOME, [x.holder.binding, x.role?.id]) : '',
+          since: String(x.holder.since ?? '') } : undefined,
+        claims: (Array.isArray(x.claims) ? x.claims : []).map(c => ({ claim: c?.claim })),
+      }))
+      // A claim of ours that left the list was approved or declined: verify now.
+      for (const [name, r] of roles) {
+        const before = roster.list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
+        const after = list.find(x => x.name === name)?.claims.some(c => c.claim === r.claim)
+        const moved = r.sup?.identity === 'bound' && r.sup.matchesHolder?.(list.find(x => x.name === name)?.holder) === false
+        if ((moved || (before && !after)) && r.sup?.pid && (!hosted || r.hosted?.active)) void r.sup.check().then(changed)
+      }
+      roster = { state: list.length ? 'ready' : 'none', list }
+    } catch (error) {
+      if (mine !== reading) return
+      roster = { ...roster, state: error instanceof Unreachable ? 'unreachable' : 'unavailable' }
+    }
+    pointers()
+    changed()
+    if (!closed) { timer = setTimeout(refresh, o.poll); timer.unref?.() }
+  }
+
+  function view() {
+    const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
+    return {
+      state: roster.state, login: 'shared',
+      roles: names.map(name => {
+        const r = role(name), l = listed(name), p = present(r, l)
+        const crew = reviewsShown(r)
+        // The roster identifies the role holder, independently of this process.
+        // Never pass binding IDs, pending claims or stale labels to the page.
+        const assignment = roster.state !== 'ready' || !l ? 'unknown'
+          : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
+        const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder)
+        const holding = matches ? l.holder.since : undefined
+        if (p.running && r.sup?.identity === 'bound' && matches === false && !p.notice) {
+          p.notice = roster.state === 'ready' ? 'not-held' : 'engine'
+          if (p.status === 'idle') p.status = p.notice
+        }
+        return { name, title: title(name), assignment, since: r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+          ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
+          ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
+          ...(r.usage ? { usage: { ...r.usage } } : {}),
+          ...(r.measures ? { measures: { ...r.measures } } : {}),
+          thread: r.thread.map(shown) }
+      }),
+    }
+  }
+
+  // What the window sees of an item: the host's own bookkeeping stays here.
+  // Keep the original appointment private. A title or a quoted message
+  // never determines a destination. A replacement gets no shortcut.
+  const reviewSources = new WeakMap()
+  function reviewSource(row) {
+    const pin = row.recipient, engineer = roles.get('engineer')
+    const seat = listed('engineer')
+    const holder = engineer && bound(engineer)
+    const current = pin && holder && !engineer.stopping && Number.isSafeInteger(engineer.conversation) &&
+      listedHolder('engineer', pin.id, pin.binding, pin.epoch) &&
+      pin.binding === holder.binding && pin.epoch === holder.epoch && engineer.sup.matchesHolder?.(seat.holder)
+    return { voyage: row.voyage, ...(current ? { author: { conversation: engineer.conversation, label: seat.holder.label } } : {}) }
+  }
+  function shown(i) {
+    const row = reviewSources.get(i)
+    if (row) return { ...i, ...reviewSource(row) }
+    const { request, run, use, ...rest } = i
+    return i.kind === 'card' ? { ...rest, fields: i.fields.map(f => ({ ...f })) } : rest
+  }
+
+  // Roles a quit would stop mid-work, for the quit sheet: an Allow once still
+  // being sent is not one the role was given.
+  function busy() {
+    return view().roles.filter(x => x.busy).map(x => ({
+      name: x.name, title: x.title, since: x.since, status: x.status,
+      sending: x.thread.some(i => i.kind === 'card' && i.state === 'allowing'),
+      granted: x.thread.some(i => i.kind === 'card' && i.state === 'sent') }))
+  }
+
+  // Stop crew and quit: each busy role is marked Interrupted for the next
+  // open, then every session stops.
+  async function quit() {
+    try {
+      for (const x of busy()) writeJson(file(x.name, 'interrupted.json'), { at: iso() })
+    } finally {
+      // Losing storage cannot leave any role running or able to approve.
+      await close()
+    }
+  }
+
+  // Every running session starts to stop in this same turn, before close
+  // waits on anything: a start held on its claim must not leave another role
+  // free to send an allow. A stop expires its pending requests, so an answer
+  // still verifying is refused. Starts in flight then finish (each refuses
+  // once it sees the close, so no child begins after the stop), and close
+  // resolves when both the starts and the stops have.
+  async function close() {
+    closed = true
+    for (const check of [...waiting]) check()
+    clearTimeout(timer)
+    for (const r of roles.values()) invalidate(r)
+    const stops = [...roles.values()].filter(r => live(r.sup) || (r.hosted && r.sup?.pid)).map(r => r.sup.stop())
+    await Promise.all([Promise.allSettled([...starts]), ...stops])
+    await Promise.all([...endings])
+  }
+
+  void refresh()
+  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole }
+}
+
+// The window's side: the renderer reads the view and names a role, an action
+// and the owner's words or answer. The preload lets an action through only
+// from a trusted press of its own control. Stop crew and quit asks the app to
+// quit, which readies every window before host.quit marks the busy roles
+// Interrupted and stops every role.
+function serve(journal, handle, broadcast, quit, hosting) {
+  // Missing main-process wiring must never select the standalone CLI path.
+  // Neither the stage configuration nor an IPC request can opt out.
+  // Never let an unpinned package start a native session.
+  if (journal.state !== undefined || hosting !== undefined) need(typeof journal.crew.crewStorageId === 'string')
+  const host = open({ ...journal.crew, state: journal.state, cli: journal.cli, cliHash: journal.cliHash,
+    home: journal.home, repo: journal.repo, requiresHosted: true },
+    { hosting, changed: () => broadcast('crew-changed') })
+  handle('crew-read', () => host.view())
+  handle('crew-act', (_, request) => host.act(request))
+  // The app quits only once every window is ready; it then calls host.quit.
+  handle('crew-quit', () => quit())
+  return host
+}
+
+module.exports = { open, serve, present, validate, cli, Unreachable, PROVIDER, HARNESS, LABEL }

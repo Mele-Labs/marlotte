@@ -1,0 +1,156 @@
+'use strict'
+// Trusted main owns the sealed build pins. An enrolled service can be
+// supplied directly or taken from a fixed offline addon. The checks here supplement
+// the host's signature checks and cannot authenticate the running process.
+const { createHash } = require('node:crypto')
+const fs = require('node:fs')
+const { checkBridge, protectedRoot } = require('./native-package-check.cjs')
+const { verify } = require('./crew-state.cjs')
+const need = ok => { if (!ok) throw Error('Crew package unavailable') }
+const pin = x => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x)
+class EngineUnavailable extends Error {
+  constructor() { super('Crew Engine unavailable') }
+}
+
+// Never surface paths, native errors or catalogue contents in the sheet.
+function refusal(error) {
+  const engine = error instanceof EngineUnavailable
+  return {
+    type: 'error', buttons: ['Quit'], defaultId: 0, cancelId: 0,
+    message: engine ? 'Marlotte couldn’t verify the crew Engine' : 'Marlotte couldn’t verify this crew build',
+    detail: engine
+      ? 'Check that the Engine is running and supports this version of crew messaging. No crew session started.'
+      : 'Check the installed app and its enrolled workspace before reopening. No crew session started.',
+  }
+}
+
+function executable(file, expected) {
+  need(pin(expected) && fs.realpathSync.native(file) === file)
+  protectedRoot(require('node:path').dirname(file))
+  const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
+  const fd = fs.openSync(file,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+  try {
+    const st = fs.fstatSync(fd)
+    need(st.isFile() && st.nlink === 1 && (st.uid === 0 || st.uid === process.getuid()))
+    need((st.mode & 0o7022) === 0 && st.size > 0 && st.size <= 1024 * 1024 * 1024)
+    fs.accessSync(file,fs.constants.X_OK)
+    const hash = createHash('sha256')
+    const buf = Buffer.alloc(Math.min(st.size + 1, 1024 * 1024))
+    let total = 0
+    while (total <= st.size) {
+      const count = fs.readSync(fd,buf,0,Math.min(buf.length,st.size + 1 - total),total)
+      if (!count) break
+      hash.update(buf.subarray(0,count))
+      total += count
+    }
+    const end = fs.lstatSync(file)
+    need(total === st.size && hash.digest('hex') === expected && end.nlink === 1 &&
+      ['dev','ino','size','mtimeMs','ctimeMs','mode','uid'].every(k => st[k] === end[k]))
+  } finally { fs.closeSync(fd) }
+}
+
+// Called once before the app starts. No digest, path or provider selection
+// comes from renderer IPC, argv or environment variables.
+function handoff({ bridgeDigest, journalDigest, launcherDigest, acquire, offlineReview = false }) {
+  need(typeof offlineReview === 'boolean')
+  need([bridgeDigest,journalDigest,launcherDigest].every(pin) && typeof acquire === 'function')
+  let taken = false
+  return function take(root, journal) {
+    need(!taken)
+    taken = true
+    function checkPlan() {
+      need(createHash('sha256').update(JSON.stringify(journal)).digest('hex') === journalDigest)
+      verify({ ...journal.crew, home:journal.home, repo:journal.repo, state:journal.state })
+    }
+    function checkLaunch() {
+      checkPlan()
+      executable(journal.cli,journal.cliHash)
+      executable(journal.crew.claude,launcherDigest)
+    }
+    checkLaunch()
+    const before = checkBridge({ root, digest:bridgeDigest })
+    need(before.ok)
+    const native = acquire()
+    const after = checkBridge({ root, digest:bridgeDigest })
+    need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
+    checkLaunch()
+    need(requiredMethods.NativeCrew.every(k => typeof native?.[k] === 'function'))
+    async function checkEngine() {
+      // The enrolled native client verifies the authenticated catalogue.
+      // Check scope on both sides of the asynchronous read.
+      function scope() {
+        checkPlan()
+        const { ship, hostDir, worktrees } = journal.crew
+        need(native.matches(ship, journal.home, hostDir, journal.repo, worktrees) === true)
+      }
+      scope()
+      let ready
+      try { ready = await native.checkDesktop() } catch { throw new EngineUnavailable() }
+      scope()
+      if (ready !== true) throw new EngineUnavailable()
+      checkLaunch()
+    }
+    return Object.freeze({ native, offlineReview, checkPlan, checkLaunch, checkEngine })
+  }
+}
+// Validate the actual class methods before consuming the one-use service.
+// This checks the JS interface only. The enrolled Engine still has to pass
+// checkDesktop and the host still verifies each appointment.
+const requiredMethods = {
+  NativeCrew: ['matches','checkDesktop','prepare','interrupted','reserveOpenings','pendingDecisions','firstMate','engineer','register','cancel'],
+  Launch: ['identity','recordProcess','activate','invalidate','present','finish','threads','revokeThreads'],
+  Sheet: ['display','answer'],
+  ExitProbe: ['cancel','confirmExit'],
+  Decision: ['display','acknowledge'],
+  SessionThreads: ['holder','conversation','openThread'],
+  ThreadEndpoint: ['identity','listing','readPage','pendingPosts','acknowledgePost','lookup','post','begin'],
+  Opening: ['cancel','open'],
+  Feed: ['identity','close','next'],
+}
+function checkAddon(addon) {
+  const names = ['takeDesktop', ...Object.keys(requiredMethods)]
+  need(addon && Reflect.ownKeys(addon).length === names.length)
+  const own = (obj, key) => Object.getOwnPropertyDescriptor(obj, key)?.value
+  for (const name of names) {
+    const value = own(addon, name)
+    need(typeof value === 'function')
+    if (name === 'takeDesktop') continue
+    const proto = own(value, 'prototype')
+    need(proto && requiredMethods[name].every(k => typeof own(proto,k) === 'function'))
+    if (name === 'ExitProbe') need(typeof Object.getOwnPropertyDescriptor(proto,'group')?.get === 'function')
+    if (name === 'NativeCrew') {
+      // Earlier builds may lack chart and release support. Never expose a
+      // half-installed pair, or release without a chart to resolve role IDs.
+      const chart = ['readStructure','saveStructure']
+      const release = ['reviewHolder','releaseHolder']
+      for (const pair of [chart,release]) {
+        if (pair.some(k => k in proto)) need(pair.every(k => typeof own(proto,k) === 'function'))
+      }
+      if ('reviewHolder' in proto) need('readStructure' in proto)
+    }
+  }
+}
+// Only the trusted main entry supplies pins. The offline pilot cannot
+// select a path, opener, provider or a weaker sandbox through this API.
+function offlineBootstrap(pins) {
+  const required = ['bridgeDigest', 'journalDigest', 'launcherDigest']
+  need(pins && Reflect.ownKeys(pins).length === required.length)
+  const fixed = {}
+  for (const key of required) {
+    const value = Object.getOwnPropertyDescriptor(pins, key)?.value
+    need(pin(value))
+    fixed[key] = value
+  }
+  return Object.freeze({ ...fixed, offlineReview: true, acquire() {
+    need(process.type === 'browser')
+    const root = process.resourcesPath
+    const before = checkBridge({ root, digest: fixed.bridgeDigest })
+    need(before.ok && require.resolve(before.path) === before.path && !require.cache[before.path])
+    const addon = require(before.path)
+    const after = checkBridge({ root, digest: fixed.bridgeDigest })
+    need(after.ok && ['path','dev','ino','size','mtimeMs','ctimeMs'].every(k => before[k] === after[k]))
+    checkAddon(addon)
+    return addon.takeDesktop()
+  } })
+}
+module.exports = { handoff, refusal, offlineBootstrap, checkAddon }

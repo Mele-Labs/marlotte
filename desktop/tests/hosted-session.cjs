@@ -1,0 +1,882 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { open } = require('../crew-host.cjs')
+const tick = () => new Promise(resolve => setImmediate(resolve))
+
+async function setup(t, options = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'hosted-')))
+  if (options.legacy) fs.writeFileSync(join(dir, 'first-mate.session.json'), JSON.stringify({ session: 'legacy' }))
+  if (options.interrupted) fs.writeFileSync(join(dir, 'first-mate.interrupted.json'), JSON.stringify({ at: '2026-12-17T12:00:00Z' }))
+  if (options.record) fs.writeFileSync(join(dir, 'first-mate.hosted-session.json'), options.record, { mode: 0o600 })
+  const roles = options.roster ?? ['first-mate', 'engineer'].map(name => ({ ship: 'test', name }))
+  for (const { name } of roles) fs.mkdirSync(join(dir, name))
+  const registrations = [], log = [], children = [], commands = []
+  const hosting = {
+    history: options.history,
+    offline: options.offline,
+    async prepare(input) {
+      log.push(input.move ? 'move' : 'prepare')
+      if (options.block?.(input)) return { refused: 'may-still-run' }
+      await options.ready
+      const claim = 'cl_' + input.role, request = 'rq_' + input.role
+      return {
+        ...input, claim, request,
+        expectedBinding: input.resume ? { binding: 'bd_saved', epoch: 1 } : undefined,
+        recordProcess(pid) { registrations.push(pid); return true },
+        activate() { log.push('activate'); return true },
+        invalidate() { log.push('invalidate'); return true },
+        async finish() {
+          log.push('finish')
+          await options.exit
+          return { claim, request, receipt: 'rc_exit', state: 'withdrawn', ...options.result }
+        },
+        ...options.handle,
+      }
+    },
+  }
+  function supervisor(o) {
+    const s = {
+      state: 'starting', pid: options.pid ?? 777,
+      async start() {
+        if (options.start?.refused) { s.state = 'refused'; return options.start }
+        if (options.spawnFailure) return { ok: true }
+        if (!(await o.registerChild(s.pid))) { s.stop(); return { refused: 'hosting-unavailable' } }
+        return s.state === 'stopped' ? { refused: 'stopped' } : { ok: true }
+      },
+      failedSpawn() { o.onProcess('unused'); s.end() },
+      identity(identity) { o.onEvent({ kind: 'identity', identity }) },
+      verify() { o.onVerified({ binding: 'bd_saved', epoch: 1, provider: 'Anthropic', harness: 'Claude Code',
+        label: 'Marlotte on this Mac', since: '2026-12-17T12:00:00Z' }) },
+      init(session = 'saved') { if (!options.delayVerify) s.verify(); o.onEvent({ kind: 'init', mode: 'default', session }) },
+      result(usage) { o.onEvent({ kind: 'result', outcome: 'done', usage }) },
+      ask() { o.onEvent({ kind: 'permission', id: 'read', tool: 'Read', fields: [] }) },
+      async answer() { await options.verify; return s.state === 'stopped' ? { refused: 'stale' } : { ok: true } },
+      spawn() {
+        s.state = 'idle'
+        if (o.onProcess('spawn') === false) s.stop()
+      },
+      exit() { o.onProcess('exit') },
+      end(may = false) {
+        s.state = may ? 'failed' : 'stopped'
+        if (may) s.reason = 'may_still_be_running'
+        o.onEvent({ kind: 'ended', how: 'exited', may_still_be_running: may })
+      },
+      stop() {
+        if (options.slowStop) { s.state = 'stopping'; return options.slowStop.then(() => s.end(true)) }
+        s.end()
+      },
+      retire() { s.state = 'stopped'; return { ok: true } },
+    }
+    children.push(s)
+    return s
+  }
+  const host = open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
+    claude: dir, worktrees: dir, requiresHosted: true }, {
+    registrationTimeout: options.registrationTimeout,
+    hosting: options.missing ? undefined : hosting, supervisor, leader: () => 'birth',
+    kill(pid, signal) { if (options.kill) return options.kill(pid, signal); throw Object.assign(Error(), { code: 'ESRCH' }) },
+    exec: async args => { commands.push(args); return { ok: true, result: { roles } } },
+    ...(options.now ? { now: options.now } : {}),
+  })
+  t.after(async () => {
+    await host.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+    assert.ok(commands.every(args => args.includes('crew.roles')))
+  })
+  await tick()
+  return { dir, host, log, registrations, children, act: (action, role = 'first-mate', id) => host.act({ role, action, ...(id ? { id } : {}) }) }
+}
+
+test('hosted decisions follow the exact process, and late signals cannot touch a replacement', async t => {
+  const { act, children, log, host } = await setup(t)
+  assert.ok((await act('start')).ok)
+  const [s] = children
+  assert.deepEqual(log, ['prepare'])
+  s.spawn(); s.spawn()
+  assert.equal((await act('claim')).refused, 'busy')
+  s.exit(); s.spawn()
+  assert.deepEqual(log, ['prepare', 'activate', 'invalidate'])
+  s.end(); s.end()
+  await tick()
+  assert.ok((await act('claim')).ok)
+  s.exit(); s.end()
+  children[1].spawn()
+  assert.deepEqual(log, ['prepare', 'activate', 'invalidate', 'finish', 'move', 'activate'])
+  assert.doesNotMatch(JSON.stringify(host.view()), /cl_first|rq_first|rc_exit/)
+  await act('stop')
+  assert.deepEqual(log.slice(-2), ['invalidate', 'finish'])
+})
+
+for (const action of ['stop', 'close']) test(action + ' during preparation drains the unused handle without spawning', async t => {
+  const ready = Promise.withResolvers(), exit = Promise.withResolvers()
+  const { host, log, children, act } = await setup(t, { ready: ready.promise, exit: exit.promise })
+  const starting = act('start')
+  await tick()
+  let done = false
+  const stopping = (action === 'stop' ? act('stop') : host.close()).then(() => { done = true })
+  ready.resolve()
+  await tick()
+  const before = done
+  exit.resolve()
+  await stopping
+  assert.ok((await starting).refused)
+  assert.equal(before, false)
+  assert.deepEqual(log, ['prepare', 'invalidate', 'finish'])
+  assert.equal(children.length, 0)
+})
+
+test('unknown group blocks replacement until verified retirement, independently per role', async t => {
+  const { act, children, log } = await setup(t)
+  await act('start')
+  children[0].spawn(); children[0].end(true)
+  assert.ok((await act('retry')).refused)
+  assert.ok((await act('start', 'engineer')).ok)
+  children[1].spawn()
+  assert.deepEqual(log, ['prepare', 'activate', 'invalidate', 'prepare', 'activate'])
+  assert.ok((await act('stop-again')).ok)
+  await tick()
+  assert.equal(log.at(-1), 'finish')
+  assert.ok((await act('retry')).ok)
+})
+
+test('filesystem refusal records no spawn, settles once and allows a new launch', async t => {
+  const options = { start: { refused: 'filesystem-preflight' } }
+  const { act, registrations, log } = await setup(t, options)
+  assert.equal((await act('start')).refused, 'filesystem-preflight')
+  assert.deepEqual(registrations, [null])
+  assert.deepEqual(log, ['prepare', 'invalidate', 'finish'])
+  options.start = undefined
+  assert.equal((await act('retry')).ok, true)
+  assert.deepEqual(registrations, [null, 777])
+  assert.equal(log.filter(item => item === 'finish').length, 1)
+})
+
+test('preflight refusal and asynchronous failure both release unused claim once', async t => {
+  const options = { start: { refused: 'preflight' } }
+  const { act, children, log } = await setup(t, options)
+  assert.ok((await act('start')).refused)
+  options.start = undefined
+  options.spawnFailure = true
+  assert.ok((await act('retry')).ok)
+  children[1].failedSpawn()
+  await tick()
+  assert.deepEqual(log, Array(2).fill(['prepare', 'invalidate', 'finish']).flat())
+})
+
+for (const options of [{ missing: true }, { handle: { role: 'other' } }, { handle: { claim: '../bad' } }]) {
+  test('no fallback when hosting is absent or mismatched ' + JSON.stringify(options), async t => {
+    const { act, children } = await setup(t, options)
+    assert.ok((await act('claim')).refused)
+    assert.ok((await act('start')).refused)
+    assert.equal(children.length, 0)
+  })
+}
+
+for (const result of [{ request: 'rq_other' }, { state: 'pending' }, { receipt: null }]) {
+  test('uncertain closure blocks another launch ' + JSON.stringify(result), async t => {
+    const { act, children } = await setup(t, { result })
+    await act('start')
+    children[0].spawn()
+    await act('stop')
+    assert.ok((await act('claim')).refused)
+    assert.equal(children.length, 1)
+  })
+}
+
+test('Stop takes effect ahead of a queued retry while Allow once is verifying', async t => {
+  const verify = Promise.withResolvers()
+  const { host, children, act } = await setup(t, { verify: verify.promise })
+  await act('start')
+  const [s] = children
+  s.spawn(); s.ask()
+  const id = host.view().roles[0].thread[0].id
+  const answer = host.act({ role: 'first-mate', action: 'answer', id, behavior: 'allow' })
+  await tick()
+  const retry = act('retry')
+  const stop = act('stop')
+  const state = s.state
+  verify.resolve()
+  assert.equal(state, 'stopped')
+  assert.equal((await answer).refused, 'stale')
+  assert.ok((await retry).refused)
+  assert.ok((await stop).ok)
+  assert.equal(children.length, 1)
+})
+
+test('refused New preserves Resume through pending closure and preflight refusal', async t => {
+  const exit = Promise.withResolvers(), options = { exit: exit.promise }
+  const { act, children, host } = await setup(t, options)
+  await act('start')
+  children[0].spawn(); children[0].init(); children[0].end()
+  const pending = await act('new')
+  exit.resolve()
+  await tick()
+  assert.ok(pending.refused)
+  options.start = { refused: 'preflight' }
+  assert.ok((await act('new')).refused)
+  assert.equal(host.view().roles[0].resumable, true)
+  options.start = undefined
+  assert.ok((await act('resume')).ok)
+})
+
+test('a hosted start drops the earlier run’s token counts, even when it is refused', async t => {
+  const options = {}
+  const { act, children, host } = await setup(t, options)
+  const usage = () => host.view().roles[0].usage
+  const run = async (c, action) => {
+    assert.ok((await act(action)).ok)
+    assert.equal(usage(), undefined)
+    children[c].spawn(); children[c].init()
+    children[c].result({ input_tokens: 4, output_tokens: 5, cost_usd: 1 })
+    assert.deepEqual(usage(), { input: 4, output: 5 })
+    children[c].exit(); children[c].end()
+    await tick()
+  }
+  await run(0, 'start')
+  await run(1, 'resume')
+  options.start = { refused: 'preflight' }
+  assert.ok((await act('new')).refused)
+  assert.equal(usage(), undefined)
+  children[1].result({ input_tokens: 4 })
+  assert.equal(usage(), undefined)
+  // The totals since the host opened keep both runs, and not the late result.
+  assert.deepEqual(host.view().roles[0].measures,
+    { turns: 2, failed: 0, interrupted: 0, permissions: 0, input: 8, output: 10, incomplete: false })
+})
+
+for (const method of ['activate', 'invalidate']) {
+  for (const failure of ['throw', 'reject', 'late']) test(method + ' must confirm synchronously, ' + failure, async t => {
+    const wait = Promise.withResolvers()
+    const { act, children, log } = await setup(t, { handle: { [method]() {
+      if (failure === 'throw') throw Error()
+      return failure === 'reject' ? Promise.reject(Error()) : wait.promise
+    } } })
+    await act('start')
+    children[0].spawn()
+    if (method === 'invalidate') await act('stop')
+    wait.resolve(true)
+    await tick()
+    assert.equal(children[0].state, 'stopped')
+    assert.ok((await act('new')).refused)
+    if (method === 'invalidate') assert.ok(!log.includes('finish'))
+  })
+}
+
+test('a failed activation and late init leave the saved conversation intact on reopen', async t => {
+  const options = {}
+  const { host, dir, act, children } = await setup(t, options)
+  await act('start')
+  children[0].spawn(); children[0].init()
+  await act('stop')
+  options.handle = { activate: () => false }
+  await act('new')
+  children[1].spawn(); children[1].init('other')
+  await host.close()
+  assert.equal(JSON.parse(fs.readFileSync(join(dir, 'first-mate.hosted-session.json'))).session, 'saved')
+  const reopened = open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
+    claude: dir, worktrees: dir, requiresHosted: true }, {
+    exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+  })
+  try {
+    await tick()
+    assert.equal(reopened.view().roles[0].resumable, true)
+  } finally { await reopened.close() }
+})
+
+test('main records one detached PID before activation and never exposes it to the renderer', async t => {
+  const { host, registrations, children, act, log } = await setup(t)
+  await act('start')
+  assert.deepEqual(registrations, [777])
+  assert.deepEqual(log, ['prepare'])
+  assert.ok((await act('send')).refused)
+  children[0].spawn()
+  assert.deepEqual(log, ['prepare', 'activate'])
+  assert.doesNotMatch(JSON.stringify(host.view()), /"pid"|"pgid"|recordProcess/)
+  await act('stop')
+  assert.deepEqual(registrations, [777])
+})
+
+test('only known preflight and asynchronous spawn failures mark the launch unused', async t => {
+  const options = { start: { refused: 'preflight' } }
+  const { registrations, children, act } = await setup(t, options)
+  await act('start')
+  options.start = undefined
+  options.spawnFailure = true
+  await act('retry')
+  assert.deepEqual(registrations, [null])
+  children[1].failedSpawn()
+  await tick()
+  assert.deepEqual(registrations, [null, null])
+})
+
+for (const failure of ['throw', 'false', 'promise']) test('unacknowledged process recording blocks activation and release ' + failure, async t => {
+  const { act, children, log } = await setup(t, { handle: { recordProcess() {
+    if (failure === 'throw') throw Error()
+    return failure === 'promise' ? Promise.reject(Error()) : false
+  } } })
+  assert.ok((await act('start')).refused)
+  assert.equal(children[0].state, 'stopped')
+  assert.ok((await act('retry')).refused)
+  assert.deepEqual(log, ['prepare', 'invalidate'])
+})
+
+
+test('Resume requires the verified holder even if a saved conversation exists', async t => {
+  const options = {}
+  const { act, children } = await setup(t, options)
+  await act('start')
+  children[0].spawn(); children[0].init()
+  await act('stop')
+  options.handle = { expectedBinding: undefined }
+  assert.ok((await act('resume')).refused)
+  assert.equal(children.length, 1)
+})
+
+test('registration failure after a previous run retains the new group until confirmed gone', async t => {
+  const options = {}
+  const { act, children, log } = await setup(t, options)
+  await act('start')
+  children[0].spawn()
+  await act('stop')
+  const deferred = Promise.withResolvers()
+  const probes = []
+  let gone = false
+  options.pid = 778
+  options.slowStop = deferred.promise
+  options.handle = { recordProcess: () => false }
+  options.kill = (pid, signal) => {
+    probes.push([pid, signal])
+    if (gone || pid !== -778) throw Object.assign(Error(), { code: 'ESRCH' })
+  }
+  const result = await act('start')
+  deferred.resolve()
+  await tick()
+  assert.equal(result.refused, 'hosting-unavailable')
+  assert.equal((await act('stop-again')).refused, 'still-running')
+  assert.equal(children[1].state, 'failed')
+  assert.deepEqual(probes, [[-778, 0], [-778, 'SIGKILL'], [-778, 0]])
+  gone = true
+  assert.ok((await act('stop-again')).ok)
+  assert.equal(children[1].state, 'stopped')
+  assert.equal(log.filter(x => x === 'finish').length, 1)
+  assert.ok((await act('start')).refused)
+})
+
+for (const action of ['stop', 'quit', 'exit']) test(action + ' during registration invalidates immediately and drains before release', async t => {
+  const registration = Promise.withResolvers()
+  const { act, children, host, log } = await setup(t, { handle: { recordProcess: () => registration.promise } })
+  const start = act('start')
+  await tick()
+  assert.equal(host.view().roles[0].status, 'starting')
+  const send = act('send')
+  let done = false
+  const stop = Promise.resolve(action === 'quit' ? host.quit() : action === 'exit' ? children[0].end() : act('stop')).then(() => { done = true })
+  await tick()
+  const before = [...log]
+  const early = done
+  registration.resolve(true)
+  assert.deepEqual(before, ['prepare', 'invalidate'])
+  if (action !== 'exit') assert.equal(early, false)
+  assert.ok((await start).refused)
+  assert.ok((await send).refused)
+  await stop
+  await tick()
+  assert.deepEqual(log, ['prepare', 'invalidate', 'finish'])
+})
+
+test('registration timeout keeps the role blocked even after late success', async t => {
+  const registration = Promise.withResolvers()
+  const { act, children, log } = await setup(t, { registrationTimeout: 20, handle: { recordProcess: () => registration.promise } })
+  assert.ok((await act('start')).refused)
+  registration.resolve(true)
+  await tick()
+  assert.equal(children[0].state, 'stopped')
+  assert.ok((await act('retry')).refused)
+  assert.deepEqual(log, ['prepare', 'invalidate'])
+})
+
+test('an asynchronous unused-launch record is drained before cleanup', async t => {
+  const registration = Promise.withResolvers()
+  const { act, log } = await setup(t, { start: { refused: 'preflight' }, handle: { recordProcess(pid) {
+    assert.equal(pid, null)
+    return registration.promise
+  } } })
+  const start = act('start')
+  await tick()
+  const before = [...log]
+  registration.resolve(true)
+  assert.deepEqual(before, ['prepare', 'invalidate'])
+  assert.ok((await start).refused)
+  assert.deepEqual(log, ['prepare', 'invalidate', 'finish'])
+})
+
+test('a failed activation cannot clear an earlier Interrupted marker', async t => {
+  const { dir, host, children, act } = await setup(t, { interrupted: true, handle: { activate: () => false } })
+  await act('start')
+  children[0].spawn()
+  await tick()
+  assert.equal(host.view().roles[0].interruptedAt, '2026-12-17T12:00:00Z')
+  assert.equal(JSON.parse(fs.readFileSync(join(dir, 'first-mate.interrupted.json'))).at, '2026-12-17T12:00:00Z')
+})
+
+test('only a verified init and matching holder together create a private checkpoint', async t => {
+  const { act, children, dir, host } = await setup(t, { delayVerify: true })
+  await act('start')
+  const [s] = children
+  s.spawn()
+  s.init('conversation-1')
+  const file = join(dir, 'first-mate.hosted-session.json')
+  assert.equal(fs.existsSync(file), false)
+  s.verify()
+  const row = JSON.parse(fs.readFileSync(file))
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  assert.deepEqual(Object.keys(row).sort(), ['claim', 'holder', 'request', 'role', 'session', 'ship', 'version'])
+  assert.equal(row.holder.binding, 'bd_saved')
+  assert.equal(row.session, 'conversation-1')
+  assert.doesNotMatch(JSON.stringify(host.view()), /conversation-1|bd_saved|cl_first-mate|rq_first-mate/)
+  await act('stop')
+  assert.doesNotMatch(fs.readFileSync(join(dir, 'crew-events.jsonl'), 'utf8'), /conversation-1|bd_saved|cl_first-mate|rq_first-mate/)
+  s.init('other')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file)), row)
+})
+
+test('a new host supplies the saved role privately and refuses a substituted binding before spawn', async t => {
+  const { act, children, dir, host } = await setup(t)
+  await act('start')
+  children[0].spawn(); children[0].init()
+  await host.close()
+  const path = join(dir, 'first-mate.hosted-session.json')
+  const row = JSON.parse(fs.readFileSync(path))
+  let seen, started = false
+  const reopen = () => open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
+    claude: dir, worktrees: dir, requiresHosted: true }, {
+    exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+    supervisor: () => { started = true; throw Error() },
+    hosting: { prepare: async input => {
+      seen = input.saved
+      return { ...input, claim: row.claim, request: row.request, expectedBinding: { binding: row.holder.binding, epoch: 2 },
+        recordProcess() {}, activate() {}, invalidate() {}, finish() {} }
+    } },
+  })
+  const reopened = reopen()
+  await tick()
+  try {
+    assert.ok((await reopened.act({ action: 'resume', role: 'first-mate' })).refused)
+    assert.deepEqual(seen, row)
+    assert.equal(started, false)
+  } finally { await reopened.close() }
+  const bad = async () => {
+    const again = reopen()
+    await tick()
+    try {
+      assert.equal(again.view().roles[0].resumable, false)
+      assert.equal(again.view().roles[0].unavailable, true)
+      assert.ok((await again.act({ action: 'start', role: 'first-mate' })).refused)
+    } finally { await again.close() }
+  }
+  for (const invalid of [{ ship: 'other' }, { role: 'engineer' }, { holder: null }, { version: 2 }, { request: 'other' }]) {
+    fs.writeFileSync(path, JSON.stringify({ ...row, ...invalid }))
+    await bad()
+  }
+  fs.writeFileSync(path, JSON.stringify(row))
+  fs.chmodSync(path, 0o644)
+  await bad()
+  fs.chmodSync(path, 0o600)
+  fs.renameSync(path, path + '.other')
+  fs.symlinkSync(path + '.other', path)
+  await bad()
+})
+
+test('hosted New preserves legacy state and legacy Resume ignores hosted checkpoints', async t => {
+  const { host, dir, act, children } = await setup(t, { legacy: true })
+  const legacy = join(dir, 'first-mate.session.json')
+  const hosted = join(dir, 'first-mate.hosted-session.json')
+  assert.equal(host.view().roles[0].resumable, false)
+  assert.ok((await act('new')).ok)
+  children[0].spawn(); children[0].init()
+  await host.close()
+  assert.equal(JSON.parse(fs.readFileSync(legacy)).session, 'legacy')
+  assert.equal(JSON.parse(fs.readFileSync(hosted)).session, 'saved')
+  const check = async expected => {
+    const old = open({ ship: 'test', repo: dir, cli: dir, cliHash: '0'.repeat(64), home: dir, hostDir: dir,
+      claude: dir, worktrees: dir }, {
+      exec: async () => ({ ok: true, result: { roles: [{ ship: 'test', name: 'first-mate' }] } }),
+    })
+    try {
+      await tick()
+      assert.equal(old.view().roles[0].resumable, expected)
+    } finally { await old.close() }
+  }
+  await check(true)
+  fs.unlinkSync(legacy)
+  await check(false)
+  fs.copyFileSync(hosted, legacy)
+  await check(false)
+})
+
+for (const identity of ['given-away', 'not-bound', 'held', 'engine-not-reached']) {
+  test('delayed init after ' + identity + ' needs fresh verification', async t => {
+    const { act, children, dir } = await setup(t, { delayVerify: true })
+    await act('start')
+    const [s] = children
+    s.spawn(); s.verify(); s.identity(identity); s.init()
+    const file = join(dir, 'first-mate.hosted-session.json')
+    assert.equal(fs.existsSync(file), false)
+    s.verify()
+    assert.equal(JSON.parse(fs.readFileSync(file)).session, 'saved')
+    await act('stop')
+  })
+}
+
+test('desktop IPC without a main adapter stays read-only even with legacy stage settings', async t => {
+  const dir = fs.realpathSync(fs.mkdtempSync(join(require('node:os').tmpdir(), 'stage-')))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const cli = join(dir, 'observer')
+  const script = `#!/bin/sh
+printf '%s\\n' "$*" >> "$MARLOTTE_FLEET_HOME/calls"
+echo '{"ok":true,"result":{"roles":[{"ship":"test","name":"first-mate"}]}}'
+`
+  fs.writeFileSync(cli, script, { mode: 0o700 })
+  const cliHash = require('node:crypto').createHash('sha256').update(script).digest('hex')
+  const worktrees = join(dir, 'worktrees')
+  const journal = { cli, cliHash, home: dir, repo: dir,
+    crew: { ship: 'test', claude: cli, hostDir: dir, worktrees, requiresHosted: false } }
+  fs.writeFileSync(join(dir, 'first-mate.session.json'), '{"session":"legacy"}')
+  const ipc = new Map()
+  let ready
+  const first = new Promise(resolve => { ready = resolve })
+  const host = require('../crew-host.cjs').serve(journal, (k, fn) => ipc.set(k, fn), ready, () => {})
+  try {
+    await first
+    const [role] = ipc.get('crew-read')().roles
+    assert.equal(role.hosted, true)
+    assert.equal(role.unavailable, true)
+    assert.equal(role.resumable, false)
+    for (const action of ['start', 'resume', 'new', 'retry', 'claim']) {
+      const result = await ipc.get('crew-act')(null, { role: 'first-mate', action, requiresHosted: false })
+      assert.deepEqual(result, { refused: 'hosting-unavailable' })
+    }
+    assert.deepEqual(fs.readdirSync(worktrees), [])
+    const calls = fs.readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n')
+    for (const call of calls) assert.match(call, /^--json --caller app:observer call crew\.roles /)
+  } finally { await host.close() }
+})
+
+test('Quit still invalidates and stops crew when Interrupted cannot be recorded', async t => {
+  const { dir, host, act, children, log } = await setup(t)
+  assert.ok((await act('start')).ok)
+  children[0].spawn()
+  children[0].state = 'working'
+  assert.equal(host.busy().length, 1)
+  fs.renameSync(dir, dir + '.moved')
+  try {
+    await assert.rejects(host.quit())
+    assert.ok(log.includes('invalidate'))
+    assert.equal(children[0].state, 'stopped')
+  } finally {
+    fs.renameSync(dir + '.moved', dir)
+  }
+})
+
+test('only Resume may recover an interrupted reservation and a surviving group can be rechecked in place', async t => {
+  const attempts = []
+  let alive = true
+  const { host, act, children } = await setup(t, { block(input) {
+    if (!input.resume) return false
+    attempts.push(input.explicitResume)
+    return !input.explicitResume || alive
+  } })
+  await act('start')
+  children[0].spawn()
+  children[0].init()
+  await act('stop')
+  await tick()
+  assert.equal((await act('retry')).refused,'may-still-run')
+  assert.equal((await act('resume')).refused,'may-still-run')
+  const held = host.view().roles[0]
+  assert.equal(held.resumeBlocked,true)
+  assert.equal(held.unavailable,false)
+  assert.equal(held.notice,'may-still-run')
+  assert.equal(children.length,1)
+  for (const name of ['retry','claim','start','new']) assert.equal((await act(name)).refused,'may-still-run')
+  alive = false
+  assert.ok((await act('resume')).ok)
+  assert.deepEqual(attempts,[false,true,true])
+  assert.equal(children.length,2)
+  children[1].spawn()
+  children[1].init()
+  assert.equal(host.view().roles[0].resumeBlocked,undefined)
+})
+
+test('supervisor identity loss revokes main thread access before the next event',async t => {
+  const calls=[]
+  const { children, act }=await setup(t,{handle:{
+    verified(){ calls.push('verified') },
+    unverified(){ calls.push('revoked'); return true },
+  }})
+  await act('start')
+  const [s]=children
+  s.spawn()
+  s.verify()
+  s.identity('bound')
+  s.identity('engine-not-reached')
+  assert.deepEqual(calls,['verified','revoked'])
+  s.verify()
+  s.identity('given-away')
+  assert.deepEqual(calls,['verified','revoked','verified','revoked'])
+})
+
+// The crew page after the desktop restarts. `reopen` makes a second host over the same
+// folder, as the next opening does; `bind` stands in for the supervisor's verified hold.
+const pinned = (thread, holder = { binding: 'bd_saved', epoch: 1 }) => ({ thread, voyage: 'work-' + thread, sender: holder })
+function historyOf(rows, extra = {}) {
+  const h = { rows, unreadable: 0, reads: [], saved: () => ({ rows: h.rows, unreadable: h.unreadable }),
+    async read(row, valid) { h.reads.push(row.thread); await h.wait; assert.ok(valid()); return { request: { text: 'Check it.' }, reply: { text: 'Done.' } } }, ...extra }
+  return h
+}
+async function reopened(t, history, { interrupted } = {}) {
+  const first = await setup(t)
+  await first.act('start')
+  first.children[0].spawn(); first.children[0].init()
+  await first.host.close()
+  const record = fs.readFileSync(join(first.dir, 'first-mate.hosted-session.json'))
+  const clock = { ms: Date.parse('2026-12-17T13:00:00Z') }
+  const again = await setup(t, { history, interrupted, record, now: () => new Date(clock.ms) })
+  again.clock = clock
+  again.page = () => again.host.view().roles[0]
+  again.show = () => again.act('show-reviews', 'first-mate', again.page().reviews?.id)
+  again.resume = async () => {
+    assert.ok((await again.act('resume')).ok)
+    const s = again.children.at(-1)
+    s.spawn(); s.init()
+    const tell = s.identity
+    s.identity = 'bound'
+    return { s, tell }
+  }
+  return again
+}
+
+test('after a restart the page admits the gap, invents no time or message, and starts nothing', async t => {
+  const h = historyOf([pinned('a')])
+  const { page, children, log, resume, show } = await reopened(t, h)
+  const p = page()
+  assert.deepEqual([p.status, p.earlier, p.since, p.resumable, p.thread], ['stopped', true, undefined, true, []])
+  assert.deepEqual(p.reviews, { state: 'held', items: [] })
+  assert.deepEqual([children.length, log.length, h.reads.length], [0, 0, 0])
+  assert.equal((await show()).refused, 'state')
+  await resume()
+  assert.equal(page().earlier, true)
+  assert.deepEqual(page().thread, [])
+  assert.deepEqual(page().reviews, { state: 'ready', id: page().reviews.id, items: [] })
+  assert.deepEqual(h.reads, [])
+})
+
+test('an interrupted role keeps its recorded time, and a new session has no gap', async t => {
+  const { page, act, children } = await reopened(t, undefined, { interrupted: true })
+  assert.deepEqual([page().since, page().earlier], ['2026-12-17T12:00:00Z', true])
+  assert.ok((await act('new')).ok)
+  children[0].spawn(); children[0].init()
+  assert.equal(page().earlier, undefined)
+  assert.equal(page().reviews, undefined)
+})
+
+test('Show reads once; a double, stale or misnamed press never reads or shows again', async t => {
+  let go
+  const h = historyOf([pinned('a')], { wait: new Promise(done => { go = done }) })
+  const { page, act, resume, host, clock } = await reopened(t, h)
+  await resume()
+  const { id, state } = page().reviews
+  assert.equal(state, 'ready')
+  for (const [action, other] of [['hide-reviews', id], ['show-reviews', undefined], ['show-reviews', 'review-0'], ['reviews', id]])
+    assert.ok(!(await act(action, 'first-mate', other).catch(() => ({}))).ok, action)
+  const press = act('show-reviews', 'first-mate', id)
+  assert.deepEqual(page().reviews, { state: 'reading', id, items: [] })
+  for (const action of ['show-reviews', 'hide-reviews']) assert.equal((await act(action, 'first-mate', id)).refused, 'busy')
+  go()
+  assert.ok((await press).ok)
+  assert.deepEqual(page().reviews, { state: 'shown', id, items: [{ voyage: 'work-a', request: { text: 'Check it.' }, reply: { text: 'Done.' } }] })
+  assert.deepEqual(page().thread, [])
+  assert.doesNotMatch(JSON.stringify(host.view()), /bd_saved/)
+  assert.equal((await act('show-reviews', 'first-mate', id)).refused, 'state')
+  // Hide twice, then its second half landing on the new Show, then a held key.
+  assert.ok((await act('hide-reviews', 'first-mate', id)).ok)
+  for (const action of ['hide-reviews', 'show-reviews']) assert.equal((await act(action, 'first-mate', id)).refused, 'state')
+  const next = page().reviews.id
+  assert.notEqual(next, id)
+  for (let i = 0; i < 4; i++) { assert.equal((await act('show-reviews', 'first-mate', next)).refused, 'state'); clock.ms += 400 }
+  assert.deepEqual(page().reviews, { state: 'ready', id: next, items: [] })
+  assert.deepEqual(h.reads, ['a'])
+  clock.ms += 500
+  assert.ok((await act('show-reviews', 'first-mate', next)).ok)
+  assert.equal((await act('hide-reviews', 'first-mate', id)).refused, 'state')
+  assert.equal(page().reviews.state, 'shown')
+  assert.deepEqual(h.reads, ['a', 'a'])
+})
+
+test('a press drawn for an earlier session does nothing in the next one', async t => {
+  const h = historyOf([pinned('a')])
+  const { page, act, resume, children } = await reopened(t, h)
+  await resume()
+  const { id } = page().reviews
+  await act('stop')
+  children[0].end()
+  await tick()
+  await resume()
+  assert.equal(page().reviews.state, 'ready')
+  assert.notEqual(page().reviews.id, id)
+  assert.equal((await act('show-reviews', 'first-mate', id)).refused, 'state')
+  assert.deepEqual(h.reads, [])
+})
+
+test('a reminder archived while another is being read is neither read nor shown', async t => {
+  let go
+  const h = historyOf([pinned('a'), pinned('b')], { wait: new Promise(done => { go = done }) })
+  const { page, show, resume } = await reopened(t, h)
+  await resume()
+  const press = show()
+  h.rows = [pinned('a')]
+  go()
+  assert.ok((await press).ok)
+  assert.deepEqual(h.reads, ['a'])
+  assert.deepEqual(page().reviews.items.map(i => i.voyage), ['work-a'])
+})
+
+test('messages already read are discarded with their reminder, before and after they show', async t => {
+  const h = historyOf([pinned('a'), pinned('b')])
+  const read = h.read
+  // The first one's reminder goes while the second is read.
+  h.read = async (row, valid) => { const out = await read(row, valid); if (row.thread === 'b') h.rows = [pinned('b')]; return out }
+  const { page, show, resume } = await reopened(t, h)
+  await resume()
+  assert.ok((await show()).ok)
+  assert.deepEqual(page().reviews.items.map(i => i.voyage), ['work-b'])
+  // Gone at the very next display, and back only as a fresh offer to read.
+  const { id } = page().reviews
+  h.rows = [pinned('b', { binding: 'bd_saved', epoch: 2 })]
+  assert.deepEqual([page().reviews.state, page().reviews.items], ['none', []])
+  h.rows = [pinned('b')]
+  await tick()
+  assert.doesNotMatch(JSON.stringify(page().reviews ?? {}), /Check it/)
+  assert.notEqual(page().reviews?.id, id)
+  assert.deepEqual(h.reads, ['a', 'b'])
+})
+
+test('a review from another holder is mentioned but never read, and only First mate’s page has any', async t => {
+  const h = historyOf([pinned('a', { binding: 'bd_other', epoch: 1 }), pinned('b', { binding: 'bd_saved', epoch: 2 })])
+  const { page, act, resume, host } = await reopened(t, h)
+  assert.deepEqual(page().reviews, { state: 'none', elsewhere: true, items: [] })
+  await resume()
+  assert.equal((await act('show-reviews', 'first-mate', 'review-1')).refused, 'state')
+  assert.equal((await act('show-reviews', 'engineer', 'review-1')).refused, 'state')
+  assert.equal(host.view().roles[1].reviews, undefined)
+  assert.deepEqual(h.reads, [])
+})
+
+test('losing the hold or stopping takes the messages off the page, even mid-read', async t => {
+  for (const lose of [({ tell }) => tell('given-away'), ({ act }) => act('stop')]) {
+    const h = historyOf([pinned('a')])
+    const r = await reopened(t, h)
+    const { tell } = await r.resume()
+    const on = { tell, act: r.act }
+    await r.show()
+    assert.equal(r.page().reviews.state, 'shown')
+    await lose(on)
+    assert.deepEqual(r.page().reviews.items, [])
+    assert.notEqual(r.page().reviews.state, 'shown')
+  }
+  let go
+  const h = historyOf([pinned('a')], { wait: new Promise(done => { go = done }) })
+  const r = await reopened(t, h)
+  await r.resume()
+  const press = r.show()
+  await r.act('stop')
+  go()
+  assert.equal((await press).refused, 'state')
+  assert.deepEqual(r.page().reviews, { state: 'held', items: [] })
+})
+
+test('one unreadable review doesn’t hide another, and a cleared reminder takes its messages with it', async t => {
+  const h = historyOf([pinned('a'), pinned('b')])
+  const read = h.read
+  h.read = (row, valid) => row.thread === 'a' ? Promise.reject(Error('gone')) : read(row, valid)
+  h.unreadable = 1
+  const { page, show, resume } = await reopened(t, h)
+  await resume()
+  await show()
+  assert.equal(page().reviews.unreadable, true)
+  assert.deepEqual(page().reviews.items.map(i => [i.voyage, !!i.failed, !!i.reply]), [['work-a', true, false], ['work-b', false, true]])
+  h.rows = [pinned('a')]
+  assert.deepEqual(page().reviews.items.map(i => i.voyage), ['work-a'])
+})
+
+test('a live review shows only what each role wrote, exactly, and none of the delivery around it', async t => {
+  const thread = 'th_00000000000000000000000001'
+  const request = '{"file":"example.txt","after":"updated"}', reply = '{"finding": "<b>No final newline</b>"}\n'
+  let running = true
+  const posts = []
+  const turns = require('../review-turns.cjs').reviewTurns({ thread,
+    live: { current: () => running, done: new Promise(() => {}), stop() { running = false } },
+    async dispatch(role, [, op, body]) {
+      if (op !== 'fetch') { posts.push(body); return { ok: true } }
+      return { ok: true, body: role === 'engineer' ? request : reply }
+    } })
+  const roster = reviewRoster()
+  const { host, act, children } = await setup(t, { roster, offline: { mode: 'turns', turn: () => turns } })
+  const prompts = []
+  for (const [i, name] of ['first-mate', 'engineer'].entries()) {
+    await act('start', name)
+    const s = children[i]
+    s.spawn(); s.init(); s.identity = 'bound'
+    s.send = async (text, valid, receive) => { assert.ok(valid()); prompts.push({ text, receive }); return { ok: true } }
+  }
+  const answer = body => { const { text, receive } = prompts.at(-1); receive(text.split('\n')[1] + '\n' + body) }
+  const signal = new AbortController().signal
+  children[1].matchesHolder = h => h?.binding === 'bd_saved' && h.epoch === 1
+  const reviewer = { id: 'cr_engineer', binding: 'bd_saved', epoch: 1 }
+  const inbox = name => host.signalInbox({ thread, voyage: 'work', peer: 'cr_engineer',
+    role: { name, id: 'cr_' + name }, binding: 'bd_saved', epoch: 1 }, () => running, signal,
+    name === 'first-mate' ? reviewer : undefined)
+  assert.equal(await host.reviewRole('first-mate').request(thread, () => running), true)
+  answer(request)
+  assert.equal(await inbox('engineer'), true)
+  answer(reply)
+  assert.equal(await inbox('first-mate'), true)
+  assert.deepEqual(posts, [request, reply])
+  const rows = n => host.view().roles[n].thread.map(x => x.text ?? x.event)
+  assert.deepEqual(rows(0), ['review-request', request, reply])
+  assert.deepEqual(rows(1), ['draft-review', reply])
+  const finding = () => host.view().roles[0].thread.at(-1)
+  assert.equal(finding().voyage, 'work')
+  assert.ok(Number.isSafeInteger(finding().author.conversation))
+  roster[1].holder.epoch++
+  await host.refresh()
+  assert.equal(finding().author, undefined)
+  assert.equal(finding().text, reply)
+  assert.equal(prompts.length, 3)
+  assert.doesNotMatch(JSON.stringify(host.view()), /th_0|Review [0-9a-f]{8}-|untrusted|Return one plain-text|bd_saved/)
+})
+
+function reviewRoster() {
+  return ['first-mate','engineer'].map(name => ({
+    ship: 'test', name, role: { id: 'cr_' + name }, holder: { binding: 'bd_saved', epoch: 1 },
+  }))
+}
+test('a changed observer roster blocks a review and inbox wake before the child rechecks', async t => {
+  const roster = reviewRoster()
+  const { host, act, children } = await setup(t, { roster })
+  await act('start')
+  const s = children[0]
+  s.spawn(); s.init(); s.identity = 'bound'
+  s.send = async () => { assert.fail('stale session received work') }
+  const seat = host.reviewRole('first-mate')
+  assert.equal(seat.ready(), true)
+  roster[0].holder.epoch++
+  await host.refresh()
+  assert.equal(seat.ready(), false)
+  assert.throws(() => host.reviewRole('first-mate'))
+  assert.equal(await host.signalInbox({ role: { name:'first-mate', id:seat.id }, binding:seat.binding, epoch:seat.epoch },
+    () => true, new AbortController().signal), false)
+})

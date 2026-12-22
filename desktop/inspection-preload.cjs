@@ -31,6 +31,70 @@ if (process.argv.includes('--operator-view')) {
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
+    // A crew action goes out only from a trusted press of its own button, or
+    // Return in that role's composer, once. The permit names the answer too, so
+    // a press of Deny can't send an allow, and a send names the words in the
+    // composer at the press, so other words can't go out under it.
+    let crewPressed
+    const crewPress = permit => {
+      crewPressed = permit
+      setTimeout(() => { crewPressed = undefined }, 0)
+    }
+    const words = role => {
+      const field = document.querySelector(`textarea[data-crew-composer="${CSS.escape(role)}"]`)
+      return field ? [field.value, field.dataset?.conversation ?? null] : undefined
+    }
+    window.addEventListener('click', event => {
+      const b = event.isTrusted && event.target.closest?.('button[data-crew-action]:enabled')
+      const d = b && b.dataset, role = d && (d.crewRole ?? '')
+      crewPress(b ? JSON.stringify([d.crewAction, role, d.crewId ?? '', d.crewBehavior ?? '', d.crewAction === 'send' ? words(role) ?? null : null]) : undefined)
+    }, true)
+    window.addEventListener('keydown', event => {
+      if (event.repeat && event.key === 'Enter') { crewPressed = undefined; return }
+      const field = event.isTrusted && event.key === 'Enter' && !event.shiftKey && !event.isComposing &&
+        event.target.closest?.('textarea[data-crew-composer]:enabled')
+      if (field) crewPress(JSON.stringify(['send', field.dataset.crewComposer, '', '', [field.value, field.dataset.conversation ?? null]]))
+    }, true)
+    const crewConsume = permit => {
+      const ok = crewPressed !== undefined && crewPressed === permit
+      crewPressed = undefined
+      return ok
+    }
+    actions.crew = {
+      read: () => ipc.invoke('crew-read'),
+      act: request => request && typeof request === 'object' &&
+        crewConsume(JSON.stringify([request.action, request.role, request.id ?? '', request.behavior ?? '', request.action === 'send' ? [request.text, request.conversation === undefined ? null : String(request.conversation)] : null]))
+        ? ipc.invoke('crew-act', request) : Promise.resolve(false),
+      quit: () => crewConsume(JSON.stringify(['quit', '', '', '', null])) ? ipc.invoke('crew-quit') : Promise.resolve(false),
+      changed: fn => subscribe('crew-changed', fn),
+    }
+    if (process.argv.includes('--crew-structure')) {
+      // Only one role, captured at the trusted press. Never forward a
+      // renderer-supplied snapshot, caller, key, Ship or operation.
+      let edit
+      window.addEventListener('click', event => {
+        edit = undefined
+        const button = event.isTrusted && event.target.closest?.('button[data-save-structure]:enabled')
+        const sheet = button && button.closest('dialog[open]')
+        if (!sheet) return
+        const parent = sheet.querySelector('select')?.value
+        const words = sheet.querySelector('textarea')?.value
+        if (typeof parent !== 'string' || typeof words !== 'string') return
+        const request = edit = { revision: Number(button.dataset.revision), role: button.dataset.saveStructure, parent, words }
+        setTimeout(() => { if (edit === request) edit = undefined }, 0)
+      }, true)
+      actions.crew.structure = {
+        read: () => ipc.invoke('structure-read'),
+        save: change => {
+          const request = edit
+          edit = undefined
+          const row = request && Array.isArray(change?.roles) && change.roles.find(r => r.id === request.role)
+          if (!row || change.expected_revision !== request.revision || (row.reports_to ?? '') !== request.parent ||
+              (row.responsibilities ?? '') !== (request.words.trim() ? request.words : '')) return Promise.resolve({ state: 'cancelled' })
+          return ipc.invoke('structure-edit', request)
+        },
+      }
+    }
   }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),

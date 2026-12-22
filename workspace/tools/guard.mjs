@@ -197,10 +197,13 @@ export function checkPreferences(src) {
     .slice(css.indexOf('--talk-column:'))
     .replace(/--[\w-]+\s*:[^;{}]+;/g, '')
     .replace(/@media\s*\(max-width:\s*540px\)/g, '')
+    // The Sitting's stack and fold, and the overview's columns: a container query's em is the container's font, so these are px.
+    .replace(/@container overview \(max-width: (?:767\.98|479\.98|717\.5)px\)/g, '')
   if (/#[0-9a-f]{3,8}\b|\b(?:rgb|hsl)a?\(|\d(?:px|deg|vh|rem|ch|ms|s)\b/i.test(region))
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
+      !['crew-breathe var(--t-crew-signal) ease-in-out infinite', 'crew-signal var(--t-crew-signal) ease-in-out infinite'].includes(body.trim()) &&
       !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\))/.test(
         body.trim(),
       )

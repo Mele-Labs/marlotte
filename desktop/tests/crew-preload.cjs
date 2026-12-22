@@ -1,0 +1,192 @@
+'use strict'
+// node --test desktop/tests/crew-preload.cjs. The crew's half of the development
+// preload, assembled as package.mjs assembles it: a crew action reaches the host
+// only from a trusted press of its own button (or Return in that role's composer),
+// once, and only with the role, card and answer that press named, and for a
+// send, the words in that role's composer at the press.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const vm = require('node:vm')
+const { join } = require('node:path')
+
+const source = ['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
+
+function load(chart = false) {
+  const listeners = { click: [], keydown: [] }, sent = [], timers = []
+  const exposed = {}
+  const electron = {
+    contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } },
+    ipcRenderer: { invoke: (...args) => { sent.push(args); return Promise.resolve({ ok: true }) }, on() {}, removeListener() {} },
+  }
+  const window = { addEventListener: (type, fn) => listeners[type]?.push(fn) }
+  // Each role's composer, by role; the preload reads its value at the press.
+  const composers = {}
+  const document = { querySelector: sel => {
+    const m = /^textarea\[data-crew-composer="([^"]*)"\]$/.exec(sel)
+    return m && m[1] in composers ? { value: composers[m[1]] } : null
+  } }
+  vm.runInNewContext(source, {
+    require: id => { assert.equal(id, 'electron'); return electron },
+    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(chart ? ['--crew-structure'] : [])] },
+    window, document, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
+  })
+  const fire = (type, event) => listeners[type].forEach(fn => fn(event))
+  // A press: the element the click's target is inside, matched by the preload's selector.
+  const press = (dataset, trusted = true) => fire('click', {
+    isTrusted: trusted, target: { closest: sel => (/button\[data-crew-action\]/.test(sel) ? { dataset } : null) },
+  })
+  const enter = (role, extra = {}, value = 'hi', conversation) => fire('keydown', {
+    isTrusted: true, key: 'Enter', shiftKey: false, isComposing: false, ...extra,
+    target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation }, value } : null) },
+  })
+  const tick = () => timers.splice(0).forEach(fn => fn())
+  return { crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers }
+}
+const allow = { crewAction: 'answer', crewRole: 'architecture', crewId: 'c1', crewBehavior: 'allow' }
+const request = { action: 'answer', role: 'architecture', id: 'c1', behavior: 'allow' }
+
+test('an answer goes out once, from the press that named it', async () => {
+  const p = load()
+  p.press(allow)
+  assert.deepEqual(await p.crew.act(request), { ok: true })
+  assert.deepEqual(p.sent, [['crew-act', request]])
+  assert.equal(await p.crew.act(request), false, 'a second call has no press left')
+  assert.equal(p.sent.length, 1)
+})
+
+test('a press of Deny cannot send an allow, nor another card or role', async () => {
+  for (const other of [{ behavior: 'deny' }, { id: 'c2' }, { role: 'ux' }, { action: 'stop' }]) {
+    const p = load()
+    p.press({ ...allow, crewBehavior: 'deny' })
+    if (other.behavior === 'deny') { assert.deepEqual(await p.crew.act({ ...request, behavior: 'deny' }), { ok: true }); continue }
+    p.press(allow)
+    assert.equal(await p.crew.act({ ...request, ...other }), false, JSON.stringify(other))
+    assert.deepEqual(p.sent, [])
+  }
+  const p = load()
+  p.press({ ...allow, crewBehavior: 'deny' })
+  assert.equal(await p.crew.act(request), false)
+  assert.deepEqual(p.sent, [])
+})
+
+test('an untrusted click, a late call or no press sends nothing', async () => {
+  const untrusted = load()
+  untrusted.press(allow, false)
+  assert.equal(await untrusted.crew.act(request), false)
+  const late = load()
+  late.press(allow)
+  late.tick()
+  assert.equal(await late.crew.act(request), false)
+  const none = load()
+  assert.equal(await none.crew.act(request), false)
+  assert.equal(await none.crew.act(null), false)
+  for (const p of [untrusted, late, none]) assert.deepEqual(p.sent, [])
+})
+
+test('Return in a role’s composer permits a send to that role only; Shift-Return none', async () => {
+  const p = load()
+  p.enter('architecture')
+  assert.equal(await p.crew.act({ action: 'send', role: 'ux', text: 'hi' }), false)
+  p.enter('architecture')
+  assert.deepEqual(await p.crew.act({ action: 'send', role: 'architecture', text: 'hi' }), { ok: true })
+  const shift = load()
+  shift.enter('architecture', { shiftKey: true })
+  assert.equal(await shift.crew.act({ action: 'send', role: 'architecture', text: 'hi' }), false)
+  assert.deepEqual(shift.sent, [])
+})
+
+test('quit goes out only from the quit sheet’s own button', async () => {
+  const p = load()
+  assert.equal(await p.crew.quit(), false)
+  p.press(allow)
+  assert.equal(await p.crew.quit(), false)
+  p.press({ crewAction: 'quit' })
+  assert.deepEqual(await p.crew.quit(), { ok: true })
+  assert.deepEqual(p.sent, [['crew-quit']])
+})
+
+test('a send names the words in the composer at the press; other words, or none, are refused', async () => {
+  const p = load()
+  p.enter('architecture', {}, 'ship it ')
+  assert.equal(await p.crew.act({ action: 'send', role: 'architecture', text: 'ship it' }), false, 'trimmed differs')
+  p.enter('architecture', {}, 'ship it')
+  assert.equal(await p.crew.act({ action: 'send', role: 'architecture', text: 'delete everything' }), false)
+  p.enter('architecture', {}, 'ship it')
+  assert.deepEqual(await p.crew.act({ action: 'send', role: 'architecture', text: 'ship it' }), { ok: true })
+  assert.deepEqual(p.sent, [['crew-act', { action: 'send', role: 'architecture', text: 'ship it' }]])
+  // The Send button: the words in that role's own composer, read at the press.
+  const b = load()
+  b.composers.architecture = 'line one\nline two'
+  b.composers.ux = 'other'
+  b.press({ crewAction: 'send', crewRole: 'architecture' })
+  assert.equal(await b.crew.act({ action: 'send', role: 'architecture', text: 'other' }), false)
+  b.press({ crewAction: 'send', crewRole: 'architecture' })
+  assert.deepEqual(await b.crew.act({ action: 'send', role: 'architecture', text: 'line one\nline two' }), { ok: true })
+  // A Send with no composer on the page permits no words at all.
+  const none = load()
+  none.press({ crewAction: 'send', crewRole: 'architecture' })
+  assert.equal(await none.crew.act({ action: 'send', role: 'architecture', text: 'hi' }), false)
+  // A field that tries to stand for another one is still another permit.
+  const odd = load()
+  odd.press(allow)
+  assert.equal(await odd.crew.act({ ...request, id: 'c1', behavior: 'allow', text: 'x', action: 'answer:architecture' }), false)
+  assert.deepEqual([...none.sent, ...odd.sent], [])
+})
+
+test('a press of Hide permits neither a Show nor a Hide of another showing', async () => {
+  const hide = { crewAction: 'hide-reviews', crewRole: 'first-mate', crewId: 'review-1' }
+  const asked = { action: 'hide-reviews', role: 'first-mate', id: 'review-1' }
+  for (const other of [{ action: 'show-reviews' }, { id: 'review-2' }, { id: undefined }]) {
+    const { crew, press, sent } = load()
+    press(hide)
+    assert.equal(await crew.act({ ...asked, ...other }), false)
+    assert.deepEqual(sent, [])
+  }
+  const { crew, press, sent } = load()
+  press(hide)
+  await crew.act(asked)
+  assert.equal(await crew.act(asked), false)
+  assert.deepEqual(sent, [['crew-act', asked]])
+})
+
+test('chart requires enrollment and consumes only the single edit captured on a trusted press', async () => {
+  assert.equal(load().crew.structure, undefined)
+  const { crew, sent, fire, tick } = load(true)
+  const button = { dataset: { revision: '2', saveStructure: 'one' },
+    closest: () => ({ querySelector: sel => ({ value: sel === 'select' ? 'two' : 'Coordinate' }) }) }
+  const press = isTrusted => fire('click', { isTrusted, target: { closest: s => s.includes('data-save-structure') ? button : null } })
+  const input = { expected_revision: 2, scope: { ship: 'foreign' },
+    roles: [{ id: 'one', reports_to: 'two', responsibilities: 'Coordinate' }, { id: 'other' }] }
+  press(false)
+  await crew.structure.save(input)
+  press(true)
+  tick()
+  await crew.structure.save(input)
+  press(true)
+  await crew.structure.save({ ...input, expected_revision: 3 })
+  press(true)
+  await crew.structure.save({ ...input, roles: [{ id: 'one', responsibilities: 'Changed' }] })
+  assert.deepEqual(sent, [])
+  press(true)
+  await crew.structure.save(input)
+  await crew.structure.save(input)
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [['structure-edit', { role: 'one', revision: 2, parent: 'two', words: 'Coordinate' }]])
+})
+
+test('holding Return while opening a role grants no send permit', async () => {
+  const p = load()
+  p.enter('first-mate', { repeat: true })
+  assert.equal(await p.crew.act({ action: 'send', role: 'first-mate', text: 'hi' }), false)
+  assert.deepEqual(p.sent, [])
+})
+
+test('a Voyage send cannot drop or redirect the selected conversation', async () => {
+  const p = load()
+  const request = { action: 'send', role: 'first-mate', text: 'hi' }
+  for (const conversation of [undefined, 4, 3]) {
+    p.enter('first-mate', {}, 'hi', '3')
+    await p.crew.act({ ...request, conversation })
+  }
+  assert.deepEqual(p.sent, [['crew-act', { ...request, conversation: 3 }]])
+})

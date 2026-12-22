@@ -1,0 +1,43 @@
+'use strict'
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const { checkAddon } = require('../crew-startup.cjs')
+
+const { fixture } = require('./fixture-addon.cjs')
+const refused = a => assert.throws(() => checkAddon(a), /Crew package unavailable/)
+
+test('inspection consumes no service, getter or session', () => checkAddon(fixture()))
+test('all session and thread operations are required before enrollment', () => {
+  for (const [name,type] of Object.entries(fixture())) {
+    if (name === 'takeDesktop') continue
+    for (const key of Object.getOwnPropertyNames(type.prototype).filter(k => k !== 'constructor')) {
+      const a = fixture()
+      delete a[name].prototype[key]
+      refused(a)
+    }
+  }
+})
+test('an unrelated export, inherited method or accessor cannot fill a slot', () => {
+  const a = fixture()
+  refused({ ...a, extra() {} })
+  const launch = a.Launch.prototype
+  Object.setPrototypeOf(launch, { threads() {} })
+  delete launch.threads
+  refused(a)
+  Object.defineProperty(launch, 'threads', { get() { throw Error('read') } })
+  refused(a)
+})
+test('chart and dismissal must be complete when present', () => {
+  const a = fixture(), n = a.NativeCrew.prototype
+  n.readStructure = () => {}
+  refused(a)
+  n.saveStructure = () => {}
+  checkAddon(a)
+  n.reviewHolder = () => {}
+  refused(a)
+  n.releaseHolder = () => {}
+  checkAddon(a)
+  delete n.readStructure
+  delete n.saveStructure
+  refused(a)
+})

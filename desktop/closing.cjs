@@ -1,0 +1,82 @@
+'use strict'
+// Closing windows and quitting. Quitting, or closing the last window, with the
+// crew busy asks first in the window's quit sheet; its "Stop crew and quit"
+// confirms the roles that sheet was opened for. Every window being closed gets
+// ready first, and the crew stops only once all of them are, and only when the
+// app goes: closing one window of several leaves the crew running. A window
+// that isn't ready, a role that got busy meanwhile, an allow that began
+// sending or was sent since the sheet showed its role, or a failure clears the
+// confirmation, and a sheet that shows what a quit would stop now asks again.
+// Pending journal work drains before that last look, and the crew starts to
+// stop in the same turn as it.
+function closer({ app, views, windowOf, crew, voyage, work, chat }) {
+  let closing = false
+  let asked = []
+  let confirmed = false
+  const busy = () => (crew ? crew.busy() : [])
+  // What the sheet would say now that it didn't when it was confirmed: a role
+  // it didn't name, or an allow of a named role now sending or sent.
+  const unseen = () =>
+    busy().filter((x) => {
+      const a = confirmed && asked.find((y) => y.name === x.name)
+      return !a || (x.sending && !a.sending) || (x.granted && !a.granted)
+    })
+  function ask() {
+    asked = busy()
+    confirmed = false
+    const v = [...views].find((v) => windowOf(v)?.isFocused()) ?? [...views][0]
+    if (v) v.send('menu', 'crew-quit')
+    return false
+  }
+  async function close(list, quit) {
+    if (closing) return false
+    const last = quit || list.length === views.size
+    if (last && !confirmed && busy().length) return ask()
+    closing = true
+    let exiting = false
+    try {
+      const ready = await Promise.all(
+        list.map((v) => v.executeJavaScript('window.prepareClose()').catch(() => false)),
+      )
+      if (!ready.every(Boolean)) return false
+      // Journal work under way finishes first, the journal left open, so a
+      // quit that asks again or is cancelled leaves it working.
+      await voyage?.idle?.()
+      if (last && unseen().length) return ask()
+      // Nothing awaits between the check and the stop: an allow can't be
+      // sent unseen while the journal closes.
+      await Promise.all([voyage?.close(), last ? (confirmed ? crew?.quit() : crew?.close()) : undefined])
+      for (const v of list) windowOf(v)?.destroy()
+      if (quit || !views.size) {
+        await work?.close?.()
+        await chat?.close()
+        exiting = true
+        app.exit(0)
+      }
+      return true
+    } catch {
+      exiting = true
+      app.exit(1)
+      return false
+    } finally {
+      closing = false
+      if (!exiting) confirmed = false
+      for (const v of views) v.send('menu', 'resume')
+    }
+  }
+  // "Stop crew and quit", pressed in the sheet: false when it didn't quit.
+  function confirm() {
+    if (closing) return false
+    confirmed = true
+    return close([...views], true)
+  }
+  return {
+    close,
+    confirm,
+    get closing() {
+      return closing
+    },
+  }
+}
+
+module.exports = { closer }
