@@ -155,6 +155,12 @@ pub struct ReleaseArgs {
 
 #[derive(Args)]
 pub struct WaitArgs {
+    /// Wait only for Ship-level threads here. Add --voyage for one Voyage instead.
+    #[arg(long)]
+    ship: Option<String>,
+    /// Limit both unread and incoming messages to this Voyage of --ship.
+    #[arg(long, requires = "ship")]
+    voyage: Option<String>,
     #[command(flatten)]
     holder: Holder,
 }
@@ -654,6 +660,7 @@ struct Unread<'a> {
 /// posted. Exits 0 when there is something to read, and non-zero, never reopening, when the role went to another
 /// session (R16).
 async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
+    let scope = args.ship.map(|ship| ThreadScope { ship, voyage: args.voyage });
     let named = binding_file(args.holder)
         .ok_or_else(|| Failure::Usage(format!("crew wait needs the role's token file: --binding FILE or {BINDING_FILE_ENV}.")))?;
     let client = as_binding(ctx, &named).await?;
@@ -671,7 +678,7 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
             Err(error) => return Err(error.into()),
         };
         // Opened first, then reconciled: a message posted in between is in the list or on the stream.
-        if reconcile(ctx, &client).await? {
+        if reconcile(ctx, &client, scope.as_ref()).await? {
             return Ok(());
         }
         loop {
@@ -687,7 +694,10 @@ async fn wait(ctx: &Ctx, args: WaitArgs) -> Result<(), Failure> {
                     }
                     let thread = event.data["thread"].as_str().unwrap_or_default();
                     let from = event.data["from"].as_str().unwrap_or_default();
-                    let (name, subject) = described(&client, thread, from).await?;
+                    // A post event has no scope. Only the Engine's scoped list can establish membership.
+                    let Some((name, subject)) = described(&client, thread, from, scope.as_ref()).await? else {
+                        continue;
+                    };
                     let woken = Woken { thread, message: event.data["message"].as_str().unwrap_or_default(), from, subject: &subject };
                     match ctx.json {
                         true => out::line(&serde_json::to_string(&woken).unwrap_or_default()),
@@ -724,8 +734,8 @@ async fn whoami(client: &EngineClient) -> Result<String, Failure> {
 }
 
 /// Says what is unread, if anything is, and whether it said so.
-async fn reconcile(ctx: &Ctx, client: &EngineClient) -> Result<bool, Failure> {
-    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: Some(true), scope: None })).await?;
+async fn reconcile(ctx: &Ctx, client: &EngineClient, scope: Option<&ThreadScope>) -> Result<bool, Failure> {
+    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: Some(true), scope: scope.cloned() })).await?;
     if !reply.ok {
         return Err(given_away(Failure::Reply(Box::new(reply))));
     }
@@ -733,7 +743,7 @@ async fn reconcile(ctx: &Ctx, client: &EngineClient) -> Result<bool, Failure> {
     let unread: Vec<(Unread<'_>, String)> = threads
         .threads
         .iter()
-        .filter(|thread| thread.unread > 0)
+        .filter(|thread| thread.unread > 0 && scope.is_none_or(|s| s == &thread.scope))
         .map(|thread| {
             let names = thread.unread_from.iter().map(|party| name_of(thread, party)).collect::<Vec<_>>().join(", ");
             (Unread { thread: &thread.thread, from: &thread.unread_from, subject: &thread.subject }, names)
@@ -764,14 +774,17 @@ fn name_of(thread: &marlotte_engine_api::ThreadShown, party: &str) -> String {
 }
 
 /// The sender's name and the thread's subject, for a wake.
-async fn described(client: &EngineClient, thread: &str, from: &str) -> Result<(String, String), Failure> {
-    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: None, scope: None })).await?;
+async fn described(
+    client: &EngineClient, thread: &str, from: &str, scope: Option<&ThreadScope>,
+) -> Result<Option<(String, String)>, Failure> {
+    let reply = client.call(Call::of::<ThreadsList>(&ListThreads { unread: None, scope: scope.cloned() })).await?;
     if !reply.ok {
         return Err(given_away(Failure::Reply(Box::new(reply))));
     }
     let threads: Threads = reply.into_result::<ThreadsList>().map_err(|e| Failure::Client(e.message))?;
     Ok(match threads.threads.iter().find(|shown| shown.thread == thread) {
-        Some(shown) => (name_of(shown, from), shown.subject.clone()),
-        None => (from.to_owned(), String::new()),
+        Some(shown) if scope.is_none_or(|s| s == &shown.scope) => Some((name_of(shown, from), shown.subject.clone())),
+        None if scope.is_none() => Some((from.to_owned(), String::new())),
+        _ => None,
     })
 }

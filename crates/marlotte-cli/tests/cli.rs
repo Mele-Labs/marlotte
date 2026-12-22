@@ -1595,8 +1595,8 @@ mod gated {
                 self.ok(file, &["threads", "read", thread])["messages"].as_array().unwrap().clone()
             }
 
-            /// What a woken session does first: reads the thread its wait named and takes the newest message from
-            /// whoever the wait said wrote.
+            /// This fixture has two parties. Take the oldest unread incoming message, even if more have
+            /// arrived since the wake. Marking a newer one read would also consume every earlier request.
             fn receive(&self, file: &Path, wait: Child) -> (String, Value) {
                 let (code, stdout, stderr) = output_within(wait);
                 assert_eq!(code, Some(0), "{stdout}{stderr}");
@@ -1608,8 +1608,21 @@ mod gated {
                 });
                 let thread = woken["thread"].as_str().unwrap().to_owned();
                 let from = woken["from"].get(0).unwrap_or(&woken["from"]);
-                let message = self.history(file, &thread).into_iter().rfind(|message| &message["from"] == from);
-                (thread, message.unwrap_or_else(|| panic!("a message from {from}")))
+                let mut after = 0;
+                loop {
+                    let page = self.ok(file, &["threads", "read", &thread, "--limit", "1", "--after", &after.to_string()]);
+                    for message in page["messages"].as_array().unwrap() {
+                        if &message["from"] == from {
+                            assert_eq!(message["states"].as_array().unwrap().len(), 1);
+                            if message["states"][0]["read_at"].is_null() {
+                                return (thread, message.clone());
+                            }
+                        }
+                    }
+                    let next = page["next_after"].as_u64().expect("an unread incoming message");
+                    assert!(next > after);
+                    after = next;
+                }
             }
 
             /// Answers a message. The key comes from the message, so a session that starts over answers it once.
@@ -1626,6 +1639,102 @@ mod gated {
             fn unread(&self, file: &Path) -> usize {
                 self.ok(file, &["threads", "list", "--unread", "--ship", "marlotte", "--voyage", "review"])["threads"].as_array().unwrap().len()
             }
+        }
+
+        fn scoped_wait(pair: &Pair, args: &[&str]) -> Child {
+            pair.running.command(&[&["--json", "crew", "wait", "--ship", "marlotte"], args].concat())
+                .env(BINDING_FILE, &pair.engineer)
+                .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap()
+        }
+
+        #[test]
+        fn scoped_wait_separates_unread_ship_and_voyage_messages_and_live_posts() {
+            let pair = Pair::start();
+            let voyage = ["--voyage", "review"];
+            let (ship, _) = post(&pair.running, &pair.mate, "engineer", "Ship only");
+            // Only this listener lists threads during the two barriers. Wait for its initial
+            // reconciliation, then for the out-of-scope event lookup, before posting to review.
+            let db = rusqlite::Connection::open_with_flags(pair.running.home.join("fleet.sqlite"),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+            let lists = || db.query_row("SELECT count(*) FROM receipts WHERE op='threads.list' AND outcome='ok'",
+                [], |row| row.get::<_, usize>(0)).unwrap();
+            let before = lists();
+            let until_listed = |n| {
+                let deadline = std::time::Instant::now() + WAIT;
+                while lists() < before + n {
+                    assert!(std::time::Instant::now() < deadline, "missing threads.list receipt {n}");
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            };
+            let listener = scoped_wait(&pair, &voyage);
+            until_listed(1);
+
+            // A second Voyage also posts while the listener is waiting. Neither
+            // its backlog nor its live event should wake the review session.
+            pair.as_owner("voyage.record", json!({"voyage":"elsewhere","kind":"voyage","level":"recorded",
+                "body":{"title":"Other","status":"open"}}), "other-voyage");
+            let other = pair.ok(&pair.mate, &["threads", "open", "--ship", "marlotte", "--voyage", "elsewhere",
+                "--with", "engineer", "--subject", "Other only", "--idempotency-key", "other-open"]);
+            let other = other["thread"].as_str().unwrap();
+            pair.ok(&pair.mate, &["threads", "post", other, "--body", "Elsewhere", "--idempotency-key", "elsewhere"]);
+            until_listed(2);
+            let review = pair.open();
+            let request = pair.ask(&review, "Check the change.");
+            let (code, stdout, stderr) = output_within(listener);
+            assert_eq!(code, Some(0), "{stderr}");
+            assert!(!stdout.contains(other) && !stdout.contains(&ship));
+            let wake = json_of(&stdout);
+            assert_eq!(wake["thread"], review);
+            assert_eq!(wake["message"], request);
+            assert!(!stdout.contains("Check the change."));
+
+            // Listening records no read. Each exact scope still has its own unread item.
+            for (args, expected) in [
+                (&[][..], ship.as_str()), (&voyage[..], review.as_str()), (&["--voyage", "elsewhere"][..], other),
+            ] {
+                let (code, stdout, stderr) = output_within(scoped_wait(&pair, args));
+                assert_eq!(code, Some(0), "{stderr}");
+                let wake = json_of(&stdout);
+                assert_eq!(wake["unread"].as_array().unwrap().len(), 1);
+                assert_eq!(wake["unread"][0]["thread"], expected);
+            }
+        }
+
+        #[test]
+        fn scoped_wait_rejects_a_voyage_without_a_ship_and_stops_on_replacement() {
+            let pair = Pair::start();
+            let bad = pair.session(&pair.engineer, &["crew", "wait", "--voyage", "review"]);
+            assert_eq!(bad.status.code(), Some(64));
+            let usage = json_of(&text(&bad.stdout));
+            assert_eq!(usage["error"]["code"], "usage");
+            assert!(usage["error"]["message"].as_str().unwrap().contains("--ship"));
+            let listener = scoped_wait(&pair, &["--voyage", "review"]);
+            until_listening(&pair.running, 1);
+            pair.bind("engineer", "second");
+            let (code, stdout, stderr) = output_within(listener);
+            assert_eq!(code, Some(1), "{stdout}{stderr}");
+            assert!(format!("{stdout}{stderr}").contains("binding_ended"));
+        }
+
+        #[test]
+        fn scoped_wait_keeps_two_requests_in_order_across_restart_and_page_boundaries() {
+            let pair = Pair::start();
+            let thread = pair.open();
+            let first = pair.ask(&thread, "Check the change.");
+            let second = pair.ok(&pair.mate, &["threads", "post", &thread, "--kind", "request", "--body",
+                "Check recovery too.", "--idempotency-key", "second-request"]);
+            for expected in [first.as_str(), second["message"].as_str().unwrap()] {
+                let listener = scoped_wait(&pair, &["--voyage", "review"]);
+                let (_, request) = pair.receive(&pair.engineer, listener);
+                assert_eq!(request["message"], expected);
+                pair.reply(&pair.engineer, &thread, &request, "Reviewed.");
+                pair.done_with(&pair.engineer, &thread, &request);
+            }
+            assert_eq!(pair.unread(&pair.engineer), 0);
+            let history = pair.history(&pair.mate, &thread);
+            assert_eq!(history.len(), 4);
+            assert_eq!(history[2]["reply_to"], first);
+            assert_eq!(history[3]["reply_to"], second["message"]);
         }
 
         /// The whole exchange as two sessions run it, with nothing but `marlotte` and a token file each: the Engineer's
