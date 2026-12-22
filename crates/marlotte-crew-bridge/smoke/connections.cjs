@@ -12,7 +12,7 @@ async function run() {
   const base = fs.mkdtempSync('/private/tmp/d21-crew-')
   const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
   const calls = [], shown = []
-  let dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
+  let committedReceipt, dispatch, respond, lose, current, legacy = false, runtime, win, closeAt
   const server = http.createServer(async (req,res) => {
     const chunks = []
     for await (const chunk of req) chunks.push(chunk)
@@ -22,7 +22,10 @@ async function run() {
     calls.push(op)
     if (dispatch) {
       const body = await dispatch(Buffer.concat(chunks).toString())
-      if (lose && op === 'crew.bind') return res.destroy()
+      if (op === 'crew.bind') {
+        committedReceipt = JSON.parse(body).receipt.id
+        if (lose) return res.destroy()
+      }
       res.writeHead(200,{'content-type':'application/json','content-length':Buffer.byteLength(body)})
       return res.end(body)
     }
@@ -103,6 +106,7 @@ async function run() {
       for (const role of ['first-mate','engineer']) {
         assert.equal(await next('MENU '),role)
         calls.length = 0
+        committedReceipt = undefined
         lose = role === 'engineer'
         const expected = await next('COMPARE ')
         assert.match(expected,/^[A-F0-9]{4}-[A-F0-9]{4}$/)
@@ -118,15 +122,20 @@ async function run() {
         assert.match(shown.at(-1).message,lose ? /^Test outcome uncertain/ : /^Test messaging approved/)
         const snapshot = await native.messagingConnections()
         assert.equal(snapshot[lose ? 'engineer' : 'firstMate'],'held')
-        const decisions = await native.pendingDecisions()
-        assert.equal(decisions.length,1)
-        const record = decisions[0].display()
-        assert.equal(record.state,'Allowed')
-        assert.match(record.receipt,/^rc_/)
-        await decisions[0].acknowledge()
+        // A separate process gets only the base directory, never a request ID,
+        // code, ticket, receipt or any in-memory state of the original reviewer.
+        const reopen = require('node:child_process').spawn(process.execPath,
+          [path.join(__dirname,'recover-comparison.cjs')], {
+            env:{ELECTRON_RUN_AS_NODE:'1',STRUCTURE_SMOKE_BASE:base,STRUCTURE_SMOKE_OPEN:'recover-replay',
+              HOME:base,TMPDIR:base},stdio:['ignore','pipe','inherit'],timeout:10000})
+        let marker = ''
+        reopen.stdout.on('data',chunk=>{marker+=chunk})
+        assert.equal((await once(reopen,'close'))[0],0)
+        assert.match(committedReceipt,/^rc_/)
+        assert.ok(marker.trim() === committedReceipt,'recovery must match the original bind receipt')
         assert.equal((await native.pendingDecisions()).length,0)
         assert.equal(calls.filter(op=>op==='crew.bind').length,1)
-        console.log('PASS Engine approval and receipt',role,lose?'after dropped reply':'')
+        console.log('PASS Engine approval and fresh-process receipt',role,lose?'after dropped reply':'')
         child.stdin.write('advance\n')
       }
       await next('test result: ok. 1 passed')

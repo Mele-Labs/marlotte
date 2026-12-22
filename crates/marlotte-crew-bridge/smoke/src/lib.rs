@@ -35,7 +35,7 @@ fn base(replay: bool) -> napi::Result<PathBuf> {
 
 fn open() -> napi::Result<NativeCrew> {
     let mode = env::var("STRUCTURE_SMOKE_OPEN");
-    let replay = mode.as_deref() == Ok("replay");
+    let replay = matches!(mode.as_deref(), Ok("replay" | "recover-replay"));
     let base = base(replay)?;
     let client = EngineClient::at(base.join("fixture"));
     // The scripted socket serves generated rows without any credential.
@@ -53,7 +53,9 @@ fn open() -> napi::Result<NativeCrew> {
     // Enrolling is asked for by name, and a failed reopen never falls back to it.
     let app = match mode.as_deref() {
         Ok("enroll" | "replay") => Approvals::install_desktop(client, SHIP.into(), &repo),
-        Ok("reopen") => Approvals::open(client, SHIP.into(), &host).map(Arc::new),
+        Ok("reopen" | "recover-replay") => {
+            Approvals::open(client, SHIP.into(), &host).map(Arc::new)
+        }
         _ => return Err(fault(())),
     };
     NativeCrew::open(app.map_err(fault)?, &host, &repo, &trees)
