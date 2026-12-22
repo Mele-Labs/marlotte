@@ -15,7 +15,7 @@ fn fault<T>(_: T) -> napi::Error {
 }
 
 /// Only a directory the test made in /private/tmp, checked before anything in it is read.
-fn base() -> napi::Result<PathBuf> {
+fn base(replay: bool) -> napi::Result<PathBuf> {
     let base = PathBuf::from(env::var_os("STRUCTURE_SMOKE_BASE").ok_or_else(|| fault(()))?);
     let name = base
         .strip_prefix("/private/tmp")
@@ -26,7 +26,7 @@ fn base() -> napi::Result<PathBuf> {
         p.canonicalize()
             .is_ok_and(|c| c.as_os_str() == p.as_os_str())
     };
-    if ours && real(base.clone()) && real(base.join("engine/private/owner.token")) {
+    if ours && real(base.clone()) && (replay || real(base.join("engine/private/owner.token"))) {
         Ok(base)
     } else {
         Err(fault(()))
@@ -34,18 +34,25 @@ fn base() -> napi::Result<PathBuf> {
 }
 
 fn open() -> napi::Result<NativeCrew> {
-    let base = base()?;
-    // The enrolled home holds the test's relay. The Engine and its token are beside it.
-    let token = fs::read_to_string(base.join("engine/private/owner.token")).map_err(fault)?;
-    let client = EngineClient::at(base.join("fixture")).with_owner_token(token.trim());
+    let mode = env::var("STRUCTURE_SMOKE_OPEN");
+    let replay = mode.as_deref() == Ok("replay");
+    let base = base(replay)?;
+    let client = EngineClient::at(base.join("fixture"));
+    // The scripted socket serves generated rows without any credential.
+    let client = if replay {
+        client
+    } else {
+        let token = fs::read_to_string(base.join("engine/private/owner.token")).map_err(fault)?;
+        client.with_owner_token(token.trim())
+    };
     let (host, repo, trees) = (
         base.join("fixture.crew-hosts/fixture"),
         base.join("project"),
         base.join("fixture.crew-worktrees/fixture"),
     );
     // Enrolling is asked for by name, and a failed reopen never falls back to it.
-    let app = match env::var("STRUCTURE_SMOKE_OPEN").as_deref() {
-        Ok("enroll") => Approvals::install_desktop(client, SHIP.into(), &repo),
+    let app = match mode.as_deref() {
+        Ok("enroll" | "replay") => Approvals::install_desktop(client, SHIP.into(), &repo),
         Ok("reopen") => Approvals::open(client, SHIP.into(), &host).map(Arc::new),
         _ => return Err(fault(())),
     };

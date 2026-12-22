@@ -99,6 +99,16 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         "body":{"title":"Review","goal":"Check a change","status":"open"}}),
         "voyage",
     );
+    if std::env::var("MARLOTTE_PREVIEW_FIXTURE").as_deref() == Ok("1") {
+        let mut catalogue = marlotte_engine_api::catalogue();
+        catalogue.operations.retain(|op| {
+            matches!(
+                op.name.as_str(),
+                "crew.roles" | "crew.bind" | "authority.requests" | "authority.decide"
+            )
+        });
+        println!("CATALOGUE {}", json!(catalogue));
+    }
     let export = |row: &Value| {
         // Optional cross-process contract check. Emit only synthetic rows
         // with a dummy comparison code, never an actionable credential.

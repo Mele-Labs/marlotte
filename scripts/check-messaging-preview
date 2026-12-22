@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Run Engine and desktop separately. Pass only generated test rows between them."""
+import argparse
 import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--bridge', action='store_true', help='also exercise the macOS test addon and Crew menu')
+parser.add_argument('--electron', type=Path, help='also run the bridge in this trusted Electron binary')
+args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 env = dict(os.environ, RUSTFLAGS='--cfg crew_messaging')
 test = ['cargo', 'test', '--offline', '--locked', '-j', '2', '-p']
@@ -26,3 +32,25 @@ print(consumer.stdout, end='')
 consumer.check_returncode()
 if 'test compare_engine_messaging_previews ... ok' not in consumer.stdout:
     raise SystemExit('Missing desktop comparison result')
+if args.bridge or args.electron:
+    smoke = root / 'crates/marlotte-crew-bridge/smoke'
+    target = root / 'target/structure-smoke'
+    catalogue, = [json.loads(line.partition('CATALOGUE ')[2]) for line in producer.stdout.splitlines()
+                  if 'CATALOGUE ' in line]
+    subprocess.run(['cargo', 'build', '--quiet', '--offline', '--locked', '-j', '2',
+                    '--target-dir', target, '--manifest-path', smoke / 'Cargo.toml'],
+                   cwd=root, env=env, check=True)
+    def run_menu(command, environment, runtime):
+        run = subprocess.run([*command, smoke / 'connections.cjs'], cwd=root, env=environment,
+                             stdout=subprocess.PIPE, timeout=30, text=True,
+                             input=json.dumps(dict(rows=rows, catalogue=catalogue)))
+        print(run.stdout, end='')
+        run.check_returncode()
+        if run.stdout.splitlines().count(f'PASS connections {runtime} complete') != 1:
+            raise SystemExit(f'{runtime} menu check did not finish')
+
+    run_menu(['node'], {'PATH': os.environ['PATH']}, 'Node')
+    if args.electron:
+        with tempfile.TemporaryDirectory(dir='/private/tmp') as tmp:
+            run_menu([args.electron.resolve(strict=True), '--user-data-dir=' + tmp + '/user'],
+                     {'PATH': '/usr/bin:/bin', 'HOME': tmp, 'TMPDIR': tmp, 'LANG': 'en_US.UTF-8'}, 'Electron')

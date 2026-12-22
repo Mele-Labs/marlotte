@@ -1,0 +1,120 @@
+'use strict'
+// scripts/check-messaging-preview --bridge. Real native service and menu.
+// The local socket replays generated synthetic Engine rows, with test receipts.
+const assert = require('node:assert/strict')
+const { EventEmitter, once } = require('node:events')
+const fs = require('node:fs'), http = require('node:http'), path = require('node:path')
+const electron = process.versions.electron ? require('electron') : null
+const main = name => require('../../../desktop/' + name + '.cjs')
+
+async function run() {
+  const { rows, catalogue } = JSON.parse(fs.readFileSync(0, 'utf8'))
+  const base = fs.mkdtempSync('/private/tmp/d21-crew-')
+  const home = path.join(base,'fixture'), repo = path.join(base,'project'), ship = 'fixture'
+  const calls = [], shown = []
+  let current, legacy = false, runtime, win, closeAt
+  const server = http.createServer(async (req,res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const {op, v, input} = JSON.parse(Buffer.concat(chunks))
+    assert.equal(req.headers['marlotte-owner'],undefined)
+    assert.equal(v,1)
+    calls.push(op)
+    if (op === closeAt) win.destroy()
+    let result
+    if (op === 'catalogue.list') {
+      result = legacy ? { operations:catalogue.operations.filter(x=>x.name !== 'authority.requests') } : catalogue
+    } else if (op === 'crew.roles') {
+      assert.equal(input.scope.ship,ship)
+      result = current.roster
+    } else {
+      assert.equal(op,'authority.requests')
+      assert.equal(input.ship,ship)
+      assert.equal(input.state,'pending')
+      result = {as_of:'2026-12-21T00:00:00Z',requests:[current.card]}
+    }
+    const body = JSON.stringify({ok:true,result,receipt:{op,v,id:'rc_fixture',at:'2026-12-21T00:00:00Z',
+      outcome:'ok',owner_channel:'file',caller:{kind:'person',id:'owner',via:'socket',authenticated:true}}})
+    res.writeHead(200,{'content-type':'application/json','content-length':Buffer.byteLength(body)})
+    res.end(body)
+  })
+  try {
+    for (const dir of [home,repo]) fs.mkdirSync(dir,{mode:0o700})
+    server.listen(path.join(home,'fleet.sock'))
+    await once(server,'listening')
+    Object.assign(process.env,{STRUCTURE_SMOKE_BASE:base,STRUCTURE_SMOKE_OPEN:'replay'})
+    const lib = {exports:{}}
+    process.dlopen(lib,path.resolve(__dirname,'../../../target/structure-smoke/debug/libmarlotte_structure_smoke.dylib'))
+    main('crew-startup').checkAddon(lib.exports)
+    const native = lib.exports.takeDesktop()
+    const pinned = main('crew-state').stage({home,repo,ship})
+    const window = () => Object.assign(new EventEmitter(),{isDestroyed:()=>false})
+    win = electron ? new electron.BrowserWindow({show:false,webPreferences:{sandbox:true}})
+      : Object.assign(window(),{webContents:window()})
+    runtime = main('crew-runtime').connect({home,repo,state:pinned.state,crew:{ship,...pinned}},native,
+      async (_,opts)=>{shown.push(opts);return {response:0}})
+    const template = runtime.menu(()=>win)
+    const label = 'Crew connections…'
+    const item = template.submenu.find(i=>i.label===label)
+    let click = item.click
+    if (electron) {
+      const dispatch = click
+      let pending
+      item.click = () => { pending = dispatch() }
+      const menu = electron.Menu.buildFromTemplate([template])
+      const action = menu.items[0].submenu.items.find(i=>i.label===label)
+      click = () => {
+        pending = undefined
+        action.click({},win)
+        assert.ok(pending)
+        return pending
+      }
+    }
+    assert.equal(rows.length,5)
+    const expected = [
+      /First mate · Session request could not be verified/,
+      /Engineer · Session request could not be verified/,
+      /First mate · Messaging request awaiting approval/,
+      /Engineer · Messaging request awaiting approval/,
+      /First mate · Session assigned/,
+      /This Engine can’t verify messaging permissions/,
+    ]
+    for (const [i,row] of [...rows,rows[2]].entries()) {
+      current = row
+      legacy = i===5
+      calls.length=0
+      await click()
+      assert.equal(shown.length,i+1)
+      const dialog=shown[i]
+      assert.deepEqual(calls,['catalogue.list','crew.roles',...(i<4 ? ['authority.requests']:[])])
+      assert.deepEqual(dialog.buttons,['Close'])
+      assert.match(dialog.detail,expected[i])
+      assert.doesNotMatch(JSON.stringify(dialog),/ABCD-1234|cl_|rq_|cr_|au_|bd_/)
+      console.log('PASS',dialog.detail.split('\n').join(' / '))
+    }
+    if (electron) {
+      for (const op of ['crew.roles','authority.requests']) {
+        closeAt = op
+        legacy = op === 'crew.roles'
+        if (win.isDestroyed()) win = new electron.BrowserWindow({show:false,webPreferences:{sandbox:true}})
+        calls.length = 0
+        await click()
+        assert.deepEqual(calls,['catalogue.list','crew.roles',...(legacy ? [] : ['authority.requests'])])
+        assert.equal(win.isDestroyed(),true)
+        assert.equal(shown.length,6)
+        console.log('PASS no late sheet after window destruction during',op)
+      }
+    }
+  } finally {
+    if (electron && win && !win.isDestroyed()) win.destroy()
+    await runtime?.stop()
+    server.close()
+    server.closeAllConnections()
+    fs.rmSync(base,{recursive:true,force:true})
+  }
+  fs.writeSync(1,electron ? 'PASS connections Electron complete\n' : 'PASS connections Node complete\n')
+}
+if (electron) {
+  electron.app.on('window-all-closed',()=>{})
+  electron.app.whenReady().then(run).then(()=>electron.app.exit(0),e=>{console.error(e);electron.app.exit(1)})
+} else run().catch(e=>{console.error(e);process.exitCode=1})
