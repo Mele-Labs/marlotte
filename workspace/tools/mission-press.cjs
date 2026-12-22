@@ -362,6 +362,12 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('private comparison fits '+width, await review.evaluate(el=>el.scrollWidth<=el.clientWidth && el.getBoundingClientRect().right<=innerWidth))
       check('comparison never offers a decision '+width, !(await review.locator('button,form,input,a').count()))
       await shoot(page,'local-step-'+width)
+      await change(page,{...journal,localChange:{...localChange,copy:'proposed',check:'not-run'}})
+      await page.getByText('Choose Crew → Review proposed change… to decide.').waitFor()
+      check('proposal is separate from saving and checking '+width,
+        (await review.innerText()).includes('Not made yet') && !(await review.innerText()).includes('Passed'))
+      await change(page,journal)
+      await review.getByText('Passed',{exact:true}).waitFor()
       await change(page,{...journal,revision:2})
       await review.waitFor({state:'detached'})
       check('revision hides private comparison '+width, !(await review.count()))

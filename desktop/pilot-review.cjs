@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function prepare({parent, root, relative, stage, current, signal, assignmentKey, present}, show, recovering) {
+function prepare({parent, root, relative, stage, current, signal, assignmentKey, present, preview}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -61,6 +61,10 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
       if (chunks.length > MAX_PAGES)
         throw Error('This change exceeds four review screens. Ask for a smaller change.')
       if (!chunks.length) return 'deny'
+      if (p.kind === 'stage' && preview) {
+        const shown = await preview({relative,oldText:p.oldText,newText:p.newText,copy:'proposed',check:'not-run'})
+        if (shown !== true || !valid()) return 'deny'
+      }
       for (let i = 0; i < chunks.length; i++) {
         const last = i === chunks.length - 1
         const title = (recovering ? 'Reopen ' : 'Review ') + relative + (chunks.length > 1 ? ' (' + (i+1) + '/' + chunks.length + ')' : '')

@@ -720,7 +720,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
 // The local review is separate from recorded Engine evidence.
 function localReview(v: Ready, s: Step) {
   const c = v.localChange
-  if (!c || c.copy !== 'saved' || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' ||
+  if (!c || !(c.copy === 'saved' || (c.copy === 'proposed' && c.check === 'not-run')) || v.lost || v.partial || v.omitted || v.voyage.status !== 'open' ||
       c.voyage !== v.voyage.slug || c.revision !== v.revision || c.step !== s.id ||
       !s.assignment || c.entry !== s.assignment.entry || s.status !== 'running') return
   return c
@@ -729,6 +729,7 @@ function localReview(v: Ready, s: Step) {
 function changeStatus(v: Ready, s: Step) {
   const c = localReview(v,s)
   if (!c) return ''
+  if (c.copy === 'proposed') return '<p data-local-change>Proposed change · Ready to review</p>'
   const text = c.check === 'passed' ? 'Syntax passed' : c.check === 'failed' ? 'Syntax failed' :
     c.check === 'unavailable' ? 'Check unavailable' : 'Syntax unchecked'
   return `<p data-local-change>Private copy · ${text}</p>`
@@ -754,6 +755,7 @@ export function stepHTML(v: JournalView | null, id: string): string {
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${local ? pilotReviewHTML(local) : ''}
+    ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${proof || (local ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}
   </section>`

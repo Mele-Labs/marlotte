@@ -1015,14 +1015,29 @@ test('switching the observed assignment while a review is open aborts a late All
   const {port,handlers} = await opened()
   parent.webContents = {}
   const choice = {step:'d1',entry:d1.id,role:d1.body.holder.role}
-  const options = {parent,root,stage,relative,current:()=>true,task:'Change one to two'}
+  const options = {parent,root,stage,relative,current:()=>true,task:'Change one to two',
+    signal:new AbortController().signal}
+  assert.throws(()=>assignmentReview(port,choice,{...options,signal:undefined}))
   const caller = new AbortController()
   const cancelled = assignmentReview(port,choice,{...options,signal:caller.signal})
   caller.abort()
-  assert.throws(()=>cancelled.start(connector.session({isolatedWorktree:cwd})))
+  assert.throws(()=>cancelled.pick(connector.session({isolatedWorktree:cwd})))
+  // The picker resolves after the journal changed. No source is sent.
+  const late = assignmentReview(port,choice,options)
+  let selectLate
+  const picking = late.pick(connector.session({isolatedWorktree:cwd}),async ()=>
+    new Promise(resolve=>{selectLate=resolve}))
+  assert.equal(typeof selectLate,'function')
+  set(e('assignment',d1.body))
+  await port.refresh()
+  selectLate({canceled:false,filePaths:[join(root,relative)]})
+  assert.equal(await picking,null)
+  set(d1)
+  await port.refresh()
+  const pick = async ()=>({canceled:false,filePaths:[join(root,relative)]})
   const review = assignmentReview(port,choice,options)
   let showing
-  const turn = review.start(connector.session({isolatedWorktree:cwd}),async (_,p)=>{
+  const turn = await review.pick(connector.session({isolatedWorktree:cwd}),pick,async (_,p)=>{
     showing = p
     return new Promise(resolve=>p.signal.addEventListener('abort',()=>resolve({response:1})))
   })
@@ -1037,6 +1052,20 @@ test('switching the observed assignment while a review is open aborts a late All
   ]
   assert.ok(turn.push(Buffer.from(rows.map(x=>JSON.stringify(x)+'\n').join(''))))
   const outcome = turn.close({code:0,signal:null})
+  const proposed = handlers['operator-read'](parent.webContents).journal
+  assert.equal(proposed.localChange.copy,'proposed')
+  assert.equal(proposed.localChange.check,'not-run')
+  assert.match(journalHTML(proposed),/Proposed change/)
+  assert.doesNotMatch(journalHTML(proposed),/Syntax passed/)
+  assert.match(stepHTML(proposed,'d1'),/Review proposed change/)
+  assert.equal(handlers['operator-read']({}).journal.localChange,undefined)
+  assert.deepEqual(fs.readdirSync(stage),[])
+  const item = review.decisionItem()
+  assert.equal(item.click(null,{}),false)
+  assert.equal(showing,undefined)
+  assert.equal(item.click(null,parent),true)
+  assert.equal(item.click(null,parent),false)
+  await Promise.resolve()
   assert.equal(showing.signal.aborted,false)
   const replacement = e('assignment',d1.body)
   set(replacement)
@@ -1046,13 +1075,35 @@ test('switching the observed assignment while a review is open aborts a late All
   assert.deepEqual(fs.readdirSync(stage),[])
   assert.equal(fs.readFileSync(join(root,relative),'utf8'),'const first = 1')
   assert.throws(()=>assignmentReview(port,choice,options))
+  for (const mode of ['signal','lease','refresh']) {
+    const lease = new AbortController()
+    let active = true
+    const expiring = assignmentReview(port,{...choice,entry:replacement.id},
+      {...options,current:()=>active,signal:lease.signal})
+    let dialogs = 0
+    const draft = await expiring.pick(connector.session({isolatedWorktree:cwd}),pick,async ()=>{dialogs++;return {response:1}})
+    const tag = JSON.parse(JSON.parse(draft.line).message.content[0].text.split('\n')[1]).id
+    draft.push(Buffer.from(rows.map(x=>JSON.stringify(x).replace(id,tag)+'\n').join('')))
+    const end = draft.close({code:0,signal:null})
+    assert.equal(handlers['operator-read'](parent.webContents).journal.localChange.copy,'proposed')
+    if (mode === 'signal') lease.abort()
+    else active = false
+    assert.equal(handlers['operator-read'](parent.webContents).journal.localChange,undefined)
+    if (mode === 'refresh') await port.refresh()
+    else assert.equal(expiring.decisionItem().click(null,parent),false)
+    assert.deepEqual(await end,{status:'denied'})
+    assert.equal(dialogs,0)
+    assert.deepEqual(fs.readdirSync(stage),[])
+  }
   const now = assignmentReview(port,{...choice,entry:replacement.id},options)
   review.stop()
   assert.throws(()=>assignmentReview(port,{...choice,entry:replacement.id},options))
-  const approved = now.start(connector.session({isolatedWorktree:cwd}),async ()=>({response:1}))
+  const approved = await now.pick(connector.session({isolatedWorktree:cwd}),pick,async ()=>({response:1}))
   const nextId = JSON.parse(JSON.parse(approved.line).message.content[0].text.split('\n')[1]).id
   assert.ok(approved.push(Buffer.from(rows.map(x=>JSON.stringify(x).replace(id,nextId)+'\n').join(''))))
-  const result = await approved.close({code:0,signal:null})
+  const ready = approved.close({code:0,signal:null})
+  assert.equal(now.decisionItem().click(null,parent),true)
+  const result = await ready
   assert.equal(result.status,'staged')
   const snapshot = () => handlers['operator-read'](parent.webContents).journal
   const shown = snapshot()

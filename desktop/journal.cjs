@@ -408,20 +408,22 @@ async function open(pkg, handle, broadcast, options = {}) {
     return digest(JSON.stringify([cfg.home,cfg.crew?.ship,view.voyage.slug,view.voyage.scope,
       view.revision,step,row.title,row.outcome,entry,a.holder,a.branch]))
   }
-  function pinAssignment(step, entry, role) {
+  function pinAssignment(step, entry, role, valid = () => true) {
     const key = assignmentKey(step,entry,role)
-    need(key && !pinned)
+    need(key && !pinned && valid())
     const controller = new AbortController()
-    const current = () => !controller.signal.aborted && assignmentKey(step,entry,role) === key
+    const matches = () => valid() && assignmentKey(step,entry,role) === key
+    const current = () => !controller.signal.aborted && matches()
     pinned = {controller,current}
     clearPreview()
     function present(sender,change,signal) {
       if (!sender || !current() || signal?.aborted) return
-      const {relative,oldText,newText,check} = change
+      const {relative,oldText,newText,check,copy} = change
+      need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
-        relative,oldText,newText,copy:'saved',check})
+        relative,oldText,newText,copy,check})
       clearPreview()
-      preview = {sender,data,signal,matches:()=>assignmentKey(step,entry,role) === key}
+      preview = {sender,data,signal,matches}
       signal?.addEventListener('abort',clearPreview,{once:true})
       broadcast('voyage-changed')
     }

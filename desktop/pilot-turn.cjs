@@ -51,15 +51,46 @@ function pilotTurn(options, stream, show) {
 // any text returned by a worker. A fresh pin is required after a restart.
 function assignmentReview(journal, {step,entry,role}, options) {
   const {current,signal} = options
-  need(!signal?.aborted && current() === true)
-  const pin = journal.pinAssignment(step,entry,role)
+  need(signal instanceof AbortSignal)
+  const valid = () => {
+    try { return !signal.aborted && current() === true && !options.parent.isDestroyed() }
+    catch { return false }
+  }
+  need(valid())
+  const pin = journal.pinAssignment(step,entry,role,valid)
   signal?.addEventListener('abort',pin.release,{once:true,signal:pin.signal})
   const bound = {...options,assignmentKey:pin.key,signal:pin.signal,
     present:change=>{
-      if (pin.current() && current() === true && !options.parent.isDestroyed())
+      if (pin.current())
         pin.present(options.parent.webContents,change,signal)
     },
-    current:()=>pin.current() && current() === true}
+    current:pin.current}
+  // A menu click can request the native decision sheet, never approve it.
+  // Pending text belongs to this pin only, even when the owner declines.
+  let pending
+  const stop = pin.release
+  options.parent.once('closed',stop)
+  pin.signal.addEventListener('abort',()=>options.parent.removeListener('closed',stop),{once:true})
+  function preview(change) {
+    if (!bound.current() || options.parent.isDestroyed() || !options.parent.webContents) return false
+    return new Promise(resolve=>{
+      const cancel = () => finishPreview(false)
+      function finishPreview(ok) {
+        pending = undefined
+        pin.signal.removeEventListener('abort',cancel)
+        resolve(ok)
+      }
+      pending = finishPreview
+      pin.signal.addEventListener('abort',cancel,{once:true})
+      pin.present(options.parent.webContents,change,pin.signal)
+    })
+  }
+  function requestDecision(parent) {
+    if (!pending || parent !== options.parent) return false
+    if (!bound.current()) { pin.release(); return false }
+    pending(true)
+    return true
+  }
   let used = false
   function once(create) {
     need(!used)
@@ -69,21 +100,39 @@ function assignmentReview(journal, {step,entry,role}, options) {
   async function finish(run) {
     try { return await run() } finally { pin.release() }
   }
+  function start(opts,stream,show) {
+    const turn = pilotTurn(opts,stream,show)
+    return Object.freeze({
+      line:turn.line,
+      push(bytes) {
+        try { if (turn.push(bytes)) return true }
+        catch (error) { pin.release(); throw error }
+        pin.release()
+        return false
+      },
+      close:exit=>finish(()=>turn.close(exit)),
+    })
+  }
   return Object.freeze({
     stop:pin.release,
+    decisionItem:()=>({
+      label:'Review proposed change…',
+      click:(_item,parent)=>requestDecision(parent),
+    }),
     resume:show=>once(()=>finish(()=>reopen(bound,show).resume())),
-    start:(stream,show)=>once(()=>{
-      const turn = pilotTurn(bound,stream,show)
-      return Object.freeze({
-        line:turn.line,
-        push(bytes) {
-          try { if (turn.push(bytes)) return true }
-          catch (error) { pin.release(); throw error }
+    // Pin before opening the picker. Only main supplies the parent and
+    // the exclusive workspace root. A late selection cannot restart work.
+    pick:(stream,showPicker,show)=>once(async ()=>{
+      try {
+        const chosen = await require('./pilot-select.cjs').chooseSource({
+          parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal
+        },showPicker)
+        if (!chosen || !bound.current() || bound.parent.isDestroyed()) {
           pin.release()
-          return false
-        },
-        close:exit=>finish(()=>turn.close(exit)),
-      })
+          return null
+        }
+        return start({...bound,relative:chosen.relative,preview},stream,show)
+      } catch (error) { pin.release(); throw error }
     }),
   })
 }
