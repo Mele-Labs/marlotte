@@ -401,6 +401,16 @@ function session(max = MAX_LINE, expect, validateInit) {
   // The private terminal body never becomes an event or a transcript field.
   const finals = new WeakMap()
   let waitingForInit = false, activeTurn = false
+  // An isolated turn can use only the tools its own checked init declared.
+  // A repeated init must not change that set under an outstanding card.
+  let declared
+  const checkInit = validateInit && (row => {
+    if (!validateInit(row) || !Array.isArray(row.tools)) return false
+    const next = new Set(row.tools)
+    if (declared && (next.size !== declared.size || row.tools.some(name => !declared.has(name)))) return false
+    declared = next
+    return true
+  })
   const pending = new Set(), answered = new Set(), stale = new Set(), asked = new Set(), unclear = new Set()
   let started, refused, interrupts = 0, interrupting = false
   const refuse = reason => { refused = reason; pending.clear(); return { kind: 'refused', reason } }
@@ -418,6 +428,9 @@ function session(max = MAX_LINE, expect, validateInit) {
     if (validateInit && ((e.kind === 'unsupported' && e.type === 'result') ||
         (e.kind === 'result' && (!activeTurn || e.session !== started)))) return [refuse('terminal')]
     if ((!started || waitingForInit) && (asks || ['delta', 'assistant', 'user'].includes(e.kind))) return [refuse('before-init')]
+    if (validateInit && ((e.kind === 'permission' && !declared?.has(e.tool)) ||
+        (e.kind === 'assistant' && e.blocks.some(b => b.kind === 'tool' && !declared?.has(b.name)))))
+      return [refuse('isolation')]
     if (asks && e.id === undefined) return [refuse('control-request')]
     if (asks && (pending.has(e.id) || answered.has(e.id) || stale.has(e.id))) return [{ ...refuse('duplicate-permission'), id: e.id }]
     if (e.kind === 'init') {
@@ -475,7 +488,7 @@ function session(max = MAX_LINE, expect, validateInit) {
       const { lines, state } = split.push(chunk)
       const out = []
       for (const l of lines) {
-        out.push(...accept(decode(l, finals, validateInit)))
+        out.push(...accept(decode(l, finals, checkInit)))
         if (refused) return out
       }
       if (state === 'oversized') out.push(refuse('oversized'))
@@ -498,6 +511,7 @@ function session(max = MAX_LINE, expect, validateInit) {
       try {
         const line = encodeUser(text)
         activeTurn = true
+        declared = undefined
         waitingForInit = !!validateInit
         return { line }
       } catch { return { refused: 'message' } }

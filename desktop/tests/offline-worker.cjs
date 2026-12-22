@@ -117,3 +117,32 @@ test('only the requested turn can complete and an idle shutdown result is ignore
     assert.deepEqual(push(s, result), shutdown ? [] : [{ kind: 'refused', reason: 'terminal' }])
   }
 })
+
+test('isolated workers cannot request or report tools absent from this turn’s init', () => {
+  const write = { type: 'control_request', request_id: 'edit',
+    request: { subtype: 'can_use_tool', tool_name: 'Write', tool_use_id: 'w', input: { file_path: 'a', content: 'b' } } }
+  const block = { type: 'assistant', message: { content: [
+    { type: 'text', text: 'ignored' }, { type: 'tool_use', id: 'w', name: 'Write', input: {} },
+  ] } }
+  for (const row of [write, block]) {
+    const s = session()
+    s.send('first')
+    push(s, init, result)
+    s.send('second')
+    push(s, { ...init, tools: ['Read'] })
+    assert.deepEqual(push(s, row, result), [{ kind: 'refused', reason: 'isolation' }])
+    assert.deepEqual(s.pending, [])
+    assert.equal(s.answer('edit', 'allow').refused, 'session')
+  }
+  const s = session()
+  s.send('first')
+  assert.deepEqual(push(s, init, block, write).map(e => e.kind), ['init', 'assistant', 'permission'])
+  assert.ok(s.answer('edit', 'allow').line)
+})
+
+test('a second init cannot add tools while a turn is active', () => {
+  const s = session()
+  s.send('first')
+  push(s, { ...init, tools: ['Read'] })
+  assert.deepEqual(push(s, init), [{ kind: 'refused', reason: 'isolation' }])
+})
