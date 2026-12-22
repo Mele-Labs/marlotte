@@ -160,6 +160,11 @@ function open(cfg, options = {}) {
   // Only main can ask for a review. Pin both running sessions across
   // confirmation and opening. A replacement must get its own confirmation.
   const reviewTurns = o.hosting?.offline?.mode === 'turns' ? o.hosting.offline : undefined
+  // Protocol compatibility does not make the local test actor a provider.
+  // Keep synthetic claims distinct in the roster, receipts and checkpoints.
+  const simulated = !!o.hosting?.offline
+  const origin = simulated ? { provider: 'Synthetic', harness: 'Offline test', label: LABEL }
+    : { provider: PROVIDER, harness: HARNESS, label: LABEL }
   function reportDraft(r, s, failure, body) {
     if (closed || r.sup !== s || r.stopping || r.hosted?.invalid) return
     if (failure === 'draft') push(r, { kind: 'role', text: body })
@@ -277,7 +282,7 @@ function open(cfg, options = {}) {
   function holderOf(value) {
     const { binding, epoch, provider, harness, label, since } = value
     need(text(binding, 67) && /^bd_[A-Za-z0-9_-]+$/.test(binding) && Number.isSafeInteger(epoch) && epoch >= 0 &&
-      provider === PROVIDER && harness === HARNESS && label === LABEL && text(since, 64))
+      provider === origin.provider && harness === origin.harness && label === origin.label && text(since, 64))
     return { binding, epoch, provider, harness, label, since }
   }
   function checkpoint(name, row) {
@@ -762,7 +767,7 @@ function open(cfg, options = {}) {
         }
         const saved = resume && !move ? r.saved : undefined
         if (resume && !move) need(saved && saved.session === resume)
-        const handle = await o.hosting.prepare({ ship: cfg.ship, role: r.name, provider: PROVIDER, harness: HARNESS, label: LABEL, move, resume: !!resume,
+        const handle = await o.hosting.prepare({ ship: cfg.ship, role: r.name, ...origin, move, resume: !!resume,
           ...(saved ? { explicitResume, saved: checkpoint(r.name, saved) } : {}) })
         if (saved && handle?.refused === 'may-still-run') {
           r.resumeBlocked = true
@@ -1208,7 +1213,7 @@ function open(cfg, options = {}) {
   function view() {
     const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
     return {
-      state: roster.state, login: reviewTurns ? 'offline' : 'shared',
+      state: roster.state, login: simulated ? 'offline' : 'shared',
       roles: names.map(name => {
         const r = role(name), l = listed(name), p = present(r, l, standing(r, l))
         const crew = reviewsShown(r)
@@ -1220,7 +1225,7 @@ function open(cfg, options = {}) {
           : l.holder ? { harness: l.holder.harness, label: l.holder.label } : 'vacant'
         const matches = roster.state === 'ready' && r.sup?.matchesHolder?.(l?.holder, l?.id)
         const holding = matches ? l.holder.since : undefined
-        return { name, title: title(name), ...(reviewTurns ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
+        return { name, title: title(name), ...(simulated ? { offline: true } : {}), assignment, since: p.status === 'starting' && r.preparing ? r.preparing : r.since, ...p, ...(hosted ? { hosted: true, unavailable: !!r.unavailable } : {}), ...(holding ? { holding, conversation: r.conversation } : {}),
           ...(r.resumeBlocked ? { resumeBlocked: true } : {}), ...(r.interrupted ? { interruptedAt: r.interrupted.at } : {}), resumable: !!r.session,
           ...(p.running ? { generation: r.generation } : {}),
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),

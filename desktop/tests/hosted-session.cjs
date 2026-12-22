@@ -18,6 +18,7 @@ async function setup(t, options = {}) {
     history: options.history,
     offline: options.offline,
     async prepare(input) {
+      options.observeClaim?.(input)
       log.push(input.move ? 'move' : 'prepare')
       if (options.block?.(input)) return { refused: 'may-still-run' }
       await options.ready
@@ -59,7 +60,7 @@ async function setup(t, options = {}) {
         return s.identity === 'bound' && id === 'cr_' + o.role && holder?.binding === binding && holder.epoch === 1
       },
       identity(identity) { o.onEvent({ kind: 'identity', identity }) },
-      verify() { o.onVerified({ binding, epoch: 1, provider: 'Anthropic', harness: 'Claude Code',
+      verify() { o.onVerified({ binding, epoch: 1, provider: options.offline ? 'Synthetic' : 'Anthropic', harness: options.offline ? 'Offline test' : 'Claude Code',
         label: 'Marlotte on this Mac', since: '2026-12-17T12:00:00Z' }, 'cr_' + o.role) },
       init(session = 'saved') { if (!options.delayVerify) s.verify(); o.onEvent({ kind: 'init', mode: 'default', session }) },
       result(usage) { o.onEvent({ kind: 'result', outcome: 'done', usage }) },
@@ -836,7 +837,9 @@ test('a live review shows only what each role wrote, exactly, and none of the de
       return { ok: true, body: role === 'engineer' ? request : reply }
     } })
   const roster = reviewRoster()
-  const { host, act, children } = await setup(t, { roster, offline: { mode: 'turns', turn: () => turns } })
+  const claims = []
+  const { host, act, children } = await setup(t, { roster, observeClaim: input => claims.push([input.provider, input.harness]),
+    offline: { mode: 'turns', turn: () => turns } })
   assert.equal(host.view().login, 'offline')
   assert.equal(host.view().roles.find(r => r.name === 'engineer').offline, true)
   const prompts = []
@@ -846,6 +849,7 @@ test('a live review shows only what each role wrote, exactly, and none of the de
     s.spawn(); s.init(); s.identity = 'bound'
     s.send = async (text, valid, receive) => { assert.ok(valid()); prompts.push({ text, receive }); return { ok: true } }
   }
+  assert.deepEqual(claims, [['Synthetic', 'Offline test'], ['Synthetic', 'Offline test']])
   const answer = body => { const { text, receive } = prompts.at(-1); receive(text.split('\n')[1] + '\n' + body) }
   const signal = new AbortController().signal
   children[1].check = children[1].recheck = async () => children[1].identity
@@ -1348,4 +1352,27 @@ for (const mode of ['resume','claim']) test(mode+' rejects binding file replacem
   assert.equal(children.length,1)
   assert.deepEqual(registrations,[777,null])
   assert.equal(log.at(-1),'finish')
+})
+
+test('offline and provider checkpoints cannot resume each other or change the saved record', async t => {
+  const name = 'first-mate.hosted-session.json'
+  for (const mode of ['turns', 'pipe']) for (const fixture of [true, false]) {
+    const offline = { mode }
+    const first = await setup(t, { offline: fixture ? offline : undefined })
+    await first.act('start')
+    first.children[0].spawn()
+    first.children[0].init()
+    await first.host.close()
+    assert.equal(first.host.view().login, fixture ? 'offline' : 'shared')
+    const record = fs.readFileSync(join(first.dir, name))
+    const { provider, harness } = JSON.parse(record).holder
+    assert.deepEqual([provider, harness], fixture ? ['Synthetic', 'Offline test'] : ['Anthropic', 'Claude Code'])
+    let claims = 0
+    const other = await setup(t, { record, offline: fixture ? undefined : offline, observeClaim() { claims++ } })
+    assert.ok(!(await other.act('resume')).ok)
+    assert.equal(other.children.length, 0)
+    assert.equal(claims, 0)
+    assert.deepEqual(fs.readFileSync(join(other.dir, name)), record)
+    await other.host.close()
+  }
 })
