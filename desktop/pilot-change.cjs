@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, expectedPair}, recovering) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair}, recovering) {
   const group = Array.isArray(relative)
   const paths = group ? Array.from(relative) : [relative]
   need(!group || (paths.length >= 2 && paths.length <= 12 && /^[a-f0-9]{64}$/.test(assignmentKey)))
@@ -122,6 +122,12 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
       }
       ready()
     }
+    // A parser or behavior check may have outlived the assignment. Read
+    // authority first, then synchronously recheck the exact bytes it covers.
+    if (present && beforePublish) {
+      await beforePublish()
+      ready()
+    }
     present?.(pack(views),evidence(saved),behavior)
     if (!group) return results[0]
     const check = ['failed','unavailable','not-run','passed'].find(state=>results.some(r=>r.check===state))
@@ -131,10 +137,10 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
   if (recovering) {
     const saved = savedCopies()
     if (expectedPair !== undefined) need(expectedPair === evidence(saved))
-    return Object.freeze({async resume() {
+    const ready = () => need(evidence(savedCopies()) === evidence(saved))
+    return Object.freeze({assertSaved:ready,async resume() {
       need(!used)
       used = true
-      const ready = () => need(evidence(savedCopies()) === evidence(saved))
       ready()
       if (await ask('resume',saved.map(x=>x.text),ready) !== 'allow-once') return {status:'denied'}
       return verify(saved)

@@ -679,7 +679,12 @@ async function open(pkg, handle, broadcast, options = {}) {
       }
       update({ticket:undefined,replay:'pending'})
       await confirm()
-      const result = await item.repeat(pin,confirm)
+      let assertSaved
+      const result = await item.repeat(pin,confirm,check => { assertSaved = check })
+      // The final process can finish between polls. Hold the lease through
+      // the last Engine read, then verify the selected pair without yielding.
+      await confirm()
+      assertSaved?.()
       const check = typeof result==='string' ? result : result.check
       let files
       if (item.data.files && check!=='not-run') {

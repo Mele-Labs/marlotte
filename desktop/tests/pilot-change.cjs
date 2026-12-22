@@ -259,3 +259,32 @@ for(const mode of ['denied','stale-deny','stale-allow','stale-check','skip-synta
   assert.equal(ran,mode==='stale-check'?1:0)
  })
 }
+
+for (const fault of ['reassigned','source','copy','none']) test('publish only after the last parser and assignment read · '+fault,async t=>{
+  const {opts,file,candidate}=setup(t)
+  const parser=Promise.withResolvers(), started=Promise.withResolvers()
+  const reading=Promise.withResolvers(), finish=Promise.withResolvers()
+  let published=0,assigned=true
+  opts.checkJavaScript=async bytes=>{
+    started.resolve()
+    await parser.promise
+    return {status:'passed',sha256:sha(bytes)}
+  }
+  opts.beforePublish=async()=>{
+    reading.resolve()
+    await finish.promise
+    if(!assigned)throw Error('assignment withdrawn')
+  }
+  opts.present=()=>{published++}
+  const proposal=select(opts).propose(next)
+  await started.promise
+  if(fault==='reassigned')assigned=false
+  parser.resolve()
+  await reading.promise
+  assert.equal(published,0)
+  if(fault==='source'||fault==='copy')fs.writeFileSync(fault==='copy'?candidate:file,'changed')
+  finish.resolve()
+  if(fault==='none')assert.equal((await proposal).check,'passed')
+  else await assert.rejects(proposal)
+  assert.equal(published,fault==='none'?1:0)
+})

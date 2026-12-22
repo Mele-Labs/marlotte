@@ -168,3 +168,19 @@ test('native sheet removals and insertions reconstruct both files with repeated 
     assert.deepEqual(before.filter((_,i)=>!removed.has(i)),after.filter((_,i)=>!added.has(i)))
   }
 })
+
+for (const fault of ['reassigned','changed','none']) test('first result waits for final authority and byte checks · '+fault,async t=>{
+  const {opts,original}=fixture(t)
+  let published=0,confirmed=0
+  const turn=review({...opts,present(){published++},async confirm(){
+    if(++confirmed!==2)return
+    assert.equal(published,0)
+    if(fault==='reassigned')throw Error('assignment changed')
+    if(fault==='changed')fs.writeFileSync(original,'module.exports = 99\n')
+  }},async(_,sheet)=>({response:sheet.buttons[1]==='Check once'?0:1}))
+  const result=turn.propose(proposal)
+  if(fault==='none')assert.equal((await result).check,'not-run')
+  else await assert.rejects(result)
+  assert.equal(confirmed,2)
+  assert.equal(published,fault==='none'?1:0)
+})

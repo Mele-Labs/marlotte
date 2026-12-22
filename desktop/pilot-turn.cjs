@@ -85,12 +85,14 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   // original pair of file stamps before presenting fresh native decisions.
   let dialog,example=false
   function repeat(relative,expectedPair) {
-    return async (fresh,confirm) => {
+    return async (fresh,confirm,watchSaved) => {
       const held = reserve?.(fresh)
       if (held) fresh.watchWorkspace(held.current)
-      const result = await reopen({parent:options.parent,relative,expectedPair,confirm,example,
+      const review = reopen({parent:options.parent,relative,expectedPair,confirm,example,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
-        current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog).resume()
+        current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog)
+      watchSaved?.(review.assertSaved)
+      const result = await review.resume()
       return result.status === 'staged' ? (result.files ? result : result.check) : 'not-run'
     }
   }

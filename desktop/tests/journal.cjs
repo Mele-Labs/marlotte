@@ -1221,6 +1221,26 @@ test('a repeat refreshes before opening, follows cancellation immediately and ch
   await port.close()
 })
 
+test('a reassignment during the last check withdraws the result without waiting for a poll',async()=>{
+  reviewFixture(d1)
+  mode('')
+  const {port,handlers}=await opened()
+  const sender={}
+  const read=()=>handlers['operator-read'](sender).journal.localChange
+  try {
+    const pin=port.pinAssignment('d1',d1.id,d1.body.holder.role)
+    pin.present(sender,{relative:'main.cjs',copy:'saved',oldText:'a',newText:'b',check:'failed'},undefined,async()=>{
+      reviewFixture(e('assignment',d1.body))
+      return 'passed'
+    })
+    pin.release()
+    const ticket=read().ticket
+    assert.equal(await handlers['journal-recheck'](sender,ticket),false)
+    assert.equal(read(),undefined)
+    assert.equal(await handlers['journal-recheck'](sender,ticket),false)
+  } finally {await port.close();fixture()}
+})
+
 test('file recheck binds the handback and links only the same bytes on the same revision', async () => {
   const refs = r1back.refs.slice(0, 2)
   const check = { ...r1check, refs:[refs[0], { ...refs[1], sha256:sha('other') }] }

@@ -137,13 +137,13 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
     if (confirm) await confirm()
     return 'allow-once'
   }
-  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,checkExample:example ? require('./pilot-check.cjs').checkExample : undefined,assignmentKey,present,expectedPair})
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript,checkExample:example ? require('./pilot-check.cjs').checkExample : undefined,assignmentKey,present,beforePublish:confirm,expectedPair})
   async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)
     try { return await run() } finally { active.delete(parent) }
   }
-  return Object.freeze(recovering ? {resume:()=>exclusive(turn.resume)} :
+  return Object.freeze(recovering ? {resume:()=>exclusive(turn.resume),assertSaved:turn.assertSaved} :
     {source:turn.source,assertSelected:turn.assertSelected,propose:text=>exclusive(()=>turn.propose(text))})
 }
 const review = (options,show = openDialog) => prepare(options,show,false)
