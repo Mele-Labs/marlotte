@@ -197,6 +197,9 @@ function attendedAccounts(profiles, custody) {
           // Require the enrolled root even on a successful sign-in.
           requireBound(!request.signal.aborted && matchesImage(pin))
           separateRoots(bindings, anchor)
+          // A profile can leave its cwd changed without replacing the root.
+          // Apply the same empty-workspace requirement to both outcomes.
+          requireBound(fs.readdirSync(profile.work).length === 0)
           const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)
           if (!codex) {
             requireBound(response.configDirectory === profile.config)

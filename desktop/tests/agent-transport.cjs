@@ -69,6 +69,7 @@ function fixture(provider, variation = '') {
       ...(['cancel','timeout'].includes(variation) ? ['wait'] : []),
       ...(variation === 'failure' ? ['exit 7'] : []),
     ] : []),
+    ...(['work-changed','out-work-changed'].includes(variation) ? ['echo changed > "$PWD/leftover"'] : []),
     ...(variation === 'changed-image' ? ['echo changed > "$0.new"', 'chmod 700 "$0.new"', 'mv "$0.new" "$0"'] : []),
     variation === 'oversize' ? '/usr/bin/head -c 17000 /dev/zero' : 'echo \'' + JSON.stringify(account) + "'",
     ...(out && variation !== 'out-code' ? ['exit 1'] : []),
@@ -139,8 +140,8 @@ for (const provider of ['claude','codex']) {
     assert.equal(connection.disconnect().status,'disconnected')
     assert.equal((await connection.check()).status,'disconnected')
   })
-  for (const failure of ['principal','tenant','oversize','binary','profile','changed-image',...(provider==='codex'?['bad-hello']:
-      ['unscoped','wrong-root','wrong-projects','unqualified-expiry','billing-claim'])]) {
+  for (const failure of ['principal','tenant','oversize','binary','profile','changed-image','work-changed',...(provider==='codex'?['bad-hello']:
+      ['out-work-changed','unscoped','wrong-root','wrong-projects','unqualified-expiry','billing-claim'])]) {
     test(provider + ' holds on ' + failure, async () => {
       const {image,enrollment,profile} = fixture(provider,failure)
       const connection = createAgentConnection(enrollment.open(provider,image))
