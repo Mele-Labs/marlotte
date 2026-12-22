@@ -46,6 +46,8 @@ use super::*;
 use crate::instance::Instance;
 use crate::server::Server;
 
+mod engineer;
+
 const WAIT: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_secs(60);
 const RETRY: Duration = Duration::from_millis(50);
@@ -53,14 +55,16 @@ const RETRY: Duration = Duration::from_millis(50);
 const HOLDER: &str = "temporary fixture engineer";
 /// The Engineer's public name, which `SEAT`, `REOPENED` and `crew.roles` show.
 const LABEL: &str = "first";
+/// The credential of the Engineer who takes over in [`engineer`]. The lines above never bind it.
+const REPLACEMENT: &str = "temporary fixture replacement";
 const PROPOSED: [&str; 3] = ["authority.preview_messaging_limit", "authority.limit_to_messaging", PostToHolder::NAME];
 
 type Say = Arc<dyn Fn(String) + Send + Sync>;
 
-/// Both tokens and their hashes.
-fn secrets() -> [String; 4] {
-    let owner = std::str::from_utf8(OWNER).unwrap();
-    [owner.to_owned(), HOLDER.to_owned(), sha256_hex(OWNER), sha256_hex(HOLDER.as_bytes())]
+/// Every token and its hash.
+fn secrets() -> Vec<String> {
+    let tokens = [std::str::from_utf8(OWNER).unwrap(), HOLDER, REPLACEMENT];
+    tokens.iter().flat_map(|token| [(*token).to_owned(), sha256_hex(token.as_bytes())]).collect()
 }
 
 /// `say` for lines without a secret. Any other line fails the test, which does not repeat it.
@@ -294,16 +298,22 @@ impl Rehearsal {
         let preview = self.ok(owner, PROPOSED[0], json!({"role":role}), "");
         let limited = self.ok(owner, PROPOSED[1], json!({"role":role,"pin":preview["pin"]}), "limit");
         assert_eq!(limited["first_binding"], preview["proposal"]["after"]);
-        let claim = json!({"scope":{"ship":SHIP},"role":"engineer","provider":"Fixture","harness":"Test","label":LABEL,
-            "token_sha256":sha256_hex(HOLDER.as_bytes())});
-        let session = EngineClient::at(self.home()).with_caller("agent:engineer");
-        let claim = self.ok(&session, "crew.claim", claim, "claim");
-        self.ok(owner, "crew.bind", json!({"claim":claim["claim"],"code":claim["code"]}), "bind");
-        self.restricted();
+        self.bind(LABEL, HOLDER);
         let watch = Watch::over(self.owner.clone(), self.say.clone());
         watch.expect(true);
         self.watch = Some(watch);
         format!("SEAT {}", self.seat())
+    }
+
+    /// Binds the session that holds `token` as the Engineer, in place of any other.
+    fn bind(&self, label: &str, token: &str) {
+        let claim = json!({"scope":{"ship":SHIP},"role":"engineer","provider":"Fixture","harness":"Test","label":label,
+            "token_sha256":sha256_hex(token.as_bytes())});
+        let session = EngineClient::at(self.home()).with_caller("agent:engineer");
+        let claim = self.ok(&session, "crew.claim", claim, &format!("claim-{label}"));
+        let bind = json!({"claim":claim["claim"],"code":claim["code"]});
+        self.ok(&self.owner, "crew.bind", bind, &format!("bind-{label}"));
+        self.restricted();
     }
 
     /// The one line that answers `line`.
@@ -423,7 +433,8 @@ fn serve(lines: &Receiver<String>, say: Say) {
     panic!("the owner sent more than {LINES} lines");
 }
 
-fn stdio() {
+/// Plays `run` over stdin and stdout.
+fn stdio(run: fn(&Receiver<String>, Say)) {
     let (to, lines) = channel();
     std::thread::spawn(move || {
         for line in std::io::stdin().lines() {
@@ -433,7 +444,7 @@ fn stdio() {
         }
     });
     // The test runner leaves its own line open, so every line starts on a new one.
-    serve(
+    run(
         &lines,
         Arc::new(|line| {
             println!("\n{line}");
@@ -458,17 +469,17 @@ impl Signals {
     }
 }
 
-/// Runs the harness against `owner` on a thread of its own.
-fn rehearsed(owner: impl FnOnce(&Script, &Signals) + Send + 'static) {
+/// Plays `run` against `owner` on a thread of its own.
+fn rehearsed(run: fn(&Receiver<String>, Say), owner: impl FnOnce(&Script, &Signals) + Send + 'static) {
     let (to, lines) = channel();
     let (answers, from) = channel();
     let (signals, seen) = channel();
     let owner = std::thread::spawn(move || owner(&Script { to, from }, &Signals(seen)));
     let say: Say = Arc::new(move |line| {
-        let unasked = line == "CONNECTED" || line.starts_with("DISCONNECTED ") || line.starts_with("WAKE ");
+        let unasked = ["CONNECTED", "DISCONNECTED ", "WAKE ", "ENGINEER "].iter().any(|kind| line.starts_with(kind));
         let _ = if unasked { &signals } else { &answers }.send(line);
     });
-    serve(&lines, say);
+    run(&lines, say);
     owner.join().unwrap();
 }
 
@@ -479,9 +490,9 @@ fn rehearsed(owner: impl FnOnce(&Script, &Signals) + Send + 'static) {
 #[test]
 fn a_lost_connection_resumes_with_the_answer_posted_while_it_was_down() {
     if std::env::var("MARLOTTE_SOCKET_REHEARSAL").as_deref() == Ok("1") {
-        return stdio();
+        return stdio(serve);
     }
-    rehearsed(|owner, stream| {
+    rehearsed(serve, |owner, stream| {
         let roles = json!({"op":"crew.roles","v":1,"input":{"scope":{"ship":SHIP}}}).to_string();
         assert_eq!(owner.say(&roles), "UNREACHABLE crew.roles", "nothing listens yet");
         for early in ["interrupt", "reopen", "reopen-answered", "answer", "finish"] {
