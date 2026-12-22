@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Run the local crew feedback checks with wall-clock budgets. See --help."""
+import argparse
+import concurrent.futures
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+root = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('check', choices=['focus', 'desktop', 'voyage', 'engine', 'cold'],
+                    help='engine measures a warm library suite. cold uses an empty temporary target')
+parser.add_argument('--compare', action='store_true', help='compare test names against an unpartitioned run instead of timing')
+parser.add_argument('--engine-tree', type=Path, help='local Engine checkout to measure for engine or cold')
+args = parser.parse_args()
+if args.engine_tree:
+    if args.check not in ('engine','cold'):
+        parser.error('--engine-tree needs engine or cold')
+    root = args.engine_tree.resolve(strict=True)
+if args.compare and args.check not in ('desktop','focus'):
+    parser.error('--compare needs desktop or focus')
+env = dict(os.environ, NO_COLOR='1')
+for key in ('NODE_OPTIONS', 'NODE_TEST_CONTEXT', 'FORCE_COLOR'):
+    env.pop(key, None)
+
+
+def run(*cmd, extra=None, timeout=30):
+    # Leave room to report a slower run, but bound a hung child and its helpers.
+    with subprocess.Popen(cmd, env={**env, **(extra or {})}, cwd=root, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          start_new_session=True) as child:
+        try:
+            output, _ = child.communicate(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            raise SystemExit(f'{cmd[0]} stopped ({type(error).__name__})')
+        if child.returncode:
+            sys.stderr.write(output)
+            raise SystemExit(child.returncode)
+        return output
+
+
+def node_tests(files, *options):
+    output = run('node', '--test', '--test-reporter=spec', *options,
+                 *('desktop/tests/' + name + '.cjs' for name in files))
+    names = re.findall(r'^✔ (.+) \([0-9.]+ms\)$', output, re.M)
+    if not names or f'ℹ pass {len(names)}\n' not in output or 'ℹ skipped 0\n' not in output:
+        sys.stderr.write(output)
+        raise SystemExit('Unexpected test report')
+    return names
+
+
+def timed(name, limit, check):
+    start = time.monotonic()
+    result = check()
+    seconds = time.monotonic() - start
+    print(f'{name} {seconds:.2f}s / {limit}s · {result}', flush=True)
+    return seconds < limit
+
+
+def desktop():
+    # The host fixtures share state within one file. Two separate processes
+    # get separate roots, real Git worktrees and their own fake CLI processes.
+    group = 'counts|measure|turn|result'
+    host = ['crew-host']
+    others = ['crew-exchange', 'crew-conversation', 'crew-history',
+              'crew-review', 'crew-preload', 'hosted-session', 'release-main']
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        tasks = [pool.submit(node_tests, host, '--test-name-pattern=' + group),
+                 pool.submit(node_tests, host, '--test-skip-pattern=' + group),
+                 pool.submit(node_tests, others)]
+        names = sorted(name for task in tasks for name in task.result())
+    if args.compare:
+        reference = sorted(node_tests(host + others))
+        if reference != names:
+            raise SystemExit('Partitioned and complete test names differ')
+        print('Identical test lists')
+    return f'{len(names)} passed'
+
+
+def voyage():
+    with tempfile.TemporaryDirectory(prefix='d21-press-', dir='/private/tmp') as folder:
+        base = Path(folder)
+        cli = base / 'inert'
+        cli.write_text('#!/bin/sh\nexit 2\n')
+        cli.chmod(0o700)
+        home = base / 'home'
+        home.mkdir(mode=0o700)
+        run('node', 'desktop/package.mjs', base, 'stage', 'test', 'journal', cli, home)
+        summary = run('node', 'workspace/tools/mission-press.cjs', base / 'stage/src').strip().splitlines()[-1]
+        passed = re.fullmatch(r'([1-9][0-9]*)/([1-9][0-9]*) passed', summary)
+        if not passed or passed[1] != passed[2]:
+            raise SystemExit('Incomplete Voyage checks')
+        return summary
+
+
+def focus():
+    files = ['hosted-session']
+    group = 'review|message|page|reminder|IPC|reply'
+    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+        types = pool.submit(run, 'tsc', '--noEmit', '-p', 'workspace/tsconfig.json')
+        left = pool.submit(node_tests, files, '--test-name-pattern=' + group)
+        right = pool.submit(node_tests, files, '--test-skip-pattern=' + group)
+        names = sorted(left.result() + right.result())
+        types.result()
+    if args.compare and names != sorted(node_tests(files)):
+        raise SystemExit('Hosted test names differ')
+    return f'TypeScript and {len(names)} hosted tests passed'
+
+
+if args.check == 'focus':
+    if args.compare:
+        print(focus(), '· identical test lists')
+        sys.exit(0)
+    ok = timed('Focus', 1, focus)
+elif args.check == 'desktop':
+    if args.compare:
+        print(desktop())
+        sys.exit(0)
+    ok = timed('Desktop', 15, desktop)
+elif args.check == 'voyage':
+    ok = timed('Voyage including staging', 15, voyage)
+else:
+    # Keep the queue outside the timed command. Never clean a shared target.
+    with tempfile.TemporaryDirectory(prefix='crew-build-') as folder:
+        cold = args.check == 'cold'
+        env.pop('CARGO_ENCODED_RUSTFLAGS', None)
+        opts = {'HEAVY_WAIT': '60', 'CARGO_BUILD_JOBS': '2', 'RUST_TEST_THREADS': '2', 'RUSTFLAGS': '--cfg crew_messaging', 'CARGO_NET_OFFLINE': 'true'}
+        if cold:
+            opts.update(CARGO_TARGET_DIR=folder, RUSTC_WRAPPER='')
+        command = ['cargo', 'build' if cold else 'test', '--offline', '--locked', '-p']
+        command += ['marlotte-engined'] if cold else ['marlotte-engine', '--lib']
+        output = run('scripts/heavy', sys.executable, '-c',
+                     'import time,subprocess,sys; start=time.monotonic(); '
+                     'subprocess.run(sys.argv[1:],check=True); print(time.monotonic()-start)',
+                     *command, extra=opts, timeout=150)
+        seconds = float(output.strip().splitlines()[-1])
+        if not cold and not re.search(r'test result: ok. [1-9][0-9]* passed; 0 failed;', output):
+            raise SystemExit('No successful Engine library run')
+        limit = 60 if cold else 15
+        for line in output.splitlines():
+            if 'test result:' in line or 'Finished ' in line or 'heavy:' in line:
+                print(line)
+        print(f'{args.check} {seconds:.2f}s / {limit}s')
+        ok = seconds < limit
+if not ok:
+    raise SystemExit('Local time budget exceeded')

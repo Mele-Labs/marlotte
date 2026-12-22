@@ -26,6 +26,7 @@ function setup(edit = () => {}) {
     assert.equal(win, window)
     f.prompts.push(prompt)
     if (prompt.type === 'warning') await f.during?.()
+    await f.onPrompt?.()
     return { response: f.answer }
   }, { checkPlan() {} })
   f.menu = f.runtime.menu(() => window, undefined, async () => {
@@ -144,4 +145,27 @@ test('a slow refresh does not hold the confirmation sheet open', async () => {
     assert.equal(f.reads, 1)
     assert.match(f.prompts.at(-1).message, /no longer holds/)
   } finally { observer.resolve() }
+})
+
+test('shutdown cancels only a pending sheet, never one that already returned', async () => {
+  const done = setup()
+  await done.click()
+  await done.runtime.stop()
+  assert.equal(done.prompts.length, 2)
+  for (const prompt of done.prompts) assert.equal(prompt.signal.aborted, false)
+
+  const open = setup()
+  open.during = () => open.runtime.stop()
+  await open.click()
+  assert.equal(open.prompts.length, 1)
+  assert.equal(open.prompts[0].signal.aborted, true)
+  assert.deepEqual(open.calls, [])
+})
+
+test('the empty decision sheet closes on shutdown', async () => {
+  const f = setup(native => { native.pendingDecisions = async () => [] })
+  const menu = f.runtime.menu(() => f.window).submenu
+  f.onPrompt = () => f.runtime.stop()
+  await menu.at(-1).click()
+  assert.equal(f.prompts[0].signal.aborted, true)
 })

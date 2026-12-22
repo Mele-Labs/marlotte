@@ -22,9 +22,21 @@ function connect(journal, native, show = (win, options) => require('electron').d
     if (native.matches(ship, home, hostDir, repo, worktrees) !== true) throw Error('Crew scope changed')
   }
   check()
+  // A crew action can have multiple sheets and a pending write between
+  // them. Only a sheet still on screen should receive a close request.
+  async function sheet(win, options) {
+    const { signal } = options
+    if (!signal) return show(win, options)
+    signal.throwIfAborted()
+    const active = new AbortController()
+    const close = () => active.abort()
+    signal.addEventListener('abort', close, { once: true })
+    try { return await show(win, { ...options, signal: active.signal }) }
+    finally { signal.removeEventListener('abort', close) }
+  }
   async function display(win, options) {
     check()
-    const result = await show(win, options)
+    const result = await sheet(win, options)
     check()
     return result
   }
@@ -93,7 +105,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
   async function results(win, valid) {
     const decisions = await native.pendingDecisions()
     if (!decisions.length && valid()) {
-      await display(win, { message: 'No outstanding role decisions for ' + ship, buttons: ['OK'] })
+      await display(win, { message: 'No outstanding role decisions for ' + ship, buttons: ['OK'], signal: abort.signal })
     }
     for (const ticket of decisions) {
       if (!valid()) return
@@ -140,10 +152,11 @@ function connect(journal, native, show = (win, options) => require('electron').d
       await display(win, { message: message || 'Crew action unavailable', buttons: ['OK'], signal: controller.signal })
     } catch {
       if (valid()) {
-        try { await show(win, { message: fallback, buttons: ['OK'], signal: controller.signal }) } catch {}
+        try { await sheet(win, { message: fallback, buttons: ['OK'], signal: controller.signal }) } catch {}
       }
     } finally {
       for (const [src,event] of events) src.off(event,cancel)
+      abort = undefined
       busy = false
     }
   }

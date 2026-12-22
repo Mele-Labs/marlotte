@@ -43,7 +43,10 @@ rich.voyage.goal = goal
 
 const results = []
 const check = (name, ok, seen) => { results.push(ok); console.log((ok ? 'PASS ' : 'FAIL ') + name + (ok ? '' : ' | ' + JSON.stringify(seen))) }
-const part = async (name, fn) => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } }
+// Each scenario owns a separate browser context. Bound concurrency and
+// keep screenshot generation serial for stable capture and lower memory.
+const scenarios = []
+const part = (name, fn) => scenarios.push(async () => { try { await fn() } catch (error) { check(name + ': could not go on', false, error.message.split('\n')[0]) } })
 
 async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes', journal = showing(mixed, 'alpha-one'), refuse = false, crew: view = crew } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
@@ -97,7 +100,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
 ;(async () => {
   const browser = await pw.chromium.launch({ executablePath: EXE, headless: true, args: ['--disable-background-networking'] })
   try {
-    await part('Rail', async () => {
+    part('Rail', async () => {
       const { page, context } = await open(browser)
       const rows = await page.locator('nav [data-rail-mission], nav [role=treeitem][data-slug], #rail-voyages, #rail-other').evaluateAll(a => a.map(b => b.dataset.railMission ? 'mission:' + b.dataset.railMission : b.dataset.slug ?? b.id))
       check('the rail lists Missions with their Voyages, then the Ship\'s, then the rest', rows.join() === 'mission:example-alpha,alpha-two,mission:example-beta,beta-one,rail-voyages,ship-one,ship-two,rail-other,odd,bare', rows)
@@ -118,7 +121,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('a Voyage with an unreadable scope opens, with no way to a Mission', (await pressed(page)).chosen.join() === 'odd' && (await page.locator('#voyage-mission').count()) === 0, (await pressed(page)).chosen)
       await context.close()
     })
-    await part('Rail across Missions', async () => {
+    part('Rail across Missions', async () => {
       const { page, context } = await open(browser)
       await page.locator('#rail-mission-example-beta [data-rail-fold]').click()
       check('Voyage rows use the native button required by the desktop preload', await page.locator('button[data-voyage-row]#rail-voyage-beta-one').count() === 1)
@@ -129,7 +132,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('the Voyage left behind keeps its row in its Mission', (await page.locator('#rail-mission-example-alpha #rail-voyage-alpha-one').count()) === 1)
       await context.close()
     })
-    await part('Briefing', async () => {
+    part('Briefing', async () => {
       const { page, context } = await open(browser, { journal: rich })
       const text = (await page.locator('.home-brief').innerText()).replace(/\s+/g, ' ')
       check('Home names the Ship and says what is recorded', ['Example Ship', 'Needs you 2', 'Keep the example?', handoff.next, 'First mate', 'Second example step'].every(x => text.includes(x)), text)
@@ -151,7 +154,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('the briefing names the Mission and opens it', true)
       await context.close()
     })
-    await part('First mate on Home', async () => {
+    part('First mate on Home', async () => {
       const { page, context } = await open(browser, { journal: rich })
       const field = page.locator('[data-home-ask] textarea'), fields = () => page.locator('textarea[data-crew-composer=first-mate]').count()
       const states = await texts(page, '.home-brief [data-home-role]')
@@ -183,7 +186,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('nothing failed', (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
       await context.close()
     })
-    await part('Portraits or initials', async () => {
+    part('Portraits or initials', async () => {
       const talk = { ...crew, roles: crew.roles.map(r => r.name === 'first-mate' || r.name === 'architecture' ? { ...r, thread: [{ kind: 'role', text: 'An example reply.', at }] } : r) }
       const led = { ...going, assignment: { ...going.assignment, holder: { role: 'first-mate', provider: 'anthropic' } } }
       const journal = showing(mixed, 'alpha-one', { handoff, steps: [step, led] }); journal.voyage.goal = goal
@@ -224,7 +227,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         await context.close()
       }
     })
-    await part('Requirement and evidence', async () => {
+    part('Requirement and evidence', async () => {
       const proof = { ...by, ranBy: 'example-role', candidate: 'a'.repeat(40), exit: 0, independent: false,
         command: 'node --test recovery.cjs', refs: [{ kind: 'file', id: 'run.log', hash: 'matches' }] }
       const journal = { ...rich, steps: [{ ...step, status: 'done', outcome: 'No repeat after a restart',
@@ -296,7 +299,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('accepting it names the earlier assignment', sent.length === 1 && JSON.stringify(sent).includes('ve_3') && !JSON.stringify(sent).includes('ve_10'), sent)
       await context.close()
     })
-    await part('Voyage conversations', async () => {
+    part('Voyage conversations', async () => {
       const mate = crewRole('first-mate', 'First mate', 'idle', { running: true, conversation: 1, assignment: { harness: 'Claude Code', label: 'Ship' } })
       const engineer = crewRole('engineer', 'Engineer', 'idle', { running: true, conversation: 2, assignment: { harness: 'Claude Code', label: 'Builder' } })
       const journal = showing([v('crew-conversations', 'Crew conversations', 'mission:development', { started: true })], 'crew-conversations', {
@@ -338,9 +341,25 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate, mate, { ...engineer, holding: undefined }] })
       await page.waitForSelector('[data-talk-to]', { state: 'detached' })
       check('ambiguous or unbound contacts are not offered, and navigation sent nothing', !(await pressed(page)).acts.length)
+      const vacant = crewRole('first-mate', 'First mate', 'nobody', { assignment: 'vacant', holding: undefined, composer: 'nobody' })
+      const setup = page.locator('[data-setup-mate]')
+      await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, vacant] })
+      check('two vacant First mates cannot be selected by title', await setup.count() === 0)
+      await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [vacant, engineer] })
+      await setup.click()
+      await field.waitFor()
+      check('setup opens the vacant role without starting crew or filling a draft', await field.isDisabled() && await field.inputValue() === '' && !(await pressed(page)).acts.length)
+      await page.locator('[data-crew-return]').click()
+      await setup.click()
+      await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate] })
+      await page.getByText('Conversation unavailable').waitFor()
+      check('a new holder cannot inherit a setup visit', await field.count() === 0)
+      await page.locator('[data-crew-return]').click()
+      await page.locator('[data-talk-to=first-mate]').waitFor()
+      check('return offers the verified First mate instead of setup', await setup.count() === 0 && !(await pressed(page)).acts.length)
       await context.close()
     })
-    await part('Activity and usage', async () => {
+    part('Activity and usage', async () => {
       const role = crewRole('example-role', 'Example role', 'working', { running: true, busy: true,
         usage: { input: 1240, output: 0, contextUsed: 48000, contextLimit: 200000 } })
       role.assignment = { harness: 'Claude Code', label: 'Current' }
@@ -397,7 +416,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('stale plan removes active work', !(await page.locator('[data-current-work]').count()))
       await context.close()
     })
-    await part('Route artwork', async () => {
+    part('Route artwork', async () => {
       const { page, context } = await open(browser, { journal: rich })
       for (const theme of ['midnight', 'fieldnotes']) {
         const minimum = await page.evaluate(async theme => {
@@ -438,7 +457,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('open-ended work has no ship or track', !(await page.locator('[data-plan-track]').count()))
       await context.close()
     })
-    await part('Across the Ship', async () => {
+    part('Across the Ship', async () => {
       const other = mixed.map(v => v.slug === 'beta-one' ? { ...v, waiting: 2 } : v)
       const { page, context } = await open(browser, { journal: { ...rich, voyages: other } })
       const count = page.locator('#rail-mission-example-beta [data-decision-count]')
@@ -471,7 +490,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
     })
-    await part('Sparse', async () => {
+    part('Sparse', async () => {
       for (const [name, journal, says] of [['nothing asked', showing(mixed, 'alpha-one', { decisions: [], steps: [] }), 'Nothing needs you in this Voyage.'],
         ['a lost connection', showing(mixed, 'alpha-one', { lost: 'unreachable' }), 'Connection lost'], ['no Voyage', { state: 'empty' }, '']]) {
         const { page, context } = await open(browser, { journal, crew: null })
@@ -481,7 +500,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         await context.close()
       }
     })
-    await part('Pointer', async () => {
+    part('Pointer', async () => {
       const { page, context } = await open(browser)
       await page.locator(mission('example-alpha')).click()
       await until(page, 'mission-title')
@@ -508,7 +527,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('nothing was sent and nothing failed', p.sent.length === 0 && p.errors.length === 0, p.errors)
       await context.close()
     })
-    await part('Keyboard', async () => {
+    part('Keyboard', async () => {
       const { page, context } = await open(browser, { width: 390, height: 844 })
       await page.locator('[data-rail-toggle]').click()
       await page.locator('#rail-mission-example-beta').focus()
@@ -533,7 +552,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('Home, Mission, Voyage and back work by keyboard at 390', true)
       await context.close()
     })
-    await part('Refresh', async () => {
+    part('Refresh', async () => {
       const { page, context } = await open(browser)
       const later = mixed.map(x => x.slug === 'alpha-two' ? { ...x, title: 'Second, renamed' } : x)
       await page.locator('#rail-mission-example-beta').focus()
@@ -554,7 +573,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('a Mission no longer listed says so, and Home is one press away', (await page.locator('#rail-mission-example-alpha').count()) === 0)
       await context.close()
     })
-    await part('Review and answers', async () => {
+    part('Review and answers', async () => {
       const { page, context } = await open(browser)
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-one').click(); await until(page, 'journal-title')
@@ -575,7 +594,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('a half-written answer is kept, and nothing is sent', (await field.inputValue()) === 'Half an answer' && (await pressed(page)).sent.length === 0, await field.inputValue())
       await context.close()
     })
-    await part('Refused', async () => {
+    part('Refused', async () => {
       const { page, context } = await open(browser, { refuse: true })
       await page.locator(mission('example-alpha')).click(); await until(page, 'mission-title')
       await page.locator('#group-voyage-alpha-two').click()
@@ -584,13 +603,13 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('a Voyage that won\'t open leaves the Mission page working', (await page.locator('[data-journal=mission]').isVisible()) && (await focus(page)) === 'group-voyage-alpha-two', await focus(page))
       await context.close()
     })
-    await part('No Missions', async () => {
+    part('No Missions', async () => {
       const { page, context } = await open(browser, { journal: showing(mixed.filter(x => x.scope === 'ship'), 'ship-one') })
       const heads = await texts(page, 'nav [data-rail-label]')
       check('a Ship with no Missions has no Missions group', heads.includes('Voyages') && !heads.some(h => /Mission|Other/.test(h)), heads)
       await context.close()
     })
-    await part('Layout', async () => {
+    part('Layout', async () => {
       const long = [...mixed, v('long', 'W'.repeat(120), 'mission:' + 'w'.repeat(64))]
       for (const [width, theme] of [[1440, 'fieldnotes'], [1440, 'midnight'], [1024, 'fieldnotes'], [1024, 'midnight'], [390, 'fieldnotes'], [390, 'midnight'], [360, 'fieldnotes']]) {
         const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme, journal: width === 360 ? showing(long, 'alpha-one') : rich })
@@ -611,6 +630,10 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         await context.close()
       }
     })
+    async function worker() {
+      while (scenarios.length) await scenarios.shift()()
+    }
+    await Promise.all(shots ? [worker()] : [worker(), worker()])
   } finally { await browser.close() }
   console.log(`${results.filter(Boolean).length}/${results.length} passed`)
   process.exit(results.every(Boolean) ? 0 : 1)

@@ -45,6 +45,13 @@ declare global {
 let journey: ReturnType<typeof attachJourney>
 let crew: ReturnType<typeof attachCrew>
 
+function vacantMate(view?: CrewView) {
+  const seats = view?.state === 'ready' ? view.roles.filter(r => r.name === firstMate) : []
+  const seat = seats[0]
+  return seats.length === 1 && seat.assignment === 'vacant' && seat.status === 'nobody' &&
+    !seat.running && !seat.holding && !seat.notice && !seat.unavailable
+}
+
 // Overlay local session activity without redrawing the plan, polling or moving focus.
 function sessionActivity(root: HTMLElement, view?: CrewView) {
   const contacts = root.querySelector<HTMLElement>('[data-voyage-contact]')
@@ -53,15 +60,24 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
     const available = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) && typeof r.assignment === 'object' && r.assignment &&
       !r.notice && !r.unavailable && ['working','waiting','idle'].includes(r.status) &&
       rows.filter(other => other.name === r.name).length === 1)
-    const key = JSON.stringify(available.map(r => [r.name, r.title, r.assignment]))
+    const setup = vacantMate(view)
+    const key = JSON.stringify([setup, available.map(r => [r.name, r.title, r.assignment, r.conversation])])
     if (contacts.dataset.options !== key) {
       const before = contacts.contains(document.activeElement)
       contacts.dataset.options = key
       contacts.replaceChildren()
+      if (setup) {
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.dataset.setupMate = ''
+        button.textContent = 'Set up First mate'
+        contacts.append(button)
+      }
       for (const role of available) {
         const b = document.createElement('button')
         b.type = 'button'
         b.dataset.talkTo = role.name
+        b.dataset.recipient = String(role.conversation)
         if (role.name === firstMate) {
           b.className = 'primary'
           b.textContent = 'Ask First mate'
@@ -1604,10 +1620,15 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.onclick = event => {
       if (port.journal) {
         const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
-        if (button?.dataset.talkTo && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
+        if (button && (button.dataset.talkTo || button.hasAttribute('data-setup-mate')) && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
             !lastView.omitted && lastView.voyage.status === 'open' && place.view === 'overview') {
           const { slug, title } = lastView.voyage
-          return void crew?.contact(button.dataset.talkTo, slug, title, () => openListed(slug))
+          const back = () => openListed(slug)
+          if (button.hasAttribute('data-setup-mate')) return void crew?.setup(slug, title, back)
+          const name = button.dataset.talkTo
+          if (name && crew?.snapshot().roles.find(r => r.name === name)?.conversation === Number(button.dataset.recipient))
+            return void crew?.contact(name, slug, title, back)
+          return
         }
         if (button?.dataset.slug) return void openListed(button.dataset.slug)
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
@@ -2456,7 +2477,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       chart.refresh()
       return
     }
-    const moved = origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
+    const moved = origin?.setup ? !vacantMate(view) : origin && (!r || !r.holding || view.state !== 'ready' || r.conversation !== origin.conversation ||
       r.unavailable || r.notice || !r.running || view.roles.filter(x => x.name === chosen).length !== 1)
     const html = moved ? '<article data-crew-page="@changed"><h1 tabindex="-1">Conversation unavailable</h1><p>Return to the Voyage to check who holds this role. No draft was transferred.</p></article>' : r ? crewPageHTML(r, opened.has(r.name), new Date(), said.get(r.name)) : crewEmptyHTML(view)
     const t = document.createElement('template')
@@ -2483,7 +2504,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       morph(prev, next)
     }
     const field = pane.querySelector<HTMLTextAreaElement>('textarea[data-crew-composer]')
-    if (field && r) {
+    if (field && r && !origin?.setup) {
       if (origin) field.dataset.conversation = String(origin.conversation)
       const draft = drafts.get(draftKey(r.name)) ?? (origin && r.name === firstMate ?
         'For Voyage ' + origin.slug + ', what is in progress, what is blocked, and what needs my attention?' : '')
@@ -2591,9 +2612,13 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (chosen === '@chart') tree.querySelector('[data-crew-chart]')?.setAttribute('aria-current', 'page')
     rows.get(chosen ?? '')?.setAttribute('aria-current', 'page')
   }
-  type Origin = { title: string; slug: string; conversation: number; back: () => void }
+  type Origin = { title: string; slug: string; back: () => void } &
+    ({ setup: true; conversation?: never } | { setup?: false; conversation: number })
   let origin: Origin | undefined
   const draftKey = (name: string) => !pane.hidden && origin ? JSON.stringify([name, origin.slug, origin.conversation]) : name
+  function setup(slug: string, title: string, back: () => void) {
+    if (vacantMate(view)) return visit(firstMate, { setup: true, title, slug, back })
+  }
   async function contact(name: string, slug: string, title: string, back: () => void) {
     if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) return
     const recipient = role(name)
@@ -2661,7 +2686,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
-    if (!text.trim()) return
+    if (!text.trim() || (pane.contains(field) && origin?.setup)) return
     const target = pane.contains(field) ? origin : undefined
     const task = port!.act({ action: 'send', role: name, text, ...(target ? { conversation: target.conversation } : {}) })
     said.delete(name)
@@ -2696,6 +2721,12 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (!b || b.disabled) return
     const { crewAction: action, crewRole: name, crewId: id, crewBehavior: behavior } = b.dataset
     if (!action || !name) return
+    if (origin?.setup) {
+      if (action !== 'start' || name !== firstMate || !vacantMate(view)) return
+      // Starting is a separate gesture. Stay on the normal role page for
+      // startup and binding, without addressing a Voyage question to it.
+      origin = undefined
+    }
     if (action === 'send') {
       const field = pane.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
       return field && send(field)
@@ -2807,7 +2838,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, snapshot: () => view }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, snapshot: () => view }
 }
 
 // Crew structure editor.

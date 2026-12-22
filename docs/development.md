@@ -91,6 +91,22 @@ scripts/heavy cargo test     # Verified
 
 `scripts/heavy` runs one heavy command at a time across every worktree of this repository on one machine. It sets `CARGO_BUILD_JOBS=2` and `RUST_TEST_THREADS=2` unless they are already set, and waits for a lock in the shared git directory for up to `HEAVY_WAIT` seconds (default 3600). It is advisory: a command started without it isn't stopped. In CI it runs the command at once. On macOS it uses `/usr/bin/lockf`. Elsewhere it uses `flock` from util-linux (Verified on Linux: contention message, timeout exit 1, free acquisition). It coordinates one machine only, never several.
 
+#### Local crew feedback times
+
+On the development Mac, run [check-crew-speed](../scripts/check-crew-speed) with one of these arguments. Choose the smallest relevant check while editing. Run the applicable wider suites before handback. These local checks supplement the release requirements. Each returns nonzero for test failures or a missed time budget.
+
+| Argument | Covers | Local budget |
+| --- | --- | --- |
+| `focus` | Workspace types and hosted session tests together | 1 second |
+| `desktop` | Host, conversation, preload, exchanges, saved reviews, release and hosted session tests | 15 seconds |
+| `voyage` | Renderer staging and Mission interactions in offline Chromium | 15 seconds |
+| `engine` | Crew Engine library tests with a warm Cargo target | 15 seconds |
+| `cold` | Debug Engine daemon build in a fresh temporary target with cached dependencies | 60 seconds |
+
+Use `--compare` with focus or desktop to compare the full test names against an unpartitioned run, outside timing. The partitions run in separate processes with separate fixture roots. The browser uses two independent contexts at a time and keeps screenshot capture serial. The Voyage checks need the Playwright version and Chromium cache specified in [mission-press.cjs](../workspace/tools/mission-press.cjs).
+
+The two Rust checks take the shared heavy lock and use two jobs and two test threads. They time Cargo after lock acquisition. Use `--engine-tree PATH` only for a separate trusted Engine checkout and record both revisions. An initial test compile can exceed the warm budget. Keep its timing and report the next run separately. Never delete a working target to obtain a cold measurement. The cold check cleans its own temporary output. Check a slow run for competing work before changing concurrency.
+
 The ignored test reaches GitHub. Some `marlotte-delivery` tests read this Mac's own state and skip when it is absent, so a local result can differ from CI's.
 
 ## Checks
