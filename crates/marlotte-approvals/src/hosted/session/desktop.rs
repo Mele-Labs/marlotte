@@ -42,7 +42,44 @@ impl Interrupted {
     }
 }
 
+// Desktop needs enrollment and bound thread delivery in addition to the
+// smaller hosted-launch contract. Do not extend that contract for recovery
+// callers that only need to withdraw a stopped launch.
+fn desktop_catalogue(ops: &[marlotte_engine_api::OpInfo]) -> bool {
+    use marlotte_engine_api::{
+        CrewRegister, OpInfo, ThreadsList, ThreadsOpen, ThreadsPost, ThreadsRead,
+    };
+    super::super::compatible(ops)
+        && [
+            OpInfo::of::<CrewRegister>(),
+            OpInfo::of::<ThreadsOpen>(),
+            OpInfo::of::<ThreadsList>(),
+            OpInfo::of::<ThreadsRead>(),
+            OpInfo::of::<ThreadsPost>(),
+        ]
+        .iter()
+        .all(|required| {
+            let mut found = ops
+                .iter()
+                .filter(|op| op.name == required.name && op.v == required.v);
+            found.next() == Some(required) && found.next().is_none()
+        })
+}
+
 impl DesktopHost {
+    /// Authenticated, read-only preflight. No credentials, catalogue or
+    /// diagnostic strings cross the native boundary. Recheck per launch.
+    pub async fn check_desktop(&self) -> Result<(), Outcome> {
+        use marlotte_engine_api::{CatalogueList, NoInput};
+        self.verify()?;
+        let (catalogue, _) = self.app.call::<CatalogueList>(&NoInput {}, None).await?;
+        self.verify()?;
+        if !desktop_catalogue(&catalogue.operations) {
+            return Err(Outcome::ReviewRequired);
+        }
+        Ok(())
+    }
+
     pub fn interrupted(
         &self,
         role: String,
@@ -187,5 +224,48 @@ mod tests {
             Err(Outcome::Storage)
         ));
         assert_eq!(fs::read_dir(engine).unwrap().count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod desktop_tests {
+    use super::desktop_catalogue;
+
+    #[test]
+    fn desktop_requires_unambiguous_hosting_enrollment_and_delivery() {
+        let all = marlotte_engine_api::catalogue().operations;
+        assert!(desktop_catalogue(&all));
+        for name in [
+            "crew.roles",
+            "crew.register",
+            "crew.claim_hosted",
+            "crew.lookup_hosted",
+            "crew.withdraw_hosted",
+            "authority.requests",
+            "authority.decide",
+            "threads.open",
+            "threads.list",
+            "threads.read",
+            "threads.post",
+        ] {
+            let mut ops = all.clone();
+            let i = ops
+                .iter()
+                .position(|op| op.name == name && op.v == 1)
+                .unwrap_or_else(|| panic!("{name}"));
+            let required = ops.remove(i);
+            assert!(!desktop_catalogue(&ops), "missing {name}");
+            let mut wrong = required.clone();
+            wrong.v += 1;
+            ops.push(wrong);
+            assert!(!desktop_catalogue(&ops), "wrong version {name}");
+            ops.push(required.clone());
+            assert!(desktop_catalogue(&ops), "additional version {name}");
+            ops.push(required);
+            assert!(!desktop_catalogue(&ops), "duplicate {name}");
+            ops.pop();
+            ops.last_mut().unwrap().result_schema = serde_json::Value::Null;
+            assert!(!desktop_catalogue(&ops), "wrong result {name}");
+        }
     }
 }

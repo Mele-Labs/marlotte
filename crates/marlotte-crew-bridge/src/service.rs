@@ -162,6 +162,13 @@ impl NativeCrew {
             && self.worktrees.as_os_str() == worktrees.as_str()
             && self.host.verify().is_ok()
     }
+    /// Bound service only. Never accepts a path or a caller from JavaScript.
+    #[napi]
+    pub async fn check_desktop(&self) -> napi::Result<bool> {
+        self.host.check_desktop().await.map_err(fault)?;
+        Ok(true)
+    }
+
     /// One registry per enrolled Ship. Main retains this service through
     /// settlement. No caller-supplied lock path or early unlock operation.
     #[napi]
@@ -249,6 +256,7 @@ impl NativeCrew {
         {
             return Err(fault(()));
         }
+        self.host.check_desktop().await.map_err(fault)?;
         let (start, holder) = match saved {
             Some(s) => {
                 if s.role != role
