@@ -12,6 +12,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from protocol import Session, load, sha
+from roles import check_summary, completed_cases
 
 BIN = Path(sys.argv.pop(1)).resolve(strict=True)
 VIEW = HERE.parent / "voyage-view"
@@ -114,12 +115,27 @@ class View(unittest.TestCase):
         done = self.view()
         self.assertTrue(done["approved"])
         step, accounts, startup = done["steps"]
-        self.assertRegex(accounts["log"], r"# tests [1-9]")
-        self.assertEqual(startup["log"], "startup PASS")
+        self.assertEqual(accounts["log"], "64 of 64 expected checks passed")
+        self.assertEqual(startup["log"], "15 of 15 expected checks passed")
         self.assertEqual(step["phase"], "passed")
-        self.assertEqual(step["log"], "location PASS")
+        self.assertEqual(step["log"], "7 of 7 expected checks passed")
         self.assertEqual(len(step["manifest"]), 64)
         self.assertEqual(before, self.snapshot())
+        for key, count in (("location", 7), ("startup", 15), ("accounts", 64)):
+            raw = (self.root / "evidence" / key / "output.log").read_bytes()
+            lines = raw.splitlines(keepends=True)
+            self.assertEqual(completed_cases(key, raw), count)
+            for phase in ("reported", "failed", "unknown"):
+                self.assertNotIn("passed", check_summary(key, phase, raw))
+            self.assertNotIn("private", check_summary(key, "failed", b"private"))
+            self.assertNotIn("passed", check_summary(key, "passed", lines[0]))
+            for bad in (lines[0], raw[:-1], b"".join(lines[:-1]), raw + lines[-1],
+                        lines[1] + lines[0] + b"".join(lines[2:]), lines[0] + b"".join(lines[:-1])):
+                self.assertEqual(completed_cases(key, bad), 0)
+            if key == "accounts":
+                for old, new in ((b"ok 1 -", b"not ok 1 -"), (b"# pass 64", b"# pass 63"),
+                                 (b"# skipped 0", b"# skipped 1"), (b"1..64", b"1..63")):
+                    self.assertEqual(completed_cases(key, raw.replace(old, new)), 0)
         for name in ("manifest.json", "output.log"):
             path = self.root / "evidence/location" / name
             original = path.read_bytes()

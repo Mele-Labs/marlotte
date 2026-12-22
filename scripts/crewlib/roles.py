@@ -1,6 +1,7 @@
 """Trusted local workers. Fixed checks only. No shell or free-form execution."""
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -15,6 +16,57 @@ CHECKS = {
     "startup": ("Check desktop startup and safe cleanup", ["desktop/tests/startup.cjs"]),
     "location": ("Check development and disposable profile locations", ["desktop/tests/location.cjs"]),
 }
+
+
+# Reviewed ordered case names on the supported Node 24 / macOS runner.
+# Timing is intentionally excluded. See docs/crew/offline-work.md for updates.
+INVENTORY = {
+    "accounts": (64, "705ee4a3eb7507f0d05e4180526247981437a5da75e3e73f6270bd4c1768e2e3"),
+    "startup": (15, "71d446ebf2647d68034fdfe0a100941b04c01b422ccbf95a9dc17ad466d4f51c"),
+    "location": (7, "5473851ed181ad3850776001e1e9421832aa448a26a7dc7e2fcdc631690cf02e"),
+}
+
+
+def completed_cases(step, data):
+    """Only a complete, known passing transcript earns a count."""
+    if step not in INVENTORY or not data.endswith(b"\n"):
+        return 0
+    count, expected = INVENTORY[step]
+    lines = data[:-1].split(b"\n")
+    if step == "accounts":
+        if len(lines) != 1 + 6 * count + 9 or lines[0] != b"TAP version 13":
+            return 0
+        duration = rb"[0-9]+(?:\.[0-9]+)?"
+        names = []
+        for i in range(count):
+            start = 1 + 6 * i
+            title, result, begin, timing, kind, end = lines[start:start+6]
+            name = title.removeprefix(b"# Subtest: ")
+            if (title == name or result != b"ok %d - " % (i+1) + name
+                    or (begin, kind, end) != (b"  ---", b"  type: 'test'", b"  ...")
+                    or not re.fullmatch(b"  duration_ms: " + duration, timing)):
+                return 0
+            names.append(name)
+        if (lines[-9:-1] != [b"1..%d" % count, b"# tests %d" % count, b"# suites 0",
+                             b"# pass %d" % count, b"# fail 0", b"# cancelled 0",
+                             b"# skipped 0", b"# todo 0"]
+                or not re.fullmatch(b"# duration_ms " + duration, lines[-1])):
+            return 0
+    else:
+        names = lines
+    return count if len(names) == count and sha(b"\n".join(names)) == expected else 0
+
+
+def check_summary(step, phase, data):
+    # Do not forward raw process output or claim a pass before verification.
+    count = completed_cases(step, data)
+    if count and phase == "passed":
+        return f"{count} of {count} expected checks passed"
+    if data == b"Host: simulated proposal unavailable. Check not run.\n":
+        return "Check not run. The simulated proposal was unavailable."
+    if phase == "failed":
+        return "Verification failed. Check the process exit and compare the log with the expected tests."
+    return "The complete set of expected results has not been verified."
 
 
 def plan(config):

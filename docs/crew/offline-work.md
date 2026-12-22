@@ -48,6 +48,12 @@ Status can observe a running check. Use evidence after the writer closes. A clos
 
 To stop, run `scripts/marlotte-work stop "$DIR"`. Stop persists for this Voyage. Check status again and inspect evidence for work already performed. A stop request alone cannot establish worker exit or undo completed work. If a reply is lost or the outcome remains unknown, preserve the directory and reconcile the original receipts before considering another run. Never retry an uncertain dispatch automatically.
 
+## Read the check counts
+
+Open Evidence for a finished step or run `scripts/marlotte-work evidence "$DIR"`. The host checks the full ordered inventory. The current set covers 64 synthetic account tests, 15 startup checks and 7 profile checks. Each result needs a successful worker report, an intact manifest and the expected output. A single passing line, a skipped case or a different test with the same total cannot earn a pass. The desktop receives a fixed summary. Process output stays in the private run directory.
+
+If the inventory has changed, review the changes to the test names and order against the committed source before updating `INVENTORY` in `scripts/crewlib/roles.py`. For accounts, use the bytes after each TAP `# Subtest: ` prefix. For startup and location, use every complete output line. Join the ordered names with one newline between them and no trailing newline, then compute SHA-256. The Node 24 TAP record shape is checked separately. Update the expected counts in `scripts/crewlib/test_view.py` and repeat that suite against a fresh plan. Preserve the original tools for prior plans. A different launcher or worker digest requires a new plan.
+
 ## Decide what the evidence supports
 
 - Match the request, checkout and check to the returned evidence. Acknowledging an assignment does not establish that a check ran.

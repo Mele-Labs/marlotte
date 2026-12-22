@@ -15,7 +15,7 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE / "crewlib"))
 from protocol import encode, env, pins, require, sha
-from roles import manifest, plan
+from roles import check_summary, manifest, plan
 
 
 def private(path):
@@ -74,16 +74,6 @@ def sealed(root, folder, session):
         return reply["result"]
 
 
-def excerpt(step, data):
-    # Never pass arbitrary process output, including stderr, into the desktop.
-    if step == "accounts":
-        summaries = re.findall(rb"^# (?:tests|suites|pass|fail|skipped|cancelled|todo) [0-9]{1,6}$",
-                               data, re.M)
-        return b"\n".join(summaries[:7]).decode() or None
-    prefix = step + " PASS"
-    return prefix if any(s.startswith(prefix.encode() + b" ") for s in data.splitlines()) else None
-
-
 def project(root, config, state):
     view = state["view"]
     expected = plan(config)
@@ -116,7 +106,7 @@ def project(root, config, state):
                         and bundle["manifest"] == digest and bundle["status"] == "intact"
                         and bundle["revision"] == config["revision"] and bundle["artifacts"] == 1
                         and bundle["candidate"] == config["source"], "Changed evidence")
-                log = excerpt(step, data)
+                log = check_summary(step, item["phase"], data)
         steps.append(dict(id=step, task=item["task"], phase=item["phase"], attempt=attempt,
                           manifest=digest, log=log, **review))
     return dict(session=state["session"], head=state["head"], goal=view["goal"],
