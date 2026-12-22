@@ -554,7 +554,7 @@ function open(cfg, options = {}) {
           return true
         } catch { invalidate(r); unavailable(r); return false }
       },
-      onEvent: e => { if (r.sup === s) event(r, e) },
+      onEvent: (e,topic) => { if (r.sup === s) event(r, e, topic) },
     })
     r.sup = s
     r.tenure = r.lost = r.disputed = undefined
@@ -594,7 +594,7 @@ function open(cfg, options = {}) {
     }
   }
 
-  function event(r, e) {
+  function event(r, e, topic) {
     const now = iso()
     switch (e.kind) {
       case 'identity':
@@ -636,7 +636,7 @@ function open(cfg, options = {}) {
         break
       case 'assistant':
         for (const b of e.blocks) {
-          if (b.kind === 'text' && b.text.trim()) push(r, { kind: 'role', text: b.text })
+          if (b.kind === 'text' && b.text.trim()) push(r, { kind: 'role', text: b.text, ...(topic ? {topic} : {}) })
           if (b.kind !== 'tool') continue
           if (b.use) use(r, b.use, 'tool')
           push(r, { kind: 'tool', name: b.name, subject: b.preview, running: true, ...(b.use ? { use: b.use, run: r.run } : {}) })
@@ -1090,9 +1090,10 @@ function open(cfg, options = {}) {
         // a current seat both now and after the asynchronous binding probe.
         const pin = addressed || (hosted && !local)
         if (pin && !seatCurrent()) return { refused: 'identity' }
+        const topic = scoped ? Object.freeze({workKey:request.workKey, conversation:request.conversation}) : undefined
         const out = await s.send(request.text, pin ? current : undefined, undefined,
-          identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined)
-        if (out.ok) push(r, { kind: 'you', text: request.text })
+          identity => r.sup === s && (identity === 'bound') === !local && same(now()), scoped ? verifyWork : undefined, topic)
+        if (out.ok) push(r, { kind: 'you', text: request.text, ...(topic ? {topic} : {}) })
         changed()
         return out
       }

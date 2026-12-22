@@ -722,7 +722,7 @@ function supervisor(options) {
     return out
   }
 
-  function emit(e) { try { o.onEvent(e) } catch { /* a host callback never breaks supervision */ } }
+  function emit(e, topic) { try { o.onEvent(e, topic) } catch { /* a host callback never breaks supervision */ } }
   function set(next, why) {
     if (state === next && reason === why) return
     state = next; reason = why
@@ -912,10 +912,11 @@ function supervisor(options) {
           receive(success ? stream.takeFinal(e) : undefined)
         }
         run.turn = false
+        run.topic = undefined
         unwatch()
         expire()
       }
-      emit(e)
+      emit(e, e.kind==='assistant' && run.turn && !run.stopping ? run.topic : undefined)
     }
     settled()
   }
@@ -1234,7 +1235,7 @@ function supervisor(options) {
   // verifying, nothing is sent and nothing is kept to send later.
   // sameRecipient, when given, is asked once the fresh check is in: words
   // named for the role or for this session alone go there or nowhere.
-  async function send(text, stillBound, receive, sameRecipient, verifyWork) {
+  async function send(text, stillBound, receive, sameRecipient, verifyWork, topic) {
     if (!child || state !== 'idle' || run.sending) return { refused: 'state' }
     const me = run
     me.sending = true
@@ -1256,6 +1257,9 @@ function supervisor(options) {
     const r = stream.send(now === 'bound' ? text : BRIEFING + text)
     if (!r.line) return r
     if (!write(r.line)) return { refused: 'closed' }
+    // Opaque display context belongs to this accepted turn only. Never put it
+    // on the wire or derive it from connector output.
+    run.topic = topic
     run.receive = receive
     run.turn = true
     if (stream.end) {

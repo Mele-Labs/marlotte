@@ -382,6 +382,44 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('revision hides private comparison '+width, !(await review.count()))
       await context.close()
     })
+    part('Phone conversation follows the work', async () => {
+      const steps = ['Hide the old diff after reassignment', 'Stop pending checks when ownership changes'].map((title,i) => {
+        const id = i ? 'stop' : 'compare'
+        return { ...going, title, id, messageKey:id, assignment:{ ...going.assignment, entry:'ve_'+(91+i), step:id, holder:{role:'engineer'} } }
+      })
+      const journal = showing([v('crew-conversations', 'Crew conversations', 'mission:development', { started:true })],
+        'crew-conversations', { steps, decisions:[], workKey:'overview' })
+      const exchange = (workKey, question, answer) => {
+        const topic = {workKey, conversation:1}
+        return [{kind:'you',text:question,topic},{kind:'role',text:answer,topic}]
+      }
+      const mate = crewRole('first-mate', 'First mate', 'idle', {running:true, conversation:1, offline:true,
+        assignment:{harness:'Offline test',label:'Ship'},thread:[
+          ...exchange('overview','What’s left?','Engineer is checking both fixes. Neither has been reviewed yet.'),
+          ...exchange('compare','What happens to an open diff?','It disappears when the assignment changes.'),
+          ...exchange('stop','Can queued tests still start?','The queue stops before the next suite.')
+        ]})
+      const {page,context} = await open(browser, {journal, width:390,height:844,theme:'midnight',crew:{state:'ready',roles:[mate]}})
+      await page.locator('[data-rail-toggle]').click()
+      await page.locator(mission('development')).click()
+      await page.locator('#group-voyage-crew-conversations').click()
+      await until(page,'journal-title')
+      const chat = page.locator('[data-voyage-contact]')
+      const messages = chat.locator('[data-exchange] p')
+      await chat.locator('textarea').waitFor()
+      check('overview shows only the whole Voyage exchange', await messages.count()===2 && (await messages.first().innerText()).includes('What’s left?'))
+      await shoot(page,'scoped-overview')
+      await page.locator('[data-current-work] [data-open-step=compare]').click()
+      await page.locator('[data-view=step] [data-voyage-chat]').waitFor()
+      check('step excludes overview and sibling messages',await messages.count()===2 && (await messages.first().innerText()).includes('open diff'))
+      await shoot(page,'scoped-step')
+      await chat.locator('textarea').fill('Which files changed?')
+      await chat.locator('textarea').press('Enter')
+      const sent = (await pressed(page)).acts
+      check('follow-up targets this step',sent.length===1 && sent[0].workKey==='compare')
+      await context.close()
+    })
+
     part('Voyage conversations', async () => {
       const mate = crewRole('first-mate', 'First mate', 'idle', { running: true, conversation: 1, assignment: { harness: 'Claude Code', label: 'Ship' } })
       const engineer = crewRole('engineer', 'Engineer', 'idle', { running: true, conversation: 2, assignment: { harness: 'Claude Code', label: 'Builder' } })
@@ -400,8 +438,19 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       const pick = chat.locator('select')
       const field = page.locator('section.crew textarea[data-crew-composer=first-mate]')
       await inline.waitFor()
+      const topic={workKey:'review-a',conversation:1}
+      mate.thread=[
+        {kind:'you',text:'Can I resume the session?',topic},
+        {kind:'role',text:'The last check passed. Reopening is still untested.',topic},
+        {kind:'role',text:'Other work',topic:{...topic,workKey:'unrelated'}},
+        {kind:'role',text:'Previous session',topic:{...topic,conversation:0}},
+        {kind:'role',text:'Ship only'}
+      ]
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate, engineer] })
       await chat.getByText(/Available/).waitFor()
+      const exchange=chat.locator('[data-exchange]')
+      check('only replies for this work and recipient appear inline',
+        (await exchange.locator('p').allTextContents()).join('|')==='YouCan I resume the session?|First mateThe last check passed. Reopening is still untested.')
       check('a busy recipient becomes writable when idle', await inline.isEditable())
       check('First mate is ready inline without a suggested message', await inline.inputValue() === '' && await inline.getAttribute('data-crew-composer') === 'first-mate')
       await inline.fill('Keep this')
@@ -410,6 +459,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
       check('held Return and newlines do not send', !(await pressed(page)).acts.length)
       await inline.fill('Keep this')
       await pick.selectOption({label:'Engineer'})
+      check('switching recipients clears the previous exchange',await exchange.locator('p').count()===0)
       check('separate Engineer draft', await inline.inputValue() === '')
       await inline.fill('Review this')
       await inline.press('Enter')
@@ -442,6 +492,7 @@ const folded = (page, id) => page.locator('#rail-mission-' + id).getAttribute('a
         p.change(next)
       })
       await chat.locator('[data-previous-draft] summary').click()
+      check('new work does not inherit the previous messages',await exchange.locator('p').count()===0)
       check('same crew, new assignment keeps the old draft read-only', await inline.inputValue() === '' &&
         (await chat.locator('[data-previous-draft] p').innerText()) === 'Can you check that the saved session still opens?')
       await inline.press('Enter')

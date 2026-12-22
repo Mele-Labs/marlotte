@@ -2401,7 +2401,7 @@ function voyageComposer(port: CrewPort) {
         const box = document.createElement('section')
         box.dataset.voyageChat = ''
         box.setAttribute('aria-label','Ship conversation')
-        box.innerHTML = '<header><span data-recipient-art></span><label for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent Ship messages"></div>'
+        box.innerHTML = '<header><span data-recipient-art></span><label for="voyage-recipient">Message to</label><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent messages about this work"></div>'
         const pick = box.querySelector('select')!
         if (!r) pick.add(new Option('Choose crew…',''))
         for (const other of ready) {
@@ -2492,7 +2492,8 @@ function voyageComposer(port: CrewPort) {
     const error = host.querySelector<HTMLElement>('[data-crew-said]')!
     if (error.textContent !== (draft?.error ?? '')) error.textContent = draft?.error ?? ''
     const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
-    const recent = r.thread.filter(i=>i.kind === 'role' || i.kind === 'you').slice(-2)
+    const recent = r.thread.filter(i=>(i.kind === 'role' || i.kind === 'you') &&
+      i.topic?.workKey===workKey && i.topic.conversation===r.conversation).slice(-6)
     const content = document.createElement('div')
     for (const line of recent) {
       if (line.kind !== 'role' && line.kind !== 'you') continue

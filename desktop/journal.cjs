@@ -437,6 +437,14 @@ async function open(pkg, handle, broadcast, options = {}) {
     })
     return createHash('sha256').update(JSON.stringify([view.voyage.slug,view.revision,steps])).digest('hex')
   }
+  // A one-step plan shares the Voyage exchange. On longer plans the
+  // same role can be discussing more than one step in the same session.
+  const stepKey = (key,id) => digest(JSON.stringify([key,id]))
+  function matchesWork(key) {
+    const current=workKey()
+    return !!current && (key===current || (view.steps.length>1 &&
+      view.steps.some(row=>key===stepKey(current,row.id))))
+  }
   // The oldest question in each other Voyage, kept in memory while its list row is unchanged.
   let rows = [], peeking = false
   const asks = new Map()
@@ -727,12 +735,16 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!view) return view
     let journal = sitting && view.state === 'ready'
       ? { ...view, sitting: sitting.view(view.voyage.slug) } : view
-    if (journal.state === 'ready') journal = { ...journal, workKey:workKey(), steps: journal.steps.map(row => {
-      const offer = fileOffer(journal,row)
-      if (!offer) return row
-      const files = { ...(suites ? { suites: suites.project(row) } : {}), ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
-      return { ...row, assignment: { ...row.assignment, files } }
-    }) }
+    if (journal.state === 'ready') {
+      const key=workKey()
+      journal = { ...journal, workKey:key, steps: journal.steps.map(row => {
+        const projected=key && journal.steps.length>1 ? {...row,messageKey:stepKey(key,row.id)} : row
+        const offer = fileOffer(journal,row)
+        if (!offer) return projected
+        const files = { ...(suites ? { suites: suites.project(row) } : {}), ticket: offer.ticket, run: lastFiles?.ticket === offer.ticket ? lastFiles.run : undefined }
+        return { ...projected, assignment: { ...row.assignment, files } }
+      }) }
+    }
     const observation = proof?.project(view)
     if (observation) journal = {...journal,observation}
     if (preview && sender === preview.sender && preview.matches())
@@ -792,7 +804,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       } finally { choosing=undefined }
     },
     async pinMessage(key) {
-      const current = () => typeof key === 'string' && key === workKey()
+      const current = () => typeof key === 'string' && matchesWork(key)
       if (current() && await refresh(true) && current()) return current
     },
     reviewVoyage() {

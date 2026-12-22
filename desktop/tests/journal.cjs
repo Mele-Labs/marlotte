@@ -1289,6 +1289,14 @@ test('a Voyage message pins the reviewed assignment and refuses stale or offline
   const {port,read}=await opened()
   const key=read().journal.workKey
   assert.match(key,/^[a-f0-9]{64}$/)
+  const snapshot=read().journal
+  const keys=snapshot.steps.map(s=>s.messageKey)
+  assert.equal(new Set([key,...keys]).size,keys.length+1)
+  for(const [i,step] of snapshot.steps.entries()){
+    assert.match(keys[i],/^[a-f0-9]{64}$/)
+    assert.ok(stepHTML(snapshot,step.id).includes('data-work-key="'+keys[i]+'"'))
+    assert.ok((await port.pinMessage(keys[i]))())
+  }
   const current=await port.pinMessage(key)
   assert.equal(current(),true)
   fixture({brief:{...brief,voyage:{...summary,entries:summary.entries+1,through:summary.through+1}}})
@@ -1304,6 +1312,8 @@ test('a Voyage message pins the reviewed assignment and refuses stale or offline
       ...brief.assignments]}})
   assert.equal(await port.pinMessage(key),undefined)
   assert.equal(current(),false)
+  assert.equal(await port.pinMessage(keys[1]),undefined)
+  assert.notEqual(read().journal.steps[1].messageKey,keys[1])
   const next=read().journal.workKey
   assert.ok(next && next!==key)
   assert.equal(read().journal.steps[1].assignment.entry,replacement.id)

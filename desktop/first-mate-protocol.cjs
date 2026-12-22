@@ -316,13 +316,15 @@ function uniqueMembers(line, row) {
 }
 
 function project(line) { return decode(line) }
-function decode(line, finals, validateInit) {
+function decode(line, finals, validateInit, sessionId) {
   let x
   try {
     x = JSON.parse(line)
     if (!uniqueMembers(line, x)) return unsupported('ambiguous')
   } catch { return unsupported('malformed') }
   if (!object(x)) return unsupported('not-object')
+  if (sessionId !== undefined && (x.type === 'assistant' || x.type === 'stream_event') &&
+      Object.hasOwn(x, 'session_id') && x.session_id !== sessionId) return unsupported('isolation')
   const type = label(x.type)
   if (x.type === 'system' && x.subtype === 'init') {
     if (validateInit && !validateInit(x)) return unsupported('isolation', 'system')
@@ -514,7 +516,7 @@ function session(max = MAX_LINE, expect, validateInit) {
       const { lines, state } = split.push(chunk)
       const out = []
       for (const l of lines) {
-        out.push(...accept(decode(l, finals, checkInit)))
+        out.push(...accept(decode(l, finals, checkInit, started)))
         if (refused) return out
       }
       if (state !== 'ok') out.push(refuse(state))

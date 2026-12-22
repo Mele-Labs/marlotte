@@ -587,3 +587,21 @@ test('invalid UTF-8 in a command refuses the turn before a card can be answered'
   assert.deepEqual(s.push(card),[{kind:'refused',reason:'malformed'}])
   assert.deepEqual(s.pending,[])
 })
+
+test('foreign or malformed session ids stop full and partial replies before display', () => {
+  const init = { type:'system', subtype:'init', session_id:'here', model:'m', permissionMode:'default' }
+  for (const row of [
+    { type:'assistant', message:{content:[{type:'text', text:CANARY}]} },
+    { type:'stream_event', event:{type:'content_block_delta', delta:{type:'text_delta',text:CANARY}} }
+  ]) for (const session_id of ['elsewhere', null, 17, 'here']) {
+    const s = fm.session()
+    const push = x => s.push(JSON.stringify(x)+'\n')
+    assert.equal(push(init)[0].kind,'init')
+    const events = push({...row,session_id})
+    if (session_id === 'here') assert.ok(JSON.stringify(events).includes(CANARY))
+    else {
+      assert.deepEqual(events,[{kind:'refused',reason:'isolation'}])
+      assert.deepEqual(push({...row,session_id:'here'}),[])
+    }
+  }
+})

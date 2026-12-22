@@ -291,6 +291,34 @@ test('a turn: words, a permission card with command and reason, Allow once, and 
   }
 })
 
+test('only an accepted Voyage turn carries its local work and conversation through the permission pause',async()=>{
+  roster(['first-mate'])
+  const key='review-identity-local-only'
+  const h=host(config(),{pinMessage:async k=>k===key?()=>true:undefined})
+  await until(()=>h.view().state==='ready')
+  const who={role:'first-mate'}
+  await h.act({...who,action:'start'})
+  approve('first-mate')
+  await h.refresh()
+  await until(()=>role(h).holding && role(h).status==='idle')
+  const conversation=role(h).conversation
+  const request={...who,action:'send',conversation,text:'scenario turn'}
+  for(const scoped of [true,false]){
+    const from=role(h).thread.length
+    assert.deepEqual(await h.act({...request,...(scoped?{workKey:key}:{})}),{ok:true})
+    if(scoped){
+      const card=await until(()=>role(h).thread.find(i=>i.kind==='card' && i.state==='waiting'))
+      assert.equal(card.topic,undefined)
+      assert.deepEqual(await h.act({...who,action:'answer',id:card.id,behavior:'allow'}),{ok:true})
+    }
+    await until(()=>role(h).status==='idle')
+    const lines=role(h).thread.slice(from).filter(i=>['you','role'].includes(i.kind))
+    assert.ok(lines.some(i=>i.kind==='you') && lines.some(i=>i.text===(scoped?'One file changed.':'again')))
+    for(const line of lines)assert.deepEqual(line.topic,scoped?{workKey:key,conversation}:undefined)
+  }
+  assert.ok(!fs.readFileSync(join(h.cfg.hostDir,'crew-events.jsonl'),'utf8').includes(key))
+})
+
 test('Deny is sent as a deny; a card the role withdraws is shown as withdrawn, never granted', async () => {
   roster(['first-mate'])
   const h = host()

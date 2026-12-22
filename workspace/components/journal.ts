@@ -34,7 +34,7 @@ type Assignment = Source & {
 // An assignment that decides no step: its step was retired, changed or assigned again, or isn't
 // listed. `step` is the plan's step whose page still offers its handback while that waits.
 type Earlier = { title: string; step?: string; retired: boolean; assignment: Assignment }
-type Step = Source & { id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
+type Step = Source & { messageKey?: string; id: string; title: string; outcome?: string; role?: string; status: string; assignment?: Assignment }
 // `seq` is the decision entry's place in the journal, when the host read the entry.
 type Decision = Source & { entry: string; seq?: number; question: string; recommendation?: string; waiting?: string; options: string[] }
 // One of the owner's answers, as the host holds it. `said` is the owner's own words.
@@ -980,7 +980,7 @@ function changeStatus(v: Ready, s: Step) {
 function contact(v: Ready, step?: Step): string {
   if (!v.workKey || v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return ''
   const target = step ?? (v.steps.length === 1 ? v.steps[0] : undefined)
-  return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
+  return `<div data-voyage-contact="${e(v.voyage.slug)}" data-work-key="${e(target?.messageKey ?? v.workKey)}" data-draft-step="${e(target?.id ?? '')}"></div>`
 }
 
 export function stepHTML(v: JournalView | null, id: string, reassigned = false): string {
