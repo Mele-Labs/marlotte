@@ -57,10 +57,11 @@ The session's own shell does all of it. Marlotte does not type into a terminal, 
 
 | Step | Command | What it does |
 |---|---|---|
-| Wait | `marlotte crew wait --binding FILE` | Returns at once if anything is unread. Otherwise blocks until a message arrives, then prints the thread, sender, subject and message id |
+| Wait | `marlotte crew wait --ship S --voyage V --binding FILE` | Checks this Voyage for unread messages before waiting for new activity. Treat the result as a hint and fetch the current inbox |
 | Fetch | `marlotte threads inbox THREAD --ship S --voyage V --binding FILE` | Fetches the oldest unread message and records its delivery. Does not mark it read |
-| Answer | `marlotte threads post THREAD - --reply-to MESSAGE --idempotency-key KEY --binding FILE` | Posts the reply from standard input. After an unknown outcome, send it again with the same key |
-| Settle | `marlotte threads mark-read THREAD --through MESSAGE --binding FILE` | Marks it read. The session then waits again |
+| Answer | `marlotte threads post THREAD --body - --reply-to MESSAGE --idempotency-key KEY --binding FILE` | Posts the reply from standard input. Keep the exact input and key until confirmed |
+| Check uncertain reply | `marlotte threads read THREAD --key KEY --binding FILE` | Compare the reply target and body. Stop on mismatch or lookup error. If absent, retry only on explicit confirmation with identical input and key |
+| Settle after confirmation | `marlotte threads mark-read THREAD --through MESSAGE --binding FILE` | Marks it read. The session then waits again |
 
 - `FILE` is a path. The command reads the token from it and sends it over the Engine's local socket. The token is never an argument, an environment value or output. The CLI refuses a token file inside a provider's own folder.
 - The Engine cannot wake an idle session. With no `crew wait` running, a message stays unread until the session's next command. The app may show delivered, read and whether a wait is open. It must not show that a session is working or will answer.
@@ -77,7 +78,7 @@ Whether each harness lets a long `crew wait` run, resumes the model when it ends
 | New key after a successful limit | `rules_exist` |
 | Same key, guarded post already made | The first outcome, also after the holder was replaced. No second message |
 | Guarded post refused | A refusal receipt. The key is not remembered, so a corrected post may use it |
-| Reply lost | Send the same request with the same key. Never a new key |
+| Guarded post confirmation lost | Look up the original key first. If absent, require explicit retry with the same input, selected session and key |
 
 ### What survives a replacement
 
