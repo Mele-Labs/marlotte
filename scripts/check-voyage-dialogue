@@ -36,6 +36,7 @@ if [ "${1:-}" = --socket ] || [ "${1:-}" = --pickup ]; then
     "$2" --user-data-dir="$base/user" desktop/tests/fixtures/electron-dialogue.cjs "$base" "$engine"
   if [ "$1" = --pickup ]; then
     test -s "$base/review.png"
+    test -s "$base/replaced.png"
     exit 0
   fi
   test -s "$base/socket-down.png"

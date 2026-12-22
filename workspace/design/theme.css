@@ -2823,6 +2823,8 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-chat-hold] { width:100%; font-size:var(--talk-label); }
 .development [data-chat-hold] p { color:var(--ink-2); margin:var(--talk-space-4) 0 0; }
 .development [data-voyage-contact]:not(:empty) { display: flex; align-items: start; gap: var(--talk-space-12); flex-wrap: wrap; margin-block: var(--talk-space-12); }
+.development [data-detached-draft] { min-width:0; max-width:100%; }
+.development [data-detached-draft] p { white-space:pre-wrap; overflow-wrap:anywhere; user-select:text; }
 .development [data-voyage-contact] :is(button,summary), .development [data-crew-return] { min-height: var(--desk-target); cursor: pointer; padding: var(--talk-space-10) var(--talk-space-12); border-radius: var(--r-sm); }
 .development [data-voyage-contact] button:not(.primary):hover, .development [data-crew-return]:hover { background: var(--selection); }
 .development [data-crew-return] { align-self: start; margin-bottom: var(--talk-space-12); color: var(--ink-2); }

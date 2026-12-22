@@ -2593,9 +2593,12 @@ function voyageComposer(port: CrewPort) {
         host.append(note)
       } else if (!r && to) {
         const note = document.createElement('p')
-        note.textContent = 'Conversation unavailable. Your draft stayed with the previous session.'
+        note.textContent = 'Conversation unavailable.'
         note.setAttribute('role','status')
-        host.append(note)
+        const saved = document.createElement('details')
+        saved.dataset.detachedDraft = ''
+        saved.innerHTML = '<summary></summary><p></p>'
+        host.append(note,saved)
       }
       if (ready.length) {
         const box = document.createElement('section')
@@ -2698,7 +2701,7 @@ function voyageComposer(port: CrewPort) {
               draft.unknown = unknown
               draft.changed = changed
               draft.pending = unknown || changed
-              if (changed) draft.error = 'Message not sent. The assignment changed. Your draft stayed with the previous session.'
+              if (changed) draft.error = 'Message not sent. The assignment changed. You can copy this draft.'
               else if (unknown) draft.error = 'Delivery unconfirmed. Check the conversation before sending again.'
               else if (ok) draft.text = ''
               else draft.error = stale ? 'Work changed or unavailable. Message not sent.' : 'Message not sent. Check the recipient and try again.'
@@ -2727,7 +2730,8 @@ function voyageComposer(port: CrewPort) {
     if (view.state === 'unreachable') {
       const note = host.querySelector<HTMLElement>('[data-connection-lost]')!
       const draft = to && drafts.get(JSON.stringify([addressFor(to),workKey]))
-      const message = draft && draft.pending ? 'Connection lost. Delivery is unconfirmed.' :
+      const message = draft && draft.changed ? 'Message not sent. The assignment changed.' :
+        draft && draft.pending ? 'Connection lost. Delivery is unconfirmed.' :
         draft && draft.text ? 'Connection lost. Your draft is still in this window.' : 'Connection lost. Sending is paused.'
       if (note.textContent !== message) note.textContent = message
       return
@@ -2746,7 +2750,21 @@ function voyageComposer(port: CrewPort) {
         pick.value = r ? key(r) : ''
       }
     }
-    if (!r) return
+    if (!r) {
+      // Keep the previous recipient's text separate from the picker and
+      // any new composer. A late send result can settle while disconnected.
+      const saved = host.querySelector<HTMLDetailsElement>('[data-detached-draft]')
+      if (saved && to) {
+        const draft = drafts.get(JSON.stringify([addressFor(to),workKey]))
+        saved.hidden = !draft?.text.trim()
+        const label = draft?.unknown || draft?.recovered ? 'Delivery unconfirmed' :
+          draft?.pending && !draft.changed ? 'Waiting for confirmation' : 'Unsent draft'
+        saved.querySelector('summary')!.textContent = label + ' · View text'
+        const text = saved.querySelector('p')!
+        if (text.textContent !== (draft?.text ?? '')) text.textContent = draft?.text ?? ''
+      }
+      return
+    }
     const field = host.querySelector('textarea')!
     const draft = drafts.get(draftKey(r))
     const earlier = [...drafts.values()].reverse().find(d=>d !== draft && d.address === address(r) && d.text.trim() && !d.pending)

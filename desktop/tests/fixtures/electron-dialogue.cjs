@@ -55,7 +55,7 @@ async function run() {
     } else if (line.startsWith('WAKE ')) {
       wakes++
       if (connected) events.emit('posted',line.slice(5))
-    } else if (line === 'INTERRUPTED' || /^(HOLDING|SEAT|REOPENED|RESULT|OBSERVED|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
+    } else if (line === 'INTERRUPTED' || /^(REPLACED|HOLDING|SEAT|REOPENED|RESULT|OBSERVED|ANSWERED|DONE|REFUSED|UNREACHABLE) /.test(line)) {
       const next = waiting.shift()
       assert.ok(next,'Unexpected Engine line')
       next(line)
@@ -138,8 +138,22 @@ async function run() {
       }
       assert.notEqual(call.op,'threads.post')
       if (call.op === 'threads.post_to_holder') posts++
+      // Replace the Engineer after the final roster check but before the
+      // Engine receives the guarded post. No replacement data goes to the UI.
+      const replacing = pickup && call.op === 'threads.post_to_holder' && posts === 3
+      if (replacing) {
+        const next = JSON.parse(await ask('replace','REPLACED '))
+        assert.notEqual(next.holder.binding,seat.holder.binding)
+        await expectWorker('ENDED')
+        await expectWorker('WAITING')
+      }
       const reply = JSON.parse(await ask(JSON.stringify(call),'RESULT '))
       if (socket) {
+        if (replacing) {
+          assert.equal(reply.ok,false)
+          assert.equal(reply.error.reason,'holder_changed')
+          return reply
+        }
         if (call.op === 'threads.post_to_holder') sent.push(reply.result.message)
         if (call.op === 'threads.read') for (const m of reply.result.messages) {
           if (m.reply_to) links.set(m.message,m.reply_to)
@@ -270,8 +284,19 @@ async function run() {
         assert.equal(new Set(sent).size,2)
         assert.deepEqual([...links.values()],sent)
         await capture('review')
+        const unsent = 'Before you leave, what is still open?'
+        await evaluate(field+'.focus()')
+        await wc.insertText(unsent)
+        await click('[data-voyage-contact] [data-crew-action=send]')
+        await until(box+'.innerText.includes("The assignment changed")','recipient changed')
+        assert.deepEqual(await lastAction,{refused:'recipient_changed'})
+        assert.equal(await evaluate(field+'.value'),unsent)
+        assert.equal(await evaluate(field+'.readOnly'),true)
+        assert.equal(await evaluate(box+'.querySelector("[data-crew-action=send]").disabled'),true)
+        assert.deepEqual([actions,posts,wakes],[3,3,2])
+        await capture('replaced')
         host.close()
-        assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:false})
+        assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:2,engineer:2,replaced:true})
         assert.equal((await exited)[0],0)
         console.log('PASS two independent pickups, broken and fixed three-file cases, linked replies in Electron')
         return

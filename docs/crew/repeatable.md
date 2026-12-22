@@ -102,5 +102,6 @@ Run `scripts/check-voyage-dialogue --pickup /absolute/path/to/Electron` with the
 1. The first case removes a name still in use and adds another with no test. Verify that the Engineer identifies both problems.
 2. The second case updates the caller and the test. Verify the clean reply, then stop the listener after the worker posts but before it checks the saved reply.
 3. Reopen the store. Expect two requests, two linked replies and no unread work. Inspect `review.png` in the printed folder.
+4. Replace the Engineer after the last roster check on a third send. Expect the Engine to refuse it, the original draft to stay read-only and the store to remain at two requests and two answers. Inspect `replaced.png`.
 
 This tests a deterministic worker. It does not establish that a live provider can pick up an assignment or review source.

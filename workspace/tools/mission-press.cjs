@@ -91,7 +91,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
         const x = p.journal.voyages.find(x => x.slug === slug)
         p.journal = { ...p.journal, voyage: { slug, title: x.title, status: x.status, recorded: x.recorded } }; return true },
       changed: sub('voyage-changed'), dismissed: sub('dismissed'),
-      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
+      ...(view ? { crew: { read: async () => structuredClone(p.crew), act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     if (view) window.offlineVoyage.crew = permitted(window.offlineVoyage.crew)
   }, { journal, refuse, view, theme, preload, dialogue: !!sendDraft })
   const page = await context.newPage()
@@ -640,6 +640,20 @@ if (require.main === module) (async () => {
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [{ ...mate, conversation: 3 }] })
       await chat.getByText('Conversation unavailable', {exact:false}).waitFor()
       check('a replacement cannot inherit a Voyage draft', await inline.count() === 0)
+      const saved = chat.locator('[data-detached-draft]')
+      await saved.locator('summary').click()
+      await shoot(page,'previous-recipient')
+      check('owner can read the unsent draft outside any composer', await saved.locator('p').innerText()==='New draft' &&
+        await saved.locator('textarea,button,form').count()===0)
+      await pick.selectOption({index:1})
+      await inline.waitFor()
+      check('choosing the new First mate starts empty',await inline.inputValue()==='' &&
+        await saved.count()===0 && !(await pressed(page)).acts.length)
+      await page.evaluate(v => window.__press.setCrew(v), {state:'ready',roles:[mate]})
+      await chat.getByText('Conversation unavailable', {exact:false}).waitFor()
+      check('empty replacement conversation claims no saved draft',await saved.isHidden())
+      await pick.selectOption({index:1})
+      check('only explicitly returning to the original session restores its draft',await inline.inputValue()==='New draft')
       await page.evaluate(v => window.__press.setCrew(v), { state: 'ready', roles: [mate, mate, { ...engineer, holding: undefined }] })
       await pick.waitFor({state:'detached'})
       check('ambiguous or unbound contacts are not offered, and navigation sent nothing', !(await pressed(page)).acts.length)
@@ -662,6 +676,13 @@ if (require.main === module) (async () => {
       await page.locator('[data-crew-return]').click()
       await inline.waitFor()
       check('return offers the verified First mate instead of setup', await setup.count() === 0 && !(await pressed(page)).acts.length)
+      await page.evaluate(() => { window.__press.changedRecipient = true })
+      await inline.fill('Keep this with the previous session')
+      await inline.press('Enter')
+      await chat.getByText(/Message not sent. The assignment changed/).waitFor()
+      await page.evaluate(() => window.__press.setCrew({state:'unreachable',roles:[]}))
+      await chat.locator('[data-connection-lost]').waitFor()
+      check('disconnect preserves a confirmed refusal',await chat.locator('[data-connection-lost]').innerText()==='Message not sent. The assignment changed.')
       await context.close()
     })
     part('Activity and usage', async () => {
