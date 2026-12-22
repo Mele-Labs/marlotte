@@ -12,7 +12,8 @@ type Ref = { kind: string; id: string; label?: string; sha256?: string; hash?: '
 type Holder = { role: string; alias?: string; provider?: string; harness?: string }
 type Check = Source & { ranBy: string; candidate: string; command: string; exit: number; independent: boolean; refs: Ref[] }
 type SuiteResult = { name: string; passed: number; failed: number }
-type Replay = { recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
+type ChangeFile = { path:string; suite:number; lines:string[]; added:number; deleted:number }
+type Replay = { changes?: { from:string; to:string; files:ChangeFile[] }; recorded?: number; index?: number; original: SuiteResult[]; latest?: SuiteResult[]; runs: number; ticket?: string; state?: string }
 type Assignment = Source & {
   files?: { ticket: string; run?: number; suites?: Replay }
   entry: string
@@ -231,7 +232,7 @@ function verification(a: Assignment): string {
     : failed ? [failed.other ? 'Another assignment failed verification' : 'Verification failed', e(person(failed.ranBy)), failed.by !== failed.ranBy ? by(failed.by) : '']
     : check && check.exit !== 0 ? ['Verification failed', e(person(check.ranBy)), checker]
     : check ? ['Verified by ' + e(person(check.ranBy)) + ' at ' + commit(check.candidate), checker]
-    : [(a.handback && !a.handback.returned) || a.accepted ? 'Awaiting verification' : '']
+    : [(a.handback && !a.handback.returned) || a.accepted ? (a.files?.suites ? 'Independent review pending' : 'Awaiting verification') : '']
   const accepted = a.accepted ? ['Accepted by ' + acceptor(a.accepted.acceptedBy),
     a.accepted.by !== a.accepted.acceptedBy ? by(a.accepted.by) : ''] : []
   const returned = !a.accepted && a.handback?.returned ? ['Sent back'] : []
@@ -261,6 +262,23 @@ function phase(s: Step): string {
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
 // follows it: Accept and Send back, so the handback is read before it is judged.
+function changeList(s: Replay): string {
+  if (!s.changes) return ''
+  const {from,to,files} = s.changes
+  const key = 'patch-' + from + '-' + to
+  const totals = (rows: ChangeFile[]) => '<span data-lines>+' + rows.reduce((n,f)=>n+f.added,0) +
+    ' −' + rows.reduce((n,f)=>n+f.deleted,0) + '</span>'
+  const file = (f: ChangeFile) => '<details data-change-file data-evidence="' + e(key+'-'+f.path) + '"><summary><code>' +
+    e(f.path) + '</code>' + totals([f]) + '</summary><pre tabindex="0" aria-label="' + e('Changes to '+f.path) + '">' +
+    f.lines.map(l=>'<span data-line="' + (l.startsWith('+') ? 'add' : l.startsWith('-') ? 'remove' : l.startsWith('@@') ? 'range' : 'context') +
+      '">' + e(l) + '</span>').join('') + '</pre></details>'
+  const rest = files.filter(f=>f.suite<0)
+  return '<details data-change-list data-evidence="' + e(key) + '"><summary>Review ' + files.length + ' changed files ' +
+    totals(files) + '</summary><small>' + e(from) + ' → ' + e(to) + '</small>' +
+    s.original.map((r,i)=>'<section><h3>' + e(r.name) + '</h3>' + files.filter(f=>f.suite===i).map(file).join('') + '</section>').join('') +
+    (rest.length ? '<section data-uncited><h3>Outside this replay</h3>' + rest.map(file).join('') + '</section>' : '') + '</details>'
+}
+
 function suiteEvidence(s?: Replay): string {
   if (!s) return ''
   if (s.state === 'missing') return '<section data-suite-review><h3>Saved test results</h3><p role="status">Replay evidence is missing or changed. Results unavailable.</p></section>'
@@ -271,12 +289,14 @@ function suiteEvidence(s?: Replay): string {
   const stage = s.index === undefined ? '' : ' · ' + (s.index+1) + ' of ' + s.original.length + ' · ' + e(s.original[s.index].name)
   const status = s.state === 'confirming' ? 'Waiting for approval…' : s.state === 'running' ? 'Running saved tests' + stage :
     s.state === 'cancelled' ? 'Cancelled. No tests ran.' : s.state === 'unavailable' ? 'Cannot confirm a complete run.' : ''
-  const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run'
-  return '<section data-suite-review><h3>Tests on revision 563da5b</h3><div role="status">' +
+  const completed = latest ? (s.recorded === s.runs ? 'Engine record · Run ' : 'Local run ') + s.runs + ' · ' + passed + ' of ' + total + ' passed' : 'Original run · ' + s.original.reduce((n,r)=>n+r.passed,0) + ' of ' + total + ' passed'
+  const outside = s.changes?.files.filter(f=>f.suite<0).length
+  return changeList(s) + '<section data-suite-review><h3>Tests on revision ' + e(s.changes?.to ?? '563da5b') + '</h3><div role="status">' +
     (status ? '<p>' + status + '</p>' : '') + '<p>' + completed + '</p></div>' +
     (latest ? '<small>Original → Last completed run</small>' : '') +
     '<ul>' + s.original.map((r,i) => '<li><span>' + e(r.name) + '</span><span>' +
       result(r) + (latest ? ' → ' + result(latest[i]) : '') + '</span></li>').join('') + '</ul>' +
+    (outside ? '<small>' + outside + ' files outside this replay · Native checks and scripts</small>' : '') +
     (s.ticket ? '<button type="button" data-recheck="' + e(s.ticket) + '">Run tests again…</button>' : '') + '</section>'
 }
 
@@ -866,8 +886,7 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
   const shared = sharedSource(records(v))
   const shown = status(s)
   const from = source(a ?? s)
-  const state = a?.files?.suites && verification(a) === 'Awaiting verification'
-    ? 'Independent review pending' : a ? verification(a) : ''
+  const state = a ? verification(a) : ''
   const proof = a ? evidence(a, accept(a, s.title, v.sitting), false, v.observation?.step === id) : ''
   const review = a && standing(a, v.sitting).waiting ? (a.files?.suites ? 'Not accepted yet' : 'Awaiting acceptance') : ''
   return `<section class="journey" data-journal="ready" data-view="step" tabindex="-1" aria-labelledby="step-title">
@@ -976,6 +995,9 @@ export function journalHTML(v: JournalView | null): string {
     })].filter(Boolean).join(' · ') : ''
   const route = complete ? chart(v.steps.map(s => s.assignment && standing(s.assignment).waiting ? 'ask' :
     status(s).text === 'Reported done' ? 'reported' : s.status), 'voyage') : ''
+  const review = complete && steps === 1 ? v.steps[0].assignment : undefined
+  const replay = review?.files?.suites
+  const inline = replay && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : ''}${e(s.title)}${icon('chev')}</button>
     <span>${s.assignment ? holder(s.assignment.holder) : 'In progress'}</span>${changeStatus(v,s)}</div>`).join('') : ''
@@ -986,13 +1008,14 @@ export function journalHTML(v: JournalView | null): string {
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : replay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <div data-columns>
-      ${open.length ? requests : ''}
-      ${work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
+      ${open.length && !inline ? requests : ''}
+      ${replay ? `<section data-progress-view data-inline-review><h2>What changed</h2>
+        <p>${e(review?.handback?.outcome ?? '')}</p>${suiteEvidence(replay)}</section>` : work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
       ${complete ? `<div data-voyage-contact="${e(v.voyage.slug)}"></div>` : ''}
       ${work ? '<div data-session-readout></div>' : ''}
-      ${open.length ? '' : requests}
+      ${open.length && !inline ? '' : requests}
       <div data-plan-column>
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}

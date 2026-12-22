@@ -1991,6 +1991,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // Keep disclosures, focus and scroll across refreshes.
       // A disclosure seen before keeps the state the owner left it in; a new one opens as drawn.
       const seen = new Map(Array.from(pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'), d => [d.dataset.evidence!, d.open]))
+      const patches = new Map(Array.from(pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre'),
+        el => [el.parentElement!.dataset.evidence!, { top:el.scrollTop, focused:el === document.activeElement }]))
       const focusedKey = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('details[data-evidence]')?.dataset.evidence
       const wasInside = pane.contains(document.activeElement)
       const top = main.scrollTop
@@ -2016,7 +2018,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         else if (typeof kept === 'string') field.value = kept
       }
       for (const text of pane.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft]')) if (invalid.has(text.id)) explain(text)
-      const again = (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
+      let focusedPatch: HTMLElement | undefined
+      for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre')) {
+        const saved = patches.get(el.parentElement!.dataset.evidence!)
+        if (!saved) continue
+        el.scrollTop = saved.top
+        if (saved.focused) focusedPatch = el
+      }
+      const again = focusedPatch || (focusedField && document.getElementById(focusedField) && pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)))
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
         || (focusedKey && pane.querySelector<HTMLElement>(`details[data-evidence="${CSS.escape(focusedKey)}"] > summary`))
       if (again) again.focus({ preventScroll: true })

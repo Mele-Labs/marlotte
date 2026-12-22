@@ -2919,3 +2919,16 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-suite-review] ul { list-style: none; padding: 0; }
 .development [data-suite-review] li { display: flex; flex-wrap: wrap; justify-content: space-between; padding-block: var(--talk-space-6); gap: var(--talk-space-8); }
 .development [data-suite-review] button { color: var(--primary); min-height: var(--desk-target); }
+
+.development [data-inline-review] { min-width: 0; }
+.development [data-change-list] { margin-block: var(--talk-space-12); min-width: 0; }
+.development [data-change-list] summary { cursor: pointer; color: var(--primary); padding-block: var(--talk-space-10); }
+.development [data-change-list] h3 { margin-block: var(--talk-space-12) 0; font-size: 1em; }
+.development [data-change-file] code { font-size: .92em; overflow-wrap: anywhere; }
+.development [data-lines] { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; margin-inline-start: var(--talk-space-6); }
+.development [data-change-file] pre { font-size: .86em; max-height: 25em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; }
+.development [data-line] { display: block; padding-inline: var(--talk-space-6); }
+.development [data-line=add] { background: color-mix(in srgb,var(--primary) 15%,transparent); }
+.development [data-line=remove] { background: color-mix(in srgb,var(--attention) 16%,transparent); }
+.development [data-line=range] { color: var(--muted); }
+.development [data-suite-review] small { display: block; color: var(--muted); }

@@ -7,6 +7,26 @@ const cp = require('node:child_process')
 const { once } = require('node:events')
 const { candidate, execute, sha, archiveHash } = require('./fixture-suites.cjs')
 
+// Read only the reviewed, fixed comparison. No paths or revisions from the journal.
+function comparison(paths,groups) {
+  const from = '3006bc607d17b0c0fde650d3d33a6a92b70aa819'
+  const patch = cp.execFileSync('/usr/bin/git',['diff','--no-ext-diff','--no-textconv','--no-color',
+    '--no-renames','--full-index','--unified=2',from,candidate],{encoding:'utf8',maxBuffer:65536})
+  assert.equal(sha(patch),'5123570a3f60ee4b62fa716dde917c228554c4faf0b01c9e8552e92013c0d258')
+  const files = patch.trimEnd().split(/^diff --git /m).slice(1).map(part=>{
+    const [header,,before,after,...lines] = part.split('\n')
+    const path = after.slice(6)
+    assert.equal(before,'--- a/'+path)
+    assert.equal(header,'a/'+path+' b/'+path)
+    const suite = groups.findIndex(g=>g.includes(paths.indexOf(path)))
+    return {path,suite,lines,added:lines.filter(l=>l.startsWith('+')).length,
+      deleted:lines.filter(l=>l.startsWith('-')).length}
+  })
+  assert.equal(files.length,11)
+  assert.equal(files.filter(f=>f.suite<0).length,3)
+  return {from:from.slice(0,7),to:candidate.slice(0,7),files}
+}
+
 async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,restart}) {
   const archive = cp.execFileSync('/usr/bin/git',['archive',candidate,'desktop'],{maxBuffer:64*1024*1024})
   assert.equal(sha(archive),archiveHash)
@@ -23,7 +43,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
     outcome:'An offline worker must never resume a provider session or take its place.',role:'first-mate',status:'running'}]},'plan')
   const assignment = record('assignment',{step:'identity',holder:{role:'first-mate'}},'assign').id
   const write = (kind,body,refs,key) => call('voyage.record',{voyage:slug,level:'recorded',kind,body,refs},key)
-  const report = write('handback',{assignment,outcome:'Offline sessions identify themselves as tests. A mismatched session leaves the original checkpoint intact.',
+  const report = write('handback',{assignment,outcome:'A test session now refuses to resume a provider session. If the session doesn’t match, your saved work stays intact.',
     commits:[candidate]},refs,'report').id
   const pin = {voyage:slug,revision:1,step:'identity',assignment,report,commits:[candidate],files:pairs(refs),checks:[]}
   const groups = [[0,5],[1,2,6],[3,4,7]]
@@ -44,9 +64,9 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
   for (const file of ['fixture-pilot','fixture-suites','suite-exercise'])
     fs.copyFileSync(join(__dirname,file+'.cjs'),join(src,file+'.cjs'))
   const capture = process.env.SUITE_CAPTURE === '1'
-  const trusted = {node,binary,pin,original,archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
+  const trusted = {node,binary,pin,original,changes:comparison(paths,groups),archiveHash,runner:sha(fs.readFileSync(join(src,'fixture-suites.cjs')))}
   const entry = fs.readFileSync(join(__dirname,'review-window.cjs'),'utf8')
-    .replace('.install(pkg.base)', '.install(pkg.base,'+JSON.stringify(trusted)+')')
+    .replace('.install(pkg.base)', ()=>'.install(pkg.base,'+JSON.stringify(trusted)+')')
   fs.writeFileSync(join(src,'exercise.cjs'),entry,{flag:'wx'})
   const before = call('voyage.entries',{voyage:slug}).entries
   assert.equal(before.length,7)
@@ -55,7 +75,7 @@ async function stage({base,repo,env,slug,cli,home,electron,call,record,dir,resta
       '--suite-replay','--phone-review',...extra],{env,stdio:'inherit',timeout:90000})
   }
   const recovery = process.env.SUITE_RECOVERY === '1'
-  const args = capture ? ['--capture-suites'] : []
+  const args = [...(capture ? ['--capture-suites'] : []),...(process.env.INLINE_REVIEW==='1'?['--inline-review']:[])]
   if (recovery) {
     fs.writeFileSync(join(base,'run-1-hosted-session.log'),'unfinished',{flag:'wx'})
     assert.deepEqual(await once(launch('profile',...args,'--crash-after-run'),'exit'),[null,'SIGKILL'])
@@ -205,7 +225,26 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await pause(900)
   await click('#home-continue')
   await pause(1300)
-  await click('[data-plan] [data-open-step="identity"]')
+  const inline = process.argv.includes('--inline-review')
+  if (inline) {
+    await shot('voyage')
+    await pause(2100)
+    await click('[data-change-list] > summary')
+    assert.equal(await run('document.querySelectorAll("[data-change-file]").length'),11)
+    assert.equal(await run('document.querySelectorAll("[data-uncited] [data-change-file]").length'),3)
+    await run('document.querySelector("[data-change-list]").scrollIntoView({block:"start",behavior:"instant"})')
+    await shot('changes')
+    await pause(3400)
+    await click('[data-change-file] > summary')
+    assert.ok(await run('document.querySelector("[data-change-file] pre").innerText.includes("const simulated")'))
+    assert.equal(await run('document.querySelectorAll("[data-change-file] pre *:not(span)").length'),0)
+    await run('document.querySelector("[data-change-file] summary").scrollIntoView({block:"start",behavior:"instant"})')
+    assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'))
+    await shot('diff')
+    await pause(3700)
+    await click('[data-change-file] > summary')
+    await click('[data-change-list] > summary')
+  } else await click('[data-plan] [data-open-step="identity"]')
   const section = 'document.querySelector("[data-suite-review]")'
   const button = '[data-suite-review] button'
   const says = s => run(section+'?.innerText.includes('+JSON.stringify(s)+')')
@@ -271,6 +310,7 @@ async function drive({win,run,click,until,visible,shot,base}) {
   await pause(4000)
   clearInterval(timer)
   if (process.argv.includes('--crash-after-run')) process.kill(process.pid,'SIGKILL')
+  if (inline) await click('[data-plan] [data-open-step="identity"]')
   const saved = join(base,'snapshot.tar')
   const bytes = fs.readFileSync(saved)
   try {
