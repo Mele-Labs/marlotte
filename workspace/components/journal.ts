@@ -831,17 +831,20 @@ export function journalHTML(v: JournalView | null): string {
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <span>${s.assignment ? face(s.assignment.holder.role) + holder(s.assignment.holder) : 'In progress'}</span>
     <button type="button" data-open-step="${e(s.id)}">Step ${v.steps.indexOf(s) + 1} · ${e(s.title)}${icon('chev')}</button></div>`).join('') : ''
+  const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
+        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
     <p data-eyebrow>Voyage</p>
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
-    ${complete ? '<div data-voyage-contact></div>' : ''}
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
     <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
     <div data-columns>
-      ${needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
-        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])}
-      ${work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section><div data-session-readout></div>` : ''}
+      ${open.length ? requests : ''}
+      ${work ? `<section data-progress-view><h2>In progress</h2>${route}${work}</section>` : ''}
+      ${complete ? `<div data-voyage-contact="${e(v.voyage.slug)}"></div>` : ''}
+      ${work ? '<div data-session-readout></div>' : ''}
+      ${open.length ? '' : requests}
       <div data-plan-column>
         <section data-plan aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${progress.length ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}

@@ -55,48 +55,7 @@ function vacantMate(view?: CrewView) {
 // Overlay local session activity without redrawing the plan, polling or moving focus.
 function sessionActivity(root: HTMLElement, view?: CrewView) {
   const contacts = root.querySelector<HTMLElement>('[data-voyage-contact]')
-  if (contacts) {
-    const rows = view?.state === 'ready' ? view.roles : []
-    const available = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) && typeof r.assignment === 'object' && r.assignment &&
-      !r.notice && !r.unavailable && ['working','waiting','idle'].includes(r.status) &&
-      rows.filter(other => other.name === r.name).length === 1)
-    const setup = vacantMate(view)
-    const key = JSON.stringify([setup, available.map(r => [r.name, r.title, r.assignment, r.conversation])])
-    if (contacts.dataset.options !== key) {
-      const before = contacts.contains(document.activeElement)
-      contacts.dataset.options = key
-      contacts.replaceChildren()
-      if (setup) {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.dataset.setupMate = ''
-        button.textContent = 'Set up First mate'
-        contacts.append(button)
-      }
-      for (const role of available) {
-        const b = document.createElement('button')
-        b.type = 'button'
-        b.dataset.talkTo = role.name
-        b.dataset.recipient = String(role.conversation)
-        if (role.name === firstMate) {
-          b.className = 'primary'
-          b.textContent = 'Ask First mate'
-          contacts.prepend(b)
-        } else {
-          let picker = contacts.querySelector('details')
-          if (!picker) {
-            picker = document.createElement('details')
-            picker.innerHTML = '<summary>Talk to crew</summary>'
-            contacts.append(picker)
-          }
-          const same = available.some(r => r !== role && r.title === role.title)
-          b.textContent = role.title + (same ? ' · @' + role.name : '')
-          picker.append(b)
-        }
-      }
-      if (before) contacts.closest('section')?.querySelector('h1')?.focus({ preventScroll: true })
-    }
-  }
+  if (contacts && view && !contacts.closest('[hidden]')) crew?.voyage(contacts, view)
   const output = root.querySelector<HTMLElement>('[data-session-readout]')
   if (!output) return
   const names = new Set(Array.from(root.querySelectorAll<HTMLElement>('[data-running-role]'), row => row.dataset.runningRole))
@@ -1487,6 +1446,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   function leave() {
     if (!pane.hidden) scroll = main.scrollTop
     pane.hidden = true
+    const chat = pane.querySelector('[data-voyage-contact]')
+    chat?.replaceChildren()
+    chat?.removeAttribute('data-options')
     crumb.hidden = gap.hidden = true
     for (const el of [shown(), menu]) el.removeAttribute('aria-current')
     // Left with nothing listed, the Sitting leaves the rail.
@@ -1500,6 +1462,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     get('.ship').setAttribute('aria-expanded', 'false')
     if (!(await canLeave())) return
     pane.hidden = false
+    sessionActivity(pane, crew?.snapshot())
     select()
     // Every page takes focus at its title (v28 page frame), or the pane when it has none.
     ;(pane.querySelector<HTMLElement>('h1[tabindex="-1"]') ?? pane).focus({ preventScroll: true })
@@ -1620,15 +1583,11 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     pane.onclick = event => {
       if (port.journal) {
         const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
-        if (button && (button.dataset.talkTo || button.hasAttribute('data-setup-mate')) && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
+        if (button && button.hasAttribute('data-setup-mate') && lastView?.state === 'ready' && !lastView.lost && !lastView.partial &&
             !lastView.omitted && lastView.voyage.status === 'open' && place.view === 'overview') {
           const { slug, title } = lastView.voyage
           const back = () => openListed(slug)
-          if (button.hasAttribute('data-setup-mate')) return void crew?.setup(slug, title, back)
-          const name = button.dataset.talkTo
-          if (name && crew?.snapshot().roles.find(r => r.name === name)?.conversation === Number(button.dataset.recipient))
-            return void crew?.contact(name, slug, title, back)
-          return
+          return void crew?.setup(slug, title, back)
         }
         if (button?.dataset.slug) return void openListed(button.dataset.slug)
         if (button?.dataset.mission) return void go({ view: 'mission', mission: button.dataset.mission }, 'group-voyage-' + shownSlug())
@@ -2359,9 +2318,148 @@ type CrewPort = {
   quit(): Promise<unknown>
   changed(fn: () => void): () => void
 }
+// A Voyage keeps the selected Ship conversation in place. It never injects
+// the Voyage title, a suggested question or other content into the message.
+function voyageComposer(port: CrewPort) {
+  const selected = new Map<string,string>()
+  const drafts = new Map<string,{text:string; pending?:boolean; error?:string}>()
+  const key = (r: CrewView['roles'][number]) => JSON.stringify([r.name,r.conversation])
+  let latest: CrewView | undefined
+  function paint(host: HTMLElement, view: CrewView) {
+    latest = view
+    const slug = host.dataset.voyageContact!
+    const rows = view.state === 'ready' ? view.roles : []
+    const ready = rows.filter(r => r.running && r.holding && Number.isSafeInteger(r.conversation) &&
+      r.assignment && typeof r.assignment === 'object' && !r.notice && !r.unavailable && !localTarget(r) &&
+      ['working','waiting','idle'].includes(r.status) && rows.filter(other => other.name === r.name).length === 1)
+    const mate = ready.find(r => r.name === firstMate)
+    if (!selected.has(slug) && mate) selected.set(slug,key(mate))
+    const to = selected.get(slug)
+    const r = ready.find(r => key(r) === to)
+    const setup = vacantMate(view)
+    const stamp = JSON.stringify([slug,to,setup,ready.map(x=>[key(x),x.title,x.assignment,x.offline])])
+    if (host.dataset.options !== stamp) {
+      const focused = host.contains(document.activeElement)
+      host.dataset.options = stamp
+      host.replaceChildren()
+      if (setup) {
+        const setupButton = document.createElement('button')
+        setupButton.type = 'button'
+        setupButton.dataset.setupMate = ''
+        setupButton.textContent = 'Set up First mate'
+        host.append(setupButton)
+      }
+      if (!r && to) {
+        const note = document.createElement('p')
+        note.textContent = 'Conversation unavailable. Your draft stayed with the previous session.'
+        note.setAttribute('role','status')
+        host.append(note)
+      }
+      if (ready.length) {
+        const box = document.createElement('section')
+        box.dataset.voyageChat = ''
+        box.setAttribute('aria-label','Ship conversation')
+        box.innerHTML = '<header><span data-recipient-art></span><select id="voyage-recipient" aria-label="Message recipient"></select><span data-availability></span></header><div data-exchange role="log" aria-label="Recent Ship messages"></div>'
+        const pick = box.querySelector('select')!
+        if (!r) pick.add(new Option('Choose crew…',''))
+        for (const other of ready) {
+          const label = ready.some(x => x !== other && x.title === other.title) ? other.title + ' · @' + other.name : other.title
+          pick.add(new Option(label,key(other)))
+        }
+        pick.value = r ? key(r) : ''
+        pick.onchange = () => {
+          if (!pick.value || !host.isConnected || !latest) return
+          selected.set(slug,pick.value)
+          paint(host,latest)
+          host.querySelector('textarea')?.focus()
+        }
+        host.append(box)
+        if (r) {
+          box.querySelector('[data-recipient-art]')!.innerHTML = face(r,'thread')
+          const id = JSON.stringify([slug,r.name,r.conversation])
+          const get = () => drafts.get(id)
+          box.insertAdjacentHTML('beforeend',crewComposer(r))
+          const field = box.querySelector('textarea')!
+          field.dataset.conversation = String(r.conversation)
+          field.value = get()?.text ?? ''
+          const active = () => host.isConnected && !host.closest('[hidden]') && host.contains(field) && host.dataset.options === stamp
+          const refresh = () => { if (active() && latest) paint(host,latest) }
+          field.oninput = () => {
+            if (!active()) return
+            drafts.set(id,{text:field.value})
+            refresh()
+          }
+          const send = () => {
+            if (!active() || !field.value.trim() || get()?.pending || get()?.text !== field.value ||
+              box.querySelector<HTMLButtonElement>('[data-crew-action=send]')!.disabled) return
+            const draft = get()!
+            draft.pending = true
+            const result = port.act({action:'send',role:r.name,conversation:r.conversation!,text:draft.text})
+            refresh()
+            const settle = (ok:boolean) => {
+              if (get() !== draft) return
+              draft.pending = false
+              if (ok) draft.text = ''
+              else draft.error = 'Message not sent. Check the recipient and try again.'
+              if (active()) field.value = draft.text
+              const current = document.querySelector<HTMLElement>('[data-voyage-contact]')
+              if (current && latest && !current.closest('[hidden]')) paint(current,latest)
+            }
+            void result.then(out=>settle(!!out && out.ok === true),()=>settle(false))
+          }
+          field.onkeydown = ev => {
+            if (ev.isComposing) return
+            if (ev.repeat && ev.key === 'Enter') { ev.preventDefault(); return }
+            if (ev.key === '@' && !field.value && ready.length > 1) {
+              ev.preventDefault()
+              pick.focus()
+              try { pick.showPicker() } catch { /* use the native keyboard selection */ }
+            }
+            if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); send() }
+          }
+          box.querySelector('form')!.onsubmit = ev => ev.preventDefault()
+          box.querySelector('button')!.onclick = send
+        }
+      }
+      if (focused) (host.querySelector('select') ?? host.querySelector('button') ?? host.closest('section')?.querySelector('h1'))?.focus({preventScroll:true})
+    }
+    if (!r) return
+    const field = host.querySelector('textarea')!
+    const draft = drafts.get(JSON.stringify([slug,r.name,r.conversation]))
+    if (field.value !== (draft?.text ?? '')) field.value = draft?.text ?? ''
+    field.disabled = false
+    field.readOnly = !!draft?.pending
+    field.placeholder = ready.length > 1 ? 'Message '+r.title+' · @ to switch' : 'Message '+r.title+'…'
+    const busy = r.composer !== undefined || r.status !== 'idle'
+    const button = host.querySelector<HTMLButtonElement>('[data-crew-action=send]')!
+    button.disabled = busy || !field.value.trim() || !!draft?.pending
+    const status = (r.offline ? 'Test chat · ' : 'Ship chat · ') + (r.status === 'waiting' ? 'Needs a decision' : busy ? 'Working' : 'Available')
+    const state = host.querySelector<HTMLElement>('[data-availability]')!
+    if (state.textContent !== status) state.textContent = status
+    const error = host.querySelector<HTMLElement>('[data-crew-said]')!
+    if (error.textContent !== (draft?.error ?? '')) error.textContent = draft?.error ?? ''
+    const exchange = host.querySelector<HTMLElement>('[data-exchange]')!
+    const recent = r.thread.filter(i=>i.kind === 'role' || i.kind === 'you').slice(-2)
+    const content = document.createElement('div')
+    for (const line of recent) {
+      if (line.kind !== 'role' && line.kind !== 'you') continue
+      const p = document.createElement('p'), who = document.createElement('b')
+      who.textContent = line.kind === 'you' ? 'You' : r.title
+      p.append(who,document.createTextNode(line.text))
+      content.append(p)
+    }
+    if (exchange.innerHTML !== content.innerHTML) {
+      exchange.replaceChildren(...content.childNodes)
+      exchange.scrollTop = exchange.scrollHeight
+    }
+  }
+  return paint
+}
+
 function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const port = (window as Window & { offlineVoyage?: { crew?: CrewPort } }).offlineVoyage?.crew
   if (!port) return
+  const voyage = voyageComposer(port)
   const get = (s: string) => root.querySelector<HTMLElement>(s)!
   const home = get('.private'), page = get('.page'), main = get('main'), path = get('.current'),
     tree = get('nav [role=tree]'), crumb = get('[data-crumb]'), gap = get('[data-crumb-gap]')
@@ -2717,7 +2815,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
         writtenFor.delete(key)
         if (key !== draftKey(name)) return
         const now = main.querySelector<HTMLTextAreaElement>(`textarea[data-crew-composer="${CSS.escape(name)}"]`)
-        if (now) now.value = ''
+        if (now && !now.closest('[data-voyage-contact]')) now.value = ''
       }
       render()
       paintHome()
@@ -2860,7 +2958,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   const off = port.changed(() => void refresh())
   window.addEventListener('pagehide', () => off(), { once: true })
   void refresh()
-  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, snapshot: () => view }
+  return { visible: () => !pane.hidden, focus: () => pane.focus(), quit, leave, contact, setup, voyage, snapshot: () => view }
 }
 
 // Crew structure editor.
