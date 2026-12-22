@@ -400,7 +400,7 @@ async function open(pkg, handle, broadcast, options = {}) {
       /^\/private\/tmp\/d21-crew-[\w-]+\/home$/.test(cfg.home) && cfg.repo === join(cfg.home,'..','repo'))
     require('./crew-state.cjs').verify({...cfg.pilot,home:cfg.home,repo:cfg.repo})
   }
-  const proof = cfg.pilot && require('./pilot-evidence.cjs').evidence(cfg)
+  const proof = cfg.pilot && options.evidence?.(cfg)
   const check = checker(cfg.repo)
   const poll = options.poll ?? POLL, recheck = options.recheck ?? RECHECK
   let closed = false, timer, view = null, last, generation = 0, whole = 0, wanted = cfg.voyage
