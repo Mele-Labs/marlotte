@@ -84,6 +84,8 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   // Only main can reconstruct a check. Reacquire custody and compare the
   // original pair of file stamps before presenting fresh native decisions.
   let dialog,example=false
+  const history = (stage,pair,relative) => (checks,behavior,expected) =>
+    require('./pilot-change.cjs').checkHistory(stage,pair,Array.isArray(relative)?relative.length:1,example)(checks,behavior,expected)
   function repeat(relative,expectedPair) {
     return async (fresh,confirm,watchSaved) => {
       const held = reserve?.(fresh)
@@ -91,15 +93,16 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       const review = reopen({parent:options.parent,relative,expectedPair,confirm,example,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
         current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog)
-      watchSaved?.(review.assertSaved)
+      watchSaved?.(review.assertSaved,history(held ? held.stage : options.stage,expectedPair,relative))
       const result = await review.resume()
       return result.status === 'staged' ? (result.files ? result : result.check) : 'not-run'
     }
   }
   const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,confirm:pin.confirm,
     present:(change,pair,behavior)=>{
+      const relative=Array.isArray(change)?change.map(c=>c.relative):change.relative
       if (pin.current())
-        pin.present(options.parent.webContents,change,signal,repeat(Array.isArray(change)?change.map(c=>c.relative):change.relative,pair),behavior)
+        pin.present(options.parent.webContents,change,signal,repeat(relative,pair),behavior,history(bound.stage,pair,relative))
     },
     current:workspace ? workspace.current : pin.current}
   // A menu click can request the native decision sheet, never approve it.

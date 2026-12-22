@@ -45,11 +45,11 @@ async function reopen(src,ticket) {
     assert.equal(await menu.submenu[2].click(null,parent),true)
     assert.equal(decisions.at(-1),'Check once')
     assert.equal(read().check,'not-run')
-    assert.deepEqual(read().runs,[])
+    assert.deepEqual(read().runs,['passed','passed'])
     assert.notEqual(read().ticket,ticket)
     permit=true
     assert.ok(await h['journal-recheck'](parent.webContents,read().ticket))
-    assert.deepEqual(read().runs,['passed'])
+    assert.deepEqual(read().runs,['passed','passed','passed'])
     assert.equal(decisions.filter(x=>x==='Review check').length,2)
     assert.equal(decisions.filter(x=>x==='Check once').length,2)
   } finally { await port.close() }

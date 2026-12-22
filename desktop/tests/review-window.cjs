@@ -19,6 +19,7 @@ require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cf
 const cp=require('node:child_process'),spawn=cp.spawn
 const group=process.argv.includes('--group')
 const comparisons=[]
+const restoring=process.argv.includes('--history-restore')
 let checks=0,aborted=false,parses=0
 cp.spawn=(file,...args)=>{
   if(file==='/usr/bin/sandbox-exec') parses++
@@ -40,6 +41,7 @@ dialog.showMessageBox=async (_,p)=>{
   }
   const action=p.buttons[1]
   assert.ok(['Next change','Stage copy once','Review check','Check once','Test once'].includes(action))
+  if(action==='Check once' && restoring) return {response:0}
   if(action==='Check once' && ++checks===3){
     console.log('REPLACE_ASSIGNMENT')
     await new Promise(done=>p.signal.addEventListener('abort',()=>{aborted=true;done()},{once:true}))
@@ -149,6 +151,25 @@ async function drive(win) {
     console.log('EVIDENCE_REPLAYED · modified record refused')
     return
   }
+  if(group && (restoring || process.argv.includes('--history-seed'))){
+    await click('#home-continue')
+    await click('[data-current-work] [data-open-step="policy"]')
+    assert.equal(await visible('[data-file-set]'),false)
+    const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
+    items.find(i=>i.label.startsWith('Reopen visibility')).click(undefined,win)
+    await until(()=>visible('[data-repeat-syntax]'),'reopened')
+    if(restoring){
+      assert.equal(parses,0)
+      assert.ok(await run('document.querySelector("[data-example] h2").innerText.includes("Last completed test · 7 of 7 passed")'))
+      await click('[data-repeat-syntax] summary')
+      assert.equal(await run('document.querySelectorAll("[data-repeat-syntax] li").length'),1)
+      await run('document.querySelector("[data-repeat-syntax]").scrollIntoView({block:"center",behavior:"instant"})')
+      await shot('restored-checks')
+      assert.equal(parses,0)
+      console.log('PASS · prior three-file check restored in new Electron process, fresh execution declined')
+    } else assert.equal(parses,4)
+    return
+  }
   let capture, busy=false, frames=0
   if(group){
     const folder=join(pkg.base,'frames')
@@ -228,7 +249,7 @@ async function drive(win) {
     assert.ok(await run('Array.from(document.querySelectorAll("[data-example] tbody tr td:last-child")).every(c=>c.textContent==="Pass")'))
   }
   await click('[data-repeat-syntax] summary')
-  assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-repeat-syntax] li"),e=>e.innerText)'),group?Array(2).fill('Syntax · Passed\nVisibility · 7 of 7 passed'):['Passed','Passed'])
+  assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-repeat-syntax] li"),e=>e.innerText)'),group?Array(3).fill('Syntax · Passed\nVisibility · 7 of 7 passed'):['Passed','Passed'])
   assert.equal(parses,group?8:2)
   console.log('Two approved parser results visible')
   if(group)await run('document.querySelector("[data-repeat-syntax]").scrollIntoView({block:"end",behavior:"instant"})')

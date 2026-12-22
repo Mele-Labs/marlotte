@@ -91,6 +91,11 @@ async function exercise(bin,electron) {
     if(worker)cp.execFileSync(process.execPath,[join(__dirname,'fixture-dispatch.cjs'),src,...(group?['group']:[])],{
       cwd:base,env,stdio:['ignore','inherit','inherit'],timeout:15000
     })
+    if(group) for(const mode of ['seed','restore']) {
+      const session=cp.spawn(electron,['--user-data-dir='+dir(mode),join(src,'exercise.cjs'),'--build-marlotte','--group','--phone-review','--history-'+mode],
+        {env,stdio:'inherit',timeout:30000})
+      assert.deepEqual(await once(session,'exit'),[0,null])
+    }
     child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(group?['--group']:worker?['--reopen-worker']:[]),...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
       {env,stdio:['ignore','pipe','inherit'],timeout:45000})
     const exited=once(child,'exit')

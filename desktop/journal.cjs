@@ -507,7 +507,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     const current = () => !controller.signal.aborted && matches()
     pinned = {controller,current}
     if (!retaining || retaining !== preview) clearPreview()
-    function present(sender,change,signal,repeat,behavior) {
+    function present(sender,change,signal,repeat,behavior,record) {
       if (!sender || !current() || signal?.aborted) return
       const files = Array.isArray(change) ? Object.freeze(change.map(({relative,oldText,newText,check,copy})=>
         Object.freeze({relative,oldText,newText,check,copy}))) : undefined
@@ -515,12 +515,14 @@ async function open(pkg, handle, broadcast, options = {}) {
       const check = files ? ['failed','unavailable','not-run','passed'].find(state=>files.some(f=>f.check===state)) : change.check
       if (files) need(files.length>=2 && files.every(f=>f.copy===copy && (copy==='saved' || f.check==='not-run')))
       need(copy === 'saved' || (copy === 'proposed' && check === 'not-run'))
+      const saved=record?.(files?files.map(f=>f.check):[check],behavior)
       const data = Object.freeze({voyage:view.voyage.slug,revision:view.revision,step,entry,
         relative,oldText,newText,copy,check,...(files ? {files,behavior,experiments:behavior!==undefined && check!=='not-run'?[behavior]:[]} : {}),
         ...(repeat && copy === 'saved' ? {ticket:require('node:crypto').randomUUID(),
-          runs:Object.freeze(check === 'not-run' ? [] : [check])} : {})})
+          runs:Object.freeze(saved?.runs ?? (check === 'not-run' ? [] : [check])),
+          ...(saved?{changed:saved.changed,experiments:saved.experiments,fileRuns:saved.fileRuns}: {})} : {})})
       clearPreview()
-      preview = {sender,data,signal,matches,repeat,role,valid,key}
+      preview = {sender,data,signal,matches,repeat,role,valid,key,head:saved?.head}
       signal?.addEventListener('abort',clearPreview,{once:true})
       broadcast('voyage-changed')
     }
@@ -703,8 +705,8 @@ async function open(pkg, handle, broadcast, options = {}) {
       }
       update({ticket:undefined,replay:'pending'})
       await confirm()
-      let assertSaved
-      const result = await item.repeat(pin,confirm,check => { assertSaved = check })
+      let assertSaved,record
+      const result = await item.repeat(pin,confirm,(check,save) => { assertSaved = check; record=save })
       // The final process can finish between polls. Hold the lease through
       // the last Engine read, then verify the selected pair without yielding.
       await confirm()
@@ -720,6 +722,14 @@ async function open(pkg, handle, broadcast, options = {}) {
       }
       need(preview === item && pin.current() && ['passed','failed','unavailable','not-run'].includes(check))
       const skipped = check === 'not-run'
+      if (!skipped && record) {
+        const saved=record(files?files.map(f=>f.check):[check],result.behavior,item.head)
+        item.head=saved.head
+        update({ticket:require('node:crypto').randomUUID(),replay:'done',check,
+          ...(files?{files,behavior:result.behavior,changed:saved.changed}:{}),
+          experiments:saved.experiments,fileRuns:saved.fileRuns,runs:Object.freeze(saved.runs)})
+        return true
+      }
       update({ticket:require('node:crypto').randomUUID(),replay:skipped ? 'skipped' : 'done',
         ...(skipped ? {} : {check,...(files ? {files,behavior:result.behavior,
           experiments:result.behavior!==undefined ? [...item.data.experiments,result.behavior] : item.data.experiments,

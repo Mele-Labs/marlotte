@@ -288,3 +288,31 @@ for (const fault of ['reassigned','source','copy','none']) test('publish only af
   else await assert.rejects(proposal)
   assert.equal(published,fault==='none'?1:0)
 })
+
+test('private history compares completed files across reopen and skips',t=>{
+ const {opts:{stage}}=setup(t)
+ const open=(pair='assignment')=>require('../pilot-change.cjs').checkHistory(stage,pair,2,false)
+ const first=open()(['passed','failed'])
+ const second=open()(['failed','passed'],undefined,first.head)
+ assert.equal(second.changed,true)
+ const skipped=open()(['not-run','not-run'])
+ assert.deepEqual(skipped,second)
+ assert.throws(()=>open()(['passed','passed'],undefined,first.head))
+ assert.throws(()=>open('different assignment'))
+ const third=open()(['failed','passed'],undefined,second.head)
+ assert.equal(third.changed,false)
+ assert.deepEqual(third.runs,['failed','failed','failed'])
+})
+for (const fault of ['tail','latest','first','corrupt','symlink']) {
+ test('reopening rejects incomplete private check history · '+fault,t=>{
+  const {opts:{stage}}=setup(t)
+  const open=()=>require('../pilot-change.cjs').checkHistory(stage,'pair',1,false)
+  open()(['passed'])
+  open()(['failed'])
+  const [first,last]=fs.readdirSync(stage).filter(n=>n.startsWith('.check-')).sort().map(n=>path.join(stage,n))
+  if(fault==='corrupt')fs.appendFileSync(last,' ')
+  else if(fault==='symlink'){fs.renameSync(last,last+'.old');fs.symlinkSync(last+'.old',last)}
+  else fs.unlinkSync(fault==='first'?first:fault==='latest'?last:path.join(stage,'.checks.json'))
+  assert.throws(open)
+ })
+}

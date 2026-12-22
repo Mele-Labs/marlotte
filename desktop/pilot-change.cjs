@@ -35,6 +35,65 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
+// The host calls this under the worktree lease after its final authority and
+// byte checks. Keep only outcomes and fingerprints, never source or tickets.
+function checkHistory(stage,pair,count,example) {
+  const identity=digest(JSON.stringify([pair,example,process.platform,process.arch,require('node:os').release(),
+    ...['pilot-check.cjs',...(example?['pilot-example.cjs']:[])].map(n=>digest(fs.readFileSync(path.join(__dirname,n))))]))
+  const tail=path.join(stage,'.checks.json')
+  const entries=fs.readdirSync(stage)
+  const names=entries.filter(n=>n.startsWith('.check-')).sort()
+  need(names.length<=256)
+  let head=identity
+  const statuses=['failed','unavailable','passed']
+  function normalize(checks,behavior) {
+    need(Array.isArray(checks) && checks.length===count && checks.every(x=>statuses.includes(x)))
+    const row={checks}
+    if (example) {
+      if (behavior===null || behavior==='skipped') row.behavior=behavior
+      else {
+        need(checks.every(x=>x==='passed') && typeof behavior?.before==='string' &&
+          typeof behavior.after==='string' && /^[01]{7}$/.test(behavior.before) && /^[01]{7}$/.test(behavior.after))
+        row.behavior={before:behavior.before,after:behavior.after}
+      }
+    } else need(behavior===undefined)
+    return row
+  }
+  const encode=(number,row)=>JSON.stringify({version:1,number,previous:head,...row})
+  const filename=(number,bytes)=>'.check-'+String(number).padStart(3,'0')+'-'+digest(bytes)+'.json'
+  const rows=names.map((name,i)=>{
+    const file=path.join(stage,name)
+    need(!(fs.lstatSync(file).mode & 0o077))
+    const bytes=read(file).text
+    const x=JSON.parse(bytes)
+    const row=normalize(x.checks,x.behavior)
+    need(bytes===encode(i+1,row) && name===filename(i+1,bytes))
+    head=digest(bytes)
+    return row
+  })
+  // A deleted last failure must never turn an earlier pass into the latest
+  // run. A crash between the two durable writes leaves history unavailable.
+  if (rows.length || entries.includes('.checks.json')) {
+    need(!(fs.lstatSync(tail).mode & 0o077))
+    need(read(tail).text===JSON.stringify({count:rows.length,head}))
+  }
+  return (checks,behavior,expected)=>{
+    if (expected!==undefined) need(expected===head)
+    if (!checks.includes('not-run')) {
+      need(rows.length<256)
+      const row=normalize(checks,behavior)
+      const bytes=encode(rows.length+1,row)
+      fs.writeFileSync(path.join(stage,filename(rows.length+1,bytes)),bytes,{flag:'wx',mode:0o600,flush:true})
+      require('./private-files.cjs').syncFolder(stage)
+      rows.push(row)
+      head=digest(bytes)
+      require('./private-files.cjs').writeJson(tail,{count:rows.length,head})
+    }
+    const changed=count>1 && rows.length>1 && rows.at(-1).checks.some((x,i)=>x!==rows.at(-2).checks[i])
+    return {head,changed,runs:rows.map(r=>statuses.find(x=>r.checks.includes(x))),
+      experiments:example?rows.map(r=>r.behavior):[],fileRuns:rows.map(r=>r.checks)}
+  }
+}
 function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair}, recovering) {
   const group = Array.isArray(relative)
   const paths = group ? Array.from(relative) : [relative]
@@ -81,7 +140,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
       directory(target)
       need(!(fs.lstatSync(target).mode & 0o077))
     }
-    need(fs.readdirSync(target).length === copies.length+1)
+    need(fs.readdirSync(target).filter(n=>group || n!=='.checks.json' && !/^\.check-[0-9]{3}-[a-f0-9]{64}\.json$/.test(n)).length === copies.length+1)
     for (const name of [...copies,record]) need(!(fs.lstatSync(name).mode & 0o077))
     const saved = copies.map(read)
     need(saved.every((x,i)=>x.text !== originals[i].text) && read(record).text === evidence(saved))
@@ -183,4 +242,4 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
 }
 const select = options => prepare(options,false)
 const recover = options => prepare(options,true)
-module.exports = { select, recover }
+module.exports = { select, recover, checkHistory }

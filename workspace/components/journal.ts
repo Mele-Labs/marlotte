@@ -68,7 +68,7 @@ export type JournalView =
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
-      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
+      localChange?: PilotReview & { files?: PilotReview[]; behavior?: ExampleRun | null; experiments?: ExampleRun[]; fileRuns?: PilotReview['check'][][]; changed?: boolean; ticket?: string; runs?: PilotReview['check'][]; replay?: string; voyage: string; step: string; entry: string; revision: number }
       earlier?: Earlier[]
       decisions: Decision[]
       decided: Ruling[]
@@ -943,11 +943,16 @@ function exampleHTML(c: NonNullable<Ready['localChange']>) {
 
 function proposalHTML(c: NonNullable<Ready['localChange']>) {
   if (!c.files) return pilotReviewHTML(c)
-  const state = (f:PilotReview) => f.check==='passed' ? 'Syntax passed' : f.check==='failed' ? 'Syntax failed' :
-    f.check==='unavailable' ? 'Check unavailable' : 'Unchecked'
+  const state = (f:PilotReview,i:number) => {
+    const last = c.fileRuns?.at(-1)?.[i]
+    const saved = f.check==='not-run' && last
+    const value = saved || f.check
+    return (saved?'Saved · ':'') + (value==='passed' ? 'Syntax passed' : value==='failed' ? 'Syntax failed' :
+      value==='unavailable' ? 'Check unavailable' : 'Unchecked')
+  }
   return '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' files · Local copy' : ' proposed changes') +
-    '</h2>' + c.files.map(f=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
-      (c.copy==='saved' ? ' · '+state(f) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
+    '</h2>' + c.files.map((f,i)=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
+      (c.copy==='saved' ? ' · '+state(f,i) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
 }
 
 function repeatSyntax(c: NonNullable<Ready['localChange']>) {
@@ -957,15 +962,20 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   const report = (x:PilotReview['check'],i:number) => {
     const test = c.experiments?.[i]
     const status = test===null ? 'Unavailable' : !test || test==='skipped' ? 'Skipped' : score(test.after)+' passed'
-    return '<li>' + (combined ? 'Syntax · '+e(labels[x])+'<br>Visibility · '+status : e(labels[x])) + '</li>'
+    const problems = c.files?.flatMap((f,j)=>{
+      const value=c.fileRuns?.[i]?.[j]
+      return value && value!=='passed' ? ['<br>'+e(f.relative)+' · '+e(labels[value])] : []
+    }).join('') ?? ''
+    return '<li>' + (combined ? 'Syntax · '+e(labels[x])+'<br>Visibility · '+status : e(labels[x])) + problems + '</li>'
   }
-  const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>'+(combined?'Check history · ':'Previous syntax checks · ') + c.runs.length +
+  const previous = c.runs.length > 1 || ((c.replay === 'expired' || c.check==='not-run') && c.runs.length) ? '<details><summary>'+(combined?'Check history · ':'Previous syntax checks · ') + c.runs.length +
     '</summary><ol>' + c.runs.map(report).join('') + '</ol></details>' : ''
   const prior = c.experiments?.at(-2)
   function comparison() {
     if (c.replay === 'pending') return 'Waiting for the local check…'
     if (c.replay === 'expired') return 'Can’t confirm the saved inputs. Reopen the review.'
     if (c.replay === 'skipped') return 'Skipped. No new result.'
+    if (c.check==='not-run' && c.runs?.length) return 'Saved results only. No new checks ran.'
     if (!c.runs || c.runs.length < 2) return ''
     if (c.changed) return 'File results changed.'
     const sameSyntax = c.runs.at(-1) === c.runs.at(-2)

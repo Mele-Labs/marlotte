@@ -308,7 +308,7 @@ console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'ap
   assert.equal(await b.click(2),true)
   assert.ok(dialogs.slice(n).includes('Review check'))
   assert.equal(dialogs.at(-1),'Check once')
-  assert.deepEqual(b.read().runs,['passed'])
+  assert.deepEqual(b.read().runs,Array(4).fill('passed'))
   assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
   assert.equal(fs.readFileSync(file,'utf8'),original)
   const {promise,resolve}=Promise.withResolvers()
