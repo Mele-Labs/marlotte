@@ -117,7 +117,12 @@ function splitter(max = MAX_LINE) {
           if (piece.length) { parts.push(piece); size += piece.length }
           return { lines, state }
         }
-        const line = Buffer.concat([...parts, piece]).toString('utf8').replace(/\r$/, '')
+        const bytes = Buffer.concat([...parts, piece])
+        if (!require('node:buffer').isUtf8(bytes)) {
+          parts = []; size = 0; state = 'malformed'
+          return { lines, state }
+        }
+        const line = bytes.toString('utf8').replace(/\r$/, '')
         parts = []; size = 0
         if (line.trim()) lines.push(line)
         buf = buf.subarray(end + 1)
@@ -293,10 +298,30 @@ function result(x) {
 
 // One line of stdout as the view model sees it. Stateless; `session()` adds
 // the rules that need memory.
+// Like the private account parser, compare the number of JSON member
+// separators with the members that survived parsing. Arrays are valid here,
+// but their indexes are not JSON members. Escaped aliases count as duplicates.
+// Walk iteratively to handle deeply nested rows.
+function uniqueMembers(line, row) {
+  let members = 0
+  const left = [row]
+  while (left.length) {
+    const value = left.pop()
+    if (!value || typeof value !== 'object') continue
+    if (!Array.isArray(value)) members += Object.keys(value).length
+    for (const item of Object.values(value)) left.push(item)
+  }
+  const separators = line.replace(/"(?:[^"\\]|\\.)*"/g, '').match(/:/g)
+  return members === (separators?.length ?? 0)
+}
+
 function project(line) { return decode(line) }
 function decode(line, finals, validateInit) {
   let x
-  try { x = JSON.parse(line) } catch { return unsupported('malformed') }
+  try {
+    x = JSON.parse(line)
+    if (!uniqueMembers(line, x)) return unsupported('ambiguous')
+  } catch { return unsupported('malformed') }
   if (!object(x)) return unsupported('not-object')
   const type = label(x.type)
   if (x.type === 'system' && x.subtype === 'init') {
@@ -415,6 +440,7 @@ function session(max = MAX_LINE, expect, validateInit) {
   let started, refused, interrupts = 0, interrupting = false
   const refuse = reason => { refused = reason; pending.clear(); return { kind: 'refused', reason } }
   function accept(e) {
+    if (e.kind === 'unsupported' && e.reason === 'ambiguous') return [refuse('ambiguous')]
     if (e.kind === 'unsupported' && e.reason === 'isolation') return [refuse('isolation')]
     if (e.kind === 'unsupported' && e.reason === 'init-shape') return [refuse('init')]
     const asks = e.kind === 'permission' || e.type === 'control_request'
@@ -491,7 +517,7 @@ function session(max = MAX_LINE, expect, validateInit) {
         out.push(...accept(decode(l, finals, checkInit)))
         if (refused) return out
       }
-      if (state === 'oversized') out.push(refuse('oversized'))
+      if (state !== 'ok') out.push(refuse(state))
       return out
     },
     answer(request, behavior) {
@@ -533,4 +559,4 @@ function session(max = MAX_LINE, expect, validateInit) {
   }
 }
 
-module.exports = { MAX_LINE, PREVIEW, SUBJECT, TOOLS, shown, splitter, project, preview, encodeUser, encodePermission, encodeDecline, encodeInterrupt, session }
+module.exports = { MAX_LINE, PREVIEW, SUBJECT, TOOLS, shown, splitter, uniqueMembers, project, preview, encodeUser, encodePermission, encodeDecline, encodeInterrupt, session }

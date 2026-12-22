@@ -555,3 +555,35 @@ test('a tool_result carries error only when is_error is a boolean', () => {
   const [u] = s.push(JSON.stringify({ type: 'user', message: { content: sent.map((is_error, i) => ({ type: 'tool_result', tool_use_id: `tu-${i}`, content: '', is_error })) } }) + '\n')
   assert.deepEqual(u.blocks.map(b => ('error' in b ? b.error : 'none')), [true, false, 'none', 'none', 'none', 'none', 'none', 'none', 'none'])
 })
+
+test('ambiguous protocol fields cannot reach a permission card or terminal answer', () => {
+  const rows = lines(fixture('turn'))
+  const init = rows[0]
+  const card = rows.find(l => JSON.parse(l).type === 'control_request')
+  const result = rows.find(l => JSON.parse(l).type === 'result')
+  for (const [line,key,extra] of [
+    [init,'permissionMode','"permissionMode":"bypassPermissions",'],
+    [card,'command','"co\\u006dmand":"different",'],
+    [result,'is_error','"is_error":true,'],
+  ]) {
+    const changed = line.replace('"'+key+'":',extra+'"'+key+'":')
+    assert.notEqual(changed,line)
+    const s = fm.session()
+    if (line !== init) assert.deepEqual(kinds(s.push(init+'\n')),['init'])
+    assert.deepEqual(s.push(changed+'\n'),[{kind:'refused',reason:'ambiguous'}])
+    assert.deepEqual(s.pending,[])
+    assert.deepEqual(s.push(result+'\n'),[])
+  }
+})
+
+test('invalid UTF-8 in a command refuses the turn before a card can be answered', () => {
+  const rows = lines(fixture('turn'))
+  const card = Buffer.from(rows.find(l => JSON.parse(l).type === 'control_request')+'\n')
+  const i = card.indexOf('git status')
+  assert.ok(i>0)
+  card[i] = 255
+  const s = fm.session()
+  assert.deepEqual(kinds(s.push(rows[0]+'\n')),['init'])
+  assert.deepEqual(s.push(card),[{kind:'refused',reason:'malformed'}])
+  assert.deepEqual(s.pending,[])
+})
