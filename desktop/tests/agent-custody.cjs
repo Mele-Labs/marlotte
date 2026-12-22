@@ -134,3 +134,31 @@ test('uncertain synthetic Claude drain blocks Codex on a separate host and resta
   assert.equal(restart(dir,anchor,digest),'held')
   assert.deepEqual(fs.readFileSync(path.join(dir,'held')), held)
 })
+
+test('account probes reject overlapping provider and custody directories before launch', async () => {
+  const {dir,anchor,make,root} = lab()
+  const {custody,digest} = bootstrapCustody(dir,anchor)
+  const hash = value => createHash('sha256').update(value).digest('hex')
+  const script = '#!/bin/sh\necho called > "$HOME/calls"\nexit 7\n'
+  const image = {path:path.join(root,'probe'),digest:hash(script)}
+  fs.writeFileSync(image.path,script,{flag:'wx',mode:0o700})
+  const profile = p => ({home:make(p),config:make(p+'-config'),work:make(p+'-work'),
+    identity:hash(p),tenantDigest:hash(p+'-tenant'),imageDigest:image.digest})
+  const claude = profile('claude'), codex = profile('codex')
+  const nested = make('claude/subfolder')
+  for (const [first,second] of [
+    [claude,{...codex,config:claude.home}],
+    [{...claude,home:codex.config},codex],
+    [claude,{...codex,work:nested}],
+    [{...claude,config:nested},codex],
+    [{...claude,config:path.dirname(anchor)},codex],
+    [{...claude,home:make('host/inside')},codex],
+    [{...claude,home:path.dirname(dir)},codex],
+  ]) {
+    const host = attendedAccounts({claude:first,codex:second},custody)
+    const check = createAgentConnection(host.open('claude',image))
+    assert.equal((await check.check()).status,'unknown')
+    assert(!fs.existsSync(path.join(first.home,'calls')), 'overlapping profile reached probe')
+    assert.equal(restart(dir,anchor,digest),'ready')
+  }
+})

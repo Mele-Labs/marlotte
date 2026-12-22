@@ -6,6 +6,7 @@
 const { spawn } = require('node:child_process')
 const { randomUUID, createHash } = require('node:crypto')
 const fs = require('node:fs')
+const { dirname } = require('node:path')
 const { parseAccount, validateCodexInit } = require('./agent-connection.cjs')
 const { claimProbe } = require('./agent-custody.cjs')
 const { matchesImage } = require('./agent-accounts.cjs')
@@ -19,6 +20,26 @@ function isolated(dir) {
     st.uid === process.getuid() && !(st.mode & 0o077))
   return [st.dev, st.ino].join(':')
 }
+// Check every enrolled root, including the independent receipt directory.
+// Directory identities also catch aliases on case-insensitive volumes.
+function separateRoots(bindings, anchor) {
+  const roots = [anchor.dir]
+  if (anchor.anchorPath !== undefined) roots.push(dirname(anchor.anchorPath))
+  for (const {profile, valid} of bindings.values()) {
+    requireBound(valid())
+    roots.push(profile.home, profile.work, profile.config)
+  }
+  const ids = new Set(roots.map(isolated))
+  requireBound(ids.size === roots.length)
+  for (const root of roots) {
+    for (let parent = dirname(root); ; parent = dirname(parent)) {
+      const {dev, ino} = fs.statSync(parent)
+      requireBound(!ids.has([dev, ino].join(':')))
+      if (parent === dirname(parent)) break
+    }
+  }
+}
+
 function tenant(provider, value) {
   return createHash('sha256').update(provider + '\0' + JSON.stringify(value)).digest('hex')
 }
@@ -164,13 +185,7 @@ function attendedAccounts(profiles, custody) {
           requireBound(imageDigest === pin.digest && matchesImage(pin) && valid() &&
             !fs.readdirSync(profile.work).length)
           requireBound(!occupied)
-          // Custody must be outside every provider-controlled directory.
-          for (const {profile:p} of bindings.values()) {
-            for (const dir of [p.home,p.work,p.config]) {
-              requireBound(typeof anchor.dir === 'string' && anchor.dir !== dir &&
-                !anchor.dir.startsWith(dir + '/') && !dir.startsWith(anchor.dir + '/'))
-            }
-          }
+          separateRoots(bindings, anchor)
           const release = claimProbe(anchor)
           occupied = true
           const {code, stdout} = await exchange(request,profile,pin, () => {
