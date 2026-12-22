@@ -86,6 +86,9 @@ pub struct CallHolder {
     /// every call acts as its role. Else the call is asserted, as MARLOTTE_CALLER. Not with --caller.
     #[arg(long, value_name = "FILE")]
     binding: Option<PathBuf>,
+    /// Require an already running Engine and this exact role binding before sending.
+    #[arg(long, value_name = "ID")]
+    expect_binding: Option<String>,
 }
 
 /// The client `marlotte call` sends with: the role's token, when a binding file is named, or else an asserted
@@ -93,6 +96,20 @@ pub struct CallHolder {
 /// retry across the switch would land in another caller's idempotency keys and record twice.
 pub async fn for_call(ctx: &Ctx, holder: CallHolder) -> Result<EngineClient, Failure> {
     match binding_file(Holder { binding: holder.binding }) {
+        Some(named) if holder.expect_binding.is_some() => {
+            // Use the same token in memory for both calls. A later replacement
+            // invalidates this client instead of changing who makes the write.
+            let client = ctx.client()?.with_binding_token(binding_token(ctx, &named)?);
+            let reply = client.call(Call::of::<CrewRoles>(&ListRoles { scope: None, presets: None })).await?;
+            if !reply.ok {
+                return Err(given_away(Failure::Reply(Box::new(reply))));
+            }
+            if reply.receipt.caller.binding != holder.expect_binding {
+                return Err(Failure::Rejected(ended_error()));
+            }
+            Ok(client)
+        }
+        None if holder.expect_binding.is_some() => Err(Failure::Usage("--expect-binding requires a binding file.".into())),
         Some(named) => as_binding(ctx, &named).await,
         None => ctx.connect().await,
     }
@@ -376,6 +393,11 @@ async fn as_holder(ctx: &Ctx, holder: Holder) -> Result<EngineClient, Failure> {
 }
 
 async fn as_binding(ctx: &Ctx, named: &Named) -> Result<EngineClient, Failure> {
+    let token = binding_token(ctx, named)?;
+    Ok(ctx.connect().await?.with_binding_token(token))
+}
+
+fn binding_token(ctx: &Ctx, named: &Named) -> Result<String, Failure> {
     if ctx.caller.is_some() {
         return Err(Failure::Usage(format!(
             "--caller can't be used with a binding: {} names a token file, so the call acts as its role. Leave out --caller, or unset {BINDING_FILE_ENV}.",
@@ -384,8 +406,7 @@ async fn as_binding(ctx: &Ctx, named: &Named) -> Result<EngineClient, Failure> {
     }
     outside_provider_stores(&named.path)?;
     let checked = check_binding_path(ctx.client()?.home(), &named.path)?;
-    let token = token(named, checked)?;
-    Ok(ctx.connect().await?.with_binding_token(token))
+    token(named, checked)
 }
 
 /// Sends a call, saying in plain words when the token's role went to another session.
