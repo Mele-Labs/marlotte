@@ -312,7 +312,7 @@ function oldestAsk(v, brief) {
 
 // Only main sees this evidence. A readable journal may combine two reads
 // that raced a write. Such a projection cannot authorize a review.
-const consistent = new WeakSet()
+const consistent = new WeakMap()
 async function observe(binding, check, chosen) {
   if (chosen === undefined) chosen = (await choose(binding)).chosen
   if (!chosen) return { state: 'empty' }
@@ -338,7 +338,7 @@ async function observe(binding, check, chosen) {
       if (candidates.length === 1 && candidates[0].entry === a.entry &&
           candidates[0].holder?.role === a.holder.role && candidates[0].last_kind === 'assignment' &&
           !a.checks.length && !brief.handbacks.some(h=>h.assignment === a.entry))
-        consistent.add(a)
+        consistent.set(a,all.find(x=>x.id === a.entry && x.kind === 'assignment')?.body)
     }
   }
   return result
@@ -388,7 +388,7 @@ async function open(pkg, handle, broadcast, options = {}) {
     if (!closed) broadcast('voyage-changed')
   }
   function revalidate() {
-    if (pinned && !pinned.current()) release()
+    if (pinned && (!pinned.current() || (pinned.workspace && !pinned.workspace()))) release()
     if (preview && !preview.matches()) clearPreview()
   }
   function release() {
@@ -427,7 +427,19 @@ async function open(pkg, handle, broadcast, options = {}) {
       signal?.addEventListener('abort',clearPreview,{once:true})
       broadcast('voyage-changed')
     }
-    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current, present,
+    function watchWorkspace(check) {
+      need(current() && pinned?.controller === controller && !pinned.workspace && typeof check === 'function')
+      pinned.workspace = check
+    }
+    function workspace() {
+      need(current() && cfg.crew && cfg.repo && cfg.state)
+      const a = view.steps.find(row=>row.id === step).assignment
+      const recorded = consistent.get(a)
+      need(recorded && recorded.step === step && recorded.holder.role === role)
+      const {worktree,baseline,branch} = recorded
+      return {config:{...cfg.crew,home:cfg.home,repo:cfg.repo,state:cfg.state},worktree,baseline,branch}
+    }
+    return Object.freeze({key, voyage:view.voyage.slug, step, entry, role, current, present, workspace, watchWorkspace,
       signal:controller.signal, release() { if (pinned?.controller === controller) release() }})
   }
 
@@ -494,6 +506,7 @@ async function open(pkg, handle, broadcast, options = {}) {
   }
 
   handle('operator-read', sender => {
+    revalidate()
     if (!view) return view
     const journal = sitting && view.state === 'ready'
       ? { ...view, sitting: sitting.view(view.voyage.slug) } : view

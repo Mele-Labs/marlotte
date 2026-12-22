@@ -1075,11 +1075,17 @@ test('switching the observed assignment while a review is open aborts a late All
   assert.deepEqual(fs.readdirSync(stage),[])
   assert.equal(fs.readFileSync(join(root,relative),'utf8'),'const first = 1')
   assert.throws(()=>assignmentReview(port,choice,options))
-  for (const mode of ['signal','lease','refresh']) {
+  const locks = join(base,'pilot-locks')
+  fs.mkdirSync(locks,{mode:0o700})
+  for (const mode of ['signal','lease','refresh','lock-read','lock-refresh']) {
     const lease = new AbortController()
     let active = true
     const expiring = assignmentReview(port,{...choice,entry:replacement.id},
-      {...options,current:()=>active,signal:lease.signal})
+      {...options,current:()=>active,signal:lease.signal},mode.startsWith('lock-') ? pin=>{
+        const lock=require('../crew-supervisor.cjs').reserveWorktree(locks,'engineer',root)
+        pin.signal.addEventListener('abort',lock.close,{once:true})
+        return {root,stage,current:()=>pin.current() && lock.current()}
+      } : undefined)
     let dialogs = 0
     const draft = await expiring.pick(connector.session({isolatedWorktree:cwd}),pick,async ()=>{dialogs++;return {response:1}})
     const tag = JSON.parse(JSON.parse(draft.line).message.content[0].text.split('\n')[1]).id
@@ -1087,7 +1093,12 @@ test('switching the observed assignment while a review is open aborts a late All
     const end = draft.close({code:0,signal:null})
     assert.equal(handlers['operator-read'](parent.webContents).journal.localChange.copy,'proposed')
     if (mode === 'signal') lease.abort()
+    else if (mode.startsWith('lock-')) fs.unlinkSync(join(locks,'engineer.lock'))
     else active = false
+    if (mode==='lock-refresh') {
+      await port.refresh()
+      assert.deepEqual(await Promise.race([end, new Promise(resolve=>setImmediate(()=>resolve(null)))]),{status:'denied'})
+    }
     assert.equal(handlers['operator-read'](parent.webContents).journal.localChange,undefined)
     if (mode === 'refresh') await port.refresh()
     else assert.equal(expiring.decisionItem().click(null,parent),false)

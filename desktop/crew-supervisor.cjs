@@ -467,20 +467,20 @@ function swap(file, text, mode) {
 
 // Returns the body this holder wrote, or throws Refused('locked'),
 // Refused('lock-unreadable') or Refused('host-dir').
-function acquire(file, fields) {
+function acquire(file, fields, reclaim = () => true) {
   const body = { pid: process.pid, start: started(process.pid), nonce: randomUUID(), ...fields }
   for (let attempt = 0; attempt < 3; attempt++) {
     try { if (place(file, body)) return body } catch { throw new Refused('host-dir') }
     const held = readLock(file)
     if (held === null) continue
-    if (hostAlive(held) || groupAlive(held.pgid)) throw new Refused('locked')
+    if (!reclaim(held) || hostAlive(held) || groupAlive(held.pgid)) throw new Refused('locked')
     // Stale. Move it aside under our own name, so only one host reclaims it,
     // and check it is still the lock judged stale before removing it.
     const aside = `${file}.${body.nonce}.stale`
     try { fs.renameSync(file, aside) } catch { continue }
     let moved
     try { moved = readLock(aside) } catch { moved = null }
-    if (moved && moved.nonce === held.nonce) { fs.unlinkSync(aside); continue }
+    if (moved && moved.nonce === held.nonce && reclaim(moved)) { fs.unlinkSync(aside); continue }
     // Another host's fresh lock: put it back unless a third has one now.
     try { fs.linkSync(aside, file) } catch { /* a third holds it */ }
     fs.unlinkSync(aside)
@@ -503,6 +503,45 @@ function crossCheck(dir, own, body) {
     if (held.worktree === body.worktree) throw new Refused('worktree-in-use')
     if (held.bindingFile === body.bindingFile) throw new Refused('locked')
   }
+}
+
+// Cooperate with normal role starts, without taking a token or starting
+// a child. The host verifies the enrolled tree before and after acquisition.
+// Unknown ownership is never reclaimed by this read-only reservation.
+function reserveWorktree(hostDir, role, worktree) {
+  const name = role + '.lock'
+  need(LOCK_NAME.test(name) && ownedPrivateDir(hostDir) && fs.realpathSync(hostDir) === hostDir, 'host-dir')
+  const file = join(hostDir,name)
+  let prior
+  const body = acquire(file,{role,hostDir,worktree,purpose:'source-review'},held=>{
+    prior ??= held
+    return held.purpose === 'source-review' && held.hostDir === hostDir && held.role === role &&
+      held.worktree === worktree && held.pgid === undefined && held.nonce === prior.nonce &&
+      held.pid === prior.pid && held.start === prior.start
+  })
+  let closed = false
+  const close = () => {
+    if (closed) return
+    closed = true
+    release(file,body.nonce)
+  }
+  function current() {
+    if (closed) return false
+    try {
+      const found = readLock(file)
+      return found?.nonce === body.nonce && found.pid === body.pid && found.worktree === worktree
+    } catch { return false }
+  }
+  try {
+    for (const n of fs.readdirSync(hostDir)) {
+      if (n === name || !LOCK_NAME.test(n)) continue
+      const held = readLock(join(hostDir,n))
+      if (held && (hostAlive(held) || groupAlive(held.pgid)))
+        need(typeof held.worktree === 'string' && held.worktree !== worktree, 'worktree-in-use')
+    }
+    need(current(),'locked')
+    return Object.freeze({current,close})
+  } catch (error) { close(); throw error }
 }
 
 // Replaces this holder's lock with body.
@@ -1187,4 +1226,4 @@ function supervisor(options) {
   }
 }
 
-module.exports = { INHERIT, GRACE, BRIEFING, supervisor, preflight, redact, Refused, need, readSmall, ownedPrivateDir }
+module.exports = { reserveWorktree, INHERIT, GRACE, BRIEFING, supervisor, preflight, redact, Refused, need, readSmall, ownedPrivateDir }

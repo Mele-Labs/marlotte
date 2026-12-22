@@ -27,7 +27,9 @@ function pilotTurn(options, stream, show) {
     line,
     stop() { stopped = true; cancel.abort() },
     push(bytes) {
-      need(!ended && valid() && Buffer.isBuffer(bytes))
+      // Buffering is inert. Recheck Git at close before interpreting the
+      // answer, instead of spawning Git once per stdout chunk.
+      need(!ended && !stopped && !signal.aborted && Buffer.isBuffer(bytes))
       for (const event of stream.push(bytes)) {
         if (event.kind === 'refused') stopped = true
         if (event.kind === 'result') terminal = event
@@ -49,7 +51,7 @@ function pilotTurn(options, stream, show) {
 }
 // The host chooses the assignment from the current journal, independently of
 // any text returned by a worker. A fresh pin is required after a restart.
-function assignmentReview(journal, {step,entry,role}, options) {
+function assignmentReview(journal, {step,entry,role}, options, reserve) {
   const {current,signal} = options
   need(signal instanceof AbortSignal)
   const valid = () => {
@@ -59,12 +61,18 @@ function assignmentReview(journal, {step,entry,role}, options) {
   need(valid())
   const pin = journal.pinAssignment(step,entry,role,valid)
   signal?.addEventListener('abort',pin.release,{once:true,signal:pin.signal})
-  const bound = {...options,assignmentKey:pin.key,signal:pin.signal,
+  let workspace
+  try {
+    workspace = reserve?.(pin)
+    if (workspace) pin.watchWorkspace(workspace.current)
+  }
+  catch (error) { pin.release(); throw error }
+  const bound = {...options,...(workspace ? {root:workspace.root,stage:workspace.stage} : {}),assignmentKey:pin.key,signal:pin.signal,
     present:change=>{
       if (pin.current())
         pin.present(options.parent.webContents,change,signal)
     },
-    current:pin.current}
+    current:workspace ? workspace.current : pin.current}
   // A menu click can request the native decision sheet, never approve it.
   // Pending text belongs to this pin only, even when the owner declines.
   let pending
@@ -103,7 +111,10 @@ function assignmentReview(journal, {step,entry,role}, options) {
   function start(opts,stream,show) {
     const turn = pilotTurn(opts,stream,show)
     return Object.freeze({
-      line:turn.line,
+      get line() {
+        if (!bound.current()) { pin.release(); need(false) }
+        return turn.line
+      },
       push(bytes) {
         try { if (turn.push(bytes)) return true }
         catch (error) { pin.release(); throw error }
@@ -119,7 +130,14 @@ function assignmentReview(journal, {step,entry,role}, options) {
       label:'Review proposed change…',
       click:(_item,parent)=>requestDecision(parent),
     }),
-    resume:show=>once(()=>finish(()=>reopen(bound,show).resume())),
+    resume:(show,showPicker)=>once(()=>finish(async ()=>{
+      if (!workspace) return reopen(bound,show).resume()
+      const chosen = await require('./pilot-select.cjs').chooseSource({
+        parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal
+      },showPicker)
+      if (!chosen || !bound.current()) return {status:'denied'}
+      return reopen({...bound,relative:chosen.relative},show).resume()
+    })),
     // Pin before opening the picker. Only main supplies the parent and
     // the exclusive workspace root. A late selection cannot restart work.
     pick:(stream,showPicker,show)=>once(async ()=>{
@@ -136,4 +154,9 @@ function assignmentReview(journal, {step,entry,role}, options) {
     }),
   })
 }
-module.exports = { pilotTurn, assignmentReview }
+// Trusted main's rehearsal entry. Source and stage cannot be supplied by
+// a renderer, the task or the caller. Recovery requires another file choice.
+function enrolledReview(journal, choice, {parent,current,signal,task}) {
+  return assignmentReview(journal,choice,{parent,current,signal,task},require('./pilot-workspace.cjs').reserve)
+}
+module.exports = { pilotTurn, assignmentReview, enrolledReview }
