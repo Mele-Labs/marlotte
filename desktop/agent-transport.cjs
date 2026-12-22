@@ -193,16 +193,16 @@ function attendedAccounts(profiles, custody) {
             occupied = false
           })
           const actual = parseAccount(provider,stdout,code)
-          requireBound(valid() && !request.signal.aborted)
-          // Correlate the negative observation with the original request.
-          // No principal or tenant was established. Legacy unscoped replies
-          // cannot identify the profile checked here.
-          if (!codex && actual === null) {
-            requireBound(JSON.parse(stdout).configDirectory === profile.config)
-            return {provider,session,identity,nonce:request.nonce,code,stdout}
+          // The correct account can exist in more than one profile.
+          // Require the enrolled root even on a successful sign-in.
+          requireBound(!request.signal.aborted && matchesImage(pin))
+          separateRoots(bindings, anchor)
+          const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)
+          if (!codex) {
+            requireBound(response.configDirectory === profile.config)
+            if (actual === null) return {provider,session,identity,nonce:request.nonce,code,stdout}
           }
           requireBound(actual === identity)
-          const response = codex ? JSON.parse(stdout.toString().split('\n')[1]).result : JSON.parse(stdout)
           const context = codex ? [response.userId,response.account.workspaceName] : [response.orgId]
           requireBound(tenant(provider,context) === tenantDigest)
           return {provider,session,identity:actual,nonce:request.nonce,code,stdout}

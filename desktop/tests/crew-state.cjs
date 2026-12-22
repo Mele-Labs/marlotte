@@ -246,7 +246,7 @@ test('a malformed outcome cannot discard a pending subject even when its intent 
   assert.equal(fs.existsSync(file+'.pending'),false)
 })
 
-test('only an explicit Resume can reconcile an interrupted launch and only on ESRCH', async t => {
+for (const pinned of [false,true]) test('only explicit Resume reconciles an interrupted launch on ESRCH, pinned=' + pinned, async t => {
   const { config } = fixture(t)
   const { connect } = require('../crew-runtime.cjs')
   const saved = { ship: config.ship, role: 'engineer', holder: { binding: 'bd_one', epoch: 1 } }
@@ -261,7 +261,7 @@ test('only an explicit Resume can reconcile an interrupted launch and only on ES
       return { group, cancel() { seen.push('cancel') }, async confirmExit() { seen.push('confirm'); return receipt } }
     },
     async prepare() { seen.push('prepare'); throw Error('stop at native verification') },
-  })
+  }, undefined, pinned ? { checkPlan(){} } : undefined)
   t.mock.method(process, 'kill', (pid, signal) => {
     assert.equal(pid,-123)
     assert.equal(signal,0)
@@ -276,7 +276,7 @@ test('only an explicit Resume can reconcile an interrupted launch and only on ES
     assert.deepEqual(seen,expected)
     seen = []
   }
-  await attempt(['prepare'],{...input,resume:false,saved:undefined})
+  await attempt(pinned ? [] : ['prepare'],{...input,resume:false,saved:undefined})
   await attempt(['probe','check','cancel'])
   error='EPERM'
   await attempt(['probe','check','cancel'])
@@ -287,7 +287,7 @@ test('only an explicit Resume can reconcile an interrupted launch and only on ES
   await attempt(['probe','cancel'],{...input,explicitResume:false})
   await attempt(['probe','check','confirm','cancel'])
   receipt='rc_one'
-  await attempt(['probe','check','confirm','cancel','prepare'])
+  await attempt(['probe','check','confirm','cancel',...(pinned ? [] : ['prepare'])])
   await runtime.stop()
 })
 
@@ -384,3 +384,30 @@ for (const name of ['claim-attempts-v1-demo', 'thread-posts-v1-demo']) {
     assert.throws(() => verify(config))
   })
 }
+
+test('a pinned package and account claims cannot authorize a provider process or reserve a live launch', async t => {
+  const { config } = fixture(t)
+  const { connect } = require('../crew-runtime.cjs')
+  const journal = { ...config, crew: config }
+  let preparations=0, launches=0
+  const native={matches:()=>true,prepare(){ preparations++; throw Error('no provider') }}
+  const claims={status:'connected',subscriptionType:'max',extraUsageEnabled:false,approved:true}
+  const input={ship:config.ship,role:'first-mate',provider:'Anthropic',harness:'Claude Code',
+    label:'Marlotte on this Mac',resume:false,move:false,...claims}
+  for (const offlineReview of [false,undefined,'true',1]) {
+    const runtime=connect(journal,native,undefined,{...claims,offlineReview,checkPlan(){},checkLaunch(){ launches++ }})
+    await assert.rejects(runtime.hosting.prepare(input),/Hosting unavailable/)
+    assert.equal(runtime.hosting.checkLaunch(),false)
+    await runtime.stop()
+  }
+  assert.equal(preparations,0)
+  assert.equal(launches,0)
+  const unsealed=connect(journal,native)
+  assert.equal(unsealed.hosting.checkLaunch(),false)
+  await unsealed.stop()
+  const rehearsal=connect(journal,native,undefined,{offlineReview:true,checkPlan(){},checkLaunch(){ launches++ }})
+  assert.equal(rehearsal.hosting.checkLaunch(),true)
+  assert.equal(launches,1)
+  await rehearsal.stop()
+  assert.equal(rehearsal.hosting.checkLaunch(),false)
+})

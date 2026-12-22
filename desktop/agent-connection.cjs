@@ -83,17 +83,19 @@ function codex(raw, code) {
 function claude(raw, code) {
   const value = object(raw)
   const base = ['loggedIn', 'authMethod', 'apiProvider']
+  // Unscoped historical frames remain parseable for protocol replay.
+  // The attended transport requires the exact enrolled directory for
+  // both outcomes. A plan name never establishes a billing ceiling.
+  if (Object.hasOwn(value, 'configDirectory')) {
+    base.push('configDirectory', 'projectsDirectory', 'analyticsDisabled',
+      'loginExpiresAt', 'consoleProfileSignInOffered')
+    requireValid(text(value.configDirectory) && value.configDirectory.startsWith('/') &&
+      value.projectsDirectory === value.configDirectory + '/projects' &&
+      typeof value.analyticsDisabled === 'boolean' && value.loginExpiresAt === null &&
+      typeof value.consoleProfileSignInOffered === 'boolean')
+  }
   if (value.loggedIn === false) {
-    // 2.1.351, observed with an empty offline profile. Accept only the
-    // signed-out shape. Transport checks the path against its own pin.
-    if (Object.hasOwn(value, 'configDirectory')) {
-      fields(value, [...base, 'configDirectory', 'projectsDirectory', 'analyticsDisabled',
-        'loginExpiresAt', 'consoleProfileSignInOffered'])
-      requireValid(text(value.configDirectory) && value.configDirectory.startsWith('/') &&
-        value.projectsDirectory === value.configDirectory + '/projects' &&
-        typeof value.analyticsDisabled === 'boolean' && value.loginExpiresAt === null &&
-        typeof value.consoleProfileSignInOffered === 'boolean')
-    } else fields(value, base)
+    fields(value, base)
     requireValid(code === 1 && value.authMethod === 'none' && value.apiProvider === 'firstParty')
     return null
   }

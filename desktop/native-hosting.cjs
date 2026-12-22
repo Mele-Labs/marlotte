@@ -6,7 +6,7 @@ const { presenter } = require('./hosted-prompt.cjs')
 const need = ok => { if (!ok) throw Error('Hosting unavailable') }
 const id = (value, prefix) => typeof value === 'string' && value.startsWith(prefix) && /^[A-Za-z0-9_-]{1,64}$/.test(value.slice(prefix.length))
 
-function nativeHosting({ ship, native, show, onInvalidate, beforeResume }) {
+function nativeHosting({ ship, native, show, onInvalidate, beforeResume, beforeClaim }) {
   need(typeof ship === 'string' && ship && typeof native?.prepare === 'function')
   const sessions = new Map()
   const used = new WeakSet()
@@ -42,6 +42,7 @@ function nativeHosting({ ship, native, show, onInvalidate, beforeResume }) {
         }
         need(!stopped && !state.invalid)
       }
+      beforeClaim?.()
       session = await native.prepare({ ship, role, provider, harness, label, ...(restoring ? { saved } : {}) })
       need(session && !used.has(session))
       used.add(session)

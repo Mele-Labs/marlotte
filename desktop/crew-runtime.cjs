@@ -83,7 +83,13 @@ function connect(journal, native, show = (win, options) => require('electron').d
   const offline = integrity?.offlineReview === true
     ? require('./review-broker.cjs').offlineReviews({ ship, hostDir, mode: 'turns', access(name) { check(); return hosting.threads(name) } })
     : undefined
-  const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, show: display, onInvalidate, beforeResume })
+  const hosting = require('./native-hosting.cjs').nativeHosting({ ship, native, show: display, onInvalidate, beforeResume,
+    // Reconcile a confirmed exit on explicit Resume before gating a new claim.
+    beforeClaim() {
+      check()
+      if (integrity && !offline) throw Error('Provider work is unavailable')
+    },
+  })
   let registry
   function reserve() {
     check()
@@ -219,8 +225,19 @@ function connect(journal, native, show = (win, options) => require('electron').d
     hosting: {
       offline,
       history: require('./crew-history.cjs').crewHistory({ ship, hostDir, check, threads: role => hosting.threads(role) }),
-      prepare(input) { check(); return hosting.prepare(input) },
-      checkLaunch() { check(); integrity?.checkLaunch(); return true },
+      // The signed package proves image identity, not the account,
+      // subscription-only charging or an Engine work grant. Only the
+      // offline rehearsal has a qualified launch path in this build.
+      async prepare(input) {
+        check()
+        return hosting.prepare(input)
+      },
+      checkLaunch() {
+        check()
+        if (!offline || stopped) return false
+        integrity.checkLaunch()
+        return true
+      },
     },
     stop() { stopped = true; offline?.stop(); exchange?.close(); abort?.abort(); roles.stop(); hosting.stop(); return Promise.allSettled([...pending]) },
   }

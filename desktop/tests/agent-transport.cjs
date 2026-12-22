@@ -23,7 +23,7 @@ function fixture(provider, variation = '') {
   const codex = provider === 'codex'
   const login = variation === 'principal' ? 'other@example.invalid' : email
   const out = variation.startsWith('out-')
-  const reportedConfig = variation === 'out-profile' ? home : config
+  const reportedConfig = ['out-profile','wrong-root'].includes(variation) ? home : config
   const account = out ? {
     loggedIn:false, authMethod:'none', apiProvider:'firstParty', analyticsDisabled:false,
     configDirectory:reportedConfig,
@@ -36,7 +36,13 @@ function fixture(provider, variation = '') {
       userId:'sample-user',requiresOpenaiAuth:true },
   } : {
     loggedIn:true,authMethod:'claude.ai',apiProvider:'firstParty',email:login,
-    orgId:'sample-org',orgName:null,subscriptionType:null,
+    orgId:'sample-org',orgName:null,subscriptionType:'max',
+    ...(variation === 'unscoped' ? {} : {
+      configDirectory:reportedConfig, analyticsDisabled:true, consoleProfileSignInOffered:false,
+      projectsDirectory:path.join(variation === 'wrong-projects' ? home : reportedConfig,'projects'),
+      loginExpiresAt:variation === 'unqualified-expiry' ? '2020-01-01T00:00:00Z' : null,
+    }),
+    ...(variation === 'billing-claim' ? {extraUsageEnabled:false} : {}),
   }
   const init = {id:1,result:{userAgent:'fixture',platformFamily:'unix',platformOs:'macos',codexHome:config}}
   const script = [
@@ -63,6 +69,7 @@ function fixture(provider, variation = '') {
       ...(['cancel','timeout'].includes(variation) ? ['wait'] : []),
       ...(variation === 'failure' ? ['exit 7'] : []),
     ] : []),
+    ...(variation === 'changed-image' ? ['echo changed > "$0.new"', 'chmod 700 "$0.new"', 'mv "$0.new" "$0"'] : []),
     variation === 'oversize' ? '/usr/bin/head -c 17000 /dev/zero' : 'echo \'' + JSON.stringify(account) + "'",
     ...(out && variation !== 'out-code' ? ['exit 1'] : []),
   ].join('\n') + '\n'
@@ -127,11 +134,13 @@ for (const provider of ['claude','codex']) {
     const connection = createAgentConnection(enrollment.open(provider,image))
     const r = await connection.check()
     assert.equal(r.status,'connected')
+    assert.ok(require('../agent-readiness.cjs').readiness(r).every(row=>!row.ready))
     assert.deepEqual(Object.keys(r).sort(),['expiresAt','provider','status'])
     assert.equal(connection.disconnect().status,'disconnected')
     assert.equal((await connection.check()).status,'disconnected')
   })
-  for (const failure of ['principal','tenant','oversize','binary','profile',...(provider==='codex'?['bad-hello']:[])]) {
+  for (const failure of ['principal','tenant','oversize','binary','profile','changed-image',...(provider==='codex'?['bad-hello']:
+      ['unscoped','wrong-root','wrong-projects','unqualified-expiry','billing-claim'])]) {
     test(provider + ' holds on ' + failure, async () => {
       const {image,enrollment,profile} = fixture(provider,failure)
       const connection = createAgentConnection(enrollment.open(provider,image))
