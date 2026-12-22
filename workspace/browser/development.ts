@@ -64,7 +64,12 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
       next.innerHTML = html
       const details = next.content.querySelector('details')!
       if (previous?.open && previous.dataset.savedShowing === details.dataset.savedShowing) details.open = true
-      if (!previous?.isEqualNode(details)) saved.replaceChildren(details)
+      const restore = previous?.dataset.savedShowing === details.dataset.savedShowing &&
+        previous?.contains(document.activeElement)
+      if (!previous?.isEqualNode(details)) {
+        saved.replaceChildren(details)
+        if (restore) details.querySelector('summary')?.focus({preventScroll:true})
+      }
       saved.hidden = false
     }
   }

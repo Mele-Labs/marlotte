@@ -1261,7 +1261,7 @@ export function journalHTML(v: JournalView | null): string {
   const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : ''}${e(s.title)}${icon('chev')}</button>
-    <span>${s.assignment ? holder(s.assignment.holder) : 'In progress'}</span>${changeStatus(v,s)}</div>`).join('') : ''
+    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${changeStatus(v,s)}</div>`).join('') : ''
   const requests = needsYou(open.map(card), [...settled.map(card), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))])
   return `<section class="journey" data-journal="ready" tabindex="-1" aria-labelledby="journal-title">
