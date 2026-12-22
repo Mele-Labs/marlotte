@@ -1538,16 +1538,14 @@ mod gated {
             fn limit_to_messages(&self, role: &str) {
                 let registered =
                     self.as_owner("crew.register", json!({"scope":{"ship":"marlotte"},"role":role,"title":role}), &format!("register-{role}"));
-                let rules = self.previewed(&self.claim(role, "unlimited"));
-                assert!(rules.len() > 1, "{rules:?}");
-                for rule in rules.iter().filter(|rule| rule["capability"] != "threads") {
-                    let (capability, scope) = (rule["capability"].as_str().unwrap(), &rule["scope"]);
-                    self.as_owner(
-                        "authority.grant",
-                        json!({"role":registered["role"],"capability":capability,"scope":scope,"mode":"prohibited","reason":"Limit to messaging"}),
-                        &format!("limit-{role}-{capability}-{scope}"),
-                    );
-                }
+                let preview = self.as_owner("authority.preview_messaging_limit", json!({"role":registered["role"]}), "");
+                assert!(preview["pin"].is_string());
+                let confirmed = self.as_owner(
+                    "authority.limit_to_messaging",
+                    json!({"role":registered["role"], "pin":preview["pin"]}),
+                    &format!("limit-{role}"),
+                );
+                assert_eq!(confirmed["first_binding"], preview["proposal"]["after"]);
             }
 
             /// Gives `role` to a new session and returns its token file. Any earlier holder is replaced.

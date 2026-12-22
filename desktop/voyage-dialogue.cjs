@@ -9,7 +9,7 @@ const { dialogueOutbox } = require('./dialogue-outbox.cjs')
 const need = ok => { if (!ok) throw Error('Voyage conversation unavailable') }
 
 async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conversation, workKey,
-  storage, transport, current, roleHistory=false }, makeClient = ownerThreadClient) {
+  storage, transport, current, roleHistory=false }) {
   need([ship, voyage, name].every(x => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,63}$/.test(x)))
   const outbox = dialogueOutbox(storage,{ship,voyage,peer,binding,epoch,workKey,roleHistory})
   need(Number.isSafeInteger(conversation) && typeof workKey === 'string' && workKey.length > 0)
@@ -35,7 +35,7 @@ async function voyageDialogue({ ship, voyage, name, peer, binding, epoch, conver
   const op = 'threads.open'
   const opened = ownerResult(null, await call({op,v:1,idempotency_key:outbox.openKey,
     input:{scope,with:[{ship,role:name}],subject:'Voyage conversation'}}), op)
-  const client = makeClient({ ...scope, peer, thread:opened.thread, transport:call,
+  const client = ownerThreadClient({ ...scope, peer, thread:opened.thread, transport:call,
     expected:{role:name,binding,epoch} })
   await client.attach()
   const thread = opened.thread

@@ -1,12 +1,8 @@
 'use strict'
 const assert = require('node:assert/strict')
 const { createInterface } = require('node:readline')
-const { voyageDialogue: openDialogue } = require('../../voyage-dialogue.cjs')
+const { voyageDialogue } = require('../../voyage-dialogue.cjs')
 const guarded = process.env.GUARDED_COMPOSER === '1'
-// Only the older CLI Pair fixture lacks the test-only guarded operation.
-// Keep exercising that baseline with an explicit unguarded test client.
-const baseline = ({expected,...options}) => require('../../thread-delivery.cjs').ownerThreadClient(options)
-const voyageDialogue = config => openDialogue(config,guarded ? undefined : baseline)
 const lines = createInterface({input:process.stdin})
 const incoming = lines[Symbol.asyncIterator]()
 const step = process.argv[2]
@@ -15,13 +11,13 @@ const seat = JSON.parse(process.argv[3])
 const timeout = setTimeout(() => process.exit(2), 15000)
 
 async function transport(request) {
-  if (step === 'interrupted' && request.op === 'threads.post') {
+  if (step === 'interrupted' && request.op === 'threads.post_to_holder') {
     // Exit between the durable reservation and the first byte of dispatch.
     process.exit(0)
   }
   process.stdout.write(JSON.stringify(request)+'\n')
   const reply = JSON.parse((await incoming.next()).value)
-  if (['threads.post','threads.post_to_holder'].includes(request.op) && step !== 'competing' && step !== 'replacement' && step !== 'exchange') throw Error('Lost confirmation')
+  if (request.op === 'threads.post_to_holder' && step !== 'competing' && step !== 'replacement' && step !== 'exchange') throw Error('Lost confirmation')
   return reply
 }
 

@@ -100,8 +100,8 @@ fn owner_exchange(interrupt: bool, competing: bool) {
         for line in BufReader::new(child.stdout.take().unwrap()).lines() {
             let request = json_of(&line.unwrap());
             let op = request["op"].as_str().unwrap();
-            assert!(matches!(op, "crew.roles" | "threads.open" | "threads.list" | "threads.post" | "threads.read"));
-            if op == "threads.post" {
+            assert!(matches!(op, "crew.roles" | "threads.open" | "threads.list" | "threads.post_to_holder" | "threads.read"));
+            if op == "threads.post_to_holder" {
                 posts += 1;
                 assert!(matches!(step, "send" | "competing"));
             }
