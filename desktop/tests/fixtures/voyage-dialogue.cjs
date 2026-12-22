@@ -53,6 +53,10 @@ async function run() {
     let notify = () => {}, allowed = true, checking = false
     const probe = async request => {
       const reply = await transport(request)
+      // Keep the outcome unknown through shutdown. A lost post receipt
+      // alone now settles immediately via the original key in Electron.
+      if (checking && step === 'send' && request.op === 'threads.read' && request.input.key)
+        throw Error('Lookup unavailable until restart')
       if (checking && step === 'revoked' && request.op === 'crew.roles') allowed = false
       return reply
     }
