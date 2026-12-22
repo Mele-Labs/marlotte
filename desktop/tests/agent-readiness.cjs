@@ -11,14 +11,14 @@ const hash = s => createHash('sha256').update(s).digest('hex')
 const email = 'sample@example.invalid'
 const session = 'offline-fixture'
 
-function observation(provider, account) {
+function observation(provider, account, plan = null) {
   const frames = provider === 'claude' ? [{
     loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty',
-    email: account, orgId: 'fixture', orgName: null, subscriptionType: null,
+    email: account, orgId: 'fixture', orgName: null, subscriptionType: plan,
   }] : [
     { id: 1, result: { userAgent: 'test', codexHome: 'fixture', platformFamily: 'unix', platformOs: 'macos' } },
     { id: 2, result: { requiresOpenaiAuth: true, userId: 'fixture',
-      account: { type: 'chatgpt', email: account, workspaceName: null, planType: null } } },
+      account: { type: 'chatgpt', email: account, workspaceName: null, planType: plan } } },
   ]
   return Buffer.from(frames.map(frame => JSON.stringify(frame)).join('\n') + '\n')
 }
@@ -67,6 +67,23 @@ for (const provider of ['claude', 'codex']) {
       assert.deepEqual(readiness(checked), before)
       assert.deepEqual(readiness(connection.disconnect()), before)
     }
+  })
+}
+
+for (const provider of ['claude', 'codex']) {
+  test(provider + ' plan name adds no evidence and lifts no hold', async () => {
+    const identity = hash(provider + '\0' + email)
+    const check = plan => createAgentConnection({
+      provider, session, identity,
+      transport: ({ nonce }) => ({ provider, session, identity, nonce, code: 0,
+        stdout: observation(provider, email, plan) }),
+    }).check()
+    const named = await check('max')
+    assert.equal(named.status, 'connected')
+    const { expiresAt: a, ...withPlan } = named
+    const { expiresAt: b, ...withoutPlan } = await check(null)
+    assert.deepEqual(withPlan, withoutPlan)
+    assert(readiness(named).every(row => row.ready === false))
   })
 }
 

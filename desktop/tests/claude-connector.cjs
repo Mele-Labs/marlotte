@@ -56,6 +56,36 @@ function laxProject(worktree, f) {
   try { return f() } finally { fs.rmSync(join(worktree, '.claude'), { recursive: true, force: true }) }
 }
 
+test('settings that could change the payer are refused in the worktree and the profile', () => {
+  const dir = join(t.wt, '.claude')
+  const refused = [
+    { apiKeyHelper: '/synthetic/helper' },
+    { apiKeyHelper: '' },
+    { apiKeyHelper: '/synthetic/helper', permissions: { defaultMode: 'default', allow: [] } },
+    { env: { ANTHROPIC_API_KEY: 'synthetic' } },
+    { env: { ANTHROPIC_BASE_URL: 'https://example.invalid' } },
+    { env: { SOME_OTHER_NAME: '1' } },
+    { env: 'ANTHROPIC_API_KEY=synthetic' },
+  ]
+  const accepted = [{ env: {} }, { env: null, apiKeyHelper: null }, { model: 'synthetic' }]
+  for (const [folder, over] of [[dir, {}], [dir, { login: 'shared', profile: undefined }], [t.profile, {}]]) {
+    for (const name of ['settings.json', 'settings.local.json']) {
+      const file = join(folder, name)
+      try {
+        for (const body of refused) {
+          json(file, body)
+          assert.equal(reason(options(over)), 'settings', name + ' ' + JSON.stringify(body))
+        }
+        for (const body of accepted) {
+          json(file, body)
+          assert.equal(reason(options(over)), 'none', name + ' ' + JSON.stringify(body))
+        }
+      } finally { fs.rmSync(file, { force: true }) }
+    }
+  }
+  fs.rmSync(dir, { recursive: true })
+})
+
 test('the plan names its settings file, as preflight().settingsFile did before the split', () => {
   const plan = sup.preflight(options())
   assert.equal(plan.settingsFile, join(t.host, `${ROLE}.settings.json`))

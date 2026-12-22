@@ -23,8 +23,10 @@
 //   settings      .claude/settings.json or settings.local.json in the
 //                 worktree, or settings.json or settings.local.json in the
 //                 profile, is a link, has another name (nlink > 1), is
-//                 unreadable, or sets permissions.defaultMode to anything but
-//                 "default"
+//                 unreadable, sets permissions.defaultMode to anything but
+//                 "default", or could change who pays or where a turn goes:
+//                 an apiKeyHelper, or any env entry, which would put back
+//                 what the supervisor's environment allowlist keeps out
 //   allow-rules   one of those files has permissions.allow entries, which
 //                 would answer a request without an action card
 //
@@ -70,6 +72,9 @@ function checkSettings(dir) {
     let x
     try { x = JSON.parse(text) } catch { throw new Refused('settings') }
     need(x !== null && typeof x === 'object', 'settings')
+    need((x.apiKeyHelper ?? null) === null, 'settings')
+    const env = x.env ?? {}
+    need(typeof env === 'object' && Object.keys(env).length === 0, 'settings')
     const p = x.permissions
     if (p === undefined || p === null) continue
     need(typeof p === 'object', 'settings')
