@@ -66,6 +66,22 @@ fn any(db: &Connection, sql: &str, role: &str) -> Result<bool, EngineError> {
     db.query_row(&format!("SELECT EXISTS ({sql})"), [role], |r| r.get(0)).internal()
 }
 
+/// Why the role cannot be limited now, if it cannot.
+fn blocked(db: &Connection, target: &RoleInfo) -> Result<Option<EngineError>, EngineError> {
+    // An ended binding still counts: the role has had a holder.
+    if any(db, "SELECT 1 FROM crew_binding WHERE role = ?1", &target.id)? {
+        return Ok(Some(EngineError::refused("role_was_held", format!("{} has had a holder.", target.name))));
+    }
+    if any(db, "SELECT 1 FROM crew_claim WHERE role = ?1 AND state = 'pending'", &target.id)? {
+        return Ok(Some(EngineError::refused("claim_pending", format!("A session is waiting to hold {}.", target.name))));
+    }
+    // Revoked, expired, held and delegated rows count too. The roster does not show where a rule came from.
+    if any(db, "SELECT 1 FROM authority_authorization WHERE role = ?1", &target.id)? {
+        return Ok(Some(EngineError::refused("rules_exist", format!("{} already has rules or a history of them.", target.name))));
+    }
+    Ok(None)
+}
+
 fn limit(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
     if !is_owner(ctx.caller) {
         return Err(owner_only(Limit::NAME));
@@ -75,16 +91,8 @@ fn limit(ctx: &mut Ctx<'_>, input: Value) -> Result<Value, EngineError> {
     let Some(target) = role(db, &input.role)? else {
         return Err(EngineError::not_found(format!("There is no role {}.", input.role)));
     };
-    // An ended binding still counts: the role has had a holder.
-    if any(db, "SELECT 1 FROM crew_binding WHERE role = ?1", &target.id)? {
-        return Err(EngineError::refused("role_was_held", format!("{} has had a holder.", target.name)));
-    }
-    if any(db, "SELECT 1 FROM crew_claim WHERE role = ?1 AND state = 'pending'", &target.id)? {
-        return Err(EngineError::refused("claim_pending", format!("A session is waiting to hold {}.", target.name)));
-    }
-    // Revoked, expired, held and delegated rows count too. The roster does not show where a rule came from.
-    if any(db, "SELECT 1 FROM authority_authorization WHERE role = ?1", &target.id)? {
-        return Err(EngineError::refused("rules_exist", format!("{} already has rules or a history of them.", target.name)));
+    if let Some(refusal) = blocked(db, &target)? {
+        return Err(refusal);
     }
     let shown = proposal(db, &target, now)?;
     if digest(&shown) != input.pin {
@@ -488,3 +496,5 @@ fn a_racing_claim_is_either_refused_for_or_shown_the_limit() {
     let cards = f.ok(&f.owner, "authority.requests", json!({"state":"pending"}), "");
     only_messaging("engineer", &cards["requests"][0]["facts"]["preview"]["rules"]);
 }
+
+mod menu;
