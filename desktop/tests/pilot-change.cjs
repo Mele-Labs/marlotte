@@ -75,3 +75,48 @@ test('a private candidate nested inside the selected workspace is refused',t=>{
  const alias=stage.replace('/src/','/SRC/')
  if(fs.existsSync(alias))assert.throws(()=>select({...opts,stage:alias}))
 })
+
+test('resume rechecks the reviewed pair, fresh decisions and one-use check',async t=>{
+ const {recover}=require('../pilot-change.cjs')
+ const {opts,seen,file,candidate,checks}=setup(t)
+ const initial=await select({...opts,prompt:async p=>p.kind==='stage'?'allow-once':'deny'}).propose(next)
+ assert.equal(initial.check,'not-run')
+ const record=path.join(opts.stage,'.review.json')
+ assert.equal(fs.statSync(record).mode&0o777,0o600)
+ const raw=fs.readFileSync(record,'utf8')
+ for(const secret of [old.trim(),next.trim(),'allow-once','passed'])assert.ok(!raw.includes(secret))
+ const stamp=fs.statSync(candidate,{bigint:true}).ctimeNs
+ const resumed=recover(opts)
+ assert.equal(resumed.propose,undefined)
+ assert.deepEqual(await resumed.resume(),{...initial,check:'passed'})
+ assert.deepEqual(seen.map(p=>p.kind),['resume','syntax'])
+ assert.deepEqual([seen[0].oldText,seen[0].newText],[old,next])
+ await assert.rejects(resumed.resume())
+ assert.deepEqual(checks,[next])
+ assert.equal(fs.statSync(candidate,{bigint:true}).ctimeNs,stamp)
+ assert.equal(fs.readFileSync(file,'utf8'),old)
+})
+for(const condition of ['source','copy','metadata','missing','link','extra','permissions','lease'])test('resume refuses changed '+condition,async t=>{
+ const {recover}=require('../pilot-change.cjs')
+ const {opts,file,candidate,checks,seen}=setup(t)
+ await select({...opts,prompt:async p=>p.kind==='stage'?'allow-once':'deny'}).propose(next)
+ const record=path.join(opts.stage,'.review.json')
+ if(condition==='source')fs.writeFileSync(file,next)
+ if(condition==='copy')fs.writeFileSync(candidate,old)
+ if(condition==='metadata')fs.writeFileSync(record,'{}')
+ if(condition==='missing')fs.unlinkSync(record)
+ if(condition==='link')fs.linkSync(candidate,path.join(opts.root,'alias'))
+ if(condition==='extra')fs.writeFileSync(path.join(opts.stage,'other'),'other')
+ if(condition==='permissions')fs.chmodSync(record,0o644)
+ if(condition==='lease')opts.current=()=>false
+ assert.throws(()=>recover(opts))
+ assert.deepEqual(checks,[])
+ assert.deepEqual(seen,[])
+})
+test('stop during check discards its result',async t=>{
+ const {opts}=setup(t)
+ let active=true
+ opts.current=()=>active
+ opts.checkJavaScript=async b=>{active=false;return {status:'passed',sha256:sha(b)}}
+ assert.deepEqual(await select(opts).propose(next),{status:'interrupted',check:'unknown'})
+})

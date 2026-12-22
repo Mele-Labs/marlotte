@@ -78,3 +78,30 @@ test('more than four pages refused before the first sheet or write',async t=>{
   assert.equal(fs.existsSync(copy),false)
   assert.equal(fs.readFileSync(original,'utf8'),initial)
 })
+
+for (const step of [1,2]) for (const action of ['deny','close']) {
+  test('reopen prompt '+step+' handles '+action+' without authorizing a check',async t=>{
+    const {reopen} = require('../pilot-review.cjs')
+    const {opts,original,copy} = fixture(t)
+    const staged = await review(opts,async (_,p)=>({response:p.buttons[1]==='Stage copy once'?1:0})).propose(proposal)
+    assert.equal(staged.check,'not-run')
+    const stamp = fs.statSync(copy,{bigint:true}).ctimeNs
+    const dialogs = []
+    const turn = reopen(opts,async (parent,p)=>{
+      dialogs.push(p)
+      if (dialogs.length < step) return {response:1}
+      if (action === 'close') parent.emit('close')
+      return {response:action === 'close' ? 1 : 0}
+    })
+    const result = await turn.resume()
+    assert.equal(dialogs.length,step)
+    assert.equal(dialogs[0].buttons[1],'Review check')
+    assert.ok(dialogs[0].detail.includes(JSON.stringify(proposal)))
+    if (step === 2) assert.equal(dialogs[1].buttons[1],'Check once')
+    if (action === 'close') assert.equal(dialogs.at(-1).signal.aborted,true)
+    assert.deepEqual(result,step===1 ? {status:'denied'} : staged)
+    assert.equal(fs.statSync(copy,{bigint:true}).ctimeNs,stamp)
+    assert.equal(fs.readFileSync(original,'utf8'),initial)
+    await assert.rejects(turn.resume())
+  })
+}

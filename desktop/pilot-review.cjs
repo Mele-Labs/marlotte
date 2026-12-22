@@ -1,7 +1,7 @@
 'use strict'
 // Main process only. No renderer-provided answers, paths, commands or verifier.
 // Caller owns the exclusive lease and invalidates current() when it ends.
-const { select } = require('./pilot-change.cjs')
+const { select, recover } = require('./pilot-change.cjs')
 const { checkJavaScript } = require('./pilot-check.cjs')
 const openDialog = (parent, options) => require('electron').dialog.showMessageBox(parent, options)
 const active = new WeakSet()
@@ -33,7 +33,7 @@ function pages(oldText, newText) {
   return result
 }
 
-function review({parent, root, relative, stage, current, signal}, show = openDialog) {
+function prepare({parent, root, relative, stage, current, signal}, show, recovering) {
   const valid = () => !signal?.aborted && !parent.isDestroyed() && current() === true
   const ask = async (message, detail, action) => {
     if (!valid()) return false
@@ -56,17 +56,17 @@ function review({parent, root, relative, stage, current, signal}, show = openDia
     }
   }
   const prompt = async p => {
-    if (p.kind === 'stage') {
+    if (p.kind === 'stage' || p.kind === 'resume') {
       const chunks = pages(p.oldText, p.newText)
       if (chunks.length > MAX_PAGES)
         throw Error('This change exceeds four review screens. Ask for a smaller change.')
       if (!chunks.length) return 'deny'
       for (let i = 0; i < chunks.length; i++) {
         const last = i === chunks.length - 1
-        const title = 'Review ' + relative + (chunks.length > 1 ? ' (' + (i+1) + '/' + chunks.length + ')' : '')
+        const title = (recovering ? 'Reopen ' : 'Review ') + relative + (chunks.length > 1 ? ' (' + (i+1) + '/' + chunks.length + ')' : '')
         const detail = '− Original    + Proposed    ·    Line numbers and quoted text\n\n' +
-          chunks[i] + '\n\nOnly a private copy will change. Your source stays untouched.'
-        if (!await ask(title, detail, last ? 'Stage copy once' : 'Next change')) return 'deny'
+          chunks[i] + (recovering ? '\n\nThis private copy is already staged. Review it again before checking.' : '\n\nOnly a private copy will change. Your source stays untouched.')
+        if (!await ask(title, detail, last ? (recovering ? 'Review check' : 'Stage copy once') : 'Next change')) return 'deny'
       }
       return 'allow-once'
     }
@@ -75,11 +75,15 @@ function review({parent, root, relative, stage, current, signal}, show = openDia
       '\n\nParse this copy as CommonJS with JavaScriptCore offline. This does not run the code or test its behavior. Denying leaves the copy unchecked.'
     return await ask('Check the staged copy’s syntax?', detail, 'Check once') ? 'allow-once' : 'deny'
   }
-  const turn = select({root,relative,stage,current:valid,prompt,checkJavaScript})
-  return Object.freeze({source:turn.source, async propose(text) {
+  const turn = (recovering ? recover : select)({root,relative,stage,current:valid,prompt,checkJavaScript})
+  async function exclusive(run) {
     if (active.has(parent)) throw Error('A review is already open')
     active.add(parent)
-    try { return await turn.propose(text) } finally { active.delete(parent) }
-  }})
+    try { return await run() } finally { active.delete(parent) }
+  }
+  return Object.freeze(recovering ? {resume:()=>exclusive(turn.resume)} :
+    {source:turn.source,propose:text=>exclusive(()=>turn.propose(text))})
 }
-module.exports = { review, pages }
+const review = (options,show = openDialog) => prepare(options,show,false)
+const reopen = (options,show = openDialog) => prepare(options,show,true)
+module.exports = { review, reopen, pages }

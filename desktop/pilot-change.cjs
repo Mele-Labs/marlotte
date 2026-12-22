@@ -35,7 +35,7 @@ function read(file) {
     return {text, stamp:[st.dev,st.ino,st.ctimeNs,digest(text)].join(':')}
   } finally { fs.closeSync(fd) }
 }
-function select({root, relative, stage, current, prompt, checkJavaScript}) {
+function prepare({root, relative, stage, current, prompt, checkJavaScript}, recovering) {
   need(typeof relative === 'string' && relative.length <= 160 &&
     /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.cjs$/.test(relative))
   const file = path.join(root,relative)
@@ -47,14 +47,53 @@ function select({root, relative, stage, current, prompt, checkJavaScript}) {
       !(fs.lstatSync(stage).mode & 0o077) && fs.realpathSync(file) === file)
   }
   guard()
-  need(fs.readdirSync(stage).length === 0)
+  need(fs.readdirSync(stage).length === (recovering ? 2 : 0))
   const original = read(file)
   const before = digest(original.text)
   const unchanged = () => {
     guard()
     need(read(file).stamp === original.stamp)
   }
+  const candidate = path.join(stage,path.basename(relative))
+  const record = path.join(stage,'.review.json')
+  // Evidence of the exact pair only. Never persist an approval, source text
+  // or a successful check. Reopening always requires fresh owner decisions.
+  const evidence = saved => JSON.stringify({version:1,relative,base,slot,original:original.stamp,copy:saved.stamp})
+  const savedCopy = () => {
+    unchanged()
+    need(fs.readdirSync(stage).length === 2)
+    for (const name of [candidate,record]) need(!(fs.lstatSync(name).mode & 0o077))
+    const saved = read(candidate)
+    need(saved.text !== original.text && read(record).text === evidence(saved))
+    return saved
+  }
+  async function verify(saved) {
+    const ready = () => need(savedCopy().stamp === saved.stamp)
+    const details = {relative,before,after:digest(saved.text)}
+    ready()
+    const confirm = await prompt(Object.freeze({...details,kind:'syntax',text:saved.text}))
+    if (confirm !== 'allow-once' && current() !== true) return {status:'interrupted',check:'not-run'}
+    ready()
+    if (confirm !== 'allow-once') return {...details,status:'staged',check:'not-run'}
+    const result = await checkJavaScript(Buffer.from(saved.text))
+    if (current() !== true) return {status:'interrupted',check:'unknown'}
+    ready()
+    need(result?.sha256 === details.after && ['passed','failed','unavailable'].includes(result.status))
+    return {...details,status:'staged',check:result.status}
+  }
   let used = false
+  if (recovering) {
+    const saved = savedCopy()
+    return Object.freeze({async resume() {
+      need(!used)
+      used = true
+      need(savedCopy().stamp === saved.stamp)
+      const answer = await prompt(Object.freeze({kind:'resume',relative,before,after:digest(saved.text),
+        oldText:original.text,newText:saved.text}))
+      if (answer !== 'allow-once') return {status:'denied'}
+      return verify(saved)
+    }})
+  }
   return Object.freeze({
     // Text only. Proposal never supplies a path, executable or approval.
     source: Object.freeze({relative, before, text:original.text}),
@@ -69,24 +108,16 @@ function select({root, relative, stage, current, prompt, checkJavaScript}) {
       if (answer !== 'allow-once') return {status:'denied'}
       unchanged()
       need(!fs.readdirSync(stage).length)
-      const candidate = path.join(stage,path.basename(relative))
       // Exclusive create, no replacement of the user's checkout or an existing candidate.
       fs.writeFileSync(candidate,text,{flag:'wx',mode:0o600,flush:true})
       const saved = read(candidate)
       need(saved.text === text)
-      const ready = () => {
-        unchanged()
-        need(fs.readdirSync(stage).length === 1 && read(candidate).stamp === saved.stamp)
-      }
-      ready()
-      const confirm = await prompt(Object.freeze({...details,kind:'syntax',text}))
-      ready()
-      if (confirm !== 'allow-once') return {...details,status:'staged',check:'not-run'}
-      const result = await checkJavaScript(Buffer.from(saved.text))
-      ready()
-      need(result?.sha256 === after && ['passed','failed','unavailable'].includes(result.status))
-      return {...details,status:'staged',check:result.status}
+      fs.writeFileSync(record,evidence(saved),{flag:'wx',mode:0o600,flush:true})
+      require('./private-files.cjs').syncFolder(stage)
+      return verify(saved)
     }
   })
 }
-module.exports = { select }
+const select = options => prepare(options,false)
+const recover = options => prepare(options,true)
+module.exports = { select, recover }
