@@ -152,14 +152,50 @@ fn first_pair_can_exchange_a_review_after_restriction_through_dispatch() {
         let row = &rows["requests"][0];
         assert_eq!(row["claim"], broad["claim"]);
         export(row);
+        // A decline checks the original policy snapshot. Resolve the broad
+        // request first, before changing the synthetic role's standing rules.
+        let decline = || {
+            call(
+                &owner,
+                "authority.decide",
+                json!({"request":row["request"],"answer":"declined"}),
+                &format!("decline-{name}"),
+            )
+        };
+        let declined = decline();
+        assert_eq!(declined["state"], "declined");
+        assert_eq!(decline(), declined);
+        let roster = call(
+            &owner,
+            "crew.roles",
+            json!({"scope":{"ship":"fixture"}}),
+            "",
+        );
+        let vacant = roster["roles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|role| role["name"] == name)
+            .unwrap();
+        assert!(vacant["holder"].is_null());
+        assert_eq!(vacant["claims"], json!([]));
         for (cap, scope, _) in defaults(name, "fixture") {
             if cap != "threads" {
-                call(
-                    &owner,
-                    "authority.grant",
-                    json!({"role":reg["role"],"capability":cap,"scope":scope,
+                let restrict = || {
+                    call(
+                        &owner,
+                        "authority.grant",
+                        json!({"role":reg["role"],"capability":cap,"scope":scope,
                     "mode":"prohibited","reason":"Limit to messaging"}),
-                    &format!("limit-{name}-{cap}"),
+                        &format!("limit-{name}-{cap}"),
+                    )
+                };
+                let granted = restrict();
+                assert_eq!(granted["authorization"]["mode"], "prohibited");
+                assert_eq!(
+                    restrict(),
+                    granted,
+                    "retry must recover the same standing rule"
                 );
             }
         }
