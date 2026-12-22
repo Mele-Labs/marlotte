@@ -730,7 +730,7 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
   if (c.copy !== 'saved' || !c.runs) return ''
   const labels = { passed:'Passed', failed:'Failed', unavailable:'Unavailable', interrupted:'Interrupted', 'not-run':'Skipped' }
   const previous = c.runs.length > 1 || (c.replay === 'expired' && c.runs.length) ? '<details><summary>Previous syntax checks · ' + c.runs.length +
-    ' checks</summary><ol>' + c.runs.map(x => '<li>' + e(labels[x]) + '</li>').join('') + '</ol></details>' : ''
+    '</summary><ol>' + c.runs.map(x => '<li>' + e(labels[x]) + '</li>').join('') + '</ol></details>' : ''
   const state = c.replay === 'pending' ? 'Waiting for the local check…' :
     c.replay === 'expired' ? 'Can’t confirm the saved inputs. Reopen the review.' :
     c.replay === 'skipped' ? 'Skipped. No new result.' :
@@ -750,7 +750,7 @@ function changeStatus(v: Ready, s: Step) {
   return `<p data-local-change>Private copy · ${text}${c.check === 'passed' ? ' · Behavior untested' : ''}</p>`
 }
 
-export function stepHTML(v: JournalView | null, id: string): string {
+export function stepHTML(v: JournalView | null, id: string, reassigned = false): string {
   if (v?.state !== 'ready') return journalHTML(v)
   const n = v.steps.findIndex(s => s.id === id)
   if (n < 0) return journalHTML(v)
@@ -771,7 +771,8 @@ export function stepHTML(v: JournalView | null, id: string): string {
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${local ? (local.replay === 'expired' ? '' : pilotReviewHTML(local)) + repeatSyntax(local) : ''}
     ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
-    ${proof || (local ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
+    ${reassigned && !local ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
+    ${proof || (local || reassigned ? '' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>')}
     ${prior(v, s.id).map(x => evidence(x.assignment, accept(x.assignment, s.title, v.sitting, true), true)).join('')}
   </section>`
 }

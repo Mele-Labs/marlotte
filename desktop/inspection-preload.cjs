@@ -33,6 +33,8 @@ if (process.argv.includes('--operator-view')) {
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)
+  }
+  if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only')) {
     // A crew action goes out only from a trusted press of its own button, or
     // Return in that role's composer, once. The permit names the answer too, so
     // a press of Deny can't send an allow, and a send names the words in the

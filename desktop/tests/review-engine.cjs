@@ -1,0 +1,91 @@
+'use strict'
+// Opt-in integration. node desktop/tests/review-engine.cjs <cargo debug dir> <unpacked pinned Electron>
+// Disposable default Engine only. Never start a provider or reuse a profile.
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const {join,resolve}=require('node:path')
+const cp=require('node:child_process')
+const {once}=require('node:events')
+const {setTimeout:sleep}=require('node:timers/promises')
+const {enroll}=require('./fixture-enroll.cjs')
+async function exercise(bin,electron) {
+  process.umask(0o077)
+  const base=fs.mkdtempSync('/private/tmp/d21-crew-')
+  console.log('Review lab',base)
+  function dir(name) {
+    const path=join(base,name)
+    fs.mkdirSync(path,{mode:0o700,recursive:true})
+    return path
+  }
+  const home=dir('home'),repo=dir('repo'),ship='demo',slug='review-changes'
+  const host=dir('home.crew-hosts/demo'),root=dir('home.crew-worktrees/demo/engineer')
+  const admin=dir('repo/.git/worktrees/engineer')
+  fs.writeFileSync(join(root,'.git'),'gitdir: '+admin+'\n')
+  fs.writeFileSync(join(admin,'gitdir'),join(root,'.git')+'\n')
+  enroll({home,repo,ship})
+  const source=join(root,'review-policy.cjs'),{original}=require('../pilot-menu.cjs')
+  fs.writeFileSync(source,original)
+  const cli=join(base,'cli')
+  fs.copyFileSync(join(bin,'marlotte'),cli)
+  fs.chmodSync(cli,0o700)
+  const env={HOME:base,PATH:'/usr/bin:/bin',MARLOTTE_FLEET_HOME:home,TMPDIR:dir('tmp')}
+  const daemon=cp.spawn(join(bin,'marlotte-fleetd'),[],{env,stdio:['ignore','ignore','inherit']})
+  const stopped=once(daemon,'exit')
+  const call=(op,input,key)=>{
+    const args=['--json','--caller','agent:first-mate-codex','call',op,'--op-version','2','--input',JSON.stringify(input)]
+    if(key)args.push('--idempotency-key',key)
+    const result=cp.spawnSync(cli,args,{env,encoding:'utf8',timeout:5000})
+    assert.equal(result.status,0,result.stdout+result.stderr)
+    const reply=JSON.parse(result.stdout)
+    assert.ok(reply.ok && reply.receipt.op===op && reply.receipt.outcome==='ok')
+    return reply.result
+  }
+  const record=(kind,body,key)=>call('voyage.record',{voyage:slug,level:'recorded',kind,body},key)
+  const assignment={step:'policy',holder:{role:'engineer'}}
+  let child
+  try {
+    for(let i=0;i<200&&!fs.existsSync(join(home,'fleet.sock'));i++)await sleep(50)
+    assert.ok(fs.statSync(join(home,'fleet.sock')).isSocket())
+    record('voyage',{title:'Private change review',goal:'Keep source on the assigned step',status:'open'},'pilot-voyage')
+    record('plan',{revision:1,steps:[
+      {id:'policy',title:'Hide the comparison when the assignment changes',role:'engineer',status:'running'},
+      {id:'proof',title:'Verify that stale evidence is withdrawn',role:'inspector',status:'waiting',needs:['policy']}
+    ]},'pilot-plan')
+    const first=record('assignment',assignment,'pilot-engineer')
+    assert.deepEqual(record('assignment',assignment,'pilot-engineer'),first)
+    console.log('Engine assignment',first.seq)
+    cp.execFileSync(process.execPath,['desktop/package.mjs',base,'stage','test','review',cli,home,repo,slug],
+      {cwd:resolve(__dirname,'../..'),env:{...env,PATH:process.env.PATH},timeout:30000})
+    const src=join(base,'stage/src')
+    fs.copyFileSync(join(__dirname,'review-window.cjs'),join(src,'exercise.cjs'))
+    fs.copyFileSync(join(__dirname,'fixture-pilot.cjs'),join(src,'fixture-pilot.cjs'))
+    child=cp.spawn(electron,['--user-data-dir='+dir('profile'),join(src,'exercise.cjs'),'--build-marlotte',...(process.env.PHONE_REVIEW==='1'?['--phone-review']:[])],
+      {env,stdio:['ignore','pipe','inherit'],timeout:45000})
+    const exited=once(child,'exit')
+    let output='',replaced=false
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data',chunk=>{output+=chunk;process.stdout.write(chunk)})
+    for(let i=0;i<800&&child.exitCode===null&&!child.signalCode;i++){
+      if(!replaced&&output.includes('REPLACE_ASSIGNMENT')){
+        const next=record('assignment',{...assignment,holder:{role:'engineer',alias:'engineer-2'}},'pilot-reassign')
+        assert.notEqual(next.id,first.id)
+        replaced=true
+        console.log('Engine reassignment',next.seq)
+      }
+      await sleep(50)
+    }
+    const [code,signal]=await exited
+    assert.equal(code,0,'Electron '+signal)
+    assert.ok(replaced && output.includes('REVIEW_REVOKED'))
+    const entries=call('voyage.entries',{voyage:slug}).entries
+    assert.deepEqual(entries.map(x=>x.kind),['voyage','plan','assignment','assignment'])
+    assert.equal(fs.readFileSync(source,'utf8'),original)
+    assert.equal(fs.existsSync(join(host,'engineer.lock')),false)
+    console.log('PASS · no extra journal writes, original unchanged, lock released')
+  } finally {
+    if(child && child.exitCode===null && !child.signalCode) child.kill()
+    if(daemon.exitCode===null && !daemon.signalCode) daemon.kill('SIGTERM')
+    await stopped
+  }
+}
+if(require.main===module && process.argv.length===4) exercise(...process.argv.slice(2)).catch(e=>{console.error(e);process.exitCode=1})

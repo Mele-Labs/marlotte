@@ -1,0 +1,110 @@
+'use strict'
+// Test entry copied only into a fresh review lab. Real Electron and preload.
+// Git responses, file choice, sample proposal and native approval answers are simulated.
+if (process.versions.electron) exercise()
+function exercise(){
+const assert=require('node:assert/strict')
+const fs=require('node:fs')
+const {join}=require('node:path')
+const {app,dialog,Menu}=require('electron')
+const {setTimeout:sleep}=require('node:timers/promises')
+assert.match(__dirname,/^\/private\/tmp\/d21-crew-\w+\/stage\/src$/)
+const pkg=require('./package.json')
+const cfg=pkg.buildPlan.journal
+assert.ok(!app.isPackaged && !cfg.crew && cfg.pilot && cfg.home===join(pkg.base,'home'))
+const root=join(cfg.pilot.worktrees,'engineer')
+require('node:child_process').execFileSync=require('./fixture-pilot.cjs').git(cfg.repo,root,
+  {head:'a'.repeat(40),branch:'refs/heads/example',linked:true})
+// Count actual parser launches, including any caused by a late dialog reply.
+const cp=require('node:child_process'),spawn=cp.spawn
+let checks=0,aborted=false,parses=0
+cp.spawn=(file,...args)=>{
+  if(file==='/usr/bin/sandbox-exec') parses++
+  return spawn(file,...args)
+}
+dialog.showOpenDialog=async()=>({canceled:false,filePaths:[join(root,'review-policy.cjs')]})
+dialog.showMessageBox=async (_,p)=>{
+  if(!p?.message?.startsWith('Offline sample · ')) {
+    console.error('Unexpected dialog',p?.message)
+    return {response:0}
+  }
+  const action=p.buttons[1]
+  assert.ok(['Next change','Stage copy once','Review check','Check once'].includes(action))
+  if(action==='Check once' && ++checks===3){
+    console.log('REPLACE_ASSIGNMENT')
+    await new Promise(done=>p.signal.addEventListener('abort',()=>{aborted=true;done()},{once:true}))
+  }
+  return {response:1}
+}
+async function drive(win) {
+  const wc=win.webContents
+  const run=code=>wc.executeJavaScript(code)
+  const until=async (fn,label)=>{
+    for(let i=0;i<100;i++){if(await fn())return;await sleep(90)}
+    throw Error(label+' · '+await run('document.body.innerText.slice(0,450)'))
+  }
+  const visible=sel=>run('!!document.querySelector('+JSON.stringify(sel)+')?.getClientRects().length')
+  async function click(sel){
+    await until(()=>visible(sel),sel)
+    const xy=await run('(()=>{const b=document.querySelector('+JSON.stringify(sel)+');b.scrollIntoView({block:"center",behavior:"instant"});const r=b.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}})()')
+    await sleep(100)
+    for(const type of ['mouseDown','mouseUp'])wc.sendInputEvent({type,...xy,button:'left',clickCount:1})
+    await sleep(120)
+  }
+  const shot=async name=>{
+    await sleep(240)
+    const image=await wc.capturePage()
+    assert.ok(!image.isEmpty())
+    fs.writeFileSync(join(pkg.base,name+'.png'),image.toPNG())
+  }
+  await until(()=>win.isVisible(),'window')
+  await sleep(350)
+  const {BrowserWindow}=require('electron')
+  assert.equal(BrowserWindow.getAllWindows().length,1)
+  if (BrowserWindow.getFocusedWindow()!==win) {
+    // Only in this test process. No system focus changes while the Mac is locked.
+    console.log('Simulated menu focus on the single disposable test window')
+    BrowserWindow.getFocusedWindow=()=>win
+  }
+  assert.equal(await run('!!window.offlineVoyage.crew'),false)
+  assert.equal(await run('document.body.innerText.includes("Engine not reached")'),false)
+  if (process.argv.includes('--phone-review')) {
+    win.setContentSize(432,768)
+    await sleep(420)
+  }
+  await shot('home')
+  await click('#home-continue')
+  await shot('voyage')
+  await click('[data-current-work] button')
+  const items=Menu.getApplicationMenu().items.find(x=>x.label==='Crew').submenu.items
+  items[0].click(undefined,win)
+  await until(()=>visible('[data-pilot-review]'),'proposal')
+  await shot('proposal')
+  items[1].click(undefined,win)
+  await until(()=>visible('[data-recheck]'),'saved copy')
+  await run('document.querySelector("[data-recheck]").scrollIntoView({block:"center",behavior:"instant"})')
+  await shot('check')
+  await click('[data-recheck]')
+  await until(()=>run('document.body.innerText.includes("Same result as before.")'),'replayed')
+  await click('[data-repeat-syntax] summary')
+  assert.deepEqual(await run('Array.from(document.querySelectorAll("[data-repeat-syntax] li"),e=>e.innerText)'),['Passed','Passed'])
+  assert.equal(parses,2)
+  console.log('Two approved parser results visible')
+  await shot('history')
+  await click('[data-recheck]')
+  await until(()=>checks===3,'checking')
+  await shot('waiting')
+  await until(()=>aborted,'revocation')
+  await until(async()=>!await visible('[data-pilot-review]')&&!await visible('[data-recheck]'),'hidden')
+  assert.equal(await run('document.body.innerText.includes("module.exports")'),false)
+  assert.ok(await visible('[data-review-withdrawn]'))
+  await shot('revoked')
+  assert.equal(parses,2)
+  assert.equal(checks,3)
+  console.log('REVIEW_REVOKED · three prompts, two parser launches')
+}
+app.once('browser-window-created',(_,win)=>{
+  win.webContents.on('did-finish-load',()=>drive(win).then(()=>app.exit(0),e=>{console.error(e);app.exit(1)}))
+})
+require('./main.cjs')
+}

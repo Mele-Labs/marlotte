@@ -1806,6 +1806,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       rove(tree)
     }
     let lastView: JournalView | null = null
+    // Only a reason for the transition, never a copy of the previous source.
+    let reassigned: { voyage: string; step: string; entry: string } | undefined
     const shownSlug = () => lastView?.state === 'ready' ? lastView.voyage.slug : ''
     // The Sitting's list, opened under its one row in a narrow window.
     let unfolded = false
@@ -1839,6 +1841,16 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (generation !== current) return
       if (port.journal) {
         const view = data && 'journal' in data ? data.journal : null
+        const prior = lastView?.state === 'ready' ? lastView.localChange : undefined
+        const selected = prior ?? reassigned
+        const next = selected && view?.state === 'ready' && !view.lost && !view.partial && !view.omitted &&
+          !view.localChange && view.voyage.slug === selected.voyage &&
+          view.steps.find(s => s.id === selected.step)?.assignment
+        if (prior && next && next.entry !== prior.entry) {
+          reassigned = { voyage: prior.voyage, step: prior.step, entry: next.entry }
+          if (!pane.hidden && place.view === 'step' && place.step === prior.step)
+            say('Assignment changed. The previous private review is hidden.', true)
+        } else if (!next || next.entry !== reassigned?.entry) reassigned = undefined
         lastView = view
         voyageTitle = journalTitle(view)
         redraw(brief, homeHTML(view, shownMission(view)))
@@ -1992,7 +2004,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       pane.innerHTML = place.view === 'mission' ? missionHTML(view, place.mission)
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded)
         : place.view === 'review' ? reviewHTML(view)
-        : place.view === 'step' ? stepHTML(view, place.step!) : journalHTML(view)
+        : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view)
       if (place.view === 'overview') sessionActivity(pane, crew?.snapshot())
       const mission = place.view === 'overview' ? shownMission(view) : undefined
       if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission))
