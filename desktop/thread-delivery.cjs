@@ -10,9 +10,13 @@
 // version and this holder: the role's caller id, binding and epoch. The client
 // never polls, never reposts and never marks anything read. Reading records
 // delivery to this role, as the Engine does on first fetch; read comes only
-// from the Engine's read_at, never from delivery or a reply. An error's text
-// is always this module's own: nothing the transport throws or returns is
-// copied into it.
+// from the Engine's read_at, never from delivery or a reply. Seen and replied
+// are separate: each message lists its replies, the other party's messages
+// naming it in reply_to, that this client has read, recovered or posted. An
+// empty list means none so far. A reply always comes later in the thread, so
+// it means unanswered only once read has gone from that message to a null
+// nextAfter. An error's text is always this module's own: nothing the transport
+// throws or returns is copied into it.
 
 const { createHash } = require('node:crypto')
 
@@ -107,6 +111,7 @@ function createThreadClient({ transport, ...given } = {}) {
   if (typeof transport !== 'function') fail('bad_identity', 'The client needs a transport.')
   const id = identity(given)
   const seen = new Map() // message id -> { seq, mine }, for this thread only
+  const links = new Map() // message id -> Map of the messages naming it in reply_to -> mine
   let attached = false
 
   // One verified call. A transport failure becomes `transport`, with none of its text.
@@ -194,14 +199,24 @@ function createThreadClient({ transport, ...given } = {}) {
     }
   }
 
+  function link(target, message, mine) {
+    if (!links.has(target)) links.set(target, new Map())
+    links.get(target).set(message, mine)
+  }
+
   function remember(list) {
-    for (const m of list) seen.set(m.message, { seq: m.seq, mine: m.from === 'me' })
+    for (const m of list) {
+      seen.set(m.message, { seq: m.seq, mine: m.from === 'me' })
+      if (m.replyTo !== null) link(m.replyTo, m.message, m.from === 'me')
+    }
   }
 
   function statuses(list) {
     for (const m of list) {
+      // Only the other party's: a party naming its own message has not answered it.
+      m.replies = [...links.get(m.message) ?? []].filter(([, mine]) => mine !== (m.from === 'me')).map(([message]) => message)
+      // This role's own delivery or read, whether or not it has replied.
       if (m.from !== 'me') { m.status = m.read ? 'read' : 'delivered'; continue }
-      m.replies = list.filter(r => r.answers === m.message).map(r => r.message)
       m.status = m.replies.length ? 'replied' : m.read ? 'read' : m.delivered ? 'delivered' : 'pending'
     }
     return list
@@ -274,6 +289,7 @@ function createThreadClient({ transport, ...given } = {}) {
       throw error
     }
     seen.set(result.message, { seq: result.seq, mine: true })
+    if (replyTo !== undefined) link(replyTo, result.message, true)
     return { message: result.message, seq: result.seq, key }
   }
 
