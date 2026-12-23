@@ -15,6 +15,18 @@ const labels: Record<BlockKind, string> = {
   'to-do': 'To-do',
   quote: 'Quote',
 }
+// What he chooses from, the typed mark that gives the same, and what finds it after a "/".
+const KINDS: { kind: BlockKind; name: string; mark: string; finds: string[] }[] = [
+  { kind: 'paragraph', name: 'Text', mark: '', finds: ['text', 'plain text', 'paragraph'] },
+  { kind: 'heading', name: 'Heading', mark: '#', finds: ['heading', 'h1', 'h2'] },
+  { kind: 'bullet', name: 'Bulleted list', mark: '-', finds: ['bulleted list', 'list', 'ul'] },
+  { kind: 'to-do', name: 'To-do', mark: '[]', finds: ['to-do', 'todo', 'to do', 'checkbox', 'task'] },
+  { kind: 'quote', name: 'Quote', mark: '>', finds: ['quote', 'blockquote'] },
+]
+const PLUS = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>'
+const GRIP = '<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor">' + [3.5, 8, 12.5].map((y) => `<circle cx="5.5" cy="${y}" r="1.3"/><circle cx="10.5" cy="${y}" r="1.3"/>`).join('') + '</svg>'
+// How far a press on a handle goes before it is a drag, and how near an edge scrolls.
+const DRAG = 4, EDGE = 56
 export const element = <K extends keyof HTMLElementTagNameMap>(tag: K, label = '') => {
   const el = document.createElement(tag)
   el.textContent = label
@@ -109,6 +121,8 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   const shown = new Map<string, { line: HTMLElement; words: HTMLElement; box?: HTMLElement; kind?: BlockKind }>()
   let run: { key: string; kind: string; from: number; at: number; time: number } | undefined
   let composing = false, first = false
+  // The caret goes back to where it was in the text, or to the end of one of its blocks.
+  let left: Place | undefined
   // A Page with no blocks shows an empty one, which is only added once it is written in.
   const now = () => (on.doc.blocks.length ? on.doc : insertBlock(on.doc, 0, 'paragraph'))
   const index = (doc: PageDocument, key: string) => doc.blocks.findIndex((b) => b.key === key)
@@ -124,6 +138,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
   function step(from: Step[], to: Step[], side: 'before' | 'after') {
     const last = composing ? undefined : from.pop()
     if (!last) return
+    shut()
     to.push({ ...last, doc: on.doc })
     // Keys are never used twice, even for a block that undo took away.
     on.doc = { ...last.doc, next: Math.max(last.doc.next, on.doc.next) }
@@ -131,16 +146,18 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     run = undefined
     draw()
     select(last[side])
+    beside()
     changed()
   }
   const undo = () => step(on.past, on.ahead, 'before')
   const redo = () => step(on.ahead, on.past, 'after')
   // An edit made here and not by the browser. Unless it goes on from the typing before it, it is its own step.
-  function shape(doc: PageDocument, before: Place, after: Place, joins = false) {
+  function shape(doc: PageDocument, before: Place, after: Place, joins = false, still = false) {
     change(doc, before, after, joins)
     run = undefined
     draw()
-    select(after)
+    select(after, still)
+    beside()
   }
 
   function make(key: string) {
@@ -166,7 +183,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       if (its.kind !== b.kind) {
         its.kind = b.kind
         line.dataset.blockKind = labels[b.kind]
-        words.dataset.prompt = b.kind === 'paragraph' ? 'Start writing…' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
+        words.dataset.prompt = b.kind === 'paragraph' ? 'Start writing, or type / to add a block' : b.kind === 'bullet' ? 'List item' : labels[b.kind]
         const role = b.kind === 'heading' ? 'heading' : b.kind === 'quote' ? 'blockquote' : listed(b.kind) ? 'listitem' : ''
         if (role) line.setAttribute('role', role)
         else line.removeAttribute('role')
@@ -233,6 +250,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     change(doc, at, at)
     run = undefined
     draw()
+    beside()
   }
 
   // Where a point on the screen is in the text. One between blocks belongs to the next, or as an end to the one before.
@@ -282,6 +300,11 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     document.getSelection()!.setBaseAndExtent(...spot(at.anchor), ...to)
     if (!still) reveal()
   }
+  function scroller() {
+    let pane = body.parentElement
+    while (pane && (pane.scrollHeight <= pane.clientHeight || !/auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
+    return pane
+  }
   // Scrolls only if the caret's line is out of view, or under what the pane keeps at its foot.
   function reveal() {
     const { focusNode: node, focusOffset } = document.getSelection()!
@@ -290,8 +313,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     range.setStart(node, focusOffset)
     const line = node instanceof Element ? node : node.parentElement!
     const seen = [...range.getClientRects()].at(-1) ?? line.getBoundingClientRect()
-    let pane = body.parentElement
-    while (pane && (pane.scrollHeight <= pane.clientHeight || !/auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
+    const pane = scroller()
     if (!pane) return
     const view = pane.getBoundingClientRect(), room = seen.height
     const bottom = view.bottom - (parseFloat(getComputedStyle(pane).scrollPaddingBottom) || 0)
@@ -419,6 +441,366 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     return true
   }
 
+  // What stands beside the text, and never in it: the handles, a menu, and where a drag will land.
+  const tools = element('div'), beam = element('div'), ghost = element('div'), gutter = element('div')
+  tools.dataset.blockTools = ''
+  beam.dataset.blockBeam = ''
+  ghost.dataset.blockGhost = ''
+  gutter.dataset.blockGutter = ''
+  beam.hidden = ghost.hidden = gutter.hidden = true
+  ghost.setAttribute('aria-hidden', 'true')
+  const handle = (label: string, title: string, icon: string) => {
+    const b = element('button')
+    b.type = 'button'
+    b.innerHTML = icon
+    b.title = title
+    b.setAttribute('aria-label', label)
+    return b
+  }
+  const plus = handle('Add a block below', 'Add a block below', PLUS)
+  const grip = handle('Move or change this block', 'Drag to move, press for more', GRIP)
+  plus.dataset.blockAdd = grip.dataset.blockGrip = ''
+  grip.setAttribute('aria-haspopup', 'menu')
+  gutter.append(plus, grip)
+  tools.append(gutter, beam, ghost)
+  // A press here leaves the caret and the selection where they are.
+  tools.addEventListener('mousedown', (e) => e.preventDefault())
+
+  // They stand by the block under the pointer, or else the one with the caret.
+  let over: string | undefined, held: string | undefined, stood: HTMLElement | undefined, pointer = [0, 0], resting = false
+  function beside() {
+    const key = [held, over, (place() ?? left)?.focus.key].find((k) => k !== undefined && shown.has(k)), words = key === undefined ? undefined : shown.get(key)!.words
+    gutter.hidden = !words
+    if (words) gutter.dataset.beside = key
+    if (words && shown.get(key!)!.kind) gutter.dataset.besideKind = labels[shown.get(key!)!.kind!]
+    if (stood === words) return
+    if (stood?.isConnected) stood.style.removeProperty('anchor-name')
+    words?.style.setProperty('anchor-name', '--block')
+    stood = words
+  }
+  body.addEventListener('pointermove', (e) => {
+    // The browser repeats the last move, rounded, when the text under a resting pointer changes.
+    if (resting && Math.hypot(e.clientX - pointer[0], e.clientY - pointer[1]) < 2) return
+    resting = false
+    pointer = [e.clientX, e.clientY]
+    if (e.buttons || held !== undefined) return
+    const own = (e.target as Element).closest<HTMLElement>('[data-page-block]')
+    const line = own ?? [...shown.values()].map((x) => x.line).find((x) => { const r = x.getBoundingClientRect(); return e.clientY >= r.top && e.clientY < r.bottom })
+    if (line && over !== line.dataset.pageBlock) {
+      over = line.dataset.pageBlock
+      beside()
+    }
+  })
+  const leaves = (e: PointerEvent) => {
+    if (held !== undefined || tools.contains(e.relatedTarget as Node | null) || body.contains(e.relatedTarget as Node | null)) return
+    over = undefined
+    beside()
+  }
+  body.addEventListener('pointerleave', leaves)
+  gutter.addEventListener('pointerleave', leaves)
+  // Writing brings them back to the caret, wherever the pointer rests.
+  body.addEventListener('keydown', () => {
+    resting = true
+    if (over === undefined) return
+    over = undefined
+    beside()
+  })
+
+  // The blocks an act on this one takes: all that are selected, if it is one of them.
+  function chosen(key: string): [number, number] {
+    const doc = now(), n = index(doc, key), at = place()
+    if (at && !collapsed(at)) {
+      const [from, to] = ordered(at), i = index(doc, from.key), end = index(doc, to.key), j = end > i && !to.at ? end - 1 : end
+      if (i <= n && n <= j) return [i, j]
+    }
+    return [n, n]
+  }
+  function tint(range: [number, number] | undefined, how = 'chosen') {
+    for (const { line } of shown.values()) delete line.dataset.held
+    if (range) for (const b of now().blocks.slice(range[0], range[1] + 1)) shown.get(b.key)!.line.dataset.held = how
+  }
+  const here = (key: string) => {
+    const b = now().blocks[index(now(), key)]
+    return where() ?? caret(key, b.text.length)
+  }
+  // Moves blocks i to j to stand before what is now block `to`.
+  function move([i, j]: [number, number], to: number, still = false) {
+    let doc = now()
+    if (i < 0 || to < 0 || to > doc.blocks.length || (to >= i && to <= j + 1)) return
+    const keys = doc.blocks.slice(i, j + 1).map((b) => b.key), at = here(keys[0])
+    keys.forEach((key, n) => { doc = moveBlock(doc, key, to > j ? to - 1 : to + n) })
+    shape(doc, at, at, false, still)
+  }
+  function turn([i, j]: [number, number], kind: BlockKind) {
+    let doc = now()
+    const at = here(doc.blocks[i].key), was = doc
+    for (const b of doc.blocks.slice(i, j + 1)) if (b.kind !== kind) doc = changeBlock(doc, b.key, kind, b.text)
+    if (doc !== was) shape(doc, at, at, false, true)
+  }
+  function copyBelow([i, j]: [number, number]) {
+    let doc = now()
+    const at = here(doc.blocks[i].key)
+    doc.blocks.slice(i, j + 1).forEach((b, n) => { doc = insertBlock(doc, j + 1 + n, b.kind, b.text, b.done) })
+    const last = doc.blocks[2 * j - i + 1]
+    shape(doc, at, caret(last.key, last.text.length))
+  }
+  function drop([i, j]: [number, number]) {
+    let doc = now()
+    const { blocks } = doc, at = here(blocks[i].key), next = blocks[j + 1], last = blocks[i - 1], all = !next && !last
+    for (const b of blocks.slice(all ? 1 : i, j + 1)) doc = removeBlock(doc, b.key)
+    if (all) doc = changeBlock(doc, blocks[0].key, 'paragraph', '')
+    shape(doc, at, next ? caret(next.key, 0) : last ? caret(last.key, last.text.length) : caret(blocks[0].key, 0))
+  }
+
+  // One menu at a time. The text keeps the keyboard while one is typed into; else the menu has it.
+  type Item = { name: string; hint?: string; act: () => void; off?: boolean; on?: boolean; head?: string }
+  let menu: { el: HTMLElement; items: Item[]; at: number; done?: () => void } | undefined
+  // The "/" being written: its block, where the word after it starts, and the block "+" just added.
+  let slash: { key: string; from: number; mark: number; added?: Step } | undefined
+  function shut() {
+    const was = menu
+    menu = slash = undefined
+    if (!was) return
+    was.el.remove()
+    body.removeAttribute('aria-activedescendant')
+    body.removeAttribute('aria-controls')
+    was.done?.()
+  }
+  function light(n: number) {
+    if (!menu) return
+    menu.at = n
+    menu.el.querySelectorAll('button').forEach((b, i) => {
+      b.toggleAttribute('data-at', i === n)
+      if (b.role === 'option') b.ariaSelected = String(i === n)
+      if (i === n) {
+        ;(slash ? body : menu!.el).setAttribute('aria-activedescendant', b.id)
+        // Within the menu only. The text stays where it is.
+        const { el } = menu!, top = b.offsetTop - el.clientTop, room = 6
+        if (top - room < el.scrollTop) el.scrollTop = top - room
+        else if (top + b.offsetHeight + room > el.scrollTop + el.clientHeight) el.scrollTop = top + b.offsetHeight + room - el.clientHeight
+      }
+    })
+  }
+  function fillMenu(items: Item[]) {
+    const { el } = menu!, role = slash ? 'option' : 'menuitem'
+    menu!.items = items
+    el.replaceChildren(...items.flatMap((item, i) => {
+      const b = element('button', item.name)
+      b.type = 'button'
+      b.id = 'page-menu-' + i
+      b.tabIndex = -1
+      b.role = item.on === undefined ? role : 'menuitemradio'
+      if (item.on !== undefined) b.ariaChecked = String(item.on)
+      b.disabled = !!item.off
+      if (item.hint) {
+        const hint = element('small', item.hint)
+        hint.setAttribute('aria-hidden', 'true')
+        b.append(hint)
+      }
+      b.onpointermove = () => { if (menu?.at !== i && !item.off) light(i) }
+      b.onclick = () => take(i)
+      return item.head === undefined ? [b] : [element('strong', item.head), b]
+    }))
+    light(Math.max(0, items.findIndex((x) => x.on)))
+  }
+  function take(n: number) {
+    const item = menu?.items[n]
+    if (item && !item.off) item.act()
+  }
+  // Below `at`, or above it when that is where the room is.
+  function open(items: Item[], at: DOMRect, label: string, done?: () => void) {
+    const el = element('div')
+    el.dataset.blockMenu = ''
+    el.role = slash ? 'listbox' : 'menu'
+    el.id = 'page-menu'
+    el.tabIndex = -1
+    el.ariaLabel = label
+    menu = { el, items, at: 0, done }
+    tools.append(el)
+    fillMenu(items)
+    const home = tools.parentElement!.getBoundingClientRect(), pane = (scroller() ?? document.documentElement).getBoundingClientRect()
+    const top = Math.max(pane.top, 0), bottom = Math.min(pane.bottom, innerHeight), gap = 4, size = el.getBoundingClientRect()
+    const under = bottom - at.bottom - 2 * gap, above = at.top - top - 2 * gap, up = size.height > under && above > under
+    el.style.maxHeight = Math.max(up ? above : under, 96) + 'px'
+    el.style.left = Math.max(0, Math.min(at.left - home.left, home.width - size.width)) + 'px'
+    if (up) el.style.bottom = home.bottom - at.top + gap + 'px'
+    else el.style.top = at.bottom - home.top + gap + 'px'
+    light(menu.at)
+  }
+  function menuKeys(e: KeyboardEvent) {
+    if (!menu || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return
+    const { items, at } = menu, by = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0
+    if (by) {
+      let n = at
+      do n = (n + by + items.length) % items.length
+      while (items[n].off && n !== at)
+      light(n)
+    } else if (e.key === 'Enter' && !e.shiftKey) take(at)
+    else if (e.key === 'Escape') {
+      const typing = !!slash
+      shut()
+      if (!typing) focus(0, true)
+    } else return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+  }
+
+  const found = (word: string) => KINDS.filter((k) => k.finds.some((x) => x.startsWith(word.toLowerCase())))
+  const kinds = (word: string) => found(word).map(({ kind, name, mark }): Item => ({ name, hint: mark, act: () => choose(kind) }))
+  function slashMenu(at: NonNullable<typeof slash>) {
+    if (!tools.isConnected) return
+    shut()
+    slash = at
+    const range = document.createRange(), { words } = shown.get(at.key)!, node = words.firstChild
+    if (node instanceof Text) range.setStart(node, Math.min(at.mark, node.length))
+    const box = node instanceof Text ? range.getBoundingClientRect() : words.getBoundingClientRect()
+    open(kinds(''), new DOMRect(box.left, box.top, 0, node instanceof Text ? box.height : parseFloat(getComputedStyle(words).lineHeight)), 'Block type')
+    body.setAttribute('aria-controls', 'page-menu')
+  }
+  // Opens on a "/" typed at the start of a block or after a space, so never inside a path or a date.
+  function slashed(e: InputEvent) {
+    const at = e.data === '/' ? place() : undefined
+    if (!at || !collapsed(at)) return
+    const { key, at: end } = at.focus, { text } = now().blocks[index(now(), key)]
+    if (text[end - 1] === '/' && /(^|\s)$/.test(text.slice(0, end - 1))) slashMenu({ key, from: end, mark: end - 1 })
+  }
+  // Follows what is typed after it. Anything that names no block closes it, and stays as typed.
+  function follow() {
+    beside()
+    if (!slash || composing) return
+    const at = place(), text = now().blocks[index(now(), slash.key)]?.text ?? ''
+    const word = at && collapsed(at) && at.focus.key === slash.key && at.focus.at >= slash.from ? text.slice(slash.from, at.focus.at) : undefined
+    if (word === undefined || (slash.from > slash.mark && text[slash.mark] !== '/')) return shut()
+    const items = kinds(word)
+    if (!items.length) return shut()
+    if (items.map((x) => x.name).join() !== menu!.items.map((x) => x.name).join()) fillMenu(items)
+  }
+  function choose(kind: BlockKind) {
+    const { key, mark, added } = slash!, before = place()!, i = index(now(), key), b = now().blocks[i]
+    const text = b.text.slice(0, mark) + b.text.slice(before.focus.at)
+    shut()
+    let doc = now(), after = caret(key, mark)
+    if (text.trim()) {
+      doc = insertBlock(changeBlock(doc, key, b.kind, text), i + 1, kind)
+      after = caret(doc.blocks[i + 1].key, 0)
+    } else if (kind === b.kind && text === b.text) return
+    else doc = changeBlock(doc, key, kind, text, false)
+    shape(doc, before, after, !!added && on.past.at(-1) === added)
+  }
+  plus.onclick = () => add(gutter.dataset.beside!)
+  function add(key: string) {
+    const doc = now(), i = index(doc, key), b = doc.blocks[i]
+    if (composing || !b) return
+    let to = key, added: Step | undefined
+    if (b.kind === 'paragraph' && !b.text) select(caret(key, 0))
+    else {
+      const next = insertBlock(doc, i + 1, 'paragraph')
+      to = next.blocks[i + 1].key
+      shape(next, here(key), caret(to, 0))
+      added = on.past.at(-1)
+    }
+    over = undefined
+    beside()
+    slashMenu({ key: to, from: 0, mark: 0, added })
+  }
+
+  function blockMenu(key: string) {
+    const range = chosen(key), [i, j] = range, { blocks } = now(), picked = blocks.slice(i, j + 1)
+    const act = (does: () => void) => () => { shut(); does() }
+    shut()
+    held = key
+    beside()
+    tint(range)
+    grip.ariaExpanded = 'true'
+    open([
+      ...KINDS.map(({ kind, name }, n): Item => ({ name, on: picked.every((b) => b.kind === kind), act: act(() => turn(range, kind)), head: n ? undefined : 'Turn into' })),
+      // Where there is no room for "+", it is here.
+      ...(plus.getClientRects().length ? [] : [{ name: 'Add below', act: act(() => add(key)), head: '' }]),
+      { name: 'Duplicate', act: act(() => copyBelow(range)), head: '' },
+      { name: 'Move up', hint: '⌘⇧↑', off: !i, act: act(() => move(range, i - 1)) },
+      { name: 'Move down', hint: '⌘⇧↓', off: j === blocks.length - 1, act: act(() => move(range, j + 2)) },
+      { name: 'Delete', act: act(() => drop(range)), head: '' },
+    ], grip.getBoundingClientRect(), picked.length > 1 ? picked.length + ' blocks' : 'Block', () => {
+      held = undefined
+      grip.ariaExpanded = 'false'
+      tint(undefined)
+      beside()
+    })
+    menu!.el.addEventListener('keydown', menuKeys)
+    menu!.el.addEventListener('blur', () => shut())
+    menu!.el.focus({ preventScroll: true })
+  }
+
+  // The handle drags its block, or all that are selected. The line shows where they will stand.
+  let drag: { keys: string[]; x: number; y: number; on: boolean; to?: number } | undefined, dragged = false
+  const span = (keys: string[]): [number, number] => [index(now(), keys[0]), index(now(), keys.at(-1)!)]
+  function aim() {
+    const { keys, x, y } = drag!, home = tools.parentElement!.getBoundingClientRect(), [i, j] = span(keys)
+    const lines = now().blocks.map((b) => shown.get(b.key)!.line.getBoundingClientRect())
+    const to = lines.filter((r) => (r.top + r.bottom) / 2 < y).length
+    // Where they already stand, letting go changes nothing.
+    drag!.to = to >= i && to <= j + 1 ? undefined : to
+    beam.hidden = drag!.to === undefined
+    beam.style.top = (to < lines.length ? lines[to].top : lines.at(-1)!.bottom) - home.top + 'px'
+    ghost.style.left = x - home.left + 'px'
+    // Never past the end, where it would make more to scroll to.
+    ghost.style.top = Math.min(y - home.top, home.height - 2 * ghost.offsetHeight) + 'px'
+  }
+  function creep() {
+    if (!drag?.on) return
+    if (!body.isConnected || drag.keys.some((k) => index(now(), k) < 0)) return letGo()
+    const pane = scroller(), view = pane?.getBoundingClientRect(), near = (gap: number) => Math.ceil(Math.max(0, Math.min(EDGE, EDGE - gap)) / 4)
+    if (pane && view) pane.scrollTop += near(Math.min(view.bottom, innerHeight) - drag.y) - near(drag.y - Math.max(view.top, 0))
+    aim()
+    requestAnimationFrame(creep)
+  }
+  function letGo() {
+    drag = held = undefined
+    beam.hidden = ghost.hidden = true
+    tint(undefined)
+    beside()
+    window.removeEventListener('keydown', dragKeys, true)
+  }
+  function dragKeys(e: KeyboardEvent) {
+    // Nothing is written part way through a drag.
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.key === 'Escape') letGo()
+  }
+  grip.onpointerdown = (e) => {
+    dragged = false
+    if (e.button || composing) return
+    const key = gutter.dataset.beside!, [i, j] = chosen(key)
+    shut()
+    grip.setPointerCapture(e.pointerId)
+    held = key
+    drag = { keys: now().blocks.slice(i, j + 1).map((b) => b.key), x: e.clientX, y: e.clientY, on: false }
+  }
+  grip.onpointermove = (e) => {
+    if (!drag || (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= DRAG)) return
+    const { on: going, keys } = drag
+    Object.assign(drag, { x: e.clientX, y: e.clientY, on: true })
+    if (going) return
+    dragged = true
+    ghost.replaceChildren(...keys.slice(0, 3).map((k) => element('p', now().blocks[index(now(), k)].text || ' ')))
+    if (keys.length > 3) ghost.append(element('small', `and ${keys.length - 3} more`))
+    ghost.hidden = false
+    tint(span(keys), 'moving')
+    window.addEventListener('keydown', dragKeys, true)
+    creep()
+  }
+  grip.onpointerup = () => {
+    const last = drag
+    if (last?.on) aim()
+    letGo()
+    if (last?.on && last.to !== undefined) move(span(last.keys), last.to, true)
+  }
+  grip.onpointercancel = grip.onlostpointercapture = () => { if (drag) letGo() }
+  grip.onclick = () => {
+    if (dragged) dragged = false
+    else if (!composing) menu ? shut() : blockMenu(gutter.dataset.beside!)
+  }
+
   // One text field's typing: the browser puts it in, and it is read back here.
   let before = caret('', 0)
   function typing(e: InputEvent, doc: PageDocument, at: Place, text: string) {
@@ -440,6 +822,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     if (b.text !== text) typing(e, changeBlock(doc, b.key, b.kind, text), at, text)
     words.toggleAttribute('data-empty', !text)
     if (!composing && fill(words, text)) select(at, true)
+    follow()
   }
   // Should the text on screen ever not be the document's, the words on screen are kept as an
   // edit and all of it is drawn again. Nothing here should come to that.
@@ -477,6 +860,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     body.replaceChildren()
     draw()
     if (document.activeElement === body) select(at, true)
+    beside()
   }
   new MutationObserver(rescue).observe(body, { subtree: true, childList: true, characterData: true })
   const history = (e: InputEvent) => {
@@ -522,7 +906,10 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
         return paste(data, over ?? at)
       }
       put(text, over ?? at, kind, e.timeStamp)
-      if (kind === 'insertText') convert(e)
+      if (kind === 'insertText') {
+        convert(e)
+        slashed(e)
+      }
     }
   })
   body.addEventListener('input', (ev) => {
@@ -533,7 +920,10 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
       composing = false
       rescue()
     }
-    if (!composing && e.inputType === 'insertText') convert(e)
+    if (!composing && e.inputType === 'insertText') {
+      convert(e)
+      slashed(e)
+    }
   })
   composed(body, place)
   body.addEventListener('compositionend', () => {
@@ -553,6 +943,15 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     e.preventDefault()
     const at = place()
     if (!composing && at && e.clipboardData) paste(e.clipboardData, at)
+  })
+  // Before the text's own keys.
+  body.addEventListener('keydown', menuKeys)
+  body.addEventListener('keydown', (e) => {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0, at = by && (e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && !e.isComposing && place()
+    if (!at) return
+    e.preventDefault()
+    const range = chosen(ordered(at)[0].key)
+    move(range, by < 0 ? range[0] - 1 : range[1] + 2)
   })
   const plain = (e: KeyboardEvent) => !(e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing)
   // Tab holds the caret where it is, in every block. After Escape it goes on to the next control.
@@ -650,19 +1049,22 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     }
   }
   draw()
-  // The caret goes back to where it was in the text, or to the end of one of its blocks.
-  let left: Place | undefined
   // A press or a drag that ends on an empty to-do can leave the selection in its box, where typing goes nowhere.
   const inText = () => {
     const { anchorNode, focusNode } = document.getSelection()!
     const at = !composing && [anchorNode, focusNode].some((x) => (x instanceof Element ? x : x?.parentElement)?.closest('[data-box]')) && place()
     if (at) select(at, true)
   }
-  body.addEventListener('focus', () => document.addEventListener('selectionchange', inText))
+  const chose = () => {
+    inText()
+    follow()
+  }
+  body.addEventListener('focus', () => document.addEventListener('selectionchange', chose))
   body.addEventListener('blur', () => {
-    document.removeEventListener('selectionchange', inText)
+    document.removeEventListener('selectionchange', chose)
     left = place()
     free = false
+    if (slash) shut()
   })
   function focus(n = 0, still = false) {
     const { blocks } = now(), b = blocks.at(n) ?? blocks[0]
@@ -678,5 +1080,5 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, focus, end, reveal, undo, redo, where, select, name, composing: () => composing }
+  return { title, body, tools, focus, end, reveal, undo, redo, where, select, name, composing: () => composing }
 }
