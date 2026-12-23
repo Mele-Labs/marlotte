@@ -159,6 +159,11 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'stati
     written
         .map_err(|e| format!("Upgrade stopped: the manifest could not be written ({e}). The store was not changed."))?;
 
+    // The store may not move until the names of the backup and its manifest are as durable as their content.
+    [dir.as_path(), &upgrades, home].into_iter().try_for_each(sync_dir).map_err(|e| {
+        format!("Upgrade stopped: the backup in {} could not be made durable ({e}). The store was not changed.", dir.display())
+    })?;
+
     // 7. The migration, under the Engine's own rules: one transaction, refused on any failure.
     let (_, reason) = super::open_with(&store, true).map_err(|e| {
         format!("{} The verified backup and its manifest are in {}; run upgrade again once the cause is fixed.", e.message, dir.display())

@@ -963,6 +963,10 @@ fn sqlite_message(e: &rusqlite::Error) -> String {
 /// store's content, `fleet-schema<version>-<sha256 prefix>.sqlite`, so a start that is refused again on the same
 /// store finds its copy and checks it rather than making another. The store is checked first, so a store the
 /// Engine refuses leaves no copy behind.
+///
+/// The copy is written as `<name>.partial` and takes its name only once it is synced and checked, so a run killed
+/// partway leaves nothing under a backup's name. The next run replaces that `.partial`, with
+/// SQLite's journal for it, and no other file.
 fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, EngineError> {
     let refuse = |why: String| not_moved(version, why);
     if let Some(problem) = integrity(conn).map_err(|e| refuse(format!("its integrity check could not run ({e}).")))? {
@@ -980,27 +984,52 @@ fn back_up(conn: &Connection, path: &Path, version: u32) -> Result<PathBuf, Engi
         Err(e) => return Err(refuse(format!("it could not read the store to back it up ({e})."))),
     };
     let copy = dir.join(format!("fleet-schema{version}-{name}.sqlite"));
-    if copy.exists() {
+    let partial = dir.join(format!("fleet-schema{version}-{name}.sqlite.partial"));
+    let journal = dir.join(format!("fleet-schema{version}-{name}.sqlite.partial-journal"));
+    // Whatever is there, a broken link included.
+    let taken = || copy.symlink_metadata().is_ok();
+    if taken() {
         // The same store was backed up before. Never replace or remove that copy; use it only if it still holds.
         return match verify(&copy, version) {
             Ok(()) => Ok(copy),
-            Err(e) => Err(refuse(format!("its backup {} no longer checks out ({e}). It is kept as it is.", copy.display()))),
+            Err(e) => Err(refuse(format!(
+                "its backup {} no longer checks out ({e}). It is kept as it is. To back the store up again, move that \
+                 file out of the folder and keep it, then run this again.",
+                copy.display()
+            ))),
         };
     }
     let made = (|| -> Result<(), String> {
         DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+        // Left by a run of this same backup that was stopped partway: the copy, and SQLite's journal for it.
+        for left in [&partial, &journal] {
+            match fs::remove_file(left) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                _ => {}
+            }
+        }
         // VACUUM INTO writes a consistent copy and refuses to overwrite a file that exists.
-        conn.execute("VACUUM INTO ?1", [copy.to_string_lossy()]).map_err(|e| e.to_string())?;
-        fs::set_permissions(&copy, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
-        File::open(&copy).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
-        File::open(&dir).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
-        verify(&copy, version)
+        conn.execute("VACUUM INTO ?1", [partial.to_string_lossy()]).map_err(|e| e.to_string())?;
+        fs::set_permissions(&partial, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        File::open(&partial).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        verify(&partial, version)?;
+        // The home's lock keeps every other Engine out; this keeps a file someone put there meanwhile.
+        if taken() {
+            return Err(format!("{} appeared meanwhile", copy.display()));
+        }
+        fs::rename(&partial, &copy).map_err(|e| e.to_string())?;
+        // The copy's name, then the folder's own.
+        for folder in [Some(dir.as_path()), dir.parent()].into_iter().flatten() {
+            File::open(folder).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?;
+        }
+        Ok(())
     })();
     match made {
         Ok(()) => Ok(copy),
         Err(e) => {
-            let _ = fs::remove_file(&copy);
+            let _ = fs::remove_file(&partial);
+            let _ = fs::remove_file(&journal);
             Err(refuse(format!("it could not back up the store to {} ({e}).", dir.display())))
         }
     }
@@ -1371,6 +1400,71 @@ mod tests {
         assert!(error.message.contains("could not back up"), "{}", error.message);
         assert!(error.message.contains("Nothing was changed"), "{}", error.message);
         assert_eq!(version_of(&path), 1);
+    }
+
+    /// The name the next backup of the store takes. Reads the settled file, as `back_up` does.
+    fn backup_name(path: &Path) -> std::path::PathBuf {
+        let conn = Connection::open(path).unwrap();
+        // The switch to WAL that opening a store makes, so the content is what `back_up` will see.
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(())).unwrap();
+        drop(conn);
+        let version = version_of(path);
+        path.parent().unwrap().join(BACKUPS).join(format!("fleet-schema{version}-{}.sqlite", fingerprint(path).unwrap()))
+    }
+
+    /// The first page of a copy, which is what a run killed while copying can leave.
+    fn half_copied(path: &Path) -> Vec<u8> {
+        let whole = path.with_file_name("whole.sqlite");
+        Connection::open(path).unwrap().execute("VACUUM INTO ?1", [whole.to_str().unwrap()]).unwrap();
+        let bytes = std::fs::read(&whole).unwrap();
+        std::fs::remove_file(whole).unwrap();
+        assert!(bytes.len() > 4096);
+        bytes[..4096].to_vec()
+    }
+
+    #[test]
+    fn a_backup_stopped_partway_does_not_block_the_next_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        let copy = backup_name(&path);
+        let partial = copy.with_extension("sqlite.partial");
+        let other = copy.with_file_name("fleet-schema1-another.sqlite.partial");
+        std::fs::create_dir(dir.path().join(BACKUPS)).unwrap();
+        std::fs::write(&partial, half_copied(&path)).unwrap();
+        let journal = copy.with_extension("sqlite.partial-journal");
+        std::fs::write(&journal, "half a journal").unwrap();
+        std::fs::write(&other, "not this run's").unwrap();
+        migrating(&path).unwrap();
+        assert_eq!(version_of(&path), LATEST);
+        assert!(verify(&copy, 1).is_ok(), "the backup took its name");
+        assert!(!partial.exists() && !journal.exists());
+        assert_eq!(std::fs::read(&other).unwrap(), b"not this run's", "only its own temporary file is replaced");
+    }
+
+    #[test]
+    fn a_partial_file_under_a_backups_name_is_refused_and_never_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = store_at(dir.path(), 1);
+        let copy = backup_name(&path);
+        std::fs::create_dir(dir.path().join(BACKUPS)).unwrap();
+        let broken = half_copied(&path);
+        std::fs::write(&copy, &broken).unwrap();
+        for _ in 0..2 {
+            let error = migrating(&path).unwrap_err();
+            assert_eq!(error.details["reason"], "migration_refused");
+            assert!(error.message.contains("no longer checks out"), "{}", error.message);
+            assert!(error.message.contains("move that file out of the folder"), "{}", error.message);
+            assert_eq!(std::fs::read(&copy).unwrap(), broken);
+            assert_eq!(backups(dir.path()), [copy.clone()]);
+            assert_eq!(version_of(&path), 1);
+        }
+        // What the message says to do.
+        let aside = dir.path().join("aside.sqlite");
+        std::fs::rename(&copy, &aside).unwrap();
+        migrating(&path).unwrap();
+        assert_eq!(version_of(&path), LATEST);
+        assert_eq!(std::fs::read(&aside).unwrap(), broken);
     }
 
     #[test]

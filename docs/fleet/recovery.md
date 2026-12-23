@@ -276,6 +276,16 @@ Keep `fleet.sqlite-wal` and `fleet.sqlite-shm` beside the set-aside store, and o
 
 **Report attachments.** Attachments are files, not part of the backup. Folders of reports after the backup are moved aside in step 5. An attachment that retention removed after the backup stays removed, though the restored store still lists it.
 
+## When a backup no longer checks out
+
+The Engine, or `marlotte-fleetd upgrade`, can refuse with `its backup <path> no longer checks out`. A file with that backup's name is damaged or incomplete. Your store was not changed, and neither was the file. An older build that was stopped while it copied the store could leave one.
+
+1. Stop the Engine, if it runs ([step 2](#2-stop-the-engine)).
+2. Move the file the message names out of `backups/`, to a folder where you will keep it. Do not delete it, and do not use it to restore: it is not a good copy.
+3. Start the Engine, or run `upgrade`, again. It checks the store and makes a new backup before it migrates. If it says the store itself fails its integrity check, stop there and keep both files.
+
+A file in `backups/` whose name ends in `.sqlite.partial` is a copy that was stopped before it was finished and checked. It is never a backup. The next run replaces the one it would have written itself. A `.sqlite.partial-journal` beside it belongs to it. Any other stays, blocks nothing, and can be deleted while no Engine or upgrade is running.
+
 ## With `marlotte-fleetd upgrade` and `rollback`
 
 The crew-messaging pilot build has these two commands, and the default build has neither. The local implementation follows [A-010](../amendments/A-010-crew-messaging.md) and the authority rules below. [A-013](../amendments/A-013-messaging-only-crew.md#owner-decisions) authorizes no upgrade, rollback or live use. They do the work above for a home that build is about to migrate, without the manual steps. The pilot build's Engine never migrates a store that holds anything by itself: on a home below its schema it refuses to start, `refused` with `reason` `upgrade_required`, says to run `marlotte-fleetd upgrade --home H` first, and leaves the store as it was. It makes a new, empty store at its own schema directly, since there is nothing to back up. Both take the home's lock and refuse, changing nothing, while an Engine runs on it, so stop the Engine first (step 2). The Engine never runs these commands automatically. See [Whose home is it](#whose-home-is-it) for the general backup rules.
@@ -296,6 +306,8 @@ The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.r
 
 On a store already at the build's schema it says so and backs nothing up. The crew build still reconciles the private owner credential. A failure in that step can happen after the schema transaction has committed. Correct the reported problem and run the same upgrade again.
 
+If the upgrade is stopped partway, run it again. It makes a new `H/upgrade/<at>`. A folder there with no complete `manifest.json` belongs to a run that never reached the migration, and `rollback` refuses it. The new run ignores it.
+
 `marlotte-fleetd rollback --home H --to H/upgrade/<at>/store.backup --export DIR` goes back to that backup without losing what was recorded since:
 
 Before a rollback, turn off any login item that runs a build at the newer schema on `H`, such as a crew-messaging pilot build, and keep it off until the older build runs there. Stopping the Engine is not enough: launchd starts it again. A pilot Engine that starts on `H` after the rollback refuses the store and stays down, so nothing runs on the home until the older build does. The commands for the everyday home's item are in [2. Stop the Engine](#2-stop-the-engine), under the authorization in [Whose home is it](#whose-home-is-it).
@@ -304,6 +316,8 @@ Before a rollback, turn off any login item that runs a build at the newer schema
 2. It writes to `DIR`, which must be new or empty, one `<table>.jsonl` per table with every row the backup does not hold, new or changed, as JSON objects. A table the backup lacks, and `settings`, go whole. For each table both hold, `<table>.removed.jsonl` lists every backup row the store no longer holds, such as a row retention deleted: those rows come back with the backup, and it prints how many. `DIR/manifest.json` records each file's rows and SHA-256. It reads the export back and checks every file. Any failure removes the export and leaves the store as it was.
 3. It copies the backup to `H/fleet.sqlite.restoring` and checks its SHA-256. Then it moves `fleet.sqlite`, `fleet.sqlite-wal` and `fleet.sqlite-shm` to `H/upgrade/<at>/store.post-upgrade` and its `-wal` and `-shm`. They are kept, never deleted. The backup and every copy it makes are readable by the owner alone.
 4. It moves the staged copy into place, checks its integrity and that it holds what the backup holds, schema, tables, indexes, triggers and rows, and prints where the export and the kept store are.
+
+If it is stopped while it writes the export, the store has not changed, but `DIR` is no longer empty and the next run refuses it. Run it again with a new `DIR`.
 
 Run it again after an interruption: if the store was set aside but the backup not yet put back, it finishes. If an Engine started on the home in that window and made a store, of either schema, it exports what that store holds to `DIR/made-during-rollback-<at>`, keeps it at `H/upgrade/<at>/store.made-during-rollback-<at>`, and then finishes. If the rollback already finished, it checks that the store is still the backup and the export still checks out, says so and changes nothing; if the store changed since, it refuses and names the first difference.
 
