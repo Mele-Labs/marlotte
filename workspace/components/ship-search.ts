@@ -68,7 +68,8 @@ export function pageReader({ list, read, draft }: Pick<PagesPort, 'list' | 'read
         if (row) next.set(p.name, row)
       }
     }))
-    known = next
+    // What was read stays known while the Engine can't list it.
+    known = listed.state === 'ok' ? next : new Map([...known, ...next])
     return { state: listed.state, unread: all - next.size, rows: [...next.values()], list: listed }
   }
 }
