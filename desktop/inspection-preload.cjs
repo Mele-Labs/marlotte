@@ -176,7 +176,7 @@ if (process.argv.includes('--operator-view')) {
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
     // The editor edited since the last save, and by draft what may still go out once he has left it.
-    let edited
+    let edited, leftAs
     const left = new Map()
     function leave(id, text) {
       left.delete(id)
@@ -188,7 +188,7 @@ if (process.argv.includes('--operator-view')) {
       if (!editor || (field && !editor.contains(field))) return
       edited = editor
       // Once the edit has had its effect.
-      setTimeout(() => { if (edited === editor && editorOnScreen() === editor) leave(editor.dataset.pageEditor, showing(editor)) }, 0)
+      setTimeout(() => { if (edited === editor && editorOnScreen() === editor) leave(leftAs = editor.dataset.pageEditor, showing(editor)) }, 0)
     }
     const FIELDS = '[data-page-text],[aria-label="Page title"]'
     // A script's own command makes no `beforeinput`, though its cut looks like his.
@@ -206,7 +206,7 @@ if (process.argv.includes('--operator-view')) {
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined
-      if (editor) edited = undefined
+      if (editor) { edited = undefined; left.delete(leftAs) }
       left.delete(draft.id)
       const said = await ipc.invoke('pages-save', draft, mine)
       let more = left.get(draft.id)
@@ -232,7 +232,7 @@ if (process.argv.includes('--operator-view')) {
     let tokens = BURST, filled = 0
     function automatic(draft) {
       const editor = editorOnScreen(), here = editor?.dataset.pageEditor === draft.id
-      if (!same(asked(draft), here ? edited === editor && showing(editor) : left.get(draft.id))) return { state: 'unsent' }
+      if (!same(asked(draft), here && edited === editor ? showing(editor) : left.get(draft.id))) return { state: 'unsent' }
       const now = performance.now()
       tokens = Math.min(BURST, tokens + (now - filled) / EVERY)
       filled = now

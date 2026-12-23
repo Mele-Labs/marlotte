@@ -25,7 +25,7 @@ Changes asked for, all listed below. First mate chose the security reviewer's si
 | UXR-20261223-page-saving-2 | Minor | An untitled draft opened again and then titled shows Save for 10 seconds, then saves itself | Hide Save |
 | UXR-20261223-page-saving-3 | Major | About 240 lines check that he wrote what is saved. A script gets past them in several ways, and before this change could already do worse by relabeling a button | Let a real edit permit one save of exactly what the editor shows, and claim no more than that |
 | UXR-20261223-page-saving-4 | Major | A script that uses up the rate makes his draft say it couldn't be kept | Never say so of a draft that is kept |
-| UXR-20261223-page-saving-5 | Minor | Typing in a draft from an earlier run still leaves it needing a press | Save the whole Page as shown, and say so where a press is needed |
+| UXR-20261223-page-saving-5 | Major | Typing in a draft from an earlier run, or Cut and Paste from the menu, still leaves it needing a press | Save the whole Page as shown, and say so where a press is needed |
 | UXR-20261223-page-saving-6 | Minor | Six picture parts of `pages-press.cjs` expect a draft that now saves. No check was found for the order `rescue()` keeps | Correct the parts, and name the check |
 
 ## What a script in the page can still do
@@ -55,3 +55,13 @@ All six are corrected on `desktop/page-saving`, in the commit that adds this rec
 4. A draft that something else saved or dropped gets a name of its own and is kept.
 5. A draft he has only opened says "Draft on this Mac. Press Save to save this Page."
 6. The parts are corrected. `never apart from the screen` moves a block on screen and checks it stays where it shows.
+
+## Last recheck
+
+Of `287a68ba`, by both reviewers. First mate made these three changes from their exact corrections, and nobody has reviewed them since:
+
+- After a failed save, leaving the Page and coming back now tries again without waiting for him to type.
+- One edit can no longer save two Pages when a script relabels the editor.
+- At 1440 a notice covered half of the last visible line. The room kept for it is now `6em`.
+
+The UX reviewer confirmed page-writing findings 1 to 4, and could not confirm 5. Not tested: carried-over words, the packaged app and VoiceOver.

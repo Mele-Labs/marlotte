@@ -374,5 +374,5 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-page-saving-2 | Minor | Pages: an untitled draft shows Save once it has a title | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-page-saving-3 | Major | Pages: the checks on a save without a press cost more than they hold | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-page-saving-4 | Major | Pages: a script makes a kept draft read as lost | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
-| UXR-20261223-page-saving-5 | Minor | Pages: a draft from before still needs a press after he writes in it | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-5 | Major | Pages: a draft from before, or Cut and Paste from the menu, still needs a press after he writes in it | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-page-saving-6 | Minor | Pages: picture parts fail, and a check is hard to find | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
