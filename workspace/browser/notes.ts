@@ -2,7 +2,7 @@ import { icon } from '../components/module-menu'
 import { when, type JournalView } from '../components/journal'
 import type { Unfinished } from './unfinished'
 import { node, press, REPORT, said, unsent, type Report, type Reports, type ReportsPort } from './reports'
-import { noteMode } from './note-mode'
+import { boxOf, noteMode } from './note-mode'
 import { find, marksOf, partAt, ready, saying, screenOf, short, shown, standing, thingAt, type Kind, type Place, type Thing } from './things'
 
 type Note = Report & { kind: Kind }
@@ -31,39 +31,63 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return part && shown(part) && (n.kind === 'screen' || thing.contains(part)) ? part : thing
   }
 
-  // A marker sits in the thing it is on, straight after its name, or after the last word of the
-  // paragraph. Where other words follow, it takes the nearest clear place on that line.
-  const SIZE = 20, GAP = 8
-  // `part` is the smaller thing in it that the note is on.
-  function seat(el: HTMLElement, n: { name: string; quote: string }, part = el): { x: number; y: number } | undefined {
-    const all = el.getBoundingClientRect(), words = n.quote ? '' : n.name.replace(/…$/, '')
-    const taken: DOMRect[] = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), title = el.querySelector('[aria-label="Page title"]')
-    let named: DOMRect | undefined, last: DOMRect | undefined, heading: DOMRect | undefined
+  const SIZE = 20, WIDE = 34, EDGE = 6, GAP = 4
+  const CONTROL = 'button,input,textarea,select,summary,a,img,svg'
+  // `solid` is words or a picture: those of the thing itself aren't covered either.
+  type Taken = { el: Element; r: DOMRect; solid: boolean }
+  // What no marker covers: every word drawn, and every control.
+  function drawn(): Taken[] {
+    const all: Taken[] = [], walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), range = document.createRange()
     while (walk.nextNode()) {
-      const at = walk.currentNode, text = at.textContent!.replace(/\s+/g, ' ').trim(), by = at.parentElement!
-      if (!text || !by.checkVisibility({ visibilityProperty: true })) continue
-      const range = document.createRange()
-      range.selectNodeContents(at)
-      const rects = [...range.getClientRects()].filter(r => r.width > 1)
-      if (!rects.length) continue
-      taken.push(...rects)
-      if (!part.contains(at)) continue
-      last = rects.at(-1)!
-      if (!named && words && text.includes(words)) named = last
-      if (by.closest('h1,h2,h3')) heading ??= last
+      const el = walk.currentNode.parentElement!
+      if (!walk.currentNode.textContent!.trim() || layer.contains(el) || !shown(el)) continue
+      range.selectNodeContents(walk.currentNode)
+      for (const r of range.getClientRects()) if (r.width > 1 && r.bottom > 0 && r.top < innerHeight) all.push({ el, r, solid: true })
     }
-    for (const x of el.querySelectorAll('svg,img,canvas,input,select,textarea,button')) if (x !== title && x.checkVisibility()) taken.push(x.getBoundingClientRect())
-    const field = !n.quote && part === el && title?.getBoundingClientRect(), own = part.getBoundingClientRect()
-    const by = field ? new DOMRect(field.right - SIZE - GAP, field.y, 0, field.height) : (n.quote ? last : named ?? heading) ?? (part === el ? new DOMRect(all.x, all.y + 4, 0, SIZE) : new DOMRect(own.right, own.y, 0, Math.min(own.height, 2 * SIZE)))
-    const y = Math.round(by.y + (by.height - SIZE) / 2), end = Math.min(all.right, innerWidth) - SIZE - 4
-    const clear = (x: number) => !taken.some(t => t.left < x + SIZE + 2 && t.right > x - 2 && t.top < y + SIZE && t.bottom > y)
-    let x = Math.min(by.right + GAP, end)
-    for (let to = x; to <= end; to += 4) if (clear(to)) { x = to; break }
-    x = Math.round(x)
+    for (const el of root.querySelectorAll(CONTROL)) if (!layer.contains(el) && !el.closest('[data-life]') && shown(el)) all.push({ el, r: el.getBoundingClientRect(), solid: el.matches('svg,img') })
+    return all
+  }
+  const holds = (el: Element) => el.closest('dialog,[popover],[data-deck],nav,main,main-host > header')
+  // The box a marker is pinned to: a control, a scene or a line of a Page as it stands, and anything
+  // else by its name, or by its heading.
+  function boxFor(el: HTMLElement, n: { name: string }): DOMRect {
+    const line = el.closest('[data-page-block]'), title = el.querySelector('[aria-label="Page title"]')
+    if (line || title) return boxOf(line ?? title!)
+    if (el.matches(CONTROL + ',[data-life]')) return boxOf(el)
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), words = n.name.replace(/…$/, '')
+    let named: Text | undefined, heading: Text | undefined
+    while (!named && walk.nextNode()) {
+      const at = walk.currentNode as Text, text = at.data.replace(/\s+/g, ' ').trim()
+      if (!text || !shown(at.parentElement!)) continue
+      if (words && text.includes(words)) named = at
+      else if (at.parentElement!.closest('h1,h2,h3')) heading ??= at
+    }
+    const by = named ?? heading
+    if (!by) return boxOf(el)
+    const range = document.createRange()
+    range.selectNodeContents(by)
+    return [...range.getClientRects()].filter(r => r.width > 1).at(-1) ?? boxOf(el)
+  }
+  // A marker hangs on the outside corner of its thing, or as near to it as covers nothing.
+  function seat(el: HTMLElement, n: { name: string }, taken = drawn(), w = SIZE + GAP): DOMRect | undefined {
+    const within = holds(el), b = boxFor(el, n), all = within?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight)
+    const left = Math.max(0, all.left) + 2, top = Math.max(0, all.top) + 2, right = Math.min(innerWidth, all.right) - 2, low = Math.min(innerHeight, all.bottom) - 2
     // Hidden with its thing: scrolled away, or behind something else.
-    if (y < 0 || y + SIZE > innerHeight || x < 0) return
-    const top = document.elementsFromPoint(x + SIZE / 2, y + SIZE / 2).find(e => !layer.contains(e))
-    return top && (el.contains(top) || top.contains(el)) ? { x, y } : undefined
+    if (b.bottom < top + 8 || b.top > low - 8 || b.right < left || b.left > right) return
+    const over = document.elementsFromPoint(Math.max(left, Math.min(b.right - 3, right)), Math.max(top, Math.min(b.top + 3, low))).find(e => !layer.contains(e))
+    if (over && holds(over) !== within && !over.contains(el)) return
+    const put = (x: number, y: number) => new DOMRect(Math.round(Math.max(left, Math.min(x, right - w))), Math.round(Math.max(top, Math.min(y, low - SIZE))), w, SIZE)
+    // `most` is how little of a picture or another control's edge can be under it, where there is no other room.
+    const clear = (most: number) => (at: DOMRect) => !taken.some(t => {
+      if (!t.solid && (most || t.el.contains(el) || el.contains(t.el))) return false
+      const under = t.el.matches('svg,img') ? most : 0
+      return t.r.left + under < at.right && t.r.right - under > at.left && t.r.top + under < at.bottom && t.r.bottom - under > at.top
+    })
+    const up = b.top + EDGE - SIZE, mid = b.top + (Math.min(b.height, 2 * SIZE) - SIZE) / 2
+    const spots = [put(b.right - EDGE, up), put(b.right - w, up), put(b.right + GAP, b.top - EDGE), put(b.right + GAP, mid), put(b.right - EDGE, b.bottom - EDGE), put(b.left + EDGE - w, up)]
+    const beyond: DOMRect[] = []
+    for (let x = b.right + 2 * GAP; x < right - w; x += GAP) beyond.push(put(x, mid))
+    return spots.find(clear(0)) ?? spots.find(clear(5)) ?? beyond.find(clear(0)) ?? spots[0]
   }
   let queued = false
   function draw() {
@@ -71,18 +95,34 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     queued = true
     requestAnimationFrame(() => { queued = false; place() })
   }
+  // Notes whose markers would lie on each other share one, which counts them and lists them all.
+  type Group = { at: DOMRect; notes: Note[]; spots: string[] }
+  let groups: Group[] = []
   function place() {
-    const spots = new Map<string, Note[]>()
+    const spots = new Map<string, Note[]>(), taken = notes.length ? drawn() : []
     for (const n of notes) spots.set(spotOf(n), [...spots.get(spotOf(n)) ?? [], n])
-    for (const [spot, b] of marks) if (!spots.has(spot)) { b.remove(); marks.delete(spot) }
+    groups = []
     for (const [spot, all] of spots) {
-      const first = all[0], thing = locate(first), el = exactly(first), whole = thing && el && thing.contains(el) ? thing : el
-      const to = el && whole && seat(whole, { name: first.part || first.name, quote: first.path ? '' : first.quote }, el)
-      let b = marks.get(spot)
+      const n = all[0], el = exactly(n), at = el && !el.closest('dialog') && seat(el, { name: n.part || n.name }, taken, all.length > 1 ? WIDE : undefined)
       // A marker can't be seen over a dialog. Its notes are in the list.
-      if (!to || el?.closest('dialog')) { if (b) b.hidden = true; continue }
+      if (at) groups.push({ at, notes: all, spots: [spot] })
+    }
+    const meet = (a: DOMRect, b: DOMRect) => a.left < b.right + 2 && a.right + 2 > b.left && a.top < b.bottom + 2 && a.bottom + 2 > b.top
+    for (let i = 0; i < groups.length; i++) for (let j = i + 1; j < groups.length; j++) {
+      const a = groups[i], b = groups[j]
+      if (!meet(a.at, b.at)) continue
+      groups[i] = { at: new DOMRect(Math.min(a.at.x, b.at.x), a.at.y, WIDE, SIZE), notes: [...a.notes, ...b.notes], spots: [...a.spots, ...b.spots] }
+      groups.splice(j, 1)
+      // The wider one can meet another.
+      i = -1
+      break
+    }
+    const kept = new Map(groups.map(g => [g.spots[0], g]))
+    for (const [spot, b] of marks) if (!kept.has(spot)) { b.remove(); marks.delete(spot) }
+    for (const [spot, { at: to, notes: all }] of kept) {
+      let b = marks.get(spot)
       if (!b) {
-        b = press('', () => show(first, b!))
+        b = press('', () => { const g = groups.find(g => g.spots[0] === spot); if (g) show(g.notes[0], g) })
         b.innerHTML = icon('note') + '<span></span>'
         marks.set(spot, b)
         layer.append(b)
@@ -92,9 +132,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
       if (count.textContent !== many) count.textContent = many
       b.toggleAttribute('data-changed', state.some(s => s !== 'same'))
       b.toggleAttribute('data-answered', all.every(n => n.answers.length))
-      b.setAttribute('aria-label', (all.length > 1 ? all.length + ' notes on ' : 'Note on ') + (first.part || first.name))
+      b.setAttribute('aria-label', (all.length > 1 ? all.length + ' notes on ' : 'Note on ') + [...new Set(all.map(n => n.part || n.name))].join(', '))
       b.title = all.map(n => [n.words, n.answers.at(-1)?.text].filter(Boolean).join('\n')).join('\n\n').slice(0, 300)
-      b.hidden = false
       b.style.left = to.x + 'px'
       b.style.top = to.y + 'px'
     }
@@ -109,8 +148,8 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
   // What a press on `hit` is about, with all that goes with a note or a report on it.
   function aim(hit: Element): Aimed {
     const thing = thingAt(hit, root, at.view(), at.step()), whole = locate({ key: thing.key, quote: thing.quote ?? '' }), part = partAt(hit, root), v = ready(at.view())
-    // The thing itself, when that is what was pressed.
-    const same = part.el === whole || !part.path, name = same ? thing.name : part.name || thing.name
+    // The thing itself, when that or what is around it was pressed.
+    const same = !part.path || (!!whole && part.el.contains(whole)), name = same ? thing.name : part.name || thing.name
     return { el: same ? whole ?? part.el : part.el, name, id: crypto.randomUUID(), place: {
       key: thing.key, kind: thing.kind, name: thing.name, quote: thing.quote ?? '', was: saying(thing, at.view()), part: same ? '' : name, path: same ? '' : part.path,
       screen: screenOf(root, at.view(), at.step()).name, marks: marksOf(hit, root), width: innerWidth, height: innerHeight,
@@ -178,21 +217,21 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     return all
   }
 
-  // The notes on one thing, beside it, with what the crew answered.
-  function show(thing: { key: string; name: string; quote?: string }, anchor?: Element) {
+  // The notes on one thing, beside it, with what the crew answered. From a marker, those it stands for.
+  function show(thing: { key: string; name: string; quote?: string }, group?: Group) {
     root.querySelector<HTMLElement>('[data-note-pop]')?.hidePopover()
-    const quote = thing.quote ?? '', box = node('div', '', 'notePop'), inside = node('div'), back = document.activeElement as HTMLElement | null
+    const quote = thing.quote ?? '', spots = group?.spots, several = !!spots && spots.length > 1, first = group?.notes[0], box = node('div', '', 'notePop'), inside = node('div'), back = document.activeElement as HTMLElement | null
     box.popover = 'auto'
     box.tabIndex = -1
     box.setAttribute('role', 'dialog')
-    box.setAttribute('aria-label', 'Notes on ' + thing.name)
-    const plus = press('Add another', () => { const over = locate({ key: thing.key, quote }); box.hidePopover(); add(over ?? root, back ?? undefined) }), more = node('footer')
+    box.setAttribute('aria-label', several ? group!.notes.length + ' notes' : 'Notes on ' + thing.name)
+    const plus = press('Add another', () => { const over = first ? exactly(first) : locate({ key: thing.key, quote }); box.hidePopover(); add(over ?? root, back ?? undefined) }), more = node('footer')
     more.append(plus)
-    box.append(node('p', thing.name, 'noteOn'), inside, more)
-    const fill = () => inside.replaceChildren(...on({ key: thing.key, quote }).map(n => {
+    box.append(node('p', several ? group!.notes.length + ' notes here' : first?.part || thing.name, 'noteOn'), inside, ...(several ? [] : [more]))
+    const fill = () => inside.replaceChildren(...(spots ? notes.filter(n => spots.includes(spotOf(n))) : on({ key: thing.key, quote })).map(n => {
       const el = node('article'), is = standing(n, root, at.view(), pages)
       if (is.said) el.append(node('p', is.said, 'noteChanged'))
-      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
+      el.append(node('p', n.words, 'noteWords'), node('small', [n.number === null ? unsent(n) : 'Note ' + n.number, several ? n.part || n.name : spots || n.part === n.name ? '' : n.part, when(n.at)].filter(Boolean).join(' · ')), ...n.answers.map(said))
       if (n.draft) el.append(press('Finish it', () => { box.hidePopover(); finish(n, back ?? undefined) }))
       return el
     }))
@@ -201,9 +240,9 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     box.showPopover()
     box.focus({ preventScroll: true })
     // Under its thing, by its marker, so the thing stays in sight. Under the marker alone when the thing is a whole screen.
-    const el = locate({ key: thing.key, quote }), whole = el?.getBoundingClientRect(), to = el && seat(el, { name: thing.name, quote })
-    const mark = to ? new DOMRect(to.x, to.y, SIZE, SIZE) : anchor?.isConnected ? anchor.getBoundingClientRect() : new DOMRect(whole?.x ?? 0, (whole?.y ?? 0) + 8, SIZE, 0)
-    const by = whole && whole.height < innerHeight / 3 ? whole : mark
+    const el = first ? exactly(first) : locate({ key: thing.key, quote }), whole = el && boxOf(el)
+    const mark = group?.at ?? (el && seat(el, { name: thing.name })) ?? new DOMRect(whole?.x ?? 0, (whole?.y ?? 0) + 8, SIZE, 0)
+    const by = whole && whole.height < innerHeight / 3 && whole.bottom > mark.bottom ? whole : mark
     const size = box.getBoundingClientRect(), under = innerHeight - by.bottom - 14, over = by.top - 14
     box.style.left = Math.max(8, Math.min(mark.x - 12, innerWidth - size.width - 8)) + 'px'
     // Kept by the edge nearest its thing, so it grows away from it.
@@ -251,7 +290,7 @@ export function noting(root: HTMLElement, port: ReportsPort, drafts: Unfinished,
     if (main.contains(el) && (r.top < page.top || r.bottom > page.bottom)) main.scrollTop += r.top - page.top - Math.max(16, (page.height - r.height) / 3)
     place()
     if (n.draft) finish(n)
-    else if (n.type === 'note') show(n, marks.get(spotOf(n)))
+    else if (n.type === 'note') show(n, groups.find(g => g.spots.includes(spotOf(n))))
   }
 
   async function load() {

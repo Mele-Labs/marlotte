@@ -4,7 +4,7 @@ import type { Kind, Place } from './things'
 import type { Drafts, Unfinished } from './unfinished'
 
 type Part = 'picture' | 'part' | 'voyage' | 'app' | 'engine'
-type Gathered = { state: 'ok'; id: string; picture: string | null; source: string[]; app: string[]; engine: string[] | null }
+type Gathered = { state: 'ok'; id: string; picture: string | null; app: string[]; engine: string[] | null }
 // `waiting` is kept on this Mac and sent when the Engine is back, or once the `page` it is on is saved.
 // `before` says an earlier press had sent it already, as `words`.
 export type Sent = ({ state: 'saved'; number: number } | { state: 'waiting'; page?: boolean } | { state: 'refused' | 'failed' }) & { before?: true; words?: string }
@@ -122,8 +122,7 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
       return fold
     }
     if (got.picture) part('picture', 'Picture of the window', 'Press it for a closer look', picture(got.picture))
-    const { source } = got
-    part('part', place.part || place.name, 'What you clicked' + (source.length ? ', drawn by ' + source[0].replace('components/', '').replace('browser/', '') : ''))
+    part('part', place.part || place.name, 'What you clicked')
     if (place.voyage) part('voyage', place.voyage.title, 'Voyage in view')
     if (got.app.length) part('app', 'What the app just did', count(got.app.length), lines(got.app, 'What the app just did'))
     if (got.engine?.length) part('engine', 'Engine log', count(got.engine.length), lines(got.engine, 'Engine log'))
@@ -131,7 +130,6 @@ export function reporting(root: HTMLElement, port: ReportsPort, drafts: Unfinish
     said.setAttribute('role', 'status')
     foot.append(said, save)
     body.append(field, node('h3', 'Goes with it'), list)
-    if (!got.engine) body.append(node('p', 'The Engine’s log isn’t with it: there is none this app can read.', 'quiet'))
     const ready = () => { save.disabled = !field.value.trim() }
     field.oninput = () => { drafts.set(REPORT, field.value, place, got.id); ready() }
     ready()

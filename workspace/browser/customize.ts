@@ -170,7 +170,7 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
       const next = box.querySelector<HTMLButtonElement>(focus)
       if (next && !next.disabled) next.focus()
       else (box.querySelector<HTMLElement>('[aria-expanded=true]') ?? title).focus()
-      if (innerWidth < 768) place()
+      place(true)
       void done.then(ok => { said.textContent = ok ? '' : 'This couldn’t be saved, and lasts until Marlotte quits.' })
     }
     function controls(s: Section) {
@@ -210,7 +210,7 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
     function paint() {
       const list = node('ul')
       for (const s of present(screen)) {
-        const li = node('li'), on = s === section, hidden = !!mine(screen).parts[s.id]?.hide && !s.always, b = press(s.name, () => { section = s; paint(); box.querySelector<HTMLElement>('[aria-expanded=true]')!.focus(); element(screen, s)?.scrollIntoView({ block: 'nearest' }); place() })
+        const li = node('li'), on = s === section, hidden = !!mine(screen).parts[s.id]?.hide && !s.always, b = press(s.name, () => { section = s; paint(); box.querySelector<HTMLElement>('[aria-expanded=true]')!.focus(); element(screen, s)?.scrollIntoView({ block: 'nearest' }); place(true) })
         b.setAttribute('aria-expanded', String(on))
         b.toggleAttribute('data-hidden', hidden)
         const row = node('div')
@@ -230,11 +230,20 @@ export function customizing(root: HTMLElement, port: { ship(): string; read(): P
       chosen = section ? { screen, section } : undefined
       draw()
     }
-    // Beside the section, never on where it starts. It stays there while the section changes.
-    function place() {
+    // Beside the section and never on it, where there is room. It moves only once it would cover it.
+    function place(keep = false) {
       const el = element(screen, section), r = el && shown(el) ? el.getBoundingClientRect() : undefined
-      if (innerWidth < 768) el?.scrollIntoView({ block: 'start' })
-      box.toggleAttribute('data-left', !!r && r.left > innerWidth / 2)
+      if (innerWidth < 768) return el?.scrollIntoView({ block: 'start' })
+      const main = root.querySelector('main')!.getBoundingClientRect(), { width: w, height: h } = box.getBoundingClientRect(), gap = 16, right = main.right - w - gap, low = innerHeight - h - gap
+      if (!r) return
+      const over = (x: number, y: number) => Math.max(0, Math.min(x + w, r.right + 8) - Math.max(x, r.left - 8)) * Math.max(0, Math.min(y + h, r.bottom + 8) - Math.max(y, r.top - 8))
+      const now = box.getBoundingClientRect()
+      if (keep && !over(now.x, now.y)) return
+      const beside = Math.max(gap, Math.min(r.top, low)), along = Math.max(gap, Math.min(r.left, right))
+      const spots = [[r.right + gap, beside], [r.left - gap - w, beside], [along, r.bottom + gap], [along, r.top - gap - h], [right, low], [right, main.top + gap], [gap, low]]
+        .filter(([x, y]) => x >= gap && x <= right && y >= gap && y <= low)
+      const [x, y] = spots.sort((a, b) => over(a[0], a[1]) - over(b[0], b[1]))[0] ?? [right, gap]
+      Object.assign(box.style, { left: x + 'px', top: y + 'px', right: 'auto', bottom: 'auto' })
     }
     // The screen can redraw, or be left, while this is open.
     const seen = () => present(screen).map(s => s.id).join()

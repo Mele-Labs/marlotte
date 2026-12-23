@@ -4,7 +4,7 @@ import { deck, type DeckPort } from './deck'
 import { noting } from './notes'
 import { unfinished } from './unfinished'
 import { node, press, REPORT, reporting, sidePanel, type ReportsPort } from './reports'
-import { thingAt } from './things'
+import { sceneAt, thingAt } from './things'
 import type { PagesPort } from '../application/page-editor'
 import type { CrewView } from '../components/crew-conversation'
 import { icon, type Icon } from '../components/module-menu'
@@ -58,7 +58,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   function pointed(): Element {
     const under = pointer && document.elementsFromPoint(pointer.x, pointer.y).find(e => root.contains(e) && !e.closest('[data-note-marks],dialog,[popover],[data-deck]'))
     const held = document.activeElement
-    return under ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
+    return (under && pointer ? sceneAt(under, pointer.x, pointer.y) : undefined) ?? (held && root.contains(held) && !held.closest('dialog,[popover],[data-deck]') ? held : root)
   }
   const back = () => document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : undefined
   // For the Mac's menus, the keyboard and the command palette alike.
@@ -135,7 +135,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
       if (!beyond(e)) return
       close()
       const next = document.elementFromPoint(e.clientX, e.clientY)
-      if (next && root.contains(next) && !next.closest(outside)) show(next, { x: e.clientX, y: e.clientY })
+      if (next && root.contains(next) && !next.closest(outside)) show(sceneAt(next, e.clientX, e.clientY), { x: e.clientX, y: e.clientY })
     }
     box.onkeydown = e => {
       if (e.key === 'Tab') { e.preventDefault(); return close() }
@@ -157,7 +157,7 @@ export function moduleActions(root: HTMLElement, read: () => JournalView | null,
   root.addEventListener('contextmenu', e => {
     if (!(e.target instanceof Element) || e.defaultPrevented || e.target.closest(outside)) return
     e.preventDefault()
-    show(e.target, { x: e.clientX, y: e.clientY })
+    show(sceneAt(e.target, e.clientX, e.clientY), { x: e.clientX, y: e.clientY })
   })
   root.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element) || e.target.closest('[data-module-menu],dialog[data-panel],[data-deck]')) return

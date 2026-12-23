@@ -143,7 +143,7 @@ test('an issue holds what was shown, and leaves out what the owner left out', as
   const { engine, root, host } = make(t)
   fs.writeFileSync(path.join(root, 'fleet.log'), 'line one\nsecret=abc123\n', { mode: 0o600 })
   let got = await host.start({}, place())
-  assert.deepEqual([got.source, got.engine], [['components/journal.ts:9'], ['line one', 'secret=[removed]']])
+  assert.deepEqual(got.engine, ['line one', 'secret=[removed]'])
   assert.equal((await host.save({}, { id: got.id, words: '  ', without: [] })).state, 'failed')
   assert.equal((await host.save({}, { id: 'other', words: 'x', without: [] })).state, 'failed')
   assert.deepEqual(await host.save({}, { id: got.id, words: 'It broke. token=abc', without: ['engine', 'picture', 'part'] }), { state: 'saved', number: 1 })
@@ -157,6 +157,12 @@ test('an issue holds what was shown, and leaves out what the owner left out', as
   engine.refuse = false
   assert.equal((await host.save({}, { id: got.id, words: 'x', without: [] })).number, 2)
   assert.deepEqual(engine.reports[1].attachments.map(a => a.kind), ['screenshot', 'fleet_log'])
+  assert.deepEqual([engine.reports[1].part.file, engine.reports[1].part.line], ['workspace/components/journal.ts', 9])
+  // The crew is told when there was no log to send.
+  fs.unlinkSync(path.join(root, 'fleet.log'))
+  got = await host.start({}, place())
+  await host.save({}, { id: got.id, words: 'x', without: [] })
+  assert.deepEqual(engine.reports.map(r => r.attached.some(a => a.kind === 'engine-log')), [false, false, true])
 })
 
 test('his words are never changed, and what the app collects still is', async t => {

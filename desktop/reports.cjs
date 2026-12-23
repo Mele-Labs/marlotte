@@ -113,7 +113,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
 
   // What the Engine keeps. `attached` says first whether it is a note or an issue, then the screen,
   // then the thing, and after those what helps to find it again.
-  function input(type, id, words, place, { picture, app, engine, voyage = true, part = true } = {}) {
+  function input(type, id, words, place, { picture, app, engine, voyage = true, part = true, noLog } = {}) {
     const source = part ? sourceOf(parts, place.marks).map(s => 'workspace/' + s) : [], [file, line] = source[0]?.split(':') ?? []
     const ref = (kind, id, title) => ({ kind, id: one(id), ...(title && { title: one(title) }) })
     return {
@@ -128,6 +128,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
         ref('ship', store.ship), ref('window', place.width + 'x' + place.height, place.theme),
         ...(part ? [...(place.part || place.path ? [ref('element', place.path || place.part, place.part)] : []), ...(place.quote ? [ref('quote', place.quote)] : []),
           ...(place.was ? [ref('was', place.was)] : []), ...source.slice(1).map(s => ref('source', s))] : []),
+        ...(noLog ? [ref('engine-log', 'none', 'This app could read none')] : []),
       ],
     }
   }
@@ -140,7 +141,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const picture = await capture(sender).catch(() => null)
     gathered = { id, place, picture, app: log.events(), engine: engineLog(engineHome) }
     return { state: 'ok', id: gathered.id, picture: picture && 'data:image/jpeg;base64,' + picture.toString('base64'),
-      source: sourceOf(parts, place.marks), app: log.lines(), engine: gathered.engine }
+      app: log.lines(), engine: gathered.engine }
   }
   async function save(_sender, sent) {
     const g = gathered
@@ -149,7 +150,7 @@ function reports({ store, build, parts = {}, engineHome, capture, log }) {
     const has = part => !sent.without.includes(part), words = typed(sent.words)
     gathered = undefined
     const said = await store.create(g.id, input('issue', g.id, words, g.place, { voyage: has('voyage'), part: has('part'),
-      picture: has('picture') && g.picture, app: has('app') && g.app, engine: has('engine') && g.engine?.join('\n') }), sent.words).catch(() => ({ state: 'failed' }))
+      picture: has('picture') && g.picture, app: has('app') && g.app, engine: has('engine') && g.engine?.join('\n'), noLog: !g.engine }), sent.words).catch(() => ({ state: 'failed' }))
     // Nothing was kept, so the words can be sent again.
     if (said.state !== 'saved' && said.state !== 'waiting') gathered = g
     return said
