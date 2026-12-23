@@ -203,7 +203,7 @@ if (journaling) {
       assert(checkBridge({ root: path.dirname(CREW_BRIDGE), digest: CREW_BRIDGE_SHA256 }).ok)
       bridge = { file: CREW_BRIDGE, digest: CREW_BRIDGE_SHA256, name: BRIDGE, checkBridge }
     }
-    for (const name of ['crew-host', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
+    for (const name of ['crew-host', 'crew-state', 'crew-runtime', 'crew-startup', 'native-package-check', 'opening-store', 'thread-opening', 'thread-delivery', 'thread-route', 'thread-viewer', 'thread-conversation', 'thread-subscription', 'thread-wake', 'native-thread-session', 'crew-exchange', 'crew-request', 'crew-review', 'crew-history', 'review-broker', 'review-recovery', 'review-turns', 'native-hosting', 'role-registration', 'structure-main', 'pages-main', 'release-main', 'hosted-prompt', 'hosted-files', 'first-mate-supervisor', 'crew-supervisor', 'claude-connector', 'first-mate-protocol']) emit(name + '.cjs', read(desktop + '/' + name + '.cjs'))
   } else {
     buildPlan.journal.state = path.join(out, 'sitting')
     fs.mkdirSync(buildPlan.journal.state, {mode: 0o700})

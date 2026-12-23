@@ -12,7 +12,7 @@ const { join } = require('node:path')
 
 const source = ['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
 
-function load(chart = false, status = false) {
+function load(chart = false, status = false, pages = false) {
   const listeners = { click: [], keydown: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
@@ -31,7 +31,7 @@ function load(chart = false, status = false) {
   } }
   vm.runInNewContext(source, {
     require: id => { assert.equal(id, 'electron'); return electron },
-    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : [])] },
+    process: { argv: ['electron', '.', '--operator-view', '--journal-view', ...(status ? ['--journal-only', '--crew-status'] : []), ...(chart ? ['--crew-structure'] : []), ...(pages ? ['--pages'] : [])] },
     window, document, CSS: { escape: s => s }, setTimeout: fn => timers.push(fn), performance: { now: () => 0 }, Error, Promise, Number,
   })
   const fire = (type, event) => listeners[type].forEach(fn => fn(event))
@@ -49,7 +49,7 @@ function load(chart = false, status = false) {
     target: { closest: sel => (/textarea\[data-crew-composer\]/.test(sel) ? { dataset: { crewComposer: role, conversation, crewTarget: target === null ? undefined : target }, value } : null) },
   })
   const tick = () => timers.splice(0).forEach(fn => fn())
-  return { roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers }
+  return { pages: exposed.offlineVoyage.pages, roster: exposed.offlineVoyage.roster, crew: exposed.offlineVoyage.crew, fire, press, enter, tick, sent, composers }
 }
 const allow = { crewAction: 'answer', crewRole: 'architecture', crewId: 'c1', crewBehavior: 'allow' }
 const request = { action: 'answer', role: 'architecture', id: 'c1', behavior: 'allow' }
@@ -307,4 +307,40 @@ test('a Send press binds only the unique enabled composer in its own form', asyn
   p.press(button, true, [field])
   assert.deepEqual(await p.crew.act(request), {ok:true})
   assert.deepEqual(p.sent, [['crew-act',request]])
+})
+
+test('a Page is saved only from a trusted press of its own Save, or its own ⌘S, once', async () => {
+  assert.equal(load().pages, undefined)
+  assert.equal(load(false, true, true).pages, undefined, 'a view of the journal alone has no Pages')
+  const { pages, fire, tick, sent } = load(false, false, true)
+  const draft = { id: 'one', title: 'Plan' }
+  const press = (dataset, isTrusted = true) => fire('click', { isTrusted, target: { closest: s => s === 'button[data-page-save]:enabled' ? { dataset } : null } })
+  const key = (id, extra = {}) => fire('keydown', { isTrusted: true, key: 's', metaKey: true, ...extra,
+    target: { closest: s => s === '[data-page-editor]' ? { dataset: { pageEditor: id } } : null } })
+  const unsent = async (...args) => assert.equal((await pages.save(...args)).state, 'unsent')
+  await unsent(draft)
+  press({ pageSave: 'one' }, false)
+  await unsent(draft)
+  press({ pageSave: 'two' })
+  await unsent(draft)
+  press({ pageSave: 'one' })
+  await unsent(draft, true)
+  press({ pageSave: 'one' })
+  tick()
+  await unsent(draft)
+  for (const extra of [{ isTrusted: false }, { repeat: true }, { metaKey: false }, { shiftKey: true }]) {
+    key('one', extra)
+    await unsent(draft)
+  }
+  key('two')
+  await unsent(draft)
+  assert.deepEqual(sent, [])
+  press({ pageSave: 'one' })
+  await pages.save(draft)
+  await unsent(draft)
+  press({ pageSave: 'one', mine: 'true' })
+  await pages.save(draft, true)
+  key('one')
+  await pages.save(draft)
+  assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, true], ['pages-save', draft, false]])
 })

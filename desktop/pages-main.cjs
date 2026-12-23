@@ -1,0 +1,277 @@
+'use strict'
+// Trusted main owns the Ship, the idempotency keys and the drafts on this Mac.
+// A view sends text and names a draft. Native owns authentication and receipts.
+//
+// One file per draft. `pending` is written before a save is sent and names the
+// exact change and key, so an unknown outcome is asked again and never made twice.
+const fs = require('node:fs')
+const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
+const { readJson, writeJson, syncFolder } = require('./private-files.cjs')
+
+const FOLDER = 'page-drafts-v1'
+const LARGEST = 1024 * 1024
+const fields = (obj, names) => obj && Object.getPrototypeOf(obj) === Object.prototype &&
+  Object.keys(obj).length === names.length && names.every(name => Object.hasOwn(obj, name))
+const uuid = s => typeof s === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(s)
+const pageId = s => typeof s === 'string' && /^pg_[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
+const partId = s => typeof s === 'string' && /^para_[0-9A-HJKMNP-TV-Z]{26}$/.test(s)
+const text = s => typeof s === 'string' && s.isWellFormed()
+const revision = n => Number.isSafeInteger(n) && n > 0
+const unique = list => new Set(list).size === list.length
+
+const version = (v, ship) => fields(v, ['ship', 'page', 'revision', 'title', 'paragraphs']) && v.ship === ship &&
+  pageId(v.page) && revision(v.revision) && text(v.title) && Array.isArray(v.paragraphs) &&
+  v.paragraphs.every(p => fields(p, ['id', 'text']) && partId(p.id) && text(p.text)) && unique(v.paragraphs.map(p => p.id))
+// What a view may send: a draft's own text, and which saved revision it started from.
+const draft = d => fields(d, ['id', 'page', 'base', 'title', 'parts']) && uuid(d.id) && text(d.title) &&
+  (d.page === null ? d.base === 0 : pageId(d.page) && revision(d.base)) && Array.isArray(d.parts) &&
+  d.parts.every(p => fields(p, ['key', 'id', 'text']) && typeof p.key === 'string' && p.key.length <= 64 &&
+    (p.id === null || partId(p.id)) && text(p.text)) &&
+  unique(d.parts.map(p => p.key)) && unique(d.parts.flatMap(p => p.id ?? [])) &&
+  Buffer.byteLength(JSON.stringify(d)) <= LARGEST
+const stored = (row, ship) => fields(row, ['ship', 'at', 'draft', 'pending', 'conflict']) && row.ship === ship &&
+  Number.isSafeInteger(row.at) && draft(row.draft) &&
+  (row.pending === null || (fields(row.pending, ['key', 'change', 'keys']) && uuid(row.pending.key) &&
+    ['create', 'edit'].includes(row.pending.change?.kind) && Array.isArray(row.pending.keys))) &&
+  (row.conflict === null || version(row.conflict, ship))
+
+const change = ({ page, base, title, parts }) => page === null
+  ? { kind: 'create', title, paragraphs: parts.map(p => p.text) }
+  : { kind: 'edit', page, base, title, paragraphs: parts.map(p => ({ id: p.id, text: p.text })) }
+const newDraft = (title, texts) => ({ id: randomUUID(), page: null, base: 0, title,
+  parts: texts.map((words, i) => ({ key: 'draft:' + (i + 1), id: null, text: words })) })
+// Refusals that can only mean the change was never made, even when it was sent before.
+const final = new Set(['too_large', 'bad_input', 'not_found'])
+
+function pages({ native, ship, hostDir, check, submit, stopped }) {
+  if (!['listPages', 'readPage', 'savePage'].every(name => typeof native[name] === 'function')) return
+  const folder = join(hostDir, FOLDER)
+  const file = id => join(folder, id + '.json')
+  // Where each draft stands once its file is gone: the revision it was saved as, or nothing.
+  // Text a view sent before it heard so is then not kept as a second draft.
+  const settled = new Map()
+  const busy = new Set()
+  let read = new Map()
+
+  function open() {
+    check()
+    try { fs.mkdirSync(folder, { mode: 0o700 }); syncFolder(hostDir) }
+    catch (error) { if (error.code !== 'EEXIST') throw error }
+    const st = fs.lstatSync(folder)
+    if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077)) throw Error('Unsafe draft folder')
+  }
+  function load(id) {
+    let row
+    try { row = readJson(file(id)) }
+    catch (error) { if (error.code === 'ENOENT') return undefined; throw error }
+    if (!stored(row, ship) || row.draft.id !== id) throw Error('Unreadable draft')
+    return row
+  }
+  const store = row => writeJson(file(row.draft.id), { ...row, ship, at: Date.now() })
+  function drop(id, standing) {
+    try { fs.unlinkSync(file(id)); syncFolder(folder) }
+    catch (error) { if (error.code !== 'ENOENT') throw error }
+    settled.set(id, standing)
+  }
+  // The stored draft with a view's text. Undefined when the view has not yet heard of a save.
+  function merged(sent) {
+    const row = load(sent.id)
+    const at = row ? row.draft : settled.get(sent.id) ?? sent
+    if (at.page !== sent.page || at.base !== sent.base) return
+    return { pending: null, conflict: null, ...row, draft: sent }
+  }
+
+  async function rows() {
+    const all = [], cursors = new Set()
+    let before
+    for (;;) {
+      if (stopped()) return { state: 'unavailable' }
+      const said = await native.listPages(before)
+      if (said?.state !== 'ok') return { state: said?.state === 'unsupported' ? 'unsupported' : 'unavailable' }
+      const { pages: more, next_before: next } = said.list
+      if (!Array.isArray(more) || !more.every(p => pageId(p?.page) && text(p.title) && revision(p.revision) &&
+        Number.isFinite(Date.parse(p.saved_at)))) return { state: 'unavailable' }
+      for (const { page, title, revision: at, saved_at } of more) all.push({ page, title, revision: at, saved_at })
+      if (next == null) return { state: 'ok', pages: all }
+      // A cursor that comes round again would list forever.
+      if (!pageId(next) || cursors.has(next)) return { state: 'unavailable' }
+      cursors.add(before = next)
+    }
+  }
+  function drafts() {
+    const found = []
+    let unreadable = 0
+    try {
+      open()
+      for (const name of fs.readdirSync(folder)) {
+        const id = name.endsWith('.json') && name.slice(0, -5)
+        if (!uuid(id)) continue
+        try {
+          const { draft: d, at, pending, conflict } = load(id)
+          found.push({ id, page: d.page, title: d.title, at, pending: !!pending, conflict: !!conflict })
+        } catch { unreadable++ }
+      }
+    } catch { return { drafts: [], unreadable: null } }
+    return { drafts: found.sort((a, b) => b.at - a.at), unreadable }
+  }
+
+  async function list() {
+    const local = drafts()
+    try { return { ...await rows(), ...local } } catch { return { state: 'unavailable', ...local } }
+  }
+
+  async function page(_sender, id, at) {
+    if (!pageId(id) || (at !== undefined && !revision(at))) return { state: 'unavailable' }
+    try {
+      const said = await native.readPage(id, at)
+      if (said?.state === 'ok' && version(said.version, ship) && said.version.page === id &&
+        (at === undefined || said.version.revision === at)) return { state: 'ok', version: said.version }
+      return { state: ['unsupported', 'refused'].includes(said?.state) ? said.state : 'unavailable' }
+    } catch { return { state: 'unavailable' } }
+  }
+
+  // The text of every Page at the revision just listed. Drafts are never part of it.
+  async function search(sender) {
+    try {
+      const listed = await rows()
+      if (listed.state !== 'ok') return listed
+      const kept = new Map(), queue = listed.pages.slice()
+      let unread = 0
+      await Promise.all(Array.from({ length: 8 }, async () => {
+        for (let row; (row = queue.shift());) {
+          const name = row.page + ':' + row.revision
+          let words = read.get(name)
+          if (!words) {
+            const said = await page(sender, row.page, row.revision)
+            if (said.state === 'ok') words = said.version.paragraphs.map(p => p.text)
+          }
+          if (words) kept.set(name, words)
+          else unread++
+        }
+      }))
+      read = kept
+      return { state: 'ok', unread, pages: listed.pages.flatMap(row => {
+        const paragraphs = kept.get(row.page + ':' + row.revision)
+        return paragraphs ? [{ ...row, paragraphs }] : []
+      }) }
+    } catch { return { state: 'unavailable' } }
+  }
+
+  function draftOf(_sender, id) {
+    if (!uuid(id)) return { state: 'failed' }
+    try {
+      open()
+      const row = load(id)
+      return row ? { state: 'ok', draft: row.draft, pending: !!row.pending, conflict: row.conflict } : { state: 'gone' }
+    } catch { return { state: 'failed' } }
+  }
+
+  function keep(_sender, sent) {
+    if (!draft(sent)) return { state: 'failed' }
+    try {
+      open()
+      const row = merged(sent)
+      if (!row) return { state: 'stale' }
+      store(row)
+      return { state: 'kept' }
+    } catch { return { state: 'failed' } }
+  }
+
+  // Never while a save may still have been made: only the draft can tell.
+  function discard(_sender, id) {
+    if (!uuid(id) || busy.has(id)) return { state: 'held' }
+    try {
+      open()
+      if (load(id)?.pending) return { state: 'held' }
+      drop(id, { page: null, base: -1 })
+      return { state: 'dropped' }
+    } catch { return { state: 'failed' } }
+  }
+
+  const other = (title, texts) => store({ pending: null, conflict: null, draft: newDraft(title + ' (other version)', texts) })
+
+  // The owner takes the saved version. Their own text becomes a draft of a new Page first.
+  function useSaved(_sender, sent) {
+    if (!draft(sent) || busy.has(sent.id)) return { state: 'failed' }
+    try {
+      open()
+      const row = merged(sent)
+      if (!row?.conflict || row.pending) return { state: 'failed' }
+      other(sent.title, sent.parts.map(p => p.text))
+      drop(sent.id, { page: null, base: -1 })
+      return { state: 'ok', version: row.conflict }
+    } catch { return { state: 'failed' } }
+  }
+
+  // `mine` answers a conflict: this text goes over the version it met, which becomes a draft first.
+  function prepare(sent, mine) {
+    open()
+    const row = merged(sent)
+    if (!row) return { state: 'stale' }
+    const again = !!row.pending
+    if (stopped()) return { state: 'unavailable', pending: again }
+    if (!again) {
+      if (row.conflict) {
+        if (mine !== true) return { state: 'conflict', current: row.conflict }
+        const { title, paragraphs, revision: base } = row.conflict
+        const here = new Set(paragraphs.map(p => p.id))
+        other(title, paragraphs.map(p => p.text))
+        row.draft = { ...sent, base, parts: sent.parts.map(p => here.has(p.id) ? p : { ...p, id: null }) }
+        row.conflict = null
+      }
+      row.pending = { key: randomUUID(), change: change(row.draft), keys: row.draft.parts.map(p => p.key) }
+    }
+    store(row)
+    return { row, again }
+  }
+
+  async function save(_sender, sent, mine) {
+    if (!draft(sent) || busy.has(sent.id)) return { state: 'unsent' }
+    busy.add(sent.id)
+    try {
+      let ready
+      // Nothing is sent that this Mac could not ask about again.
+      try { ready = prepare(sent, mine) } catch { return { state: 'unkept' } }
+      if (!ready.row) return ready
+      const at = { draft: ready.row.draft }
+      try { return { ...await sending(ready.row, ready.again), ...at } }
+      catch { return { state: 'unknown', pending: true, ...at } }
+    } finally { busy.delete(sent.id) }
+  }
+
+  async function sending({ pending, draft: { id } }, again) {
+    const said = await submit(() => native.savePage(JSON.stringify(pending.change), pending.key))
+    if (said?.state === 'saved') {
+      const saved = await page(undefined, said.receipt.page, said.receipt.revision)
+      if (saved.state !== 'ok' || saved.version.paragraphs.length !== pending.keys.length) return { state: 'unknown', pending: true }
+      return { state: 'saved', version: saved.version, keys: settle(id, pending, saved.version) }
+    }
+    if (said?.state === 'conflict' && version(said.receipt.conflict?.current, ship)) {
+      const { current } = said.receipt.conflict
+      store({ ...load(id), pending: null, conflict: current })
+      return { state: 'conflict', current }
+    }
+    const state = ['unavailable', 'unsupported', 'refused'].includes(said?.state) ? said.state : 'unknown'
+    // A save asked about again stays open unless this answer proves that it was never made.
+    const over = state !== 'unknown' && (!again || (state === 'refused' && final.has(said.code)))
+    if (over) store({ ...load(id), pending: null })
+    return { state, pending: !over, ...(state === 'refused' ? { code: said.code } : {}) }
+  }
+
+  // The draft now stands on the revision just saved. Text typed since then stays a draft.
+  function settle(id, pending, saved) {
+    const ids = new Map(pending.keys.map((key, i) => [key, saved.paragraphs[i].id]))
+    const { draft: d } = load(id)
+    const parts = d.parts.map(p => ({ ...p, id: ids.get(p.key) ?? null }))
+    const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
+      parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
+    const standing = { page: saved.page, base: saved.revision }
+    if (same) drop(id, standing)
+    else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } })
+    return pending.keys
+  }
+
+  return { list, page, search, draft: draftOf, keep, discard, useSaved, save }
+}
+module.exports = { pages }

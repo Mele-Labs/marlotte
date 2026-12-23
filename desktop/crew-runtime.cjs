@@ -365,6 +365,7 @@ function connect(journal, native, show = (win, options) => require('electron').d
       return exchange.arm(input)
     },
     opening, menu,
+    pages: require('./pages-main.cjs').pages({ native, ship, hostDir, check, submit, stopped: () => stopped }),
     structure: require('./structure-main.cjs').structure({
       native, ship, check, run, display, submit, stopped: () => stopped,
       parent: sender => require('electron').BrowserWindow.fromWebContents(sender),
@@ -438,7 +439,18 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('structure-edit', runtime.structure.save)
   }
   const armExchange = input => runtime.arm(input, host.signalInbox)
-  return { ...host, hasStructure: !!runtime.structure, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  if (runtime.pages) {
+    const { pages } = runtime
+    handle('pages-list', pages.list)
+    handle('pages-read', pages.page)
+    handle('pages-search', pages.search)
+    handle('pages-draft', pages.draft)
+    handle('pages-keep', pages.keep)
+    handle('pages-discard', pages.discard)
+    handle('pages-use-saved', pages.useSaved)
+    handle('pages-save', pages.save)
+  }
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

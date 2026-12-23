@@ -1,0 +1,250 @@
+'use strict'
+// node --test desktop/tests/pages-main.cjs. The owner's Pages in trusted main: what is kept on
+// this Mac, what is sent, and what a view is told when the answer is lost or refused.
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const vm = require('node:vm')
+const { join } = require('node:path')
+const { randomUUID } = require('node:crypto')
+const { pages } = require('../pages-main.cjs')
+const { pagesEngine } = require('./fakes/pages-engine.cjs')
+
+function setup(t, engine = pagesEngine()) {
+  const hostDir = fs.mkdtempSync(join(os.tmpdir(), 'pages-main-'))
+  fs.chmodSync(hostDir, 0o700)
+  t.after(() => fs.rmSync(hostDir, { recursive: true }))
+  const f = { engine, hostDir, stopped: false }
+  // A second call is the same Mac after a restart.
+  f.host = () => pages({ native: engine.native, ship: 'demo', hostDir, submit: write => write(),
+    check() { if (f.revoked) throw Error('Scope changed') }, stopped: () => f.stopped })
+  f.files = () => { try { return fs.readdirSync(join(hostDir, 'page-drafts-v1')) } catch { return [] } }
+  f.saves = () => engine.calls.filter(c => c[0] === 'save')
+  return f
+}
+const write = (title, ...texts) => ({ id: randomUUID(), page: null, base: 0, title,
+  parts: texts.map((text, i) => ({ key: 'draft:' + (i + 1), id: null, text })) })
+const from = (version, ...texts) => ({ id: randomUUID(), page: version.page, base: version.revision, title: version.title,
+  parts: texts.map((text, i) => ({ key: version.paragraphs[i]?.id ?? 'draft:' + i, id: version.paragraphs[i]?.id ?? null, text })) })
+
+test('no Pages when the native host has none', () => {
+  assert.equal(pages({ native: { listPages() {}, readPage() {} } }), undefined)
+})
+
+test('a new Page is saved, listed, read and edited again, and leaves no draft', async t => {
+  const f = setup(t), host = f.host()
+  const saved = await host.save(null, write('Plan', 'One', 'Two'))
+  assert.equal(saved.state, 'saved')
+  assert.deepEqual(saved.keys, ['draft:1', 'draft:2'])
+  assert.deepEqual(f.files(), [])
+  const again = await f.host().save(null, from(saved.version, 'One', 'Two, again', 'Three'))
+  assert.equal(again.version.revision, 2)
+  assert.deepEqual(again.version.paragraphs.slice(0, 2).map(p => p.id), saved.version.paragraphs.map(p => p.id))
+  const list = await f.host().list()
+  assert.equal(list.state, 'ok')
+  assert.deepEqual(list.pages.map(p => [p.title, p.revision]), [['Plan', 2]])
+  assert.deepEqual(list.drafts, [])
+})
+
+test('the list follows every cursor and refuses one that comes round', async t => {
+  const f = setup(t), host = f.host()
+  for (let i = 0; i < 5; i++) f.engine.write('Page ' + i, 'x')
+  assert.deepEqual((await host.list()).pages.map(p => p.title), ['Page 4', 'Page 3', 'Page 2', 'Page 1', 'Page 0'])
+  const { listPages } = f.engine.native
+  f.engine.native.listPages = () => listPages()
+  assert.equal((await host.list()).state, 'unavailable')
+})
+
+test('a draft survives a restart, is never sent and is never searched', async t => {
+  const f = setup(t)
+  const draft = write('Private thought', 'Not ready')
+  assert.deepEqual(f.host().keep(null, draft), { state: 'kept' })
+  assert.equal(fs.statSync(join(f.hostDir, 'page-drafts-v1')).mode & 0o777, 0o700)
+  assert.equal(fs.statSync(join(f.hostDir, 'page-drafts-v1', draft.id + '.json')).mode & 0o777, 0o600)
+  const host = f.host()
+  const list = await host.list()
+  assert.deepEqual(list.drafts.map(d => [d.title, d.pending]), [['Private thought', false]])
+  assert.deepEqual(host.draft(null, draft.id).draft, draft)
+  assert.deepEqual(await host.search(), { state: 'ok', unread: 0, pages: [] })
+  assert.deepEqual(f.saves(), [])
+  assert.deepEqual(host.discard(null, draft.id), { state: 'dropped' })
+  assert.deepEqual(host.keep(null, draft), { state: 'stale' }, 'text sent before the discard brings nothing back')
+  assert.deepEqual(f.files(), [])
+})
+
+for (const lose of ['request', 'reply']) {
+  test(`a lost ${lose} is asked again after a restart under the same key, and saved once`, async t => {
+    const f = setup(t), draft = write('Plan', 'One')
+    f.engine.lose = lose
+    const lost = await f.host().save(null, draft)
+    assert.equal(lost.state, 'unknown')
+    assert.equal(lost.pending, true)
+    const host = f.host()
+    assert.equal((await host.list()).drafts[0].pending, true)
+    assert.deepEqual(host.discard(null, draft.id), { state: 'held' })
+    // Typed since. It is not what the first save sent, and it is not lost.
+    const later = { ...draft, parts: [...draft.parts, { key: 'draft:2', id: null, text: 'Two' }] }
+    assert.deepEqual(host.keep(null, later), { state: 'kept' })
+    const saved = await host.save(null, later)
+    assert.equal(saved.state, 'saved')
+    assert.deepEqual(saved.version.paragraphs.map(p => p.text), ['One'])
+    const [first, second] = f.saves()
+    assert.deepEqual(second, first)
+    assert.equal(f.engine.pages.size, 1)
+    const kept = host.draft(null, draft.id)
+    assert.equal(kept.pending, false)
+    assert.deepEqual([kept.draft.page, kept.draft.base], [saved.version.page, 1])
+    assert.deepEqual(kept.draft.parts.map(p => p.id), [saved.version.paragraphs[0].id, null])
+    assert.equal((await host.save(null, kept.draft)).version.revision, 2)
+    assert.equal(f.engine.pages.size, 1)
+    assert.notEqual(f.saves()[2][2], first[2])
+  })
+}
+
+test('text kept while a save is on its way stays a draft of the saved Page', async t => {
+  const f = setup(t), host = f.host(), draft = write('Plan', 'One')
+  const later = { ...draft, title: 'Plan B' }
+  f.engine.during = () => assert.deepEqual(host.keep(null, later), { state: 'kept' })
+  const { version } = await host.save(null, draft)
+  const { draft: kept } = host.draft(null, draft.id)
+  assert.deepEqual([kept.title, kept.page, kept.base], ['Plan B', version.page, 1])
+  assert.deepEqual(host.keep(null, later), { state: 'stale' }, 'a view that has not heard cannot start a second Page')
+})
+
+test('a save that never left this Mac or was refused is not saved and can be changed', async t => {
+  for (const [set, state, code] of [
+    [e => { e.off = true }, 'unavailable'], [e => { e.old = true }, 'unsupported'], [() => {}, 'refused', 'too_large'],
+  ]) {
+    const f = setup(t), host = f.host(), draft = write('Plan', state === 'refused' ? 'x'.repeat(70000) : 'One')
+    set(f.engine)
+    const said = await host.save(null, draft)
+    assert.deepEqual([said.state, said.code, said.pending], [state, code, false])
+    assert.deepEqual(host.draft(null, draft.id).draft, draft)
+    Object.assign(f.engine, { off: false, old: false })
+    assert.equal((await host.save(null, { ...draft, parts: [{ ...draft.parts[0], text: 'Short' }] })).state, 'saved')
+    assert.equal(f.engine.pages.size, 1)
+  }
+})
+
+test('an unconfirmed save stays unconfirmed while the Engine is away', async t => {
+  const f = setup(t), host = f.host(), draft = write('Plan', 'One')
+  f.engine.lose = 'reply'
+  await host.save(null, draft)
+  f.engine.off = true
+  assert.equal((await host.save(null, draft)).pending, true)
+  Object.assign(f.engine, { off: false, old: true })
+  assert.equal((await host.save(null, draft)).pending, true)
+  f.engine.old = false
+  assert.equal((await host.save(null, draft)).state, 'saved')
+  assert.equal(f.engine.pages.size, 1)
+  assert.equal(new Set(f.saves().map(c => c[2])).size, 1)
+})
+
+test('two windows: the second is told of the conflict and either choice keeps the other text', async t => {
+  for (const mine of [true, false]) {
+    const f = setup(t), one = f.host(), two = f.host()
+    const { version } = await one.save(null, write('Plan', 'One'))
+    await one.save(null, from(version, 'Theirs', 'And more'))
+    const draft = from(version, 'Mine')
+    const met = await two.save(null, draft)
+    assert.equal(met.state, 'conflict')
+    assert.equal(met.current.paragraphs[0].text, 'Theirs')
+    assert.equal(f.engine.pages.get(version.page).length, 2, 'nothing was saved')
+    // The choice outlives the window, and a plain save does not make it.
+    const host = f.host()
+    assert.deepEqual(host.draft(null, draft.id).conflict, met.current)
+    assert.equal((await host.save(null, draft)).state, 'conflict')
+    if (mine) {
+      const saved = await host.save(null, draft, true)
+      assert.equal(saved.state, 'saved')
+      assert.equal(saved.version.revision, 3)
+      assert.deepEqual(saved.version.paragraphs.map(p => p.text), ['Mine'])
+    } else {
+      assert.deepEqual(host.useSaved(null, draft), { state: 'ok', version: met.current })
+      assert.equal(f.engine.pages.get(version.page).length, 2)
+    }
+    const { drafts } = await host.list()
+    assert.deepEqual(drafts.map(d => [d.title, d.page, d.conflict]), [['Plan (other version)', null, false]])
+    assert.deepEqual(host.draft(null, drafts[0].id).draft.parts.map(p => p.text), mine ? ['Theirs', 'And more'] : ['Mine'])
+  }
+})
+
+test('nothing is sent when this Mac cannot keep the draft first', async t => {
+  const f = setup(t), host = f.host()
+  fs.writeFileSync(join(f.hostDir, 'page-drafts-v1'), '')
+  assert.deepEqual(await host.save(null, write('Plan', 'One')), { state: 'unkept' })
+  f.revoked = true
+  assert.deepEqual(await host.save(null, write('Plan', 'One')), { state: 'unkept' })
+  assert.deepEqual(f.saves(), [])
+})
+
+test('a damaged draft is counted, kept, and hides no other', async t => {
+  const f = setup(t), host = f.host()
+  host.keep(null, write('Good', 'x'))
+  const bad = join(f.hostDir, 'page-drafts-v1', randomUUID() + '.json')
+  fs.writeFileSync(bad, '{"ship":"other"}', { mode: 0o600 })
+  const list = await host.list()
+  assert.deepEqual([list.drafts.length, list.unreadable], [1, 1])
+  assert(fs.existsSync(bad))
+})
+
+test('Search reads each Page at its listed revision, once, and says which it could not', async t => {
+  const f = setup(t), host = f.host()
+  const a = f.engine.write('A', 'alpha'), b = f.engine.write('B', 'beta')
+  f.engine.edit(a, 'A', 'alpha two')
+  f.engine.unreadable.add(b)
+  const found = await host.search()
+  assert.equal(found.unread, 1)
+  assert.deepEqual(found.pages.map(p => [p.title, p.revision, p.paragraphs]), [['A', 2, ['alpha two']]])
+  f.engine.unreadable.clear()
+  f.engine.calls.length = 0
+  assert.equal((await host.search()).pages.length, 2)
+  assert.deepEqual(f.engine.calls.filter(c => c[0] === 'read'), [['read', b, 1]])
+  f.engine.old = true
+  assert.deepEqual(await host.search(), { state: 'unsupported' })
+})
+
+test('a view names a draft and text, never a Ship, key, operation or path', async t => {
+  const f = setup(t), host = f.host(), good = write('<img src=x onerror=alert(1)>', '<script>one</script>')
+  for (const bad of [null, [], { ...good, ship: 'other' }, { ...good, key: 'k' }, { ...good, kind: 'share' }, { ...good, id: '../x' },
+    { ...good, page: 'pg_1', base: 1 }, { ...good, base: 2 }, { ...good, title: '\ud800' }, { ...good, title: 1n },
+    { ...good, parts: [good.parts[0], good.parts[0]] }, { ...good, title: 'x'.repeat(1024 * 1024) }]) {
+    assert.equal(host.keep(null, bad).state, 'failed')
+    assert.equal((await host.save(null, bad)).state, 'unsent')
+  }
+  assert.equal(host.draft(null, '../../x').state, 'failed')
+  assert.equal(host.discard(null, '../../x').state, 'held')
+  assert.equal((await host.page(null, '../x')).state, 'unavailable')
+  assert.deepEqual([f.files(), f.engine.calls], [[], []])
+  // Markup is text all the way through.
+  const { version } = await host.save(null, good)
+  assert.equal(version.title, good.title)
+  assert.equal(version.paragraphs[0].text, '<script>one</script>')
+})
+
+test('every Pages request goes through the trusted gate', async () => {
+  const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
+  const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
+  const runtime = fs.readFileSync(join(__dirname, '..', 'crew-runtime.cjs'), 'utf8')
+  const wiring = runtime.slice(runtime.indexOf('  if (runtime.pages) {'), runtime.indexOf('  return { ...host, hasStructure'))
+  assert(gate && wiring)
+  const handlers = new Map(), reached = [], url = 'development://local/index.html'
+  const frame = { url }, sender = { mainFrame: frame }
+  const names = ['list', 'page', 'search', 'draft', 'keep', 'discard', 'useSaved', 'save']
+  vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
+    runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
+  assert.equal(handlers.size, 8)
+  const stranger = { mainFrame: frame }
+  for (const [key, fn] of handlers) {
+    assert.match(key, /^pages-/)
+    for (const event of [{ sender: stranger, senderFrame: frame }, { sender, senderFrame: { url } },
+      { sender: { ...sender }, senderFrame: frame }]) assert.throws(() => fn(event), /unbound view/)
+  }
+  frame.url = 'development://local/other.html'
+  for (const fn of handlers.values()) assert.throws(() => fn({ sender, senderFrame: frame }), /unbound view/)
+  assert.deepEqual(reached, [])
+  frame.url = url
+  for (const fn of handlers.values()) fn({ sender, senderFrame: frame })
+  assert.deepEqual(reached.sort(), names.sort())
+})

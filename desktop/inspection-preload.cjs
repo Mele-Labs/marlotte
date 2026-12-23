@@ -123,6 +123,40 @@ if (process.argv.includes('--operator-view')) {
       }
     }
   }
+  if (process.argv.includes('--journal-view') && !process.argv.includes('--journal-only') && process.argv.includes('--pages')) {
+    // A save goes out only from a trusted press of that draft's own button, or
+    // ⌘S inside its editor, once. Reads and drafts on this Mac need no press.
+    let saving
+    const press = permit => {
+      saving = permit
+      setTimeout(() => { if (saving === permit) saving = undefined }, 0)
+    }
+    window.addEventListener('click', event => {
+      const button = event.isTrusted && event.target.closest?.('button[data-page-save]:enabled')
+      press(button ? { id: button.dataset.pageSave, mine: button.dataset.mine === 'true' } : undefined)
+    }, true)
+    window.addEventListener('keydown', event => {
+      const wanted = event.isTrusted && !event.repeat && event.key === 's' && (event.metaKey || event.ctrlKey) &&
+        !event.shiftKey && !event.altKey
+      const editor = wanted && event.target.closest?.('[data-page-editor]')
+      press(editor ? { id: editor.dataset.pageEditor, mine: false } : undefined)
+    }, true)
+    actions.pages = {
+      list: () => ipc.invoke('pages-list'),
+      read: (page, revision) => ipc.invoke('pages-read', page, revision),
+      search: () => ipc.invoke('pages-search'),
+      draft: id => ipc.invoke('pages-draft', id),
+      keep: draft => ipc.invoke('pages-keep', draft),
+      discard: id => ipc.invoke('pages-discard', id),
+      useSaved: draft => ipc.invoke('pages-use-saved', draft),
+      save: (draft, mine = false) => {
+        const permit = saving
+        saving = undefined
+        return permit && permit.id === draft?.id && permit.mine === mine
+          ? ipc.invoke('pages-save', draft, mine) : Promise.resolve({ state: 'unsent' })
+      },
+    }
+  }
   contextBridge.exposeInMainWorld('offlineVoyage', {
     ...actions, buildPlan: true, operator: true, journal: process.argv.includes('--journal-view'),
     observe: () => ipc.invoke('operator-read'),

@@ -1,0 +1,73 @@
+'use strict'
+// The native Pages methods over a Map, with the Engine's rules that a view can meet:
+// one save per key, a conflict that keeps both texts, and the size limit.
+const { isDeepStrictEqual } = require('node:util')
+const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+let next = 0
+const ulid = prefix => { let n = ++next, s = ''; while (n) { s = ALPHABET[n % 32] + s; n = Math.floor(n / 32) } return prefix + s.padStart(26, '0') }
+
+function pagesEngine(ship = 'demo', size = 2) {
+  const pages = new Map(), keys = new Map(), calls = []
+  // `lose` drops the next save's 'request' or its 'reply'. `off` and `old` answer for no Engine and no Pages.
+  const engine = { pages, calls, lose: undefined, off: false, old: false, unreadable: new Set(), clock: Date.parse('2026-12-20T09:00:00Z') }
+  const latest = page => pages.get(page).at(-1)
+  const away = () => engine.off ? { state: 'unavailable' } : engine.old ? { state: 'unsupported' } : undefined
+  function made(change, key) {
+    const known = keys.get(key)
+    if (known) return isDeepStrictEqual(known.change, change) ? known.said : { state: 'refused', code: 'refused' }
+    const texts = change.paragraphs.map(p => p.text ?? p)
+    if (!change.title.trim() || [change.title, ...texts].some(t => t.includes('\0'))) return { state: 'refused', code: 'bad_input' }
+    if (JSON.stringify(change).length > 65536) return { state: 'refused', code: 'too_large' }
+    const page = change.page ?? ulid('pg_')
+    if (change.page && !pages.has(page)) return { state: 'refused', code: 'not_found' }
+    const current = change.page && latest(page).version
+    let said
+    if (current && current.revision !== change.base) {
+      said = { state: 'conflict', receipt: { id: ulid('rc_'), page, revision: current.revision,
+        conflict: { base: pages.get(page)[change.base - 1].version, current, proposed: change } } }
+    } else {
+      const version = { ship, page, revision: (current?.revision ?? 0) + 1, title: change.title,
+        paragraphs: change.paragraphs.map(p => ({ id: p.id ?? ulid('para_'), text: p.text ?? p })) }
+      engine.clock += 3600e3
+      pages.set(page, [...(pages.get(page) ?? []), { version, saved_at: new Date(engine.clock).toISOString() }])
+      said = { state: 'saved', receipt: { id: ulid('rc_'), page, revision: version.revision } }
+    }
+    keys.set(key, { change, said })
+    return said
+  }
+  engine.native = {
+    async listPages(before) {
+      calls.push(['list', before])
+      if (away()) return away()
+      const all = [...pages.keys()].reverse(), from = before ? all.indexOf(before) + 1 : 0
+      const some = all.slice(from, from + size)
+      return { state: 'ok', list: { pages: some.map(page => ({ page, title: latest(page).version.title,
+        revision: latest(page).version.revision, saved_at: latest(page).saved_at })),
+      next_before: from + size < all.length ? some.at(-1) : null } }
+    },
+    async readPage(page, revision) {
+      calls.push(['read', page, revision])
+      if (away()) return away()
+      if (engine.unreadable.has(page) || !pages.has(page)) return { state: 'refused', code: 'not_found' }
+      return { state: 'ok', version: structuredClone((revision ? pages.get(page)[revision - 1] : latest(page)).version) }
+    },
+    async savePage(change, key) {
+      calls.push(['save', change, key])
+      await engine.during?.()
+      const { lose } = engine
+      engine.lose = undefined
+      if (away()) return away()
+      if (lose === 'request') return { state: 'unknown' }
+      const said = structuredClone(made(JSON.parse(change), key))
+      return lose === 'reply' ? { state: 'unknown' } : said
+    },
+  }
+  engine.write = (title, ...paragraphs) => made({ kind: 'create', title, paragraphs }, ulid('k')).receipt.page
+  engine.edit = (page, title, ...texts) => {
+    const { version } = latest(page)
+    return made({ kind: 'edit', page, base: version.revision, title,
+      paragraphs: texts.map((text, i) => ({ id: version.paragraphs[i]?.id ?? null, text })) }, ulid('k'))
+  }
+  return engine
+}
+module.exports = { pagesEngine }
