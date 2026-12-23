@@ -29,9 +29,9 @@ pub enum HeldBy {
     /// Only a run of this check, reported by `role`. A judgement never counts. `check` is the SHA-256 of the check's
     /// whole definition, so a changed check is a changed rule.
     Program { role: String, command: String, check: String },
-    /// The judgement of `role`, or of the owner.
+    /// The judgement of `role`.
     Reviewer { role: String },
-    /// Nothing checks it yet, so only the owner can answer.
+    /// Nothing holds it yet, so the assignment's reviewer judges it.
     Nothing,
 }
 
@@ -74,6 +74,8 @@ pub struct ShipRule {
     pub areas: Vec<String>,
     pub held_by: HeldBy,
     pub standing: Standing,
+    /// When this revision was saved.
+    pub saved_at: String,
 }
 
 /// `rules.list` input.
@@ -242,6 +244,8 @@ pub struct RuleCheck {
     pub revision: u32,
     pub statement: String,
     pub held_by: HeldBy,
+    /// The role that answers it for this assignment. Never the one doing the work.
+    pub answerer: String,
     pub state: RuleState,
     /// False for a rule still being tried: its state is shown and stops nothing.
     pub blocks: bool,
@@ -250,6 +254,8 @@ pub struct RuleCheck {
     /// Who gave the answer that decides, as the Engine proved them. Their report of a run is not itself proved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
 }

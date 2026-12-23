@@ -17,6 +17,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
+use crate::clock::rfc3339;
 use crate::engine::Ctx;
 use crate::ids::ulid;
 use crate::registry::{caller_name, is_owner, owner_only, sha256_hex, slug};
@@ -200,7 +201,7 @@ pub(crate) fn save(ctx: &mut Ctx<'_>, input: SaveRule) -> Result<ShipRule> {
     if now != base {
         return Err(stale(&format!("The rule {rule}"), base, now));
     }
-    let saved = ShipRule { rule, revision: base + 1, statement, words, source, areas: covered, held_by, standing };
+    let saved = ShipRule { rule, revision: base + 1, statement, words, source, areas: covered, held_by, standing, saved_at: rfc3339(ctx.now_unix()) };
     ctx.db
         .execute(
             "INSERT INTO ship_rule (ship, rule, revision, content, saved_by, saved_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -371,6 +372,7 @@ struct Question {
     revision: u32,
     statement: String,
     held_by: HeldBy,
+    answerer: String,
     /// What the answer is to. Changing a rule's areas or standing changes neither its words nor its answers.
     asks: String,
     blocks: bool,
@@ -383,14 +385,22 @@ fn plan_question(plan: &Plan) -> Result<Question> {
         revision: plan.revision,
         statement: format!("The work does only what its plan says: {}", plan.does),
         held_by: HeldBy::Reviewer { role: plan.reviewer.clone() },
+        answerer: plan.reviewer.clone(),
         asks: digest(plan)?,
         blocks: true,
         uncertain: false,
     })
 }
 
-fn question(rule: ShipRule, certain: bool) -> Result<Question> {
+/// The rule as a question about one assignment. Where the rule names nobody, or the one doing this work, the plan's
+/// reviewer answers, so the owner is never needed to check work.
+fn question(rule: ShipRule, plan: &Plan, certain: bool) -> Result<Question> {
+    let named = match &rule.held_by {
+        HeldBy::Program { role, .. } | HeldBy::Reviewer { role } if *role != plan.holder => role,
+        _ => &plan.reviewer,
+    };
     Ok(Question {
+        answerer: named.clone(),
         asks: digest(&(&rule.statement, &rule.words, &rule.held_by))?,
         blocks: rule.standing == Standing::Enforced,
         uncertain: !certain,
@@ -418,7 +428,7 @@ pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
         let rule = rule_at(db, &input.ship, &input.rule)?
             .filter(|r| r.standing != Standing::Retired)
             .ok_or_else(|| EngineError::not_found(format!("No rule {} in this Ship.", input.rule)))?;
-        question(rule, true)?
+        question(rule, &plan, true)?
     };
     if asked.revision != input.revision {
         return Err(stale(&asked.rule, input.revision, asked.revision));
@@ -429,12 +439,8 @@ pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
     if me == Some(plan.holder.as_str()) {
         return Err(EngineError::refused("own_work", "Whoever did the work does not answer for it."));
     }
-    let wanted = match &asked.held_by {
-        HeldBy::Program { role, .. } | HeldBy::Reviewer { role } => Some(role.as_str()),
-        HeldBy::Nothing => None,
-    };
-    if me.is_some() && me != wanted {
-        return Err(EngineError::refused("not_yours_to_answer", format!("{} is answered by {}.", asked.rule, wanted.unwrap_or("the owner"))));
+    if me.is_some_and(|me| me != asked.answerer) {
+        return Err(EngineError::refused("not_yours_to_answer", format!("{} is answered by {}.", asked.rule, asked.answerer)));
     }
     match (&asked.held_by, &input.evidence) {
         (HeldBy::Program { check: held, .. }, Evidence::Ran { check, checked, failing, log }) => {
@@ -485,34 +491,35 @@ pub(crate) fn answer(ctx: &mut Ctx<'_>, input: AnswerRule) -> Result<Answered> {
     Ok(Answered { answer: id })
 }
 
-/// What the answers to a question about this work come to. The owner's settles what came before it. Otherwise a
-/// failure stands against any later pass for the same work, so asking again until it passes gets nowhere. An answer
-/// given for the same work under another assignment counts, unless this one's holder gave it.
+/// What the answers to a question about this work come to. A failed run stands against any later pass for the same
+/// work, so running it until it passes gets nowhere. A judgement is its giver's to correct, so the last one counts and
+/// every earlier one stays on record. An answer given for the same work under another assignment counts, unless this one's holder gave it.
 fn settle(db: &Connection, ship: &str, plan: &Plan, asked: Question, work: Option<&Presented>) -> Result<RuleCheck> {
-    let mut state: Option<(RuleState, String, String)> = None;
+    let mut state: Option<(RuleState, String, String, i64)> = None;
     if let Some(work) = work {
+        let sticks = matches!(asked.held_by, HeldBy::Program { .. });
         let holder = format!("agent:{}@{ship}", plan.holder);
         let mut rows = db
             .prepare_cached(
-                "SELECT id, outcome, answered_by, binding IS NULL FROM rule_answer
+                "SELECT id, outcome, answered_by, answered_at FROM rule_answer
                  WHERE ship = ?1 AND rule = ?2 AND asks = ?3 AND basis = ?4 AND answered_by <> ?5 AND outcome <> 'not_run' ORDER BY seq",
             )
             .internal()?;
         let answers = rows
             .query_map(params![ship, asked.rule, asked.asks, basis(&asked.held_by, work), holder], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, bool>(3)?))
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
             })
             .internal()?;
         for row in answers {
-            let (id, outcome, by, owner) = row.internal()?;
+            let (id, outcome, by, at) = row.internal()?;
             let found = if outcome == "holds" { RuleState::Holds } else { RuleState::Broken };
-            if owner || !matches!(state, Some((RuleState::Broken, ..))) {
-                state = Some((found, id, by));
+            if !sticks || !matches!(state, Some((RuleState::Broken, ..))) {
+                state = Some((found, id, by, at));
             }
         }
     }
-    let (state, answer, answered_by) = match state {
-        Some((state, id, by)) => (state, Some(id), Some(by)),
+    let (state, answer, answered_by, answered_at) = match state {
+        Some((state, id, by, at)) => (state, Some(id), Some(by), Some(rfc3339(at))),
         None => {
             let before: bool = db
                 .query_row(
@@ -521,7 +528,7 @@ fn settle(db: &Connection, ship: &str, plan: &Plan, asked: Question, work: Optio
                     |r| r.get(0),
                 )
                 .internal()?;
-            (if before { RuleState::Stale } else { RuleState::Unanswered }, None, None)
+            (if before { RuleState::Stale } else { RuleState::Unanswered }, None, None, None)
         }
     };
     Ok(RuleCheck {
@@ -529,10 +536,12 @@ fn settle(db: &Connection, ship: &str, plan: &Plan, asked: Question, work: Optio
         revision: asked.revision,
         statement: asked.statement,
         held_by: asked.held_by,
+        answerer: asked.answerer,
         state,
         blocks: asked.blocks,
         uncertain: asked.uncertain,
         answered_by,
+        answered_at,
         answer,
     })
 }
@@ -565,15 +574,14 @@ pub(crate) fn ready(ctx: &mut Ctx<'_>, input: AskReady) -> Result<Readiness> {
     let mut asked = vec![plan_question(&plan)?];
     for rule in in_force(ctx.db, &ship)? {
         if let Some(certain) = applies(&rule, &plan, parts) {
-            asked.push(question(rule, certain)?);
+            asked.push(question(rule, &plan, certain)?);
         }
     }
     let rules = asked.into_iter().map(|q| settle(ctx.db, &ship, &plan, q, work.as_ref())).collect::<Result<Vec<_>>>()?;
     for check in rules.iter().filter(|c| c.blocks) {
         let who = match &check.held_by {
-            HeldBy::Program { role, command, .. } => format!("{role} runs {command}"),
-            HeldBy::Reviewer { role } => format!("{role} answers it"),
-            HeldBy::Nothing => "nothing checks it yet, so the owner answers it".to_owned(),
+            HeldBy::Program { command, .. } => format!("{} runs {command}", check.answerer),
+            HeldBy::Reviewer { .. } | HeldBy::Nothing => format!("{} answers it", check.answerer),
         };
         let why = match check.state {
             RuleState::Holds => continue,

@@ -391,9 +391,10 @@ fn a_moved_or_new_item_brings_in_the_rules_that_might_be_about_it() {
     }
 }
 
-/// A new rule can be tried before it stops anyone, and one nothing checks is the owner's to answer.
+/// A new rule can be tried before it stops anyone. One that nothing holds yet goes to the assignment's reviewer, never
+/// to the owner.
 #[test]
-fn a_watched_rule_shows_and_blocks_nothing_and_an_unheld_one_needs_the_owner() {
+fn a_watched_rule_shows_and_blocks_nothing_and_an_unheld_one_goes_to_the_reviewer() {
     let f = Fixture::new();
     let held = || json!({ "kind": "nothing" });
     ok(f.owner("rules.save", rule_input("cafe", "calm-tone", 0, &[], held(), "watching")));
@@ -404,13 +405,17 @@ fn a_watched_rule_shows_and_blocks_nothing_and_an_unheld_one_needs_the_owner() {
     assert_eq!(f.state("cafe", &a, "calm-tone"), "unanswered");
 
     ok(f.owner("rules.save", rule_input("cafe", "calm-tone", 1, &[], held(), "enforced")));
-    assert_eq!(f.ready("cafe", &a)["ready"], false);
+    assert_eq!(f.ready("cafe", &a)["needs"], json!(["calm-tone has no answer: checker answers it. About calm-tone."]));
     let checker = f.crew("cafe", "checker");
-    assert_eq!(reason(f.answer(&checker, "cafe", &a, "calm-tone", &work, "holds", judged("Calm."))), "not_yours_to_answer");
-    ok(f.answer(&f.owner, "cafe", &a, "calm-tone", &work, "broken", judged("Too loud.")));
+    for role in ["maker", "runner", "first-mate"] {
+        assert!(!f.answer(&f.crew("cafe", role), "cafe", &a, "calm-tone", &work, "holds", judged("Calm.")).ok, "{role}");
+    }
+    ok(f.answer(&checker, "cafe", &a, "calm-tone", &work, "broken", judged("Too loud.")));
     assert_eq!(f.state("cafe", &a, "calm-tone"), "broken");
-    ok(f.answer(&f.owner, "cafe", &a, "calm-tone", &work, "holds", judged("Read it again. Fine.")));
-    assert_eq!(f.ready("cafe", &a)["ready"], true, "the owner settles what came before");
+    ok(f.answer(&checker, "cafe", &a, "calm-tone", &work, "holds", judged("I misread it. Fine.")));
+    let ready = f.ready("cafe", &a);
+    assert_eq!(ready["ready"], true, "a reviewer corrects a judgement, and both stay on record");
+    assert_eq!(ready["rules"][1]["answered_by"], "agent:checker@cafe");
     // Trying it again, or retiring it, keeps the answers.
     ok(f.owner("rules.save", rule_input("cafe", "calm-tone", 2, &["menu"], held(), "retired")));
     assert_eq!(f.state("cafe", &a, "calm-tone"), "does not apply");
@@ -438,6 +443,8 @@ fn an_answer_is_reused_across_assignments_unless_the_holder_gave_it() {
     let input = json!({ "ship": "cafe", "assignment": checkers, "work": { "on": "today", "parts": parts } });
     ok(f.run(&f.crew("cafe", "checker"), "rules.submit", input));
     assert_eq!(f.state("cafe", &checkers, "menu-names-allergens"), "unanswered");
+    // The rule names the one doing this work, so the plan's reviewer answers instead.
+    assert_eq!(f.ready("cafe", &checkers)["rules"][1]["answerer"], "runner");
 }
 
 /// The same key and input give the first reply, and the answers outlive a restart.
