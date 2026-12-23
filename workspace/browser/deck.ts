@@ -156,8 +156,12 @@ export function deck(root: HTMLElement, port: DeckPort, at: { view(): JournalVie
             pick.onchange = () => { from = pick.value; mark = ''; void beat() }
             parts.push(pick)
           }
-          if (!narrow && !['voyage', 'mission'].includes(about.kind) && about.key !== 'screen:home') parts.push(node('p', `Nothing is recorded about ${about.kind === 'screen' ? 'this screen' : '“' + about.name + '”'} itself. This is the Voyage in view.`, 'quiet'))
           const v = ready(at.view())
+          // Anything else has no records of its own, so these are its Voyage's.
+          if (!narrow && v?.voyage.slug === which()) {
+            const said = new Map(deckFacts(v!, { kind: about.kind }))
+            parts.push(facts([['Status', said.get('Voyage status')], ...(about.kind === 'voyage' ? [] : [['Voyage', v!.voyage.title] as [string, string]]), ['Plan', v!.revision === undefined ? undefined : 'Revision ' + v!.revision]]))
+          }
           if (narrow && !whole && about.kind !== 'handback' && v?.voyage.slug === which()) parts.push(facts(deckFacts(v!, { kind: about.kind, ...(about.kind === 'step' ? { step: id } : about.kind === 'role' ? { role: id } : { decision: id }) })
             // The handback itself is in the list below, by its number.
             .filter(([k, value]) => !(k === 'Handback' && value !== 'None') && !['Module', 'Read', 'Voyage', 'Voyage status', 'Revision', 'Step', 'Step source', 'Decision', 'Decision source'].includes(k))))

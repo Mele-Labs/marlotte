@@ -12,6 +12,8 @@ const {pagesEngine}=require('../../desktop/tests/fakes/pages-engine.cjs')
 const {deck}=require('../../desktop/deck.cjs')
 const below=require('../../desktop/tests/fixtures/deck.cjs')
 const {pages:pagesHost}=require('../../desktop/pages-main.cjs')
+require('node:module').registerHooks({resolve:(id,context,next)=>next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id+'.ts' : id,context)})
+const {joinDraft}=require('../model/page-join.ts')
 const shots=process.argv[2]
 if (shots) fs.mkdirSync(shots,{recursive:true})
 const log=(width,name)=>console.log('PASS',width,name)
@@ -28,8 +30,8 @@ async function run(browser,width,theme){
   const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
   const held=below.session(root,'engineer'), under=deck({engine:below.engine,...held,log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
   const visit=async(journal=plan(steps))=>{
-    h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false,placed:(draft,page)=>store.placed(draft,page)})
-    const calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+    h=pagesHost({native:engine.native,ship:'demo',hostDir:drafts,submit:write=>write(),check(){},stopped:()=>false,join:joinDraft,placed:(draft,page)=>store.placed(draft,page)})
+    const calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
     const seen=await open(browser,{width,height:800,journal,theme,crew:null,statusOnly:true,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined)),feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
     page=seen.page
     menu=page.locator('dialog[data-module-menu]')
@@ -241,7 +243,7 @@ async function run(browser,width,theme){
     log(width,'Below Deck shows the records, the links between them, the session as it happens and the Engine')
 
     // A marker is in its thing, after a redraw and a restart too, and says what changed and what was answered.
-    const near=async()=>{ const a=await page.locator('[data-note-marks] button:visible[aria-label*="Resume after restart"]').first().boundingBox(), b=await step().boundingBox(); return a.x>=b.x && a.y>=b.y && a.x+a.width<=b.x+b.width && a.y+a.height<=b.y+b.height }
+    const near=async()=>{ const a=await page.locator('[data-note-marks] button:visible[aria-label*="Resume after restart"]').first().boundingBox(), b=await step().boundingBox(); return a.x<b.x+b.width && a.y<b.y+b.height && a.x+a.width>b.x && a.y+a.height>b.y }
     await page.waitForFunction(()=>document.querySelector('[data-note-marks] button[aria-label*="Resume after restart"]:not([hidden])'))
     for (let i=0;i<20 && !await near();i++) await new Promise(go=>setTimeout(go,50))
     assert.ok(await near())
@@ -326,14 +328,150 @@ async function run(browser,width,theme){
     assert.ok(Math.abs(spot.y-line.y)<40,'the marker stays on its paragraph')
     await page.keyboard.press('Escape')
     log(width,'A note on a paragraph keeps its words, and says when they change')
+
+    // He notes one paragraph, leaves, and the Page is saved behind him. Then First mate's edit is joined with his.
+    const texts=id=>engine.pages.get(id).at(-1).version.paragraphs.map(p=>p.text).join('|')
+    const until=async(name,ok)=>{ for (let n=0;n<100;n++) { if (ok()) return; await page.waitForTimeout(50) } assert.fail(name) }
+    await page.locator('section.pages [data-back]').click()
+    await page.locator('section.pages').getByRole('button',{name:'New Page'}).click()
+    await page.locator('[aria-label="Page title"]').fill('Watch')
+    await page.locator('[data-words]').first().click()
+    await page.keyboard.type('Ana first.')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('Ben second.')
+    const had=new Set(engine.pages.keys())
+    await start()
+    await page.locator('[data-words]').first().click()
+    await write.waitFor()
+    await page.keyboard.type('Why Ana?')
+    await page.keyboard.press('Enter')
+    await page.locator('[data-words]').nth(1).click()
+    await write.waitFor()
+    await page.keyboard.type('Half a')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    await page.locator('section.pages [data-back]').click()
+    const fresh=()=>[...engine.pages.keys()].find(id=>!had.has(id))
+    await until('saved as he left',()=>fresh())
+    const watch=fresh()
+    await store.flush()
+    await until('the note went',()=>kept().at(-1).text==='Why Ana?')
+    assert.equal(kept().at(-1).at.page.id,'page:'+watch)
+    await page.evaluate(()=>window.__press.tell('reports-changed'))
+    await page.locator(`section.pages [data-page="${watch}"]`).click()
+    await page.locator(`[data-page-of="${watch}"]`).waitFor()
+    const why=page.locator('[data-note-marks] button:visible[title="Why Ana?"]')
+    await why.waitFor()
+    engine.mate(watch,p=>({...p,paragraphs:p.paragraphs.map((x,i)=>i ? x : {...x,text:'Ana first, at six.'})}))
+    await page.locator('[data-words]').nth(1).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Then Cy.')
+    await page.keyboard.press('Meta+s')
+    await until('joined',()=>texts(watch)==='Ana first, at six.|Ben second. Then Cy.')
+    await why.waitFor()
+    await why.click()
+    assert.match(await pop.innerText(),/The words it was on have changed/)
+    await page.keyboard.press('Escape')
+    await until('the unsent words are on the Page',()=>{ const all=Object.values(host.drafts()); return all.some(d=>d.words==='Half a' && d.place.key==='page:'+watch) })
+    await shoot('page-joined')
+    log(width,'Notes follow a Page saved as he left it, and one joined with First mate’s edit')
     assert.deepEqual(await page.evaluate(()=>[window.__press.acts,window.__press.sent,window.__press.errors,window.__press.checks||0]),[[],[],[],0])
+  } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
+}
+// Each marker hangs on its own thing, covers nothing, and those that would meet share one.
+async function placing(browser,width,theme){
+  const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'module-place-'))), crew=reportsEngine()
+  const steps=[{id:'wake',role:'engineer',status:'held',title:'Resume after restart',requires:['review']},{id:'review',role:'first-mate',status:'waiting',title:'Independent review'},{id:'tides',role:'engineer',status:'waiting',title:'Show today’s tides without a connection'}]
+  const store=reportStore({native:crew.native,ship:'demo',hostDir:root,check(){},submit:write=>write(),stopped:()=>false})
+  const host=reports({store,build:{version:'1',channel:'test',commit:'abc'},parts,log:history(),engineHome:root,capture:()=>page.screenshot({type:'jpeg'})})
+  const under=deck({engine:below.engine,...below.session(root,'engineer'),log:history(),app:{build:'abc',profile:'test',pid:7,runtime:'45',engineHome:null,folder:'/example'}})
+  const {page,context}=await open(browser,{width,height:800,theme,crew:null,statusOnly:true,journal:showing([v('build','Deliver messages','ship'),v('later','Chart the harbor','ship')],'build',{steps,decisions:[],sitting:undefined}),
+    feedback:(name,...args)=>name.startsWith('deck-') ? under[name.slice(5)]({},...args.map(x=>x??undefined)) : host[name]({},...args)})
+  const mode=page.locator('[data-note-mode]'), write=mode.locator('textarea'), pop=page.locator('[data-note-pop]'), marks=page.locator('[data-note-marks] button:visible')
+  const shoot=name=>shots && page.screenshot({path:path.join(shots,`${width}-${theme}-${name}.png`)})
+  const note=async(where,text)=>{
+    const b=typeof where==='string' ? await page.locator(where).first().boundingBox() : undefined, [x,y]=b ? [b.x+Math.min(30,b.width/2),b.y+Math.min(14,b.height/2)] : where
+    await page.mouse.move(x,y); await page.mouse.click(x,y); await write.waitFor(); await page.keyboard.type(text); await page.keyboard.press('Enter'); await mode.locator('[data-note-bar]').getByText('saved').waitFor()
+  }
+  try {
+    await page.evaluate(()=>document.querySelector('nav [data-view=overview]').click())
+    await page.locator('#journal-plan').waitFor()
+    await page.waitForFunction(()=>document.querySelector('main [data-journal=ready] [data-life=voyage] svg'))
+    await page.evaluate(()=>window.__press.menu('do:note'))
+    const scene=await page.locator('main [data-journal=ready] [data-life=voyage]').boundingBox()
+    await page.mouse.move(scene.x+scene.width*.6,scene.y+40)
+    assert.equal(await mode.locator('[data-note-tag]').innerText(),'Deliver messages','the scene is the Voyage’s')
+    await note([scene.x+scene.width*.6,scene.y+40],'More rain here')
+    await note('main h1:visible','Too far from the goal')
+    await note('#plan-filter','Say what this filters')
+    if (width<768) await page.locator('main article[data-step=wake]').scrollIntoViewIfNeeded()
+    await note('main article[data-step=wake] [data-open-step]','Why is this held?')
+    await note('[data-rail-toggle]','Smaller, please')
+    await page.keyboard.press('Escape')
+    await mode.waitFor({state:'detached'})
+    if (width<768) await page.locator('main').evaluate(el=>{ el.scrollTop=0 })
+    await page.waitForTimeout(200)
+    await shoot('voyage-notes')
+    const covers=await page.evaluate(()=>{
+      const all=[...document.querySelectorAll('[data-note-marks] button')], out=[], r=all.map(b=>b.getBoundingClientRect()), meet=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1
+      r.forEach((a,i)=>r.forEach((b,j)=>{ if (i<j&&meet(a,b)) out.push('two markers') }))
+      const walk=document.createTreeWalker(document.querySelector('main-host'),NodeFilter.SHOW_TEXT), range=document.createRange()
+      while (walk.nextNode()) { const el=walk.currentNode.parentElement; if (!walk.currentNode.data.trim()||el.closest('[data-note-marks],.visually-hidden')||!el.checkVisibility({visibilityProperty:true})) continue; range.selectNodeContents(walk.currentNode); for (const x of range.getClientRects()) if (r.some(a=>meet(a,x))) out.push(walk.currentNode.data) }
+      return out
+    })
+    assert.deepEqual(covers,[],'a marker covers nothing')
+    // Each touches, or is a few points from, the corner of its own thing.
+    const by=async(name,selector)=>{ const a=await marks.and(page.locator(`[title="${name}"]`)).boundingBox(), b=await page.locator(selector).first().boundingBox(); return a.x<=b.x+b.width+8 && a.x+a.width>=b.x-8 && a.y<=b.y+b.height+8 && a.y+a.height>=b.y-8 }
+    for (const [name,selector] of [['More rain here','main [data-journal=ready] [data-life=voyage]'],['Too far from the goal','main h1:visible'],['Smaller, please','[data-rail-toggle]'],...(width<768 ? [] : [['Say what this filters','#plan-filter'],['Why is this held?','main article[data-step=wake]']])]) assert.ok(await by(name,selector),name)
+    await marks.and(page.locator('[title="Too far from the goal"]')).click()
+    assert.match(await pop.innerText(),/Too far from the goal/)
+    assert.doesNotMatch(await pop.innerText(),/More rain|Example Ship/)
+    await page.keyboard.press('Escape')
+    // A note on the Voyage itself is by its title too, so the two share a marker that lists both.
+    const place={key:'voyage:build',kind:'voyage',name:'Deliver messages',quote:'',was:'',part:'',path:'',screen:'Deliver messages',marks:[],width,height:800,theme,voyage:{title:'Deliver messages',slug:'build'}}
+    await host.note({},require('node:crypto').randomUUID(),'Good Voyage',place)
+    await page.evaluate(()=>window.__press.tell('reports-changed'))
+    const both=marks.filter({hasText:'2'})
+    await both.click()
+    assert.match(await pop.innerText(),/2 notes here[\s\S]*(Too far[\s\S]*Good Voyage|Good Voyage[\s\S]*Too far)/)
+    await shoot('notes-together')
+    await page.keyboard.press('Escape')
+    // On its title, Below Deck shows the Voyage: how it stands, then its records.
+    await page.locator('main h1:visible').first().click({button:'right'})
+    await page.getByRole('menuitem',{name:/Below Deck/}).click()
+    const side=page.locator('[data-deck]')
+    await side.locator('[data-entry]').first().waitFor()
+    assert.match(await side.innerText(),/Status\s+Open/)
+    assert.doesNotMatch(await side.innerText(),/Nothing is recorded/)
+    await shoot('deck-voyage')
+    await page.keyboard.press('Escape')
+    // Customize opens beside what was clicked, and never on it.
+    if (width>=768) for (const on of ['#journal-plan','nav [data-place=home]']) {
+      await page.locator(on).first().click({button:'right'})
+      await page.getByRole('menuitem',{name:'Customize'}).click()
+      const box=page.locator('dialog[data-customize]'), a=await box.boundingBox(), b=await page.locator(on.startsWith('nav') ? 'nav [role=tree]' : '[data-plan-column]').boundingBox()
+      const gap=Math.max(a.x-(b.x+b.width),b.x-(a.x+a.width))
+      await page.waitForTimeout(300)
+      await shoot('customize-'+(on.startsWith('nav') ? 'sidebar' : 'plan'))
+      assert.ok(gap>=0 && gap<=40,on+' '+gap)
+      await page.keyboard.press('Escape')
+    }
+    await page.locator('#journal-plan').click({button:'right'})
+    await page.getByRole('menuitem',{name:/Report an issue/}).click()
+    const panel=page.locator('dialog[data-panel]')
+    await panel.getByText('What you clicked').waitFor()
+    assert.doesNotMatch(await panel.innerText(),/\.ts:|drawn by|log isn/)
+    await page.keyboard.press('Escape')
+    assert.deepEqual(await page.evaluate(()=>window.__press.errors),[])
+    log(width,'Each marker is on its own thing and covers nothing, and two in one place share one')
   } finally { await context.close(); fs.rmSync(root,{recursive:true,force:true}) }
 }
 // Customize changes the section that was clicked, at once, and through every redraw.
 async function customize(browser,width,theme){
   const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'customize-press-'))), engine=pagesEngine()
   await engine.native.savePage(JSON.stringify({title:'Harbor',paragraphs:['Ships wait.']}),'one')
-  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
+  const h=pagesHost({native:engine.native,ship:'demo',hostDir:root,submit:write=>write(),check(){},stopped:()=>false}), calls={list:h.list,latest:h.latest,read:h.page,draft:h.draft,keep:h.keep,discard:h.discard,'use-saved':h.useSaved,save:h.save}
   const {page,context}=await open(browser,{width,height:900,theme,pages:(name,...args)=>calls[name]({},...args.map(x=>x??undefined))})
   const box=page.locator('dialog[data-customize]'), press=name=>box.getByRole('button',{name,exact:true})
   const on=async selector=>{ await page.locator(selector).first().click({button:'right'}); await page.getByRole('menuitem',{name:'Customize'}).click(); await box.waitFor() }
@@ -581,5 +719,5 @@ async function unsent(browser,width,theme){
 }
 ;(async()=>{
   const browser=await pw.chromium.launch({executablePath:EXE,args:['--disable-background-networking']})
-  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { await unsent(browser,width,theme); await run(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
+  try { for (const [width,theme] of [[1440,'midnight'],[390,'fieldnotes']]) { if (!process.env.PLACING) { await unsent(browser,width,theme); await run(browser,width,theme) } await placing(browser,width,theme); await customize(browser,width,theme) } } finally { await browser.close() }
 })().catch(e=>{console.error(e);process.exitCode=1})

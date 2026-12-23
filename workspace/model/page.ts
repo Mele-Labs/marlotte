@@ -49,6 +49,9 @@ export const isListed = (kind: BlockKind) => kind === 'bullet' || kind === 'numb
 // Preserve untouched source verbatim, including escaped prefixes and uppercase checks.
 const decode = (id: string, original: string): PageBlock => ({ ...readText(original), key: id, id, original })
 const encode = (block: PageBlock) => block.original ?? writeText(block)
+// What a kind can hold: code has words and no styles, and a divider has neither.
+const holds = (kind: BlockKind, { text, marks }: Rich, info = '') =>
+  kind === 'divider' ? { text: '', marks: [] } : kind === 'code' ? { text, marks: [], ...(info ? { info } : {}) } : rich(text, marks)
 export function newPage(ship: string, title = ''): PageDocument {
   check(ship)
   return { ship, title, blocks: [], next: 1 }
@@ -99,13 +102,14 @@ export function insertBlock(
   done = false,
   level = 0,
   number = 1,
+  info = '',
 ): PageDocument {
   check(Number.isInteger(index) && index >= 0 && index <= doc.blocks.length)
   const blocks = doc.blocks.slice()
   // Editor-only keys never appear in a save or a durable link.
   const key = 'draft:' + doc.next
   check(!blocks.some((b) => b.key === key))
-  blocks.splice(index, 0, { key, id: null, kind, ...(typeof text === 'string' ? { text, marks: [] } : rich(text.text, text.marks)), done: kind === 'to-do' && done, level: isListed(kind) ? level : 0, number })
+  blocks.splice(index, 0, { key, id: null, kind, ...holds(kind, typeof text === 'string' ? { text, marks: [] } : text, info), done: kind === 'to-do' && done, level: isListed(kind) ? level : 0, number })
   return { ...doc, blocks, next: doc.next + 1 }
 }
 export function changeBlock(
@@ -116,13 +120,14 @@ export function changeBlock(
   done?: boolean,
   level?: number,
   number?: number,
+  info?: string,
 ): PageDocument {
   const blocks = doc.blocks.slice()
   const i = find(doc, key)
   const was = blocks[i]
   // The same words keep their marks.
-  const words = typeof text !== 'string' ? rich(text.text, text.marks) : { text, marks: text === was.text ? was.marks : [] }
-  blocks[i] = { key, id: was.id, kind, text: words.text, marks: words.marks, done: kind === 'to-do' && (done ?? was.done), level: isListed(kind) ? level ?? was.level : 0, number: number ?? was.number }
+  const words = typeof text !== 'string' ? text : { text, marks: text === was.text ? was.marks : [] }
+  blocks[i] = { key, id: was.id, kind, ...holds(kind, words, info ?? was.info), done: kind === 'to-do' && (done ?? was.done), level: isListed(kind) ? level ?? was.level : 0, number: number ?? was.number }
   return { ...doc, blocks }
 }
 export function moveBlock(doc: PageDocument, key: string, index: number): PageDocument {

@@ -1,11 +1,12 @@
 import { node, type Sent } from './reports'
+import { sceneAt } from './things'
 
 // What the pointer is on: the element that is outlined, and what to call it.
 export type Aim = { el: Element; name: string }
 type Kept = Sent & { picture?: boolean }
 
 // Where its outline goes. Words with no box of their own can stand in a row far wider than they are.
-function boxOf(el: Element): DOMRect {
+export function boxOf(el: Element): DOMRect {
   const all = el.getBoundingClientRect(), look = getComputedStyle(el), edge = [look.borderTopWidth, look.borderBottomWidth, look.borderLeftWidth, look.borderRightWidth]
   const inline = (e: Element) => getComputedStyle(e).display.startsWith('inline') && !e.matches('button,input,textarea,select,img')
   // A line of a Page, whatever stands before its words, up to where they end.
@@ -93,7 +94,7 @@ export function noteMode<T extends Aim>(root: HTMLElement, port: {
     }
     const point = (x: number, y: number) => {
       const hit = document.elementsFromPoint(x, y).find(e => !layer.contains(e) && !e.closest('[data-note-marks]') && root.contains(e)) ?? root
-      at = port.aim(hit)
+      at = port.aim(sceneAt(hit, x, y))
       draw()
     }
     async function write() {

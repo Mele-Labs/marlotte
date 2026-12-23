@@ -85,7 +85,8 @@ function own(el: HTMLElement, root: HTMLElement, view: JournalView | null, step:
   const is = (selector: string): boolean => el.matches(selector)
   if (is('nav')) return { key: 'part:nav', kind: 'part', name: 'Sidebar' }
   if (is('main-host > header')) return { key: 'part:header', kind: 'part', name: 'Top bar' }
-  if (is('main section') && el.parentElement !== main(root)) {
+  // The section with the screen's own title is the screen, not a part of it.
+  if (is('main section') && el.parentElement !== main(root) && !el.querySelector('h1')) {
     const name = labelOf(el), mark = Object.keys(d)[0]
     if (name && mark) return { key: `part:${screenOf(root, view, step).key}:${mark}`, kind: 'part', name }
   }
@@ -98,6 +99,15 @@ export function thingAt(hit: Element, root: HTMLElement, view: JournalView | nul
     if (el.matches('dialog')) { const name = labelOf(el) || 'Dialog'; return { key: 'part:dialog:' + name, kind: 'part', name } }
   }
   return screenOf(root, view, step)
+}
+
+// A scene takes no presses, so one on it lands on what it is drawn in.
+export function sceneAt(hit: Element, x: number, y: number): Element {
+  if (!hit.matches('main,section')) return hit
+  return [...hit.querySelectorAll('[data-life]:not([data-life=mark],[data-life=place])')].find(el => {
+    const r = el.getBoundingClientRect()
+    return shown(el) && x >= r.left && x < r.right && y >= r.top && y < r.bottom
+  }) ?? hit
 }
 
 // The marks an element and those around it carry, nearest first, for finding the code that drew it.
@@ -194,7 +204,7 @@ export function standing(n: { key: string; kind: Kind; name: string; was: string
   return same
 }
 
-const PARTS = 'button,a,summary,label,input,textarea,select,h1,h2,h3,p,li,dt,dd,pre,article,img,table,[role=treeitem],[role=menuitem],[role=tab],[role=group],[data-page-block],dialog,nav,header,footer,section,aside,main'
+const PARTS = 'button,a,summary,label,input,textarea,select,h1,h2,h3,p,li,dt,dd,pre,article,img,table,[role=treeitem],[role=menuitem],[role=tab],[role=group],[data-page-block],dialog,nav,header,footer,section,aside,main,[data-life]'
 // The element a press is about, smaller than its thing where it can be, and how to find it again.
 export function partAt(hit: Element, root: HTMLElement): { el: Element; name: string; path: string } {
   const near = hit.closest(PARTS), el = near && near !== root && root.contains(near) ? near : hit
