@@ -787,6 +787,55 @@ fn work_that_changed_only_a_mode_or_nothing_or_very_much_can_be_presented() {
     assert_eq!(reason(f.submit_as("maker", "app", &b, "c", json!(many(MAX_PARTS + 1)))), "too_large");
 }
 
+/// Takes an assignment's Ship out of the store, as going back to schema 9 does.
+fn lose_the_ship(f: &Fixture, assignment: &str) {
+    let db = f.engine.lock_db();
+    let trigger: String = db.query_row("SELECT sql FROM sqlite_master WHERE name = 'assignment_ship_never_goes'", [], |r| r.get(0)).unwrap();
+    db.execute_batch("DROP TRIGGER assignment_ship_never_goes").unwrap();
+    assert_eq!(db.execute("DELETE FROM assignment_ship WHERE assignment = ?1", [assignment]).unwrap(), 1);
+    db.execute_batch(&trigger).unwrap();
+}
+
+/// The owner may have replaced an assignment under another Ship while its own was lost. Its repeat is still answered,
+/// and puts nothing back, so no line of assignments is in two Ships.
+#[test]
+fn a_repeat_puts_no_ship_back_on_an_assignment_that_was_replaced() {
+    for answer_kept in [true, false] {
+        let f = Fixture::new();
+        let repeat = || f.engine.dispatch(Call::new("voyage.record", assignment_input(None, Some("app"), "maker")).with_idempotency_key("first"), &f.owner);
+        let first = ok(repeat());
+        let id = first["id"].as_str().unwrap();
+        lose_the_ship(&f, id);
+        let next = f.replacing(Some(id), "cafe", "maker");
+        if !answer_kept {
+            f.engine.lock_db().execute("DELETE FROM idempotency WHERE key = 'first'", []).unwrap();
+        }
+        assert_eq!(ok(repeat()), first, "answer kept: {answer_kept}");
+        assert_eq!(ok(repeat()), first, "answer kept: {answer_kept}");
+        let ships: Vec<(String, String)> = f.engine.lock_db().prepare("SELECT assignment, ship FROM assignment_ship").unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(ships, [(next, "cafe".to_owned())], "answer kept: {answer_kept}");
+    }
+}
+
+/// Only the session that recorded an assignment can send its call again. Once that one is released, the advice is a
+/// replacement, or nothing when the work is handed back.
+#[test]
+fn a_lost_ship_is_asked_for_again_only_while_its_recorder_can_send_it() {
+    let f = Fixture::with(&["cafe"]);
+    let mate = f.crew("cafe", "first-mate");
+    let a = ok(f.run(&mate, "voyage.record", assignment_input(None, Some("cafe"), "maker")))["id"].as_str().unwrap().to_owned();
+    lose_the_ship(&f, &a);
+    let needs = || f.ready("cafe", &a)["needs"][0].as_str().unwrap().to_owned();
+    assert!(needs().contains("again, unchanged"), "{}", needs());
+    let binding: String = f.engine.lock_db()
+        .query_row("SELECT substr(caller_kind, 9) FROM voyage_entries WHERE id = ?1", [&a], |r| r.get(0)).unwrap();
+    ok(f.owner("crew.release", json!({ "binding": binding, "reason": "done" })));
+    assert!(needs().contains("replaces it") && !needs().contains("again, unchanged"), "{}", needs());
+    ok(f.owner("voyage.record", json!({ "voyage": "work", "kind": "handback", "level": "recorded", "body": { "assignment": a, "outcome": "done" } })));
+    assert!(needs().contains("handed back") && !needs().contains("replaces it"), "{}", needs());
+}
+
 /// An assignment belongs to one Ship, so it cannot follow another's rules, or none.
 #[test]
 fn an_assignment_is_planned_only_in_the_ship_it_names() {
@@ -795,7 +844,12 @@ fn an_assignment_is_planned_only_in_the_ship_it_names() {
     assert_eq!(reason(f.plans("app", &a, &["menu"], "checker")), "other_ship");
     let nowhere = ok(f.owner("voyage.record", assignment_input(None, None, "maker")))["id"].as_str().unwrap().to_owned();
     assert_eq!(reason(f.plans("cafe", &nowhere, &["menu"], "checker")), "needs_ship");
-    assert!(f.ready("cafe", &nowhere)["needs"][0].as_str().unwrap().contains("names no Ship"));
+    let needs = |f: &Fixture| f.ready("cafe", &nowhere)["needs"][0].as_str().unwrap().to_owned();
+    assert!(needs(&f).contains("names no Ship") && needs(&f).contains("replaces it"));
+    // Replacing one that was handed back would detach the finished work.
+    let voyage: String = f.engine.lock_db().query_row("SELECT voyage FROM voyage_entries WHERE id = ?1", [&nowhere], |r| r.get(0)).unwrap();
+    ok(f.owner("voyage.record", json!({"voyage": voyage, "kind": "handback", "level": "recorded", "body": {"assignment": nowhere, "outcome": "done"}})));
+    assert!(needs(&f).contains("handed back") && !needs(&f).contains("replaces it"));
     assert_eq!(reason(f.owner("voyage.record", assignment_input(Some(&a), Some("app"), "maker"))), "other_ship");
     // A replacement keeps the Ship without being told.
     let next = ok(f.owner("voyage.record", assignment_input(Some(&a), None, "maker")))["id"].as_str().unwrap().to_owned();

@@ -280,6 +280,10 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::LooksSet>(places::looks::set),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::LooksList>(places::looks::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsSet>(places::layouts::set),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::LayoutsList>(places::layouts::list),
         // What a Ship has decided, and its rules: crew build only, not approved for real data (schema 10).
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::DecisionsSave>(decisions::save),
@@ -605,6 +609,14 @@ impl Engine {
                     );
                     return refuse(&conn, receipt, error, now);
                 }
+                #[cfg(crew_messaging)]
+                Ok(Some(first)) => match crate::journal::answer_lost_its_ship(&conn, op.name, &call.input, &first.reply) {
+                    Ok(false) => return first.reply,
+                    // The journal puts the Ship back, and that reply replaces this one.
+                    Ok(true) => {}
+                    Err(error) => return refuse(&conn, receipt, error, now),
+                },
+                #[cfg(not(crew_messaging))]
                 Ok(Some(first)) => return first.reply,
                 Err(error) => return refuse(&conn, receipt, error, now),
             }

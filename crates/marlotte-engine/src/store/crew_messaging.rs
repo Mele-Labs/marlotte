@@ -17,7 +17,7 @@ const PAGE_TABLES: &[&str] = &["page_version", "page_access", "page_receipt"];
 
 const RULE_TABLES: &[&str] = &["ship_decision", "decision_draft", "ship_rule", "assignment_ship", "rule_plan", "rule_work", "rule_answer"];
 
-const PLACE_TABLES: &[&str] = &["page_arrangement", "report_state", "ship_look"];
+const PLACE_TABLES: &[&str] = &["page_arrangement", "report_state", "ship_look", "voyage_layout"];
 
 const CREW_TABLES: &[&str] = &[
     "crew_owner",
@@ -650,11 +650,13 @@ fn places_states_and_looks_are_kept_in_order_and_never_changed() {
     };
     let state = |how: &str, number: u32| format!("{how} INTO report_state VALUES (1, {number}, 1, 'person:owner', 1)");
     let look = |how: &str, number: u32| format!("{how} INTO ship_look VALUES ('marlotte', '', {number}, '{{}}', 'person:owner', 1)");
+    let layout = |how: &str, number: u32| format!("{how} INTO voyage_layout VALUES ('marlotte', 'sail', {number}, '{{}}', 'person:owner', 1)");
     refused(&conn, &place("INSERT", "pg_2", 1), "A Page arrangement needs its Page.");
     for (insert, order) in [
         (&(|how: &str, n| place(how, "pg_1", n)) as &dyn Fn(&str, u32) -> String, "A Page arrangement follows the last one."),
         (&state, "A report state follows the last one."),
         (&look, "A look follows the last one."),
+        (&layout, "A layout follows the last one."),
     ] {
         refused(&conn, &insert("INSERT", 2), order);
         conn.execute_batch(&insert("INSERT", 1)).unwrap();
@@ -664,6 +666,7 @@ fn places_states_and_looks_are_kept_in_order_and_never_changed() {
         ("page_arrangement", "changed_by", "Page arrangements are append-only."),
         ("report_state", "set_by", "Report states are append-only."),
         ("ship_look", "set_by", "Looks are append-only."),
+        ("voyage_layout", "set_by", "Layouts are append-only."),
     ] {
         refused(&conn, &format!("UPDATE {table} SET {column} = 'x'"), message);
         refused(&conn, &format!("DELETE FROM {table}"), message);
