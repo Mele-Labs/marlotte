@@ -2233,8 +2233,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const group = mark < 0 ? null : marks[mark].closest(history)
       const groupIndex = group ? [...thread.querySelectorAll(history)].indexOf(group) : -1
       const localMark = group ? [...group.querySelectorAll(readingMarks)].indexOf(marks[mark]) : mark
-      return { open: [...thread.querySelectorAll('details')].map(d => d.open),
-        focused: [...thread.querySelectorAll('summary')].indexOf(document.activeElement as HTMLElement),
+      // A first reply can insert the assignment disclosure before all history.
+      // Match disclosures from the end, where the pinned requests are stable.
+      return { open: [...thread.querySelectorAll('details')].reverse().map(d => d.open),
+        focused: [...thread.querySelectorAll('summary')].reverse().indexOf(document.activeElement as HTMLElement),
         mark: localMark, groupIndex, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
@@ -2295,8 +2297,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // different one, other work, another Voyage or lost access starts as drawn.
       const thread = pane.querySelector<HTMLElement>('[data-review-thread]')
       const same = readWas && thread && reviewShown && reviewShown === reviewWas ? { read: readWas, thread } : undefined
-      if (same) same.thread.querySelectorAll('details').forEach((d, i) => { d.open = same.read.open[i] ?? false })
-      const reviewFocus = same && same.read.focused >= 0 ? same.thread.querySelectorAll<HTMLElement>('summary')[same.read.focused] : undefined
+      if (same) [...same.thread.querySelectorAll('details')].reverse().forEach((d, i) => { d.open = same.read.open[i] ?? false })
+      const reviewFocus = same && same.read.focused >= 0 ? [...same.thread.querySelectorAll<HTMLElement>('summary')].reverse()[same.read.focused] : undefined
       let focusedPatch: HTMLElement | undefined
       for (const el of pane.querySelectorAll<HTMLElement>('[data-change-file][open] > pre')) {
         const saved = patches.get(el.parentElement!.dataset.evidence!)

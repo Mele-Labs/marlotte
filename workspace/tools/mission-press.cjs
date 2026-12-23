@@ -1538,6 +1538,12 @@ if (require.main === module) (async () => {
       check(`an appended reply keeps the earlier request open, focused and in place ${at}`, (await opened()) === 'true,true,false' && (await focusedSummary()) === 1 && Math.abs(await rowTop()-origin) <= 2, [origin, await rowTop(), await focusedSummary(), await opened()])
       await refresh({ ...base, revision: 10, crewReview: { ...changed, selection: 'replacement' }, decisions: [ask,{ ...ask, entry:'ve_10', seq:10, question:'New selection?' }] }, () => document.querySelector('li[data-need=ve_10]'))
       await fresh('identical words under a replacement selection')
+      const waiting = { ...review, selection: 'pending', replies: [] }
+      await refresh({ ...base, revision: 11, crewReview: waiting }, () => document.querySelectorAll('[data-review-thread] summary').length === 2)
+      await summary(0).click()
+      await summary(0).evaluate(el => el.focus({preventScroll:true}))
+      await refresh({ ...base, revision: 12, crewReview: { ...waiting, replies: review.replies } }, () => document.querySelectorAll('[data-review-thread] summary').length === 3)
+      check(`first reply leaves focus on the open earlier request ${at}`, (await opened()) === 'false,true,false' && (await focusedSummary()) === 1, [await opened(), await focusedSummary()])
       check(`still no message text in attributes, no sends and no errors ${at}`, !(await leaks()).length && !(await pressed(page)).sent.length
         && !(await pressed(page)).acts.length && !(await pressed(page)).errors.length, [await leaks(), await pressed(page)])
       await context.close()

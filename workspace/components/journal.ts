@@ -1256,8 +1256,7 @@ export function crewReviewKey(v: JournalView | null): string {
   if (v?.state !== 'ready' || !review) return ''
   // Only main's verified selection guarantees append-only replies and stable
   // request order. A new selection resets reading state even for identical text.
-  if (review.selection) return JSON.stringify([v.voyage.slug, v.workKey, review.connected, review.selection,
-    review.question.length > 240 && review.replies.length > 0])
+  if (review.selection) return JSON.stringify([v.voyage.slug, v.workKey, review.connected, review.selection])
   const exchange = (x: CrewExchange) => [x.title ?? null, x.question, x.replies.map(r => [r.text, r.original])]
   return JSON.stringify([v.voyage.slug, v.workKey ?? null, review.connected, review.subject ?? null, exchange(review), (review.history ?? []).map(exchange)])
 }
