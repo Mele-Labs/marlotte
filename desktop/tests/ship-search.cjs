@@ -209,20 +209,24 @@ test('what could not be read is said, and a count never claims more', () => {
 
 test('Pages join the results under their own type, with their markup as text', () => {
   const page = 'pg_1', mark = '<img src=x>', saved = { page, title: 'Rota ' + mark, revision: 2, saved_at: T(3), paragraphs: ['## Week', '- [x] Post it', mark] }
-  const all = [...ui.rows([]), ...ui.pageRows({ state: 'ok', unread: 0, pages: [saved] })]
+  const all = [...ui.rows([]), ui.pageRow(saved, saved.paragraphs)]
   assert.deepEqual(ui.search(all, 'post week').map(r => [r.slug, r.type]), [[page, 'page']])
   assert.deepEqual(all[0].lines, ['Week', 'Post it', mark])
   const html = ui.resultHTML(all[0], [])
   assert.ok(html.includes('Page · Saved') && !html.includes('<img') && !html.includes('data-voyage-row'))
   assert.equal(ui.listed(all, 'page').length, 1)
   assert.equal(ui.listed(all, 'decision').length, 0)
-  for (const state of ['unavailable', 'unsupported']) assert.deepEqual(ui.pageRows({ state }), [])
-  assert.deepEqual([undefined, { state: 'ok', unread: 0, pages: [] }].map(ui.pageGaps), [[], []])
-  assert.match(ui.pageGaps({ state: 'ok', unread: 1, pages: [] })[0], /One Page couldn’t be read/)
+  assert.deepEqual([undefined, { state: 'ok', unread: 0, rows: [], drafts: 0 }].map(ui.pageGaps), [[], []])
+  assert.match(ui.pageGaps({ state: 'ok', unread: 1, rows: [], drafts: 0 })[0], /One Page couldn’t be read/)
   assert.match(ui.pageGaps({ state: 'unavailable' })[0], /Pages couldn’t be read/)
   assert.match(ui.pageGaps({ state: 'unsupported' })[0], /older than Pages needs/)
   assert.equal(ui.countText(0, 5, 'x', 'all', '', true), 'No results match “x”.')
   assert.equal(ui.countText(1, 5, 'x', 'page', '', true), '1 Page found.')
+})
+
+test('the quick fold and the one that keeps places agree', () => {
+  for (const s of ['', 'Plain text', 'Crème BRÛLÉE', 'e\u0301 E\u0301', 'ΟΔΟΣ Σ ΣΑΣ', 'İstanbul ﬁn ½ Å ß', '한글 かんじ が', '👨‍👩‍👧 ⛵', 'a\nB\tC', '\u0327\u0301x'])
+    assert.equal(ui.fold(s), ui.folded(s).text, s)
 })
 
 test('a view the app did not open is refused before any record is read', async () => {

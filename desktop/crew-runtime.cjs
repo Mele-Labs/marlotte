@@ -443,7 +443,6 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     const { pages } = runtime
     handle('pages-list', pages.list)
     handle('pages-read', pages.page)
-    handle('pages-search', pages.search)
     handle('pages-draft', pages.draft)
     handle('pages-keep', pages.keep)
     handle('pages-discard', pages.discard)

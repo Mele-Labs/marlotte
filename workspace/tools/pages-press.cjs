@@ -25,7 +25,7 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
   // One window: its own host over a shared or separate Engine and folder of drafts.
   const visit = async ({ engine = pagesEngine(), hostDir = folder(), width = 1440, theme = 'midnight' } = {}) => {
     const h = host({ native: engine.native, ship: 'demo', hostDir, submit: write => write(), check() {}, stopped: () => false })
-    const names = { list: h.list, read: h.page, search: h.search, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
+    const names = { list: h.list, read: h.page, draft: h.draft, keep: h.keep, discard: h.discard, 'use-saved': h.useSaved, save: h.save }
     const sender = {}, keeps = { count: 0, after: undefined }
     names.keep = (from, sent) => { const said = h.keep(from, sent); if (said.state === 'kept') keeps.after?.(sent); return said }
     const { page, context } = await open(browser, { width, height: width < 700 ? 844 : 800, theme, journal: showing(voyages, 'harbor'),

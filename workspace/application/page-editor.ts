@@ -41,7 +41,6 @@ export type ListedPage = { page: string; title: string; revision: number; saved_
 export type ListedDraft = { id: string; page: string | null; title: string; at: number; pending: boolean; conflict: boolean }
 export type PageTrouble = 'unavailable' | 'unsupported' | 'refused'
 export type PageList = { state: 'ok' | PageTrouble; pages?: ListedPage[]; drafts: ListedDraft[]; unreadable: number | null }
-export type FoundPages = { state: 'ok'; unread: number; pages: (ListedPage & { paragraphs: string[] })[] } | { state: PageTrouble }
 export type PageSaid = {
   state: 'saved' | 'conflict' | 'unknown' | PageTrouble | 'unsent' | 'unkept' | 'stale'
   pending?: boolean
@@ -54,7 +53,6 @@ export type PageSaid = {
 export type PagesPort = {
   list(): Promise<PageList>
   read(page: string, revision?: number): Promise<{ state: 'ok'; version: PageVersion } | { state: PageTrouble }>
-  search(): Promise<FoundPages>
   draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
   keep(draft: PageDraft): Promise<{ state: 'kept' | 'stale' | 'failed' }>
   discard(id: string): Promise<{ state: 'dropped' | 'held' | 'failed' }>

@@ -63,7 +63,6 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
   // Text a view sent before it heard so is then not kept as a second draft.
   const settled = new Map()
   const busy = new Set()
-  let read = new Map()
   let tidied = false
 
   function open() {
@@ -154,33 +153,6 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
       if (said?.state === 'ok' && version(said.version, ship) && said.version.page === id &&
         (at === undefined || said.version.revision === at)) return { state: 'ok', version: said.version }
       return { state: ['unsupported', 'refused'].includes(said?.state) ? said.state : 'unavailable' }
-    } catch { return { state: 'unavailable' } }
-  }
-
-  // The text of every Page at the revision just listed. Drafts are never part of it.
-  async function search(sender) {
-    try {
-      const listed = await rows()
-      if (listed.state !== 'ok') return listed
-      const kept = new Map(), queue = listed.pages.slice()
-      let unread = 0
-      await Promise.all(Array.from({ length: 8 }, async () => {
-        for (let row; (row = queue.shift());) {
-          const name = row.page + ':' + row.revision
-          let words = read.get(name)
-          if (!words) {
-            const said = await page(sender, row.page, row.revision)
-            if (said.state === 'ok') words = said.version.paragraphs.map(p => p.text)
-          }
-          if (words) kept.set(name, words)
-          else unread++
-        }
-      }))
-      read = kept
-      return { state: 'ok', unread, pages: listed.pages.flatMap(row => {
-        const paragraphs = kept.get(row.page + ':' + row.revision)
-        return paragraphs ? [{ ...row, paragraphs }] : []
-      }) }
     } catch { return { state: 'unavailable' } }
   }
 
@@ -298,6 +270,6 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     return pending.keys
   }
 
-  return { list, page, search, draft: draftOf, keep, discard, useSaved, save }
+  return { list, page, draft: draftOf, keep, discard, useSaved, save }
 }
 module.exports = { pages }

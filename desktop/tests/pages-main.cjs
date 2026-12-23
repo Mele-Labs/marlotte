@@ -10,6 +10,11 @@ const { join } = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { pages } = require('../pages-main.cjs')
 const { pagesEngine } = require('./fakes/pages-engine.cjs')
+require('node:module').registerHooks({ resolve: (id, context, next) =>
+  next(context.parentURL?.endsWith('.ts') && id.startsWith('.') ? id + '.ts' : id, context) })
+const { pageReader } = require('../../workspace/components/ship-search.ts')
+// Search, as the view reads it through the host.
+const searching = host => pageReader({ list: () => host.list(), read: (page, revision) => host.page(null, page, revision) })
 
 function setup(t, engine = pagesEngine()) {
   const hostDir = fs.mkdtempSync(join(os.tmpdir(), 'pages-main-'))
@@ -66,7 +71,7 @@ test('a draft survives a restart, is never sent and is never searched', async t 
   const list = await host.list()
   assert.deepEqual(list.drafts.map(d => [d.title, d.pending]), [['Private thought', false]])
   assert.deepEqual(host.draft(null, draft.id).draft, draft)
-  assert.deepEqual(await host.search(), { state: 'ok', unread: 0, pages: [] })
+  assert.deepEqual(await searching(host)(), { state: 'ok', unread: 0, rows: [], drafts: 1 }, 'only that there is one')
   assert.deepEqual(f.saves(), [])
   assert.deepEqual(host.discard(null, draft.id), { state: 'dropped' })
   assert.deepEqual(host.keep(null, draft), { state: 'stale' }, 'text sent before the discard brings nothing back')
@@ -194,33 +199,20 @@ test('Search reads each Page at its listed revision, once, and says which it cou
   const a = f.engine.write('A', 'alpha'), b = f.engine.write('B', 'beta')
   f.engine.edit(a, 'A', 'alpha two')
   f.engine.unreadable.add(b)
-  const found = await host.search()
+  const search = searching(host), found = await search()
   assert.equal(found.unread, 1)
-  assert.deepEqual(found.pages.map(p => [p.title, p.revision, p.paragraphs]), [['A', 2, ['alpha two']]])
+  assert.deepEqual(found.rows.map(p => [p.title, p.seq, p.lines]), [['A', 2, ['alpha two']]])
   f.engine.unreadable.clear()
   f.engine.calls.length = 0
-  assert.equal((await host.search()).pages.length, 2)
+  assert.equal((await search()).rows.length, 2)
   assert.deepEqual(f.engine.calls.filter(c => c[0] === 'read'), [['read', b, 1]])
   f.engine.old = true
-  assert.deepEqual(await host.search(), { state: 'unsupported' })
-})
-
-test('a view names a draft and text, never a Ship, key, operation or path', async t => {
-  const f = setup(t), host = f.host(), good = write('<img src=x onerror=alert(1)>', '<script>one</script>')
-  for (const bad of [null, [], { ...good, ship: 'other' }, { ...good, key: 'k' }, { ...good, kind: 'share' }, { ...good, id: '../x' },
-    { ...good, page: 'pg_1', base: 1 }, { ...good, base: 2 }, { ...good, title: '\ud800' }, { ...good, title: 1n },
-    { ...good, parts: [good.parts[0], good.parts[0]] }, { ...good, title: 'x'.repeat(1024 * 1024) }]) {
-    assert.equal(host.keep(null, bad).state, 'failed')
-    assert.equal((await host.save(null, bad)).state, 'unsent')
-  }
-  assert.equal(host.draft(null, '../../x').state, 'failed')
-  assert.equal(host.discard(null, '../../x').state, 'held')
-  assert.equal((await host.page(null, '../x')).state, 'unavailable')
-  assert.deepEqual([f.files(), f.engine.calls], [[], []])
-  // Markup is text all the way through.
-  const { version } = await host.save(null, good)
-  assert.equal(version.title, good.title)
-  assert.equal(version.paragraphs[0].text, '<script>one</script>')
+  assert.deepEqual(await search(), { state: 'unsupported', drafts: 0 })
+  f.engine.old = false
+  f.engine.calls.length = 0
+  f.engine.edit(b, 'B', 'beta two')
+  assert.deepEqual((await search()).rows.map(p => p.lines[0]).sort(), ['alpha two', 'beta two'])
+  assert.deepEqual(f.engine.calls.filter(c => c[0] === 'read'), [['read', b, 2]], 'only the Page that changed')
 })
 
 test('a long title is cut between whole characters, so the other version can be saved', async t => {
@@ -263,6 +255,24 @@ test('one window is all the app allows, which Pages drafts rely on', () => {
     'Two windows on one draft write over each other. Read ONE WINDOW ONLY in pages-main.cjs before you change this.')
 })
 
+test('a view names a draft and text, never a Ship, key, operation or path', async t => {
+  const f = setup(t), host = f.host(), good = write('<img src=x onerror=alert(1)>', '<script>one</script>')
+  for (const bad of [null, [], { ...good, ship: 'other' }, { ...good, key: 'k' }, { ...good, kind: 'share' }, { ...good, id: '../x' },
+    { ...good, page: 'pg_1', base: 1 }, { ...good, base: 2 }, { ...good, title: '\ud800' }, { ...good, title: 1n },
+    { ...good, parts: [good.parts[0], good.parts[0]] }, { ...good, title: 'x'.repeat(1024 * 1024) }]) {
+    assert.equal(host.keep(null, bad).state, 'failed')
+    assert.equal((await host.save(null, bad)).state, 'unsent')
+  }
+  assert.equal(host.draft(null, '../../x').state, 'failed')
+  assert.equal(host.discard(null, '../../x').state, 'held')
+  assert.equal((await host.page(null, '../x')).state, 'unavailable')
+  assert.deepEqual([f.files(), f.engine.calls], [[], []])
+  // Markup is text all the way through.
+  const { version } = await host.save(null, good)
+  assert.equal(version.title, good.title)
+  assert.equal(version.paragraphs[0].text, '<script>one</script>')
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
@@ -271,10 +281,10 @@ test('every Pages request goes through the trusted gate', async () => {
   assert(gate && wiring)
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
-  const names = ['list', 'page', 'search', 'draft', 'keep', 'discard', 'useSaved', 'save']
+  const names = ['list', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
   vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
-  assert.equal(handlers.size, 8)
+  assert.equal(handlers.size, 7)
   const stranger = { mainFrame: frame }
   for (const [key, fn] of handlers) {
     assert.match(key, /^pages-/)

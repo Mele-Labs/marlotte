@@ -144,7 +144,6 @@ if (process.argv.includes('--operator-view')) {
     actions.pages = {
       list: () => ipc.invoke('pages-list'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),
-      search: () => ipc.invoke('pages-search'),
       draft: id => ipc.invoke('pages-draft', id),
       keep: draft => ipc.invoke('pages-keep', draft),
       discard: id => ipc.invoke('pages-discard', id),

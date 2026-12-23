@@ -1,7 +1,7 @@
 import { moduleActions } from './module-actions'
 import { attachPages, pageDrafts } from './page-drafts'
-import type { FoundPages, PagesPort } from '../application/page-editor'
-import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageRows, PAGES, resultHTML, rows, search, words, type Found, type ShipRecords } from '../components/ship-search'
+import type { PagesPort } from '../application/page-editor'
+import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageReader, PAGES, resultHTML, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
@@ -1555,7 +1555,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   let openSearch: (() => void) | undefined
   // The record last opened from Search, until its Voyage is left.
   let found: Found | undefined
-  const finder = port.journal && port.records ? shipSearch(port.records, record => record.type === 'page' ? openFoundPage(record) : openFound?.(record), port.pages?.search) : undefined
+  const finder = port.journal && port.records ? shipSearch(port.records, record => record.type === 'page' ? openFoundPage(record) : openFound?.(record), port.pages && pageReader(port.pages)) : undefined
   let openFound: ((record: Found) => void) | undefined
   const openFoundPage = (record: Found) => {
     finder!.el.closest('dialog')!.close()
@@ -4300,9 +4300,9 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   el.setAttribute('aria-labelledby', 'search-title')
   el.innerHTML = `<h2 id="search-title">Search</h2>
     <input type="search" id="ship-search" aria-label="${place}" placeholder="${place}" autocomplete="off" spellcheck="false" maxlength="160">
-    <div role="group" aria-label="Show" data-filters>${(readPages ? [...FILTERS, PAGES] : FILTERS).map(([id, name]) =>
+    <div role="group" aria-label="Show" data-filters>${(readPages ? [FILTERS[0], PAGES, ...FILTERS.slice(1)] : FILTERS).map(([id, name]) =>
       `<button type="button" data-filter="${id}" aria-pressed="${id === 'all'}">${name}<span></span></button>`).join('')}</div>
-    <div data-told><p role="status" data-count></p></div>
+    <div data-told><p role="status" data-count></p><p data-drafts hidden>Drafts on this Mac aren’t searched.</p></div>
     <div data-gaps hidden><div role="status"></div><button type="button">Try again</button></div>
     <div data-found-list><ul aria-label="Results"></ul><button type="button" data-more>Show more</button></div>`
   const get = <T extends HTMLElement>(s: string) => el.querySelector<T>(s)!
@@ -4312,7 +4312,7 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   let data: Extract<ShipRecords, { state: 'ready' }> | undefined, failed: Exclude<ShipRecords['state'], 'ready'> | undefined
   let found: FoundPages | undefined
   let all: ReturnType<typeof rows> = [], hits: ReturnType<typeof listed> = [], type = 'all', limit = PAGE, drawn = '', top = 0
-  let reading = false, again = false, waiting = false
+  let reading = false, again = false, waiting = false, behind = false
 
   function draw() {
     const terms = words(input.value), matched = search(all, input.value)
@@ -4320,11 +4320,15 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
     const some = data || found?.state === 'ok'
     for (const b of el.querySelectorAll<HTMLElement>('[data-filter]')) {
       b.setAttribute('aria-pressed', String(b.dataset.filter === type))
-      b.querySelector('span')!.textContent = (b.dataset.filter === 'page' ? found?.state === 'ok' : some) && !waiting ? ' ' + listed(matched, b.dataset.filter!).length.toLocaleString() : ''
+      const n = (b.dataset.filter === 'page' ? found?.state === 'ok' : some) && !waiting ? listed(matched, b.dataset.filter!).length : undefined
+      b.querySelector('span')!.textContent = n === undefined ? '' : ' ' + n.toLocaleString()
+      // A type with nothing in it steps aside, but never the one in use.
+      if (!waiting) b.hidden = !n && b.dataset.filter !== 'all' && b.dataset.filter !== type && b !== document.activeElement
     }
+    get('[data-drafts]').hidden = !found?.drafts
     const unread = pageGaps(found)
     const missing = [...gaps(data?.voyages ?? [], failed, data?.read), ...unread]
-    const care = unread.length ? ' Some couldn’t be read.' : caution(data?.voyages ?? [], failed)
+    const care = behind ? ' Pages are still being read.' : unread.length ? ' Some couldn’t be read.' : caution(data?.voyages ?? [], failed)
     // The pressed filter already shows a plain count, so that is only spoken.
     count.classList.toggle('visually-hidden', !waiting && !!hits.length && !care)
     const said = some && !waiting ? countText(hits.length, all.length, input.value, type, care, !!readPages) : failed && !waiting ? '' : 'Reading the Ship’s records…'
@@ -4349,17 +4353,23 @@ function shipSearch(read: () => Promise<ShipRecords>, open: (record: Found) => v
   async function refresh() {
     if (reading) { again = true; return }
     reading = true
-    const [next, text] = await Promise.all([read().catch((): ShipRecords => ({ state: 'unavailable' })),
-      readPages?.().catch((): FoundPages => ({ state: 'unavailable' }))])
-    reading = false
-    // An answer asked for before the reader came back isn't the one being waited for.
-    waiting &&= again
-    const held = gap.contains(document.activeElement)
-    if (next.state === 'ready') { data = next; failed = undefined } else failed = next.state
-    found = text
-    all = [...rows(data?.voyages ?? []), ...pageRows(found)]
-    draw()
-    if (held && gap.hidden) input.focus({ preventScroll: true })
+    const pages = readPages?.().catch((): FoundPages => ({ state: 'unavailable', drafts: 0 }))
+    const next = await read().catch((): ShipRecords => ({ state: 'unavailable' }))
+    // Many Pages take a while the first time, so the Voyages don't wait for them.
+    if (pages) behind = await Promise.race([pages.then(() => false), new Promise<boolean>(go => setTimeout(() => go(true), 300))])
+    const land = () => {
+      const held = gap.contains(document.activeElement)
+      // An answer asked for before the reader came back isn't the one being waited for.
+      waiting &&= again
+      if (next.state === 'ready') { data = next; failed = undefined } else failed = next.state
+      all = [...rows(data?.voyages ?? []), ...found?.state === 'ok' ? found.rows : []]
+      draw()
+      if (held && gap.hidden) input.focus({ preventScroll: true })
+    }
+    if (behind) land()
+    found = await pages
+    reading = behind = false
+    land()
     if (again) { again = false; void refresh() }
   }
   const reopen = () => { waiting = true; draw(); void refresh() }

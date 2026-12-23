@@ -23,10 +23,12 @@ const write = (title, ...texts) => ({ id: randomUUID(), page: null, base: 0, tit
 const from = (version, ...texts) => ({ id: randomUUID(), page: version.page, base: version.revision, title: version.title,
   parts: texts.map((text, i) => ({ key: version.paragraphs[i]?.id ?? 'draft:' + i, id: version.paragraphs[i]?.id ?? null, text })) })
 const texts = version => version.paragraphs.map(p => p.text)
+// Every Page's text at the revision listed, as Search asks for it.
+const searched = async app => Promise.all((await app.list()).pages.map(async p => texts((await app.page(null, p.page, p.revision)).version)))
 
 if (mode === 'reopen') {
   (async () => {
-    const app = host(), list = await app.list(), found = await app.search()
+    const app = host(), list = await app.list(), found = await searched(app)
     const { version } = await app.page(null, list.pages.find(p => p.title === 'Rota').page)
     const edited = await app.save(null, from(version, ...texts(version), 'Written after the restart'))
     console.log(JSON.stringify({ list, found, edited }))
@@ -96,7 +98,6 @@ test('Pages through trusted main and native to a disposable Engine', { timeout: 
 
   await t.test('an Engine without Pages saves nothing and keeps the draft', async () => {
     assert.equal((await app.list()).state, 'unsupported')
-    assert.deepEqual(await app.search(), { state: 'unsupported' })
     const said = await app.save(null, early)
     assert.equal(said.state, 'unsupported')
     assert.equal(said.pending, false)
@@ -128,11 +129,10 @@ test('Pages through trusted main and native to a disposable Engine', { timeout: 
     const { list, found, edited } = JSON.parse(out)
     assert.deepEqual(list.pages.map(p => [p.title, p.revision]), [['Rota', 1]])
     assert.ok(Date.parse(list.pages[0].saved_at))
-    assert.equal(found.unread, 0)
-    assert.deepEqual(found.pages.map(p => p.paragraphs), [['Ana has the first watch']])
+    assert.deepEqual(found, [['Ana has the first watch']])
     assert.equal(edited.state, 'saved')
     assert.equal(edited.version.revision, 2)
-    assert.deepEqual((await app.search()).pages[0].paragraphs, ['Ana has the first watch', 'Written after the restart'])
+    assert.deepEqual(await searched(app), [['Ana has the first watch', 'Written after the restart']])
   })
 
   await t.test('two windows meet: nothing is saved over, and neither text is lost', async () => {

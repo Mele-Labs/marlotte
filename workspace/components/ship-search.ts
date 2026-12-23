@@ -1,6 +1,6 @@
 import { escape as e, icon } from '../design/ui'
 import { typeName, when } from './journal'
-import { readBlock, type FoundPages } from '../application/page-editor'
+import { readBlock, type ListedPage, type PagesPort, type PageTrouble } from '../application/page-editor'
 
 // Search across every Voyage of the Ship. Matching, ranking and markup only: the
 // records arrive already read, checked and redacted by the desktop host.
@@ -20,7 +20,8 @@ export const findHTML = icon('search') + '<span>Search</span>'
 
 // Folding can change a text's length, so each folded character keeps where it came from.
 // A letter is folded with its accents, so however an accent was typed it reads the same.
-function folded(s: string): { text: string; at: number[] } {
+export function folded(s: string): { text: string; at: number[] } {
+  if (/^[ -~]*$/.test(s)) return { text: s.toLowerCase(), at: Array.from({ length: s.length + 1 }, (_, i) => i) }
   let text = '', from = 0
   const at: number[] = []
   for (const [c] of s.matchAll(/\P{M}\p{M}*|\p{M}+/gu)) {
@@ -32,7 +33,9 @@ function folded(s: string): { text: string; at: number[] } {
   at.push(from)
   return { text, at }
 }
-const fold = (s: string) => folded(s).text
+// The same text without the places, which is much quicker over a whole Page. A capital sigma
+// is the one letter whose small form depends on its neighbours.
+export const fold = (s: string) => s.normalize('NFKD').replace(/Σ/g, 'σ').toLowerCase()
 export const words = (query: string) => [...new Set(fold(query).split(/\s+/).filter(Boolean))]
 
 type Row = Found & { titled: string; body: string; source: string }
@@ -43,12 +46,35 @@ export function rows(voyages: SearchedVoyage[]): Row[] {
 }
 
 // A saved Page is one more result, under its own title and no Voyage's.
-export function pageRows(found?: FoundPages): Row[] {
-  return found?.state !== 'ok' ? [] : found.pages.map(p => {
-    const lines = p.paragraphs.map(text => readBlock(text).text)
-    return { seq: p.revision, type: 'page', title: p.title, recorded: p.saved_at, replaced: false, lines, evidence: [],
-      slug: p.page, voyage: '', status: '', titled: fold(p.title), body: fold([...lines, 'Page'].join('\n')), source: '' }
-  })
+export function pageRow(p: ListedPage, paragraphs: readonly string[]): Row {
+  const lines = paragraphs.map(text => readBlock(text).text)
+  return { seq: p.revision, type: 'page', title: p.title, recorded: p.saved_at, replaced: false, lines, evidence: [],
+    slug: p.page, voyage: '', status: '', titled: fold(p.title), body: fold([...lines, 'Page'].join('\n')), source: '' }
+}
+// `drafts` is how many are on this Mac. They are never read here.
+export type FoundPages = { state: 'ok'; unread: number; rows: Row[]; drafts: number } | { state: PageTrouble; drafts: number }
+// Every saved Page at the revision listed. Each revision is read and prepared once, one Page
+// at a time as its text arrives, so typing is never held up.
+export function pageReader({ list, read }: Pick<PagesPort, 'list' | 'read'>): () => Promise<FoundPages> {
+  let known = new Map<string, Row>()
+  return async () => {
+    const listed = await list(), drafts = listed.drafts.length
+    if (listed.state !== 'ok') return { state: listed.state, drafts }
+    const all = listed.pages ?? [], next = new Map<string, Row>(), queue = [...all]
+    await Promise.all(Array.from({ length: 8 }, async () => {
+      for (let p; (p = queue.shift());) {
+        const name = p.page + ':' + p.revision
+        let row = known.get(name)
+        if (!row) {
+          const said = await read(p.page, p.revision).catch(() => undefined)
+          if (said?.state === 'ok') row = pageRow(p, said.version.paragraphs.map(q => q.text))
+        }
+        if (row) next.set(name, row)
+      }
+    }))
+    known = next
+    return { state: 'ok', unread: all.length - next.size, rows: [...next.values()], drafts }
+  }
 }
 
 // Every word has to be somewhere in the record or its Voyage's title. What still stands
@@ -96,7 +122,8 @@ export function passage(r: ShipRecord, terms: string[]): string {
   const lines = r.lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean)
   if (!lines.length) return ''
   const score = (l: string) => { const f = fold(l); return terms.filter(t => f.includes(t)).length }
-  const best = lines.reduce((a, b) => score(b) > score(a) ? b : a)
+  let best = lines[0], most = -1
+  for (const l of lines) { const n = score(l); if (n > most) { best = l; most = n } }
   const { text, at } = folded(best)
   const first = Math.min(...terms.map(t => text.indexOf(t)).filter(i => i >= 0))
   // Only two lines show, so a match further in brings the cut with it.
