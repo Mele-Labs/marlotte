@@ -731,6 +731,18 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     menu!.el.focus({ preventScroll: true })
   }
 
+  // The same choice for a right click in the text, whose menu is the Mac's.
+  const turns = (): [string, string, boolean][] => {
+    const at = document.activeElement === body && !composing && place()
+    if (!at) return []
+    const [i, j] = chosen(at.focus.key), picked = now().blocks.slice(i, j + 1)
+    return KINDS.map(({ kind, name }) => [kind, name, picked.every((b) => b.kind === kind)])
+  }
+  const turnTo = (to: string) => {
+    const at = turns().length ? place() : undefined, kind = KINDS.find((k) => k.kind === to)?.kind
+    if (at && kind) turn(chosen(at.focus.key), kind)
+  }
+
   // The handle drags its block, or all that are selected. The line shows where they will stand.
   let drag: { keys: string[]; x: number; y: number; on: boolean; to?: number } | undefined, dragged = false
   const span = (keys: string[]): [number, number] => [index(now(), keys[0]), index(now(), keys.at(-1)!)]
@@ -1080,5 +1092,5 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, tools, focus, end, reveal, undo, redo, where, select, name, composing: () => composing }
+  return { title, body, tools, focus, end, reveal, undo, redo, where, select, name, turns, turn: turnTo, composing: () => composing }
 }

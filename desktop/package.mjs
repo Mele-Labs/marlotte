@@ -63,7 +63,7 @@ const emit = (file, body) => fs.writeFileSync(stage + '/' + file, body, { flag: 
 fs.mkdirSync(stage + '/model')
 for (const id of ['preferences', 'words'])
   emit('model/' + id + '.js', read(compile + '/out/model/' + id + '.js'))
-for (const id of ['main', 'closing', 'profile', 'location', 'startup', 'conversation'])
+for (const id of ['main', 'closing', 'edit-menu', 'profile', 'location', 'startup', 'conversation'])
   emit(id + '.cjs', read(desktop + '/' + id + '.cjs'))
 const preload = read(desktop + '/preload.cjs')
 emit('preload.cjs', sourceOnly ? Buffer.concat([preload, read(desktop + '/inspection-preload.cjs')]) : preload)
