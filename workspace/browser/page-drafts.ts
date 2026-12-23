@@ -143,8 +143,12 @@ function writer(on: Editing, changed: () => void) {
           if (listed && !value) return shape(changeBlock(on.doc, b.key, 'paragraph', ''), now, now)
           const doc = insertBlock(changeBlock(on.doc, b.key, b.kind, value.slice(0, start)), i + 1, listed ? b.kind : 'paragraph', value.slice(end))
           shape(doc, now, { key: doc.blocks[i + 1].key, from: 0, to: 0 })
+        } else if (e.key === 'Backspace' && !start && !end && b.kind !== 'paragraph') {
+          // At its start, a block loses its mark first.
+          e.preventDefault()
+          shape(changeBlock(on.doc, b.key, 'paragraph', value), place(0), place(0))
         } else if (e.key === 'Backspace' && !start && !end && i) {
-          // At its start, a block joins the one before it.
+          // Then it joins the one before it.
           e.preventDefault()
           const last = on.doc.blocks[i - 1], from = last.text.length
           shape(removeBlock(value ? changeBlock(on.doc, last.key, last.kind, last.text + value) : on.doc, b.key), place(0), { key: last.key, from, to: from })

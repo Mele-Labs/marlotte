@@ -231,6 +231,31 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.close()
     })
 
+    await part('marks', async () => {
+      const s = await visit(), { page } = s, blocks = () => page.evaluate(() => [...document.querySelectorAll('[data-page-block]')].map(x => x.dataset.blockKind + ':' + x.querySelector('textarea').value).join('|'))
+      const is = async (name, want) => check(name, await blocks() === want, await blocks())
+      const start = i => s.block.nth(i).evaluate(x => { x.focus(); x.setSelectionRange(0, 0) })
+      s.engine.write('Marks', '## Rope', 'Plain', '- Oil', '- [x] Count', '> Said', '- ')
+      await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
+      const whole = await blocks()
+      await start(0); await page.keyboard.press('Backspace')
+      await is('Backspace takes the first block’s mark off', whole.replace('Heading:Rope', 'Paragraph:Rope'))
+      await page.keyboard.press('Backspace')
+      await is('and then has nothing to join', whole.replace('Heading:Rope', 'Paragraph:Rope'))
+      await page.keyboard.press('Meta+z')
+      await is('one undo puts it back', whole)
+      for (const i of [5, 4, 3, 2]) {
+        const kinds = (await blocks()).split('|'), text = kinds[i].split(':')[1]
+        await start(i); await page.keyboard.press('Backspace')
+        await is(kinds[i] + ' turns into a paragraph', [...kinds.slice(0, i), 'Paragraph:' + text, ...kinds.slice(i + 1)].join('|'))
+        await page.keyboard.press('Backspace')
+        await is(kinds[i] + ' then joins the block above', [...kinds.slice(0, i - 1), kinds[i - 1] + text, ...kinds.slice(i + 1)].join('|'))
+        await page.keyboard.press('Meta+z'); await page.keyboard.press('Meta+z')
+        await is(kinds[i] + ' comes back in two undos', kinds.join('|'))
+      }
+      await sound('marks', s); await s.close()
+    })
+
     await part('navigation', async () => {
       const s = await visit(), page = s.engine.write('Watch bill', 'First watch')
       await s.list(); await s.pane.locator('[data-page]').click(); await s.told('Saved')
