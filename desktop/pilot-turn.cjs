@@ -2,9 +2,16 @@
 // Host-only offline rehearsal. No launch, filesystem discovery, or IPC.
 // Trusted main supplies a selected file, an approved task and an exclusive lease.
 // Only stdout bytes enter push(). Only the host can report process termination.
-const { randomUUID } = require('node:crypto')
+const { randomUUID, createHash } = require('node:crypto')
 const { review, reopen } = require('./pilot-review.cjs')
 const need = ok => { if (!ok) throw Error('Pilot turn unavailable') }
+
+// Identify the exact reply without keeping its text.
+function linkTo({request,reply,binding,epoch,body}) {
+  need(typeof body === 'string' && body.isWellFormed() && Buffer.byteLength(body) <= 4096)
+  return require('./pilot-change.cjs').replyLink({request,reply,binding,epoch,
+    body:createHash('sha256').update(body).digest('hex')})
+}
 
 class OversizedProposal extends Error {
   constructor(bytes) {
@@ -91,14 +98,19 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   catch (error) { pin.release(); throw error }
   // Only main can reconstruct a check. Reacquire custody and compare the
   // original pair of file stamps before presenting fresh native decisions.
-  let dialog,example=false,linked
+  let dialog,example=false,linked,link
   // The assignment and the message can change independently while the owner
   // reads the preview or a sheet. Check both again before using a decision.
+  // Read the message last: the Engine refresh takes long enough to miss one.
   function checked(confirm) {
     return async ()=>{
-      if (linked) await linked()
       await confirm()
+      if (linked) await linked()
     }
+  }
+  function follow(recorded,read) {
+    link = recorded
+    linked = async ()=>need(JSON.stringify(linkTo(await read(link)))===JSON.stringify(link))
   }
   const openHistory = (stage,pair,relative) =>
     require('./pilot-change.cjs').checkHistory(stage,pair,Array.isArray(relative)?relative.length:1,example,pin.receipts)
@@ -108,7 +120,7 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
     return async (fresh,confirm,watchSaved) => {
       const held = reserve?.(fresh)
       if (held) fresh.watchWorkspace(held.current)
-      const review = reopen({parent:options.parent,relative,expectedPair,confirm:linked ? checked(confirm) : confirm,example,validateHistory,
+      const review = reopen({parent:options.parent,relative,expectedPair,confirm:linked ? checked(confirm) : confirm,link,example,validateHistory,
         root:held ? held.root : options.root,stage:held ? held.stage : options.stage,
         current:held ? held.current : fresh.current,signal:fresh.signal,assignmentKey:fresh.key},dialog)
       watchSaved?.(review.assertSaved,history(held ? held.stage : options.stage,expectedPair,relative))
@@ -185,15 +197,26 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       label:'Review proposed change…',
       click:(_item,parent)=>requestDecision(parent),
     }),
-    resume:(show,showPicker,expectedProposal,count=1,exercise=false)=>once(()=>finish(async ()=>{
+    // A stage made from a reply reopens only with read(link), the verified lookup
+    // of that recorded reply. A stage recorded without one never counts as linked,
+    // and that includes any made from a reply before links were recorded.
+    resume:(show,showPicker,expectedProposal,count=1,exercise=false,read)=>once(()=>finish(async ()=>{
       dialog = show
       example=exercise===true && count===3
+      need(!read || workspace)
       if (!workspace) return reopen(bound,show).resume()
+      if (read) {
+        follow(require('./pilot-change.cjs').savedLink(bound.stage,count>1),read)
+        await checked(pin.confirm)()
+        need(bound.current())
+      }
       const chosen = await require('./pilot-select.cjs').chooseSource({
         parent:bound.parent,root:bound.root,current:bound.current,signal:pin.signal,count
       },showPicker)
       if (!chosen || !bound.current()) return {status:'denied'}
-      return reopen({...bound,relative:chosen.relative,expectedProposal,example},show).resume()
+      const result=await reopen({...bound,relative:chosen.relative,expectedProposal,example,link,
+        confirm:linked ? checked(pin.confirm) : pin.confirm},show).resume()
+      return link ? {...result,linked:true} : result
     })),
     // The offline driver owns a one-shot child and its transcript. No path,
     // executable or options can be supplied over the renderer bridge.
@@ -255,17 +278,15 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       need(workspace && role==='engineer' && typeof pin.confirm==='function' &&
         typeof request==='string' && /^ms_[0-9A-HJKMNP-TV-Z]{26}$/.test(request) &&
         Array.isArray(expected) && expected.length>=1 && expected.length<=12)
-      const inputs=Array.from(expected,({relative,text})=>{
+      // The picker returns path order. Keep each file's place in the offered
+      // order too, because decode() answers in that one.
+      const inputs=Array.from(expected,({relative,text},at)=>{
         need(typeof relative==='string' && typeof text==='string')
-        return Object.freeze({relative,text})
-      })
-      const {request:owner,reply,body}=await read()
-      need(owner===request && typeof reply==='string' && /^ms_[0-9A-HJKMNP-TV-Z]{26}$/.test(reply) &&
-        reply!==request && typeof body==='string' && body.isWellFormed() && Buffer.byteLength(body)<=4096)
-      linked=async ()=>{
-        const fresh=await read()
-        need(fresh.request===request && fresh.reply===reply && fresh.body===body)
-      }
+        return Object.freeze({relative,text,at})
+      }).sort((a,b)=>a.relative<b.relative?-1:1)
+      const first=await read(),{body}=first
+      need(first.request===request)
+      follow(linkTo(first),read)
       const confirm=checked(pin.confirm)
       await confirm()
       need(bound.current())
@@ -277,14 +298,19 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       if (!chosen || !bound.current()) return {status:'denied'}
       await confirm()
       need(bound.current())
-      const change=review({...bound,relative:chosen.relative,confirm,preview,example},show)
+      const change=review({...bound,relative:chosen.relative,confirm,link,preview,example},show)
       const sources=Array.isArray(change.source)?change.source:[change.source]
       need(sources.length===inputs.length && sources.every((source,i)=>
         source.relative===inputs[i].relative && source.text===inputs[i].text))
       const texts=decode(body)
       need(Array.isArray(texts) && texts.length===inputs.length &&
         Array.from(texts).every(text=>typeof text==='string' && text.isWellFormed() && !text.includes('\0')))
-      return change.propose(inputs.length===1?texts[0]:texts.slice())
+      try { return await change.propose(inputs.length===1?texts[0]:inputs.map(({at})=>texts[at])) }
+      catch (error) {
+        // Copies exist, so say so. Nothing here can report a passed check.
+        if (!error.staged) throw error
+        return {...error.staged,refused:true}
+      }
     })),
     // Local sample only. The proposal function is supplied by trusted main,
     // with no executable, source path or worker selected by a renderer.

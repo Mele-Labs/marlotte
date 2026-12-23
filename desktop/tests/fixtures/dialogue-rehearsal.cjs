@@ -270,6 +270,7 @@ function exerciseReview(win,journal,storage,workKey){
     const done=task.linked({request:selectedRequest,read,expected,decode},pick,show,true).then(result=>{
       unchanged()
       assert.equal(result.status,'staged')
+      assert.equal(result.refused,undefined)
       assert.equal(decisions.length,7)
       console.log('PASS three original sources unchanged, separate private staging and offline check decisions')
       return result

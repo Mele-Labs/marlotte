@@ -152,7 +152,7 @@ function verifiedReply(messages,{request,body,binding,epoch}) {
     Number.isSafeInteger(q.seq) && Number.isSafeInteger(r.seq) && r.seq > q.seq &&
     r.fromBinding === binding && r.fromEpoch === epoch)
   need(!messages.some(m => m.corrects === q.message || m.corrects === r.message))
-  return Object.freeze({request:q.message,reply:r.message,body:r.body})
+  return Object.freeze({request:q.message,reply:r.message,body:r.body,binding,epoch})
 }
 
 // Project only after the complete read. Positions count both participants and

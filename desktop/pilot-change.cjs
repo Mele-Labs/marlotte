@@ -111,7 +111,22 @@ function checkHistory(stage,pair,count,example,archive=[]) {
       experiments:example?rows.map(r=>r.behavior):[],fileRuns:rows.map(r=>r.checks)}
   }
 }
-function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair, validateHistory}, recovering) {
+// The reply a stage came from, by ID, holder and digest. Never its text.
+function replyLink({request,reply,binding,epoch,body}) {
+  const id = (prefix,value) => typeof value === 'string' && value.startsWith(prefix) &&
+    /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value.slice(prefix.length))
+  need(id('ms_',request) && id('ms_',reply) && reply !== request && id('bd_',binding) &&
+    Number.isSafeInteger(epoch) && epoch > 0 && /^[a-f0-9]{64}$/.test(body))
+  return Object.freeze({request,reply,binding,epoch,body})
+}
+// Only names what to look up again. recover() still compares the whole record.
+// Versions 1 and 2 never say whether a reply was involved, so they refuse.
+function savedLink(stage,group) {
+  const saved = JSON.parse(read(path.join(stage,group ? 'review' : '','.review.json')).text)
+  need(saved?.version === (group ? 4 : 3) && saved.link)
+  return replyLink(saved.link)
+}
+function prepare({root, relative, stage, current, prompt, checkJavaScript, checkExample, assignmentKey, present, beforePublish, expectedPair, validateHistory, link}, recovering) {
   const group = Array.isArray(relative)
   const paths = group ? Array.from(relative) : [relative]
   need(!group || (paths.length >= 2 && paths.length <= 12 && /^[a-f0-9]{64}$/.test(assignmentKey)))
@@ -149,8 +164,10 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
   // Keep single-file receipts readable. A partial group without its final
   // receipt can never be reopened or mistaken for an approved subset.
   const pack = values => group ? Object.freeze(values) : values[0]
-  const evidence = saved => JSON.stringify({version:group?2:1,relative:pack(paths),base,slot,assignmentKey,
-    original:pack(originals.map(x=>x.stamp)),copy:pack(saved.map(x=>x.stamp))})
+  // Versions 3 and 4 add the reply link. Versions 1 and 2 keep their exact bytes,
+  // because existing records and check histories are compared against them.
+  const evidence = saved => JSON.stringify({version:(group?2:1)+(link?2:0),relative:pack(paths),base,slot,assignmentKey,
+    original:pack(originals.map(x=>x.stamp)),copy:pack(saved.map(x=>x.stamp)),...(link?{link}:{})})
   function savedCopies() {
     unchanged()
     if (group) {
@@ -170,6 +187,8 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
       {text:texts[i]} : {oldText:sources[i].text,newText:texts[i]})}))
     return prompt(Object.freeze({kind,...(group ? {changes:Object.freeze(changes)} : changes[0])}),revalidate)
   }
+  // What a refusal after staging may say about the check.
+  let checked = 'not-run'
   async function verify(saved) {
     const ready = () => need(evidence(savedCopies()) === evidence(saved))
     const texts = saved.map(x=>x.text), ids = details(texts)
@@ -181,6 +200,7 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
     for (const [i,id] of ids.entries()) {
       let check = 'not-run'
       if (confirm === 'allow-once') {
+        checked = 'unknown'
         const result = await checkJavaScript(Buffer.from(texts[i]))
         if (current() !== true) return {status:'interrupted',check:'unknown'}
         ready()
@@ -254,10 +274,16 @@ function prepare({root, relative, stage, current, prompt, checkJavaScript, check
         fs.renameSync(pending,target)
         syncFolder(stage)
       }
-      return verify(saved)
+      try { return await verify(saved) }
+      catch (error) {
+        // Still a refusal, but the private copies were already written.
+        let status = 'unknown'
+        try { need(evidence(savedCopies()) === evidence(saved)); status = 'staged' } catch {}
+        throw Object.assign(error,{staged:{status,check:checked}})
+      }
     }
   })
 }
 const select = options => prepare(options,false)
 const recover = options => prepare(options,true)
-module.exports = { select, recover, checkHistory }
+module.exports = { select, recover, checkHistory, replyLink, savedLink }

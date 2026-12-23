@@ -45,3 +45,9 @@ jobs:
       - name: Test
         if: steps.code.outputs.run == 'true'
         run: cargo test
+      # The default build compiles none of the pilot's crew commands.
+      - name: Scoped crew wait
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg crew_messaging
+        run: cargo test --locked -p marlotte-cli --test cli -- scoped_wait

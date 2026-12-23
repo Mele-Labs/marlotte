@@ -53,7 +53,7 @@ test('only one later, uncorrected reply from the assigned Engineer can supply a 
   const r={message:'r',seq:12,kind:'message',from:'peer',fromBinding:'bound',fromEpoch:3,replyTo:'q',body:'Candidate'}
   const expected={request:'q',body:q.body,binding:'bound',epoch:3}
   const result=verifiedReply([q,r],expected)
-  assert.deepEqual(result,{request:'q',reply:'r',body:r.body})
+  assert.deepEqual(result,{request:'q',reply:'r',body:r.body,binding:'bound',epoch:3})
   assert.ok(Object.isFrozen(result))
   const bad=[
     [],[q],[r],[q,q,r],[q,r,r],[q,r,{...r,message:'ambiguous',seq:13}],
