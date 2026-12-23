@@ -304,7 +304,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.key('Return'); await me.type('Second line.')
     let menu
     // The Mac's checker answers in its own time.
-    for (let i = 0; i < 20 && !menu?.some(x => x.label === 'harbor'); i++) { await wait(250); menu = await me.run('menu', 'harbr') }
+    for (let i = 0; i < 20 && !menu?.some(x => x.label === 'harbor'); i++) { await wait(250); menu = await me.run('context', 'harbr') }
     note(menu)
     const names = menu.map(x => x.label), kinds = menu.at(-1)
     assert.ok(names.includes('harbor') && names.includes('Look Up “harbr”'), names.join())
@@ -316,7 +316,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     await me.kept(); await me.key('z', 'meta')
     await me.until(`document.querySelector('[data-words]').textContent === 'The harbr lamp is lit.'`, 'and one undo takes it back')
     await me.key('z', 'meta', 'shift')
-    menu = await me.run('menu', 'Second')
+    menu = await me.run('context', 'Second')
     assert.ok(!menu.some(x => /Guesses|harbor/.test(x.label)), 'a word that is right has no spelling')
     await me.run('choose', ['Turn Into', 'Quote'])
     await me.until(`document.querySelectorAll('[data-page-block]')[1].dataset.blockKind === 'Quote'`, 'the block turns')

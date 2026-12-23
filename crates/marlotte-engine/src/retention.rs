@@ -56,6 +56,15 @@ const RECEIPTS_SWEEP: &str = "DELETE FROM receipts WHERE at < ?1
                     UNION SELECT receipt FROM authority_use WHERE receipt IS NOT NULL
                     UNION SELECT receipt FROM authority_outcome WHERE receipt IS NOT NULL)";
 
+/// Reports to remove whole for their age, before the cutoff `?1`.
+#[cfg(not(crew_messaging))]
+const OLD_REPORTS: &str = "SELECT number FROM reports WHERE expired_at IS NULL AND created_at < ?1 ORDER BY number";
+/// An open report never goes. A resolved one goes by when it was resolved, so there is time to open it again.
+#[cfg(crew_messaging)]
+const OLD_REPORTS: &str = "SELECT number FROM reports WHERE expired_at IS NULL
+     AND (SELECT resolved AND set_at < ?1 FROM report_state s WHERE s.report = reports.number ORDER BY s.number DESC LIMIT 1)
+     ORDER BY number";
+
 pub(crate) fn sweep(
     conn: &mut Connection,
     home: &Path,
@@ -72,9 +81,7 @@ pub(crate) fn sweep(
 
     // Reports past the age go whole, keeping their number, dates and a note.
     let old: Vec<u64> = tx
-        .prepare_cached(
-            "SELECT number FROM reports WHERE expired_at IS NULL AND created_at < ?1 ORDER BY number",
-        )
+        .prepare_cached(OLD_REPORTS)
         .and_then(|mut stmt| {
             stmt.query_map([cutoff], |row| row.get::<_, i64>(0).map(|n| n as u64))?
                 .collect()
@@ -82,8 +89,10 @@ pub(crate) fn sweep(
         .internal()?;
     for number in old {
         let note = format!(
-            "Report {number} was removed on {} because it was older than {days} days.",
-            day(now_secs)
+            "Report {number} was removed on {} because it was {} {days} days{}.",
+            day(now_secs),
+            if cfg!(crew_messaging) { "resolved more than" } else { "older than" },
+            if cfg!(crew_messaging) { " ago" } else { "" },
         );
         tx.prepare_cached("DELETE FROM attachments WHERE report = ?1")
             .and_then(|mut stmt| stmt.execute([number as i64]))

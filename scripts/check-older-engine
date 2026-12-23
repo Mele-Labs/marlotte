@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
-"""Checks that an older Engine opens and reads a store this tree's Engine wrote as First mate and as the owner.
+"""Checks that an older Engine opens and reads what this tree's Engine leaves it.
 
-    scripts/heavy scripts/check-older-engine /path/to/older/checkout
+    scripts/heavy scripts/check-older-engine /path/to/older/checkout [pages]
 
-Builds marlotte-fleetd with --cfg crew_messaging in both trees and runs one after the other on one disposable home,
-through the socket. Give it a checkout at the same schema, such as a worktree of main. It uses no network.
+Builds marlotte-fleetd with --cfg crew_messaging in both trees and runs one after the other on disposable homes, through
+the socket. Give it a worktree of main. It uses no network.
+
+At the same schema, the older Engine reads the newer one's store as it is. At schema 9 or 10, the older Engine makes the
+home, this tree upgrades it, uses it and goes back, the older Engine goes on with every record, and this tree upgrades it
+again. Then both commands are killed with SIGKILL at moments spread over a whole run. With a number of Pages it also
+makes a home with that many and prints how long the upgrade and the way back take.
 """
-import hashlib, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
+import glob, hashlib, http.client, json, os, shutil, socket, subprocess, sys, tempfile, time
 
 root = os.path.realpath(os.path.join(os.path.dirname(__file__), ".."))
-if len(sys.argv) != 2 or not os.path.isfile(f"{sys.argv[1]}/crates/marlotte-engined/Cargo.toml"):
-    sys.exit("usage: scripts/check-older-engine <older checkout>")
+if len(sys.argv) not in (2, 3) or not os.path.isfile(f"{sys.argv[1]}/crates/marlotte-engined/Cargo.toml"):
+    sys.exit("usage: scripts/check-older-engine <older checkout> [pages]")
 
 
 def build(tree, target):
@@ -62,18 +67,28 @@ class Running:
 
 
 new, old = build(root, f"{root}/target/older-engine-new"), build(sys.argv[1], f"{root}/target/older-engine-old")
-home = tempfile.mkdtemp(prefix="moe-", dir="/private/tmp")
-try:
+work = tempfile.mkdtemp(prefix="moe-", dir="/private/tmp")
+home = f"{work}/h"
+mate = "disposable"
+
+
+def save(change, who, key, v=None):
+    return call("pages.save", {"ship": "demo", "change": change}, who, key, v)
+
+
+def first_mate():
+    call("crew.register", {"scope": {"ship": "demo"}, "role": "first-mate", "title": "First mate"}, "owner", "register")
+    claim = call("crew.claim", {"scope": {"ship": "demo"}, "role": "first-mate", "provider": "Fixture", "harness": "Test",
+                                "label": "one", "token_sha256": hashlib.sha256(mate.encode()).hexdigest()}, None, "claim")
+    call("crew.bind", {"claim": claim["claim"], "code": claim["code"]}, "owner", "bind")
+
+
+def same_schema():
     with Running(new) as status:
         schema = status["schema"]
-        call("crew.register", {"scope": {"ship": "demo"}, "role": "first-mate", "title": "First mate"}, "owner", "register")
-        claim = call("crew.claim", {"scope": {"ship": "demo"}, "role": "first-mate", "provider": "Fixture", "harness": "Test",
-                                    "label": "one", "token_sha256": hashlib.sha256(b"disposable").hexdigest()}, None, "claim")
-        call("crew.bind", {"claim": claim["claim"], "code": claim["code"]}, "owner", "bind")
-        mate = "disposable"
+        first_mate()
         call("reports.create", {"note": "Look", "attached": [{"kind": "ship", "id": "demo"}]}, "owner", "report")
         assert call("reports.show", {"report": 1}, mate)["note"] == "Look"
-        save = lambda change, who, key: call("pages.save", {"ship": "demo", "change": change}, who, key)
         page = save({"kind": "create", "title": "Plan", "paragraphs": ["one"]}, mate, "make")["page"]
         edit = lambda base, text: {"kind": "edit", "page": page, "base": base, "title": "Plan", "paragraphs": [{"text": text}]}
         save(edit(1, "the owner's"), "owner", "owner-edit")
@@ -96,5 +111,223 @@ try:
     with Running(new):
         assert call("pages.read", {"ship": "demo", "page": page}, mate, v=2)["saved_by"] == "person:owner"
     print(f"older Engine: ok (schema {schema}; Pages, reports, authority history and events read; a Page saved)")
-finally:
+
+
+def command(at, *args):
+    return [new, args[0], "--home", at, *args[1:]]
+
+
+def run(*args):
+    done = subprocess.run(command(home, *args), capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def backup(at):
+    return f"{os.path.dirname(sorted(glob.glob(f'{at}/upgrade/*/manifest.json'))[-1])}/store.backup"
+
+
+def everything():
+    """Every record both Engines can read, at the versions both have. The caller's Engine must be running."""
+    pages, before = {}, None
+    while True:
+        listed = call("pages.list", {"ship": "demo", "limit": 1000, "before": before}, "owner", v=2)
+        for row in listed["pages"]:
+            for revision in range(1, row["revision"] + 1):
+                pages[f"{row['page']} {revision}"] = call("pages.read", {"ship": "demo", "page": row["page"], "revision": revision}, "owner", v=2)
+        before = listed["next_before"]
+        if not before:
+            break
+    threads = [t["thread"] for t in call("threads.list", {}, "owner")["threads"]]
+    voyages = call("voyage.list", {}, "owner")["voyages"]
+    reports = [r["report"] for r in call("reports.list", {}, "owner", v=1)["reports"]]
+    shown = [call("reports.show", {"report": n}, "owner", v=1) for n in reports]
+    for report in shown:
+        for kept in report["attachments"]:
+            with open(f"{home}/reports/{report['report']}/{os.path.basename(kept['path'])}") as f:
+                kept["text"] = f.read()
+            kept["path"] = os.path.basename(kept["path"])
+    return {"pages": pages, "messages": [call("threads.read", {"thread": t}, "owner") for t in threads], "voyages": voyages,
+            "entries": [call("voyage.entries", {"voyage": v["voyage"]}, "owner", v=2) for v in voyages], "reports": shown}
+
+
+def use(label):
+    """Writes one of each thing the older Engine can hold."""
+    page = save({"kind": "create", "title": f"Plan {label}", "paragraphs": ["one"]}, mate, f"page-{label}")["page"]
+    save({"kind": "edit", "page": page, "base": 1, "title": f"Plan {label}", "paragraphs": [{"text": "two"}]}, "owner", f"edit-{label}")
+    call("voyage.record", {"voyage": f"sail-{label}", "kind": "voyage", "level": "recorded",
+                           "body": {"title": label, "status": "open", "scope": "mission:north"}}, mate, f"voyage-{label}")
+    call("voyage.record", {"voyage": f"sail-{label}", "kind": "decision", "level": "recorded",
+                           "body": {"question": "Which?", "status": "resolved", "resolution": label}}, "owner", f"decision-{label}")
+    call("reports.create", {"note": f"Note {label}", "fleet_log": label}, "owner", f"report-{label}")
+    thread = call("threads.open", {"with": [{"ship": "demo", "role": "first-mate"}], "subject": label, "scope": {"ship": "demo"}}, "owner", f"open-{label}")["thread"]
+    call("threads.post", {"thread": thread, "kind": "message", "body": f"Hello {label}"}, "owner", f"post-{label}")
+    return page
+
+
+def arrange(page, label):
+    """Writes one of each thing only this tree's Engine can hold."""
+    voyage = f"sail-{label}"
+    move = {"kind": "move", "place": {"kind": "voyage", "id": voyage}}
+    assert call("pages.arrange", {"ship": "demo", "page": page, "base": 0, "change": move}, mate, f"move-{label}")["arrangement"]["number"] == 1
+    call("pages.arrange", {"ship": "demo", "page": page, "base": 1, "change": {"kind": "archive"}}, "owner", f"archive-{label}")
+    assert call("reports.resolve", {"report": 1, "resolved": True}, mate, f"resolve-{label}")["state"] == "resolved"
+    look = {"v": 1, "parts": {"world": {"choice": "space", "locked": True}}}
+    call("looks.set", {"ship": "demo", "voyage": voyage, "base": 0, "look": look}, "owner", f"look-{label}")
+
+
+def killed(what, start, args, engines):
+    """SIGKILL at moments spread over a whole run of a command on copies of `start`. After each, the Engine the store's
+    schema calls for reads every record, and the same command then finishes."""
+    global home
+    at, moments = home, 20
+    home = f"{work}/k"
+
+    def once(moment):
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.rmtree(f"{work}/ke", ignore_errors=True)
+        shutil.copytree(start, home)
+        since = time.time()
+        child = subprocess.Popen(command(home, *args()), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if moment is None:
+            assert child.wait() == 0, child.stderr.read()
+            return time.time() - since
+        time.sleep(moment)
+        child.kill()
+        child.wait()
+
+    with_engine = lambda: Running(engines[schema_of(home)])
+    takes, seen = once(None), {}
+    with with_engine():
+        whole = everything()
+    for n in range(1, moments + 1):
+        once(takes * 1.3 * n / moments)  # Past the end too, as one run can be slower than the first.
+        stopped = schema_of(home)
+        seen[stopped] = seen.get(stopped, 0) + 1
+        # Read a copy, so the rerun finds the home as the kill left it.
+        shutil.copytree(home, f"{work}/kc")
+        killed_home, home = home, f"{work}/kc"
+        with with_engine():
+            assert everything() == whole, f"{what}, kill {n}"
+        shutil.rmtree(home)
+        home = killed_home
+        done = subprocess.run(command(home, *args()), capture_output=True, text=True)
+        assert done.returncode == 0, (what, n, done.stderr)
+        with with_engine():
+            assert everything() == whole, f"{what}, rerun after kill {n}"
+    home = at
+    return f"{what} killed {moments} times ({', '.join(f'{c} left at {s}' for s, c in sorted(seen.items()))})"
+
+
+def schema_of(at):
+    done = subprocess.run(["/usr/bin/sqlite3", f"{at}/fleet.sqlite", "PRAGMA user_version"], capture_output=True, text=True, check=True)
+    return int(done.stdout)
+
+
+def across_an_upgrade(old_schema, new_schema):
+    engines = {old_schema: old, new_schema: new}
+    with Running(old):
+        first_mate()
+        page = use("before")
+        before = everything()
+    shutil.copytree(home, f"{work}/older")
+    run("upgrade")
+    with Running(new):
+        assert everything() == before, "the upgrade changed a record"
+        assert call("pages.read", {"ship": "demo", "page": page}, "owner")["arrangement"]["number"] == 0
+        arrange(page, "before")
+        arrange(use("after"), "after")
+        used = everything()
+    shutil.copytree(home, f"{work}/newer")
+    said = run("rollback", "--to", backup(home), "--export", f"{work}/export")
+    assert "Every Page, message, Voyage and report is still in the store" in said, said
+    with Running(old) as status:
+        assert status["schema"] == old_schema
+        assert everything() == used, "going back lost or changed a record"
+        assert call("events.since", {}, "owner")["events"] and call("authority.history", {}, mate)
+        # The older Engine goes on, with First mate still bound, and gives out new numbers.
+        use("older")
+        older = everything()
+        assert [r["report"] for r in older["reports"]] == [3, 2, 1]
+    for table, holds in (("page_arrangement", "sail-after"), ("report_state", "first-mate@demo"), ("ship_look", "space")):
+        with open(f"{work}/export/{table}.jsonl") as f:
+            assert holds in f.read(), table
+    run("upgrade")
+    with Running(new):
+        assert everything() == older, "the second upgrade changed a record"
+        assert all(p["arrangement"]["number"] == 0 for p in call("pages.list", {"ship": "demo"}, "owner")["pages"])
+        # The first calls again, under their first keys. Going back took their records, so each must be made again.
+        arrange(page, "before")
+        again = call("pages.read", {"ship": "demo", "page": page}, "owner")["arrangement"]
+        assert again["number"] == 2 and again["archived"], "a repeat was answered as saved and is not"
+        assert call("reports.show", {"report": 1}, "owner")["state"] == "resolved"
+        assert len(call("looks.list", {"ship": "demo"}, "owner")["looks"]) == 1
+    print(f"older Engine: ok (schema {old_schema} to {new_schema}, back and up again; every Page, message, Voyage and report read by both)")
+    print(killed("the upgrade", f"{work}/older", lambda: ("upgrade",), engines))
+    print(killed("the rollback", f"{work}/newer", lambda: ("rollback", "--to", backup(home), "--export", f"{work}/ke"), engines))
+
+
+def aged(age, later):
+    """A resolved report `age` seconds old at the upgrade is still there, with its file, when the older Engine sweeps
+    `later` seconds after going back."""
+    global home
+    home = f"{work}/a{age}"
+    os.mkdir(home)
+
+    def made(at):
+        subprocess.run(["/usr/bin/sqlite3", f"{home}/fleet.sqlite", f"UPDATE reports SET created_at = {int(at)} WHERE number = 1"], check=True)
+
+    with Running(old):
+        call("reports.create", {"note": "Old", "fleet_log": "kept"}, "owner", "first")
+    start = time.time()
+    made(start - age)
+    run("upgrade")
+    with Running(new):
+        call("reports.resolve", {"report": 1, "resolved": True}, "owner", "resolve")
+    run("rollback", "--to", backup(home), "--export", f"{work}/ae{age}")
+    made(start - age - later)
+    with Running(old):
+        # Each create sweeps.
+        call("reports.create", {"note": "New"}, "owner", "second")
+        shown = call("reports.show", {"report": 1}, "owner")
+        assert not shown["expired"] and os.path.isfile(shown["attachments"][0]["path"]), "the older Engine removed a kept report"
+
+
+def timed(pages):
+    global home
+    home = f"{work}/t"
+    os.mkdir(home)
+    with Running(old):
+        for n in range(pages):
+            save({"kind": "create", "title": f"Page {n}", "paragraphs": ["A paragraph of ordinary length, as notes have. " * 4] * 12}, "owner", f"p{n}")
+    size = os.path.getsize(f"{home}/fleet.sqlite") / 1e6
+    since = time.time()
+    run("upgrade")
+    up = time.time() - since
+    since = time.time()
+    run("rollback", "--to", backup(home), "--export", f"{work}/te")
+    print(f"{pages} Pages, {size:.1f} MB: upgrade {up:.2f} s, back {time.time() - since:.2f} s (debug build)")
+
+
+try:
+    os.mkdir(home)
+    with Running(old) as status:
+        old_schema = status["schema"]
     shutil.rmtree(home)
+    os.mkdir(home)
+    with Running(new) as status:
+        new_schema = status["schema"]
+    shutil.rmtree(home)
+    os.mkdir(home)
+    if old_schema == new_schema:
+        same_schema()
+    else:
+        assert 9 <= old_schema < new_schema, "give a checkout at schema 9 or later"
+        across_an_upgrade(old_schema, new_schema)
+        aged(90 * 86400 - 60, 120)
+        aged(84 * 86400, 7 * 86400)
+        print("resolved reports of just under 90 days and of 84, a week on: kept by the older Engine")
+    if len(sys.argv) == 3:
+        timed(int(sys.argv[2]))
+finally:
+    shutil.rmtree(work)

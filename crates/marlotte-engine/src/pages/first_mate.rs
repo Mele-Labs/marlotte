@@ -2,7 +2,7 @@
 use super::*;
 
 /// Registers `role` in `ship` once, claims it and has the owner bind it.
-fn bind(f: &Fixture, ship: &str, role: &str, label: &str) -> (Caller, Value) {
+pub(super) fn bind(f: &Fixture, ship: &str, role: &str, label: &str) -> (Caller, Value) {
     ok(run(
         &f.engine,
         &f.owner,
@@ -39,7 +39,7 @@ fn edit(page: &Value, base: u64, text: &str) -> Value {
     json!({"kind":"edit","page":page,"base":base,"title":"Notes","paragraphs":[{"text":text}]})
 }
 
-fn reason(reply: Reply) -> String {
+pub(super) fn reason(reply: Reply) -> String {
     assert!(reply.result.is_none());
     let error = reply.error.unwrap();
     error.details.get("reason").and_then(Value::as_str).unwrap_or(error.code.as_str()).to_owned()
@@ -48,7 +48,7 @@ fn reason(reply: Reply) -> String {
 /// Every call First mate's binding opens, as `who` makes them against `page` in `ship`.
 fn attempts(f: &Fixture, who: &Caller, ship: &str, page: &Value, label: &str) -> Vec<(String, Reply)> {
     let mut out = Vec::new();
-    for v in [1, 2] {
+    for v in [1, 2, 3] {
         out.push((format!("list v{v}"), run_v(&f.engine, who, "pages.list", v, json!({"ship":ship}))));
         for revision in [json!(null), json!(1)] {
             let input = json!({"ship":ship,"page":page,"revision":revision});
@@ -57,6 +57,11 @@ fn attempts(f: &Fixture, who: &Caller, ship: &str, page: &Value, label: &str) ->
     }
     out.push(("create".into(), save(f, who, ship, &format!("{label}-create"), create())));
     out.push(("edit".into(), save(f, who, ship, &format!("{label}-edit"), edit(page, 1, "theirs"))));
+    let arrange = json!({"ship":ship,"page":page,"base":0,"change":{"kind":"archive"}});
+    out.push(("arrange".into(), run(&f.engine, who, "pages.arrange", arrange, &format!("{label}-arrange"))));
+    let look = json!({"ship":ship,"base":0,"look":{"v":1,"parts":{"world":{"choice":"space","locked":false}}}});
+    out.push(("look".into(), run(&f.engine, who, "looks.set", look, &format!("{label}-look"))));
+    out.push(("looks".into(), run(&f.engine, who, "looks.list", json!({"ship":ship}), "")));
     out
 }
 
@@ -162,8 +167,6 @@ fn no_one_else_gets_what_first_mate_has() {
     let (reader, target) = bind(&f, "ship", "reader", "reader");
     let page = ok(f.save("p", create()))["page"].clone();
     ok(run(&f.engine, &f.owner, "reports.create", json!({"note":"The menu is empty."}), "report"));
-    let before = (f.count("page_version"), f.count("page_receipt"));
-
     let asserted = |id: &str| Caller::socket(CallerKind::Agent, id, Some(501));
     let mut dressed = asserted("first-mate@ship");
     dressed.authenticated = true;
@@ -175,6 +178,12 @@ fn no_one_else_gets_what_first_mate_has() {
         Credential::Binding { token_sha256: registry::sha256_hex(b"nobody") },
         Some(501),
     );
+    let counts = || ["page_version", "page_receipt", "page_arrangement", "ship_look", "report_state"].map(|table| f.count(table));
+    let before = counts();
+    for who in [&reader, &named, &asserted("first-mate@ship"), &asserted("owner"), &Caller::socket(CallerKind::Person, "owner", Some(501))] {
+        let reply = run(&f.engine, who, "reports.resolve", json!({"report":1,"resolved":true}), "resolve");
+        assert_eq!(reply.error.unwrap().code, ErrorCode::Forbidden);
+    }
     for (name, who) in [
         ("another-role", &reader),
         ("another-role-naming-first-mate", &named),
@@ -192,7 +201,7 @@ fn no_one_else_gets_what_first_mate_has() {
     for (what, reply) in attempts(&f, &mate, "other", &page, "across") {
         assert!(!reply.ok, "{what}");
     }
-    assert_eq!((f.count("page_version"), f.count("page_receipt")), before);
+    assert_eq!(counts(), before);
 
     // Other crew keep today's rule: the exact revision shared, and nothing after it.
     ok(f.save("share", json!({"kind":"share","page":page,"base":1,"reader":target,"allow":true})));
@@ -220,6 +229,8 @@ fn a_released_or_replaced_first_mate_loses_all_of_it_at_once() {
             assert_eq!(reason(reply), "binding_ended", "{label}: {what}");
         }
         assert_eq!(reason(run(&f.engine, who, "reports.list", json!({}), "")), "binding_ended");
+        let resolve = json!({"report":1,"resolved":true});
+        assert_eq!(reason(run(&f.engine, who, "reports.resolve", resolve, label)), "binding_ended");
     };
     let (first, _) = bind(&f, "ship", "first-mate", "first");
     ok(save(&f, &first, "ship", "kept", create()));
@@ -270,8 +281,12 @@ fn a_first_mate_limited_to_messaging_gets_none_of_it() {
     for (what, reply) in attempts(&f, &mate, "ship", &page, "limited") {
         assert_eq!(reason(reply), "prohibited", "{what}");
     }
-    for (op, input) in [("reports.list", json!({})), ("reports.show", json!({"report":1}))] {
-        assert_eq!(reason(run(&f.engine, &mate, op, input, "")), "prohibited");
+    for (op, input) in [
+        ("reports.list", json!({})),
+        ("reports.show", json!({"report":1})),
+        ("reports.resolve", json!({"report":1,"resolved":true})),
+    ] {
+        assert_eq!(reason(run(&f.engine, &mate, op, input, "limited")), "prohibited");
     }
     ok(f.save("share", json!({"kind":"share","page":page,"base":1,"reader":target,"allow":true})));
     assert!(f.read(&mate, &page, Some(1)).ok);
@@ -309,6 +324,8 @@ fn first_mate_sees_reports_that_name_its_ship_or_none() {
         for number in 1..=5 {
             let shown = run(&f.engine, who, "reports.show", json!({"report":number}), "");
             assert_eq!(shown.ok, sees.contains(&number), "{number}");
+            let resolve = json!({"report":number,"resolved":false});
+            assert_eq!(run(&f.engine, who, "reports.resolve", resolve, &format!("resolve-{number}")).ok, shown.ok, "{number}");
             if !shown.ok {
                 assert_eq!(shown.error.unwrap().code, ErrorCode::NotFound);
             }

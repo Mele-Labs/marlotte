@@ -2,7 +2,7 @@
 // The hidden entry of a staged desktop, for tests/pages-desktop.cjs. It supplies the crew bridge
 // that a packaged build pins, never shows or activates a window, and then runs the real main.
 // Each line on stdin is one step for the page; each line on stdout is its outcome.
-const { app, dialog, Menu } = require('electron')
+const { app, BrowserWindow, dialog, Menu } = require('electron')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs'), path = require('node:path')
 const sleep = require('node:timers/promises').setTimeout
@@ -43,7 +43,7 @@ app.once('browser-window-created', (_, win) => {
       for (const x of [at.x + 6, at.x]) wc.sendInputEvent({ type: 'mouseMove', x, y: at.y })
     },
     // A right click on this word, and the menu main made for it.
-    async menu(word) {
+    async context(word) {
       const at = await evaluate(`(() => { for (const e of document.querySelectorAll('[data-words]')) { const walk = document.createTreeWalker(e, 4)
         while (walk.nextNode()) { const n = walk.currentNode, i = n.data.indexOf(${JSON.stringify(word)}); if (i < 0) continue
           const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${word.length}); const b = r.getBoundingClientRect(); return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) } } } })()`)
@@ -60,6 +60,8 @@ app.once('browser-window-created', (_, win) => {
     async shot(file) { await sleep(300); fs.writeFileSync(file, (await wc.capturePage()).toPNG()) },
     state: () => ({ visible: win.isVisible(), focused: win.isFocused(), version: process.versions.electron }),
     size([width, height]) { win.setSize(width, height) },
+    // One item of the app's own menu bar, by its words. A hidden window is never in front, so it stands in for the one that is.
+    menu([top, label]) { BrowserWindow.getFocusedWindow = () => win; Menu.getApplicationMenu().items.find(m => m.label === top || m.role === top).submenu.items.find(i => i.label === label).click() },
     quit() { app.quit() },
     questions: () => questions,
     answer(n) { answer = n },
