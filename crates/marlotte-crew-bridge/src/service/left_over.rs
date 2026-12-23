@@ -28,6 +28,19 @@ impl NativeCrew {
 }
 
 #[napi]
+impl NativeCrew {
+    /// Frees a role whose start the app stopped partway. Only for a program main holds back until its
+    /// process is recorded and its role is held (desktop/own-role.cjs), never for hosted crew.
+    #[napi]
+    pub async fn never_ran(&self, role: String) -> napi::Result<()> {
+        if !matches!(role.as_str(), "first-mate" | "engineer") {
+            return Err(fault(()));
+        }
+        self.host.never_ran(&role).await.map_err(fault)
+    }
+}
+
+#[napi]
 impl ExitProbe {
     /// Withdraws a claim nobody answered. A binding the owner gave stays as it is.
     #[napi]

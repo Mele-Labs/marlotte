@@ -304,6 +304,16 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-link=conversations], [data-place=conversations]').click()`)
   await me.click('[data-own-open=first-mate]')
 
+  // Its program ends while the Engine is away, so nobody records it. With the Engine back, the next words go.
+  engine.kill('SIGKILL')
+  await gone(engine)
+  for (const pid of execFileSync('/usr/bin/pgrep', ['-f', path.join(base, 'own-claude')], { encoding: 'utf8' }).trim().split('\n')) try { process.kill(+pid, 'SIGTERM') } catch { /* gone */ }
+  await me.until(`document.querySelector('[data-own=first-mate]').dataset.state === 'off'`, 'its program ended')
+  await start()
+  await say('Are you back?')
+  await me.says('You said Are you back?')
+  await idle()
+
   // Its program gone: the cause, and the way on.
   await say('crash')
   await me.says('Claude Code stopped')

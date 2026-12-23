@@ -27,7 +27,7 @@ module.exports = function crew() {
     // `deaf`: kept, and the answer never came.
     tell: async (_, id, text) => { const out = down() ?? post('owner', text, id); return me.deaf ? { state: 'unknown' } : out },
     answer: async (claim, _, id, text) => down() ?? (me.mute ? { state: 'unknown' } : me.lost ? { state: 'ended' } : post('role', text, id)),
-    seen: async (claim, _, through) => { const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq) x.states[0].read_at = 'now'; return { state: 'ok' } },
+    seen: async (claim, _, through) => { if (me.unseen) return { state: 'unknown' }; const m = messages.find(m => m.message === through); for (const x of messages) if (x.from === 'owner' && x.seq <= m.seq) x.states[0].read_at = 'now'; return { state: 'ok' } },
   }
   me.roles = {
     stop() {},

@@ -20,11 +20,11 @@ const CARD = { 'first-mate': 'firstMate', engineer: 'engineer' }
 // and `says` is that in words. Change them together.
 const AGREE = {
   'first-mate': { title: 'First mate',
-    says: 'Claude Code on this Mac becomes First mate of this Ship: without asking first, it can read your reports, change Pages and Voyages, close Voyages, manage the crew and their permissions, change the Ship’s settings and merge finished work, and it asks you before a release or a change to the app’s settings.',
+    says: 'Claude Code on this Mac becomes First mate of this Ship: without asking first, it can read your reports, Pages and Voyages, change Pages and Voyages, close Voyages, write the updates you read, message the crew, assign their work, manage the crew and their permissions, change the Ship’s settings and merge finished work, and it asks you before a release or a change to the app’s settings.',
     usual: { 'voyage.read': 'automatic', 'voyage.write': 'automatic', threads: 'automatic', 'assignments.manage': 'automatic', 'narrative.write': 'automatic', 'voyage.close': 'notify', 'crew.bind': 'notify',
       'crew.roles': 'notify', 'authority.delegate': 'notify', 'ship.settings': 'notify', 'app.settings': 'approval_required', 'external.merge': 'notify', 'external.release': 'approval_required' } },
   engineer: { title: 'Engineer',
-    says: 'Claude Code on this Mac becomes Engineer of this Ship: without asking first, it can change Voyages and message the crew, it asks you before a release, and it can’t close Voyages, merge, or change the crew or settings.',
+    says: 'Claude Code on this Mac becomes Engineer of this Ship: without asking first, it can read and change Voyages and message the crew, it asks you before a release, and it can’t close Voyages, assign work, merge, or change the crew, their permissions or settings.',
     usual: { 'voyage.read': 'automatic', 'voyage.write': 'automatic', threads: 'automatic', 'external.release': 'approval_required', 'voyage.close': 'prohibited', 'assignments.manage': 'prohibited', 'crew.bind': 'prohibited',
       'crew.roles': 'prohibited', 'authority.delegate': 'prohibited', 'ship.settings': 'prohibited', 'app.settings': 'prohibited', 'external.merge': 'prohibited' } },
 }
@@ -38,17 +38,25 @@ function agreed(role, facts) {
 
 const wait = ms => new Promise(go => setTimeout(go, ms))
 const gone = group => { try { process.kill(-group, 0); return false } catch (error) { return error.code === 'ESRCH' } }
+// macOS can answer EPERM for a moment for a group that has just ended, so that alone is asked again.
+async function ended(group) {
+  for (let n = 0; ; n++) {
+    try { process.kill(-group, 0); return false } catch (error) { if (error.code !== 'EPERM' || n === 20) return error.code === 'ESRCH' }
+    await wait(25)
+  }
+}
 
 // `engine` is own-engine.cjs. `show` is the runtime's sheet and `submit` its drained write.
 function roles({ ship, native, engine, show, check, submit }) {
   const stopping = new AbortController()
-  const hosting = nativeHosting({ ship, native, show, agreed, beforeClaim: check,
-    // A group recorded before the app stopped without settling it. True once it can start again.
+  const hosting = nativeHosting({ ship, native, show, agreed, beforeClaim: check, recovers: true,
+    // A group recorded and never settled: the app stopped, or the Engine was away when the program ended.
+    // True once it can start again.
     beforeResume: saved => settled(native.interrupted(saved), probe => probe.confirmExit()) })
   async function settled(probe, settle) {
     if (probe == null) return true
     try {
-      if (!gone(probe.group)) return false
+      if (!await ended(probe.group)) return false
       await submit(() => settle(probe))
       return true
     } finally { probe.cancel() }
@@ -71,10 +79,15 @@ function roles({ ship, native, engine, show, check, submit }) {
     finally { if (card.ticket && !used) await native.cancel(card.ticket) }
   }
 
-  // Readies the role for one process. `held` is what `keep` was last given. Resolves to {refused}, or
-  // to the claim and what to do with the process once there is one.
-  async function take(name, { win, held, keep }) {
+  // Readies the role for one process. `held` is what `keep` was last given, and `readying` what `mark`
+  // was. Resolves to {refused}, or to the claim and what to do with the process once there is one.
+  async function take(name, { win, held, keep, readying, mark = () => {} }) {
     check()
+    // The app stopped partway through this, or the Engine did. Its program waits to be told its role is held, so it never ran.
+    if (readying) {
+      try { await submit(() => native.neverRan(name)) } catch { return { refused: 'role' } }
+      mark(false)
+    }
     let saved
     if (held) {
       const now = await engine.holder(held.claim, ship, name)
@@ -91,8 +104,9 @@ function roles({ ship, native, engine, show, check, submit }) {
       if (said !== 'agreed') return { refused: said }
     }
     let handle
+    mark(true)
     try { handle = await hosting.prepare({ ship, role: name, ...LABELS, resume: !!saved, move: false, ...(saved ? { saved } : {}) }) } catch { return { refused: 'role' } }
-    if (handle.refused) return { refused: 'still-running' }
+    if (handle.refused) { mark(false); return { refused: 'still-running' } }
     const { claim, request } = handle
     let group, ended
     // Kept before anything is started, so a stop between here and the binding can be put right.
@@ -103,6 +117,7 @@ function roles({ ship, native, engine, show, check, submit }) {
       async started(pid) {
         await handle.recordProcess(pid)
         if (pid === null) return 'gone'
+        mark(false)
         group = pid
         handle.activate()
         if (!saved) {
@@ -123,7 +138,9 @@ function roles({ ship, native, engine, show, check, submit }) {
           if (n > 200) throw Error('Still running')
           await wait(25)
         }
-        return handle.finish()
+        const out = await handle.finish()
+        if (!group) mark(false)
+        return out
       })(),
     }
   }

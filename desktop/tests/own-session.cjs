@@ -296,6 +296,86 @@ test('a reply the Engine didn’t keep is shown, says so, and is kept once later
   assert.deepEqual(back.order().map(i => i.text), back.crew.messages.map(m => m.body))
 })
 
+test('words nobody saw kept are one message however they go again, and Claude Code has them once', { timeout: 60_000 }, async () => {
+  const had = text => me => fs.readFileSync(path.join(home, '.claude/projects', fs.readdirSync(path.join(home, '.claude/projects')).find(d => fs.existsSync(path.join(home, '.claude/projects', d, me.session + '.jsonl'))), me.session + '.jsonl'), 'utf8')
+    .split('\n').filter(Boolean).map(JSON.parse).filter(x => x.type === 'user' && !x.isMeta && JSON.stringify(x.message.content).includes(text)).length
+  for (const [name, between] of Object.entries({
+    looked: async me => { await me.act('open'); return me },
+    reopened: async me => { await me.s.close(); const back = await session('looked-reopened'); await back.act('open'); return back },
+    // The next words take them along, so sending them again adds nothing.
+    other: async me => { assert.deepEqual(await me.say('Something else'), { ok: true }); await me.idle(); return me },
+  })) {
+    let me = await session(name === 'reopened' ? 'looked-reopened' : 'looked-' + name)
+    await me.act('project')
+    await me.say('Hello')
+    await me.idle()
+    me.crew.deaf = true
+    assert.deepEqual(await me.say('Add a reminder'), { refused: 'record' })
+    me.crew.deaf = false
+    me = await between(me)
+    assert.deepEqual(await me.say('Add a reminder'), { ok: true })
+    await me.idle()
+    assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 1, name)
+    assert.equal(me.order().filter(i => i.text === 'Add a reminder').length, 1, name)
+    assert.ok(!me.page().items.some(i => i.unsent), name)
+    me.session = JSON.parse(fs.readFileSync(path.join(me.dir, 'first-mate.own.json'))).session
+    assert.equal(had('Add a reminder')(me), 1, name)
+    // The same words another day are another message.
+    await me.say('Hello')
+    await me.idle()
+    await me.say('Add a reminder')
+    await me.idle()
+    assert.equal(me.crew.messages.filter(m => m.body === 'Add a reminder').length, 2, name)
+  }
+})
+
+test('a reply the app closed on is kept, in its place, whatever the words around it', { timeout: 60_000 }, async () => {
+  const me = await session('newline')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  me.crew.mute = true
+  await me.say('Hello\n') // the same words, but for the end
+  await me.idle()
+  await me.until('it to say so', p => p.items.some(i => i.unrecorded))
+  await me.s.close()
+  // Even if the app stopped before it wrote down that it owed it.
+  const file = path.join(me.dir, 'first-mate.own.json')
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file)), owed: [] }))
+  me.crew.mute = false
+  const back = await session('newline')
+  await back.read()
+  await back.until('it to be kept', p => p.items.length === 4 && !p.items.some(i => i.unrecorded))
+  assert.deepEqual(back.order().map(i => i.kind), ['you', 'role', 'you', 'role'])
+  assert.deepEqual(back.crew.messages.map(m => m.from), ['owner', 'role', 'owner', 'role'])
+})
+
+test('a reply the Engine didn’t keep outlives a new conversation, and stays before it', { timeout: 60_000 }, async () => {
+  const me = await session('owed')
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  me.crew.mute = true
+  await me.say('Hello again')
+  await me.idle()
+  await me.until('it to say so', p => p.items.some(i => i.unrecorded))
+  await me.act('new')
+  await me.s.close()
+  me.crew.mute = false
+  const kinds = s => s.order().map(i => i.event ?? i.text)
+  const want = ['Hello', 'You said **Hello**', 'Hello again', 'You said **Hello again**', 'new']
+  let back = await session('owed')
+  await back.read()
+  await back.until('it to be kept', p => p.items.some(i => i.text === want[3]) && !p.items.some(i => i.unrecorded))
+  assert.deepEqual(kinds(back), want)
+  assert.deepEqual(back.crew.messages.map(m => m.body), want.slice(0, 4))
+  await back.s.close()
+  back = await session('owed')
+  await back.read()
+  assert.deepEqual(kinds(back), want)
+  assert.equal(back.crew.messages.length, 4)
+})
+
 test('words longer than one Engine message are one message here', { timeout: 60_000 }, async () => {
   const me = await session('long'), text = 'A line of words.\n\n'.repeat(600).trim()
   await me.act('project')
@@ -323,6 +403,16 @@ test('words Claude Code never had say so, and go with the next message', { timeo
   assert.ok(!me.page().items.some(i => i.unsent))
   if (!real) assert.match(me.last(), /haven’t seen it.\]\nUse the blue one\n\n\[The owner now says:\]\nHello/)
   assert.ok(me.crew.messages.filter(m => m.from === 'owner').every(m => m.states[0].read_at))
+  // Even when the Engine never heard that it had them.
+  me.crew.unseen = true
+  await me.crew.engine.tell('first-mate', 'elsewhere-2', 'And a red one')
+  await me.act('open')
+  await me.say('Hello again')
+  await me.idle()
+  await me.s.close()
+  const back = await session('unread')
+  await back.read()
+  assert.ok(!back.page().items.some(i => i.unsent))
 })
 
 test('the role is asked for at a press, once, and nothing of Claude Code runs without it', { timeout: 60_000 }, async () => {

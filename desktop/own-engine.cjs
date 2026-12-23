@@ -71,7 +71,8 @@ function engine({ cli, home, native, submit }) {
       const once = () => post(body, `${id}-${n + 1}`, messages[0])
       let out = await once()
       if (out.state === 'unknown') out = await once()
-      if (out.state !== 'posted') return { state: out.state, code: out.code }
+      // With its first part kept, the rest may only follow under the same keys.
+      if (out.state !== 'posted') return { state: messages.length ? 'unknown' : out.state, code: out.code }
       messages.push(out.message)
       ;({ thread, seq } = out)
     }
