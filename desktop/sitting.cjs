@@ -129,6 +129,9 @@ function call(binding, op, input, key) {
   })
 }
 
+// How often a stale answer that was sent is looked up, once for each refresh that reached the Engine.
+const LOOKUPS = 10
+
 // What the owner may say. Everything else about the record comes from the host.
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
@@ -149,18 +152,21 @@ function open(binding, { read, changed }) {
     records.writeJson(file, { version: 1, actions })
   }
   // An action that was being sent when the app stopped has an unknown outcome.
-  // One already recorded, refused or stale was shown; it is not kept.
+  // One already recorded, refused or stale was shown; it is not kept, unless it was sent
+  // and a newer answer to the same question, still to go, must look it up first.
   let actions = []
   try {
     const stored = records.readJson(file)
     need(stored.version === 1 && Array.isArray(stored.actions))
-    actions = stored.actions.filter(a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state))
+    const kept = a => ['sending', 'unknown', 'held', 'unchecked'].includes(a.state)
+    actions = stored.actions.filter(a => kept(a) || (a.state === 'stale' && a.tried && stored.actions.some(b => b.target === a.target && kept(b))))
       .map(a => ({ ...a, input: permitted(a.input), state: a.state === 'sending' ? 'unknown' : a.state,
         // A send-back names its handback. An accept written down before the shown handback was kept has none, so it can only be stale.
         ...(a.input?.kind === 'return' ? { handback: a.input.body.handback } : {}) }))
   } catch (e) { if (e.code !== 'ENOENT') throw e }
   save(actions)
-  let busy = Promise.resolve()
+  let busy = Promise.resolve(), looking
+  const looked = new WeakMap()
 
   const update = (action, change) => {
     Object.assign(action, change, { at: new Date().toISOString() })
@@ -203,8 +209,25 @@ function open(binding, { read, changed }) {
     return found
   }
 
+  // A stale answer reached the journal after all. A newer one to the same question then comes second.
+  function landed(action, entry) {
+    update(action, { state: 'recorded', reason: undefined, entry: entry.id, seq: entry.seq })
+    for (const a of actions.filter(x => x !== action && x.target === action.target && x.state === 'stale')) update(a, { reason: 'earlier_recorded' })
+  }
+
+  // A stale answer that was sent may still reach the journal late. It is only looked up, never
+  // sent again, and only so often. It waits outside the queue, so it never holds up a press.
+  async function look() {
+    for (const a of actions.filter(x => x.state === 'stale' && x.tried && (looked.get(x) ?? 0) < LOOKUPS)) {
+      looked.set(a, (looked.get(a) ?? 0) + 1)
+      const entry = await reconcile(a).catch(() => undefined)
+      if (entry && actions.includes(a)) landed(a, entry)
+    }
+  }
+
   // Sends one action, after a fresh check that it is still wanted. A held or
-  // unknown action is first looked up by its key, so nothing is recorded twice.
+  // unknown action is first looked up by its key, so nothing is recorded twice. So is
+  // an earlier answer to the same question that was sent and then found stale.
   async function deliver(action) {
     const before = action.state
     let sent = false
@@ -212,6 +235,12 @@ function open(binding, { read, changed }) {
       if (action.tried) {
         const found = await reconcile(action)
         if (found) return update(action, { state: 'recorded', entry: found.id, seq: found.seq })
+      }
+      for (const a of actions.filter(x => x !== action && x.target === action.target && x.tried)) {
+        const found = await reconcile(a)
+        if (!found) continue
+        landed(a, found)
+        return update(action, { state: 'stale', reason: 'earlier_recorded' })
       }
       const { waits, reason } = await current(action)
       if (!waits) return update(action, { state: 'stale', reason })
@@ -229,8 +258,9 @@ function open(binding, { read, changed }) {
       if (e instanceof Offline) update(action, { state: 'held' })
       // Answered elsewhere between the check and the send: the Engine's own check says so.
       // A return also meets an acceptance, or a corrected handback, recorded in between.
+      // Refused, it can't reach the journal late, so it no longer counts as sent.
       else if (e instanceof Refusal && (e.code === 'already_superseded' || (action.input.kind === 'return' &&
-        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) update(action, { state: 'stale' })
+        (e.code === 'already_accepted' || (e.code === 'bad_input' && e.field === 'body.handback'))))) update(action, { state: 'stale', tried: undefined })
       else if (e instanceof Refusal) update(action, { state: 'refused', reason: e.code })
       else update(action, { state: 'unknown' })
     }
@@ -276,7 +306,8 @@ function open(binding, { read, changed }) {
       }
       permitted(input)
       // Written down, with its key, before anything is sent.
-      actions = actions.filter(a => a.target !== r.target)
+      // An earlier answer that was sent stays, to be looked up before this one goes.
+      actions = actions.filter(a => a.target !== r.target || (r.action === 'answer' && a.state === 'stale' && a.tried))
       const action = { key: 'desktop-' + randomUUID(), target: r.target, input, state: 'sending', at: new Date().toISOString(),
         ...(shown ? { shown } : {}), ...(handback ? { handback } : {}) }
       actions.push(action)
@@ -287,17 +318,13 @@ function open(binding, { read, changed }) {
     },
     // Held, unknown and unchecked actions go again once the Engine answers, each looked up first.
     // One whose journal is too long to check never can be, so it isn't.
-    // A stale one that was sent may still reach the journal late. It is only looked up, never sent again.
     resume() {
-      return serial(async () => {
+      const sent = serial(async () => {
         for (const a of actions.filter(x => ['held', 'unknown', 'unchecked'].includes(x.state) && !x.final)) await deliver(a)
-        for (const a of actions.filter(x => x.state === 'stale' && x.tried)) {
-          const found = await reconcile(a).catch(() => undefined)
-          if (found) update(a, { state: 'recorded', reason: undefined, entry: found.id, seq: found.seq })
-        }
       })
+      return looking ??= sent.then(look).finally(() => { looking = undefined })
     },
-    idle: () => busy,
+    idle: () => Promise.all([busy, looking]),
     // What the renderer shows, for one Voyage.
     view(voyage) {
       return Object.fromEntries(actions.filter(a => a.input.voyage === voyage).map(a => [a.target, {

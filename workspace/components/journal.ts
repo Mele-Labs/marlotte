@@ -711,11 +711,14 @@ const planNote = (p?: AskedPlan) => !p || p.current ? '' : p.missing ? 'Its plan
 const askedPlan = (v: Ready, entry: string) => v.decisions.find(d => d.entry === entry)?.plan ?? v.decided.find(d => d.asked === entry)?.plan
 // A question whose plan is no longer in force is still open, but the owner can't answer it here.
 const outrun = (v: Ready, d: Decision) => !!v.sitting && d.plan?.current === false
+// Pressed, but not recorded, and open to answer again: refused, or outrun by a plan while its own is now back in force.
+const reopened = (d: Decision, p: Sitting) => p.state === 'refused' ||
+  (p.state === 'stale' && planStale.has(p.reason ?? '') && d.plan?.current === true)
 
 // What became of an answer. Recorded is all it ever says: a record starts,
 // stops and verifies nothing. `quote` is off when a checked option already shows it.
 // `newer` is an accept or send-back pressed for a handback that a newer one has replaced.
-// `again` is an accept never sent whose handback still waits on the owner.
+// `again` is an accept never sent whose handback still waits on the owner, or an answer whose plan is back in force.
 // Only a recorded accept or send-back is labelled as one; until then the words are just quoted.
 function outcome(p: Sitting, key: string, quote = true, newer = false, again = false): string {
   const said = '“' + e(p.said) + '”'
@@ -729,7 +732,8 @@ function outcome(p: Sitting, key: string, quote = true, newer = false, again = f
     recorded: '<strong>Recorded.</strong>' + (back ? ' This doesn’t start the work again.' : ''),
     refused: '<strong>Not recorded.</strong> The Engine refused it' + (refusal.get(p.reason ?? '') ?? '.'),
     stale: '<strong>Not recorded.</strong> ' + (newer ? 'A newer result arrived first.'
-      : again ? 'Accept it again if you still mean it.'
+      : again ? accept ? 'Accept it again if you still mean it.' : 'The plan this question names is in force again, so you can still answer.'
+      : p.reason === 'earlier_recorded' ? 'Your earlier answer was recorded first.'
       : planStale.get(p.reason ?? '')
       ?? (accept || back ? 'This was already accepted or sent back, or is no longer open.' : 'This was already answered elsewhere.')),
   }[p.state]
@@ -754,7 +758,7 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // answer, beside the press it answers. Form and options are named by the question.
 function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   const id = e(d.entry)
-  // Refused, the form opens again with the option that was sent still chosen.
+  // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
   const chosen = mine ? d.options.indexOf(mine.said) : -1
   const options = d.options.map((o, i) => open
     ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
@@ -764,8 +768,8 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
-    <textarea id="answer-${id}-text" rows="2" data-draft></textarea>
-    ${mine ? outcome(mine, d.entry, chosen < 0) : ''}
+    <textarea id="answer-${id}-text" rows="2" data-draft>${mine?.state === 'stale' && chosen < 0 ? e(mine.said) : ''}</textarea>
+    ${mine ? outcome(mine, d.entry, chosen < 0, false, true) : ''}
     <button type="button" data-sitting="${id}" data-sitting-action="answer" aria-keyshortcuts="Meta+Enter">${recordLabel}</button>
   </form>`
 }
@@ -977,7 +981,7 @@ export function oldestFirst<T extends { seq?: number; at?: string }>(list: T[]):
 type Ready = Extract<JournalView, { state: 'ready' }>
 type Need = { seq?: number; at?: string } & ({ decision: Decision } | { step: Step; n: number; a: Assignment; mine?: Sitting; earlier: boolean })
 function needs(v: Ready): { open: Need[]; settled: Need[] } {
-  const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting || !v.sitting[d.entry] || v.sitting[d.entry].state === 'refused')
+  const isOpen = (d: Decision) => !outrun(v, d) && (!v.sitting?.[d.entry] || reopened(d, v.sitting[d.entry]))
   const open: Need[] = [], settled: Need[] = []
   for (const d of v.decisions.filter(yours)) (isOpen(d) ? open : settled).push({ seq: d.seq, at: d.at, decision: d })
   v.steps.forEach((step, n) => {
@@ -1030,7 +1034,7 @@ function sittingRows(v: Ready): SittingRow[] {
       : p.state === 'held' || (p.state === 'unchecked' && !p.final) ? 'held'
       : p.state === 'refused' || p.state === 'unchecked' || planStale.has(p.reason ?? '') ? 'refused' : undefined
     // Refused, it is open again. Unchecked for good, it is listed as not recorded, and can't be sent again.
-    return state ? [{ d, state, open: !outrun(v, d) && (!p || p.state === 'refused') }] : []
+    return state ? [{ d, state, open: !outrun(v, d) && (!p || reopened(d, p)) }] : []
   })
 }
 
@@ -1121,10 +1125,10 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const id = e(d.entry)
   const asks = !!v.sitting && yours(d)
   const plan = askedPlan(v, entry), past = outrun(v, d) && (!p || p.state === 'refused')
-  const outran = past || planStale.has(p?.reason ?? '')
-  const open = asks && !!listed && !past && (!p || p.state === 'refused')
-  // Open under Needs you is open here: still waiting, or refused and open again; read only, anything waiting.
-  const pending = yours(d) && !!listed && !past && (!p || p.state === 'refused')
+  const free = !p || reopened(d, p), outran = past || (!free && planStale.has(p?.reason ?? ''))
+  const open = asks && !!listed && !past && free
+  // Open under Needs you is open here: still waiting, or not recorded and open again; read only, anything waiting.
+  const pending = yours(d) && !!listed && !past && free
   const talked = pending ? cardTalk(subject({ seq: d.seq, at: d.at, decision: d }, shared, v.voyage.slug), talk, 'q-' + d.entry) : ''
   return `<article data-decision="${id}" data-sitting-card aria-labelledby="q-${id}">
     <h2 id="q-${id}" tabindex="-1">${e(d.question)}</h2>

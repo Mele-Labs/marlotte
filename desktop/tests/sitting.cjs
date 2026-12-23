@@ -23,7 +23,7 @@ after(() => fs.rmSync(base, { recursive: true, force: true }))
 const out = join(base, 'out')
 execFileSync('tsc', ['--strict', '--target', 'es2022', '--module', 'commonjs', '--skipLibCheck',
   '--outDir', out, 'workspace/components/journal.ts'], { cwd: join(__dirname, '../..'), stdio: 'inherit' })
-const { journalHTML, journalStatus, clock, sittingCount, sittingHTML, stepHTML } = require(join(out, 'components/journal.js'))
+const { journalHTML, journalStatus, clock, sittingCount, sittingNext, sittingHTML, stepHTML } = require(join(out, 'components/journal.js'))
 // What the owner sees across the Voyage's views: the overview, the Sitting with its
 // card for each decision, and each step, where a handback is judged.
 // Every page the owner can reach: the overview, the Sitting on each decision listed or answered
@@ -60,6 +60,11 @@ if (mode === 'long' && op === 'voyage.entries' && input.key === undefined) {
   const page = Buffer.from(JSON.stringify({ ok: true, result: { entries, next_after: from + input.limit }, receipt: { id: 'r', op, v: Number(flag('--op-version')), caller: { kind, id, via: 'socket' }, at: 'now', outcome: 'ok' } }) + '\\n')
   for (let o = 0; o < page.length;) try { o += fs.writeSync(1, page, o) } catch (e) { if (e.code !== 'EAGAIN') throw e }
   process.exit(0)
+}
+// A lookup by key that doesn't answer until the test says so.
+if (mode === 'slow-lookup' && op === 'voyage.entries' && input.key !== undefined) {
+  fs.writeFileSync(join(home, 'waiting'), '')
+  for (let i = 0; i < 400 && !fs.existsSync(join(home, 'go')); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
 }
 const data = JSON.parse(fs.readFileSync(join(home, 'fixture.json'), 'utf8'))
 // Left unpinned, a call gets the newest version, as the Engine in review would give.
@@ -1335,6 +1340,153 @@ test('a stale answer whose record appears late becomes recorded, looked up and n
   assert.equal(p.reason, undefined)
   assert.equal(s.records().length, 1, 'Sent once, before it was stale')
   assert.match(card(h, asked.id), /<strong>Recorded\.<\/strong>/)
+})
+
+// A plan back in force once the one that replaced it is superseded by an older revision.
+const restore = s => edit(s, (_, all) => {
+  const newer = all.filter(x => x.kind === 'plan').at(-1)
+  all.push(e('build-marlotte', 'plan', { ...newer.body, revision: 0 }, { id: 've_older_' + newer.id, seq: newer.seq + 1, supersedes: newer.id }))
+})
+// Sends an answer whose record isn't there yet when it is looked up, and replaces its plan.
+// Gives back what puts the record in the journal, as a late commit would.
+async function sentThenOutrun(s, h, asked, answer) {
+  s.mode('lost')
+  await h.act({ action: 'answer', target: asked.id, answer })
+  await h.port.sitting.idle()
+  let recorded, entry
+  edit(s, data => {
+    recorded = data.recorded
+    entry = data.entries['build-marlotte'].find(x => x.supersedes === asked.id)
+    data.recorded = []
+    data.entries['build-marlotte'] = data.entries['build-marlotte'].filter(x => x !== entry)
+    data.briefs['build-marlotte'].decisions.push({ entry: asked.id, question: asked.body.question, waiting_on: 'owner' })
+  })
+  replan(s)
+  s.mode('')
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].state, 'stale')
+  return () => edit(s, data => {
+    data.recorded.push(...recorded)
+    data.entries['build-marlotte'].push({ ...entry, seq: 900 })
+    data.briefs['build-marlotte'].decisions = data.briefs['build-marlotte'].decisions.filter(d => d.entry !== asked.id)
+  })
+}
+const lookups = s => s.calls().filter(c => c.op === 'voyage.entries' && c.input.key !== undefined)
+
+test('a question whose plan is in force again can be answered again, with the owner\'s words, and sends nothing until pressed', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  const waiting = sittingCount(h.read())
+  replan(s)
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve, but <rename> it' })
+  await h.settle()
+  assert.equal(h.read().sitting[asked.id].reason, 'plan_replaced')
+  assert.equal(sittingCount(h.read()), waiting - 1)
+  restore(s)
+  await h.settle()
+  await h.settle()
+  nothing(s)
+  const v = h.read(), html = card(h, asked.id)
+  assert.equal(v.decisions.find(d => d.entry === asked.id).plan.current, true)
+  assert.match(html, /<form data-answer/)
+  assert.match(html, /<textarea[^>]*>Approve, but &lt;rename&gt; it<\/textarea>/)
+  assert.match(html, /<strong>Not recorded\.<\/strong> The plan this question names is in force again, so you can still answer\./)
+  assert.match(html, /data-sitting-action="answer"/)
+  assert.match(html, /data-asserted/)
+  assert.doesNotMatch(html, /The plan changed|See the current plan/)
+  // The count, the Sitting's list and Needs you agree that it is open.
+  assert.equal(sittingCount(v), waiting)
+  assert.match(sittingHTML(v, s.open.id), new RegExp(`data-choose="${asked.id}"`))
+  assert.equal(sittingNext({ ...v, decisions: v.decisions.filter(d => d.entry === asked.id) }), asked.id)
+  assert.doesNotMatch(journalHTML(v), /Approve this plan\? <span>· Not recorded/)
+  await h.act({ action: 'answer', target: asked.id, answer: 'Approve' })
+  await h.settle()
+  assert.equal(s.records().length, 1)
+  assert.equal(s.records()[0].input.body.resolution, 'Approve')
+  assert.equal(h.read().sitting[asked.id].state, 'recorded')
+})
+
+test('an earlier answer that was sent is looked up before a new one goes, so only one is ever recorded', async () => {
+  for (const landed of [true, false]) {
+    const s = setup(), asked = approval(s)
+    const h = await host(s)
+    const land = await sentThenOutrun(s, h, asked, 'Approve')
+    restore(s)
+    await h.settle()
+    assert.match(card(h, asked.id), /<form data-answer/)
+    const [first] = s.records()
+    if (landed) land()
+    const before = s.calls().length
+    await h.act({ action: 'answer', target: asked.id, answer: 'Wait' })
+    await h.settle()
+    const since = s.calls().slice(before)
+    const looked = since.findIndex(c => c.input.key === first.key), sent = since.findIndex(c => c.op === 'voyage.record')
+    assert.ok(looked >= 0, 'The earlier key was looked up')
+    const p = h.read().sitting[asked.id]
+    assert.equal(p.said, 'Wait')
+    if (landed) {
+      assert.equal(sent, -1, 'The new answer was never sent')
+      assert.deepEqual({ state: p.state, reason: p.reason }, { state: 'stale', reason: 'earlier_recorded' })
+      assert.match(card(h, asked.id), /<strong>Not recorded\.<\/strong> Your earlier answer was recorded first\.[\s\S]*“Wait”/)
+    } else {
+      assert.ok(looked < sent, 'Looked up before the new one was sent')
+      assert.equal(p.state, 'recorded')
+    }
+    assert.equal(JSON.parse(fs.readFileSync(join(s.home, 'fixture.json'), 'utf8')).recorded.length, 1)
+  }
+})
+
+test('a new answer held while the Engine is away still looks the earlier one up after a restart', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  const land = await sentThenOutrun(s, h, asked, 'Approve')
+  restore(s)
+  await h.settle()
+  s.mode('down')
+  await h.act({ action: 'answer', target: asked.id, answer: 'Wait' })
+  await h.port.sitting.idle()
+  assert.equal(h.read().sitting[asked.id].state, 'held')
+  await h.port.close()
+  land()
+  s.mode('')
+  const again = await host(s)
+  await again.settle()
+  assert.equal(s.records().length, 1, 'Only the first was ever sent')
+  assert.equal(again.read().sitting[asked.id].reason, 'earlier_recorded')
+})
+
+test('a stale answer the Engine refused is never looked up, and one that may still land only ten times', async () => {
+  const s = setup()
+  const h = await host(s)
+  s.mode('superseded')
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await h.settle()
+  assert.equal(h.read().sitting[s.open.id].state, 'stale')
+  await h.settle()
+  assert.equal(lookups(s).length, 0)
+  const t = setup(), asked = approval(t), k = await host(t)
+  await sentThenOutrun(t, k, asked, 'Approve')
+  const before = lookups(t).length
+  for (let i = 0; i < 15; i++) await k.port.sitting.resume()
+  // One was made as it went stale, after the look before the send.
+  assert.equal(lookups(t).length - before, 9)
+  assert.equal(t.records().length, 1)
+})
+
+test('a slow lookup of a stale answer doesn\'t hold up a new press', async () => {
+  const s = setup(), asked = approval(s)
+  const h = await host(s)
+  await sentThenOutrun(s, h, asked, 'Approve')
+  // The lookup of the stale key waits until the test lets it go.
+  s.mode('slow-lookup')
+  void h.port.sitting.resume()
+  const reached = async (what, ok) => { for (let i = 0; i < 200 && !ok(); i++) await new Promise(r => setTimeout(r, 20)); assert.ok(ok(), what) }
+  await reached('The lookup started', () => fs.existsSync(join(s.home, 'waiting')))
+  await h.act({ action: 'answer', target: s.open.id, answer: 'Marlotte' })
+  await reached('The new answer was recorded while the lookup waited', () => h.read().sitting[s.open.id]?.state === 'recorded')
+  assert.ok(!fs.existsSync(join(s.home, 'go')))
+  fs.writeFileSync(join(s.home, 'go'), '')
+  await h.port.sitting.idle()
 })
 
 test('an answer never sent is not looked up once it is stale', async () => {
