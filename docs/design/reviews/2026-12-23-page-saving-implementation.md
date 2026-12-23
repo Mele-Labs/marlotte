@@ -1,0 +1,57 @@
+# Reviews: Pages that save by themselves, implementation
+
+| | |
+|---|---|
+| Date | 2026-12-23 |
+| Stage | `implementation` |
+| Owning Job | The desktop/page-saving builder |
+| Build | `desktop/page-saving` at `b9c429f2` |
+| Reviewer | Two independent reviewers, one for UX and one for code and security. The builder filed this record from First mate's summary and the security reviewer's attack script, not from the full reports. Only the first finding's severity is the reviewer's |
+| Input | First mate's brief, outside the repository |
+
+## Summary
+
+No words were lost and no version was overwritten. Notices that came by themselves moved the text he was writing. The checks on what may be saved without a press were long, and a script could still get past them.
+
+## Verdict
+
+Changes asked for, all listed below. First mate chose the security reviewer's simpler rule for saving without a press.
+
+## Findings
+
+| Finding | Severity | Issue | Correction |
+|---|---|---|---|
+| UXR-20261223-page-saving-1 | Major | On a short Page each failed save pushes the text down, 33 px at 1440 and 53 px at 390, and his next key pulls it back. A conflict and ⌘S on an untitled Page move it too | Nothing automatic moves the text |
+| UXR-20261223-page-saving-2 | Minor | An untitled draft opened again and then titled shows Save for 10 seconds, then saves itself | Hide Save |
+| UXR-20261223-page-saving-3 | Major | About 240 lines check that he wrote what is saved. A script gets past them in several ways, and before this change could already do worse by relabeling a button | Let a real edit permit one save of exactly what the editor shows, and claim no more than that |
+| UXR-20261223-page-saving-4 | Major | A script that uses up the rate makes his draft say it couldn't be kept | Never say so of a draft that is kept |
+| UXR-20261223-page-saving-5 | Minor | Typing in a draft from an earlier run still leaves it needing a press | Save the whole Page as shown, and say so where a press is needed |
+| UXR-20261223-page-saving-6 | Minor | Six picture parts of `pages-press.cjs` expect a draft that now saves. No check was found for the order `rescue()` keeps | Correct the parts, and name the check |
+
+## What a script in the page can still do
+
+This is the one list of what is accepted. A save by itself needs a real edit in the only editor on screen, and is of exactly what that editor shows. It does not show that he wrote it. So a script that is already running in the page can have these saved:
+
+- Words it put in the editor, or a box it ticked, or a line whose kind it changed, with his next edit. It can also move his selection first, or swap what he pastes or drags in.
+- The same in another Page, if it makes the editor name that Page, its current revision and its paragraphs.
+- What he types somewhere else, if it makes that place the only editor on screen. An editor made see-through counts as on screen.
+- Anything at all, with one press anywhere, if it puts a Save button under the pointer. This was so before Pages saved by themselves.
+
+Each needs a press or an edit of his, one for each save, and saves without a press are held to six at once and then one in ten seconds. Each adds a version. None replaces one, and none goes over a version saved elsewhere unless a press is stolen.
+
+These are refused, and `attack` in `workspace/tools/pages-press.cjs` holds them: a Page only opened; an edit, press or paste that a script made; other words, title, Page, revision, draft or paragraph ids than the editor shows, control characters and lookalike letters included; a second save from one edit; a hidden editor or a second one; a choice between two versions.
+
+## Not tested
+
+Real macOS dictation and Writing Tools, VoiceOver, and the packaged app. The corrections have had no second review.
+
+## Resolution
+
+All six are corrected on `desktop/page-saving`, in the commit that adds this record.
+
+1. A notice stands at the foot of the view, over room that is always there. `still` in `pages-press.cjs` measures the text through eight notices at 1440 and 390, on a short Page and at the end of a long one.
+2. Once he edits a draft it saves by itself, so Save is hidden. `words from before` holds it.
+3. The rule above replaced the checks.
+4. A draft that something else saved or dropped gets a name of its own and is kept.
+5. A draft he has only opened says "Draft on this Mac. Press Save to save this Page."
+6. The parts are corrected. `never apart from the screen` moves a block on screen and checks it stays where it shows.

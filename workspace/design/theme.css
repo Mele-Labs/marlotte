@@ -3515,9 +3515,22 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages [data-page-editor]:has([data-page-text]) { flex:1 0 auto; display:flex; flex-direction:column; }
 .development .pages [data-page-text] { flex:1 0 auto; margin-inline:calc(-1 * var(--desk-pad)); padding-inline:var(--desk-pad) var(--page-side); }
 .development .pages [data-page-editor]:has([data-page-text]) > :not([data-page-text]) { max-width:var(--desk-width); }
-/* A notice stays in view above the writing, with what to do about it. */
-.development .pages [data-page-editor]:has([data-page-text]) > [data-pages-bar]:has([data-long]) { position:sticky; top:calc(-1 * var(--desk-top)); z-index:1; max-width:none; margin-inline:calc(-1 * var(--desk-pad)); padding:var(--talk-space-4) var(--page-side) var(--talk-space-4) var(--desk-pad); background:var(--canvas); border-bottom:var(--talk-rule) solid var(--divider); }
-@media (max-height: 36em) { .development .pages [data-page-editor]:has([data-page-text]) > [data-pages-bar]:has([data-long]) { top:calc(-1 * var(--talk-space-6)); } }
+/* How a Page stands is beside the way back. A notice stands at the foot of the view, with what to do about it. Neither moves the text:
+   the room a notice takes is always there below it, and the line being written is kept above that. */
+.development main { --note-room:4em; }
+.development main:has(> .pages:not([hidden]) [data-page-text]) { scroll-padding-bottom:var(--note-room); }
+.development .pages [data-page-text] { padding-bottom:var(--note-room); }
+.development .pages [data-page-editor] { position:relative; }
+.development .pages [data-pages-bar] > [data-page-state] { display:contents; }
+.development .pages :not([data-pages-bar]) > [data-page-state] { position:absolute; inset:0 0 auto; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:0 var(--talk-space-8); min-height:var(--desk-target); pointer-events:none; }
+.development .pages [data-page-state] button { pointer-events:auto; }
+.development .pages [data-page-state] [role=status] { margin:0; }
+.development .pages [data-page-editor] > div:not([data-pages-bar]):has(> [data-page-state] > [data-long]) { position:sticky; bottom:0; z-index:1; max-width:none; }
+.development .pages :not([data-pages-bar]) > [data-page-state]:has([data-long]) { inset:auto calc(-1 * var(--desk-pad)) 0; padding:var(--talk-space-8) var(--page-side) var(--talk-space-8) var(--desk-pad); background:var(--canvas); border-top:var(--talk-rule) solid var(--divider); pointer-events:auto; }
+.development .pages :not([data-pages-bar]) > [data-page-state] [data-long] { flex:1 1 20em; }
+.development .pages :not([data-pages-bar]) > [data-page-state] [data-draft-does] { display:flex; flex:0 1 auto; flex-wrap:wrap; justify-content:flex-end; gap:0 var(--talk-space-8); min-height:var(--desk-target); }
+/* The question opens above, so the buttons at the foot stay where they were pressed. */
+.development .pages :not([data-pages-bar]) > [data-page-state] > [data-ask] { order:-1; }
 .development .pages button { min-height:var(--desk-target); padding-inline:var(--talk-space-8); border-radius:var(--r-md); color:var(--ink-2); }
 .development .pages button:hover { color:var(--ink); background:var(--selection); }
 .development .pages button:is([data-new-page],[data-again],[data-use-saved]) { color:var(--primary); }
@@ -3530,13 +3543,15 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages [role=status][data-unsaved]:not([data-long]) { font-weight:600; }
 .development .pages [data-unsaved]::before { content:'●' / ''; color:var(--primary); margin-right:var(--talk-space-4); }
 .development .pages [data-trouble]::before { color:var(--attention); }
-.development .pages [role=status][data-long] { order:1; flex-basis:100%; text-align:left; }
-.development .pages [data-pages-bar]:has([data-long]) [data-back] { margin-right:auto; }
-/* Too narrow for the bar on one line: where the text stands gets its own, whatever it says. */
-@container (max-width: 25.5em) {
-  .development .pages [data-back] { margin-right:auto; }
-  .development .pages [data-back] ~ [role=status] { order:1; flex-basis:100%; min-height:1lh; text-align:left; }
+.development .pages [data-pages-bar] [role=status][data-long] { order:1; flex-basis:100%; text-align:left; }
+/* Too narrow for all of it on one line: how the Page stands gets its own, whether or not it has anything to say. */
+@container (max-width: 36em) {
+  .development .pages [data-page-editor] > [data-pages-bar]:not(:has([data-page-state]))::after { content:''; order:1; flex-basis:100%; height:1lh; }
+  .development .pages :not([data-pages-bar]) > [data-page-state] [role=status]:not([data-long]) { order:1; flex-basis:100%; }
+  .development .pages :not([data-pages-bar]) > [data-page-state] [data-long] { font:var(--desk-label); font-weight:400; line-height:1.35; }
+  .development .pages [data-pages-bar] [data-back] { margin-right:auto; }
 }
+@media (max-width: 42em) { .development main { --note-room:9em; } }
 .development .pages [data-back] { display:inline-flex; align-items:center; gap:var(--talk-space-4); }
 .development .pages :is([data-new-page],[data-draft-does] > [data-page-save]) { margin-right:calc(-1 * var(--talk-space-8)); }
 .development .pages :is([data-back],[data-again],article > button) { margin-left:calc(-1 * var(--talk-space-8)); }

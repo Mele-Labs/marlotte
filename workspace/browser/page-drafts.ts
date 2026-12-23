@@ -172,7 +172,7 @@ type Writing = Editing & {
   // How many saves in a row have failed, and when the next may go.
   misses: number
   after: number
-  // It has words that only a press of Save may send.
+  // It has words from before, which only an edit or a press of Save may send.
   asks?: boolean
   // He is being asked whether to discard it.
   asking?: boolean
@@ -332,7 +332,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   const keep = (w: Writing) => (keeping = keeping.then(async () => {
     const text = textOf(w)
     if (w.kept !== text && (dirty(w) || w.kept !== undefined)) {
-      const said = await port.keep(sent(w)).catch(() => undefined)
+      let said = await port.keep(sent(w)).catch(() => undefined)
+      // Something else has saved or dropped the draft of that name, so these words get their own.
+      if (said?.state === 'stale' && !w.sending && !w.tidying) {
+        renew(w)
+        said = await port.keep(sent(w)).catch(() => undefined)
+      }
       if (said?.state === 'kept') {
         w.kept = text
         w.filed = true
@@ -420,6 +425,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   // Takes up the saves that something else stopped.
   const again = (w: Writing) => { if (ready(w) && !w.asks) arm(w, KEEP) }
   function written(w: Writing) {
+    // An edit is what lets a save go by itself.
+    w.asks = false
     w.since ??= Date.now()
     arm(w, Math.min(PAUSE, w.since + LONGEST - Date.now()))
   }
@@ -541,6 +548,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   const busy = (w: Writing) => !!w.sending && !!w.pressed
   // Something stands between his words and the Engine that waiting won't settle, or hasn't yet.
   const trouble = (w: Writing) => w.failed || w.pending || !!w.old || missed(w) || !!w.gone || !!w.conflict || over(w)
+  const asks = (w: Writing) => dirty(w) && !!w.asks && onMac(w) && !untitled(w) && !trouble(w)
   function standing(w: Writing) {
     if (busy(w)) return 'Saving…'
     if (w.failed) return 'Not saved, and Marlotte couldn’t keep a draft on this Mac. Copy your text before you quit.'
@@ -550,17 +558,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     if (w.conflict && steps) return 'Not saved. ' + twoVersions(w.base, w.conflict) + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (w.note) return w.note + (missed(w) && onMac(w) ? ' Your draft is safe on this Mac.' : '')
     if (over(w)) return 'This Page is too long to save. Shorten it or split it in two.' + (onMac(w) ? ' Your draft is safe on this Mac.' : '')
+    if (asks(w)) return 'Draft on this Mac. Press Save to save this Page.'
     if (dirty(w)) return !onMac(w) ? KEEPING : untitled(w) ? 'Draft on this Mac until it has a title' : 'Draft on this Mac'
     return w.page ? 'Saved' : ''
   }
-  // A notice stays at the top of the view, wherever in the Page the owner is. The line being
-  // written is kept out from under it.
-  function makeRoom() {
-    const bar = pane.querySelector<HTMLElement>('[data-page-editor]:has([data-page-text]) > [data-pages-bar]:has([data-long])')
-    main.style.scrollPaddingTop = bar ? bar.offsetHeight + 'px' : ''
-    if (bar && document.activeElement?.matches('[data-page-text]')) steps?.reveal()
-  }
-  const barSize = new ResizeObserver(makeRoom)
   function drawPage(w: Writing, focus: boolean) {
     const compared = !!w.conflict && !!w.comparing
     if (compared && steps) w.left = { place: steps.where(), blocks: w.doc.blocks, scroll: main.scrollTop }
@@ -599,7 +600,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       }
       drop.style.visibility = 'hidden'
       w.asking = true
-      bar.append(ask)
+      ;(status.hasAttribute('data-long') && steps ? state : bar).append(ask)
       stay.focus()
       if (!w.page || w.gone) return put()
       question.textContent = LOOKING
@@ -660,10 +661,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     refreshStatus = () => {
       const said = statusOf(w)
       const calm = !status.hasAttribute('data-note') && heard !== 'Saving…'
-      const long = !busy(w) && (w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
-      // While typing, a notice says less than it did but takes the same room, so the text holds still.
-      if (!long || onMac(w)) status.style.minHeight = ''
-      else if (status.hasAttribute('data-long')) status.style.minHeight ||= status.offsetHeight + 'px'
+      // A press of Save leaves the button where it is until it is answered.
+      const long = busy(w) ? status.hasAttribute('data-long') : (asks(w) || w.failed || w.pending || !!w.old || !!w.told || missed(w) || !!w.gone || (!!w.conflict && (!!steps || !!w.note)) || over(w))
       if (status.textContent !== said) {
         // Nothing is read out while typing, nor the same news again after every pause.
         // Nor that a Page is a draft and then saved, over and over, as it is written.
@@ -673,13 +672,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         status.textContent = said
       }
       status.toggleAttribute('data-note', !busy(w) && (w.failed || w.pending || !!w.old || !!w.note || !!w.told || (!!w.conflict && !!steps) || over(w)))
-      const turned = status.hasAttribute('data-long') !== long
       status.toggleAttribute('data-long', long)
       // A draft on its way to the Engine needs nothing from him. One that can't get there does.
-      const needs = dirty(w) && !busy(w) && (trouble(w) || (!!w.asks && !untitled(w)))
+      const needs = dirty(w) && !busy(w) && (trouble(w) || asks(w))
       status.toggleAttribute('data-unsaved', needs)
       status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
+      box.dataset.page = w.page + ':' + w.base
+      steps?.name()
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'
       press.toggleAttribute('data-new', !!w.gone || !!w.conflict)
       if (w.gone || w.conflict) press.setAttribute('aria-describedby', status.id)
@@ -699,17 +699,18 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         settleAsk()
         if (held) write()
       }
-      if (turned) makeRoom()
     }
     const does = element('div')
     does.dataset.draftDoes = ''
     does.append(...(compared ? [resume] : [drop, press]))
-    bar.append(leave, status, does)
+    const state = element('div')
+    state.dataset.pageState = ''
+    state.append(status, does)
+    bar.append(leave)
+    if (compared) bar.append(state)
     // More presses where the button was leave focus on the answer.
-    bar.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
+    for (const el of [bar, state]) el.addEventListener('mousedown', (e) => { if (ask.isConnected && !(e.target as Element).closest('button')) e.preventDefault() })
     box.append(bar)
-    barSize.disconnect()
-    barSize.observe(bar)
     if (compared && w.conflict) {
       const choice = element('div')
       choice.innerHTML = conflictHTML(w.id, w.doc.title, pageParts(w.doc).map((p) => p.text), w.base, w.conflict)
@@ -757,7 +758,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         refreshStatus()
       })
       steps = own
-      box.append(title, body)
+      // After the text, where a notice stands at the foot of the view.
+      const foot = element('div')
+      foot.append(state)
+      box.append(title, body, foot)
       pane.replaceChildren(box)
       const { left } = w
       w.left = undefined

@@ -197,6 +197,14 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     }
     put(body, top)
     for (const { el, items } of lists) put(el, items)
+    name()
+  }
+  // Which saved paragraph each block is, for the host to compare before a save by itself.
+  function name() {
+    for (const b of now().blocks) {
+      const line = shown.get(b.key)?.line
+      if (line && line.dataset.paragraph !== (b.id ?? '')) line.dataset.paragraph = b.id ?? ''
+    }
   }
   function tick(key: string, words: string) {
     const box = element('input')
@@ -274,7 +282,7 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     document.getSelection()!.setBaseAndExtent(...spot(at.anchor), ...to)
     if (!still) reveal()
   }
-  // Scrolls only if the caret's line is out of view, or under what the pane keeps at its top.
+  // Scrolls only if the caret's line is out of view, or under what the pane keeps at its foot.
   function reveal() {
     const { focusNode: node, focusOffset } = document.getSelection()!
     if (!node || !body.contains(node)) return
@@ -286,9 +294,9 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     while (pane && (pane.scrollHeight <= pane.clientHeight || !/auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement
     if (!pane) return
     const view = pane.getBoundingClientRect(), room = seen.height
-    const top = view.top + (parseFloat(getComputedStyle(pane).scrollPaddingTop) || 0)
-    if (seen.top - room < top) pane.scrollTop += seen.top - room - top
-    else if (seen.bottom + room > view.bottom) pane.scrollTop += seen.bottom + room - view.bottom
+    const bottom = view.bottom - (parseFloat(getComputedStyle(pane).scrollPaddingBottom) || 0)
+    if (seen.top - room < view.top) pane.scrollTop += seen.top - room - view.top
+    else if (seen.bottom + room > bottom) pane.scrollTop += seen.bottom + room - bottom
   }
 
   // The text without what is between two points, and where that leaves the caret.
@@ -670,5 +678,5 @@ export function writer(on: Editing, changed: () => void, refused?: () => void) {
     const b = now().blocks.at(-1)!
     select(caret(b.key, b.text.length))
   }
-  return { title, body, focus, end, reveal, undo, redo, where, select, composing: () => composing }
+  return { title, body, focus, end, reveal, undo, redo, where, select, name, composing: () => composing }
 }

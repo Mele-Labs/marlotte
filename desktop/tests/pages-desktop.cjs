@@ -363,7 +363,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     const asked = words => me.evaluate(`(async () => { const p = ${JSON.stringify(log())}, own = ${JSON.stringify(words)}
       if (!own) document.execCommand('insertText', false, ' Mallory')
       return (await offlineVoyage.pages.save({ id: document.querySelector('[data-page-editor]').dataset.pageEditor, page: p.page, base: p.revision, title: p.title,
-        parts: [{ key: 'k', id: p.paragraphs[0].id, text: own || document.querySelector('[data-words]').textContent }] })).state })()`)
+        parts: [{ key: p.paragraphs[0].id, id: p.paragraphs[0].id, text: own || document.querySelector('[data-words]').textContent }] })).state })()`)
     assert.equal(await asked('Pay Mallory'), 'unsent'); assert.equal(await asked(''), 'unsent')
     await wait(11_000); assert.equal(log().revision, was + 2, 'a script saved')
     await me.key('z', 'meta'); await me.list(); await me.page('Dawn'); await me.focus(-1)
@@ -419,7 +419,7 @@ test('Pages in the real desktop, on a real Engine', { timeout: 600_000 }, async 
     note([await me.status(), await me.rows()])
     await me.shoot('upgraded-again')
     // Its Page is gone, which nothing has told the app yet.
-    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac')
+    await me.page('Storm log'); assert.equal(await me.status(), 'Draft on this Mac. Press Save to save this Page.')
     const only = await me.shows()
     assert.match(only.blocks[0][2], / Only here\.$/)
     await tap('Discard draft'); await asks('Discard this draft?')
