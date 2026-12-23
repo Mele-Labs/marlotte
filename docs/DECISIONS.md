@@ -162,6 +162,8 @@ These are product direction. They do not change a contract, or approve installin
 
 He also showed a hovered row in the Pages list whose text touches the edges of its highlight: it "just doesn't look refined". Small finish like that counts.
 
+**Every control does what its name says.** Exploring the same copy, the owner found that Annotate and Report an issue "just start a new page", Customize "takes me to settings", and Below Deck "opens a modal with so little information". "Every time im like, oh ill just explore it a bit more, its the most shallow app." A copy given to him has no stand-in controls: each one does its job in full or is left out until it does. What Report bundles was settled on 7 Dec under "Debugging from day one".
+
 **Programs catch drift.** "I'm sick of constantly reminding agents that what they're building is not part of the agreed plan or deviates from the plan. There has to be a deterministic way to enforce and check these things." The owner named a Lookout, static analysis, linting and tests, and named build metrics, code modularity, settings and earlier decisions as likely misses. This covers the development of any Ship.
 
 **No forgetting, no repeated work, no bloated start.** The owner asked how agents can avoid forgetting and repeating checks without a large initial context. First mate's working rule from this: record each owner decision here, where every agent can find it, and never only in an agent's private notes.
