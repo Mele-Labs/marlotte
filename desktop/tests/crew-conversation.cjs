@@ -427,9 +427,14 @@ test('a role carries its own portrait beside its monogram, and no other role bor
   assert.doesNotMatch(c.crewRailRow(mate), /<img/)
   global.art = { 'art/first-mate.neutral.png': 'data:image/png;base64,AA' }
   try {
-    assert.match(c.crewRailRow(mate), /<img class="face" data-face data-size="rail" alt="" src="data:image\/png;base64,AA"><span class="crew-face" data-monogram data-size="rail" aria-hidden="true">FM</)
+    assert.match(c.crewRailRow(mate), /<img class="face" data-face data-size="rail" alt="" src="data:image\/png;base64,AA"><span class="crew-face" data-monogram data-size="rail" aria-hidden="true"><svg .*<span>FM<\/span><\/span>/)
     for (const other of [role(), posing]) assert.doesNotMatch(c.crewRailRow(other), /<img/)
   } finally { delete global.art }
+})
+
+test('a new Voyage isn’t sent until words follow its opening', () => {
+  for (const bare of [c.voyageWords(), c.voyageWords('Harbor: phase 2'), 'New Voyage:', 'New Voyage']) assert.equal(c.onlyVoyageWords(bare), true, bare)
+  for (const said of [c.voyageWords() + 'tides', c.voyageWords('Harbor') + 'tides', 'New Voyage in Harbor: fix this:', 'New Voyages are listed where?', '']) assert.equal(c.onlyVoyageWords(said), false, said)
 })
 
 test('Home says why there is no First mate, and says nothing with no crew or while it loads', () => {

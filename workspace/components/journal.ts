@@ -1,7 +1,7 @@
 import { emptyPlace, voyageArt, voyageThumb } from './life'
 import { pilotReviewHTML, type PilotReview } from './pilot-review'
 import { begun, talkActions, talkCollapsed, talkPanel, talkState, type Subject, type Talk } from './discussion'
-import { escape as e, icon, roleFace, type Icon } from '../design/ui'
+import { escape as e, icon, plainFace, roleFace, type Icon } from '../design/ui'
 
 // The desktop's projection of one Voyage's Engine journal, and the Sitting's two
 // answers: a decision resolved and a handback accepted. The host validates every
@@ -208,7 +208,7 @@ function holder(h: Holder): string {
 
 function face(role: string, atWork = false): string {
   const initials = person(role).split(' ').filter(w => /^\p{L}/u.test(w)).slice(0, 2).map(w => w[0].toUpperCase()).join('')
-  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${e(initials)}</span>`, '', atWork)
+  return roleFace(role, `<span class="face" data-face data-monogram aria-hidden="true">${plainFace(e(initials))}</span>`, '', atWork)
 }
 // A Voyage's own scene. Its ship moves on steps that are done, not on ones reported done.
 const sceneOf = (v: Ready) => voyageArt({ slug: v.voyage.slug,
@@ -1261,7 +1261,7 @@ export function sittingHTML(v: JournalView | null, chosen?: string, unfolded = f
     : nothing(v)
   const card = pick ? sittingCard(v, pick, talk) : ''
   return `<section class="journey" data-journal="ready" data-view="sitting" tabindex="-1" aria-labelledby="sitting-title">
-    <h1 id="sitting-title" class="visually-hidden" tabindex="-1">Sitting</h1>
+    <h1 id="sitting-title" tabindex="-1">${e(journalTitle(v))}<span class="visually-hidden">, Sitting</span></h1>
     ${lostLine(v)}
     ${v.sitting ? '' : '<p data-meta class="journey-note">Read only</p>'}
     <div data-sitting-columns="${card ? 2 : 1}"><div data-sitting-side>${list}</div>${card ? '<div data-sitting-main>' + card + '</div>' : ''}</div>
@@ -1653,7 +1653,7 @@ export function reviewHTML(v: JournalView | null): string {
     ...(v.earlier ?? []).map(x => card(x.assignment, e(x.title), x.retired ? { text: 'Not in the current plan', tone: 'quiet' } : undefined)),
   ].filter(Boolean)
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
-    <h1 id="review-title" class="visually-hidden" tabindex="-1">Review</h1>
+    <h1 id="review-title" tabindex="-1">${e(journalTitle(v))}<span class="visually-hidden">, Review</span></h1>
     ${lostLine(v)}
     ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>'}
   </section>`
@@ -1857,6 +1857,12 @@ const glyph = new Map<string, Icon>([['held', 'held'], ['done', 'done'], ['archi
 export const voyageMark = (v: { status: string; started?: boolean }, waits = false) => waits ? diamond
   : v.status !== 'open' ? icon(glyph.get(v.status) ?? 'voyage')
   : typeof v.started === 'boolean' ? icon(v.started ? 'running' : 'ring') : '<span data-glyph-slot aria-hidden="true"></span>'
+// How a listed Voyage stands, the same on its card and in Search. The Voyage read whole says what waits
+// from its record, any other from the list. Without `actionable`, a wait isn't called the owner's.
+export function voyageStands(v: JournalView | null, r: Listed, actionable = v?.state === 'ready' && !!v.sitting && freshRead(v)): { mark: string; word: string; waits: boolean } {
+  const waits = actionable && (v?.state === 'ready' && r.slug === v.voyage.slug ? needs(v).open.length : r.waiting ?? 0) > 0
+  return { mark: voyageMark(r, waits), word: waits ? 'Needs you' : voyageState(r), waits }
+}
 export function railVoyage(v: { title: string; status: string; started?: boolean; waiting?: number }, waits: boolean | 'previous' | 'listed' = false): string {
   const status = voyageState(v)
   const words = [status, waits === true ? 'Needs you' : ''].filter(Boolean).join(', ')
@@ -2001,7 +2007,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
   const total = actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>` : ''
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul>${open.length + others.length > 3 ? `<button type="button" data-needs-all>Show all ${total}</button>` : ''}</section>` : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const selection = v.voyages?.find(r => r.slug === v.voyage.slug)
@@ -2060,11 +2066,11 @@ function reportLine(r: Listed, asks: number, now = clock.now()): string {
 // is on what. Only the Voyage read whole can say that last part from its steps.
 export function voyageCard(v: JournalView | null, r: Listed, actionable: boolean, attributes: string): string {
   const here = v?.state === 'ready' && r.slug === v.voyage.slug ? v : undefined
-  const waits = actionable ? here ? needs(here).open.length : r.waiting ?? 0 : 0, state = voyageState(r)
+  const { mark, word, waits } = voyageStands(v, r, actionable), state = voyageState(r)
   const s = here && r.status === 'open' && freshRead(here) ? here.steps.find(inHand) : undefined
   const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
   return `<li><button type="button" ${attributes}>${voyageThumb(r.slug)}
-      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${voyageMark(r, !!waits)}<span>${waits ? 'Needs you' : state || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
+      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${mark}<span>${word || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
 }
 function workHTML(v: Ready, actionable: boolean, start: string): string {
   const shown = v.voyages?.find(r => r.slug === v.voyage.slug)
@@ -2078,8 +2084,8 @@ function workHTML(v: Ready, actionable: boolean, start: string): string {
     const rows = `<ul>${(live.length ? live : all).map(row).join('')}</ul>`
     if (!id) return (groups.size > 1 ? '<h3>In no Mission</h3>' : '') + rows
     const goal = agree(all, 'missionGoal')
-    return `<h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || missionName(id))}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
-      ${goal ? `<p data-home-goal>${e(goal)}</p>` : ''}${rows}`
+    return `<div data-home-mission><h3><button type="button" id="home-mission-${e(id)}" data-mission="${e(id)}">${icon('folder')}<span>${e(agree(all, 'missionTitle') || missionName(id))}</span>${live.length && done ? `<small>${done} finished</small>` : ''}</button></h3>
+      ${goal ? `<p data-home-goal title="${e(goal)}">${e(goal)}</p>` : ''}</div>${rows}`
   }
   // Finished work in no Mission is in Past Voyages; it stands here only when nothing is under way.
   const missions = [...groups].filter(([id]) => id), loose = groups.get(''), live = list.some(open)

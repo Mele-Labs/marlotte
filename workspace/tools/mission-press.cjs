@@ -406,15 +406,15 @@ if (require.main === module) (async () => {
       const journal = showing(mixed, 'alpha-one', { handoff, steps: [step, led] }); journal.voyage.goal = goal
       for (const [width, theme] of [[1440, 'midnight'], [1440, 'fieldnotes'], [390, 'midnight']]) {
         const { page, context } = await open(browser, { width, height: 900, theme, journal, crew: talk })
-        // Each place's visible marks: `art` for an image that loaded, or the monogram's letters.
+        // Each place's visible marks: `art` for an image that loaded, the crew's own mark, or the letters of someone who chose initials.
         const marks = sel => page.locator(sel).evaluateAll(all => all.flatMap(x => [...x.querySelectorAll('img, [data-monogram]')]).filter(x => x.getClientRects().length)
-          .map(x => x.tagName === 'IMG' ? x.naturalWidth && !x.alt ? 'art' : 'broken' : x.textContent).join(' '))
+          .map(x => x.tagName === 'IMG' ? x.naturalWidth && !x.alt ? 'art' : 'broken' : x.innerText.trim() || 'mark').join(' '))
         const set = async on => { await page.evaluate(v => window.__press.setArt(v), on); await page.waitForFunction(v => document.documentElement.dataset.art === v, on ? 'portraits' : 'initials') }
         const is = async (name, sel, want) => { const seen = await marks(sel); check(`${name}, ${width} ${theme}`, seen === want, seen) }
         const field = page.locator('[data-home-ask] textarea')
         await is('portraits by default: Home shows First mate once', '[data-home-hero]', 'art')
         await is('portraits: a step First mate holds', '[data-home-report]', 'art')
-        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art AR EB')
+        if (width > 390) await is('portraits: the rail', 'nav [data-crew-rail]', 'art mark mark')
         await field.fill('Half a message')
         await set(false)
         check(`changing it keeps the words and focus, ${width} ${theme}`, (await field.inputValue()) === 'Half a message' && (await focus(page)) === 'crew-say-first-mate', await focus(page))
@@ -437,7 +437,7 @@ if (require.main === module) (async () => {
         await shoot(page, `art-portraits-home-${width}-${theme}`)
         if (width < 1024) await page.locator('[data-rail-toggle]').click()
         await page.locator('nav [data-crew-rail]').nth(1).click(); await page.waitForSelector('[data-crew-page=architecture] >> visible=true')
-        await is('portraits: a role without its own keeps its monogram', '[data-crew-page=architecture]', 'AR AR')
+        await is('portraits: a role without its own wears the crew mark', '[data-crew-page=architecture]', 'mark mark')
         check(`nothing failed, ${width} ${theme}`, (await pressed(page)).errors.length === 0, (await pressed(page)).errors)
         await context.close()
       }
@@ -2115,6 +2115,9 @@ if (require.main === module) (async () => {
       await button.focus()
       await page.keyboard.press('Enter')
       await until(page, 'sitting-title')
+      const path = await page.locator('header :is([data-crumb-mission], [data-crumb], .current) >> visible=true').allInnerTexts()
+      check('the Sitting keeps the Voyage’s title on the page and its Mission in the path, with no outline on the title', path.length === 3 && path[2] === 'Sitting' && (await page.locator('#sitting-title').innerText()).startsWith(path[1])
+        && await page.locator('#sitting-title').evaluate(x => getComputedStyle(x).outlineStyle) === 'none', path)
       check('the other decision opens the correct Sitting without sending', (await pressed(page)).sent.length === 0 && (await pressed(page)).chosen.join() === 'beta-one')
       await context.close()
     })

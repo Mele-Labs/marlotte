@@ -3,7 +3,7 @@
 // host's view of each role into markup. Every press is a button whose data
 // attributes name the crew action, so the preload can tie each answer to the
 // trusted press that made it; the page wiring sends them.
-import { escape as e, icon, roleFace, type Icon } from '../design/ui'
+import { escape as e, icon, plainFace, roleFace, type Icon } from '../design/ui'
 import { when } from './journal'
 import { emptyPlace } from './life'
 
@@ -171,9 +171,12 @@ export function initials(title: string): string {
   if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase()
   return words[0].slice(0, 2).toUpperCase()
 }
+// The words a new Voyage starts from, and whether nothing has been added to them yet.
+export const voyageWords = (mission = '') => `New Voyage${mission && ' in ' + mission.replaceAll(':', '')}: `
+export const onlyVoyageWords = (text: string) => /^\s*New Voyage(?: in [^:\n]*)?:?\s*$/.test(text)
 type Size = 'page' | 'thread' | 'sheet' | 'rail'
 const monogram = (title: string, size: Size) =>
-  `<span class="crew-face" data-monogram data-size="${size}" aria-hidden="true">${e(initials(title))}</span>`
+  `<span class="crew-face" data-monogram data-size="${size}" aria-hidden="true">${plainFace(e(initials(title)))}</span>`
 export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram(role.title, size), ` data-size="${size}"`, size !== 'thread' && working(role))
 
 // The rail row: portrait, the role's title, then its state's glyph; the state is said

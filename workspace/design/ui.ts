@@ -81,6 +81,8 @@ export function portrait(id: string, name: string, enabled = false, attrs = '') 
     ? `<img class="face"${attrs} alt="" src="${art['art/' + id + '.neutral.png']}">`
     : `<span class="face">${escape(name[0])}</span>`
 }
+// One without a portrait wears the crew's own mark. Its letters show only when the owner chose initials.
+export const plainFace = (letters: string) => `${icon('person')}<span>${letters}</span>`
 // A role's face: its monogram, after its own portrait when it has one. No role borrows
 // another's. The page's `data-art` says which of the two shows, so changing the setting
 // repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.

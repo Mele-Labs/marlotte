@@ -123,7 +123,7 @@ const ownSession = () => {
     check('a Voyage opens from Home', await s.chosen() === 'harbor')
     const rail = s.page.locator('#rail')
     const listed = await rail.innerText()
-    check('the sidebar lists Missions, crew and Pages, each group with its +', ['Sea room', 'First mate', 'Engine builder', 'Pricing', 'Night ideas', 'All Pages'].every(t => listed.includes(t)) && await rail.locator('[data-rail-add] >> visible=true').count() === 4, listed)
+    check('the sidebar lists Missions, crew and Pages, and each group that adds something has its +', ['Sea room', 'First mate', 'Engine builder', 'Pricing', 'Night ideas', 'All Pages'].every(t => listed.includes(t)) && await rail.locator('[data-rail-add] >> visible=true').count() === 3 && !await rail.locator('[data-rail-label]', { hasText: 'Missions' }).locator('button').count(), listed)
     check('the window itself never scrolls', await s.page.evaluate(() => { const h = document.querySelector('main-host'); return h.scrollHeight <= h.clientHeight }))
     await rail.locator('[data-rail-page]', { hasText: 'Pricing' }).click(); await s.page.waitForTimeout(300)
     check('a Page opens from the sidebar', (await s.page.locator('.pages').innerText()).includes('lantern'))
@@ -144,6 +144,10 @@ const ownSession = () => {
     check('an empty Ship leads with First mate’s box and New Voyage', await s.page.locator('[data-home-ask] textarea').isVisible() && await s.page.locator('[data-new-voyage]').isVisible())
     await s.page.locator('[data-new-voyage]').click()
     check('New Voyage puts the owner in front of First mate', await s.page.evaluate(() => document.activeElement.tagName) === 'TEXTAREA')
+    await s.page.keyboard.press('Enter'); await s.page.waitForTimeout(100)
+    check('and Return sends nothing until the owner says what it is', await s.page.evaluate(() => document.activeElement.value) === 'New Voyage: ' && await s.page.locator('[data-home-ask] [data-crew-action=send]').isDisabled())
+    await s.page.keyboard.type('tide tables')
+    check('then it can be sent', await s.page.locator('[data-home-ask] [data-crew-action=send]').isEnabled())
     await s.close()
     // One message box: sending from Home leaves it where it is and opens the conversation around it.
     for (const width of [1440, 390]) {

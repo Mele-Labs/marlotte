@@ -11,9 +11,9 @@ import { harborScene } from '../components/life'
 import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
-import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
+import { onlyVoyageWords, voyageWords, corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, missionVoyageHTML, crewAskHTML, crewHomeMate, canStart, voyageStart, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
 import { draftOf, drafted, itemOf, panels, templates, type Draft as TalkDraft, type Talk } from '../components/discussion'
-import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageMark, voyageRow, voyageState, type JournalView } from '../components/journal'
+import { crewReviewKey, crewReviewReturn, discussed, handbackStep, homeHTML, journalHTML, journalTitle, journalWaiting, missionName, needsYouShortcut, pendingHandback, railReview, railSitting, railVoyage, railWork, reviewHTML, sittingChosen, sittingFocus, sittingHTML, sittingListed, sittingName, sittingNext, sittingOutcome, stepHTML, voyageRow, voyageStands, type JournalView } from '../components/journal'
 import { grouped, missionBack, missionHTML, missionOf, missionRail, shownMission } from '../components/missions'
 import { attachRail, expand, railCut, railKey, railTip, railOpen, railOverview, railWidth, rove, trail } from '../components/rail'
 import { crewUpdates, composeHTML, operatorHTML, recoveryHTML, type RecoveryView, type OperatorView } from '../components/operator'
@@ -1162,7 +1162,7 @@ async function newVoyage(goal = '', mission = '') {
   const field = root.querySelector<HTMLTextAreaElement>('[data-home-ask] textarea[data-crew-composer]:enabled')
   if (!field) return void startConversation()
   if (!field.value.trim()) {
-    field.value = 'New Voyage' + (mission && ' in ' + mission) + ': ' + goal
+    field.value = voyageWords(mission) + goal
     field.dispatchEvent(new Event('input', { bubbles: true }))
   }
   field.focus()
@@ -1207,13 +1207,13 @@ function attachFinder(root: HTMLElement, host: Port, store: PageStore | undefine
     void (r.draft ? pages?.openDraft(r.draft, back(id)) : pages?.openPage(r.page!, back(id)))
   }
   function things(): Item[] {
-    const voyages = journey?.voyages() ?? [], groups = grouped(voyages), roles = crew?.snapshot().roles ?? []
+    const voyages = journey?.voyages() ?? [], stands = (v: (typeof voyages)[number]) => voyageStands(journey!.view(), v), groups = grouped(voyages), roles = crew?.snapshot().roles ?? []
     const go = (id: string, run: () => void) => () => { box.visited(id); run() }
     const press = (selector: string) => () => root.querySelector<HTMLElement>(selector)?.click()
     return [
       ...[...groups.missions].map(([id, all]): Item => ({ id: 'mission ' + id, title: all.find(v => v.missionTitle)?.missionTitle || missionName(id), icon: 'folder', note: 'Mission', at: Math.max(...all.map(v => Date.parse(v.recorded) || 0)), run: go('mission ' + id, () => journey?.openMission(id)) })),
-      ...voyages.map((v): Item => ({ id: 'voyage ' + v.slug, title: v.displayTitle?.trim() || v.title, icon: 'voyage', mark: voyageMark(v), voyage: v.slug, also: v.missionTitle, at: Date.parse(v.recorded) || 0,
-        note: [v.missionTitle || 'Voyage', voyageState(v)].filter(Boolean).join(' · '), run: go('voyage ' + v.slug, () => openVoyage(v.slug)) })),
+      ...voyages.map((v): Item => ({ id: 'voyage ' + v.slug, title: v.displayTitle?.trim() || v.title, icon: 'voyage', mark: stands(v).mark, voyage: v.slug, also: v.missionTitle, at: Date.parse(v.recorded) || 0,
+        note: [v.missionTitle || 'Voyage', stands(v).word].filter(Boolean).join(' · '), run: go('voyage ' + v.slug, () => openVoyage(v.slug)) })),
       ...(store?.rows() ?? []).map((r): Item => ({ id: 'page ' + pageName(r), title: r.title, icon: 'page', page: r, at: r.at, run: () => openPage(r, 'page ' + pageName(r)) })),
       ...roles.map((r): Item => ({ id: 'crew ' + r.name, title: r.title, icon: 'conversation', also: 'conversation crew talk message', note: 'Conversation', run: go('crew ' + r.name, () => void startConversation(r.name)) })),
       { id: 'go home', title: 'Home', icon: 'home', run: press('nav [data-place=home]') },
@@ -1645,7 +1645,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     path = get('.current'),
     tree = get('nav [role=tree]'),
     crumb = get('[data-crumb]'),
-    gap = get('[data-crumb-gap]')
+    gap = get('[data-crumb-gap]'),
+    missionCrumb = get('[data-crumb-mission]'),
+    missionGap = get('[data-crumb-mission-gap]')
   const pane = document.createElement('section')
   pane.className = 'journey'
   pane.hidden = true
@@ -1709,7 +1711,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
   const shown = () => port.journal && place.view === 'mission' ? missionItems.get(place.mission) ?? homeNav : rail
   // In the journal the rail is grouped by the scope the Engine recorded: Missions holding
   // their Voyages, then the Ship's own, then any whose scope can't be read.
-  const railMissions = railHead('rail-missions', 'Missions', 'voyage', 'New Voyage'), railLabel = railHead('rail-voyages', 'Voyages', 'voyage', 'New Voyage'), railOther = railHead('rail-other', 'Other Voyages')
+  const railMissions = railHead('rail-missions', 'Missions'), railLabel = railHead('rail-voyages', 'Voyages', 'voyage', 'New Voyage'), railOther = railHead('rail-other', 'Other Voyages')
   const railNone = document.createElement('li')
   railNone.setAttribute('role', 'none')
   railNone.dataset.railNone = ''
@@ -1922,10 +1924,13 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     page.hidden = true
     path.removeAttribute('data-word')
     // Ship / Voyage / view in the journal; Ship / place in the other modes.
-    // An overview is the Voyage itself, under its Mission when it has one.
+    // An overview is the Voyage itself, under its Mission when it has one. Its other views keep both above them.
     const where = place.view === 'mission' ? { current: viewTitle } : port?.journal && place.view === 'overview' ? { current: voyageTitle } : trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
-    const above = parentMission?.title || ('crumb' in where ? where.crumb : undefined)
-    crumb.toggleAttribute('data-mission-parent', !!parentMission)
+    const inside = place.view === 'overview' ? undefined : parentMission
+    const above = !inside && parentMission?.title || ('crumb' in where ? where.crumb : undefined)
+    crumb.toggleAttribute('data-mission-parent', !!parentMission && !inside)
+    missionCrumb.hidden = missionGap.hidden = !inside
+    missionCrumb.textContent = missionCrumb.title = inside?.title ?? ''
     crumb.hidden = gap.hidden = !above
     crumb.textContent = crumb.title = above ?? ''
     path.textContent = where.current
@@ -1940,6 +1945,18 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     else for (const el of place.view === 'mission' ? [shown()] : [shown(), menu]) el.setAttribute('aria-current', 'page')
     if (place.view !== 'mission') views[place.view === 'step' ? 'overview' : place.view].setAttribute('aria-current', 'page')
     rove(tree)
+    reveal()
+  }
+  // The rail scrolls to the row of what was just opened, and then leaves it where the owner puts it.
+  let seen = '', railShown: string | undefined
+  function reveal() {
+    const at = pane.hidden ? '' : place.view === 'mission' ? 'mission ' + place.mission : railShown ?? ''
+    if (at === seen) return
+    seen = at
+    if (!at) return
+    const nav = tree.closest('nav')!, box = nav.getBoundingClientRect(), row = shown().getBoundingClientRect()
+    if (row.top < box.top) nav.scrollTop += row.top - box.top - row.height
+    else if (row.bottom > box.bottom - row.height) nav.scrollTop += row.bottom - box.bottom + row.height
   }
   let scroll = 0, voyageTitle = 'Voyage', viewTitle = 'Overview'
   function closePlayer(){
@@ -1960,7 +1977,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const chat = pane.querySelector('[data-voyage-contact]')
     chat?.replaceChildren()
     chat?.removeAttribute('data-options')
-    crumb.hidden = gap.hidden = true
+    crumb.hidden = gap.hidden = missionCrumb.hidden = missionGap.hidden = true
+    seen = ''
     for (const el of [shown(), menu, ...missionItems.values()]) el.removeAttribute('aria-current')
     // Left with nothing listed, the Sitting goes.
     if (port?.journal && (place.view === 'sitting' || place.view === 'mission')) { place = { view: 'overview' }; sync?.() }
@@ -2090,6 +2108,10 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     const focusHandback = (entry: string) => pane.querySelector<HTMLElement>(`[data-evidence="${CSS.escape(entry)}"] > h2`)?.focus()
     // Home's briefing opens the same places the Voyage's own pages do.
     duties.onclick = brief.onclick = event => {
+      if ((event.target as Element).closest('[data-needs-all]')) {
+        brief.toggleAttribute('data-needs-shown', true)
+        return brief.querySelector<HTMLElement>('[data-home-needs] li:nth-child(4) button')?.focus()
+      }
       const button = (event.target as Element).closest<HTMLButtonElement>('button:enabled')
       if (!button) return
       const { mission, openSitting, openHandback } = button.dataset
@@ -2356,7 +2378,6 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     // The current Ship window knows the details of one Voyage at a time.
     // Retain only the fact of an open request, never its text or a permission.
     const lastWaiting = new Set<string>(), lastReview = new Set<string>()
-    let railShown: string | undefined
     const paintRail = (view: JournalView | null, shown: string) => {
       const listed = view?.voyages ?? [], groups = grouped(listed)
       const focused = tree.contains(document.activeElement) ? document.activeElement as HTMLElement : null
@@ -2455,6 +2476,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // A Voyage newly shown is never folded away.
       if (!directory && railShown !== shown && mission) expand(missionItems.get(mission)!, true)
       railShown = shown
+      reveal()
       if (focused && document.activeElement !== focused) (focused.isConnected ? focused : rail.hidden ? homeNav : rail).focus({ preventScroll: true })
       rove(tree)
     }
@@ -2863,7 +2885,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       const item = railSitting(view)
       if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
       views.sitting.setAttribute('aria-label', sittingName(view))
-      const mission = place.view === 'overview' ? shownMission(view) : undefined
+      const mission = place.view !== 'mission' ? shownMission(view) : undefined
       const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined
       parentMission = mission && label ? {id:mission,title:label} : undefined
       if (!pane.hidden) select()
@@ -3049,6 +3071,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
       // From a step the crumb is its Back (‹ on a phone).
       crumb.onclick = () => parentMission && place.view === 'overview'
         ? go({view:'mission',mission:parentMission.id}) : go({ view: 'overview' }, undefined, place.view === 'step')
+      missionCrumb.onclick = () => { if (parentMission) void go({ view: 'mission', mission: parentMission.id }) }
       rail.onclick = () => {
         void go({ view: 'overview' })
       }
@@ -3060,7 +3083,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     return { select, leave, menu, needsYou: port.journal ? needsYou : undefined, visible: () => !pane.hidden, focus: () => pane.focus(), inspecting: () => false, unkept, close,
       // For the palette and the crew: what is listed, and the ways in.
       finds: !!port.journal,
-      voyages: () => lastView?.voyages ?? [], openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
+      view: () => lastView, voyages: () => lastView?.voyages ?? [], openVoyage: (slug: string) => openPlace?.voyage(slug), openMission: (id: string) => openPlace?.mission(id),
       openRecord(record: Found, back?: () => void) { foundBack = back; openFound?.(record) },
       // What the crew can take decides whether a new Voyage can start from here.
       crewChanged() {
@@ -3318,7 +3341,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>, stor
     focus: () => pane.focus(),
     inspecting: () => layer.open,
     unkept, close,
-    needsYou: undefined, finds: false, voyages: () => [], openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
+    needsYou: undefined, finds: false, view: () => null, voyages: () => [], openVoyage() {}, openMission() {}, openRecord() {}, crewChanged() {},
   }
 }
 
@@ -3349,7 +3372,7 @@ function updateCrewDraft(field: HTMLTextAreaElement, said: string, blocked = fie
   const warning = crewDraftWarning(field.value) || (field.hasAttribute('data-thread-limit') &&
     new TextEncoder().encode(field.value).length > 4096 ? 'Message too long. Shorten it to 4,096 bytes.' : '')
   const button = form.querySelector<HTMLButtonElement>('[data-crew-action=send]')!
-  button.disabled = blocked || !!warning
+  button.disabled = blocked || !!warning || onlyVoyageWords(field.value)
   const line = form.querySelector<HTMLElement>('[data-crew-said]')!
   if (warning) {
     field.setAttribute('aria-invalid','true')
@@ -4276,7 +4299,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
   // Each press goes out inside the press, so the preload sees the press that made it.
   function send(field: HTMLTextAreaElement) {
     const name = field.dataset.crewComposer!, text = field.value, key = draftKey(name), edit = edits.get(key) ?? 0
-    if (!text.trim() || crewDraftWarning(text) || (pane.contains(field) && origin?.setup)) return
+    if (!text.trim() || onlyVoyageWords(text) || crewDraftWarning(text) || (pane.contains(field) && origin?.setup)) return
     // This send carries no work key: never for a scoped chat or a messaging-only role.
     if (field.closest('[data-voyage-contact]') || role(name)?.messagingOnly) return
     // Words written for the role never pass to the local session, or back, or to
@@ -4482,7 +4505,7 @@ function attachCrew(root: HTMLElement, canLeave: () => Promise<boolean>) {
       }
       put(page.querySelector('[data-voyage-ask]'), !!mate && own, () => crewAskHTML(mate!, about.kind), () => void startConversation(firstMate, { about }))
       put(page.querySelector('[data-mission-start]'), canStart(view), missionVoyageHTML,
-        () => void (own ? startConversation(firstMate, { text: 'New Voyage: ', about }) : newVoyage('', about.name)))
+        () => void (own ? startConversation(firstMate, { text: voyageWords(), about }) : newVoyage('', about.name)))
     }
     offer()
   }
