@@ -185,7 +185,7 @@ async function drive(win) {
     if(process.argv.includes('--menu-start')){
       items.find(i=>i.label.startsWith('Start visibility')).click(undefined,win)
       await until(()=>visible('[data-file-set]'),'three proposed files')
-      assert.equal(await run('document.querySelectorAll("[data-file-set] summary").length'),3)
+      assert.equal(await run('document.querySelectorAll("[data-file-set] > [data-pilot-review] table").length'),3)
       assert.equal(parses,0)
       await shot('proposal')
       items.find(i=>i.label.startsWith('Review proposed')).click(undefined,win)

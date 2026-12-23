@@ -175,7 +175,7 @@ const stateRow = (label: string, s: State) =>
 
 const readable = (text: unknown): text is string => typeof text === 'string' && new TextEncoder().encode(text).length <= LIMIT
 
-export function pilotReviewHTML(r: PilotReview): string {
+export function pilotReviewHTML(r: PilotReview, groupedProposal = false): string {
   const named = typeof r.relative === 'string' && r.relative.length <= 160 && RELATIVE.test(r.relative)
   const file = named ? r.relative.split('/').at(-1)! : '', title = named ? `Change to ${file}` : 'Change to one file'
   const copy = own(COPIES, r.copy) ?? COPIES.unknown
@@ -193,6 +193,9 @@ export function pilotReviewHTML(r: PilotReview): string {
       + (seen.length ? `<div data-pilot-notices>${icon('diamond')}<div><b>Easy to miss</b><ul>${seen.map(s => `<li>${s}</li>`).join('')}</ul></div></div>` : '')
       + diffHTML(rows)
   }
+  // Proposed files share one project and check status above their diffs.
+  if (groupedProposal && r.copy === 'proposed' && r.check === 'not-run')
+    return `<section data-pilot-review aria-label="${e(title)}"><h3>${named ? e(r.relative) : 'Unnamed file'}</h3>${change}</section>`
   return `<section data-pilot-review aria-label="${e(title)}"><h2>${e(title)}</h2>`
     + (!named ? '<p>The file’s name can’t be shown.</p>' : file !== r.relative ? `<p data-pilot-path>${e(r.relative)}</p>` : '')
     + '<dl>' + stateRow('Original file', { icon: 'file', tone: 'ink', words: 'Unchanged by Marlotte', more: '' })

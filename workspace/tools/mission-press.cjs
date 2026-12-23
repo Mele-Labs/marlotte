@@ -1118,6 +1118,66 @@ if (require.main === module) (async () => {
       await context.close()
     })
 
+    // A trustworthy pending proposal on its active step is linked straight from the Voyage to its
+    // diff, with the file count and the project unchanged. No approval here; stale ones disappear.
+    for (const width of [390, 1440]) part('Proposed change review ' + width, async () => {
+      const at_ = `at ${width}: `
+      const st = (id, title, status, more = {}) => ({ id, title, status, ...by, ...more })
+      const task = st('p2', 'Keep the review with the right assignment', 'running', { assignment: { entry: 've_12', step: 'p2', holder: { role: 'engineer', provider: 'claude' }, ...by, checks: [] } })
+      const file = (relative, oldText, newText) => ({ relative, oldText, newText, copy: 'proposed', check: 'not-run' })
+      const files = [
+        file("policy.cjs", "module.exports = function visible(change, step) {\n  return change.step === step.id\n}\n", "module.exports = function visible(change, step) {\n  if (!change || !step || !step.assignment) return false\n  if (step.status !== 'running') return false\n  return change.step === step.id &&\n    change.revision === step.revision &&\n    change.voyage === step.voyage &&\n    change.entry === step.assignment.entry\n}\n"),
+        file("review-key.cjs", "module.exports = change => change.step\n", "module.exports = ({voyage, revision, step, entry}) =>\n  JSON.stringify([voyage, revision, step, entry])\n"),
+        file("status.cjs", "module.exports = 'Ready'\n", "const visible = require('./policy.cjs')\nmodule.exports = (change, step) =>\n  visible(change, step) ? 'Review change' : 'Assignment changed'\n")
+      ]
+      const localChange = { ...files[0], files, voyage: 'alpha-one', revision: 1, step: 'p2', entry: 've_12' }
+      const plain = showing(mixed.map(row=>row.slug==='alpha-one'?{...row,title:'Review crew changes',missionTitle:'Work inside Marlotte'}:row), 'alpha-one', { decisions: [], steps: [st('p1', 'Trace how the app selects a proposal', 'done'), task, st('p3', 'Check reassignment and recovery', 'waiting')] })
+      const journal = { ...plain, localChange }
+      const { page, context } = await open(browser, { width, height: width < 500 ? 844 : 900, theme: width < 500 ? 'midnight' : 'fieldnotes', journal })
+      const homeText = async () => (await texts(page, '[data-home-brief]')).join(' ')
+      const homeWith = await homeText()
+      await change(page, { ...plain, read: '2026-12-16T21:31:00Z' }); await page.waitForTimeout(100)
+      check(at_ + 'Home is unchanged by a proposal', homeWith === await homeText(), [homeWith, await homeText()])
+      await change(page, journal)
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      const link = page.locator('[data-current-work] [data-review-changes][data-open-step=p2]')
+      await link.waitFor()
+      check(at_ + 'the link names the review and the three files', (await link.innerText()).replace(/\s+/g, ' ').trim() === 'Review changes · 3 proposed files')
+      check(at_ + 'the project is said to be unchanged', (await texts(page, '[data-proposal-review] [data-project-unchanged]')).join() === 'Your project is unchanged.')
+      const journalText = async () => (await texts(page, 'section.journey[data-journal]')).join(' ')
+      check(at_ + 'no misleading Nothing needs you, no duplicate status or empty card', !(await journalText()).includes('Nothing needs you') &&
+        await page.locator('section.journey [data-needs-you]').count() === 0 && !(await journalText()).includes('Ready to review') &&
+        await page.locator('[data-review-changes]').count() === 1)
+      check(at_ + 'no approval in the Voyage', await page.locator('[data-proposal-review] form, [data-proposal-review] [data-sitting-action], [data-proposal-review] textarea').count() === 0 &&
+        !/approve|accept/i.test(await page.locator('[data-proposal-review]').innerText()))
+      const fit = await page.evaluate(() => ({ over: document.documentElement.scrollWidth - innerWidth, link: document.querySelector('[data-review-changes]').getBoundingClientRect().height }))
+      check(at_ + 'it fits, with a full-size link', fit.over <= 0 && fit.link >= 44, fit)
+      await shoot(page, `proposed-change-${width}`)
+      await link.click(); await until(page, 'step-title')
+      check(at_ + 'the link opens the step with all three diffs', (await page.locator('#step-title').innerText()).trim() === task.title &&
+        (await texts(page, '[data-file-set] > h2')).join() === '3 proposed changes' && await page.locator('[data-file-set] > [data-pilot-review] table:visible').count() === 3)
+      check(at_ + 'the step says the project is unchanged and where to decide', (await texts(page, '[data-project-unchanged]')).join() === 'Your project is unchanged.' &&
+        (await journalText()).includes('Choose Crew → Review proposed change… to decide.'))
+      await shoot(page, `proposed-change-step-${width}`)
+
+      // Back on the overview, a real request stays first and Needs you keeps its guidance.
+      if (width < 1024) await page.locator('[data-rail-toggle]').click()
+      await page.locator('#rail-mission-example-alpha [data-view=overview]').click(); await until(page, 'journal-title')
+      await change(page, { ...journal, decisions: [ask], read: '2026-12-16T21:32:00Z' }); await page.locator('li[data-need=ve_7]').waitFor()
+      check(at_ + 'a real request is still listed with the link', (await texts(page, '#journal-waiting')).join().includes('Needs you') && await link.count() === 1)
+      // Stale or untrusted: no link, and the usual overview returns.
+      for (const [name, next] of [['a newer revision', { revision: 2 }], ['another assignment', { localChange: { ...localChange, entry: 've_99' } }],
+        ['a step no longer running', { steps: plain.steps.map(s => s.id === 'p2' ? { ...s, status: 'done' } : s) }], ['a partial read', { partial: true }],
+        ['a saved copy', { localChange: { ...localChange, copy: 'saved' } }], ['an expired replay', { localChange: { ...localChange, replay: 'expired' } }]]) {
+        await change(page, { ...journal, ...next, read: '2026-12-16T21:33:00Z' }); await page.locator('[data-review-changes]').waitFor({ state: 'detached' })
+        check(at_ + `${name} shows no review link`, await page.locator('[data-review-changes], [data-proposal-review]').count() === 0)
+        await change(page, journal); await link.waitFor()
+      }
+      check(at_ + 'no page errors', !(await pressed(page)).errors.length, (await pressed(page)).errors)
+      await context.close()
+    })
+
     part('Live session hold', async () => {
       const journal=showing([v('crew-conversations','Crew conversations','mission:development',{started:true})],
         'crew-conversations',{workKey:'private',steps:[{...going,title:'Review the proposed changes',assignment:{...going.assignment,holder:{role:'engineer'}}}],decisions:[]})

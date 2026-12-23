@@ -282,6 +282,23 @@ console.log(JSON.stringify({ok:true,result,receipt:{id:'r',op,v,caller:{kind:'ap
   owner=false
   assert.equal(await a.click(0),false)
   owner=true
+  // The owner may leave a diff open while the Voyage goes on hold.
+  // No observer notification arrives before the menu action.
+  const delayed=a.click(0)
+  for(let i=0;i<200 && !a.read();i++)await new Promise(done=>setTimeout(done,10))
+  assert.equal(a.read()?.copy,'proposed')
+  const beforeHold=dialogs.length
+  voyage.status='held'
+  fs.writeFileSync(records,JSON.stringify(answers))
+  assert.equal(a.click(1),true)
+  assert.equal(await delayed,false)
+  assert.equal(a.read(),undefined)
+  assert.equal(dialogs.length,beforeHold)
+  assert.equal(fs.existsSync(join(f.host,'engineer.lock')),false)
+  assert.equal(fs.readFileSync(file,'utf8'),original)
+  voyage.status='open'
+  fs.writeFileSync(records,JSON.stringify(answers))
+  await a.port.refresh()
   const pending=a.click(0)
   for(let i=0;i<200 && !a.read();i++)await new Promise(done=>setTimeout(done,10))
   assert.equal(a.read()?.copy,'proposed',JSON.stringify(dialogs))

@@ -101,7 +101,7 @@ const step = (id, status, more = {}) => ({ id, title: 'Step ' + id, status, orde
 test('Home shows the Voyage read and its Mission, and leaves out what isn\'t recorded', () => {
   const html = homeHTML(ready([v('a', 'mission:operator-loop')]), 'operator-loop')
   assert.match(html, /data-mission="operator-loop"/)
-  assert.equal(words(html), 'operator-loop Voyage a Open Voyage Nothing needs you in this Voyage.')
+  assert.equal(words(html), 'Mission · operator-loop Voyage a Open Voyage Nothing needs you in this Voyage.')
   assert(!/data-home-needs|data-home-underway|blockquote/.test(html))
   assert.match(html, /id="home-continue" data-home-continue/)
 })

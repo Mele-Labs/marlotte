@@ -797,11 +797,11 @@ type Card = { entry: string; question: string; note: string; open: string; subje
 // Each open row also offers Explain, Discuss, Clarify and Dismiss. A dismissed row stays listed
 // and counted, with its Open and Reopen; the primary Open moves to the first row not dismissed.
 // ⌘⇧D still lands on the first row's Open, which a dismissed row keeps.
-function needsYou(open: Card[], settled: Card[], talk?: Talk): string {
+function needsYou(open: Card[], settled: Card[], talk?: Talk, empty = 'Nothing needs you in this Voyage.'): string {
   const quiet = settled.length ? '<ul data-settled>' + settled.map(c =>
     `<li>${e(c.question)}${c.note ? ` <span>· ${c.note}</span>` : ''}</li>`).join('') + '</ul>' : ''
   if (!open.length) return `<section data-waiting data-needs-you="none" aria-labelledby="journal-waiting">
-    <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">Nothing needs you in this Voyage.</p>
+    <p id="journal-waiting" data-nothing tabindex="-1" aria-keyshortcuts="Meta+Shift+D">${empty}</p>
     ${quiet}
   </section>`
   const states = open.map(c => c.subject ? talkState(talk, c.subject) : { collapsed: false, returned: false })
@@ -929,7 +929,7 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
 export function needsYouFocus(v: JournalView | null): string {
   if (v?.state !== 'ready') return 'journal-status'
   const first = needs(v).open[0]
-  if (!first) return briefing(v) ? 'journal-title' : 'journal-waiting'
+  if (!first) return briefing(v) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
   return 'open-' + ('decision' in first ? first.decision.entry : first.a.entry)
 }
 
@@ -1188,6 +1188,9 @@ function exampleHTML(c: NonNullable<Ready['localChange']>) {
 
 function proposalHTML(c: NonNullable<Ready['localChange']>) {
   if (!c.files) return pilotReviewHTML(c)
+  if (c.copy === 'proposed') return '<section data-file-set><h2>' + c.files.length +
+    ' proposed changes</h2><p>No private copies or checks yet.</p>' +
+    c.files.map(file => pilotReviewHTML(file,true)).join('') + '</section>'
   const state = (f:PilotReview,i:number) => {
     const last = c.fileRuns?.at(-1)?.[i]
     const saved = f.check==='not-run' && last
@@ -1195,9 +1198,9 @@ function proposalHTML(c: NonNullable<Ready['localChange']>) {
     return (saved?'Saved · ':'') + (value==='passed' ? 'Syntax passed' : value==='failed' ? 'Syntax failed' :
       value==='unavailable' ? 'Check unavailable' : 'Unchecked')
   }
-  return '<section data-file-set><h2>' + c.files.length + (c.copy==='saved' ? ' files · Local copy' : ' proposed changes') +
+  return '<section data-file-set><h2>' + c.files.length + ' files · Local copy' +
     '</h2>' + c.files.map((f,i)=>'<details' + (f.check==='failed' ? ' open' : '') + '><summary>' + e(f.relative) +
-      (c.copy==='saved' ? ' · '+state(f,i) : '') + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
+      ' · '+state(f,i) + '</summary>' + pilotReviewHTML(f) + '</details>').join('') + '</section>'
 }
 
 // A later match cannot clear a contradictory result for the same inputs.
@@ -1262,6 +1265,22 @@ function repeatSyntax(c: NonNullable<Ready['localChange']>) {
     (combined && c.ticket ? '<small>Checks syntax and repeats the seven cases on the same saved versions.</small>' : '') +
     (c.ticket ? '<button type="button" data-recheck="' + e(c.ticket) + '">' +
        (combined ? 'Run checks again…' : c.runs.length ? 'Run syntax check again…' : 'Check syntax…') + '</button>' : '') + previous + '</div>'
+}
+
+// The one pending proposal on an active step, trusted only as localReview trusts it. The
+// overview links straight to its step, where the diff is; deciding stays in Crew.
+function pendingProposal(v: Ready): Step | undefined {
+  if (v.lost || v.partial || v.omitted || v.voyage.status !== 'open') return
+  return v.steps.find(s => {
+    if (s.status !== 'running' || (s.assignment && standing(s.assignment).waiting)) return false
+    const c = localReview(v,s)
+    return c?.copy === 'proposed' && c.replay !== 'expired'
+  })
+}
+function proposalLink(v: Ready, s: Step) {
+  const n = localReview(v,s)?.files?.length ?? 1
+  return `<div data-proposal-review><button type="button" id="review-changes" data-open-step="${e(s.id)}" data-review-changes>Review changes · ${n} proposed file${n === 1 ? '' : 's'}${icon('chev')}</button>
+    <p data-project-unchanged>Your project is unchanged.</p></div>`
 }
 
 function changeStatus(v: Ready, s: Step) {
@@ -1380,8 +1399,8 @@ export function stepHTML(v: JournalView | null, id: string, reassigned = false):
     ${a ? `<div data-holder>${face(a.holder.role)}<p data-assignment>Assigned to ${holder(a.holder)}</p></div>` : ''}
     ${state || review ? `<p data-verification>${meta([state, review ? '<span data-acceptance>' + review + '</span>' : ''])}</p>` : ''}
     ${contact(v,s)}
+    ${local?.copy === 'proposed' ? '<p data-project-unchanged>Your project is unchanged.</p><p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${local ? (local.replay === 'expired' ? repeatSyntax(local) : exampleHTML(local) + repeatSyntax(local) + proposalHTML(local)) : ''}
-    ${local?.copy === 'proposed' ? '<p data-local-change>Choose Crew → Review proposed change… to decide.</p>' : ''}
     ${v.observation?.step === id ? recordedCheck(v.observation) : ''}
     ${s.checkHistoryUnavailable ? '<p role="status" data-history-unavailable><strong>Check history unavailable.</strong> Marlotte couldn’t verify the saved evidence. The private comparison and rerun controls are hidden until the evidence matches the Engine record.</p>' : ''}
     ${reassigned && !local && !s.checkHistoryUnavailable ? '<p data-review-withdrawn><strong>Assignment changed.</strong> The previous private comparison and its checks are hidden.</p>' : ''}
@@ -1496,11 +1515,16 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const hasReplay = complete && v.steps.some(s => s.assignment?.files?.suites)
   const report = review?.files && review.handback && !review.accepted && !review.handback.returned ? review : undefined
   const inline = report && !sitting && open.length === 1 && 'a' in open[0] && open[0].a === review
-  const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' : complete && active.length ? active.map(s => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
+  // A pending proposal replaces its step's status line with a direct link to the diff.
+  const pending = pendingProposal(v)
+  const current = (s: Step) => `<div data-current-work data-running-role="${e(s.assignment?.holder.role ?? '')}">
     <button type="button" data-open-step="${e(s.id)}">${stepTitle(s, steps > 1 ? 'Step ' + (v.steps.indexOf(s) + 1) + ' · ' : '')}${icon('chev')}</button>
-    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${changeStatus(v,s)}</div>`).join('') : ''
+    ${s.assignment ? '<span>' + holder(s.assignment.holder) + '</span>' : ''}${s === pending ? proposalLink(v,s) : changeStatus(v,s)}</div>`
+  const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (pending ? current(pending) : '') : complete && active.length ? active.map(current).join('') : ''
+  const quietNeeds = !open.length && !settled.length && !gone.length
   const requests = needsYou(open.map(asked), [...settled.map(card), ...gone.map(([k, p]) =>
-        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk)
+        ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: '', note: pressed(p) }))], talk,
+        pending ? 'No other requests. The proposed change above waits for your review.' : undefined)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
   const note = briefing(v)
   // The selected crew discussion opens in its reader. Before held work whenever held work is listed above the plan.
@@ -1522,7 +1546,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
         <p>${e(report.handback!.outcome)}</p>
         <p class="journey-note">Assigned to ${holder(report.holder)} · ${verification(report)}</p>
-        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
+        ${replay ? suiteEvidence(replay,report.files) : fileEvidence(report,true)}${pending ? proposalLink(v,pending) : ''}</section>` : work ? `<section data-progress-view><h2>${allActive ? steps + ' steps in progress' : 'In progress'}</h2>${route}${work}</section>` : ''}
       ${early ? thread : ''}
       ${!work && v.steps.length > 6 ? planSummary(v, true) : ''}
       ${pastRecord(v)}
@@ -1530,7 +1554,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${early ? '' : thread}
       ${contact(v)}
       ${work ? '<div data-session-readout></div>' : ''}
-      ${note || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
+      ${note || pending && quietNeeds || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>

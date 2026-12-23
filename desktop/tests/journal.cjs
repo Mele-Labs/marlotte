@@ -1079,7 +1079,10 @@ test('switching the observed assignment while a review is open aborts a late All
   const proposed = handlers['operator-read'](parent.webContents).journal
   assert.equal(proposed.localChange.copy,'proposed')
   assert.equal(proposed.localChange.check,'not-run')
-  assert.match(journalHTML(proposed),/Proposed change/)
+  assert.match(journalHTML(proposed),/data-open-step="d1" data-review-changes>Review changes · 1 proposed file/)
+  assert.match(journalHTML(proposed),/Your project is unchanged/)
+  assert.doesNotMatch(journalHTML(proposed),/Nothing needs you/)
+  assert.doesNotMatch(journalHTML({...proposed,lost:true}),/data-review-changes/)
   assert.doesNotMatch(journalHTML(proposed),/Syntax passed/)
   assert.match(stepHTML(proposed,'d1'),/Review proposed change/)
   assert.equal(handlers['operator-read']({}).journal.localChange,undefined)
