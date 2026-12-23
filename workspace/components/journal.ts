@@ -727,11 +727,17 @@ const outranAt = (p?: AskedPlan) => {
   return 'The plan changed' + (t ? (t.includes(', ') ? ' on ' + t.replace(', ', ' at ') : ' at ' + t) + ',' : '') + ' before your answer was recorded.'
 }
 
+// Not recorded and free to answer again, but its question is no longer listed, so its card has no form.
+const leftList = (v: Ready, entry: string, p: Sitting) => p.kind === 'decision' && !v.decisions.some(d => d.entry === entry) &&
+  (p.decision ? !outrun(v, p.decision) && reopened(v, p.decision, p) : p.state === 'refused')
+
 // What became of an answer that something overtook: the owner's own earlier answer, quoted from the record
 // and never guessed, or a newer plan. The journal is read again just after the record lands. A long answer
 // goes under the line, as `more`.
 type Over = { text: string; more?: string }
 function overtaken(v: Ready, entry: string, p?: Sitting): Over | undefined {
+  // Two refusals already say why it can't be answered here, and ask for no other try.
+  if (p && leftList(v, entry, p) && !['not_found', 'forbidden'].includes(p.reason ?? '')) return { text: '<strong>Not recorded.</strong> This question isn’t in the current list, so you can’t answer it here.' }
   if (p?.state !== 'stale') return undefined
   if (planStale.has(p.reason ?? '')) return { text: '<strong>Not recorded.</strong> ' + (p.reason === 'plan_missing' ? 'Its plan can’t be found, so you can’t answer this here.' : outranAt(askedPlan(v, entry))) }
   if (p.reason !== 'earlier_recorded') return undefined
@@ -787,7 +793,7 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
-function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
+function answer(d: Decision, mine: Sitting | undefined, open: boolean, over?: Over): string {
   const id = e(d.entry)
   // Refused, or its plan back in force, the form opens again with the option that was sent still chosen.
   const chosen = mine ? d.options.indexOf(mine.said) : -1
@@ -795,7 +801,7 @@ function answer(d: Decision, mine: Sitting | undefined, open: boolean): string {
     ? `<label><input type="radio" name="answer-${id}" id="answer-${id}-${i}" value="${e(o)}" data-draft${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`
     : `<label><input type="radio" name="answered-${id}" value="${e(o)}"${i === chosen ? ' checked' : ''}> ${e(o)}${mark(d, i)}</label>`).join('')
   const group = options ? `<fieldset aria-labelledby="q-${id}"${open ? '' : ' disabled'}>${options}</fieldset>` : ''
-  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0) : ''}</div>`
+  if (!open) return `<div data-answer="${id}">${group}${mine ? outcome(mine, d.entry, chosen < 0, false, false, over) : ''}</div>`
   return `<form data-answer="${id}" aria-labelledby="q-${id}">
     ${group}
     <label for="answer-${id}-text">${options ? 'Or in your words' : 'Your answer'}</label>
@@ -1036,13 +1042,19 @@ function needs(v: Ready): { open: Need[]; settled: Need[] } {
   return { open: oldestFirst(open), settled: oldestFirst(settled) }
 }
 
+// Answers given here whose decision has left the open list stay listed, quietly, until the app closes.
+const answeredGone = (v: Ready) => Object.entries(v.sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
+// Nothing waits on the owner, and nothing answered here is still listed.
+const quiet = (v: Ready) => { const { open, settled } = needs(v); return !open.length && !settled.length && !answeredGone(v).length }
+
 // Where ⌘⇧D moves focus on the overview: the first Open under Needs you, or the calm line
 // when nothing waits. When the app can't tell whether anything waits, the overview's status
 // line, which says why.
 export function needsYouFocus(v: JournalView | null): string {
   if (v?.state !== 'ready') return 'journal-status'
   const first = needs(v).open[0]
-  if (!first) return briefing(v) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
+  // The calm line isn't drawn on an old or partial read, which can't say that nothing waits.
+  if (!first) return briefing(v) || (!freshRead(v) && quiet(v)) ? 'journal-title' : pendingProposal(v) ? 'review-changes' : 'journal-waiting'
   return 'open-' + ('decision' in first ? first.decision.entry : first.a.entry)
 }
 
@@ -1056,7 +1068,6 @@ export function needsYouFocus(v: JournalView | null): string {
 export type Shortcut = { open: 'overview'; focus: string } | { open: 'sitting'; chosen: string; focus: string } | { say: string }
 export function needsYouShortcut(v: JournalView | null, overview = false): Shortcut {
   if (v?.state === 'empty') return { say: 'Nothing needs you' }
-  if (v?.state === 'ready' && (!v.sitting || !freshRead(v))) return { say: 'View only. You can’t answer requests here.' }
   const first = !overview && v?.state === 'ready' ? sittingRows(v).find(r => r.open) : undefined
   if (!first || v?.state !== 'ready') return { open: 'overview', focus: needsYouFocus(v) }
   return { open: 'sitting', chosen: first.d.entry, focus: sittingFocus(v, first.d.entry) }
@@ -1165,7 +1176,9 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
   const listed = v.decisions.find(d => d.entry === entry)
   const d = listed ?? (p?.decision?.entry === entry ? p.decision : undefined)
   const over = overtaken(v, entry, p)
-  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(p.question ?? '')}</h2>${outcome(p, entry, true, false, false, over)}</article>` : ''
+  const left = !!p && leftList(v, entry, p)
+  const voyage = `<button type="button" data-slug="${e(v.voyage.slug)}">Open Voyage</button>`
+  if (!d) return p ? `<article data-decision="${e(entry)}" data-sitting-card><h2>${e(p.question ?? '')}</h2>${outcome(p, entry, true, false, false, over)}${left ? voyage : ''}</article>` : ''
   const id = e(d.entry)
   const asks = !!v.sitting && yours(d)
   const plan = askedPlan(v, entry), past = outrun(v, d) && (!p || p.state === 'refused')
@@ -1185,13 +1198,13 @@ function sittingCard(v: Ready, entry: string, talk?: Talk): string {
     ${!closed && d.recommendation && recommended(d) < 0 ? '<p data-recommendation>Recommended: ' + e(d.recommendation) + '</p>' : ''}
     ${past ? '<p data-sitting-state="outrun" role="status" tabindex="-1">' + (missing ? '<strong>Its plan can’t be found, so you can’t answer this here.</strong>'
       : `<strong>The plan changed, so this question no longer applies.</strong>${changedAt(plan)}`) + '</p>' : ''}
-    ${closed ? past ? '' : outcome(p!, entry, true, false, false, over) : asks ? answer(d, p, open) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
+    ${closed ? past ? '' : outcome(p!, entry, true, false, false, over) : asks ? answer(d, p, open, left ? over : undefined) : d.options.length ? '<ul>' + d.options.map((o, i) => '<li>' + e(o) + mark(d, i) + '</li>').join('') + '</ul>' : ''}
     ${p?.state === 'recorded' && planNote(plan) ? '<p class="journey-note">' + planNote(plan) + '</p>' : ''}
     ${past && p ? unsent + quoted('“' + e(p.said) + '”', p.said, entry) : ''}
     ${past ? `<div data-answer="${id}" data-kept><label for="answer-${id}-text">Your words, not recorded</label><textarea id="answer-${id}-text" rows="2" placeholder=" " readonly data-draft></textarea></div>` : ''}
     ${next ? `<button type="button" data-open-sitting="${e(next)}">Open the new plan’s question</button>`
-      : outran ? `<button type="button" data-slug="${e(v.voyage.slug)}">${missing ? 'Open Voyage' : 'See the current plan'}</button>` : ''}
-    ${asks && !closed && p?.state !== 'held' && p?.state !== 'unchecked' ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
+      : outran && !missing ? `<button type="button" data-slug="${e(v.voyage.slug)}">See the current plan</button>` : outran || left ? voyage : ''}
+    ${asks && !closed && !left && p?.state !== 'held' && p?.state !== 'unchecked' ? '<p class="journey-note" data-asserted>Marlotte records this as your answer. Work won’t start or stop when you answer.</p>' : ''}
     ${talked}
   </article>`
 }
@@ -1673,8 +1686,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
   const others = v.decisions.filter(d => !yours(d))
   const { open, settled } = needs(v)
   const sitting = v.sitting
-  // Answers given here whose decision has left the open list stay listed, quietly, until the app closes.
-  const gone = Object.entries(sitting ?? {}).filter(([k, p]) => p.kind === 'decision' && !v.decisions.some(d => d.entry === k))
+  const gone = answeredGone(v)
   // When every record came the same way, say it once under the title instead of on each row.
   const shared = sharedSource(records(v))
   const stood = (entry: string, p?: Sitting) => {
@@ -1722,9 +1734,9 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     ? v.steps.find(s => s.status === 'held') : undefined
   const linked = pending ?? checks
   const work = complete && active.length > 3 ? '<p>' + active.length + ' steps in progress</p>' + (linked ? current(linked) : '') : complete && active.length ? active.map(current).join('') : ''
-  const quietNeeds = !open.length && !settled.length && !gone.length
+  const quietNeeds = quiet(v)
   const viewOnly = !sitting || !freshRead(v)
-  const requests = viewOnly && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
+  const requests = !freshRead(v) && quietNeeds ? '' : needsYou(open.map(asked), [...settled.map(x => ({ ...card(x), open: '' })), ...gone.map(([k, p]) =>
         ({ entry: k, question: p.decision?.question ?? p.question ?? '', open: 'data-open-sitting', note: stood(k, p) }))], talk,
         pending ? 'No other requests. The proposed change above waits for your review.' : undefined, viewOnly)
   // A long plan's briefing leads with First mate's note; the goal moves to the full Plan.
@@ -1963,8 +1975,11 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
     return `<li>${diamond}<div><p id="need-ask-${e(r.slug)}">${q && count > 1 ? 'Oldest: ' : ''}${e(q || named(r))}</p><p data-home-note>${e(source)}</p></div>
       <button type="button" data-slug="${e(r.slug)}" data-voyage-row id="need-voyage-${e(r.slug)}" aria-label="Open ${e(named(r))}" aria-describedby="need-ask-${e(r.slug)}"${!i && !asks ? ' class="primary"' : ''}>Open</button></li>`
   }).join('')
+  // Said for the whole Ship (v28 home-briefing), so only once every other Voyage says that nothing in it waits.
+  const calm = freshRead(v) && !open.length && !pendingProposal(v) && (v.voyages ?? []).every(r => r.slug === v.voyage.slug || r.waiting === 0)
   const total = actionable ? open.length + others.reduce((n,r) => n + r.waiting!,0) : 0
-  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>` : ''
+  const needsYou = total ? `<section data-home-needs aria-labelledby="home-needs"><h2 id="home-needs"><span>Needs you</span><span data-count>${total}</span></h2><ul>${asks}${elsewhere}</ul></section>`
+    : calm ? '<p data-home-note>Nothing needs you. The crew will ask here when something does.</p>' : ''
   if (shipHome && v.voyage.status === 'open' && !actionable) {
     const assigned = freshRead(v) && v.steps.some(s => !!inHand(s))
     const scene = assigned ? harbor : harbor.replace('class="ml-harbor"', 'class="ml-harbor ml-harbor--still"')
@@ -1980,7 +1995,7 @@ export function homeHTML(v: JournalView | null, mission?: string, ownerActions =
         <h2 id="home-voyage">${e(selection ? named(selection) : v.voyage.title)}</h2>
         <button type="button" id="home-continue" data-home-continue>Open Voyage ${icon('chev')}</button>
       </div>
-    </section>${waitsHTML(v, open, others, true, true)}`
+    </section>${needsYou}${waitsHTML(v, open, others, true, true)}`
   }
   const waits = waitsHTML(v, actionable ? [] : open, actionable ? [] : others)
   const first = mission ? missionHome(v, mission, actionable ? open.length : 0, needsYou + waits, actionable) : ''

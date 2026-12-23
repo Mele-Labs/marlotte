@@ -296,3 +296,6 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261217-crew-always-9 | Minor | Crew Always allow: rules hard to find; time without date | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-10 | Minor | Crew permission answers overrun the card at 360 | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
 | UXR-20261217-crew-always-11 | Suggestion | Crew Always allow: note wording | resolved | UX Principal, design/crew-conversation-v29 | [Proposal](2026-12-17-crew-always-allow-v29.md) |
+| UXR-20261223-plan-answer-1 | Major | Sitting: a card with no form asks for another try | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-plan-answer-2 | Minor | Sitting announcements: a success hides a failure still showing | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |
+| UXR-20261223-plan-answer-3 | Minor | Sitting list: focus leaves the row when an answer comes back | resolved | Desktop | [Implementation](2026-12-23-plan-answer-implementation.md#resolution) |

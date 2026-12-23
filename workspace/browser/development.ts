@@ -2650,6 +2650,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       // A pressed answer keeps focus on its card, now named by what became of it.
       const focusedCard = wasInside ? active?.closest<HTMLElement>('[data-decision],[data-accept]') : null
       const card = focusedCard && (focusedCard.dataset.decision ? `[data-decision="${CSS.escape(focusedCard.dataset.decision)}"]` : `[data-accept="${CSS.escape(focusedCard.dataset.accept!)}"]`)
+      // On the Sitting's list, focus stays on its row; with the row gone, it goes to the question on show.
+      const focusedRow = wasInside ? active?.dataset.choose : undefined
       const threadWas = pane.querySelector<HTMLElement>('[data-review-thread]')
       const readWas = threadWas && reviewShown ? reading(threadWas) : undefined
       const reviewWas = reviewShown
@@ -2693,6 +2695,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const field = focusedField ? pane.querySelector<HTMLElement>('#' + CSS.escape(focusedField)) : null
       const again = focusedPatch || (field?.getClientRects().length && field)
         || (card && pane.querySelector<HTMLElement>(card + ' [data-sitting-state]'))
+        || (focusedRow && [`[data-choose="${CSS.escape(focusedRow)}"]`, '[data-sitting-card] > h2']
+          .map(at => pane.querySelector<HTMLElement>(at)).find(el => el?.getClientRects().length))
         // "Nothing needs you" is gone because the question on show is open again: to what its card says.
         || (focusedField === 'sitting-nothing' && pane.querySelector<HTMLElement>('[data-sitting-card] [data-sitting-state]'))
         || reviewFocus
@@ -2722,13 +2726,17 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     said.setAttribute('role', 'status')
     said.setAttribute('aria-live', 'polite')
     root.append(said)
-    let quiet = 0
-    // What went wrong stays up longer: it needs reading, and often acting on.
+    let quiet = 0, failing = '', until = 0
+    // What went wrong stays up longer: it needs reading, and often acting on. What is said
+    // while it is still up goes beside it, never in its place.
     function say(text: string, { offScreen = false, failed = false } = {}) {
-      said.toggleAttribute('data-off-screen', offScreen)
-      said.textContent = text
+      const kept = failing && failing !== text ? failing + ' ' : ''
+      until = Math.max(failing ? until : 0, performance.now() + (failed ? 10000 : 4000))
+      if (failed) failing = kept + text
+      said.toggleAttribute('data-off-screen', offScreen && !kept)
+      said.textContent = kept + text
       clearTimeout(quiet)
-      quiet = window.setTimeout(() => { said.textContent = '' }, failed ? 10000 : 4000)
+      quiet = window.setTimeout(() => { said.textContent = failing = '' }, until - performance.now())
     }
     const needsYou = async () => {
       const where = needsYouShortcut(lastView, !pane.hidden && place.view === 'overview')

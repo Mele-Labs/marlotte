@@ -18,7 +18,7 @@ const { homeHTML, when } = require(join(base, 'components/journal.js'))
 const early = '2026-12-10T09:00:00Z', late = '2026-12-16T21:30:00Z'
 const v = (slug, scope, more = {}) => ({ slug, title: 'Voyage ' + slug, status: 'open', recorded: early, ...(scope === undefined ? {} : { scope }), ...more })
 const ready = (voyages, slug = voyages[0].slug, more = {}) => ({ state: 'ready', read: late, voyage: { slug, title: 'Voyage ' + slug, status: 'open', recorded: early },
-  steps: [], decisions: [], decided: [], omitted: 0, partial: false, voyages, ...more })
+  steps: [], decisions: [], decided: [], omitted: 0, partial: false, sitting: {}, voyages, ...more })
 const words = html => html.replace(/<svg.*?<\/svg>/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
 
 test('only the Engine\'s own Mission scope names a Mission', () => {
@@ -58,6 +58,8 @@ test('what waits on the owner is said only in the Mission of the Voyage shown', 
   assert.match(missionHTML(asks, 'loop'), /1 question waits on you in Voyage a/)
   assert.match(missionHTML(asks, 'loop'), /data-slug="a" aria-current="true"/)
   assert.doesNotMatch(missionHTML(asks, 'solo'), /waits on you/)
+  // Read only, nothing can be answered here, so nothing is said to wait.
+  assert.doesNotMatch(missionHTML({ ...asks, sitting: undefined }, 'loop'), /waits on you/)
 })
 
 test('a Mission gone from the list, a list not read and a lost connection each say so', () => {
@@ -101,7 +103,7 @@ const step = (id, status, more = {}) => ({ id, title: 'Step ' + id, status, orde
 test('Home shows the Voyage read and its Mission, and leaves out what isn\'t recorded', () => {
   const html = homeHTML(ready([v('a', 'mission:operator-loop')]), 'operator-loop')
   assert.match(html, /data-mission="operator-loop"/)
-  assert.equal(words(html), 'Mission · operator-loop Voyage a Open Voyage Nothing needs you in this Voyage.')
+  assert.equal(words(html), 'Mission · operator-loop Voyage a Open Voyage Nothing needs you. The crew will ask here when something does.')
   assert(!/data-home-needs|data-home-underway|blockquote/.test(html))
   assert.match(html, /id="home-continue" data-home-continue/)
 })
@@ -136,5 +138,20 @@ test('Home says a list not read or a lost Engine, and doesn\'t claim nothing is 
     const html = homeHTML(view)
     assert.match(html, /role="status"/)
     assert(!html.includes('Nothing needs you'))
+  }
+})
+
+test('Home\'s calm line covers the Ship, and only when every Voyage says nothing waits', () => {
+  const calm = /Nothing needs you\. The crew will ask here when something does\./
+  const all = b => [v('a', 'ship'), { ...v('b', 'ship'), ...b }]
+  for (const ship of [false, true]) for (const sitting of [{}, undefined]) {
+    const html = (b, more) => homeHTML(ready(all(b), 'a', { sitting, ...more }), undefined, !!sitting, ship)
+    assert.match(html({ waiting: 0 }), calm)
+    // Unknown, or something waits, here or elsewhere.
+    assert.doesNotMatch(html({}), calm)
+    assert.doesNotMatch(html({ waiting: 1 }), calm)
+    assert.doesNotMatch(html({ waiting: 0 }, { decisions: [{ entry: 'd1', question: 'Q?', options: [], waiting: 'owner' }] }), calm)
+    assert.doesNotMatch(html({ waiting: 0 }, { lost: 'unreachable' }), calm)
+    assert.doesNotMatch(html({ waiting: 0 }, { partial: true }), calm)
   }
 })

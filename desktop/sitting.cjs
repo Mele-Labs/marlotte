@@ -254,12 +254,12 @@ function open(binding, { read, changed }) {
   }
 
   // An answer that may still reach the journal late is only looked up, never sent again, and only so often,
-  // then once more each time the journal changes while its target is settled. One the journal doesn't have then was settled by someone else.
+  // then once more each time the journal, or what settled its target, changes while it is settled. One the journal doesn't have then was settled by someone else.
   // It waits outside the queue, so it never holds up a press.
   async function look(view) {
     for (const a of actions.filter(x => late(x) || x.state === 'refused')) {
       const how = settling(a, view), last = checked.get(a)
-      const due = how && last?.through !== view.voyage.through
+      const due = how && (last?.through !== view.voyage.through || last.how !== how)
       const n = looked.get(a) ?? 0
       if (!due && !(late(a) && n < LOOKUPS)) continue
       looked.set(a, n + 1)

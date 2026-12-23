@@ -138,6 +138,11 @@ test('⌘⇧D: the Sitting on the first open decision from anywhere, the first O
   assert.deepEqual(needsYouShortcut(view({ sitting, lost: 'unreachable', decisions: [decision('d2', 'B?', [])] })), { open: 'sitting', chosen: 'd2', focus: 'answer-d2-text' })
   // No Voyage ever opened: say so, go nowhere, move no focus.
   assert.deepEqual(needsYouShortcut({ state: 'empty', voyages: [] }), { say: 'Nothing needs you' })
+  // Away with nothing known to wait, the overview doesn't say nothing does: focus goes to its title.
+  for (const v of [view({ sitting, lost: 'unreachable' }), view({ sitting, partial: true })]) {
+    assert.deepEqual(needsYouShortcut(v), { open: 'overview', focus: 'journal-title' })
+    assert.doesNotMatch(journalHTML(v), /Nothing needs you/)
+  }
   // Not read yet, or the read failed: nothing is known, so the overview's status line, which says what is true.
   for (const v of [null, { state: 'unreachable' }, { state: 'unavailable' }, { state: 'outdated' }]) {
     assert.deepEqual(needsYouShortcut(v), { open: 'overview', focus: 'journal-status' })
@@ -342,8 +347,10 @@ test('rail Voyage rows: the Engine’s status in the app’s words, a glyph only
   assert.doesNotMatch(railVoyage({ title: 'T', status: 'open' }), /Needs you|data-diamond/)
   assert.match(railVoyage({ title: 'T', status: 'held' }, true), /^<span data-diamond>.*class="visually-hidden">, On hold, Needs you</s)
   // The open Voyage needs the owner only when its own journal says something waits: a question or a handback.
-  assert.equal(journalWaiting(view()), '')
-  assert.notEqual(journalWaiting(view({ decisions: [decision('d1', 'A?')] })), '')
+  assert.equal(journalWaiting(view({ sitting: {} })), '')
+  assert.notEqual(journalWaiting(view({ sitting: {}, decisions: [decision('d1', 'A?')] })), '')
+  // Read only, the owner can't answer it here, so the rail doesn't say it needs them.
+  assert.equal(journalWaiting(view({ decisions: [decision('d1', 'A?')] })), '')
 })
 
 test('rail width: dragged or stepped, always within 200 to 320, and saved for this device only', () => {
@@ -550,7 +557,8 @@ test('offline hold: the answer is held, not counted, listed as not recorded yet,
     const v = view({ lost: 'unreachable', sitting: { d1: p }, decisions: [d] })
     assert.equal(sittingCount(v), 0, p.state)
     assert.ok(sittingListed(v), p.state)
-    assert.equal(sittingName(v), 'Sitting, your answer is sent when the connection is back', p.state)
+    // Unchecked, it may not be sent by itself, so the name doesn't promise that.
+    assert.equal(sittingName(v), p.state === 'held' ? 'Sitting, your answer is sent when the connection is back' : 'Sitting, your answer isn’t recorded yet', p.state)
     const html = sittingHTML(v)
     assert.match(html, /<p data-lost role="status"><strong>Connection lost\.<\/strong>/)
     assert.match(list(html), /data-row-state="held"/)
