@@ -34,7 +34,7 @@ async function words(text, slow) {
   assistant({ type: 'text', text })
 }
 async function tool(name, input, { suggestions, run, free }) {
-  const id = `toolu_${randomUUID()}`
+  const id = `toolu_${process.pid}_${++n}`
   assistant({ type: 'tool_use', id, name, input })
   const result = (content, more, error) => say(row({ type: 'user', parent_tool_use_id: helper, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(error ? { is_error: true } : {}) }] }, tool_use_result: more ?? content }))
   if (!free?.()) {
@@ -74,7 +74,7 @@ async function turn(content) {
   say(row({ type: 'system', subtype: 'init', cwd: process.cwd(), tools: ['Bash', 'Edit', 'Read', ...(quizTool() ? ['mcp__marlotte__quiz_ask'] : [])], mcp_servers: [], model, permissionMode: mode }))
   if (/^send a helper/.test(t)) {
     await tool('Agent', { description: 'Change the notes', prompt: 'change notes', subagent_type: 'general-purpose' }, { free: () => true, run: async () => {
-      helper = `toolu_${n}`
+      helper = `toolu_${process.pid}_${n}`
       await edit()
       helper = null
       return ['Changed']
