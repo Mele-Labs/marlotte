@@ -23,6 +23,7 @@ const fs = require('node:fs')
 const { join } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
+const decisionText = require('./decision-text.cjs')
 
 const CALLER = 'person:owner'
 const SOURCE = 'owner in the desktop'
@@ -141,8 +142,12 @@ const LOOKUPS = 10
 // What the owner may say. Everything else about the record comes from the host.
 const WORD = { answer: 'answer', accept: 'judgment', return: 'reason' }
 function request(r) {
-  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action]]))
-  need(id(r.target) && text(r[WORD[r.action]], WORDS))
+  // An answer from the card says which option is chosen, by number, or null for none. Beside an
+  // option, the words may be empty.
+  const picks = r?.action === 'answer' && Object.hasOwn(r, 'pick')
+  need(Object.hasOwn(WORD, r?.action) && exactly(r, ['action', 'target', WORD[r.action], ...(picks ? ['pick'] : [])]))
+  need(!picks || r.pick === null || (Number.isInteger(r.pick) && r.pick >= 0))
+  need(id(r.target) && (text(r[WORD[r.action]], WORDS) || (picks && r.pick !== null && r.answer === '')))
   return r
 }
 
@@ -348,11 +353,15 @@ function open(binding, { read, changed }) {
       if (r.action === 'answer') {
         const d = view.decisions.find(x => x.entry === r.target)
         need(d && owner(d.waiting))
+        need(!Number.isInteger(r.pick) || r.pick < d.options.length)
+        // Without `pick` the answer is already as decision-text.cjs writes it, and an empty first line means no option.
+        const resolution = Object.hasOwn(r, 'pick')
+          ? decisionText.answer(d.options, r.pick === null ? '' : decisionText.split(d.options[r.pick])[0], r.answer) : r.answer.trimEnd()
         // Its plan's standing is of the moment, so it isn't kept.
         const { plan, ...asked } = d
         shown = asked
         input = fit({ voyage: view.voyage.slug, kind: 'decision', level: 'recorded', supersedes: d.entry,
-          body: { question: d.question, status: 'resolved', resolution: (r.answer.startsWith('\n') ? '\n' : '') + r.answer.trim(), source: SOURCE } })
+          body: { question: d.question, status: 'resolved', resolution, source: SOURCE } })
       } else {
         const a = answerable(view, r.target)
         need(a?.handback && !a.accepted && !a.handback.returned)

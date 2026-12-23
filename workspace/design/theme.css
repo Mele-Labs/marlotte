@@ -2327,7 +2327,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-journal] article:is([data-decision], [data-ruling]) { grid-template-columns: minmax(0, 1fr); }
 .development [data-journal] [data-recommendation] { color: var(--ink-2); }
 .development [data-journal] [data-about] { color: var(--ink-2); font-weight: 400; white-space: pre-line; overflow-wrap: anywhere; }
-.development [data-journal] small[data-about] { display: block; }
+.development [data-journal] [data-about][data-about] { display: block; }
 .development [data-journal] :is(ul, h3) { margin-block: var(--talk-space-8) 0; }
 .development [data-journal] ul { padding-inline-start: var(--talk-space-16); }
 .development [data-journal] h3 { font-size: 1em; }
@@ -3773,69 +3773,6 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @keyframes quiz-on { from { opacity: 0; translate: 1.5em 0; } }
 @keyframes quiz-back { from { opacity: 0; translate: -1.5em 0; } }
 @keyframes quiz-settle { from { opacity: 0; scale: .4; } }
-/* The app's scenery (components/life.ts). A host clips a picture that covers it. A picture is a stack
-   of layers, each its own surface, so moving one redraws nothing. browser/life.ts moves them. */
-:root {
-  --harbor: 324px;
-  --harbor-lead: 250px;
-  --voyage-art: 272px;
-  --place: 176px;
-  --voyage-mark: 56px;
-  --menu-drop: -6px;
-}
-.development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
-.development .life[hidden], :root[data-art=initials] .development .life { display: none; }
-.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--picture); font-size: calc(var(--picture) / 100); }
-.development .life-picture > div { position: absolute; }
-.development .life-picture > div > div, .development .life-picture svg { display: block; width: 100%; height: 100%; overflow: visible; }
-.development .life-picture [data-loop] { will-change: transform, opacity; transform-origin: 50% 100%; }
-.development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
-.development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
-.development .life-picture [data-loop=quill] { transform-origin: 10% 100%; }
-.development img[data-loop=nod] { transform-origin: 50% 100%; }
-/* Home opens on the harbor: across the whole pane, under the page, and gone into it at the foot. */
-.development main > .life { display: none; }
-.development main:has(> .home-brief:not([hidden])) { position: relative; }
-.development main:has(> .home-brief:not([hidden])) > [data-life=harbor] { display: block; position: absolute; inset: 0 0 auto; height: var(--harbor); }
-/* The page's own colour over the picture's foot, which costs less to move under than a mask. */
-.development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 48%, color-mix(in srgb, var(--canvas) 66%, transparent) 76%, var(--canvas) 99%); }
-.development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
-.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
-:root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
-.development main > .home-brief { position: relative; }
-/* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
-.development main:has(> .journey:not([hidden]) > [data-journal=ready] > [data-life=voyage]) { position: relative; }
-:root:not([data-art=initials]) .development .journey[data-journal=ready]:has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
-.development .journey[data-journal=ready] > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
-/* A record opened from Search leads the page, and the scene gives way. */
-.development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
-.development [data-current-work] > span:has(> .face) { display: flex; align-items: center; gap: var(--talk-space-8); }
-.development [data-life=voyage] { height: var(--voyage-art); }
-.development [data-plan-strip] > [data-life=voyage] { --voyage-art: 180px; border-radius: var(--r-md) var(--r-md) 0 0; }
-.development [data-life=voyage] .life-picture { --picture: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
-/* A Voyage's mark: the same ship and water, small enough for a row. */
-.development [data-life=mark] { flex: none; width: var(--voyage-mark); height: calc(var(--voyage-mark) * .72); border-radius: var(--r-sm); }
-.development [data-life=mark] .life-picture { --picture: 100cqw; aspect-ratio: 840 / 600; }
-/* An empty place, small, beside the action that starts things. */
-.development [data-life=place] { width: var(--place); height: calc(var(--place) * .7); margin-block: var(--talk-space-12); }
-.development [data-life=place] .life-picture { --picture: 100cqw; aspect-ratio: 200 / 140; }
-.development [data-home-pages]:has(> [data-life=place]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--talk-space-24); justify-items: start; }
-.development [data-home-pages]:has(> [data-life=place]) > h2 { grid-column: 1 / -1; }
-.development [data-home-pages] > [data-life=place] { grid-row: 2 / span 2; margin-block: 0; }
-.development [data-home-pages] > [data-life=place] + p { align-self: end; margin: 0 0 var(--talk-space-12); }
-.development [data-home-pages] > [data-life=place] ~ button { align-self: start; }
-/* What comes on screen fades in, and a menu drops the last few points. Both are over before a hand gets there. */
-@keyframes view-arrival { from { opacity: 0; } }
-@keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }
-@media (prefers-reduced-motion: no-preference) {
-  .development:not([data-reduce=on]):not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
-}
-.development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
-.development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
-@media (max-width: 47.99em) {
-  :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
-}
 /* The owner's conversation with a crew member (components/own-session.ts). */
 .development main:has(> section.crew:not([hidden]) > [data-own]) { overflow: hidden; padding-block: 0; }
 .development section.crew:has(> [data-own]) { box-sizing: border-box; height: 100%; max-width: none; margin: 0; padding: 0; }
@@ -3948,3 +3885,69 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-own-list] button:focus-visible { outline: var(--pref-ring) solid var(--focus); }
 .development [data-own-list] button > span:not(.crew-face) { flex: 1; min-width: 0; display: grid; gap: var(--talk-space-2); }
 .development [data-own-list] button > span > span { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The app's scenery (components/life.ts). A host clips a picture that covers it. A picture is a stack
+   of layers, each its own surface, so moving one redraws nothing. browser/life.ts moves them. */
+:root {
+  --harbor: 324px;
+  --harbor-lead: 250px;
+  --voyage-art: 272px;
+  --place: 176px;
+  --voyage-mark: 56px;
+  --menu-drop: -6px;
+}
+.development .life { position: relative; overflow: hidden; container-type: size; pointer-events: none; }
+.development .life[hidden], :root[data-art=initials] .development .life { display: none; }
+.development .life-picture { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: var(--picture); font-size: calc(var(--picture) / 100); }
+.development .life-picture > div { position: absolute; }
+.development .life-picture > div > div, .development .life-picture svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.development .life-picture [data-loop] { will-change: transform, opacity; transform-origin: 50% 100%; }
+.development .life-picture [data-loop=needle] { transform-origin: 50% 50%; }
+.development .life-picture [data-loop=pennant] { transform-origin: 0 50%; }
+.development .life-picture [data-loop=quill] { transform-origin: 10% 100%; }
+.development img[data-loop=nod] { transform-origin: 50% 100%; }
+/* Home opens on the harbor: across the whole pane, under the page, and gone into it at the foot. */
+.development main > .life { display: none; }
+.development main:has(> .home-brief:not([hidden])) { position: relative; }
+.development main:has(> .home-brief:not([hidden])) > [data-life=harbor] { display: block; position: absolute; inset: 0 0 auto; height: var(--harbor); }
+/* The page's own colour over the picture's foot, which costs less to move under than a mask. */
+.development :is([data-life=harbor], [data-life=voyage])::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 48%, color-mix(in srgb, var(--canvas) 66%, transparent) 76%, var(--canvas) 99%); }
+.development [data-life=voyage]::after { background: linear-gradient(transparent 70%, color-mix(in srgb, var(--canvas) 70%, transparent) 90%, var(--canvas) 99%); }
+.development [data-life=harbor] .life-picture { top: 0; transform: translate(-50%, -3%); --picture: max(100cqw, 100cqh * 720 / 206); aspect-ratio: 720 / 220; }
+/* Home in another world is one of its scenes, wide like a Voyage's. In a narrow pane it moves over to keep the ship in view. */
+.development [data-life=harbor][data-world] .life-picture { left: calc(50% + min((var(--picture) - 100cqw) / 2, var(--picture) * .13)); transform: translate(-50%, -14%); --picture: max(100cqw, 100cqh * 3.6); aspect-ratio: 3; }
+:root:not([data-art=initials]) .development main:has(> .home-brief:not([hidden])) { background-image: none; padding-top: var(--harbor-lead); }
+.development main > .home-brief { position: relative; }
+/* A Voyage opens on its own scene the same way. On Home it heads the Voyage's plan. */
+.development main:has(> .journey:not([hidden]) > [data-journal=ready] > [data-life=voyage]) { position: relative; }
+:root:not([data-art=initials]) .development .journey[data-journal=ready]:has(> [data-life=voyage]):not(:has(> [data-found])) { padding-top: calc(var(--voyage-art) - var(--desk-top)); }
+.development .journey[data-journal=ready] > [data-life=voyage] { position: absolute; inset: 0 0 auto; }
+/* A record opened from Search leads the page, and the scene gives way. */
+.development .journey[data-journal=ready]:has(> [data-found]) > [data-life=voyage] { display: none; }
+.development [data-current-work] > span:has(> .face) { display: flex; align-items: center; gap: var(--talk-space-8); }
+.development [data-life=voyage] { height: var(--voyage-art); }
+.development [data-plan-strip] > [data-life=voyage] { --voyage-art: 180px; border-radius: var(--r-md) var(--r-md) 0 0; }
+.development [data-life=voyage] .life-picture { --picture: max(100cqw, 100cqh * 3); aspect-ratio: 3; }
+/* A Voyage's mark: the same ship and water, small enough for a row. */
+.development [data-life=mark] { flex: none; width: var(--voyage-mark); height: calc(var(--voyage-mark) * .72); border-radius: var(--r-sm); }
+.development [data-life=mark] .life-picture { --picture: 100cqw; aspect-ratio: 840 / 600; }
+/* An empty place, small, beside the action that starts things. */
+.development [data-life=place] { width: var(--place); height: calc(var(--place) * .7); margin-block: var(--talk-space-12); }
+.development [data-life=place] .life-picture { --picture: 100cqw; aspect-ratio: 200 / 140; }
+.development [data-home-pages]:has(> [data-life=place]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--talk-space-24); justify-items: start; }
+.development [data-home-pages]:has(> [data-life=place]) > h2 { grid-column: 1 / -1; }
+.development [data-home-pages] > [data-life=place] { grid-row: 2 / span 2; margin-block: 0; }
+.development [data-home-pages] > [data-life=place] + p { align-self: end; margin: 0 0 var(--talk-space-12); }
+.development [data-home-pages] > [data-life=place] ~ button { align-self: start; }
+/* What comes on screen fades in, and a menu drops the last few points. Both are over before a hand gets there. */
+@keyframes view-arrival { from { opacity: 0; } }
+@keyframes menu-arrival { from { opacity: 0; transform: translateY(var(--menu-drop)); } }
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]):not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
+  .development:not([data-reduce=on]):not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+}
+.development[data-reduce=off]:not([data-no-identity]) main > * { animation: view-arrival var(--t-standard) var(--ease-enter); }
+.development[data-reduce=off]:not([data-no-identity]) :is([role=menu], dialog[open]) { animation: menu-arrival var(--t-fast) var(--ease-enter); }
+@media (max-width: 47.99em) {
+  :root { --harbor: 216px; --harbor-lead: 172px; --voyage-art: 170px; --place: 156px; }
+}
