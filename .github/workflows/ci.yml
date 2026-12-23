@@ -56,4 +56,4 @@ jobs:
         if: steps.code.outputs.run == 'true'
         env:
           RUSTFLAGS: --cfg crew_messaging
-        run: cargo test --locked -p marlotte-engine --lib --features serde_json/preserve_order -- registry::authority::
+        run: 'cargo test --locked -p marlotte-engine --lib --features serde_json/preserve_order -- registry::authority::'
