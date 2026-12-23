@@ -70,20 +70,12 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   const me = await open()
   await me.run('size', [1280, 900])
 
-  // First mate's own session holds the role: the owner's first message starts it, as in the app.
-  await me.until(`document.querySelector('[data-crew-rail="first-mate"]')`)
-  await me.evaluate(`document.querySelector('[data-crew-rail="first-mate"]').click()`)
-  await me.run('answer', 'last')
-  const box = '[data-crew-page] textarea[data-crew-composer]'
-  await me.until(`document.querySelector(${JSON.stringify(box)}) && !document.querySelector(${JSON.stringify(box)}).disabled`)
-  await me.evaluate(`document.querySelector(${JSON.stringify(box)}).focus()`)
-  await me.run('type', 'Hello')
-  await me.run('key', ['Return'])
-  await me.until(`document.querySelector('[data-crew-body] table') && !document.querySelector('[aria-busy=true]')`, 'First mate’s session')
-  const [token, ...others] = fs.readdirSync(path.join(home, 'bindings')).filter(n => n.endsWith('.token'))
-  assert.equal(others.length, 0)
-
   const { journal } = JSON.parse(fs.readFileSync(path.join(stage, 'package.json'))).buildPlan
+  // First mate holds its role as a terminal session does.
+  const marlotte = (...args) => JSON.parse(require('node:child_process').execFileSync(journal.cli, ['--json', ...args], { env, encoding: 'utf8' })).result
+  const { claim, code } = marlotte('crew', 'claim', '--ship', 'marlotte', '--role', 'first-mate', '--provider', 'claude', '--harness', 'claude-code', '--label', 'Stand-in')
+  await owner('crew.bind', { claim, code })
+  const token = claim + '.token'
   const { config } = require(path.join(stage, 'tools-main.cjs'))
   const entry = config(journal, path.join(home, 'bindings', token)).mcpServers.marlotte
   // The app writes this entry, so the program it names is the app's own.
@@ -144,7 +136,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await me.shot('2-asked')
   await me.evaluate(`document.querySelector('nav [data-view=sitting]').click()`)
   for (const [i, { question, choices }] of questions.slice(0, 2).entries()) {
-    const id = (await entries(voyage)).find(x => x.body.question.split('\n')[0] === question).id
+    const id = (await entries(voyage)).find(x => x.body.question?.split('\n')[0] === question).id
     await me.evaluate(`document.querySelector('[data-sitting-list] button[data-entry="${id}"], [data-sitting-list] button[data-open-sitting="${id}"], [data-sitting-list] [data-choose="${id}"]')?.click()`)
     await me.until(`document.querySelector('form[data-answer="${id}"]')`, 'the form for ' + question)
     await me.evaluate(`[...document.querySelectorAll('form[data-answer="${id}"] label')].find(l => l.textContent.includes(${JSON.stringify(choices[0].choice)})).click()`)
@@ -183,7 +175,7 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Which?', recommended: 'C', choices: [{ choice: 'A' }, { choice: 'B' }] }] }, /isn’t one of its choices/)
   // Bytes, not letters: 400 of these are 1200.
   await fm.refused('quiz_ask', { voyage, questions: [{ question: 'Fits?', choices: [{ choice: 'A' }, { choice: 'B' }] }, { question: 'Long?', choices: [{ choice: 'A', about: '\u20ac'.repeat(400) }, { choice: 'B' }] }] }, /“A” of “Long\?” is 1202 bytes.*at most 1024/)
-  assert.equal((await fm.rpc('tools/call', { name: 'pages', arguments: {} })).error.code, -32602)
+  assert.equal((await fm.rpc('tools/call', { name: 'nothing', arguments: {} })).error.code, -32602)
   const all = await entries(voyage)
   assert.equal(all.length, count)
   // Every act of a tool is First mate's, and only the owner's own answers are the owner's.
@@ -234,7 +226,6 @@ test('Marlotte’s tools', { timeout: 240_000 }, async t => {
   assert.deepEqual([both.title, both.plan.steps[1].status], ['Class reminders', 'running'])
 
   // With the app closed, every tool still works: none of them needs the window.
-  await me.until(`window.offlineVoyage.crew.read().then(v => v.roles.find(r => r.name === 'first-mate').status === 'idle')`)
   me.run('quit').catch(() => {})
   await gone(app)
   assert.equal((await fm.use('quiz_answers', { voyage })).done, true)

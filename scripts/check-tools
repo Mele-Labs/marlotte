@@ -4,7 +4,7 @@
 #
 #     scripts/heavy scripts/check-tools /path/to/Electron.app [new folder for pictures]
 #
-# No provider is called: a stand-in holds First mate's session, and the test speaks MCP itself.
+# No provider is called: the test holds First mate's role and speaks MCP itself.
 # It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
 #
 # What a pass does not show: a live model choosing these tools, or a packaged and signed app.
@@ -20,12 +20,11 @@ trap 'exit 1' HUP INT TERM
 out="$root/target/conversation"
 "$root/scripts/assemble-desktop" build "$base" marlotte "$out"
 "$root/scripts/assemble-desktop" lay "$base" "$out/addon/debug/examples/desktop-enrollment"
-printf '#!%s\nrequire(%s)\n' "$(node -p process.execPath)" "'$root/desktop/tests/fakes/fake-claude.cjs'" > "$base/launch/claude"
 cp -Rc "$electron" "$base/Electron.app"
 bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
 cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
 chmod 600 "$bridge"
-CREW_TALK=sample CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package.mjs" "$base" talk test journal "$out/debug/marlotte" "$base/fixture" "$base/project" >/dev/null
+CREW_CLAUDE="$base/launch/claude" CREW_SHIP=marlotte node "$root/desktop/package.mjs" "$base" talk test journal "$out/debug/marlotte" "$base/fixture" "$base/project" >/dev/null
 stage="$base/talk/src"
 cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
 node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"

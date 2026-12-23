@@ -83,9 +83,11 @@ async function plan(v, steps) {
 }
 // The question alone, without why it matters.
 const questionOf = body => decision.read(body).question
-// What was chosen, and what the owner wrote.
-function answerOf({ options, resolution }) {
-  const { choice, words } = decision.readAnswer(options, resolution)
+// What was chosen, and what the owner wrote. An answer leaves out the choices, which its question holds.
+function answerOf(v, d) {
+  let q = d
+  while (!q.body.options && q.supersedes) q = v.all.find(x => x.id === q.supersedes)
+  const { choice, words } = decision.readAnswer(q.body.options, d.body.resolution)
   return { ...(choice ? { choice } : {}), ...(words ? { words } : {}) }
 }
 const changed = error => error.reason === 'already_superseded' ? new Said('Someone changed this Voyage since it was read, and nothing was recorded. Read it again, then make your change.') : error
@@ -175,7 +177,7 @@ const tools = [
           return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
         }),
         open_questions: v.of('decision').filter(d => d.body.status === 'requested').map(d => ({ question: questionOf(d.body), waiting_on: d.body.waiting_on })),
-        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ question: questionOf(d.body), ...answerOf(d.body), by: d.caller, on: d.recorded_at })),
+        decided: v.of('decision').filter(d => d.body.status === 'resolved').map(d => ({ question: questionOf(d.body), ...answerOf(v, d), by: d.caller, on: d.recorded_at })),
         handoff: v.of('handoff').at(-1)?.body }
     } },
   { name: 'voyage_create', input: O({ title: S('A few plain words.'), brief: S('What the owner wants and why, in plain language.'), mission: S('The Mission it belongs to, as voyages names it, or a short name for a new one. Leave out for none.'),
@@ -270,7 +272,7 @@ const tools = [
         // A changed answer replaces the one before it, so the last of them stands.
         let now = d
         for (let next; (next = v.all.find(x => x.supersedes === now.id));) now = next
-        return now.body.status === 'resolved' ? { question: questionOf(d.body), ...answerOf(now.body), by: now.caller, on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
+        return now.body.status === 'resolved' ? { question: questionOf(d.body), ...answerOf(v, now), by: now.caller, on: now.recorded_at } : { question: questionOf(now.body), waiting: true }
       })
       return { voyage, done: rows.every(r => !r.waiting), answers: rows }
     } },
