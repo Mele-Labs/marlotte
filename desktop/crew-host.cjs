@@ -35,7 +35,7 @@ class Unreachable extends Error {}
 
 const TALK = title => `You are ${title}, a crew member in Marlotte, talking with the owner of this project in the Marlotte app.
 This is a conversation only. You have no tools: you can't see the project, open files, run anything, reach the web, or start or record work. Say so plainly when it matters, and never suggest you did or will do any of it.
-The owner doesn't read code. Be brief, plain and direct. Markdown is shown properly.`
+The owner doesn't read code. Be brief, plain and direct. Markdown is shown properly.` + (title === 'First mate' ? '\nTo ask the owner a quiz: ' + require('./quiz.cjs').FORMAT : '')
 const KEPT_TALK = 5000
 
 // When a process began, as ps says: '' when there is no such process,
@@ -766,6 +766,7 @@ function open(cfg, options = {}) {
     // The session is over, so nothing that waited for it goes by itself.
     const over = outcome === 'ended' || r.stopping
     if (over) for (const i of r.thread) if (i.queued) { delete i.queued; i.unsent = true }
+    if (outcome === 'done') try { quiz?.replied(r.name, r.thread) } catch { /* the reply still shows, and can be opened from there */ }
     save(r)
     if (!over) setImmediate(() => void next(r))
   }
@@ -1204,7 +1205,7 @@ function open(cfg, options = {}) {
         need(text(request.text, 32 * 1024) && request.text.trim() && request.text.isWellFormed() && !request.text.includes('\0'))
         // In a conversation, words written while the role is busy wait their turn, in plain sight.
         if (talk && s?.state === 'working' && !request.waited && !request.local && request.workKey === undefined) {
-          push(r, { kind: 'you', text: request.text, queued: true })
+          push(r, { kind: 'you', text: request.text, ...(request.about ? { about: request.about } : {}), queued: true })
           save(r)
           changed()
           return { ok: true }
@@ -1245,8 +1246,9 @@ function open(cfg, options = {}) {
         if (out.ok && request.waited) {
           delete request.waited.queued
           r.thread = [...r.thread.filter(i => i !== request.waited), Object.assign(request.waited, { at: iso() })]
-        } else if (out.ok) push(r, { kind: 'you', text: request.text, ...(topic ? {topic} : {}) })
+        } else if (out.ok) push(r, { kind: 'you', text: request.text, ...(request.about ? { about: request.about } : {}), ...(topic ? {topic} : {}) })
         if (out.ok && talk) save(r)
+        if (request.about ?? request.waited?.about) quiz?.moved()
         changed()
         return out
       }
@@ -1380,6 +1382,10 @@ function open(cfg, options = {}) {
     if (!closed) { timer = setTimeout(refresh, o.poll); timer.unref?.() }
   }
 
+  // The Voyage's quizzes (quiz.cjs), once the journal that holds them is open.
+  let quiz
+  const quizzes = q => { quiz = q }
+  const threadOf = name => role(name).thread
   function view() {
     const names = [...roster.list.map(x => x.name), ...[...roles.keys()].filter(n => !listed(n))]
     return {
@@ -1403,7 +1409,7 @@ function open(cfg, options = {}) {
           ...(r.earlier ? { earlier: true } : {}), ...(crew ? { reviews: crew } : {}),
           ...(r.usage ? { usage: { ...r.usage } } : {}),
           ...(r.measures ? { measures: { ...r.measures } } : {}),
-          thread: r.thread.map(shown) }
+          thread: r.thread.map(i => quiz ? quiz.shown(name, shown(i)) : shown(i)) }
       }),
     }
   }
@@ -1474,7 +1480,7 @@ function open(cfg, options = {}) {
   }
 
   void refresh()
-  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck }
+  return { view, act, busy, quit, close, refresh, signalInbox, reviewRole, cancelCheck, quizzes, threadOf }
 }
 
 // The window's side: the renderer reads the view and names a role, an action
@@ -1492,7 +1498,7 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
     { hosting, pinMessage, changed: () => broadcast('crew-changed') })
   handle('crew-read', () => host.view())
   handle('crew-cancel-check', (sender, id) => host.cancelCheck(id, sender))
-  handle('crew-act', async (sender, { waited, ...request } = {}) => {
+  const act = async (sender, { waited, ...request } = {}) => {
     // Writing to a role that isn't running is what starts it. Every other press is the host's alone.
     if (hosting?.open && ['send', 'start', 'resume'].includes(request?.action)) {
       const seat = host.view().roles.find(r => r.name === request.role)
@@ -1502,7 +1508,18 @@ function serve(journal, handle, broadcast, quit, hosting, pinMessage) {
       }
     }
     return host.act(request, sender)
-  })
+  }
+  // What a message is about is main's to say, never the page's.
+  handle('crew-act', (sender, { about, ...request } = {}) => act(sender, request))
+  // Joins the Voyage's quizzes to First mate's conversation (quiz.cjs).
+  host.join = quiz => {
+    if (!hosting?.talk || !quiz) return
+    host.quizzes(quiz)
+    const role = 'first-mate'
+    quiz.connect({ thread: () => host.threadOf(role), changed: () => broadcast('crew-changed'),
+      running: () => !!host.view().roles.find(r => r.name === role)?.running,
+      write: async (sender, text, about) => (await act(sender, { action: 'send', role, text, about }))?.ok === true })
+  }
   // The app quits only once every window is ready; it then calls host.quit.
   handle('crew-quit', () => quit())
   return host

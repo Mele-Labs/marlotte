@@ -13,7 +13,7 @@
 // WHERE THE WRITING LIVES. The live Engine is in `~/.marlotte-trial/d21-crew-<name>`, the one folder
 // outside /private/tmp that a disposable build accepts, because macOS clears /private/tmp at every
 // restart. `~/Marlotte Trial/<name>/copies` holds checked copies of it: the Engine's store, the
-// unsaved drafts and the app's own settings. One is made when it opens, each minute that anything was
+// unsaved drafts, the quizzes and the app's own settings. One is made when it opens, each minute that anything was
 // written, and when it closes. The live folder is only ever built from the newest good copy, and
 // `ready` is written into it last, so one that was half built is built again.
 //
@@ -54,6 +54,8 @@ const STOCK = '6ccded869a1211225ae94258a0988429fe02aedbdafd979e09fb91c9445a01b3/
 // What is copied beside the store: a folder of the live base, and which of its files.
 const WRITING = [
   [`fixture.crew-hosts/${SHIP}/page-drafts-v1`, /^[0-9a-f-]{36}\.json$/],
+  // First mate's questions, and what the owner answered or skipped.
+  [`fixture.crew-hosts/${SHIP}/quiz-v1`, /^quiz\.json$/],
   ['test/records', /^conversation-id$/], ['test/records/draft', /^[a-z]+$/], ['test/records/preferences', /^[a-z]+$/],
 ]
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -84,6 +86,11 @@ function saved(file) {
     if (has) for (const row of db.prepare('SELECT ship, page, revision, content, saved_by, saved_at FROM page_version ORDER BY ship, page, revision').iterate()) { hash.update(JSON.stringify(row)); count++ }
     return { digest: hash.digest('hex'), count }
   } finally { db.close() }
+}
+// The last thing recorded in any Voyage. A copy made before this was kept has none, so another is made.
+function recorded(file) {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try { return db.prepare(`SELECT 1 FROM sqlite_schema WHERE name = 'voyage_entries'`).get() ? db.prepare('SELECT id FROM voyage_entries ORDER BY seq DESC LIMIT 1').get()?.id ?? '' : '' } finally { db.close() }
 }
 const beside = from => Object.fromEntries(WRITING.flatMap(([dir, wanted]) => names(path.join(from, dir)).filter(file => wanted.test(file))
   .map(file => [path.join(dir, file), fs.readFileSync(path.join(from, dir, file))])))
@@ -140,7 +147,7 @@ function put(from, files) {
     for (const file of Object.keys(files)) listed[file] = sha(fs.readFileSync(path.join(partial, file)))
     fs.chmodSync(target, 0o600)
     sync(target)
-    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: 1, digest: digest(pages, files), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
+    write(path.join(partial, 'manifest.json'), JSON.stringify({ version: 1, digest: digest(pages, files), recorded: recorded(target), revisions: pages.count, drafts: Object.keys(files).filter(f => f.includes('page-drafts')).length, files: listed }))
     sync(partial)
     fs.renameSync(partial, path.join(copies, copy))
     sync(copies)
@@ -154,7 +161,7 @@ function put(from, files) {
 function copyNow() {
   const files = beside(base), last = newest(), wrong = trouble(store, last)
   if (wrong) throw Object.assign(Error('The store ' + wrong), { stop: true })
-  return last && manifest(last).digest === digest(saved(store), files) ? last : put(store, files)
+  return last && manifest(last).digest === digest(saved(store), files) && (manifest(last).recorded ?? '') === recorded(store) ? last : put(store, files)
 }
 
 // Which code the parts came from, uncommitted changes included.

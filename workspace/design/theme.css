@@ -3615,21 +3615,32 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }
 
 /* First mate's quiz on a Voyage (goal-to-result, the quiz step), and its line on the overview. */
-.development .journey[data-view=quiz] { width: min(100%, var(--desk-width)); }
-.development [data-quiz-who] { display: flex; align-items: center; }
-.development [data-quiz-who] [data-quiz-face] { display: inline-grid; margin-inline-end: var(--talk-space-6); }
-.development [data-quiz-who] .face { width: var(--talk-space-16); height: var(--talk-space-16); border-radius: 0; object-fit: contain; }
-.development [data-quiz-count] { white-space: pre; font-weight: 400; }
-.development [data-quiz].journey h1 { margin: 0 0 var(--talk-space-4); overflow-wrap: anywhere; }
+.development .journey[data-view=quiz] { width: 100%; scroll-margin-top: var(--desk-top); }
+.development [data-quiz].journey { max-width: none; }
+.development [data-quiz-scene] [data-voyage-scene] { max-height: none; height: 11em; margin: 0; }
+.development [data-quiz-stage] { display: grid; grid-template-columns: 9em minmax(0, 1fr); column-gap: calc(2 * var(--talk-space-16)); max-width: calc(var(--desk-width) + 9em); margin-inline: auto; }
+.development [data-quiz-portrait] { position: relative; margin-top: -4em; }
+.development .journey [data-quiz-portrait] :is(.face, [data-monogram]) { width: 9em; height: 9em; border: var(--talk-space-4) solid var(--canvas); border-radius: 50%; background: var(--selection); object-fit: cover; }
+.development [data-quiz-portrait] [data-monogram] { display: grid; place-items: center; border-radius: 50%; }
+.development [data-quiz-step] { min-width: 0; padding-top: var(--talk-space-24); }
+.development [data-quiz-earlier] { grid-column: 2; margin-top: var(--talk-space-16); }
+.development [data-quiz-earlier] h2, .development [data-quiz-group] h2 { margin: 0; color: var(--ink-2); font: var(--desk-label); }
+.development [data-quiz] [data-quiz-count] { display: flex; align-items: center; gap: var(--talk-space-10); margin: 0 0 var(--talk-space-8); color: var(--ink-2); font: var(--desk-label); }
+.development [data-quiz-track] { display: flex; gap: var(--talk-space-4); }
+.development [data-quiz-track] span { width: calc(2 * var(--talk-space-16)); height: var(--talk-space-4); border-radius: var(--talk-space-2); background: var(--divider); }
+.development [data-quiz-track] [data-given] { background: var(--primary); }
+.development [data-quiz-track] [data-now] { background: var(--canvas); box-shadow: inset 0 0 0 var(--talk-rule) var(--primary); }
+.development [data-quiz].journey h1 { margin: 0 0 var(--talk-space-6); font-size: 2.3em; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 .development [data-quiz] h1:focus { outline: 0; }
 .development [data-quiz] [data-quiz-why] { margin: 0; color: var(--ink-2); }
-.development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-16); }
+.development [data-quiz-form] { display: grid; gap: var(--talk-space-12); margin-top: var(--talk-space-24); }
 .development [data-quiz-form] fieldset { display: grid; gap: var(--talk-space-8); min-width: 0; margin: 0; padding: 0; border: 0; }
 .development [data-quiz-form] legend:not(.visually-hidden) { margin-bottom: var(--talk-space-8); padding: 0; color: var(--ink-2); font-size: .91em; }
 .development [data-quiz-choice] { display: grid; grid-template-columns: 1.15em minmax(0, 1fr); gap: var(--talk-space-10); align-items: start; margin: 0; padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--control-border); border-radius: var(--r-lg); color: var(--ink); font: inherit; overflow-wrap: anywhere; cursor: pointer; }
 .development [data-quiz-choice]:hover { background: var(--elevated); }
-.development [data-quiz-choice]:has(:checked) { border-color: var(--primary); box-shadow: inset 0 0 0 var(--talk-rule) var(--primary); }
-.development [data-quiz-choice]:has(:focus-visible) { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
+.development [data-quiz-choice]:active { background: var(--selection); }
+.development [data-quiz-choice]:has(:checked) { background: var(--selection); border-color: var(--primary); }
+.development [data-keys] [data-quiz-choice]:has(:focus-visible) { outline: var(--pref-ring) solid var(--focus); outline-offset: var(--talk-space-2); }
 .development [data-quiz-choice] input { font: inherit; width: 1.15em; height: 1.15em; min-height: 0; margin: calc((1lh - 1.15em) / 2) 0 0; accent-color: var(--primary); }
 .development [data-quiz-choice] input:focus-visible { outline: 0; }
 .development [data-quiz-name] { font-weight: 600; }
@@ -3646,26 +3657,54 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-quiz] #quiz-said[data-problem] { color: var(--attention); }
 .development [data-quiz] :is(#quiz-said, [data-quiz-heard]) button { min-height: 0; padding: 0; background: none; border: 0; color: var(--ink); text-decoration: underline; text-underline-offset: .2em; }
 .development [data-quiz-foot] button { min-height: calc(2 * var(--talk-space-16)); }
-.development [data-quiz-group] + [data-quiz-foot] { border: 0; }
+.development :is([data-quiz-group], [data-quiz-heard]) + [data-quiz-foot] { border: 0; }
 .development [data-journal] [data-quiz-heard] { display: grid; margin: 0; padding: 0; list-style: none; }
 .development [data-journal] [data-quiz-heard] li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 0 var(--talk-space-16); align-items: baseline; margin: 0; padding-block: var(--talk-space-8); border-bottom: var(--talk-rule) solid var(--divider); overflow-wrap: anywhere; }
 .development [data-quiz-asked] { color: var(--ink-2); }
 .development [data-quiz-said] { white-space: pre-line; }
 .development [data-quiz-state] { display: block; color: var(--ink-2); }
 .development [data-quiz-state=refused] { color: var(--attention); }
-.development [data-quiz-heard] + [data-quiz-who] { margin-top: var(--talk-space-24); }
-.development [data-quiz-group] + [data-quiz-group] { margin-top: var(--talk-space-24); }
-.development [data-quiz-group] :is(h2, p) { margin: 0 0 var(--talk-space-4); }
-.development [data-quiz-note] { color: var(--ink-2); }
+.development [data-quiz-group] { margin-top: var(--talk-space-24); }
+.development [data-quiz] [data-quiz-note] { margin: 0 0 var(--talk-space-16); color: var(--ink-2); }
+.development [data-journal] [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; padding-block: var(--talk-space-12); }
+.development [data-quiz-settled] [data-quiz-said] { font-weight: 600; }
+.development [data-quiz-settled] [data-quiz-state] { font-weight: 400; }
+.development [data-quiz-mark] { display: grid; align-self: start; height: 1lh; place-items: center; color: var(--primary); }
 .development [data-quiz-line] { display: flex; align-items: center; justify-content: space-between; gap: var(--talk-space-16); max-width: var(--desk-width); margin-block: var(--talk-space-16); padding: var(--talk-space-12) var(--talk-space-16); border: var(--talk-rule) solid var(--divider); border-radius: var(--r-lg); }
 .development [data-quiz-line] p { margin: 0; overflow-wrap: anywhere; }
 .development [data-quiz-line] #quiz-line { font-weight: 600; }
 .development [data-quiz-line] button { flex: none; }
 @media (max-width: 47.99em) {
+  .development [data-quiz-scene] [data-voyage-scene] { height: 7em; }
+  .development [data-quiz-stage] { grid-template-columns: minmax(0, 1fr); }
+  .development [data-quiz-portrait] { margin-top: -3em; }
+  .development .journey [data-quiz-portrait] :is(.face, [data-monogram]) { width: 6em; height: 6em; }
+  .development [data-quiz-step] { padding-top: var(--talk-space-8); }
+  .development [data-quiz].journey h1 { font-size: 1.75em; }
+  .development [data-quiz-earlier] { grid-column: 1; }
   .development [data-journal] [data-quiz-heard] li { grid-template-columns: minmax(0, 1fr) auto; }
+  .development [data-journal] [data-quiz-settled] li { grid-template-columns: auto minmax(0, 1fr) auto; }
   .development [data-quiz-heard] li > :is([data-quiz-asked], [data-quiz-said]) { grid-column: 1; }
   .development [data-quiz-heard] li > button { grid-area: 1 / 2 / 3; align-self: center; }
+  .development [data-quiz-heard][data-quiz-settled] li > :is([data-quiz-asked], [data-quiz-said]) { grid-column: 2; }
+  .development [data-quiz-heard][data-quiz-settled] li > button { grid-area: 1 / 3 / 3; }
   .development [data-quiz] [data-quiz-heard] button { min-height: var(--desk-target); }
   .development :is([data-quiz-foot], [data-quiz-line]) button { min-height: var(--desk-target); }
   .development [data-quiz-foot] .primary { flex: 1 1 auto; justify-content: center; }
 }
+.development [data-quiz-card] { margin-block: var(--talk-space-12) var(--talk-space-4); }
+.development [data-quiz-card][data-open] { border-color: var(--primary); }
+/* A press moves the questions on, or back. A refresh draws them still. */
+@media (prefers-reduced-motion: no-preference) {
+  .development:not([data-reduce=on]) [data-quiz-choice] { transition: background var(--t-feedback), scale var(--t-press) var(--ease); }
+  .development:not([data-reduce=on]):not([data-no-press]) [data-quiz-choice]:active { scale: .992; }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step] [data-quiz-step] { animation: quiz-on var(--t-arrival) var(--ease-enter); }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step=back] [data-quiz-step] { animation-name: quiz-back; }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step] [data-quiz-settled] [data-quiz-mark] { animation: quiz-settle var(--t-arrival) var(--ease-enter) backwards; }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step] [data-quiz-settled] li:nth-child(1) [data-quiz-mark] { animation-delay: var(--t-press); }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step] [data-quiz-settled] li:nth-child(2) [data-quiz-mark] { animation-delay: var(--t-standard); }
+  .development:not([data-reduce=on]):not([data-no-answer]) [data-step] [data-quiz-settled] li:nth-child(n+3) [data-quiz-mark] { animation-delay: var(--t-arrival); }
+}
+@keyframes quiz-on { from { opacity: 0; translate: 1.5em 0; } }
+@keyframes quiz-back { from { opacity: 0; translate: -1.5em 0; } }
+@keyframes quiz-settle { from { opacity: 0; scale: .4; } }

@@ -6,6 +6,7 @@
 import { escape as e, icon, roleFace, type Icon } from '../design/ui'
 import { when } from './journal'
 import { messageBody } from './presentation'
+import { quizCard, type QuizCard } from './quiz'
 
 // A field of the tool's input as the host shows it: exact, with hidden and
 // control characters already spelled out (first-mate-protocol.cjs shown()).
@@ -40,7 +41,7 @@ export function deliveryLabel(d: unknown): string {
   return typeof d === 'string' && Object.hasOwn(deliveryWords, d) ? deliveryWords[d as Delivery] : ''
 }
 export type CrewItem =
-  | { kind: 'role' | 'you'; text: string; at?: string; writing?: boolean; queued?: boolean; unsent?: boolean; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
+  | { kind: 'role' | 'you'; text: string; at?: string; writing?: boolean; queued?: boolean; unsent?: boolean; quiz?: QuizCard; previousSession?: boolean; delivery?: Delivery; topic?: {workKey:string;conversation:number}
       corrected?: boolean; correctionOf?: number }
   | ({ kind: 'review'; text: string; at?: string } & ReviewSource)
   | { kind: 'tool'; name: string; subject?: string; running?: boolean; at?: string }
@@ -431,6 +432,7 @@ function item(i: CrewItem, role: CrewRole, now: Date, at: number, links: Correct
     const note = !line.corrected ? '' : updates ? 'Corrected below' : 'Correction unavailable'
     return (label ? `<small data-correction-label>${e(label)}</small>` : '')
       + (role.talk && line.kind === 'role' ? `<div data-crew-body class="rich-body"${line.writing ? ' aria-busy="true"' : ''}>${messageBody(line.text)}</div>` : `<div data-crew-body>${e(line.text)}</div>`)
+      + (line.quiz ? quizCard(line.quiz) : '')
       + (line.queued ? `<small data-crew-waits>Sends when ${e(role.title)} finishes</small>` : line.unsent ? '<small data-crew-waits>Not sent</small>' : '')
       + (note ? `<small data-correction-note>${note}</small>` : '')
   }

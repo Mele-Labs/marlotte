@@ -184,6 +184,8 @@ function talk(t) {
   }
   if (t === 'reach') return void require('node:net').connect(process.env.HOME + '/fixture/fleet.sock').on('connect', () => finish(reach() + ', Engine yes')).on('error', error => finish(reach() + ', Engine ' + error.code))
   const words = t === 'what have I said?' ? 'You said:\n\n' + heard.slice(0, -1).map(x => '- ' + x).join('\n')
+    : t.startsWith('Quiz me on') ? 'Three things would change the plan.\n\n```quiz\n' + JSON.stringify(require('../fixtures/quiz-journal.cjs').quiz) + '\n```'
+    : /^(My answers for|I changed)/.test(t) ? 'Heard:\n\n' + t.split('\n').filter(Boolean).slice(1).map(x => '- ' + x).join('\n')
     : t.startsWith('take your time') ? 'One moment. '.repeat(40)
     : 'Here is **a table**:\n\n| Tide | Time |\n|---|---|\n| Low | 06:10 |\n\n1. First\n2. Second\n\n```\nlow = 6\n```'
   write(words, () => finish(words))

@@ -1,6 +1,6 @@
 // The quiz in the Voyage pane: which question is on show, the owner's press and the keys.
 // The pane draws it with quizHTML and keeps what is typed, as it does for every [data-draft] field.
-import { askedQuiz, firstOpen, said, type Quiz, type QuizPlace } from '../components/quiz'
+import { askedQuiz, firstOpen, said, type Asking, type Quiz, type QuizPlace } from '../components/quiz'
 
 type Send = (request: Record<string, unknown>) => Promise<boolean | 'too-long' | 'not-saved'>
 export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
@@ -9,17 +9,23 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
   read: () => Promise<void>
   open: () => Promise<void>
   leave: () => void
+  // First mate's conversation, and the quiz of any Voyage.
+  converse: () => void
+  openIn: (slug: string) => Promise<void>
 }) {
-  let place: QuizPlace = {}, shown: string | undefined, sending = false, asked = ''
+  let place: QuizPlace = {}, shown: string | undefined, sending = false, asked: { slug: string; now: Asking } | undefined
   // Words a choice replaced, by field, until the owner takes them back.
   const aside = new Map<string, string>()
   const title = () => pane.querySelector<HTMLElement>('#quiz-title')
   const field = () => pane.querySelector<HTMLTextAreaElement>('[data-quiz-form] textarea')
   const boxes = () => [...pane.querySelectorAll<HTMLInputElement>('[data-quiz-form] input')]
   const current = () => Number(pane.querySelector<HTMLElement>('[data-question]')?.dataset.question)
-  const show = (next: QuizPlace) => {
+  // `step` is which way the questions move, so only a press moves them and never a refresh.
+  const show = (next: QuizPlace, step = 'on') => {
     place = next
     host.draw()
+    const quiz = pane.querySelector<HTMLElement>('[data-quiz]')
+    if (quiz) quiz.dataset.step = step
     pane.querySelector('[data-quiz]')?.scrollIntoView({ block: 'start' })
     title()?.focus({ preventScroll: true })
   }
@@ -66,21 +72,30 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
     if (d.openQuiz !== undefined) { place = {}; return void host.open() }
     if (d.quizAsk !== undefined) {
       const slug = host.now()?.slug
-      if (!slug || !port.quiz || asked === slug) return
-      void port.quiz({ action: 'ask', voyage: slug }).catch(() => false).then(ok => { if (ok === true) { asked = slug; host.draw() } })
+      if (!slug || !port.quiz || asked?.now === 'asking') return
+      asked = { slug, now: 'asking' }
+      host.draw()
+      // It goes as the owner's own message, so the conversation is where the answer comes.
+      void port.quiz({ action: 'ask', voyage: slug }).catch(() => false).then(ok => {
+        asked = ok === true ? undefined : { slug, now: 'failed' }
+        host.draw()
+        if (ok === true) host.converse()
+      })
       return
     }
     if (!b.closest('[data-quiz]')) return
     if (d.quizAnswer !== undefined) void send('answer')
     else if (d.quizSkip !== undefined) void send('skip')
     else if (d.quizDone !== undefined) host.leave()
-    else if (d.quizBack !== undefined) show({ at: current() - 1 })
+    else if (d.quizTell !== undefined) void port.quiz?.({ action: 'tell', voyage: host.now()?.slug }).catch(() => false).then(() => host.read())
+    else if (d.quizTalk !== undefined) host.converse()
+    else if (d.quizBack !== undefined) show({ at: current() - 1 }, 'back')
     else if (d.quizCancel !== undefined) {
       // What was given before stands, so the form goes back to it.
       for (const box of boxes()) box.checked = box.defaultChecked
       const text = field()
       if (text) text.value = text.defaultValue
-      show({ at: place.from })
+      show({ at: place.from }, 'back')
     } else if (d.quizGo !== undefined) show({ at: Number(d.quizGo), from: pane.querySelector('[data-question]') ? current() : -1 })
     else if (d.quizWords !== undefined) {
       const text = field()
@@ -91,6 +106,18 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       text.focus()
     }
   })
+  // The card under First mate's words. One that has no Voyage yet is given the open one by this press.
+  document.addEventListener('click', event => {
+    const b = (event.target as Element).closest?.<HTMLButtonElement>('button[data-quiz-open]')
+    if (!b) return
+    const slug = b.dataset.quizOpen!, at = b.dataset.quizClaim
+    place = {}
+    if (at === undefined) return void host.openIn(slug)
+    void port.quiz?.({ action: 'claim', voyage: slug, at }).catch(() => false).then(async ok => { if (ok === true) { await host.read(); await host.openIn(slug) } })
+  })
+  // The ring on a choice is for the keyboard. A pointer's press already shows what it chose.
+  pane.addEventListener('keydown', () => pane.toggleAttribute('data-keys', true), true)
+  pane.addEventListener('pointerdown', () => pane.removeAttribute('data-keys'), true)
   // On a choose-one question a choice and words can't both be the answer. Words are set aside, not lost.
   pane.addEventListener('input', event => {
     const at = event.target as HTMLElement, text = field()
@@ -126,6 +153,6 @@ export function attachQuiz(pane: HTMLElement, port: { quiz?: Send }, host: {
       if (z && place.at === undefined && firstOpen(z) >= 0) place = { ...place, at: firstOpen(z) }
       return place
     },
-    asking: (slug: string) => asked === slug,
+    asking: (slug: string) => asked?.slug === slug ? asked.now : undefined,
   }
 }

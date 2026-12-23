@@ -20,8 +20,11 @@ const at = '2026-12-23T15:00:00Z', V = 'reminders'
 async function start(browser, { width = 1440, theme = 'fieldnotes', offered = quiz } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'quiz-press-')), j = journal(dir)
   let page
-  const host = open(j.binding, { read: j.read, changed: () => void page?.evaluate(() => window.__changed?.()).catch(() => {}) })
+  const host = open(j.binding, { read: j.read, here: () => ({ slug: V, title: 'Remind students before class', goal: 'Students get a reminder the day before class.' }), changed: () => void page?.evaluate(() => window.__changed?.()).catch(() => {}) })
   if (offered) host.offer(V, offered, 'reply-1')
+  // First mate's conversation, as the crew host keeps it.
+  const thread = [], converse = () => host.connect({ thread: () => thread, running: () => true, changed() {},
+    write: async (_, text, about) => { thread.push({ kind: 'you', text, about }); return true } })
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, colorScheme: theme === 'midnight' ? 'dark' : 'light' })
   await context.route('**/*', r => {
     const name = r.request().url().slice(ORIGIN.length) || 'index.html'
@@ -33,7 +36,11 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
   await context.exposeFunction('__observe', () => ({ journal: { state: 'ready', read: at, voyage: { slug: V, title: 'Remind students before class', goal: 'Students get a reminder the day before class.', status: 'open', recorded: at },
     steps: [], decisions: [], decided: [], omitted: 0, partial: false, sitting: {}, quiz: host.view(V), ...(lost ? { lost: 'unreachable' } : {}),
     voyages: [{ slug: V, title: 'Remind students before class', status: 'open', recorded: at }] } }))
-  await context.exposeFunction('__quiz', async r => { if (r.action === 'ask') return host.startQuiz(V); try { host.act(r, V); return true } catch { return false } })
+  await context.exposeFunction('__quiz', async r => {
+    if (r.action === 'ask') return host.startQuiz(V)
+    if (r.action === 'tell') return host.finish(V, undefined, true)
+    try { host.act(r, V); void host.finish(V); return true } catch { return false }
+  })
   await context.addInitScript(() => {
     const sub = () => () => () => {}, blank = { text: '', start: 0, end: 0 }
     const profile = { schema: 1, revision: 0, application: {}, device: {} }, draft = { schema: 1, revision: 0, place: 'home', home: blank, conversations: blank }
@@ -51,7 +58,7 @@ async function start(browser, { width = 1440, theme = 'fieldnotes', offered = qu
   await page.evaluate(t => { document.documentElement.dataset.theme = t }, theme)
   await page.locator('#home-continue').click()
   await page.waitForSelector('[data-journal=ready] >> visible=true')
-  return { page, host, j, errors, away: async on => { lost = on; j.mode(on ? 'down' : ''); await page.evaluate(() => window.__changed()) },
+  return { page, host, j, errors, thread, converse, away: async on => { lost = on; j.mode(on ? 'down' : ''); await page.evaluate(() => window.__changed()) },
     shot: name => shots && page.waitForTimeout(150).then(() => page.screenshot({ path: path.join(shots, name + '.png') })),
     close: async () => { await context.close(); await host.idle(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
@@ -65,16 +72,24 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     for (const width of [1440, 390]) for (const theme of ['fieldnotes', 'midnight']) {
       const name = `${width} ${theme}`, file = `${width}-${theme}`, s = await start(browser, { width, theme }), { page } = s
       try {
+        s.converse()
         await s.shot(file + '-0-voyage')
         check(`${name}: the Voyage doesn’t say nothing needs you`, !/Nothing needs you/.test(await page.locator('[data-view=overview], [data-journal=ready]').first().textContent()))
         await page.locator('#open-quiz').click()
         check(`${name}: the quiz opens on its first question, with focus there`, await heading(page) === 'Who should get a reminder?' && await focusId(page) === 'quiz-title', await focusId(page))
+        check(`${name}: nothing is chosen until the owner chooses`, await page.locator('[data-quiz-form] input:checked').count() === 0)
+        await page.mouse.move(0, 0)
+        await s.shot(file + '-1-question')
         await page.keyboard.press('Meta+Enter')
         check(`${name}: nothing chosen says so and moves nowhere`, /Choose one/.test(await page.locator('#quiz-said').textContent()) && await heading(page) === 'Who should get a reminder?')
         // By keys: down from the question into its choices, then ⌘↵.
         await page.locator('#quiz-title').focus()
         await page.keyboard.press('ArrowDown'); await page.keyboard.press('Space')
-        await s.shot(file + '-1-question')
+        await s.shot(file + '-1b-keys')
+        const ring = () => page.locator('[data-quiz-choice]:has(:checked)').evaluate(x => getComputedStyle(x).outlineStyle)
+        check(`${name}: the keyboard’s place has a ring`, await ring() === 'solid', await ring())
+        await page.locator('[data-quiz-choice]').first().click()
+        check(`${name}: a pointer’s choice has none`, await ring() === 'none', await ring())
         check(`${name}: nothing runs past the edge`, await fits(page))
         await page.keyboard.press('Meta+Enter')
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'How should it arrive?')
@@ -98,11 +113,12 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent.startsWith('Which'))
         await s.shot(file + '-3-several')
         await page.locator('[data-quiz-skip]').click()
-        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'Your answers')
-        await s.host.idle(); await page.waitForTimeout(100)
+        await page.waitForFunction(() => document.querySelector('#quiz-title')?.textContent === 'That’s settled')
+        await s.host.idle(); await page.waitForTimeout(400)
         check(`${name}: two answers are recorded once and the skip isn’t`, s.j.entries().length === 2, s.j.entries())
-        check(`${name}: the summary says where they are`, /Recorded as decisions in Remind/.test(await page.locator('[data-quiz-note]').textContent()) && await fits(page))
+        check(`${name}: the summary says where they are`, /Your 2 decisions are recorded in Remind.*First mate has them/.test(await page.locator('[data-quiz-note]').textContent()) && await fits(page))
         await s.shot(file + '-4-summary')
+        check(`${name}: First mate is sent the answers once, the skip among them`, s.thread.length === 1 && /Everyone with a class[\s\S]*Lock screen[\s\S]*Skipped\. You recommended: Weekly classes/.test(s.thread[0].text), s.thread)
         await page.locator('[data-quiz-go="0"]').click()
         await page.locator('[data-quiz-choice]').nth(1).click()
         await page.locator('[data-quiz-cancel]').click()
@@ -118,6 +134,9 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
         await s.host.resume(); await page.waitForTimeout(100)
         const [first, , changed] = s.j.entries()
         check(`${name}: back again, the change supersedes the first answer`, s.j.entries().length === 3 && changed.supersedes === first.id && changed.body.resolution === 'Only people who ask' && await page.locator('[data-quiz-state]').count() === 0, s.j.entries())
+        await page.locator('[data-quiz-tell]').click()
+        await page.waitForFunction(() => /First mate has them/.test(document.querySelector('[data-quiz-note]')?.textContent))
+        check(`${name}: a change goes to First mate when the owner sends it, alone`, s.thread.length === 2 && /changed an answer[\s\S]*Only people who ask$/.test(s.thread[1].text), s.thread)
         await page.locator('[data-quiz-done]').click()
         check(`${name}: and the Voyage says the quiz is finished`, await page.locator('#quiz-line').textContent() === 'Quiz finished')
         check(`${name}: no errors`, !s.errors.length, s.errors)
@@ -126,12 +145,10 @@ const fits = page => page.evaluate(() => document.scrollingElement.scrollWidth <
     }
     const none = await start(browser, { offered: null })
     check('with no conversation nothing offers a quiz', await none.page.locator('[data-quiz-line]').count() === 0)
-    let asked = 0
-    none.host.connect(async () => { asked++ })
+    none.converse()
     await none.page.locator('[data-quiz-ask]').click()
-    await none.page.waitForFunction(() => document.querySelector('[data-quiz-ask]')?.textContent === 'Asked First mate')
-    await none.page.locator('[data-quiz-ask]').click({ force: true })
-    check('with one, a press asks First mate once', asked === 1, asked)
+    await none.page.waitForTimeout(200)
+    check('with one, a press asks First mate once', none.thread.length === 1 && none.thread[0].about.voyage === V && /^Quiz me on/.test(none.thread[0].text), none.thread)
     await none.close()
     const hostile = '<img src=x onerror="window.__owned=1">'
     const bad = await start(browser, { width: 390, offered: { questions: [{ question: hostile, why: hostile, reason: hostile, choices: [{ choice: hostile + 'a'.repeat(100), about: hostile, recommended: true }, { choice: '"><script>window.__owned=1</script>' }] }] } })
