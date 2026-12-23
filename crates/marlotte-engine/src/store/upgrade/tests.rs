@@ -1274,6 +1274,52 @@ fn a_stray_restoring_file_at_this_schema_stops_only_a_rollback_until_it_is_moved
     assert_eq!(version(&home.join(STORE)), previous());
 }
 
+/// Every store a rollback kept is named, oldest first, without opening one. What cannot be checked is named as such,
+/// and a store still in place under both names, from a rollback stopped partway, is not one.
+#[test]
+fn the_stores_that_rollbacks_kept_are_named_without_opening_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path();
+    fs::write(home.join(STORE), b"live").unwrap();
+    assert!(kept_stores(home).is_empty(), "no upgrades");
+    let kept = |at: &str| {
+        fs::create_dir_all(home.join(UPGRADES).join(at)).unwrap();
+        home.join(UPGRADES).join(at).join(KEPT)
+    };
+    kept("1-no-rollback");
+    fs::write(home.join(UPGRADES).join("a-file"), b"").unwrap();
+    fs::create_dir(kept("2-a-folder")).unwrap();
+    fs::hard_link(home.join(STORE), kept("3-stopped")).unwrap();
+    assert!(kept_stores(home).is_empty(), "none kept");
+
+    let (odd, unreadable, closed) = (kept("4-odd"), kept("5-unreadable"), kept("6-closed"));
+    fs::write(&odd, b"not a database").unwrap();
+    assert_eq!(kept_stores(home), [odd.display().to_string()]);
+    fs::write(&unreadable, b"").unwrap();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(&closed, b"").unwrap();
+    let before = snapshot_names(home);
+    fs::set_permissions(closed.parent().unwrap(), fs::Permissions::from_mode(0o000)).unwrap();
+    let named = kept_stores(home);
+    fs::set_permissions(closed.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(named[..2], [odd.display().to_string(), unreadable.display().to_string()]);
+    assert!(named.len() == 3 && named[2].starts_with(&format!("{} (could not be checked: ", closed.display())), "{named:?}");
+    assert_eq!(snapshot_names(home), before, "nothing was made beside them");
+
+    fs::set_permissions(home.join(UPGRADES), fs::Permissions::from_mode(0o000)).unwrap();
+    let named = kept_stores(home);
+    fs::set_permissions(home.join(UPGRADES), fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(named.len() == 1 && named[0].starts_with(&format!("{} (could not be checked: ", home.join(UPGRADES).display())), "{named:?}");
+}
+
+/// The path of every file and folder two levels into the home's upgrades.
+fn snapshot_names(home: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = fs::read_dir(home.join(UPGRADES)).unwrap().map(|e| e.unwrap().path()).collect();
+    all.extend(all.clone().iter().filter(|p| p.is_dir()).flat_map(|p| fs::read_dir(p).unwrap().map(|e| e.unwrap().path())));
+    all.sort();
+    all
+}
+
 /// The store is kept and replaced across the home and the upgrade's folder, so both must be one disk's real folders,
 /// with or without later reports to move.
 #[test]

@@ -223,6 +223,31 @@ fn upgrade_with(home: &Path, faults: &Faults) -> Result<(Upgrade, Option<&'stati
     Ok((Upgrade::Upgraded { from, to: LATEST, backup, manifest }, reason))
 }
 
+/// The stores that rollbacks in this home kept, oldest first, to name to the owner. None is opened, so it cannot say
+/// whether one holds records the home's store lacks. What cannot be checked is named with the reason. A store still in
+/// place under its kept name too, from a rollback stopped partway, is left out.
+pub fn kept_stores(home: &Path) -> Vec<String> {
+    let unchecked = |path: &Path, e: std::io::Error| format!("{} (could not be checked: {e})", path.display());
+    let missing = |e: &std::io::Error| matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory);
+    let upgrades = home.join(UPGRADES);
+    let mut dirs: Vec<PathBuf> = match fs::read_dir(&upgrades) {
+        Ok(entries) => entries.flatten().map(|entry| entry.path()).collect(),
+        Err(e) if missing(&e) => return Vec::new(),
+        Err(e) => return vec![unchecked(&upgrades, e)],
+    };
+    dirs.sort();
+    let live = fs::metadata(home.join(STORE)).ok().map(|m| (m.dev(), m.ino()));
+    let name = |dir: PathBuf| {
+        let kept = dir.join(KEPT);
+        match fs::metadata(&kept) {
+            Ok(m) => (m.is_file() && live != Some((m.dev(), m.ino()))).then(|| kept.display().to_string()),
+            Err(e) if missing(&e) => None,
+            Err(e) => Some(unchecked(&kept, e)),
+        }
+    };
+    dirs.into_iter().filter_map(name).collect()
+}
+
 /// `VACUUM INTO` a fresh file, synced. A failure removes whatever part of it was written.
 fn write_backup(store: &Path, backup: &Path, faults: &Faults) -> Result<(), String> {
     let made = (|| {

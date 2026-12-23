@@ -77,6 +77,13 @@ fn main() -> ExitCode {
             } else {
                 message.push_str("\nThe owner credential is in the private directory.");
             }
+            let kept = upgrade::kept_stores(home);
+            if !kept.is_empty() {
+                message.push_str(&format!(
+                    "\nRecords made after an earlier upgrade and before its rollback, such as Pages, messages and reports, may not be in the store now. Nothing imports them back. Rollbacks kept the stores they replaced:\n  {}",
+                    kept.join("\n  ")
+                ));
+            }
             Ok(message)
         }),
         #[cfg(crew_messaging)]

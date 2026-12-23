@@ -331,3 +331,49 @@ async fn the_rollback_command_an_upgrade_prints_runs_as_printed() {
     let conn = rusqlite::Connection::open(home.join("fleet.sqlite")).unwrap();
     assert_eq!(conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0)).unwrap(), 8);
 }
+
+/// Upgrading again after a rollback says that what was recorded between the two may be missing, and names every store
+/// a rollback kept. It reads none of them, so one that cannot be read changes nothing.
+#[tokio::test]
+async fn an_upgrade_after_a_rollback_names_the_stores_that_rollbacks_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    const SAYS: &str = "Records made after an earlier upgrade and before its rollback, such as Pages, messages and reports, may not be in the store now. Nothing imports them back. Rollbacks kept the stores they replaced:";
+    let (dir, home) = short_home();
+    let first = home_with_later_reports(&home).await;
+    let upgrade = || {
+        let done = fleetd(&["upgrade", "--home", home.to_str().unwrap()]);
+        assert!(done.status.success(), "{}", text(&done.stderr));
+        text(&done.stdout)
+    };
+    let rollback = |backup: &Path, export: &str| {
+        let (kept, export) = (backup.with_file_name("store.post-upgrade"), dir.path().join(export));
+        let done = fleetd(&[
+            "rollback", "--home", home.to_str().unwrap(), "--to", backup.to_str().unwrap(), "--export", export.to_str().unwrap(),
+        ]);
+        assert!(done.status.success(), "{}", text(&done.stderr));
+        let said = text(&done.stdout);
+        assert!(said.contains(&format!("Export: {}\nUpgraded store kept: {}", export.display(), kept.display())), "{said}");
+        kept
+    };
+    let said = upgrade();
+    assert!(!said.contains("may not be in the store now"), "nothing was rolled back: {said}");
+
+    let one = rollback(&first, "e1");
+    let said = upgrade();
+    assert!(said.starts_with("Upgraded the store from schema 8 to 9.\nBackup: "), "{said}");
+    assert!(said.ends_with(&format!("\n{SAYS}\n  {}\n", one.display())), "{said}");
+    let second = PathBuf::from(said.lines().find_map(|line| line.strip_prefix("Backup: ")).unwrap());
+
+    let two = rollback(&second, "e2");
+    let held = std::fs::read(&one).unwrap();
+    std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // Oldest first, to the second: these two can be from the same one.
+    let (a, b) = if one < two { (&one, &two) } else { (&two, &one) };
+    let both = format!("\n{SAYS}\n  {}\n  {}\n", a.display(), b.display());
+    let said = upgrade();
+    assert!(said.starts_with("Upgraded the store from schema 8 to 9.") && said.ends_with(&both), "{said}");
+    let said = upgrade();
+    assert!(said.starts_with("The store is already at schema 9.") && said.ends_with(&both), "{said}");
+    std::fs::set_permissions(&one, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert!(std::fs::read(&one).unwrap() == held, "the kept store is as it was");
+}
