@@ -92,6 +92,8 @@ export type JournalView =
       // `planNote` is First mate's short, human briefing on the plan, set by the host.
       voyage: { slug: string; title: string; goal?: string; planNote?: string; status: string; recorded: string }
       revision?: number
+      // The Page its plan names.
+      page?: string
       steps: Step[]
       observation?: { waiting?:number; latest?:number; history?:{at?:string;number:number;cases?:boolean[]}[]; step:string; ticket:string; original:boolean; runs?:number; unavailable?:boolean
         result?: { replay?:{previous:boolean[];current:boolean[]}; prompts:number; parses:number; aborted:boolean; hidden:boolean; unchanged:boolean; released:boolean; passed:boolean } }
@@ -1808,6 +1810,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk, asking?: Asking)
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
         <section data-plan${complete ? ' data-current-plan' : ''}${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+          ${v.page ? `<p><button type="button" data-in-app="marlotte:page/${e(v.page)}">Read the plan’s Page</button></p>` : ''}
           ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}

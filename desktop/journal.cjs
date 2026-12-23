@@ -15,6 +15,7 @@ const { join, isAbsolute, sep } = require('node:path')
 const { createHash, randomUUID } = require('node:crypto')
 const { execFile } = require('node:child_process')
 const { planOf } = require('./sitting.cjs')
+const { planPage } = require('./ship-search.cjs')
 const decision = require('./decision-text.cjs')
 
 const READS = new Set(['voyage.list', 'voyage.brief', 'voyage.entries'])
@@ -305,7 +306,8 @@ function fold(voyage, brief, journal, check) {
   }
   const o = brief.omitted
   need(o && ['steps', 'assignments', 'decisions', 'handbacks'].every(k => Number.isSafeInteger(o[k])))
-  return { voyage, revision: plan?.revision, steps, earlier, decisions, decided, handoff,
+  const page = planPage(planEntry)
+  return { voyage, revision: plan?.revision, ...(page ? { page } : {}), steps, earlier, decisions, decided, handoff,
     omitted: o.steps + o.assignments + o.decisions + o.handbacks, partial: journal.partial }
 }
 
@@ -1044,6 +1046,11 @@ async function open(pkg, handle, broadcast, options = {}) {
     need(!closed)
     try { return { state: 'ready', read: new Date().toISOString(), voyages: await search() } }
     catch (error) { return { state: error instanceof Unreachable ? 'unreachable' : error instanceof Outdated ? 'outdated' : 'unavailable' } }
+  })
+  // The Voyages whose plan names this Page. Only their records say so, so it is never kept twice.
+  handle('journal-plan-of', async (_, page) => {
+    need(!closed && text(page, 128))
+    try { return (await search()).filter(v => v.page === page).map(v => v.slug) } catch { return [] }
   })
   // Unsent words, with the other drafts of this Ship. The slot's own folder is made new with each build.
   if (sitting) {

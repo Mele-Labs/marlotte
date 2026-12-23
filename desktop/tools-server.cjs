@@ -11,6 +11,7 @@ const { execFile } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
 const sleep = require('node:timers/promises').setTimeout
 const decision = require('./decision-text.cjs')
+const { planPage } = require('./ship-search.cjs')
 
 const { MARLOTTE_TOOLS_CLI: CLI, MARLOTTE_FLEET_HOME: HOME, MARLOTTE_BINDING_FILE: BINDING, MARLOTTE_TOOLS_FOLDER: FOLDER } = process.env
 const VERSION = { 'voyage.list': 1, 'voyage.entries': 2, 'voyage.record': 2, 'pages.list': 2, 'pages.read': 2, 'pages.save': 1,
@@ -80,10 +81,12 @@ const mission = scope => scope.startsWith('mission:') ? scope.slice(8) : undefin
 const slug = (words, max) => String(words).normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, max).replace(/^-|-$/g, '')
 
 // The next revision takes the place of the one that was read. If another came first, the Engine refuses it.
-async function plan(v, steps) {
-  const old = v.plan
+// What the plan refers to stays with it, and `page` takes the place of the Page it named.
+async function plan(v, steps, page) {
+  const old = v.plan, was = old?.refs ?? []
+  const refs = page ? [...was.filter(r => !planPage({ refs: [r] })), { kind: 'url', id: 'marlotte:page/' + page }] : was
   try {
-    await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
+    await record({ voyage: v.voyage, kind: 'plan', ...(old ? { supersedes: old.id } : {}), ...(refs.length ? { refs } : {}), body: { revision: (old?.body.revision ?? 0) + 1, steps } })
   } catch (error) { throw changed(error) }
   const asked = old && v.of('decision').filter(d => d.body.status === 'requested' && d.refs?.some(r => r.id === old.id)).map(d => questionOf(d.body))
   return { voyage: v.voyage, revision: (old?.body.revision ?? 0) + 1, steps,
@@ -190,7 +193,7 @@ const tools = [
     async call({ voyage }) {
       const v = await read(voyage), { title, goal, status } = v.about.body
       const accepted = new Set(v.of('acceptance').map(x => x.body.assignment))
-      return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps },
+      return { voyage, title, brief: goal, status, mission: mission(v.scope), plan: v.plan && { revision: v.plan.body.revision, steps: v.plan.body.steps, page: planPage(v.plan) },
         work: v.of('assignment').map(a => {
           const back = v.of('handback').findLast(h => h.body.assignment === a.id), returned = back && v.of('return').findLast(r => r.body.handback === back.id)
           return { step: a.body.step, with: a.body.holder.role, result: back?.body.outcome, accepted: accepted.has(a.id), sent_back: returned?.body.reason }
@@ -220,9 +223,17 @@ const tools = [
       try { await record({ voyage, kind: 'voyage', supersedes: v.about.id, body }) } catch (error) { throw changed(error) }
       return { voyage, title: body.title, brief: body.goal, status: body.status }
     } },
-  { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped.'), minItems: 1 } }, ['voyage', 'steps']),
-    description: 'Write or change a Voyage’s plan. Put the plan here, then tell the owner in a sentence. Don’t write it out in the chat.',
-    async call({ voyage, steps }) { const v = await read(voyage); return plan(v, outline(steps, v.plan?.body.steps)) } },
+  { name: 'voyage_plan', input: O({ voyage: VOYAGE, steps: { ...L(STEP, 'The whole plan in order, a few short steps. A step you leave out is dropped. Leave steps out only to link the Page.'), minItems: 1 },
+    page: S('The id of the Page with the reasoning behind this plan. The plan and the Page then link to each other. It stays until you name another.') }, ['voyage']),
+    description: 'Write or change a Voyage’s plan. Put the short steps here, and the reasoning, if the owner will want it, on a Page you link. Then tell the owner in a sentence. Don’t write it out in the chat.',
+    async call({ voyage, steps, page }) {
+      const v = await read(voyage)
+      if (!steps && !page) throw new Said('Give steps, page or both. Nothing was recorded.')
+      if (!steps && !v.plan) throw new Said('This Voyage has no plan yet, so it needs steps. Nothing was recorded.')
+      if (page) await shownPage(page)
+      const now = steps ? outline(steps, v.plan?.body.steps) : v.plan.body.steps
+      return { ...await plan(v, now, page), page: page ?? planPage(v.plan) }
+    } },
   { name: 'voyage_step', input: O({ voyage: VOYAGE, step: S('The step’s id.'), state: S('Where it really stands.', { enum: STATES }) }, ['voyage', 'step', 'state']),
     description: 'Mark where one step stands. Set running when you start it and done, failed or held when that is true, so the owner sees progress without asking.',
     async call({ voyage, step, state }) {

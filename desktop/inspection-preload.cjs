@@ -60,6 +60,7 @@ if (process.argv.includes('--operator-view')) {
       ? ipc.invoke('journal-recheck', ticket) : Promise.resolve(false)
     // Reads only, and names nothing, so it needs no press.
     actions.records = () => ipc.invoke('journal-records')
+    actions.planOf = page => ipc.invoke('journal-plan-of', page)
     actions.choose = slug => consume('choose:' + slug) ? ipc.invoke('journal-choose', slug) : Promise.resolve(false)
     actions.answer = request => request && typeof request === 'object' && consume('act:' + request.target)
       ? ipc.invoke('sitting-act', request) : Promise.resolve(false)

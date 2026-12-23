@@ -3563,6 +3563,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages button { min-height:var(--desk-target); padding-inline:var(--talk-space-8); border-radius:var(--r-md); color:var(--ink-2); }
 .development .pages button:hover { color:var(--ink); background:var(--selection); }
 .development .pages button:is([data-new-page],[data-again],[data-use-saved]) { color:var(--primary); }
+/* The Voyage a Page explains, beside the way back. */
+.development .pages [data-plan-of] { display:contents; }
+.development .pages [data-plan-of] button { min-width:0; max-width:24em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 /* Save and Discard are there when wanted, and quiet beside the text. */
 .development .pages :is([data-draft-does] > button,[role=status]:not([data-long])) { font:var(--desk-label); font-weight:400; }
 .development .pages button[aria-disabled=true] { color:var(--ink-2); background:transparent; }
