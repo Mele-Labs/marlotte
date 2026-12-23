@@ -235,7 +235,9 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   // The Sitting describes the action by the selected question, not the Overview row.
   const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
   assert.equal(sitting.match(cardControl)?.length, 4)
-  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  const clearFilters = '<button type="button" data-plan-clear hidden>Clear filters</button>'
+  assert.ok(html.includes(clearFilters))
+  for (const page of [html.replace(clearFilters,''), sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
@@ -1340,7 +1342,7 @@ test('a messaging-only dialogue must match the enrolled Ship, Engine home and se
   }
   require('./fixture-enroll.cjs').enroll(settings)
   const storage={...settings,...require('../crew-state.cjs').stage(settings)}
-  const {port,read}=await opened({crew:storage,voyage})
+  const {port,read,handlers:journalHandlers}=await opened({crew:storage,voyage})
   const v=read().journal
   const scope={ship,home,crewStorageId:storage.crewStorageId,voyage,workKey:v.workKey}
   const valid=await port.pinDialogue(scope)
@@ -1388,6 +1390,34 @@ test('a messaging-only dialogue must match the enrolled Ship, Engine home and se
   host.close()
   assert.equal(await port.pinDialogue(scope),undefined)
   assert.equal(valid(),false)
+  fixture()
+
+  // A complete, readable new plan also invalidates a send made from the old one.
+  await port.refresh()
+  const nextHost=await serve({})
+  const before=calls
+  const updated={...plan,id:'ve_501',key:'k501',seq:summary.through+1,
+    body:{revision:3,steps:steps.map(s=>s.id==='nightly'?{...s,title:'Review the Nightly'}:s)}}
+  const changed={...summary,entries:entries.length+1,through:updated.seq}
+  fixture({voyages:[changed],entries:[...entries,updated],
+    brief:{...brief,voyage:changed,plan:{entry:updated.id,...updated.body}}})
+  const send=()=>handlers['crew-act'](sender,{action:'send',role:name,conversation:1,workKey:v.workKey,text:'Stale draft'})
+  assert.deepEqual(await send(),{refused:'work'})
+  assert.equal(read().journal.revision,3)
+  assert.ok(read().journal.workKey && read().journal.workKey!==scope.workKey)
+  assert.equal(calls,before)
+  nextHost.close()
+  const another=row('different',0)
+  fixture({voyages:[summary,another],briefs:{different:briefOf(another,[])}})
+  await port.refresh()
+  const lastHost=await serve({})
+  const count=calls
+  const switching=journalHandlers['journal-choose'](sender,'different')
+  assert.equal(handlers['crew-read'](sender).state,'unavailable')
+  assert.equal(await send(),false)
+  assert.equal(await switching,true)
+  assert.equal(calls,count)
+  lastHost.close()
   fixture()
 })
 
