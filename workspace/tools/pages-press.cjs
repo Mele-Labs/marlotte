@@ -1924,7 +1924,10 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
       await s.page.clock.install(); await s.list(); await s.pane.locator('[data-page]').first().click(); await s.told('Saved')
       const drawn = () => s.block.evaluateAll(a => a.map(x => x.textContent).join('|'))
       const drafts = () => { const at = path.join(s.hostDir, 'page-drafts-v1'); return fs.existsSync(at) ? fs.readdirSync(at).filter(f => f.endsWith('.json')).map(f => JSON.parse(fs.readFileSync(path.join(at, f), 'utf8')).draft) : [] }
-      return Object.assign(s, { id, drawn, drafts, look: async () => { await later(s, 5); await s.page.waitForTimeout(150) },
+      return Object.assign(s, { id, drawn, drafts, 
+        // As when First mate's session in this app has just saved a Page.
+        changed: () => s.page.evaluate(id => window.__heard['pages-changed'].forEach(fn => fn({}, id)), id),
+        look: async () => { await s.changed(); await s.page.waitForTimeout(100); await later(s, 1.1); await s.page.waitForTimeout(100) },
         mate: change => { const said = engine.mate(id, p => ({ title: p.title, paragraphs: change(p.paragraphs) ?? p.paragraphs })); if (said.state !== 'saved') throw Error('First mate: ' + JSON.stringify(said)) },
         texts: () => engine.pages.get(id).at(-1).version.paragraphs.map(p => p.text).join('|'),
         by: () => s.pane.locator('[data-by]').evaluateAll(a => a.map(x => x.dataset.by + ':' + x.querySelector('[data-words]').textContent).join('|')) })
@@ -2006,10 +2009,16 @@ const harbor = { slug: 'harbor', title: 'Harbor charts', status: 'open', state: 
     })
     await part('two writers, the asking', async () => {
       const s = await shared(['One']), asked = () => s.engine.calls.filter(c => c[0] === 'list').length, count = async seconds => { const was = asked(); for (let i = 0; i < seconds; i++) { await later(s, 1); await s.page.waitForTimeout(15) } return asked() - was }
-      const often = await count(20); check('every few seconds while he looks', often >= 4 && often <= 6, often)
-      await s.page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }); const hidden = await count(60); check('never while the window is hidden', hidden === 0, hidden)
-      s.mate(set(0, 'One hers')); await s.page.evaluate(() => { delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')) }); await later(s, 0.1); await s.page.waitForTimeout(150); check('and at once when he is back', await s.drawn() === 'One hers', await s.drawn())
-      s.engine.off = true; await count(5); const off = await count(60); check('seldom from an Engine that is away', off <= 4, off); s.engine.off = false; await s.close()
+      await s.page.waitForTimeout(100); const minutes = await count(300); check('once a minute while the window can be seen', minutes === 5, minutes)
+      await s.page.mouse.move(300, 300); await s.block.first().click(); await s.page.keyboard.type('x'); await s.page.keyboard.press('Backspace'); const busy = await count(30); check('and no more for moving or typing', busy <= 1, busy)
+      const focus = () => s.page.evaluate(() => window.dispatchEvent(new Event('focus'))), see = on => s.page.evaluate(on => { if (on) delete document.visibilityState; else Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, on)
+      let was = asked(); s.mate(set(0, 'One hers')); await s.page.waitForTimeout(150); check('First mate’s save is not known of by itself', asked() === was && await s.drawn() === 'One'); await focus(); await s.page.waitForTimeout(150); check('but is when he comes back to the window', asked() === was + 1 && await s.drawn() === 'One hers', [asked() - was, await s.drawn()])
+      was = asked(); s.mate(set(0, 'One again')); await s.changed(); await s.page.waitForTimeout(150); check('and at once when the app says so', asked() === was + 1 && await s.drawn() === 'One again', [asked() - was, await s.drawn()])
+      was = asked(); for (let i = 0; i < 6; i++) s.mate(set(0, 'One ' + i)); await s.page.evaluate(() => { for (let i = 0; i < 6; i++) window.__heard['pages-changed'].forEach(fn => fn({}, 'any')) }); await s.page.waitForTimeout(200); check('six at once are two questions', asked() === was + 2 && await s.drawn() === 'One 5', [asked() - was, await s.drawn()])
+      await see(false); was = asked(); s.mate(set(0, 'One more')); await s.changed(); const hidden = await count(120); check('never while the window is hidden', hidden === 0 && asked() === was, hidden)
+      await see(true); await later(s, 0.1); await s.page.waitForTimeout(150); check('and at once when it is seen again', await s.drawn() === 'One more', await s.drawn())
+      await s.list(); s.mate(set(0, 'One last')); await s.pane.locator('[data-page]').first().click(); await s.told('Saved'); await s.page.waitForTimeout(100); check('a Page opened is the newest', await s.drawn() === 'One last', await s.drawn())
+      s.engine.off = true; const off = await count(120); check('no more from an Engine that is away', off <= 2, off); s.engine.off = false; await s.close()
     })
     // First mate and he both write, in any order, and every word either wrote is there in the end.
     for (let seed = +(process.env.PAGES_SEED ?? 1), last = seed + +(process.env.PAGES_RUNS ?? 6); seed < last; seed++) await part('two writers, any order ' + seed, async () => {

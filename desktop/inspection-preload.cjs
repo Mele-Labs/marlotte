@@ -309,6 +309,7 @@ if (process.argv.includes('--operator-view')) {
         link = undefined
         return pressed ? ipc.invoke('page-link', address) : Promise.resolve(false)
       },
+      changed: fn => subscribe('pages-changed', fn),
       list: () => ipc.invoke('pages-list'),
       latest: () => ipc.invoke('pages-latest'),
       read: (page, revision) => ipc.invoke('pages-read', page, revision),

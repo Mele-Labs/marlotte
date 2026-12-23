@@ -450,7 +450,9 @@ async function serve(journal, handle, broadcast, quit, pinMessage) {
     handle('pages-use-saved', pages.useSaved)
     handle('pages-save', pages.save)
   }
-  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
+  // For anything that knows a Page was just saved. The window then reads it at once.
+  const pagesChanged = page => { if (runtime.pages) broadcast('pages-changed', page) }
+  return { ...host, hasStructure: !!runtime.structure, hasPages: !!runtime.pages, pagesChanged, armExchange, menu: (focused, selected) => runtime.menu(focused, runtime.review(host, armExchange, selected), host.refresh), threads: runtime.threads, opening: runtime.opening,
     close() { return Promise.all([runtime.stop(), host.close()]) },
     quit() { return Promise.all([runtime.stop(), host.quit()]) },
   }

@@ -276,10 +276,12 @@ const LATE = 180_000
 const GAPS = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000]
 // How long a quit waits for a save. The draft has the words, and the host the save's key.
 const QUIT = 2000
-// Saving tells nobody, so the Engine is asked what is new, and only while the window can be seen.
-// It files a receipt for every question, so it is asked often only while he looks at Pages and
-// has touched something lately.
-const LOOK = 4_000, REST = 20_000, IDLE = 600_000
+// Saving tells nobody, so the Engine is asked what is new: when the window is come back to, when a
+// Page is opened, when something here says a Page has changed, and this often while the window can
+// be seen. It files a receipt for every question.
+const LOOK = 60_000
+// How soon a newer text already heard of is tried again, when he was in the middle of something.
+const SOON = 1_000
 // First mate is the only one but the owner who may save a Page.
 const WHO = (by?: string) => by?.startsWith('agent:first-mate@') ? 'First mate' : undefined
 const STOPPED = 'Marlotte has stopped saving. Copy your text before you quit.'
@@ -940,26 +942,29 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   // The newest saved from here, which an answer on its way may not have yet.
   const own = new Map<string, number>()
   const news = new Map<string, string>()
-  let looking = 0, looked = 0, touched = Date.now(), asking = false, quiet = false
+  let looking = 0, looked = 0, asking = false, more = false, later = 0
+  const seen = () => !stopped && document.visibilityState === 'visible'
   function pace() {
     clearTimeout(looking)
-    if (stopped || document.visibilityState !== 'visible') return
-    const often = !quiet && (!pane.hidden || !home.hidden) && Date.now() - touched < IDLE
-    looking = setTimeout(() => void look(), Math.max(0, looked + (often ? LOOK : REST) - Date.now()))
+    if (seen()) looking = setTimeout(() => void look(), Math.max(0, looked + LOOK - Date.now()))
   }
   async function look() {
-    if (asking) return
+    // An answer on its way may be from before what this is asked for.
+    if (asking) return void (more = true)
     asking = true
-    try {
-      const said = await port.latest()
-      quiet = said.state !== 'ok'
-      if (said.state === 'ok' && !stopped) await hear(said.pages)
-    } catch {
-      quiet = true
-    }
+    do {
+      more = false
+      const said = await port.latest().catch(() => undefined)
+      looked = Date.now()
+      if (said?.state === 'ok' && !stopped) await hear(said.pages).catch(() => {})
+    } while (more)
     asking = false
-    looked = Date.now()
     pace()
+  }
+  // Something in the app knows that a Page was saved. One answer covers the open Page and every list.
+  function changed() {
+    if (seen()) return void look()
+    looked = 0
   }
   async function hear(pages: ListedPage[]) {
     const before = known, now = new Map(pages.map((p) => [p.page, p.revision]))
@@ -980,23 +985,34 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
       signRows()
       void heard().then(signRows)
     }
-    const w = shown, row = w?.page && pages.find((p) => p.page === w.page)
-    if (w && row && row.revision > w.base && still(w)) await takeIn(w, row.page, w.base)
+    await catchUp()
+  }
+  // Takes what is newer into the open Page, now or as soon as he is done with what he is doing.
+  async function catchUp() {
+    clearTimeout(later)
+    const w = shown
+    if (stopped || !w?.page || (known?.get(w.page) ?? 0) <= w.base) return
+    if (!still(w) || !(await takeIn(w, w.page, w.base))) later = setTimeout(() => void catchUp().catch(() => {}), SOON)
   }
   // Nothing else is under way with it.
-  const still = (w: Writing) => w === shown && !w.sending && !w.leaving && !w.asking && !w.pending && !w.old && !w.gone && !w.tidying && !w.comparing && !pane.inert && !!steps && !steps.busy()
+  const still = (w: Writing) => w === shown && !w.sending && !w.leaving && !w.asking && !w.pending && !w.old && !w.gone && !w.tidying && !w.comparing && !pane.inert && !!steps && !steps.busy() &&
+    // A draft that reads as the saved text is on its way out, and it goes first.
+    (dirty(w) || (!w.filed && w.kept === undefined))
+  // False when he went on meanwhile, and it is to be tried again.
   async function takeIn(w: Writing, page: string, base: number) {
     const said = await port.read(page)
-    if (said.state !== 'ok' || said.version.revision <= base) return
+    if (said.state !== 'ok' || said.version.revision <= base) return true
     let { ground } = w
     if (ground?.revision !== base) {
       const from = await port.read(page, base)
       ground = from.state === 'ok' ? from.version : undefined
     }
     // He may have gone on, saved it or left it while these were read.
-    if (!ground || !still(w) || w.page !== page || w.base !== base) return
+    if (!ground) return true
+    if (!still(w) || w.page !== page || w.base !== base) return false
     // Where both changed one block, the next save finds that out, and he chooses.
     if (joined(w, ground, said.version, said.by)) void keep(w)
+    return true
   }
   // The rows of Pages just saved by someone else, wherever they are listed.
   function signRows() {
@@ -1008,14 +1024,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (first && (pane.hidden || shown)) link.dataset.byRow = first[1]
     else delete link.dataset.byRow
   }
-  const touch = () => {
-    const late = Date.now() - touched >= IDLE
-    touched = Date.now()
-    if (late) pace()
-  }
-  for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(type, touch, { capture: true, passive: true })
   document.addEventListener('visibilitychange', pace)
-  window.addEventListener('focus', pace)
   void look()
 
   const blank = (doc: PageDocument) => (doc.blocks.length ? doc : insertBlock(doc, 0, 'paragraph'))
@@ -1036,7 +1045,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     draw(true)
     // Words from before that never got there.
     again(w)
-    pace()
+    void catchUp().catch(() => {})
   }
   function putAway() {
     const w = shown
@@ -1064,7 +1073,6 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     for (const el of root.querySelectorAll('[data-place],[data-link],nav [role=treeitem][aria-current]')) el.removeAttribute('aria-current')
     link.setAttribute('aria-current', 'page')
     rove(get('nav [role=tree]'))
-    pace()
     return true
   }
 
@@ -1123,6 +1131,14 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     if (mine !== asked) return
     list = next
     if (!shown && !pane.hidden) drawRows()
+    await listed(next)
+  }
+  // The list says what is new as well as asking for that alone would.
+  async function listed(next?: PageList) {
+    if (next?.state !== 'ok' || !next.pages) return
+    looked = Date.now()
+    pace()
+    await hear(next.pages)
   }
   // The list, with focus on the row just left when there is one.
   async function visit() {
@@ -1157,6 +1173,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     back = from
     if (held) {
       show(held)
+      void look()
       return held.gone ? found(held) : undefined
     }
     if (said?.state !== 'ok') {
@@ -1169,6 +1186,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const w: Writing = { ...d, doc, past: [], ahead: [], filed: true, note: '', failed: false, pending, misses: 0, after: 0, conflict: conflict ?? undefined, asks: true }
     w.kept = textOf(w)
     show(recall(w))
+    void look()
   }
   // A Page with a draft on this Mac opens that draft, so there is never a second one.
   async function openPage(page: string, from?: Back) {
@@ -1183,7 +1201,10 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
     const said = await port.read(page).catch(() => ({ state: 'unavailable' as const }))
     if (mine !== turn || !(await enter())) return
     back = from
-    if (said.state === 'ok') return show(recall(writing(said.version)))
+    if (said.state === 'ok') {
+      show(recall(writing(said.version)))
+      return listed(now)
+    }
     draw(true)
     await refresh()
     lost('Couldn’t open that Page. Try again.')
@@ -1254,9 +1275,9 @@ export function attachPages(root: HTMLElement, port: PagesPort, voyages: { list(
   })
   for (const el of others) away.observe(el, { attributes: true, attributeFilter: ['hidden'] })
   window.addEventListener('blur', () => { if (shown && timer) void now(shown) })
-  window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
+  window.addEventListener('focus', () => void (!pane.hidden && !shown ? refresh() : look()))
   return {
-    create, openPage, openDraft, undo,
+    create, openPage, openDraft, undo, changed,
     turns: () => (steps && !covered() ? steps.turns() : []),
     turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.

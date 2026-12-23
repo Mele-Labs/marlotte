@@ -51,7 +51,9 @@ While saving goes well the corner says "Saved" or nothing. It speaks when there 
 
 ### Two writers
 
-First mate can save a Page too, and a save emits no event. So the app asks the Engine for the list of saved Pages: every 4 seconds while Pages or Home is shown and there was some input in the last 10 minutes, every 20 seconds otherwise or when the Engine is away, and never while the window is hidden. Each question leaves a receipt that the Engine keeps for 90 days. At 4 seconds that is 900 an hour. An event for a saved Page would end the asking, and needs a change to the Engine's contract.
+First mate can save a Page too, and a save emits no event. Most of those saves come from First mate's session in this same app, which sees its own tool calls. Whatever knows of one calls `pagesChanged(id)`, on the desktop's crew host or as the `pages-changed` message to the window, and the window asks the Engine at once. Without that, it asks when he comes back to the window, when he opens a Page, and once a minute while the window can be seen. It never asks while hidden. Each question leaves a receipt that the Engine keeps for 90 days, so an hour in view is about 60. A session calls the hook only once the crew's own-session work joins this. Until then First mate's words can take a minute to show.
+
+If he is in the middle of something when a newer revision is heard of, such as a menu or a save on its way, it is tried again each second without asking the Engine.
 
 A newer revision of the open Page is joined into it (`workspace/model/page-join.ts`), before a save or when a save meets it. Changes to different blocks are joined. If both changed one block or the title, one took out a block the other changed, or both moved blocks, nothing is joined: the text stays as it is, and the save leads to the choice between two versions. Undo takes back only the owner's edits, and ends at a step that can't be joined.
 

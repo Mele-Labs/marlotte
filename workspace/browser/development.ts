@@ -1230,6 +1230,7 @@ async function start() {
     crew?.leave()
     return true
   }, () => pagesHeard())
+  ownPages?.changed(() => pages?.changed())
   if (journey) refresh()
   const toolbar = root.querySelector<HTMLButtonElement>('[data-do=settings]')!
   toolbar.onclick = () => panel.open(undefined, toolbar)
