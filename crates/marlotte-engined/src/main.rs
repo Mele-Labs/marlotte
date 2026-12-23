@@ -82,23 +82,15 @@ fn main() -> ExitCode {
         #[cfg(crew_messaging)]
         ["rollback", "--home", home, "--to", backup, "--export", export] => stopped(home, |home| {
             match upgrade::rollback(home, Path::new(backup), Path::new(export))? {
-                Rollback::RolledBack { schema, export, kept, returned, made, earlier, reports, affected } => {
+                Rollback::RolledBack { schema, export, kept, returned, earlier, reports } => {
                     let mut said = format!(
-                        "Rolled the store back to schema {schema}{}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
-                        if affected.is_some() { ", but some reports may have lost their files: see the warning below" } else { "" },
+                        "Rolled the store back to schema {schema}. Run the Engine that matches it.\nExport: {}\nUpgraded store kept: {}",
                         export.display(),
                         kept.display()
                     );
                     if returned > 0 {
                         said.push_str(&format!(
                             "\n{returned} rows the upgraded store no longer held, deleted or changed since the upgrade, are back as they were; each <table>.removed.jsonl in the export lists them."
-                        ));
-                    }
-                    if let Some((store, its_export)) = made {
-                        said.push_str(&format!(
-                            "\nAn Engine made a store while an earlier rollback was unfinished. Kept: {}\nIts export: {}",
-                            store.display(),
-                            its_export.display()
                         ));
                     }
                     if let Some(earlier) = earlier {
@@ -108,16 +100,14 @@ fn main() -> ExitCode {
                         ));
                     }
                     said.push_str(&later_reports(reports));
-                    said.push_str(&affected_reports(affected));
                     Ok(said)
                 }
-                Rollback::Already { schema, export, kept, reports, moved, affected } => Ok(format!(
-                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}{}",
+                Rollback::Already { schema, export, kept, reports, moved } => Ok(format!(
+                    "The store was already rolled back to schema {schema}. {}\nExport: {}\nUpgraded store kept: {}{}",
                     if moved { "Only the files of later reports were moved." } else { "Nothing was changed." },
                     export.display(),
                     kept.display(),
-                    later_reports(reports),
-                    affected_reports(affected)
+                    later_reports(reports)
                 )),
             }
         }),
@@ -143,23 +133,6 @@ fn later_reports(moved: Option<upgrade::LaterReports>) -> String {
     )
 }
 
-/// Names the reports whose files may be wrong after an older build's rollback was stopped with no store in the home.
-#[cfg(crew_messaging)]
-fn affected_reports(affected: Option<upgrade::Affected>) -> String {
-    let (last, why) = match affected {
-        None => return String::new(),
-        Some(upgrade::Affected::Reused(last)) => {
-            (last, "An Engine ran while the home had no store of its own, and gave these report numbers out again.")
-        }
-        Some(upgrade::Affected::NoStore(last)) => {
-            (last, "The home had no store. An Engine that ran on it meanwhile would have given these report numbers out again.")
-        }
-    };
-    format!(
-        "\nWARNING: files attached to reports 1 to {last} may be missing or belong to another report. {why} Open each one and check its files. The reports' text is right."
-    )
-}
-
 /// The command that undoes this upgrade, whole, to keep and paste.
 #[cfg(crew_messaging)]
 fn way_back(home: &Path, backup: &Path) -> String {
@@ -167,7 +140,7 @@ fn way_back(home: &Path, backup: &Path) -> String {
     let quoted = |path: &Path| format!("'{}'", whole(path).display().to_string().replace('\'', r"'\''"));
     let fleetd = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("marlotte-fleetd"));
     format!(
-        "To go back, stop the Engine and run this, with this build:\n  {} rollback --home {} --to {} --export {}\nDo not use the older build's rollback: it can lose the files attached to reports.",
+        "To go back, stop the Engine and run this, with this build:\n  {} rollback --home {} --to {} --export {}\nDo not use the older build's rollback. It refuses this backup, and with an earlier upgrade's backup it can lose the files attached to reports.",
         quoted(&fleetd),
         quoted(home),
         quoted(backup),

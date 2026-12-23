@@ -754,8 +754,53 @@ pub(crate) fn open_upgrading(path: &Path) -> Result<Connection, EngineError> {
     open_with(path, true).map(|(conn, _)| conn)
 }
 
+/// The copy of a backup that an older crew build's rollback stages in the home, as the runbook's restore by hand does
+/// (`docs/fleet/recovery.md`, step 5). One left by that rollback means it stopped, and run again it finishes over
+/// whatever store the home holds, at any schema, leaving later reports' files where the restored store's reports
+/// delete them.
+#[cfg(crew_messaging)]
+pub(crate) const RESTORING: &str = "fleet.sqlite.restoring";
+
+/// What to do about [`RESTORING`] before this build makes or migrates a store.
+#[cfg(crew_messaging)]
+pub(crate) fn unfinished_rollback(staged: &Path) -> String {
+    format!(
+        "{} is from an older build's rollback that did not finish, or from a restore by hand. Nothing was changed. If you \
+         are restoring a backup by hand, finish that first. Otherwise run that rollback again with the build that started \
+         it, with the same --to and --export. If it says the export folder is not empty, give it a new, empty --export. \
+         Then, before any Engine runs, run that same command once with this build, which moves the files of later reports \
+         out of the way. Then run this again.",
+        staged.display()
+    )
+}
+
+/// Refuses, changing nothing, to make a store or move one to [`LATEST`] in a home with an older build's unfinished
+/// rollback. A store already at [`LATEST`] opens, so a stray file never locks anyone out of a working home.
+#[cfg(crew_messaging)]
+pub(crate) fn no_unfinished_rollback(store: &Path) -> Result<(), EngineError> {
+    let staged = store.with_file_name(RESTORING);
+    if staged.symlink_metadata().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    if store.is_file() && schema(&upgrade::read_unfolded(store).map_err(EngineError::internal)?)? >= LATEST {
+        return Ok(());
+    }
+    Err(EngineError::refused("rollback_unfinished", unfinished_rollback(&staged)))
+}
+
+/// While `keep`, closing `conn` leaves a log a killed Engine left beside the store as it is, rather than folding it
+/// in. With no log it closes as usual, or SQLite would leave the empty one it makes.
+fn keep_log(conn: &Connection, store: &Path, keep: bool) -> rusqlite::Result<()> {
+    let log = std::fs::metadata(format!("{}-wal", store.display())).is_ok_and(|m| m.len() > 0);
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, keep && log).map(drop)
+}
+
 fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'static str>), EngineError> {
+    #[cfg(crew_messaging)]
+    no_unfinished_rollback(path)?;
     let mut conn = Connection::open(path).internal()?;
+    // A refusal says nothing was changed, so it leaves a killed Engine's log too.
+    keep_log(&conn, path, true).internal()?;
     // Before anything else, so a store this Engine refuses is left exactly as it was, even its journal mode.
     let version = known(&conn)?;
     // A crew Engine never moves a store that holds anything past 4 by itself: 5 makes the owner, 7 makes every
@@ -779,6 +824,7 @@ fn open_with(path: &Path, _upgrading: bool) -> Result<(Connection, Option<&'stat
     conn.pragma_update(None, "foreign_keys", true).internal()?;
     conn.busy_timeout(std::time::Duration::from_secs(5)).internal()?;
     let _made = migrate(&mut conn, path, version)?;
+    keep_log(&conn, path, false).internal()?;
     // Schema 5's owner token: written after the migration commits, or remade when a start stopped before it was,
     // or when the store was upgraded before the owner row existed (plan §3.13.6).
     #[cfg(crew_messaging)]
