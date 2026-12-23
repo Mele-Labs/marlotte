@@ -18,7 +18,7 @@ export function ownConversation(port: OwnPort, name: string) {
   let then: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: Array<OwnPicture & { unkept?: boolean }> = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: OwnPicture[] = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -94,16 +94,17 @@ export function ownConversation(port: OwnPort, name: string) {
       } while (again)
     } finally { reading = false }
   }
-  // ---- Unsent words ----
-  // Kept as they are written. Once sent they are main's to keep, until the Engine has them.
-  let kept = 'null', had = false, keeping = false, unkept = false
-  const draft = (): OwnDraft | null => field.value.trim() ? { text: field.value, ...(about ? { about } : {}) } : null
+  // ---- The message box ----
+  // Main keeps it as it is written, words and pictures, and only main knows what was sent. This shows it.
+  let kept = '', had = false, keeping = false, unkept = false, pressing = false, pressed = false
+  const draft = (): OwnDraft => ({ text: field.value, ...(about ? { about } : {}), ...(images.length ? { pictures: images.filter(p => p.file).map(({ name, file }) => ({ name, file })) } : {}) })
   async function keep() {
     if (keeping || !had) return
     keeping = true
-    for (let now = draft(); JSON.stringify(now) !== kept; now = draft()) {
+    // While Send is pressed main has it all, and says when the box is empty.
+    for (let now = draft(); !pressing && JSON.stringify(now) !== kept; now = draft()) {
       if (await port.draft.keep(name, now).catch(() => false) !== true) {
-        if (!unkept) feedback.textContent = 'Marlotte can’t keep these words on this Mac. Send them or copy them before you quit.'
+        if (!unkept) feedback.textContent = 'Marlotte can’t keep these words on this Mac. Copy them before you quit.'
         unkept = true
         break
       }
@@ -112,33 +113,16 @@ export function ownConversation(port: OwnPort, name: string) {
     }
     keeping = false
   }
-  // Their pictures, written only when they change.
-  let shots = images, holding = false
-  async function hold() {
-    if (holding || !had) return
-    holding = true
-    while (images !== shots) {
-      const now = shots = images, kept = await port.draft.pictures(name, now.map(({ src, name }) => ({ src, name }))).catch(() => [])
-      now.forEach((p, n) => { p.unkept = !kept[n] })
-      if (images === now) paintPictures()
-    }
-    holding = false
-  }
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
     had = true
-    const { pictures: back, ...words } = was ?? { text: '', pictures: [] }
-    kept = JSON.stringify(words.text ? words : null)
-    if (back.length) {
-      const alone = !images.length
-      images = [...back, ...images]
-      if (alone) shots = images
-      paintPictures()
-    }
-    if (was?.about && !about) say(was.about)
-    if (was?.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
+    images = [...was.pictures, ...images]
+    if (was.about && !about) say(was.about)
+    if (was.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
+    if (was.unread) feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. The file is still on this Mac.'
+    paintPictures()
     controls()
-  }, () => { feedback.textContent = 'Marlotte couldn’t read the words you hadn’t sent. They’re still on this Mac.' })
+  }, () => {})
 
   const busy = () => !!page && ['starting', 'working', 'waiting'].includes(page.state)
   function controls() {
@@ -148,10 +132,9 @@ export function ownConversation(port: OwnPort, name: string) {
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
     void keep()
-    void hold()
   }
 
-  const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Your words are still here.', record: 'Not sent: Marlotte’s Engine didn’t record it. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
+  const refusals: Record<string, string> = { project: 'Choose a project first.', unsaved: 'Not sent: Marlotte couldn’t write it down on this Mac. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
   async function act(request: { action: string; [more: string]: unknown }) {
     let out: Awaited<ReturnType<OwnPort['act']>>
     try { out = await port.act({ role: name, ...request }) } catch { out = false }
@@ -166,28 +149,31 @@ export function ownConversation(port: OwnPort, name: string) {
   }
   async function send() {
     if ((!field.value.trim() && !images.length) || !page) return
+    // Pressed again before main has answered the last one: it goes next.
+    if (pressing) { pressed = true; return }
     // Sending is reason enough to ask where. The words wait in the box.
     if (!page.project && !await act({ action: 'project' })) return
     const text = field.value, sent = images, beside = tagged()
-    pinned = true
-    last = 0
-    if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
-    // Main writes the words down before it hears that the box no longer holds them.
-    const sending = act({ action: 'send', text, images: sent.map(i => i.src), names: sent.map(i => i.name), ...(beside ? { about: beside } : {}) })
-    field.value = ''
-    images = []
-    // It went with those words. The next ones are about whatever is open then.
-    say(undefined)
-    paintPictures()
-    offer()
+    pressing = true
+    const ok = await act({ action: 'send', text, pictures: sent.map(({ name, file, src }) => file ? { name, file } : { name, src }), ...(beside ? { about: beside } : {}) })
+    pressing = false
+    if (ok) {
+      // It is in the conversation now. What was typed meanwhile is the next one's.
+      if (field.value.startsWith(text)) field.value = field.value.slice(text.length)
+      images = images.filter(p => !sent.includes(p))
+      kept = ''
+      pinned = true
+      last = 0
+      if (el.dataset.view === 'box') { el.dataset.view = 'whole'; then?.() }
+      // The next ones are about whatever is open then.
+      say(undefined)
+      paintPictures()
+      offer()
+    }
     controls()
-    if (await sending) return
-    // Words that didn't go come back, before anything typed since.
-    if (!about) say(beside)
-    field.value = [text, field.value].filter(Boolean).join('\n')
-    images = [...sent, ...images]
-    paintPictures()
-    controls()
+    const next = pressed && ok
+    pressed = false
+    if (next) void send()
   }
 
   // ---- The menus under the box ----
@@ -285,7 +271,7 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // ---- Pictures ----
   function paintPictures() {
-    pictures.replaceChildren(...images.map(({ src, name, unkept }, n) => {
+    pictures.replaceChildren(...images.map(({ src, name, file }, n) => {
       const one = document.createElement('div'), b = document.createElement('button'), img = document.createElement('img')
       b.type = 'button'
       b.setAttribute('aria-label', 'Remove ' + name)
@@ -294,14 +280,20 @@ export function ownConversation(port: OwnPort, name: string) {
       b.append(img)
       b.onclick = () => { images = images.filter((_, i) => i !== n); paintPictures(); controls(); field.focus() }
       one.append(b)
-      if (unkept) { const s = document.createElement('small'); s.textContent = 'This one can’t be kept. Send it before you quit.'; one.append(s) }
+      if (!file) { const s = document.createElement('small'); s.textContent = 'This one can’t be kept. Send it before you quit.'; one.append(s) }
       return one
     }))
   }
   function add(files: Iterable<File>) {
     for (const f of files) if (/^image\/(png|jpeg|gif|webp)$/.test(f.type)) {
       const r = new FileReader()
-      r.onload = () => { images = [...images, { src: String(r.result), name: f.name.slice(0, 200) || `Picture ${images.length + 1}` }]; paintPictures(); controls(); follow() }
+      r.onload = async () => {
+        const src = String(r.result), file = await port.draft.picture(src).catch(() => false as const)
+        images = [...images, { src, name: f.name.slice(0, 200) || `Picture ${images.length + 1}`, ...(file ? { file } : {}) }]
+        paintPictures()
+        controls()
+        follow()
+      }
       r.readAsDataURL(f)
     }
   }

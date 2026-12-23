@@ -51,21 +51,24 @@ test('a conversation’s words are kept apart, for each crew member', t => {
   for (const bad of [null, [], { '../x': { text: 'a' } }, { engineer: 'a' }, { engineer: { text: 1 } }, { engineer: { text: 'a', about: { kind: 'Page' } } }]) assert.equal(mine.keep(bad), false)
   assert.deepEqual(mine.read(), said)
 })
-test('only pictures are kept as pictures', t => {
-  const { dir } = place(t), mine = open(dir, pictures), one = { src: 'data:image/png;base64,AAAA', name: 'a.png' }
-  assert.equal(mine.keep({ engineer: { box: [one] } }), true)
-  for (const bad of [{ engineer: [one] }, { engineer: { other: [one] } }, { engineer: { box: [{ ...one, src: 'file:///etc/passwd' }] } }, { engineer: { box: [{ src: one.src }] } }, { engineer: { box: Array(21).fill(one) } }]) assert.equal(mine.keep(bad), false)
-  assert.deepEqual(mine.read(), { engineer: { box: [one] } })
+test('only pictures are kept as pictures, and only while something names them', t => {
+  const { dir } = place(t), mine = pictures(dir), src = 'data:image/png;base64,AAAA', file = mine.keep(src)
+  assert.equal(mine.read(file), src)
+  assert.equal(mine.keep(src), file)
+  for (const bad of ['file:///etc/passwd', 'data:text/html;base64,AAAA', undefined]) assert.equal(mine.keep(bad), false)
+  const other = mine.keep('data:image/gif;base64,AAAA')
+  mine.sweep(new Set([file]))
+  assert.deepEqual([mine.read(file), mine.read(other)], [src, undefined])
 })
 test('scripts/try-marlotte carries them to the next build', t => {
   const { dir } = place(t), host = join(dir, 'fixture.crew-hosts/marlotte')
   fs.mkdirSync(host, { recursive: true, mode: 0o700 })
   open(host).keep(words)
   open(host, conversations).keep({ engineer: { text: 'Hello' } })
-  open(host, pictures).keep({ engineer: { box: [{ src: 'data:image/png;base64,AAAA', name: 'a.png' }] } })
+  const file = pictures(host).keep('data:image/png;base64,AAAA')
   // Its own list of what to copy, and its own reading of it.
   const script = fs.readFileSync(join(__dirname, '../../scripts/try-marlotte'), 'utf8')
   const names = script.match(/^const names = .*$/m)[0], writing = script.match(/^const WRITING = \[[\s\S]*?^\]$/m)[0], beside = script.match(/^const beside = [\s\S]*?\]\)\)\)$/m)[0]
   const found = new Function('fs', 'path', 'SHIP', 'from', `${names}\n${writing}\n${beside}\nreturn beside(from)`)(fs, require('node:path'), 'marlotte', dir)
-  assert.deepEqual(Object.keys(found), ['voyage-drafts', 'own-drafts', 'own-pictures'].map(x => `fixture.crew-hosts/marlotte/${x}-v1/drafts.json`))
+  assert.deepEqual(Object.keys(found), ['voyage-drafts-v1/drafts', 'own-drafts-v1/drafts', 'own-pictures-v1/' + file].map(x => `fixture.crew-hosts/marlotte/${x}.json`))
 })
