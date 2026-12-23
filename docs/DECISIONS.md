@@ -172,6 +172,7 @@ He also showed a hovered row in the Pages list whose text touches the edges of i
 
 - A First mate session in the app has the tools, project access, settings, instructions, skills, connected servers and permission modes that Claude Code gives him on this Mac. Marlotte adds no limit of its own on what a session he starts may use.
 - Marlotte's own features are tools First mate can use on top: Pages, Missions, Voyages, plans, quizzes, decisions, annotations, reports and other crew.
+- In the Engine this means First mate can list, read, make and save its own Ship's Pages, recorded as the writer, and read notes and reports. Other crew still see only a Page revision he shared with them. Unsaved drafts stay his alone.
 - It replaces the earlier rule of no live crew tools for sessions he starts in the app. Crew proposing new limits bring them to him before building them.
 
 **Notes in the app are how the owner reviews it.** "As long as I can quickly annotate and send feedback to you then let's keep moving and I'll leave notes when I try it out." First mate's reading of it, for the next copy:
