@@ -157,21 +157,23 @@ if (process.argv.includes('--operator-view')) {
     // This does not show that he wrote those words. A script in the page can change what an
     // editor shows, or which Page it names, and have that go out with his next edit, as it can
     // put a Save button under his next press. The Engine keeps every version.
-    const prefix = /^(## |> |- \[([ xX])\] |- )/, box = /^\[[ xX]\] /
+    const prefix = /^(?:## |> |([\t ]*)(?:- (?:\[([ xX])\] )?|(\d{1,3})\. ))/, box = /^\[[ xX]\] /
     // A stored paragraph as its kind and its words, as model/page.ts reads it.
     function stored(text) {
-      const [mark = '', , tick] = prefix.exec(text) ?? [], own = text.slice(mark.length)
-      const kind = tick ? 'To-do' + (tick !== ' ') : { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote', '- ': 'Bullet' }[mark]
+      const [mark = '', space, tick, number] = prefix.exec(text) ?? [], own = text.slice(mark.length)
+      const kind = tick ? 'To-do' + (tick !== ' ') : number ? 'Number' : space !== undefined ? 'Bullet' : { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote' }[mark]
+      const level = space && Math.min(8, space.replace(/[^\t]/g, '').length + Math.floor(space.replace(/[^ ]/g, '').length / 2))
       const start = { Paragraph: prefix, Bullet: box }[kind]
-      return [kind, start && own[0] === '\\' && (own[1] === '\\' || start.test(own.slice(1))) ? own.slice(1) : own]
+      return [kind, (level || 0) + (number ? ':' + Number(number) : ''), start && own[0] === '\\' && (own[1] === '\\' || start.test(own.slice(1))) ? own.slice(1) : own]
     }
     const asked = draft => ({ at: draft.page + ':' + draft.base, title: draft.title,
       blocks: draft.parts.map(p => [p.key, p.id ?? '', ...stored(p.text)]) })
     function showing(editor) {
       const blocks = [...editor.querySelectorAll('[data-page-block]')].map(b => [b.dataset.pageBlock, b.dataset.paragraph ?? '',
-        b.dataset.blockKind + (b.querySelector('input')?.checked ?? ''), b.querySelector('[data-words]').textContent])
+        b.dataset.blockKind + (b.querySelector('input')?.checked ?? ''),
+        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), b.querySelector('[data-words]').textContent])
       // Words outside the blocks are in no draft.
-      if (editor.querySelector('[data-page-text]')?.textContent === blocks.map(b => b[3]).join(''))
+      if (editor.querySelector('[data-page-text]')?.textContent === blocks.map(b => b[4]).join(''))
         return { at: editor.dataset.page, title: editor.querySelector('[aria-label="Page title"]').value, blocks }
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -202,7 +204,7 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
     }, true)
-    // His acts on whole blocks: a choice from their menu, "+", the keys that move them, and a
+    // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
@@ -219,7 +221,8 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
-      if (moves || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
+      const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
+      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
     ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 

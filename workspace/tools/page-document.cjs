@@ -14,6 +14,9 @@ const {
   pageLink,
   resolveLink,
   readBlock,
+  numeral,
+  ordinals,
+  settleLists,
   settlePage,
 } = require('../model/page.ts')
 const version = {
@@ -90,6 +93,25 @@ test('a list item is `- ` and its text, a to-do still wins, and untouched source
   assert.deepEqual(pageSave(read).change.paragraphs.map((p) => p.text), source)
   // Every reader takes the text apart the same way.
   assert.deepEqual(source.map(readBlock).map((b) => b.text), read.blocks.map((b) => b.text))
+})
+
+test('numbers and levels: read as written, saved as they were, and settled after an edit', () => {
+  const source = ['1. One', '\t- In', '  - [x] Two spaces', '\t\t3. Deep', '\\1. text', '\\\t- text', '2026. A year', '  indented', '\t'.repeat(12) + '- far']
+  const read = editPage({ ...version, paragraphs: source.map((text, i) => ({ id: 'para_' + i, text })) })
+  assert.deepEqual(read.blocks.map((b) => [b.kind, b.level, b.text].join()), ['number,0,One', 'bullet,1,In', 'to-do,1,Two spaces', 'number,2,Deep',
+    'paragraph,0,1. text', 'paragraph,0,\t- text', 'paragraph,0,2026. A year', 'paragraph,0,  indented', 'bullet,8,far'])
+  assert.deepEqual(pageSave(read).change.paragraphs.map((p) => p.text), source)
+  const written = read.blocks.map((b) => changeBlock(read, b.key, b.kind, b.text).blocks.find((x) => x.key === b.key))
+  assert.deepEqual(pageSave({ ...read, blocks: written }).change.paragraphs.map((p) => readBlock(p.text)).map((b) => [b.kind, b.level, b.number, b.done, b.text]),
+    read.blocks.map((b) => [b.kind, b.level, b.number, b.done, b.text]))
+  const list = (...rows) => editPage({ ...version, paragraphs: rows.map((text, i) => ({ id: 'para_' + i, text })) }), texts = (doc) => pageSave(doc).change.paragraphs.map((p) => p.text)
+  assert.deepEqual(ordinals(list('3. a', '\t- b', '1. c', '- d', '1. e', 'f', '1. g').blocks), [3, undefined, 4, undefined, 1, undefined, 1])
+  assert.deepEqual([1, 26, 27, 703].map((n) => numeral(n, 1)).concat([4, 9, 14].map((n) => numeral(n, 2)), numeral(12, 3)), ['a', 'z', 'aa', 'aaa', 'iv', 'ix', 'xiv', '12'])
+  // What was under an item that went moves out with it, and a list that lost its first starts at 1.
+  const tree = list('1. a', '\t1. b', '\t\t- c', '\t2. d', '2. e')
+  assert.deepEqual(texts(settleLists(removeBlock(tree, 'para_0'), tree)), ['1. b', '\t- c', '2. d', '2. e'])
+  const odd = list('- a', '\t\t\t- b', 'c')
+  assert.equal(settleLists(changeBlock(odd, 'para_2', 'paragraph', 'd'), odd).blocks[1], odd.blocks[1])
 })
 
 test('text brought back after a save asks for a new paragraph where its own is gone', () => {
