@@ -156,7 +156,7 @@ export function bundle(dir, snapshot, desktop = false) {
   }
   add(desktop ? 'browser/development.ts' : 'browser/main.ts')
   if (desktop && [...modules.keys()].some((id) =>
-    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/development.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/page-writer.ts','browser/own-session.ts'].includes(id))
+    id.startsWith('fixtures/') || (id.startsWith('browser/') && !['browser/development.ts','browser/life.ts','browser/module-actions.ts','browser/page-drafts.ts','browser/page-writer.ts','browser/own-session.ts'].includes(id))
   )) throw Error('Desktop includes a simulation or browser bridge')
   return [...modules.values()].join(',')
 }
@@ -203,8 +203,8 @@ export function checkPreferences(src) {
     throw Error('Unregistered style')
   for (const [, body] of css.matchAll(/(?:animation|transition)\s*:\s*([^;}]+)/g))
     if (
-      !['crew-breathe var(--t-crew-signal) ease-in-out infinite', 'crew-signal var(--t-crew-signal) ease-in-out infinite'].includes(body.trim()) &&
-      !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\))/.test(
+      !['crew-breathe var(--t-crew-signal) steps(9) infinite', 'crew-signal var(--t-crew-signal) steps(9) infinite'].includes(body.trim()) &&
+      !/^(none\b|reply-arrival\s+var\(--t-arrival\)|background\s+var\(--t-feedback\)|view-arrival var\(--t-standard\)|menu-arrival var\(--t-fast\))/.test(
         body.trim(),
       )
     )

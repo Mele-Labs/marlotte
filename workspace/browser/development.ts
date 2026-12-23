@@ -4,6 +4,8 @@ import type { PageList, PagesPort } from '../application/page-editor'
 import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageReader, PAGES, resultHTML, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
 import { homeCrew } from '../components/home-crew'
 import { homePagesHTML } from '../components/pages'
+import { harborScene } from '../components/life'
+import { life } from './life'
 import { confirmed, descendants, editRole, validateChart, type Chart, type Change, type Role } from '../application/structure'
 import { messageBody } from '../components/presentation'
 import { corrections, inboxLabel, deliveryLabel, face, messageAuthor, working, activity, activitySignal, savedVoyageReview, roleSession, crewComposer, crewEmptyHTML, crewHomeMate, crewHomeStrip, crewPageHTML, crewQuitHTML, crewRailEmpty, noCrew, noCrewHTML, crewRailRow, crewTarget, firstMate, heldSession, liveHoldReason, localTarget, type CrewView } from '../components/crew-conversation'
@@ -51,6 +53,7 @@ declare global {
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
+    turnsInto(): [string, string, boolean][]
   }
 }
 let journey: ReturnType<typeof attachJourney>
@@ -167,6 +170,7 @@ function sessionActivity(root: HTMLElement, view?: CrewView) {
 declare const art: Record<string, string> | undefined
 const port = window.development
 const root = document.querySelector<HTMLElement>('main-host')!
+life(root)
 // A hidden frame can keep playing. Destroy its browsing context on close
 // or departure without granting the host access to the isolated player.
 new MutationObserver(changes => {
@@ -1132,6 +1136,8 @@ function capture() {
 }
 // Whether there are words, in the composer or a Page, that this Mac could not keep.
 window.unkept = () => dirty || (pages?.unkept() ?? false) || (journey?.unkept() ?? false)
+// What the right-click menu offers for the block being written in.
+window.turnsInto = () => pages?.turns() ?? []
 window.prepareClose = async () => {
   if (composing || (dialog.open && dialog.querySelector('[data-alias]'))) return false
   capture()
@@ -1358,6 +1364,7 @@ async function start() {
       if (!pages?.undo(id === 'redo')) document.execCommand(id)
       return
     }
+    if (id.startsWith('turn:')) return pages?.turn(id.slice(5))
     if (id === 'lost') return pages?.lost()
     if (id === 'resume') {
       frozen = false
@@ -1534,6 +1541,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
   pane.className = 'journey'
   pane.hidden = true
   pane.tabIndex = -1
+  main.insertAdjacentHTML('afterbegin', harborScene())
   main.append(pane)
   const heading = document.createElement('h2')
   heading.textContent = 'Voyages'

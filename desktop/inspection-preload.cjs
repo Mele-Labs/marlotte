@@ -179,21 +179,32 @@ if (process.argv.includes('--operator-view')) {
     // This does not show that he wrote those words. A script in the page can change what an
     // editor shows, or which Page it names, and have that go out with his next edit, as it can
     // put a Save button under his next press. The Engine keeps every version.
-    const prefix = /^(## |> |- \[([ xX])\] |- )/, box = /^\[[ xX]\] /
-    // A stored paragraph as its kind and its words, as model/page.ts reads it.
+    // A block: its kind and tick, its level and number, and its words with their marks.
+    const stretched = all => all.map(({ text, kinds, href }) => [text, kinds.join(), href ?? ''])
     function stored(text) {
-      const [mark = '', , tick] = prefix.exec(text) ?? [], own = text.slice(mark.length)
-      const kind = tick ? 'To-do' + (tick !== ' ') : { '': 'Paragraph', '## ': 'Heading', '> ': 'Quote', '- ': 'Bullet' }[mark]
-      const start = { Paragraph: prefix, Bullet: box }[kind]
-      return [kind, start && own[0] === '\\' && (own[1] === '\\' || start.test(own.slice(1))) ? own.slice(1) : own]
+      const b = pageText.readText(text)
+      return [b.kind + (b.kind === 'to-do' ? b.done : ''), b.level + (b.kind === 'number' ? ':' + b.number : ''), stretched(pageText.stretches(b))]
+    }
+    const MARKS = { A: 'link', STRONG: 'bold', EM: 'italic', S: 'strike', CODE: 'code' }
+    // The words as they are drawn, each stretch with the marks around it.
+    function drawn(words) {
+      const all = [], walk = (node, kinds, href) => node.childNodes.forEach(x => {
+        if (x.nodeType !== 3) return walk(x, MARKS[x.nodeName] ? [...kinds, MARKS[x.nodeName]] : kinds, x.nodeName === 'A' ? x.dataset.href : href)
+        const last = all.at(-1), own = [x.data, kinds.join(), href]
+        if (last && last[1] === own[1] && last[2] === own[2]) last[0] += x.data
+        else if (x.data) all.push(own)
+      })
+      walk(words, [], '')
+      return all
     }
     const asked = draft => ({ at: draft.page + ':' + draft.base, title: draft.title,
       blocks: draft.parts.map(p => [p.key, p.id ?? '', ...stored(p.text)]) })
     function showing(editor) {
       const blocks = [...editor.querySelectorAll('[data-page-block]')].map(b => [b.dataset.pageBlock, b.dataset.paragraph ?? '',
-        b.dataset.blockKind + (b.querySelector('input')?.checked ?? ''), b.querySelector('[data-words]').textContent])
+        b.dataset.blockKind.toLowerCase() + (b.querySelector('input')?.checked ?? ''),
+        (b.dataset.level ?? 0) + (b.dataset.number ? ':' + b.dataset.number : ''), drawn(b.querySelector('[data-words]'))])
       // Words outside the blocks are in no draft.
-      if (editor.querySelector('[data-page-text]')?.textContent === blocks.map(b => b[3]).join(''))
+      if (editor.querySelector('[data-page-text]')?.textContent === blocks.flatMap(b => b[4].map(x => x[0])).join(''))
         return { at: editor.dataset.page, title: editor.querySelector('[aria-label="Page title"]').value, blocks }
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -224,7 +235,18 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (event.isTrusted && (event.metaKey || event.ctrlKey) && (event.key?.toLowerCase() === 'z' || (event.key === 'Enter' && event.target.closest?.(FIELDS)))) edit()
     }, true)
-    // His acts on whole blocks: a choice from their menu, "+", the keys that move them, and a
+    // His acts on words: the keys that make them bold, italic, struck through or code, a press on
+    // the bar over what he selected, and Return in its field for a link.
+    window.addEventListener('keydown', event => {
+      if (!event.isTrusted || event.isComposing) return
+      const styles = event.metaKey && !event.ctrlKey && !event.altKey && (event.shiftKey ? 'sx' : 'bie').includes(event.key?.toLowerCase()) && event.target.closest?.('[data-page-text]')
+      if (styles || (event.key === 'Enter' && event.target.closest?.('[data-page-editor] [data-format-bar] input'))) edit(event.target)
+    }, true)
+    window.addEventListener('click', event => {
+      const button = event.isTrusted && event.target.closest?.('[data-format-bar] button:enabled')
+      if (button) edit(button)
+    }, true)
+    // His acts on whole blocks: a choice from their menu, "+", the keys that move or nest them, and a
     // handle let go somewhere else than it was taken. A press that only opens the menu is no edit.
     let taken
     window.addEventListener('click', event => {
@@ -241,9 +263,10 @@ if (process.argv.includes('--operator-view')) {
     window.addEventListener('keydown', event => {
       if (!event.isTrusted || event.isComposing) return
       const moves = /^Arrow(Up|Down)$/.test(event.key) && event.shiftKey && (event.metaKey || event.ctrlKey) && event.target.closest?.(FIELDS)
-      if (moves || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
+      const nests = event.key === 'Tab' && !event.metaKey && !event.ctrlKey && !event.altKey && event.target.closest?.('[data-page-text]')
+      if (moves || nests || (event.key === 'Enter' && document.querySelector('[data-page-editor] [data-block-menu]'))) edit(event.target)
     }, true)
-    ipc.on('menu', (_, id) => { if (id === 'undo' || id === 'redo') edit() })
+    ipc.on('menu', (_, id) => { if (/^(undo|redo|turn:.*)$/.test(id)) edit() })
 
     async function send(draft, mine) {
       const editor = edited?.dataset.pageEditor === draft.id ? edited : undefined

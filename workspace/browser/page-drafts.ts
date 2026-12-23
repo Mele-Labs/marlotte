@@ -14,6 +14,7 @@ import {
   type PagesPort,
   type PageVersion,
 } from '../application/page-editor'
+import { emptyPlace } from '../components/life'
 import { rove } from '../components/rail'
 import { element, tooLong, writer, type Editing, type Place, type Step } from './page-writer'
 import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
@@ -907,6 +908,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       if (at) row(at.draft, at.page)?.focus({ preventScroll: true })
     }
     box.hidden = !rows.length
+    pane.querySelector<HTMLElement>('.life')!.hidden = !!rows.length || list?.state !== 'ok'
     const told = stopped ? STOPPED : listTold(list, rows.length).join(' '), said = pane.querySelector<HTMLElement>('[role=status]')!
     if (said.textContent !== told) said.textContent = told
     said.toggleAttribute('data-stopped', stopped)
@@ -934,6 +936,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       else if (at?.page) void openPage(at.page)
     }
     pane.replaceChildren(head, said, again, box)
+    said.insertAdjacentHTML('beforebegin', emptyPlace('pages'))
     drawRows()
     if (focus) h1.focus({ preventScroll: true })
   }
@@ -1066,6 +1069,8 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   window.addEventListener('focus', () => { if (!pane.hidden && !shown) void refresh() })
   return {
     create, openPage, openDraft, undo,
+    turns: () => (steps && !covered() ? steps.turns() : []),
+    turn: (kind: string) => { if (steps && !covered()) steps.turn(kind) },
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       for (const w of [...live.values()]) auto(w)
