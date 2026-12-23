@@ -25,7 +25,7 @@ pub(super) fn proposal(db: &Connection, target: &RoleInfo, now: i64) -> Result<V
             }
         })
         .collect();
-    after.sort_by_cached_key(Value::to_string);
+    preview::sort(&mut after);
     let before = preview::rules(db, target, now)?;
     Ok(json!({"version":1,"role":target.id,"title":target.title,"before":before,"after":after}))
 }
@@ -36,7 +36,7 @@ fn first_binding(db: &Connection, target: &RoleInfo, now: i64) -> Result<Vec<Val
     for rule in &mut rules {
         rule.as_object_mut().map(|rule| rule.remove("id"));
     }
-    rules.sort_by_cached_key(Value::to_string);
+    preview::sort(&mut rules);
     Ok(rules)
 }
 

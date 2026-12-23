@@ -51,3 +51,9 @@ jobs:
         env:
           RUSTFLAGS: --cfg crew_messaging
         run: cargo test --locked -p marlotte-cli --test cli -- scoped_wait
+      # Built with the app, the Engine gets serde_json's preserve_order from gpui. Rule order and its pins must not change.
+      - name: Authority rules with preserved key order
+        if: steps.code.outputs.run == 'true'
+        env:
+          RUSTFLAGS: --cfg crew_messaging
+        run: cargo test --locked -p marlotte-engine --lib --features serde_json/preserve_order -- registry::authority::
