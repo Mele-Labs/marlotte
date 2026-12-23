@@ -324,7 +324,7 @@ function phase(s: Step): string {
     return `<span class="phase" data-tone="attention">${diamond}<span>${issue}Needs you</span></span>`
   }
   const shown = status(s), mark = shown.text === 'Reported done' ? 'reported' : stepGlyph.get(s.status)
-  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? icon(mark) : ''}<span>${shown.text}</span></span>`
+  return `<span class="phase"${shown.text === 'Reported done' ? ' data-reported' : ''}${shown.tone ? ` data-tone="${shown.tone}"` : ''}>${mark ? s.status === 'running' ? '<i data-glyph>' + icon(mark) + '</i>' : icon(mark) : ''}<span>${shown.text}</span></span>`
 }
 
 // A step's evidence, shown as the page's own content whatever the step's state. `then`
@@ -820,9 +820,6 @@ const mark = (d: Decision, i: number) => i === recommended(d) ? ' <span data-rec
 // options stay where they were, the chosen one checked, and only the words and the
 // button give way to what became of it. Refused, the outcome sits just above Record
 // answer, beside the press it answers. Form and options are named by the question.
-// An answer in the record's one text: the option on the first line, then anything the owner added to it.
-// With options and none chosen, the first line is empty, so the words are never taken for a choice.
-export const answerText = (option: string, words: string, options = true) => option && words ? option + '\n' + words : option || (options && words ? '\n' + words : words)
 // The option an answer began with, if it was one of these, and the words beside it.
 export function answerParts(options: string[], said: string): { at: number; words: string } {
   const at = firstLine(said) ? options.findIndex(o => firstLine(o) === firstLine(said)) : -1
@@ -1666,7 +1663,7 @@ export function reviewHTML(v: JournalView | null): string {
   return `<section class="journey" data-journal="ready" data-view="review" tabindex="-1" aria-labelledby="review-title">
     <h1 id="review-title" class="visually-hidden" tabindex="-1">Review</h1>
     ${lostLine(v)}
-    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>No evidence recorded yet.</p>' + askPlan(v)}
+    ${cards.length ? '<div data-reviews>' + cards.join('') + '</div>' : '<p class="journey-note" data-no-evidence>' + (v.steps.length ? 'No evidence recorded yet.' : 'No plan recorded.') + '</p>' + askPlan(v)}
   </section>`
 }
 

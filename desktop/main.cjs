@@ -4,6 +4,7 @@ const { join } = require('node:path')
 process.umask(0o077)
 const { desktop } = require('./profile.cjs')
 const startup = require('./startup.cjs')
+const { editMenu } = require('./edit-menu.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
 const { silent, codex } = pkg
@@ -169,7 +170,7 @@ async function start(root) {
     }
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    { openPath: shell.openPath, ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
+    { openPath: path => shell.openPath(path), ...(externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {}) })
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
@@ -339,7 +340,8 @@ async function start(root) {
         contextIsolation: true,
         nodeIntegration: false,
         devTools: false,
-        spellcheck: false,
+        // The Mac's own checker. It asks no server.
+        spellcheck: !!crewHost?.hasPages,
         preload: join(__dirname, 'preload.cjs'),
       },
     })
@@ -359,6 +361,16 @@ async function start(root) {
     v.setWindowOpenHandler(() => ({ action: 'deny' }))
     v.on('will-navigate', (e) => e.preventDefault())
     v.on('will-attach-webview', (e) => e.preventDefault())
+    v.on('context-menu', async (_, params) => {
+      if (!params.isEditable) return
+      const turns = await v.executeJavaScript('window.turnsInto()').catch(() => [])
+      if (win.isDestroyed()) return
+      Menu.buildFromTemplate(editMenu(params, turns, {
+        replace: (word) => v.replaceMisspelling(word),
+        lookUp: () => v.showDefinitionForSelection(),
+        turn: (kind) => v.send('menu', 'turn:' + kind),
+      })).popup({ window: win })
+    })
     win.on('close', (e) => {
       e.preventDefault()
       void close([v], false)

@@ -228,6 +228,26 @@ test('only a resolved decision, an acceptance and a return, field for field, are
     assert.throws(() => sitting.request(r), /Refused/, JSON.stringify(r))
 })
 
+test('an answer keeps the option chosen and the words with it', async () => {
+  for (const [pick, answer, resolution] of [[1, 'after lunch', '\nafter lunch'], [1, '', ''], [null, 'Neither', '\nNeither']]) {
+    const s = setup(), h = await host(s), options = h.read().decisions.find(d => d.entry === s.asked.id).options
+    await assert.rejects(async () => h.act({ action: 'answer', target: s.asked.id, answer: 'x', pick: options.length }), /Refused/)
+    await h.act({ action: 'answer', target: s.asked.id, answer, pick })
+    await h.settle()
+    assert.equal(s.records()[0].input.body.resolution, (pick === null ? '' : options[pick]) + resolution)
+  }
+  // Nothing to choose from, so nothing is said about a choice.
+  const s = setup(), h = await host(s)
+  await h.act({ action: 'answer', target: s.open.id, answer: ' Marlotte ', pick: null })
+  // Already written as the record holds it, as the quiz sends it.
+  await h.act({ action: 'answer', target: s.asked.id, answer: '\nNeither' })
+  await h.settle()
+  assert.deepEqual(s.records().map(r => r.input.body.resolution).sort(), ['\nNeither', 'Marlotte'])
+  for (const r of [{ answer: '', pick: null }, { answer: ' ', pick: 0 }, { answer: 'x', pick: -1 }, { answer: 'x', pick: '0' }, { answer: 'x', pick: 1.5 }, { answer: '' }])
+    assert.throws(() => sitting.request({ action: 'answer', target: 've_1', ...r }), /Refused/, JSON.stringify(r))
+  assert.throws(() => sitting.request({ action: 'accept', target: 've_1', judgment: 'ok', pick: 0 }), /Refused/)
+})
+
 test('an answer is written down with its key before it is sent, and recorded once as the owner', async () => {
   const s = setup()
   const h = await host(s)
