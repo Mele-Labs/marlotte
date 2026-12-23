@@ -11,7 +11,7 @@ export const notices = {
   conversationHistoryCouldNotBe: 'Conversation history could not be verified. Sending is paused.',
   disconnectedStopUnconfirmedWorkMay: 'Disconnected. Stop unconfirmed. Work may continue.',
   disconnectedYourDraftStaysHere:
-    'Disconnected. Your draft stays here. We’ll check again on reconnect.',
+    'Disconnected. Your draft stays here.',
   stopUnconfirmedWorkMayContinue: 'Stop unconfirmed. Work may continue.',
   deliveryUnconfirmedYourMessageWon: 'Delivery unconfirmed. Your message won’t be sent again.',
   temporaryEnded: 'This temporary conversation has ended. Your draft stays here.',

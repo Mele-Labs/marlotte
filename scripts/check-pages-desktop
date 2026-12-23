@@ -28,25 +28,13 @@ electron=$(cd "$1" && pwd); older=$(cd "$2" && pwd); shots=${3:-}
 base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
 trap 'rm -rf "$base"' EXIT
 trap 'exit 1' HUP INT TERM
-mkdir -m 700 "$base/fixture" "$base/project" "$base/other" "$base/launch"
-git -C "$base/project" init --quiet
-git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty --message Start
-# Pinned as the launcher and never run.
-printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
-chmod 700 "$base/launch/claude"
+mkdir -m 700 "$base/other"
 
-# Either would build something other than what is loaded below.
 unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
-export RUSTFLAGS="--cfg crew_messaging"
 out="$root/target/pages-desktop"
-cargo build --quiet --offline --locked --target-dir "$root/target/pages-older" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
-cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$root/Cargo.toml" -p marlotte-engined -p marlotte-cli
-# The bridge is sealed to this home as it is built.
-export MARLOTTE_BRIDGE_HOME="$base/fixture" MARLOTTE_BRIDGE_SHIP=fixture MARLOTTE_BRIDGE_REPO="$base/project"
-for part in --lib "--example=desktop-enrollment"; do
-    cargo build --quiet --offline --locked --target-dir "$out/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features disposable-desktop "$part"
-done
-for step in --check --enroll --verify; do "$out/addon/debug/examples/desktop-enrollment" "$step" >/dev/null; done
+RUSTFLAGS="--cfg crew_messaging" cargo build --quiet --offline --locked --target-dir "$root/target/pages-older" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
+"$root/scripts/assemble-desktop" build "$base" fixture "$out"
+"$root/scripts/assemble-desktop" lay "$base" "$out/addon/debug/examples/desktop-enrollment"
 
 cp -Rc "$electron" "$base/Electron.app"
 bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
