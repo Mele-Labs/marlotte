@@ -1,8 +1,10 @@
 'use strict'
 // Disposable Electron host. Real preload, renderer, input, IPC, Engine
-// dispatch and subscription. The journal, owner and Engineer are synthetic.
+// dispatch and subscription. The journal is the actual journal.cjs port
+// reading a disposable CLI under the fixture root. Owner and Engineer are synthetic.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const { createHash } = require('node:crypto')
 const { join } = require('node:path')
 const { once, EventEmitter } = require('node:events')
 const { spawn } = require('node:child_process')
@@ -14,7 +16,7 @@ assert.match(base,/^\/private\/tmp\/d21-crew-[\w-]+$/)
 assert.equal(fs.realpathSync(base),base)
 const src = join(base,'stage/src')
 const root = fs.mkdtempSync(join(base,'ipc-'))
-const ship = 'marlotte', voyage = 'review', workKey = 'review-2'
+const ship = 'marlotte', voyage = 'review'
 const url = 'development://local/index.html'
 protocol.registerSchemesAsPrivileged([{scheme:'development',privileges:{standard:true,secure:true}}])
 app.on('window-all-closed',()=>{})
@@ -34,7 +36,7 @@ async function run() {
   const exited = once(engine,'exit')
   const events = new EventEmitter()
   const waiting = [], transitions = [], sent = [], answers = [], links = new Map()
-  let posts = 0, wakes = 0, actions = 0, host, win, connected = true
+  let posts = 0, wakes = 0, actions = 0, host, win, connected = true, journalPort
   // These signals only synchronize fault injection. They never refresh the window.
   const worker = []
   async function expectWorker(expected) {
@@ -104,26 +106,59 @@ async function run() {
       }
       return action(wc,...args)
     })
+    // The actual journal port over a disposable CLI. It answers only the three
+    // pinned observer reads, from files under this fixture root, as in tests/journal.cjs.
     const at = '2026-12-22T18:00:00Z'
-    const sample = {slug:voyage,title:'Review the desktop change',status:'open',recorded:at}
-    const source = {at,by:'first-mate',level:'recorded',agent:true}
-    const steps = [
-      {...source,id:'api',title:'Update the message API',status:'done'},
-      {...source,id:'review',title:'Review the API before merging',status:'running',assignment:{
-        ...source,entry:'ve_12',step:'review',holder:{role:'engineer'},checks:[]}},
-      {...source,id:'restart',title:'Rerun the desktop restart test',status:'queued'},
+    const reads = join(root,'journal')
+    fs.mkdirSync(reads,{mode:0o700})
+    const recorded = (seq,kind,body) => ({id:'ve_'+seq,seq,voyage,kind,body,level:'recorded',trust:'asserted',
+      caller:'agent:first-mate',occurred_at:at,recorded_at:at,key:'electron-dialogue-'+seq})
+    const planned = [
+      {id:'api',title:'Update the message API',status:'done'},
+      {id:'review',title:'Review the API before merging',status:'running'},
+      {id:'restart',title:'Rerun the desktop restart test',status:'queued'},
     ]
-    const journal = {state:'ready',read:at,voyage:sample,revision:1,steps,decisions:[],decided:[],
-      omitted:0,partial:false,sitting:{},voyages:[{...sample,scope:'mission:development',started:true}],workKey}
+    const entries = [
+      recorded(10,'voyage',{title:'Review the desktop change',status:'open',scope:'mission:development'}),
+      recorded(11,'plan',{revision:1,steps:planned}),
+      recorded(12,'assignment',{step:'review',holder:{role:'engineer'}}),
+    ]
+    const listed = {voyage,scope:'mission:development',title:'Review the desktop change',status:'open',level:'recorded',
+      entries:entries.length,through:12,last_recorded_at:at,started:true}
+    const replies = {
+      'voyage.list':[1,{voyages:[listed]}],
+      'voyage.brief':[1,{voyage:listed,plan:{entry:'ve_11',revision:1,steps:planned},
+        assignments:[{entry:'ve_12',step:'review',holder:{role:'engineer'},level:'recorded',last_kind:'assignment',last_recorded_at:at}],
+        decisions:[],handbacks:[],omitted:{steps:0,assignments:0,decisions:0,handbacks:0}}],
+      'voyage.entries':[2,{entries}],
+    }
+    function writeJournal() {
+      for (const [op,[v,result]] of Object.entries(replies))
+        fs.writeFileSync(join(reads,op+'.json'),JSON.stringify({ok:true,result,
+        receipt:{id:'r-'+op,op,v,caller:{kind:'app',id:'observer',via:'socket',uid:process.getuid()},at,outcome:'ok'}}),{mode:0o600})
+    }
+    writeJournal()
+    // argv is --json --caller app:observer call <op> --op-version <v> --input <json>.
+    // Any other operation fails, and nothing here can start or reach an Engine.
+    const cli = join(reads,'marlotte')
+    fs.writeFileSync(cli,'#!/bin/sh\ncase "$5" in\n  voyage.list|voyage.brief|voyage.entries) exec /bin/cat '+
+      JSON.stringify(reads)+'/"$5".json ;;\nesac\nexit 1\n',{mode:0o700})
+    const journalHandlers = {}
+    journalPort = await require('../../journal.cjs').open({buildPlan:{journal:{cli,
+      cliHash:createHash('sha256').update(fs.readFileSync(cli)).digest('hex'),
+      home:storage.home,repo:storage.repo,voyage,crew:storage}}},
+    (name,action)=>{ journalHandlers[name] = action; handle(name,action) },
+    name=>{ if (!wc.isDestroyed()) wc.send(name) },{poll:3600e3})
+    // The generated work key of the journal the window reads, not a literal.
+    const workKey = journalHandlers['operator-read'](wc)?.journal?.workKey
+    assert.match(workKey,/^[a-f0-9]{64}$/)
     const blank = {text:'',start:0,end:0}
     const profile = {schema:1,revision:1,application:{theme:'midnight',art:true},device:{}}
     const draft = {schema:1,revision:0,place:'home',home:blank,conversations:blank}
     for (const [name,result] of Object.entries({preferences:{profile},commit:{profile},draft:{profile:draft},
-      save:{profile:draft},displayed:true,'turn-read':undefined,'operator-read':{journal},
+      save:{profile:draft},displayed:true,'turn-read':undefined,
       'turn-history':{history:'',ship:{id:ship,name:'Test Ship',destinations:['home','conversations'],history:''}}}))
       handle(name,()=>result)
-    let chosen = false
-    handle('journal-choose',(_wc,slug)=>{chosen = slug===voyage;return chosen})
     let successor, navigate = false, cutBefore = false, lostKey, lookups = 0
     const transport = async call=>{
       if (cutBefore && call.op === 'crew.roles') {
@@ -196,8 +231,7 @@ async function run() {
       target:{ship,voyage,name:'engineer',title:'Engineer',since:recipient.holder.since,peer:recipient.role.id,
         binding:recipient.holder.binding,epoch:recipient.holder.epoch,conversation,roleHistory,workKey,storage,transport,current:()=>!wc.isDestroyed()},
       window:win,handle,accepts:sender=>!invalidated && sender===wc && wc.getURL()===url,
-      pinDialogue:async scope=>()=>scope.workKey===workKey && scope.ship===ship &&
-        scope.voyage===voyage && scope.home===storage.home,
+      pinDialogue:journalPort.pinDialogue,
       changed:()=>wc.send('crew-changed'),subscribe:(fn,online)=>{
         events.on('posted',fn)
         events.on('connection',online)
@@ -223,7 +257,7 @@ async function run() {
       for (const type of ['mouseDown','mouseUp']) wc.sendInputEvent({type,...pos,button:'left',clickCount:1})
     }
     assert.equal(await evaluate('typeof require'), 'undefined')
-    assert.equal(await evaluate('window.offlineVoyage.crew.act({action:"send",role:"engineer",text:"untrusted",workKey:"review-2",conversation:7})'),false)
+    assert.equal(await evaluate('window.offlineVoyage.crew.act({action:"send",role:"engineer",text:"untrusted",workKey:'+JSON.stringify(workKey)+',conversation:7})'),false)
     assert.equal(actions,0)
     if (record) await click('[data-rail-toggle]')
     await click('#rail-mission-development > [data-row]')
@@ -331,6 +365,26 @@ async function run() {
         await until(box+'.querySelectorAll("[data-exchange] p").length===6 && '+field+'?.value===""','restored role history')
         assert.deepEqual(await evaluate('Array.from('+box+'.querySelectorAll("[data-delivery]"),e=>e.innerText)'),['Earlier reply','Earlier reply','Replied'])
         await capture('resumed')
+        // The plan changes on disk while the composer still shows revision 1.
+        // Only the send-time journal refresh can catch this change.
+        await evaluate(field+'.focus()')
+        await wc.insertText('Please review the earlier restart plan.')
+        const revision={revision:2,steps:planned.map(step=>step.id==='restart' ?
+          {...step,title:'Check recovery before the restart'} : step)}
+        entries.push(recorded(13,'plan',revision))
+        Object.assign(listed,{entries:entries.length,through:13})
+        replies['voyage.brief'][1].plan={entry:'ve_13',...revision}
+        writeJournal()
+        assert.equal(journalHandlers['operator-read'](wc).journal.workKey,workKey)
+        await click('[data-voyage-contact] [data-crew-action=send]')
+        for(let i=0;i<100 && actions===4;i++) await sleep(20)
+        assert.equal(actions,5)
+        assert.deepEqual(await lastAction,{refused:'work'})
+        const fresh=journalHandlers['operator-read'](wc).journal
+        assert.equal(fresh.revision,2)
+        assert.ok(fresh.workKey && fresh.workKey!==workKey)
+        assert.deepEqual([posts,wakes],[4,3])
+        console.log('PASS changed plan refused at send, no additional post or wake')
         host.close()
         assert.deepEqual(JSON.parse(await ask('finish','DONE ')),{owner:3,engineer:3,replaced:true})
         assert.equal((await exited)[0],0)
@@ -524,6 +578,7 @@ async function run() {
     console.log('PASS sandboxed Electron IPC, trusted send, automatic Engine wake, preserved draft, lost confirmation, three Engine reopens, reconnect and focus recovery')
   } finally {
     host?.close()
+    await journalPort?.close()
     win?.destroy()
     if (engine.exitCode===null) engine.kill()
   }
