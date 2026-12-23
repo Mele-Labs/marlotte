@@ -3,13 +3,13 @@
 | Field | Value |
 |---|---|
 | Status | Accepted |
-| Authorized | Owner, 22 Dec 2026, decisions 1 and 2 only, local pilot implementation |
+| Authorized | Owner, 22 Dec 2026, local implementation and the supervised dogfood trial below |
 | Closes | None |
 | Changes | docs/fleet/api.md, docs/fleet/recovery.md, docs/amendments/A-010-crew-messaging.md, docs/SOURCES.md |
 
 This sets the local `--cfg crew_messaging` implementation contract for issue 44. It adds three operations and orders the existing claim commands so the owner can address a running Claude or Codex session through a messaging-only role. The default build, Nightly and installed app stay unchanged.
 
-**Scope of acceptance.** For local implementation, [A-010](A-010-crew-messaging.md) governs registration, threads and verified upgrades. [A-011](A-011-delegated-authority.md) governs authority wherever they differ. Decision 2 supersedes A-011’s deferral for this purpose alone. This approval covers no live use, deployment, migration or promotion. The operational steps below describe a future trial subject to decisions 3 through 6.
+**Scope of acceptance.** For local implementation, [A-010](A-010-crew-messaging.md) governs registration, threads and verified upgrades. [A-011](A-011-delegated-authority.md) governs authority wherever they differ. Decision 2 supersedes A-011’s deferral for this purpose alone. The separate operational approval below covers only the named trial. It leaves all promotion gates in force.
 
 ## Change
 
@@ -110,29 +110,31 @@ The smaller alternative is to use the existing operations alone. It leaves both 
 
 ## Owner decisions
 
-The owner approved decisions 1 and 2 on 22 Dec 2026. Decisions 3 through 6 remain open. Their recommendations grant no permission.
+On 22 Dec 2026 the owner approved local implementation, then approved a supervised messaging trial in the existing dogfood Engine. That approval applies to the two sessions below. It grants no standing permission to repeat an upgrade, bind another session or enable desktop execution.
 
-| | Decision | Outcome or pending recommendation | Needed before |
+The two bound CLI sessions exchanged requests and replies through the Engine. The owner compared each full claim ID and code before binding. The trial established CLI messaging. It does not establish that a packaged desktop can run a development session, recover a live replacement or enforce process isolation.
+
+| | Decision | Outcome | Needed before |
 |---|---|---|---|
 | 1 | Accept this amendment for local `crew_messaging` implementation only | Approved for local implementation only | Implementation |
 | 2 | Apply A-010 and A-011 to the local pilot now | Approved for that scope. Promotion still requires [P1 to P6](A-010-crew-messaging.md#promotion-conditions) and separate approval | Implementation |
-| 3 | Accept that the limit binds the role and not the process while K6 is open | Accept for supervised use on the owner's own Mac. Require P5 before any wider claim | First use |
-| 4 | Accept that a replacement session can read the role's earlier conversation | Accept. For a private subject, register a new role | First use |
-| 5 | Use the present code before P3. It is 32 bits and derived from the claimant's own hash | Accept for the trial if the owner compares the whole claim id as well, which the Engine makes. Require P3 before promotion | First use |
-| 6 | Authorize the trial by name: the build, the upgrade of the dogfood Engine, one Claude session and one Codex session, and permission for each to run the commands above | Grant after the disposable run passes. Leave overage excluded | Live use |
+| 3 | Accept that the limit binds the role and not the process while K6 is open | Approved for supervised use on the owner's own Mac. Require P5 before any wider claim | First use |
+| 4 | Accept that a replacement session can read the role's earlier conversation | Approved. For a private subject, register a new role | First use |
+| 5 | Use the present code before P3. It is 32 bits and derived from the claimant's own hash | Approved for the trial if the owner compares the whole claim id as well, which the Engine makes. Require P3 before promotion | First use |
+| 6 | Authorize the trial by name: the build, the upgrade of the dogfood Engine, one Claude session and one Codex session, and permission for each to run the commands above | Approved for the verified dogfood upgrade to `882a95a` after backup and rollback checks, Codex First mate and Claude Engineering, messaging only on subscription usage. No overage | Live use |
 
 ## Compatibility and migration
 
 No schema, stored format or existing operation changes. The limit writes ordinary authorization rows and the guarded post writes ordinary messages, so an Engine without these operations still reads and enforces both. A client offers them only when the Engine lists all three. An Engine that lacks them refuses the call, and the app must not fall back to separate rule changes or to `threads.post`.
 
-### Shortest safe route to first use
+### Verification sequence
 
 1. Decisions 1 and 2 are recorded above.
 2. Move the three operations from test code into the `crew_messaging` build, with their existing tests. Add them to `docs/fleet/api.md` and show that the default build lists none of them.
 3. Get an independent review. The change touches authority.
 4. Run the whole sequence on a disposable Engine with synthetic sessions, including a restart, a lost reply and a replacement.
 5. With decisions 3 to 6, upgrade the dogfood Engine using the verified upgrade and keep its backup.
-6. Register one new role for one Claude session. Send one message, receive one answer, then replace the session once. Repeat with Codex.
+6. Verify the two bound sessions can exchange messages. Exercise replacement on a disposable Engine. Live replacement requires separate authorization.
 7. Add roles only after both have worked. Promotion beyond the pilot build is a separate decision.
 
 ### Rollback

@@ -41,7 +41,7 @@ The local pilot must list and serve these [A-013 operations](../amendments/A-013
 | `authority.limit_to_messaging` | 1 | `{role, pin}` | For a never-held role with no pending claim or prior rules, verify the preview and atomically prohibit every default except `threads`. Return `{role, authorizations, first_binding}`. First binding supplies the automatic `threads` default |
 | `threads.post_to_holder` | 1 | `{expected: {ship, voyage, role, binding, epoch}, message}` | Requires `threads.write`. Verify the Ship, Voyage, exact owner and role participants, current binding and epoch in the posting transaction. Return the `threads.post` reply |
 
-Offer this flow only if all three operations are listed. Refuse a stale preview or holder. Never substitute separate rule edits or ordinary `threads.post`. Independent review and disposable verification remain required before first use. Decisions 3 through 6 remain open. No installed build, live session or dogfood upgrade is authorized by these decisions.
+Offer this flow only if all three operations are listed. Refuse a stale preview or holder. Never substitute separate rule edits or ordinary `threads.post`. Independent review and disposable verification remain required before first use. The [separate trial approval](../amendments/A-013-messaging-only-crew.md#owner-decisions) covered the existing dogfood Engine upgrade and two named CLI sessions only. It grants no desktop rollout or additional bindings.
 
 ## Quality targets
 
