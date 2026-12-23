@@ -1667,11 +1667,16 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
       ${note || pending && quietNeeds || open.length && !inline || (v.past !== undefined && !open.length && !settled.length && !gone.length) ? '' : requests}
       <div data-plan-column>
         ${allActive ? '<details data-full-plan><summary>Full plan · '+e(progressLabel)+'</summary>' : ''}
-        <section data-plan${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
+        <section data-plan${complete ? ' data-current-plan' : ''}${work && steps === 1 && !v.steps[0].assignment?.checks.length ? ' data-single-active' : ''}${steps > 6 ? ' data-long' : ''} aria-labelledby="journal-plan"><h2 id="journal-plan">Plan</h2>
           ${steps > 6 ? planStatus(v, !!paused) : ''}
           ${note && v.voyage.goal ? '<p data-plan-goal>' + e(v.voyage.goal) + '</p>' : ''}
           ${progress.length && (work || steps <= 6) ? `<p data-progress-label>${e(progressLabel)}</p><div data-progress-track aria-hidden="true">${(progress.length > 32 ? [] : progress).map(x => '<span data-segment="' + e(x) + '"></span>').join('')}</div>` : ''}
           ${steps && !progress.length ? `<p class="journey-note" data-plan-count>${steps} step${steps === 1 ? '' : 's'}${v.revision === undefined ? '' : ' · Revision ' + e(String(v.revision))}</p>` : ''}
+          ${steps > 1 ? `<div data-plan-tools>
+            <input id="plan-search" type="search" aria-label="Search steps" placeholder="Search steps" autocomplete="off">
+            <select id="plan-filter" aria-label="Filter by status"><option value="">All statuses</option></select>
+            <span data-plan-result role="status" hidden></span><button type="button" data-plan-clear hidden>Clear filters</button>
+          </div>` : ''}
           ${steps ? v.steps.map((s, i) =>
             (s === paused ? '<p data-plan-pause>' + e(v.holdNote!) + '</p>' : '') +
             row(s, i, shared, work || steps <= 6 ? holdHTML(v, s) : '')).join('') : '<p>No plan recorded.</p>'}

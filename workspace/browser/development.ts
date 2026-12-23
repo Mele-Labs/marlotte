@@ -65,6 +65,61 @@ function vacantMate(view?: CrewView) {
     !seat.running && !seat.holding && !seat.notice && !seat.unavailable && !seat.providerBlocked
 }
 
+
+// Only presentation state. Never put a search or a status filter in the journal.
+function planExplorer() {
+  let scope = '', query = '', filter = ''
+  return (pane: HTMLElement, view: JournalView | null) => {
+    if (view?.state !== 'ready') return
+    const key = JSON.stringify([view.voyage.slug, view.revision])
+    if (scope !== key) { scope = key; query = filter = '' }
+    const plan = pane.querySelector<HTMLElement>('[data-plan]')
+    const input = plan?.querySelector<HTMLInputElement>('#plan-search')
+    const select = plan?.querySelector<HTMLSelectElement>('#plan-filter')
+    if (!plan || !input || !select) return
+    const result = plan.querySelector<HTMLElement>('[data-plan-result]')!
+    const clear = plan.querySelector<HTMLButtonElement>('[data-plan-clear]')!
+    const reason = plan.querySelector<HTMLElement>('[data-plan-pause]')
+    const rows = Array.from(plan.querySelectorAll<HTMLElement>('article[data-step]'), (el, i) => {
+      const s = view.steps[i]
+      const status = el.querySelector('.phase')!.textContent!.trim()
+      const words = [s.title, s.outcome, s.role, s.assignment?.holder.role, el.querySelector('[data-assignment]')?.textContent, status]
+      return { el, status, number: String(i + 1), text: words.join(' ').toLowerCase() }
+    })
+    const states = new Set(rows.map(x => x.status))
+    if (filter) states.add(filter)
+    for (const name of states) select.add(new Option(name, name))
+    input.value = query
+    select.value = filter
+    const apply = () => {
+      query = input.value
+      filter = select.value
+      const terms = query.trim().toLowerCase().split(/\s+/)
+      let count = 0, held
+      for (const row of rows) {
+        row.el.hidden = !!(filter && row.status !== filter) || !terms.every(term =>
+          /^#?\d+$/.test(term) ? term.replace('#','') === row.number : row.text.includes(term))
+        if (row.el.hidden) continue
+        count++
+        if (!held && row.el.dataset.status === 'held') held = row.el
+      }
+      if (reason) {
+        reason.hidden = !held
+        if (held && held.previousElementSibling !== reason) held.before(reason)
+      }
+      clear.hidden = result.hidden = !query && !filter
+      result.textContent = count ? count + ' of ' + rows.length + ' steps' : 'No matching steps'
+    }
+    input.oninput = select.onchange = apply
+    clear.onclick = () => { input.value = select.value = ''; apply(); input.focus() }
+    plan.querySelectorAll<HTMLButtonElement>('[data-plan-jump]').forEach(jump => {
+      jump.onclick = () => { input.value = select.value = ''; apply() }
+    })
+    apply()
+  }
+}
+
+
 // Overlay local session activity without redrawing the plan, polling or moving focus.
 function sessionActivity(root: HTMLElement, view?: CrewView) {
   const saved = root.querySelector<HTMLElement>('[data-saved-review]')
@@ -2367,6 +2422,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         mark: localMark, groupIndex, offset: mark < 0 ? 0 : marks[mark].getBoundingClientRect().top - box.top }
     }
     // Draws the journal for where the pane is, keeping disclosures, drafts, focus and scroll.
+    const explore = planExplorer()
     const render = (view: JournalView | null) => {
       if (!port.journal) return
       // A step no longer in the plan falls back to the overview; the Sitting keeps a decision chosen.
@@ -2418,6 +2474,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         : place.view === 'sitting' ? sittingHTML(view, place.chosen, unfolded, talk)
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
+      explore(pane, view)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
       if (parentHome) pane.querySelector('#mission-home')?.remove()
       if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))

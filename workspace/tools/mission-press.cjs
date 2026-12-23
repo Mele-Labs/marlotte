@@ -1297,6 +1297,26 @@ if (require.main === module) (async () => {
       const words = ['Done', 'Reported done', 'Needs you', 'In progress', 'Failed', 'Reported done', 'Reported done', 'On hold', 'Queued', 'Not started', 'Not started']
 
       await toOverview()
+      const search = page.locator('#plan-search'), filter = page.locator('#plan-filter')
+      const matches = () => page.locator('[data-plan] article[data-step]:visible').evaluateAll(rows => rows.map(r=>r.dataset.step))
+      await filter.selectOption({label:'On hold'})
+      check(at_+'filter keeps the held step and its number', (await matches()).join()==='m8')
+      await search.fill('shoals')
+      check(at_+'search combines with the status', !(await matches()).length && await page.locator('[data-plan-result]').innerText()==='No matching steps')
+      await filter.selectOption({label:'In progress'})
+      check(at_+'search keeps the active step', (await matches()).join()==='m4')
+      const moving = () => page.locator('[data-step=m4] .phase svg').evaluate(el=>el.getAnimations().length)
+      await page.emulateMedia({reducedMotion:'no-preference'})
+      check(at_+'current plan activity has motion',await moving()>0)
+      await page.emulateMedia({reducedMotion:'reduce'})
+      check(at_+'reduced motion leaves a static state',await moving()===0)
+      await page.locator('[data-plan] [data-open-step=m4]').click()
+      await until(page,'step-title')
+      await page.locator('header [data-crumb]').click()
+      await search.waitFor()
+      check(at_+'return keeps query and status',await search.inputValue()==='shoals' && await filter.inputValue()==='In progress' && (await matches()).join()==='m4')
+      await page.locator('[data-plan-clear]').click()
+      check(at_+'clearing brings the whole plan back',(await matches()).length===steps.length)
       const seen = await rows()
       check(at_ + 'the plan keeps its order and step numbers', seen.map(r => r.id).join() === order && seen.map(r => r.number).join() === steps.map((s, i) => i + 1).join(), seen.map(r => r.id + ':' + r.number))
       check(at_ + 'each row shows one glyph and its short words, with Needs you only for the waiting handback', seen.every(r => r.glyphs === 1) && seen.map(r => r.words).join() === words.join(), seen.map(r => r.words + '/' + r.glyphs))
@@ -1312,7 +1332,7 @@ if (require.main === module) (async () => {
         check(at_ + 'a status breakdown sits directly under Plan, in the rows\' own words', await shows('#journal-plan + [data-plan-status]') === 1 && (await tally()).join() === expected.join(), await tally())
         check(at_ + 'the breakdown is said once: no second count line, bar, toggle, chip or percentage',
           await shows('[data-plan] [data-progress-label], [data-plan] [data-progress-track], [data-plan-summary] > span, [data-plan-summary] > [data-progress-track]') === 0 &&
-          await page.locator('[data-plan] :is(details, summary, [role=switch], input)').count() === 0 && !(await texts(page, '[data-plan]')).join(' ').includes('%') &&
+          await page.locator('[data-plan] :is(details, summary, [role=switch], input:not([type=search]))').count() === 0 && !(await texts(page, '[data-plan]')).join(' ').includes('%') &&
           await page.evaluate(() => [...document.querySelectorAll('[data-plan-status] > li')].every(li => { const s = getComputedStyle(li)
             return s.borderTopStyle === 'none' && s.backgroundColor === 'rgba(0, 0, 0, 0)' })))
         for (const i of [2,3,4,7]) {
