@@ -231,7 +231,10 @@ test('the journal reads as the Engine recorded it, no stronger', async () => {
   assert.match(html, /<strong>Next:<\/strong> Review D1 screenshots.*From First mate/s)
   // Only these four local discussion controls may accompany navigation and file comparisons.
   const localControl = /<button type="button" id="talk-(explain|discuss|clarify|dismiss)-((?:decision|handback)-(ve_\d+))" data-talk="\1" data-talk-key="\2"(?: aria-expanded="false")? aria-describedby="need-\3">/g
-  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page.replace(localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
+  // The Sitting describes the action by the selected question, not the Overview row.
+  const cardControl = new RegExp(localControl.source.replace('need-', 'q-').replace('decision|handback','decision'), 'g')
+  assert.equal(sitting.match(cardControl)?.length, 4)
+  for (const page of [html, sitting, r1html, d1html]) assert.doesNotMatch(page.replace(page===sitting ? cardControl : localControl, ''), /Passed|Run in Marlotte|Observed|<button(?! type="button" (?:data-recheck="files-[a-f0-9]{64}"|data-open-(?:step|sitting)=|id="open-[^"]+" data-open-(?:sitting|handback)=|data-choose=|id="sitting-fold"))|<a |No handback recorded|<form/)
   // Every Voyage row carries the same fields; this older list has no waiting count.
   assert.match(journalStatus(v), /^Last recorded /)
   assert.match(journalRow(v), /<strong>Build Marlotte<\/strong><small id="journal-row-status">Last recorded [^<]+<\/small>/)
