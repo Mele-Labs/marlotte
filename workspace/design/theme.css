@@ -3461,20 +3461,92 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-ship-home] [data-home-waits] strong { font-weight:500; line-height:1.45; }
 .development [data-ship-home] [data-prerequisite] { display:block; line-height:1.45; }
 .development [data-ship-home] [data-prerequisite] span { white-space:nowrap; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) { background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-12); max-height:90dvh; padding:var(--talk-space-16); margin:auto; width:min(38em,94vw); overflow:auto; }
-.development dialog[data-module-menu] { position:fixed; padding:var(--talk-space-6); width:min(18em,92vw); margin:0; }
+.development [data-page-library] { background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--control-border); border-radius:var(--talk-space-12); max-height:90dvh; padding:var(--talk-space-16); margin:auto; width:min(38em,94vw); overflow:auto; }
+.development [data-page-library] button { padding:var(--talk-space-10); text-align:left; border-radius:var(--r-md); min-height:var(--desk-target); }
+.development [data-page-library] button:is(:focus-visible,:hover,[aria-current]) { background:var(--selection); color:var(--primary); }
+/* The menu on any part of the window, at the size of a Mac's own. */
+.development { --menu-row:26px; --menu-width:216px; --menu-widest:300px; --menu-shadow:0 8px 28px #0005, 0 1px 3px #0003; --panel-width:420px; --panel-inset:20px; --panel-picture:128px; --panel-lines:200px; }
+.development dialog[data-module-menu] { position:fixed; margin:0; padding:var(--talk-space-5); width:max-content; min-width:var(--menu-width); max-width:min(var(--menu-widest),92vw); overflow:visible; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); outline:none; }
 .development [data-module-menu]::backdrop { background:transparent; }
-.development [data-module-menu] strong { display:block; color:var(--ink-2); padding:var(--talk-space-12); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) button { padding:var(--talk-space-10); text-align:left; border-radius:var(--r-md); min-height:var(--desk-target); }
-.development [data-module-menu] button { display:block; width:100%; }
-.development :is([data-module-menu],[data-inspector],[data-page-library]) button:is(:focus-visible,:hover,[aria-current]) { background:var(--selection); color:var(--primary); }
-.development [data-inspector] small { color:var(--ink-2); margin-left:var(--talk-space-16); }
-.development [data-inspector] h2 { margin-block:var(--talk-space-16); }
-.development [data-inspector] dl { display:grid; grid-template-columns:1fr 2fr; gap:var(--talk-space-12); overflow-wrap:anywhere; }
-.development [data-inspector] dt { color:var(--ink-2); }
-.development [data-inspector] dd { margin:0; }
-.development [data-module-size=large] { font-size:1.15em; }
-.development [data-module-size=small] { font-size:.95em; }
+.development [data-module-menu] > [role=menu] { position:static; width:auto; padding:0; border:0; background:none; box-shadow:none; }
+.development [data-module-menu] > p { margin:0; padding:var(--talk-space-4) var(--talk-space-8) var(--talk-space-5); color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-module-menu] button { display:flex; align-items:center; gap:var(--talk-space-8); width:100%; min-height:var(--menu-row); padding:0 var(--talk-space-8); border:0; border-radius:var(--r-md); background:none; font-size:calc(var(--talk-label) * var(--scale,1)); text-align:left; outline:none; transition:none; }
+.development [data-module-menu] button svg { color:var(--ink-2); flex:none; }
+.development [data-module-menu] button:focus { background:var(--selection); }
+.development [data-module-menu] button:focus-visible { outline:var(--pref-ring) solid var(--focus); outline-offset:calc(-1 * var(--pref-ring)); }
+.development [data-module-menu] hr { margin:var(--talk-space-5) var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); }
+/* A panel beside the screen it is about, which stays in view and in use. */
+.development dialog[data-panel] { position:fixed; inset:auto var(--panel-inset) var(--panel-inset) auto; margin:0; padding:0; width:min(var(--panel-width),calc(100vw - 2 * var(--panel-inset))); max-height:calc(100dvh - 4 * var(--panel-inset)); z-index:20; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-12); box-shadow:var(--desk-shadow); overflow:hidden; }
+.development dialog[data-panel][open] { display:flex; flex-direction:column; }
+.development [data-panel] > header { background:none; border:0; min-height:0; height:auto; color:var(--ink); font:inherit; display:flex; align-items:center; justify-content:space-between; padding:var(--talk-space-10) var(--talk-space-10) var(--talk-space-6) var(--talk-space-16); }
+.development [data-panel] h2 { margin:0; font-family:var(--font); font-size:1.07em; font-weight:600; outline:none; }
+.development [data-panel] h3 { margin:var(--talk-space-16) 0 var(--talk-space-4); font-size:max(.86em,var(--desk-min-type)); font-weight:600; color:var(--ink-2); }
+.development [data-panel] :is(button,summary) { cursor:default; }
+.development [data-panel] button { min-height:var(--desk-row); padding:0 var(--talk-space-12); border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); background:none; }
+.development [data-panel] button:hover { background:var(--selection); }
+.development [data-panel] button.primary { background:var(--primary); color:var(--on-primary); border-color:transparent; font-weight:600; }
+.development [data-panel] button:disabled { opacity:.45; }
+.development [data-panel] > header button { display:grid; place-items:center; width:var(--desk-row); padding:0; border:0; color:var(--ink-2); }
+.development [data-panel-body] { flex:1; min-height:0; overflow:auto; padding:var(--talk-space-4) var(--talk-space-16) var(--talk-space-12); }
+.development [data-panel-body] > p { margin:var(--talk-space-4) 0 var(--talk-space-8); }
+.development [data-panel] > footer { display:flex; align-items:center; justify-content:flex-end; gap:var(--talk-space-8); padding:var(--talk-space-10) var(--talk-space-16) var(--talk-space-12); border-top:var(--talk-rule) solid var(--divider); }
+.development [data-panel] > footer:empty { display:none; }
+.development [data-panel] > footer p { flex:1; margin:0; min-width:0; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); overflow-wrap:anywhere; }
+.development [data-panel] > footer button { flex:none; }
+.development [data-panel] code { font-family:var(--mono); user-select:text; }
+.development [data-panel] textarea { display:block; width:100%; min-height:6lh; max-height:14lh; field-sizing:content; resize:none; padding:var(--talk-space-10); color:var(--ink); background:var(--canvas); font:inherit; border:var(--talk-rule) solid var(--control-border); border-radius:var(--r-md); }
+.development [data-panel] :is([data-quiet],small) { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-panel] [data-failed] { color:var(--failure); }
+.development [data-panel] ul { list-style:none; margin:0; padding:0; }
+.development [data-panel] li + li { border-top:var(--talk-rule) solid var(--divider); }
+.development [data-panel] :is(strong,small) { display:block; overflow-wrap:anywhere; }
+.development [data-panel] strong { font-weight:500; }
+.development [data-report-parts] li { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:0 var(--talk-space-12); padding-block:var(--talk-space-8); }
+.development [data-report-parts] label { min-width:0; font:inherit; color:inherit; display:flex; gap:var(--talk-space-10); align-items:baseline; }
+.development [data-report-parts] input { accent-color:var(--primary); flex:none; width:var(--talk-space-14); height:var(--talk-space-14); min-height:0; padding:0; margin:0; translate:0 var(--talk-space-2); }
+.development [data-report-parts] [data-out] :is(strong,small,button,details) { opacity:.45; }
+.development [data-report-parts] details[open] { grid-column:1/-1; min-width:0; }
+.development [data-panel] summary { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); border-radius:var(--r-sm); }
+.development [data-report-parts] summary { list-style:none; color:var(--primary); padding:var(--talk-space-4) var(--talk-space-6); }
+.development [data-report-parts] details[open] summary { width:max-content; margin-left:auto; margin-top:calc(-1 * var(--desk-row)); margin-bottom:var(--talk-space-6); }
+.development [data-panel] pre { margin:var(--talk-space-6) 0 0; padding:var(--talk-space-10); max-height:var(--panel-lines); overflow:auto; background:var(--code); color:var(--on-code); border-radius:var(--r-md); font:var(--desk-min-type)/1.5 var(--mono); user-select:text; }
+.development [data-panel] button[data-picture] { padding:0; height:auto; width:var(--panel-picture); overflow:hidden; border-color:var(--divider); }
+.development [data-panel] button[data-picture][data-large] { width:100%; grid-column:1/-1; margin-top:var(--talk-space-8); }
+.development [data-panel] [data-picture] img { display:block; width:100%; }
+.development [data-report-list] li { padding-block:var(--talk-space-4); }
+.development [data-report-list] li > details > summary { display:flex; align-items:center; justify-content:space-between; gap:var(--talk-space-12); list-style:none; padding:var(--talk-space-6) 0; color:var(--ink); font-size:1em; }
+.development [data-report-list] summary strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.development [data-report-list] details > div { display:grid; gap:var(--talk-space-10); padding-block:var(--talk-space-4) var(--talk-space-10); }
+.development [data-report-state] { flex:none; color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+/* The owner's notes: a marker over each thing, and the note beside it. */
+.development { --note-width:300px; --note-mark:20px; }
+.development [data-module-menu] button small { margin-left:auto; color:var(--ink-2); }
+.development [data-note-marks] button { position:fixed; z-index:6; display:flex; align-items:center; justify-content:center; gap:var(--talk-space-2); min-width:var(--note-mark); height:var(--note-mark); min-height:0; padding:0 var(--talk-space-4); background:var(--primary); color:var(--on-primary); border:0; border-radius:var(--r-sm); font-size:var(--desk-min-type); font-weight:600; }
+.development [data-note-marks] button[hidden] { display:none; }
+.development [data-note-marks] button[data-changed] { background:var(--elevated); color:var(--attention); box-shadow:inset 0 0 0 var(--talk-rule) var(--attention); }
+.development [data-note-marks] svg { width:var(--talk-space-14); height:var(--talk-space-14); }
+.development [data-note-pop] { position:fixed; inset:auto; margin:0; padding:var(--talk-space-10) var(--talk-space-12); width:min(var(--note-width),calc(100vw - 2 * var(--talk-space-8))); max-height:60dvh; overflow:auto; background:var(--elevated); color:var(--ink); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); box-shadow:var(--menu-shadow); }
+.development [data-note-marks] button:hover { filter:brightness(1.12); background:var(--primary); }
+.development [data-note-marks] button[data-changed]:hover { background:var(--elevated); }
+.development [data-note-pop] p { margin:0; }
+.development [data-note-pop] article { margin:0; padding:0; border:0; background:none; box-shadow:none; }
+.development [data-note-pop] :is([data-note-on],small), .development [data-note-changed] { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-pop] [data-note-on] { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-bottom:var(--talk-space-4); }
+.development :is([data-note-pop],[data-panel]) [data-note-changed] { color:var(--attention); overflow-wrap:anywhere; }
+.development [data-note-pop] [data-note-changed] { margin-bottom:var(--talk-space-6); }
+.development [data-note-pop] article + article { margin-top:var(--talk-space-8); padding-top:var(--talk-space-8); border-top:var(--talk-rule) solid var(--divider); }
+.development [data-note-pop] footer { display:flex; align-items:center; gap:var(--talk-space-4); min-height:var(--menu-row); margin-top:var(--talk-space-4); }
+.development [data-note-pop] button { min-height:var(--menu-row); margin-left:calc(-1 * var(--talk-space-6)); padding:0 var(--talk-space-6); border:0; border-radius:var(--r-sm); background:none; color:var(--primary); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-pop] button:hover { background:var(--selection); }
+.development [data-note-changed]:empty { display:none; }
+.development [data-panel] [data-does] { display:flex; align-items:center; gap:var(--talk-space-8); }
+.development [data-note-words] { margin:0; }
+@media (max-width: 47.99em) {
+  .development dialog[data-panel] { inset:auto 0 0 0; width:100%; max-width:none; max-height:88dvh; border-radius:var(--talk-space-12) var(--talk-space-12) 0 0; }
+  .development [data-panel] :is(button,summary):not([data-picture]), .development [data-report-parts] label, .development [data-module-menu] button { min-height:var(--desk-target); }
+  .development [data-panel] > header button { width:var(--desk-target); }
+  .development [data-report-parts] summary { display:flex; align-items:center; }
+}
 .development dialog[data-page-library][open] { width:min(70em,94vw); height:82dvh; display:grid; grid-template-columns:minmax(12em,25%) 1fr; grid-template-rows:auto 1fr; gap:var(--talk-space-16); background:var(--canvas); }
 .development [data-page-library] > header { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; color:var(--ink-2); }
 .development [data-page-library] :is(aside,section) { padding:var(--talk-space-12); min-width:0; overflow:auto; }
@@ -3668,6 +3740,22 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 @media(max-width: 42em) {
   /* The place has its line before the first press, which then moves nothing. */
   .development [data-places]:has([data-step]:not([hidden])) [data-place-said] { flex-basis:100%; min-height:1lh; } }
+/* Leaving notes: an outline on what the pointer is on, over whatever is showing. */
+[data-noting], [data-noting] * { cursor:crosshair !important; }
+.development [data-note-mode] { position:fixed; inset:0; width:100%; height:100%; max-width:none; max-height:none; margin:0; padding:0; border:0; background:none; overflow:hidden; pointer-events:none; color:var(--ink); font:400 calc(var(--talk-label) * var(--scale,1))/1.45 var(--font); }
+.development [data-note-mode] > * { position:absolute; margin:0; }
+.development [data-note-mode] [hidden] { display:none; }
+.development [data-note-ring] { border:var(--pref-ring) solid var(--attention); border-radius:var(--r-md); background:color-mix(in srgb,var(--attention) 10%,transparent); }
+.development [data-note-tag] { max-width:min(var(--menu-widest),80vw); padding:var(--talk-space-2) var(--talk-space-6); border-radius:var(--r-sm); background:var(--attention); color:var(--canvas); font-size:var(--desk-min-type); font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.development [data-note-bar] { left:50%; bottom:var(--talk-space-24); transform:translateX(-50%); width:max-content; max-width:calc(100% - 2 * var(--talk-space-16)); padding:var(--talk-space-8) var(--talk-space-16); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-24); background:var(--elevated); box-shadow:var(--menu-shadow); }
+.development [data-note-write] { display:grid; gap:var(--talk-space-4); width:min(var(--note-width),calc(100% - 2 * var(--talk-space-8))); padding:var(--talk-space-10); border:var(--talk-rule) solid var(--divider); border-radius:var(--talk-space-10); background:var(--elevated); box-shadow:var(--menu-shadow); pointer-events:auto; }
+.development [data-note-write] textarea { display:block; width:100%; min-height:1lh; max-height:12lh; margin:0; padding:0; border:0; outline:none; resize:none; field-sizing:content; background:none; color:var(--ink); font:inherit; cursor:text !important; }
+.development [data-note-mode] [data-note-write] > small { margin:0; padding:0; max-width:none; color:var(--ink-2); font-size:var(--desk-min-type); }
+.development [data-note-mode] [data-note-write] > small[data-failed] { color:var(--failure); }
+.development :is([data-note-pop],[data-report-list]) [data-reply] { display:grid; margin:var(--talk-space-6) 0; padding-left:var(--talk-space-8); border-left:var(--pref-ring) solid var(--primary); overflow-wrap:anywhere; }
+.development [data-reply] small { color:var(--ink-2); font-size:max(.86em,var(--desk-min-type)); }
+.development [data-note-words] { white-space:pre-wrap; overflow-wrap:anywhere; }
+.development [data-note-marks] button[data-answered]:not([data-changed]) { background:var(--elevated); color:var(--primary); box-shadow:inset 0 0 0 var(--talk-rule) var(--primary); }
 
 /* The app's scenery (components/life.ts). A host clips a picture that covers it. A picture is a stack
    of layers, each its own surface, so moving one redraws nothing. browser/life.ts moves them. */

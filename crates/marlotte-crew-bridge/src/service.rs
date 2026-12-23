@@ -8,6 +8,7 @@ compile_error!("enrolled messaging cannot use rehearsal credentials");
 mod dialogue;
 mod pages;
 mod release;
+mod reports;
 mod structure;
 use crate::SessionThreads;
 use marlotte_approvals::{

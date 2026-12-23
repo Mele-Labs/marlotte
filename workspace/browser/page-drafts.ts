@@ -686,6 +686,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       status.toggleAttribute('data-unsaved', needs)
       status.toggleAttribute('data-trouble', needs && trouble(w))
       box.dataset.pageEditor = press.dataset.pageSave = w.id
+      box.dataset.pageOf = w.page ?? ''
       box.dataset.page = w.page + ':' + w.base
       steps?.name()
       press.textContent = w.pending ? 'Try again' : w.conflict ? 'Compare versions' : w.gone ? 'Save as a new Page' : 'Save'

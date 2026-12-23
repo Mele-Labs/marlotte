@@ -7,6 +7,7 @@ const startup = require('./startup.cjs')
 const { editMenu } = require('./edit-menu.cjs')
 const model = require('./model/preferences')
 const pkg = require('./package.json')
+const { reports, history } = require('./reports.cjs')
 const { silent, codex } = pkg
 const build = Object.hasOwn(pkg,'buildPlan')
 const rehearsal = pkg.main === 'journey-test.cjs'
@@ -104,15 +105,17 @@ async function start(root) {
     })
   })
   isolated.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !files.has(d.url) }))
+  const log = history()
   const trusted = (e) =>
     views.has(e.sender) && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === url
   function handle(key, fn) {
     ipcMain.handle(key, (e, ...args) => {
       if (!trusted(e)) throw Error('unbound view')
-      return fn(e.sender, ...args)
+      return log.traced(key, () => fn(e.sender, ...args))
     })
   }
   const broadcast = (name, data) => {
+    log.note('window told ' + name)
     for (const view of views) if (!view.isDestroyed()) view.send(name, data)
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
@@ -168,6 +171,20 @@ async function start(root) {
       app.exit(1)
       return
     }
+  }
+  // Notes and reports are the Engine's, so there are none without a way to it.
+  if (crewHost?.reports) {
+    const feedback = reports({
+      store: crewHost.reports, log, engineHome: journal.home, parts: require('./parts.json'), build: { version: app.getVersion(), channel: pkg.profile, commit: pkg.pin },
+      // The window as it looks now, no larger than it needs to be read.
+      async capture(sender) {
+        const picture = await sender.capturePage()
+        if (picture.isEmpty()) return null
+        return (picture.getSize().width > 1600 ? picture.resize({ width: 1600, quality: 'best' }) : picture).toJPEG(84)
+      },
+    })
+    for (const [name, fn] of Object.entries(feedback)) handle('report-' + name, fn)
+    crewHost.reports.watch(() => broadcast('reports-changed'))
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
     externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {})
@@ -332,7 +349,7 @@ async function start(root) {
       minWidth: 360,
       minHeight: 420,
       webPreferences: {
-        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
+        additionalArguments: pkg.buildPlan?.journal ? ['--operator-view', '--journal-view', ...(crewHost ? [] : ['--journal-only']), ...(journal?.statusShip ? ['--crew-status'] : []), ...(crewHost?.hasStructure ? ['--crew-structure'] : []), ...(crewHost?.hasPages ? ['--pages'] : []), ...(crewHost?.reports ? ['--reports'] : [])] : pkg.buildPlan?.operator ? ['--operator-view', ...(pkg.buildPlan.operator.control ? ['--operator-control'] : [])] : build ? ['--build-plan'] : rehearsal ? ['--offline-voyage'] : codex ? ['--single-exchange'] : [],
         session: isolated,
         sandbox: true,
         contextIsolation: true,
@@ -345,6 +362,8 @@ async function start(root) {
     })
     const v = win.webContents
     views.add(v)
+    v.on('console-message', ({ level, message }) => { if (['warning', 'error'].includes(level)) log.note(`window ${level}: ${message}`) })
+    v.on('render-process-gone', (_, { reason }) => log.note('window stopped: ' + reason))
     if (dialogue) {
       const stop = () => { void crewHost.close() }
       v.once('did-start-navigation', () => v.once('did-start-navigation',stop))
@@ -423,6 +442,8 @@ async function start(root) {
             ),
           ),
         },
+        ...(crewHost?.reports ? [{ role: 'help', submenu: [action('Report an Issue', 'Shift+Cmd+R', 'do:report'), action('Leave Notes', 'Alt+Cmd+N', 'do:note'),
+          { type: 'separator' }, action('Notes and Reports', undefined, 'do:feedback')] }] : []),
       ]),
     )
   }

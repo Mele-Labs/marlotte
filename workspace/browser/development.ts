@@ -1,4 +1,5 @@
 import { moduleActions } from './module-actions'
+import type { ReportsPort } from './reports'
 import { attachPages, pageDrafts } from './page-drafts'
 import type { PageList, PagesPort } from '../application/page-editor'
 import { caution, countText, FILTERS, findHTML, foundHTML, gaps, key, listed, PAGE, pageGaps, pageReader, PAGES, resultHTML, rows, search, words, type Found, type FoundPages, type ShipRecords } from '../components/ship-search'
@@ -47,6 +48,7 @@ declare global {
       interrupt(attempt: string): Promise<string>
       observe(fn: () => void): () => void
       ready(): void
+      reports?: ReportsPort
     }
     prepareClose(): Promise<boolean>
     unkept(): boolean
@@ -54,6 +56,8 @@ declare global {
   }
 }
 let journey: ReturnType<typeof attachJourney>
+// What works on any part of the window. `commands` is for the Mac's menus and the command palette.
+let actions: ReturnType<typeof moduleActions> | undefined
 let crew: ReturnType<typeof attachCrew>
 let pages: ReturnType<typeof attachPages> | undefined
 // The selected open Voyage and the work its chat would address, as the Voyage
@@ -1371,7 +1375,11 @@ async function start() {
     }
     // Quitting with the crew busy asks here first, whatever else is open.
     if (id === 'crew-quit') return void crew?.quit()
+    // Notes go on whatever is showing, a dialog too.
+    if (id === 'do:note') return actions?.commands.find(c => c.id === 'note')?.run()
     if (dialog.open || scope.open || journey?.inspecting() || composing || frozen) return
+    const action = actions?.commands.find(c => 'do:' + c.id === id)
+    if (action) return action.run()
     if (id === 'settings' || id === 'search') {
       const origin = document.activeElement
       panel.open(undefined, origin instanceof HTMLElement && root.contains(origin) ? origin : toolbar)
@@ -2019,6 +2027,23 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         void openListed(row.dataset.slug)
       }
     }
+    // Opens the screen a note's thing is on.
+    const goTo = async (key: string): Promise<void> => {
+      const [kind, a, b] = key.split(':')
+      if (kind === 'part') return goTo(key.slice(5, key.lastIndexOf(':')))
+      if (key === 'screen:home') return void await homeNav.onclick!(new MouseEvent('click') as PointerEvent)
+      if (key === 'screen:pages') return void root.querySelector<HTMLElement>('nav [data-ship-pages]')?.click()
+      if (kind === 'screen' && shownSlug() === b) return go({ view: a as 'overview' | 'sitting' | 'review' | 'step' })
+      if (kind === 'mission') return go({ view: 'mission', mission: a })
+      if (kind === 'role') return void root.querySelector<HTMLElement>(`[data-crew-rail="${CSS.escape(a)}"]`)?.click()
+      if (kind === 'page') return void (a.startsWith('pg_') ? pages?.openPage(a) : pages?.openDraft(a))
+      if (!['voyage', 'step', 'decision', 'handback'].includes(kind)) return
+      if (shownSlug() !== a) await openListed(a)
+      if (kind === 'step') return go({ view: 'step', step: b })
+      if (kind === 'decision' && lastView?.state === 'ready' && lastView.sitting) return go({ view: 'sitting', chosen: b })
+      if (kind === 'handback') return go({ view: 'step', step: handbackStep(lastView, b)?.id })
+      return go({ view: 'overview' })
+    }
     // Opens the record's Voyage, then the record: its place in a past Voyage's history,
     // or the record itself above an open one.
     openFound = record => {
@@ -2377,10 +2402,14 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     let lastView: JournalView | null = null
     // Only a journal has Ship tools, and modules to inspect.
     if (port.journal) {
-      const createPage = port.pages ? (title: string, context: string) => void pages?.create(title, context)
-        : pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
-      moduleActions(root,()=>lastView,()=>place.step,from=>panel.open(undefined,from),
-        port.roster ? ()=>crewStatus(port.roster!) : undefined,createPage)
+      if (!port.pages) pageDrafts(root,root.querySelector<HTMLElement>('[data-ship-tools]')!)
+      actions = moduleActions(root,()=>lastView,()=>place.step,{ reports: window.development.reports,
+        // Every Page and draft by id, or nothing when the Engine can't say.
+        pages: port.pages && (async () => {
+          const all = await port.pages!.list()
+          return all.pages && new Map([...all.pages.map(p => [p.page, p.title] as const), ...all.drafts.map(d => [d.id, d.title] as const)])
+        }),
+        go: goTo })
     }
     // Only a reason for the transition, never a copy of the previous source.
     let reassigned: { voyage: string; step: string; entry: string } | undefined

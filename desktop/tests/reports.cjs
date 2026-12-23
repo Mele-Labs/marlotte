@@ -1,0 +1,140 @@
+'use strict'
+// Portable. Node only. The owner's notes and reports: what goes with one, and how the Engine comes to keep it.
+const assert = require('node:assert/strict')
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path')
+const test = require('node:test')
+const { randomUUID } = require('node:crypto')
+const { reports, history, scrub, sourceOf, partsIndex } = require('../reports.cjs')
+const { reportStore } = require('../report-store.cjs')
+const { reportsEngine } = require('./fakes/reports-engine.cjs')
+
+const place = (more = {}) => ({ key: 'step:one:d2', kind: 'step', name: 'Resume after restart', quote: '', was: 'On hold', part: 'Open', path: 'button[data-open]', screen: 'Home',
+  marks: [['data-route-step']], width: 1440, height: 900, theme: 'midnight', voyage: { title: 'Deliver messages', slug: 'one' }, ...more })
+function make(t, engine = reportsEngine(), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), ship = 'demo') {
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const store = reportStore({ native: engine.native, ship, hostDir: root, check() {}, submit: write => write(), stopped: () => false })
+  const host = reports({ store, build: { version: '1', channel: 'test', commit: 'abc' }, log: history(), parts: { 'data-route-step': ['components/journal.ts:9'] }, engineHome: root, capture: async () => Buffer.from('picture') })
+  return { engine, root, store, host, outbox: () => fs.existsSync(path.join(root, 'report-outbox-v1')) ? fs.readdirSync(path.join(root, 'report-outbox-v1')) : [] }
+}
+
+test('what looks like a secret is taken out, and ids are kept', () => {
+  // Assembled here, so no scanner takes this file for a leak.
+  for (const secret of ['sk-' + 'ant-abc123def456', 'gh' + 'p_abcdefghij0123456789', 'Bearer abcdef0123456789', 'password: hunter2', '"api_key":"x1"', 'TOKEN=abc',
+    'https://me:pw@example.test/x', 'someone@example.test', 'a1'.repeat(20), 'eyJ' + 'hbGciOiJIUzI1NiJ9.e30.abc'])
+    assert.match(scrub('before ' + secret + ' after'), /\[removed\]/, secret)
+  assert.doesNotMatch(scrub('password: hunter2'), /hunter2/)
+  for (const kept of ['req_01JABCDEFGHJKMNPQRSTVWXYZ0', '0b0f5f0e-6f8b-4a9d-9a52-0123456789ab', 'workspace/components/home-crew.ts:28', 'the token field is broken'])
+    assert.equal(scrub(kept), kept)
+  assert.equal(scrub(os.userInfo().homedir + '/x'), '~/x')
+})
+
+test('a note carries what the crew needs, and says it is saved only once the Engine has it', async t => {
+  const { engine, host, outbox } = make(t), id = randomUUID()
+  assert.equal(await host.picture({}, id), true)
+  assert.deepEqual(await host.note({}, id, ' Why?\nIt waits. ', place()), { state: 'saved', number: 1, picture: true })
+  const [kept] = engine.reports
+  assert.equal(kept.note, 'Why?\nIt waits.')
+  assert.deepEqual(kept.build, { version: '1', channel: 'test', commit: 'abc' })
+  assert.deepEqual(kept.part, { id: 'button[data-open]', file: 'workspace/components/journal.ts', line: 9 })
+  assert.deepEqual(kept.voyage, { id: 'one', title: 'Deliver messages' })
+  assert.deepEqual(kept.attached, [{ kind: 'note', id }, { kind: 'screen', id: 'Home' }, { kind: 'step', id: 'step:one:d2', title: 'Resume after restart' }, { kind: 'ship', id: 'demo' },
+    { kind: 'window', id: '1440x900', title: 'midnight' }, { kind: 'element', id: 'button[data-open]', title: 'Open' }, { kind: 'was', id: 'On hold' }])
+  assert.deepEqual(outbox(), [])
+  const { reports: [row] } = await host.list()
+  assert.deepEqual([row.type, row.number, row.words, row.kind, row.key, row.name, row.was, row.part, row.path], ['note', 1, 'Why?\nIt waits.', 'step', 'step:one:d2', 'Resume after restart', 'On hold', 'Open', 'button[data-open]'])
+  const one = await host.show({}, 1)
+  assert.equal(one.picture, 'data:image/jpeg;base64,' + Buffer.from('picture').toString('base64'))
+  assert.doesNotMatch(one.record, /"path"/)
+  // Without a picture it is still saved.
+  assert.deepEqual(await host.note({}, randomUUID(), 'Two', place()), { state: 'saved', number: 2, picture: false })
+})
+
+test('with no Engine a note is kept, said to be unsent, and sent once with the same key', async t => {
+  const engine = reportsEngine(), first = make(t, engine), id = randomUUID()
+  engine.off = true
+  assert.equal((await first.host.note({}, id, 'Later', place())).state, 'waiting')
+  const listed = await first.host.list()
+  assert.deepEqual([listed.state, listed.reports.map(r => [r.number, r.words])], ['unavailable', [[null, 'Later']]])
+  // The app starts again. The Engine is back, saves it, and its answer is lost.
+  const { store, host, outbox } = make(t, engine, first.root)
+  engine.off = false
+  engine.lose = 'reply'
+  await store.flush()
+  assert.equal(outbox().length, 1)
+  assert.deepEqual((await host.list()).reports.map(r => r.number), [1], 'shown once')
+  assert.equal(await store.flush(), true)
+  assert.deepEqual([outbox(), engine.reports.length], [[], 1])
+})
+
+test('a refused note is not kept as if it were waiting', async t => {
+  const { engine, store, host, outbox } = make(t), id = randomUUID()
+  engine.refuse = true
+  assert.equal((await host.note({}, id, 'Too much', place())).state, 'refused')
+  assert.deepEqual(outbox(), [])
+  // One refused only later stays readable, and is not sent for ever.
+  engine.off = true
+  await host.note({}, id, 'Too much', place())
+  engine.off = false
+  await store.flush()
+  engine.refuse = false
+  await store.flush()
+  assert.deepEqual([(await host.list()).reports.map(r => [r.words, r.refused]), engine.reports.length], [[['Too much', true]], 0])
+})
+
+test('the crew’s answers show on their reports, and each report is read from the Engine once', async t => {
+  const { engine, store, host } = make(t)
+  for (const words of ['One', 'Two', 'Three']) await host.note({}, randomUUID(), words, place())
+  await engine.native.createReport(JSON.stringify({ note: 'From a terminal' }), 'cli')
+  await engine.native.createReport(JSON.stringify({ note: 'Another Ship’s', attached: [{ kind: 'note', id: 'x' }, { kind: 'screen', id: 'Home' }, { kind: 'ship', id: 'other' }] }), 'other')
+  assert.deepEqual((await host.list()).reports.map(r => [r.type, r.words]), [['report', 'From a terminal'], ['note', 'Three'], ['note', 'Two'], ['note', 'One']])
+  const asked = engine.asked
+  engine.answer(2, 'Fixed in build abc.')
+  assert.equal(await store.hear(), true)
+  assert.equal(await store.hear(), false)
+  assert.deepEqual((await host.list()).reports.map(r => r.answers.map(a => a.text)), [[], [], ['Fixed in build abc.'], []])
+  assert.equal(engine.asked, asked)
+})
+
+test('an issue holds what was shown, and leaves out what the owner left out', async t => {
+  const { engine, root, host } = make(t)
+  fs.writeFileSync(path.join(root, 'fleet.log'), 'line one\nsecret=abc123\n', { mode: 0o600 })
+  let got = await host.start({}, place())
+  assert.deepEqual([got.source, got.engine], [['components/journal.ts:9'], ['line one', 'secret=[removed]']])
+  assert.equal((await host.save({}, { id: got.id, words: '  ', without: [] })).state, 'failed')
+  assert.equal((await host.save({}, { id: 'other', words: 'x', without: [] })).state, 'failed')
+  assert.deepEqual(await host.save({}, { id: got.id, words: 'It broke. token=abc', without: ['engine', 'picture', 'part'] }), { state: 'saved', number: 1, cleaned: true })
+  // One report for one gathering, however often it is pressed.
+  assert.equal((await host.save({}, { id: got.id, words: 'again', without: [] })).state, 'failed')
+  const [kept] = engine.reports
+  assert.deepEqual([kept.note, kept.part, kept.attached.map(r => r.kind), kept.attachments.map(a => a.kind)], ['It broke. token=[removed]', null, ['issue', 'screen', 'ship', 'window'], []])
+  got = await host.start({}, place())
+  engine.refuse = true
+  assert.equal((await host.save({}, { id: got.id, words: 'x', without: [] })).state, 'refused')
+  engine.refuse = false
+  assert.equal((await host.save({}, { id: got.id, words: 'x', without: [] })).number, 2)
+  assert.deepEqual(engine.reports[1].attachments.map(a => a.kind), ['screenshot', 'fleet_log'])
+})
+
+test('a bad note, a folder others can read, and a log that is a link are refused', async t => {
+  const { host, root } = make(t)
+  for (const bad of [null, place({ kind: 'secret' }), place({ key: '' }), place({ width: 0 }), place({ marks: 'x' }), place({ path: 'x'.repeat(1001) })])
+    assert.equal((await host.note({}, randomUUID(), 'x', bad)).state, 'failed')
+  for (const [id, words] of [['../x', 'x'], [randomUUID(), ' '], [randomUUID(), 'x'.repeat(8001)]]) assert.equal((await host.note({}, id, words, place())).state, 'failed')
+  fs.mkdirSync(path.join(root, 'report-outbox-v1'), { mode: 0o755 })
+  assert.equal((await host.note({}, randomUUID(), 'x', place())).state, 'failed')
+  fs.symlinkSync('/etc/hosts', path.join(root, 'fleet.log'))
+  assert.equal((await host.start({}, place())).engine, null)
+})
+
+test('a mark leads to the line that draws it, and a request keeps its outcome only', async () => {
+  const parts = partsIndex([['components/a.ts', 'const x = root.querySelector("[data-row-x]")\nconst y = `<li data-row-x="${id}" class="one two">`\nel.dataset.other = ""']])
+  assert.deepEqual(parts['data-row-x'], ['components/a.ts:2'])
+  assert.deepEqual(parts['data-other'], ['components/a.ts:3'])
+  assert.deepEqual(sourceOf(parts, [['data-row-x', '.two'], ['data-other']]), ['components/a.ts:2'])
+  assert.deepEqual(sourceOf(parts, [['constructor']]), [])
+  const log = history()
+  assert.deepEqual(log.traced('pages-read', () => ({ state: 'ok', words: 'private words' })), { state: 'ok', words: 'private words' })
+  await assert.rejects(log.traced('pages-save', async () => { throw Error('No. token=abc') }), /No/)
+  assert.doesNotMatch(log.lines().join('\n'), /private words|abc/)
+  assert.match(log.lines().join('\n'), /pages-read: ok[\s\S]*pages-save: failed/)
+})

@@ -44,4 +44,14 @@ contextBridge.exposeInMainWorld('development', {
   interrupt: (attempt) => !consume('stop-turn') ? Promise.reject(Error('gesture')) : ipc.invoke('turn-stop', attempt),
   observe: (fn) => subscribe('turn-changed', fn),
   ready: () => ipc.send('ready'),
+  // The owner's notes and reports, which the Engine keeps.
+  ...(process.argv.includes('--reports') && { reports: {
+    start: place => ipc.invoke('report-start', place),
+    save: report => ipc.invoke('report-save', report),
+    picture: id => ipc.invoke('report-picture', id),
+    note: (id, words, place) => ipc.invoke('report-note', id, words, place),
+    list: () => ipc.invoke('report-list'),
+    show: number => ipc.invoke('report-show', number),
+    changed: fn => subscribe('reports-changed', fn),
+  } }),
 })

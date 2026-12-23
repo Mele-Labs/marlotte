@@ -81,7 +81,7 @@ impl DesktopHost {
         }
     }
 
-    async fn read_page_op<O: Operation>(&self, input: O::Input) -> Result<O::Output, PageError> {
+    pub(super) async fn read_page_op<O: Operation>(&self, input: O::Input) -> Result<O::Output, PageError> {
         // Nothing is sent for an enrollment that no longer holds, and nothing is shown for one.
         self.verify().map_err(|_| PageError::Unavailable)?;
         let read = self
@@ -95,7 +95,7 @@ impl DesktopHost {
         Ok(read)
     }
 
-    async fn send_page<O: Operation>(
+    pub(super) async fn send_page<O: Operation>(
         &self,
         input: &O::Input,
         key: Option<String>,

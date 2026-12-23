@@ -659,7 +659,7 @@ test('every Pages request goes through the trusted gate', async () => {
   const handlers = new Map(), reached = [], url = 'development://local/index.html'
   const frame = { url }, sender = { mainFrame: frame }
   const names = ['list', 'page', 'draft', 'keep', 'discard', 'useSaved', 'save']
-  vm.runInNewContext(gate + wiring, { Error, url, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
+  vm.runInNewContext(gate + wiring, { Error, url, log: { traced: (_, run) => run() }, views: new Set([sender]), ipcMain: { handle: (key, fn) => handlers.set(key, fn) },
     runtime: { pages: Object.fromEntries(names.map(name => [name, () => reached.push(name)])) } })
   assert.equal(handlers.size, 7)
   const stranger = { mainFrame: frame }
