@@ -99,7 +99,7 @@ async function open(browser, { width = 1440, height = 900, theme = 'fieldnotes',
       ...(view ? { crew: { read: async () => { if (p.failRead) throw Error('crew read failed'); return structuredClone(p.crew) }, act: async r => { p.acts.push(r); if (dialogue) return window.sendDialogueDraft(r); if (p.changedRecipient) return {refused:'recipient_changed'}; if (p.refused) return {refused:p.refused}; if (p.defer) await new Promise(resolve => { window.finishSend = resolve }); return { ok: true } }, quit: async () => {}, changed: sub('crew') } } : {}) }
     // First mate as the owner's own session, which keeps what it was asked to do.
     if (own) { p.own = []
-      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
+      window.offlineVoyage.crew.own = { files: async () => [], changed: sub('own'), draft: { read: async () => ({ text: '', pictures: [] }), keep: async () => true, picture: async () => false }, act: async r => { if (r.action !== 'open') p.own.push(r); return { ok: true } },
         page: async (name, since) => ({ rev: 1, name, title: 'First mate', state: 'idle', since: '', stopping: false, sample: false, copy: false, session: true, folder: '/work', project: '/work', name_of_project: 'work', modes: ['default'], mode: 'default', model: '', models: [], commands: [], order: [], items: [] }) } }
     if (records) { p.records = records; window.offlineVoyage.records = async () => { p.reads = (p.reads || 0) + 1; if (p.hold) await p.hold; return structuredClone(p.records) } }
     if (statusOnly) window.offlineVoyage.roster = async () => { p.checks=(p.checks||0)+1; return null }

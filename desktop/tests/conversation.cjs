@@ -281,7 +281,7 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
   marlotte('--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
     JSON.stringify({ voyage: V, kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } }))
   fs.writeFileSync(path.join(base, 'quiz.json'), JSON.stringify(quiz))
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]'); await me.click('li.nav[data-view=overview]'); await me.says('Nobody forgets a class.') }
+  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click(await me.evaluate(`document.querySelector('[role=treeitem][data-slug=${V}]')?.getClientRects().length ? '[role=treeitem][data-slug=${V}]' : '[data-journey-row]'`)); await me.click('li.nav[data-view=overview]'); await me.says('Nobody forgets a class.') }
   await voyage()
   await me.click('[data-quiz-ask]')
   await me.says('Three things would change the plan.')
@@ -469,13 +469,9 @@ test('conversation', { timeout: process.env.EVERY_KILL ? 600_000 : 240_000 }, as
     await me.run('size', [1280, 900])
   }
   // Beside a Voyage, ⌘J opens the same conversation, and it knows what is open.
-  const { cli } = JSON.parse(fs.readFileSync(path.join(base, 'own/src/package.json'), 'utf8')).buildPlan.journal
-  execFileSync(cli, ['--json', '--caller', 'person:owner', 'call', 'voyage.record', '--op-version', '2', '--idempotency-key', 'voyage-1', '--input',
-    JSON.stringify({ voyage: 'reminders', kind: 'voyage', level: 'recorded', body: { title: 'Remind students before class', goal: 'Nobody forgets a class.', scope: 'ship', status: 'open' } })], { env })
   const beside = '[data-beside] ' + box, jay = () => me.run('key', ['j', 'meta'])
   const about = () => me.evaluate(`document.querySelector('[data-beside]:not([hidden]) [data-own-about]')?.innerText.trim() ?? null`)
   const closed = () => me.until(`document.querySelector('[data-beside]').hidden`, 'the conversation put away')
-  const voyage = async () => { await me.evaluate(`document.querySelector('[data-place=home]').click()`); await me.click('[data-journey-row]') }
   await voyage()
   await me.until(`document.querySelector('[data-beside-toggle]')?.getClientRects().length`, 'the way to the conversation')
   await jay()
