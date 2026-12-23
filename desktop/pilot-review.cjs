@@ -95,7 +95,11 @@ function prepare({parent, root, relative, stage, current, signal, assignmentKey,
       } else {
         const files = p.changes.map(c=>({...c,copy:'proposed',check:'not-run'}))
         const sheets = files.map(c=>pages(c.oldText,c.newText))
-        if (sheets.some(rows=>!rows.length || rows.length>MAX_PAGES)) throw Error('File exceeds review limit')
+        // Share the existing screen budget across the selected files. Every
+        // file must still have a change, and no page may be skipped.
+        const total = sheets.reduce((n,rows)=>n+rows.length,0)
+        if (sheets.some(rows=>!rows.length) || total > MAX_PAGES * files.length)
+          throw Error('Change exceeds review limit. Ask for a smaller change.')
         if (!recovering && preview && (await preview(files)!==true || !valid())) return 'deny'
         for (const [i,rows] of sheets.entries()) {
           for (const [j,row] of rows.entries()) {

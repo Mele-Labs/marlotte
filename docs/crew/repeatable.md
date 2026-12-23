@@ -132,3 +132,9 @@ Run `node --test --test-name-pattern="selected crew exchange" desktop/tests/jour
 Expect the original exchange in the selecting window only. Switching away must clear it immediately, stop further page reads and discard a late reply. This check uses simulated roles. It does not establish that a live crew session can send or receive messages in the installed app.
 
 For a new message, the trusted host calls `refreshConversation(sender)` on the existing selection. Treat the wake only as a hint. Read the thread again through the bound role, verifying both seats around the read. Concurrent hints during a fetch share one trailing read. A request change, missing earlier reply or verification failure clears the excerpt. A fresh selection gets a new opaque identity, including when the wording is identical. The identity is for preserving reading position only. It grants no authority. The packaged app does not start this listener.
+
+### Review a change across several files
+
+Run `node --test desktop/tests/pilot-review.cjs` on macOS. The local pilot shares four review screens per selected file across the entire group. Two files may use five and three screens. Five and four must fail before the first sheet or write. Every changed file must be represented. A single file still has a four-screen limit.
+
+The tests simulate answers to the native prompts. Verify that denying the final change leaves no group staged. Approving private copies still requires a separate decision before syntax checking them. Syntax success says nothing about behavior. Reopening repeats the comparison against the originals and the recorded copies.

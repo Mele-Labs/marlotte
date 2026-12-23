@@ -184,3 +184,29 @@ for (const fault of ['reassigned','changed','none']) test('first result waits fo
   assert.equal(confirmed,2)
   assert.equal(published,fault==='none'?1:0)
 })
+
+for (const mode of ['allow','deny-last','over']) test('shared review budget: '+mode,async t=>{
+  const {opts,original}=fixture(t)
+  const other=path.join(opts.root,'other.cjs')
+  fs.writeFileSync(other,initial)
+  const changes=['// first\n'.repeat(32),'// second\n'.repeat(mode==='over'?24:16)]
+  assert.deepEqual(changes.map(text=>pages(initial,text).length),[5,mode==='over'?4:3])
+  const options={...opts,relative:['main.cjs','other.cjs'],assignmentKey:'a'.repeat(64)}
+  const prompts=[]
+  const turn=review(options,async(_,p)=>{
+    prompts.push(p)
+    assert.equal(p.defaultId,0)
+    return {response:(mode==='deny-last' && prompts.length===8)||p.buttons[1]==='Check once'?0:1}
+  })
+  if(mode==='over'){
+    await assert.rejects(turn.propose(changes),/review limit/)
+    assert.equal(prompts.length,0)
+  }else{
+    const result=await turn.propose(changes)
+    assert.equal(result.status,mode==='allow'?'staged':'denied')
+    assert.deepEqual(prompts.slice(0,8).map(p=>p.detail.split('\n\n')[1]),changes.flatMap(text=>pages(initial,text)))
+    assert.equal(prompts.length,mode==='allow'?10:8)
+  }
+  assert.equal(fs.existsSync(path.join(opts.stage,'review')),mode==='allow')
+  for(const file of [original,other])assert.equal(fs.readFileSync(file,'utf8'),initial)
+})
