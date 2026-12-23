@@ -3184,3 +3184,9 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
   .development nav [data-glyph-slot] { display:grid; place-items:center; }
   .development nav [data-glyph-slot]::before { content:''; width:var(--talk-space-6); height:var(--talk-space-6); border-radius:50%; background:var(--muted); }
 }
+
+.development header [data-crumb][data-mission-parent]:not([hidden]) { display:block; min-height:var(--desk-target); max-width:none; color:var(--primary); }
+.development [data-holds] p { color:var(--ink-2); margin-block:var(--talk-space-8); }
+.development [data-holds] button { width:100%; text-align:left; display:grid; grid-template-columns:1fr auto; align-items:center; gap:var(--talk-space-8); border:0; border-top:var(--talk-rule) solid var(--divider); border-radius:0; padding:var(--talk-space-12) 0; }
+.development [data-holds] button small { display:block; color:var(--ink-2); margin-top:var(--talk-space-4); font-size:1em; }
+.development [data-holds] button svg { color:var(--primary); }

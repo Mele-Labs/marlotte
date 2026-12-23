@@ -1556,6 +1556,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     e.preventDefault()
     void port.close()
   }
+  let parentMission: { id: string; title: string } | undefined
   function select() {
     if (pane.hidden) return
     if (!blocked && status.textContent === p.word('saved')) status.textContent = ''
@@ -1564,10 +1565,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     path.removeAttribute('data-word')
     // Ship / Voyage / view in the journal; Ship / place in the other modes.
     const where = place.view === 'mission' ? { current: viewTitle } : trail(port?.journal ? 'journal' : port?.operator ? 'operator' : port?.buildPlan ? 'buildPlan' : 'labels', voyageTitle, viewTitle)
-    const above = 'crumb' in where ? where.crumb : undefined
+    const above = parentMission?.title || ('crumb' in where ? where.crumb : undefined)
+    crumb.toggleAttribute('data-mission-parent', !!parentMission)
     crumb.hidden = gap.hidden = !above
     crumb.textContent = crumb.title = above ?? ''
-    path.textContent = where.current
+    path.textContent = parentMission ? '' : where.current
+    if (parentMission) gap.hidden = true
     for (const el of root.querySelectorAll('[data-place],[data-link]'))
       el.removeAttribute('aria-current')
     for (const el of Object.values(views)) el.removeAttribute('aria-current')
@@ -2326,6 +2329,9 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       const item = railSitting(view)
       if (item !== sittingItem) views.sitting.innerHTML = sittingItem = item
       views.sitting.setAttribute('aria-label', sittingName(view))
+      const mission = place.view === 'overview' ? shownMission(view) : undefined
+      const label = view?.state === 'ready' ? view.voyages?.find(x=>x.slug===view.voyage.slug)?.missionTitle : undefined
+      parentMission = mission && label ? {id:mission,title:label} : undefined
       if (!pane.hidden) select()
       else rove(tree)
       // Keep disclosures, focus and scroll across refreshes.
@@ -2356,8 +2362,7 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
         : place.view === 'review' ? reviewHTML(view)
         : place.view === 'step' ? stepHTML(view, place.step!, reassigned?.step === place.step) : journalHTML(view, talk)
       if (place.view === 'overview' || place.view === 'step') sessionActivity(pane, crew?.snapshot())
-      const mission = place.view === 'overview' ? shownMission(view) : undefined
-      if (mission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
+      if (mission && !parentMission) pane.querySelector('[data-journal]')!.insertAdjacentHTML('afterbegin', missionBack(mission, view?.voyages?.find(x => x.slug === (view?.state === 'ready' ? view.voyage.slug : ''))?.missionTitle))
       for (const d of pane.querySelectorAll<HTMLDetailsElement>('details[data-evidence]'))
         if (seen.has(d.dataset.evidence!)) d.open = seen.get(d.dataset.evidence!)!
       for (const field of pane.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-draft]')) {
@@ -2459,7 +2464,8 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
     if (port.journal) {
       entry.onclick = menu.onclick = () => go({ view: 'overview' })
       // From a step the crumb is its Back (‹ on a phone).
-      crumb.onclick = () => go({ view: 'overview' }, undefined, place.view === 'step')
+      crumb.onclick = () => parentMission && place.view === 'overview'
+        ? go({view:'mission',mission:parentMission.id}) : go({ view: 'overview' }, undefined, place.view === 'step')
       rail.onclick = event => {
         expand(rail, true)
         const view = (event.target as Element).closest<HTMLElement>('[data-view]')?.dataset.view

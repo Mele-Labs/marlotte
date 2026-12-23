@@ -56,6 +56,7 @@ export type Sitting = {
 }
 // `scope` is the Engine's own: `ship`, or `mission:<id>`. missions.ts reads it.
 export type Listed = {
+  planNote?: string
   missionTitle?: string
   missionGoal?: string
   indexMission?: string
@@ -69,6 +70,7 @@ export type JournalView =
   | {
       state: 'ready'
       read: string
+      holdNote?: string
       crewSample?: { at:string; tasks:string[]; busy?:boolean }
       workKey?: string
       crewReview?: CrewExchange & { selection?: string; voyage: string; connected: boolean; subject?: string; history?: CrewExchange[] }
@@ -1456,7 +1458,7 @@ export function journalHTML(v: JournalView | null, talk?: Talk): string {
     <h1 id="journal-title" tabindex="-1">${e(v.voyage.title)}</h1>
     ${v.voyage.goal ? '<p class="voyage-goal">' + e(v.voyage.goal) + '</p>' : ''}
     ${lost}
-    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', 'Last recorded ' + when(v.voyage.recorded)])}</p>
+    <p data-meta class="journey-note">${meta([voyageText.get(v.voyage.status) ?? 'Unknown', sitting ? '' : hasReplay ? 'Offline review' : 'Read only', shared, v.partial ? 'Latest entries not read' : '', v.partial ? 'Last recorded ' + when(v.voyage.recorded) : ''])}</p>
     <div data-columns>
       ${open.length && !inline ? requests : ''}
       ${report ? `<section data-progress-view data-inline-review><h2>What changed</h2>
@@ -1516,7 +1518,8 @@ export function journalWaiting(v: JournalView | null): string {
 
 // The other Voyages on Home, in the list's order, each a row like the chosen one.
 export function voyageRow(v: Listed, state?: string): string {
-  return icon('voyage') + `<span><strong>${e(v.title)}</strong><small>${listedLine(v.status, v.recorded, state)}</small></span>` + icon('chev')
+  const info = v.missionTitle ? state : listedLine(v.status, v.recorded, state)
+  return icon('voyage') + `<span><strong>${e(v.title)}</strong>${info ? '<small>'+e(info)+'</small>' : ''}</span>` + icon('chev')
 }
 
 // A Voyage's state in words. An open one says Running or Not started only once the Engine says which.
@@ -1567,6 +1570,10 @@ function planSummary(v: Ready, overview = false): string {
   const count = (key:string) => marks.filter(m => m === key).length
   const held = v.steps.filter(s => s.status === 'held')
   const action = overview ? 'data-open-step' : 'data-route-step'
+  if (overview && held.length && v.holdNote && !v.lost && !v.partial) return `<section data-holds><h2>Waiting for review</h2>
+    <p>${e(v.holdNote)}</p>
+    ${held.map(s => `<button type="button" data-open-step="${e(s.id)}"><span><strong>${e(s.title)}</strong>${s.outcome ? '<small>'+e(s.outcome)+'</small>' : ''}</span>${icon('chev')}</button>`).join('')}
+  </section>`
   return `<div data-plan-summary>
     <span>${v.lost || v.partial || v.omitted ? 'Last known · ' : ''}${count('verified')} of ${marks.length} verified · ${count('reported')} reported done</span>
     <div data-progress-track aria-hidden="true">${marks.length <= 32 ? marks.map(m => '<span data-segment="'+e(m)+'"></span>').join('') : ''}</div>

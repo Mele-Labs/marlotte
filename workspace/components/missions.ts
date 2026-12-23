@@ -85,7 +85,7 @@ function summary(all: Reported[]): string {
 const rows = (all: Reported[], shown: string, lead: string) => {
   const anyReport = all.some(x => !!activity(x))
   return all.map(v => {
-    const extra = (v.slug === lead ? '<small data-lead-tag>Start here</small>' : '') + contribution(v, anyReport)
+    const extra = v.planNote ? '<small data-contribution>'+e(v.planNote)+'</small>' : (v.slug === lead ? '<small data-lead-tag>Start here</small>' : '') + contribution(v, anyReport)
     // The row's own words stay exactly as before; what it contributes follows them.
     const row = voyageRow(v, [voyageState(v), v.waiting ? decisionCount(v.waiting) : ''].filter(Boolean).join(' · '))
     return `<button type="button" id="group-voyage-${e(v.slug)}" data-voyage-row data-slug="${e(v.slug)}"${v.slug === shown ? ' aria-current="true"' : ''}${v.slug === lead ? ' data-mission-lead' : ''}>${extra ? row.replace('</small></span>', '</small>' + extra + '</span>') : row}</button>`
@@ -111,5 +111,5 @@ export function missionHTML(v: JournalView | null, id: string): string {
 
 // On a Voyage's overview: the way back to the Mission it is recorded in.
 export function missionBack(id: string, title?: string): string {
-  return `<button type="button" id="voyage-mission" data-back data-mission="${e(id)}">${icon('back')}<span>${e(id)}</span></button>`
+  return `<button type="button" id="voyage-mission" data-back data-mission="${e(id)}">${icon('back')}<span>${e(title || id)}</span></button>`
 }
