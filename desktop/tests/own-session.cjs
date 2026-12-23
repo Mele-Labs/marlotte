@@ -592,6 +592,34 @@ test('a turn that ended without an answer says so, and is asked again as a new m
   }
 })
 
+test('killed within a second of the message before, each message keeps its place and what ran for it', { timeout: 60_000 }, async () => {
+  let me = await session('same-second')
+  const file = path.join(me.dir, 'first-mate.own.json'), order = () => me.order().filter(i => ['you', 'role', 'tool'].includes(i.kind)).map(i => i.text ?? i.name)
+  await me.act('project')
+  await me.say('Hello')
+  await me.idle()
+  const expected = ['Hello', me.last()]
+  // The second time, the message before has no answer either, only what ran for it.
+  for (const words of ['change notes', 'change notes again']) {
+    await me.say(words)
+    await me.asks()
+    process.kill(Number(execFileSync('/usr/bin/pgrep', ['-n', '-P', String(process.pid), '-f', 'stream-json'], { encoding: 'utf8' })), 'SIGKILL')
+    await me.until('it to end', p => p.state === 'off')
+    await me.s.close()
+    // The kill took everything from this message on out of Claude Code's record, and the Engine has whole seconds.
+    const { session: id } = JSON.parse(fs.readFileSync(file)), at = execFileSync('/usr/bin/find', [base, '-name', id + '.jsonl'], { encoding: 'utf8' }).trim()
+    const rows = fs.readFileSync(at, 'utf8').split('\n'), lost = rows.findIndex(l => l.includes('"type":"user"') && l.includes(words))
+    if (lost >= 0) fs.writeFileSync(at, rows.slice(0, lost).join('\n') + '\n')
+    for (const m of me.crew.messages) m.posted_at = me.crew.messages[0].posted_at
+    me = await session('same-second')
+    await me.act('open')
+    await me.idle()
+    expected.push(words, 'Read', 'Edit')
+    assert.deepEqual(order(), expected)
+    assert.deepEqual(me.order().filter(i => i.unanswered).map(i => i.ran), expected.length > 5 ? [2, 2] : [2])
+  }
+})
+
 test('Send just after the app opens can ask, whatever began by itself', { timeout: 60_000 }, async () => {
   const me = await session('asks')
   await me.act('project')
