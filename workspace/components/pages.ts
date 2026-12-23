@@ -4,6 +4,7 @@ import { clock, when } from './journal'
 
 // The Pages list, the words for where a Page stands, and two versions side by side.
 // Markup and copy only. A title or text is always escaped, never read as markup.
+export const newPageHTML = icon('plus') + '<span>New Page</span>'
 export const pagesRailHTML = icon('chev') + '<span>All Pages</span>'
 export const backHTML = (label: string) => icon('back') + '<span>' + e(label) + '</span>'
 const named = (title: string) => title.trim() || 'Untitled'
@@ -99,7 +100,7 @@ export function listTold(list: PageList | undefined, rows: number): string[] {
 export function homePagesHTML(list: PageList | undefined, all: ListRow[]): string {
   const rows = all.slice(0, 6)
   const told = listTold(list, rows.length).join(' ')
-  return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${icon('plus')}<span>New Page</span></button></div>`
+  return `<div data-home-head><h2 id="home-pages">Pages</h2><button type="button" id="home-new-page" data-new-page>${newPageHTML}</button></div>`
     + (told ? `<p role="status">${told}</p>` : '') + (rows.length ? `<ul data-page-list>${pageRowsHTML(rows)}</ul>` : '')
 }
 

@@ -1958,8 +1958,8 @@ function homePhase(s: Step, actionable: boolean): string {
 
 // `start` is the way to a new Voyage, or what is missing before one can start.
 export function homeHTML(v: JournalView | null, mission?: string, ownerActions = true, shipHome = false, start = ''): string {
-  if (v?.state === 'empty' && start) return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">Voyages</h2>${start}</div>
-    <p data-home-note>No Voyages yet. Tell First mate what you want to make, and it plans the first one with you.</p></section>`
+  if (v?.state === 'empty' && start) return `<section data-home-work aria-labelledby="home-work"><div data-home-head><h2 id="home-work">Voyages</h2>${start.startsWith('<button') ? start : ''}</div>
+    <div data-empty-place><p>${start.startsWith('<button') ? 'Tell First mate what you want to make. It plans the first Voyage with you.' : start}</p></div></section>`
   if (v?.state !== 'ready') return `<p data-home-none role="status">${journalStatus(v)}</p>`
   const { open } = needs(v)
   // Needs you lists only what the owner can act on here: the host offers owner actions, this
@@ -2050,11 +2050,11 @@ function workHTML(v: Ready, actionable: boolean, start: string): string {
   const asks = needs(v).open.length
   const row = (r: Listed) => {
     const here = r.slug === v.voyage.slug, waits = actionable ? here ? asks : r.waiting ?? 0 : 0
+    const state = voyageState(r)
     const s = here && r.status === 'open' && freshRead(v) ? v.steps.find(inHand) : undefined
-    const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).replace(/^(Running|Not started)( · |$)/, ''))
-    const state = waits ? 'Needs you' : voyageState(r)
-    return `<li><button type="button" ${here ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`}>${voyageMark(r, !!waits)}
-      <strong>${e(named(r))}</strong>${state ? `<small data-voyage-state>${state}</small>` : ''}${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
+    const now = s ? `${face(inHand(s)!.holder.role)}<span>${holder(inHand(s)!.holder)} · ${e(s.title)}</span>` : e(reportLine(r, 0).split(' · ').filter(x => x !== state && x !== 'No step reports').join(' · '))
+    return `<li><button type="button" ${here ? 'id="home-continue" data-home-continue aria-current="true"' : `data-voyage-row data-slug="${e(r.slug)}"`}><span data-voyage-art aria-hidden="true">${icon('voyage')}</span>
+      <strong>${e(named(r))}</strong><small data-voyage-state${waits ? ' data-asks' : ''}>${voyageMark(r, !!waits)}<span>${waits ? 'Needs you' : state || 'Open'}</span></small>${now ? `<small data-home-report>${now}</small>` : ''}</button></li>`
   }
   const group = (id: string, all: Listed[]) => {
     const live = all.filter(r => r.status === 'open' || r.status === 'held'), done = all.length - live.length

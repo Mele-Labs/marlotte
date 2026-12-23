@@ -159,3 +159,5 @@ export function foundHTML(r: Found, full: boolean): string {
       ${r.lines.map(l => `<p>${e(l)}</p>`).join('')}
       ${r.evidence.length ? `<small>${r.evidence.map(e).join(' · ')}</small>` : ''}</section>` : ''}`
 }
+
+export const findHTML = icon('search') + '<span>Search</span><kbd aria-hidden="true">⌘K</kbd>'

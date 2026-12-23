@@ -1,5 +1,4 @@
-import { icon } from '../design/ui'
-import { groups, groupsHTML, type Item } from '../components/palette'
+import { groups, groupsHTML, paletteHTML, type Item } from '../components/palette'
 
 const LIMIT = 40
 // ⌘K: one field that goes anywhere in the Ship, runs a command, or finds words in what was written.
@@ -9,9 +8,7 @@ export function palette(root: HTMLElement, from: { items(): Item[]; texts(query:
   const box = document.createElement('dialog')
   box.dataset.palette = ''
   box.setAttribute('aria-label', 'Search and commands')
-  box.innerHTML = `<label>${icon('search')}<input id="palette-field" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
-    aria-label="Search and commands" placeholder="Search, go to, or run a command" autocomplete="off" spellcheck="false" maxlength="160"></label>
-    <div id="palette-list" role="listbox" aria-label="Results"></div><p role="status" data-told></p>`
+  box.innerHTML = paletteHTML
   root.append(box)
   const field = box.querySelector('input')!, list = box.querySelector<HTMLElement>('#palette-list')!, told = box.querySelector<HTMLElement>('[data-told]')!
   let shown: Item[] = [], active = '', drawn = '', reading = 0, waiting = false

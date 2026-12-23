@@ -1,6 +1,15 @@
 import type { PageList, PagesPort } from '../application/page-editor'
 import { pageName, pageRows, RAIL_PAGES, railPageHTML, type HeldDraft, type ListRow } from '../components/pages'
-import { railHead, rove } from '../components/rail'
+import { railHeadHTML, rove } from '../components/rail'
+
+// A group's name in the sidebar, with the + that adds to it.
+export function railHead(...what: Parameters<typeof railHeadHTML>): HTMLLIElement {
+  const li = document.createElement('li')
+  li.setAttribute('role', 'none')
+  li.dataset.railLabel = ''
+  li.innerHTML = railHeadHTML(...what)
+  return li
+}
 
 // The Ship's Pages as listed now, read once for the sidebar, Home and the palette. `port` is the
 // host's own, and tells this list when a draft or a Page changed.

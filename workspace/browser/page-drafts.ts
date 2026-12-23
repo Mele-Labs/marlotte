@@ -15,9 +15,8 @@ import {
   type PageVersion,
 } from '../application/page-editor'
 import { rove } from '../components/rail'
-import { icon } from '../design/ui'
 import { element, tooLong, writer, type Editing, type Place, type Step } from './page-writer'
-import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
+import { backHTML, conflictHTML, discardAsk, isGone, listTold, LOOKING, newPageHTML, notSaved, pageRows, pageRowsHTML, pagesRailHTML, replaced, twoVersions, unread } from '../components/pages'
 const button = (name: string, run: () => void) => {
   const b = element('button', name)
   b.type = 'button'
@@ -897,12 +896,12 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   }
 
   // Pages save themselves, so a row says Draft only of one that couldn't be, or waits for his Save.
-  const held = () => [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
+  const unsaved = () => [...live.values()].filter((w) => dirty(w) || w.sending).map((w) => ({ id: w.id, page: w.page, title: w.doc.title,
     pending: w.pending && !w.sending, trouble: stopped || trouble(w) || !!asks(w), note: w.failed ? 'Not saved' : undefined }))
   function drawRows() {
     const box = pane.querySelector<HTMLElement>('[data-page-list]')
     if (!box) return
-    const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, held())
+    const rows = pageRows(list ?? { state: 'ok', drafts: [], unreadable: 0 }, unsaved())
     const html = pageRowsHTML(rows)
     if (box.innerHTML !== html) {
       const at = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-page-list] button')?.dataset
@@ -924,7 +923,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
     head.dataset.pagesBar = ''
     const make = button('', () => void create())
     make.dataset.newPage = ''
-    make.innerHTML = icon('plus') + '<span>New Page</span>'
+    make.innerHTML = newPageHTML
     head.append(h1, make)
     const said = element('p')
     said.setAttribute('role', 'status')
@@ -1071,7 +1070,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   return {
     create, openPage, openDraft, undo,
     // The Page on screen, and every one whose words aren't all saved.
-    at: () => shown && { id: shown.id, page: shown.page }, held,
+    at: () => shown && { id: shown.id, page: shown.page }, held: unsaved,
     // Nothing typed after the last keep can be lost to a quit.
     async close() {
       for (const w of [...live.values()]) auto(w)

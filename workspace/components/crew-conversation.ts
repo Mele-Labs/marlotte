@@ -177,7 +177,7 @@ export const face = (role: CrewRole, size: Size) => roleFace(role.name, monogram
 // once, for screen readers.
 export function crewRailRow(role: CrewRole): string {
   return face(role, 'rail') + `<span>${e(role.title)}</span>` + roleMark(role)
-    + `<span class="visually-hidden">, ${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</span>`
+    + `<small data-rail-work><span class="visually-hidden">, </span>${e(inboxLabel(role) ?? heldSession(role) ?? crewGlyph(role.status).words)}</small>`
 }
 // The roster is empty. The host can't say whether this build has no crew or none has started.
 export const noCrew = (view: CrewView) => !view.roles.length && (view.state === 'none' || view.state === 'ready')

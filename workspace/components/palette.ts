@@ -1,11 +1,13 @@
-import { escape as e } from '../design/ui'
+import { escape as e, icon, type Icon } from '../design/ui'
 import { ago, pageLine, pageWhen, type ListRow } from './pages'
 import { typeName } from './journal'
 import { fold, marked, passage, words, type Found } from './ship-search'
 
 // The command palette's rows: what they say, which match and in what order. Markup and matching only.
 export type Item = {
-  id: string; title: string; icon: string
+  id: string; title: string; icon: Icon
+  // A Voyage's own state in place of the icon.
+  mark?: string
   // What it is or where it is, on the right; its keys instead, for a command that has some.
   note?: string; keys?: string
   command?: boolean
@@ -46,12 +48,15 @@ function itemHTML(item: Item, query: string, at: number): string {
   const terms = words(query), title = marked(item.title.trim() || 'Untitled', terms)
   const text = item.record && passage(item.record, terms)
   const where = item.record && !item.page ? [typeName(item.record.type), item.record.voyage, ago(Date.parse(item.record.recorded))].filter(Boolean).join(' · ') : ''
-  const line = item.page ? pageLine(item.page, title) : `${item.icon}<strong>${title}</strong>`
+  const line = item.page ? pageLine(item.page, title) : `${item.mark ?? icon(item.icon)}<strong>${title}</strong>`
   // A Voyage opens only from a real press of its own button (preload.cjs).
   return `<button type="button" role="option" tabindex="-1" id="palette-${at}" data-item="${e(item.id)}"${item.voyage ? ` data-voyage-row data-slug="${e(item.voyage)}"` : ''} aria-selected="false">${line}
     ${item.keys ? `<kbd>${e(item.keys)}</kbd>` : item.page && !text ? pageWhen(item.page) : where || item.note ? `<small>${e(where || item.note!)}</small>` : ''}
     ${text ? `<span data-passage>${marked(text, terms)}</span>` : ''}</button>`
 }
+export const paletteHTML = `<label>${icon('search')}<input id="palette-field" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list"
+  aria-label="Search and commands" placeholder="Search, go to, or run a command" autocomplete="off" spellcheck="false" maxlength="160"></label>
+  <div id="palette-list" role="listbox" aria-label="Results"></div><p role="status" data-told></p>`
 export function groupsHTML(all: Group[], query: string): string {
   let at = 0
   return all.map((g, i) => `<div role="group" aria-labelledby="palette-group-${i}"><h3 id="palette-group-${i}">${g.name}</h3>${g.items.map(item => itemHTML(item, query, at++)).join('')}</div>`).join('')
