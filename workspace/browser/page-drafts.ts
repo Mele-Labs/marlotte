@@ -46,7 +46,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
   const info = element('p', 'Drafts stay in this window only. Copy your work before quitting. Nothing is sent.')
   const pages: Page[] = []
   let selected: Page | undefined
-  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body'> | undefined
+  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body' | 'tools'> | undefined
   sheet.addEventListener('keydown', (e) => {
     if (e.target === search || !steps || !undoKey(e)) return
     e.preventDefault()
@@ -74,7 +74,7 @@ export function pageDrafts(root: HTMLElement, tools: HTMLElement) {
     selected = page
     area.dataset.localPage = page.id
     index()
-    const { title, body, ...own } = writer(page, index)
+    const { title, body, tools: _, ...own } = writer(page, index)
     steps = own
     const copy = button('Select Markdown', () => {
       const text = element('textarea')
@@ -325,7 +325,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
   let list: PageList | undefined
   let asked = 0, turn = 0
   let refreshStatus = () => {}
-  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body'> | undefined
+  let steps: Omit<ReturnType<typeof writer>, 'title' | 'body' | 'tools'> | undefined
 
   // Drafts are kept one at a time, in order.
   let keeping = Promise.resolve()
@@ -754,7 +754,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
         choice.querySelector<HTMLElement>('h1')!.focus({ preventScroll: true })
       }
     } else {
-      const { title, body, ...own } = writer(w, () => {
+      const { title, body, tools, ...own } = writer(w, () => {
         w.note = (w.gone && w.missed) || ''
         w.told = undefined
         written(w)
@@ -768,7 +768,7 @@ export function attachPages(root: HTMLElement, port: PagesPort, leaving: () => P
       // After the text, where a notice stands at the foot of the view.
       const foot = element('div')
       foot.append(state)
-      box.append(title, body, foot)
+      box.append(title, body, tools, foot)
       pane.replaceChildren(box)
       const { left } = w
       w.left = undefined
