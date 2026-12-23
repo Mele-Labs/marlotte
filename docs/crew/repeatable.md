@@ -104,7 +104,11 @@ Run `scripts/check-voyage-dialogue --main /absolute/path/to/Electron` with the s
 3. The harness stops the Engine and reopens its store. The new desktop must match the original role and assignment, look up the pending key once and restore both exchanges without a second post.
 4. Open `resumed.png` to check the fresh review. The following proposal is the fourth exchange. The run must end with four distinct requests, four linked replies and an empty outbox. A missing `resumed-ok` or a nonzero exit means the run failed.
 
-### Inspect the private change after reopening
+#The two launches exercise a status journal with an external role. Main separately supplies verified private storage to pin the conversation to the Ship, Engine home, Voyage and work revision. The journal stays an observer. No crew process starts in the desktop. The test adapter supplies the authenticated transport to a temporary Engine. The ordinary status window still has no sender.
+
+Run `node --test --test-name-pattern='messaging-only dialogue|status stage' desktop/tests/journal.cjs` to check that package data alone cannot enable a conversation. The test also replaces the private directory at the same path and checks that an existing pin loses access.
+
+## Inspect the private change after reopening
 
 In that window, the test pins the running Engineer assignment and three public sample files. It sends a fourth request through the composer. After the Engineer receives the request, the test joins its message ID to the desktop selection. A sandboxed scripted worker transforms only those three exact sources. The harness requires a clean exit, matching ID and expected output. A committed answer must match the same expected output before acknowledgement, without another worker run. The desktop obtains the proposed bytes from that reply. Only the exact public example is eligible for this offline behavior check. The test scripts each native decision. No project checkout or real consent is involved.
 

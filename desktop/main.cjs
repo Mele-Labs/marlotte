@@ -116,7 +116,7 @@ async function start(root) {
   }
   // Enrollment belongs to the host. No renderer-supplied paths or commands.
   const journal = pkg.buildPlan?.journal
-  let crewHost, dialogue
+  let crewHost, dialogue, externalDialogue
   if (journal) {
     try {
       // Compiled in by the packager. Null means a build without the native bridge.
@@ -142,7 +142,8 @@ async function start(root) {
             journal.repo !== join(pkg.base,'repo') || journal.cli !== join(pkg.base,'stage','marlotte'))
           throw Error('Disposable dialogue stage required')
         dialogue = require('./dialogue-rehearsal.cjs')
-        journal.crew = dialogue.enroll(journal)
+        externalDialogue = dialogue.enroll(journal)
+        journal.statusShip = externalDialogue.ship
       } else if (journal.crew) {
         require('./crew-state.cjs').verify({ ...journal.crew, home: journal.home, repo: journal.repo, state: journal.state })
         crewHost = await require('./crew-runtime.cjs').serve(journal, handle, broadcast, () => closing.confirm(), key => voyage?.pinMessage(key))
@@ -154,13 +155,13 @@ async function start(root) {
     }
   }
   const voyage = pkg.buildPlan?.journal ? await require('./journal.cjs').open(pkg, handle, broadcast,
-    journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {})
+    externalDialogue ? {externalDialogue} : journal.pilot ? { evidence: require('./pilot-evidence.cjs').evidence, reopenSample: require('./pilot-menu.cjs').reopenSample } : {})
     : pkg.buildPlan?.operator ? await require('./operator.cjs').open(pkg, handle, broadcast)
     : build ? await require('./build.cjs').open(pkg, handle, broadcast)
     : rehearsal ? await require('./inspection.cjs').open(pkg, handle, broadcast) : undefined
   if (dialogue) {
     crewHost = await require('./voyage-dialogue-host.cjs').serveDialogue({
-      target:await dialogue.target(journal.crew, voyage),
+      target:await dialogue.target(externalDialogue, voyage),
       handle, pinDialogue:voyage.pinDialogue, changed:()=>broadcast('crew-changed'),
       accepts:sender=>views.has(sender) && !sender.isDestroyed() && sender.getURL()===url,
       subscribe:dialogue.subscribe, window:dialogue.focus

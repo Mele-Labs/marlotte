@@ -123,11 +123,11 @@ const mode = m => fs.writeFileSync(join(home, 'mode'), m)
 const calls = () => fs.readFileSync(join(home, 'calls.log'), 'utf8').trim().split('\n').map(JSON.parse)
 const binding = (extra = {}) => ({ cli, cliHash: sha(fs.readFileSync(cli)), home, repo, ...extra })
 
-async function opened(extra,conversationSource) {
+async function opened(extra,conversationSource,externalDialogue) {
   const handlers = {}
   const changes = []
   const port = await journal.open({ buildPlan: { journal: binding(extra) } },
-    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3, conversationSource })
+    (name, fn) => { handlers[name] = fn }, name => changes.push(name), { poll: 3600e3, conversationSource, externalDialogue })
   after(() => port.close())
   return { port, read: () => handlers['operator-read'](), changes, handlers }
 }
@@ -1352,6 +1352,35 @@ test('a messaging-only dialogue must match the enrolled Ship, Engine home and se
     assert.equal(await port.pinDialogue({...scope,...over}),undefined)
   const status=await opened({statusShip:ship,voyage})
   assert.equal(await status.port.pinDialogue(scope),undefined)
+  const config={statusShip:ship,voyage}
+  // Package data alone must never opt the status window into sending.
+  const untrusted=await opened({...config,externalDialogue:storage})
+  assert.equal(await untrusted.port.pinDialogue(scope),undefined)
+  for(const over of [{ship:'other'},{repo:repo+'-other'},{home:home+'-other'},{crewStorageId:'other'}])
+    await assert.rejects(opened(config,undefined,{...storage,...over}))
+  for(const other of [{voyage},{statusShip:ship},{voyage,crew:storage}])
+    await assert.rejects(opened(other,undefined,storage))
+  const candidate={...storage}
+  const external=await opened(config,undefined,candidate)
+  candidate.ship='changed'
+  assert.equal(external.port.sitting,undefined)
+  assert.equal(external.read().journal.workKey,v.workKey)
+  const live=await external.port.pinDialogue(scope)
+  assert.equal(live(),true)
+  for(const over of [{ship:'other'},{crewStorageId:'other'},{home:home+'-other'},{voyage:'other'},{workKey:'other'}])
+    assert.equal(await external.port.pinDialogue({...scope,...over}),undefined)
+  // An identical replacement path must not inherit the enrollment.
+  fs.renameSync(storage.state,storage.state+'-saved')
+  try {
+    fs.mkdirSync(storage.state,{mode:0o700})
+    assert.equal(live(),false)
+    assert.equal(await external.port.pinDialogue(scope),undefined)
+  } finally {
+    fs.rmdirSync(storage.state)
+    fs.renameSync(storage.state+'-saved',storage.state)
+  }
+  await external.port.close()
+  assert.equal(live(),false)
   const ordinary=await opened({voyage})
   assert.equal(await ordinary.port.pinDialogue(scope),undefined)
   // Exercise the actual journal pin at the host boundary. The Engine here
