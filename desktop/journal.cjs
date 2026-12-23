@@ -152,7 +152,8 @@ function checker(repo) {
   return check
 }
 
-const who = caller => caller.slice(caller.indexOf(':') + 1)
+// A role's own session is named with its Ship, `agent:first-mate@marlotte`. It is still that role.
+const who = caller => caller.slice(caller.indexOf(':') + 1).replace(/@[a-z0-9-]+$/, '')
 const refs = (rs, check) => (rs ?? []).map(r => ({ kind: r.kind, id: r.id, label: check.label?.(r),
   ...(r.sha256 ? { sha256: r.sha256, hash: check(r) } : {}) }))
 
