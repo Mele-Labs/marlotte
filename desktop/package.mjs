@@ -302,7 +302,7 @@ if (trial === 'exercise') {
   emit('example.cjs', read(desktop + '/tests/example.cjs'))
 }
 emit('theme.css', snapshot.get('design/theme.css'))
-const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', 'surveyor.neutral.png', ...(sourceOnly ? ['first-mate.neutral.png','navigator.neutral.png','engineer.neutral.png'] : [])].map(name => [
+const artwork = Object.fromEntries(['emblem-dark.svg', 'emblem-light.svg', ...['bosun', 'carpenter', 'engineer', 'first-mate', 'lookout', 'navigator', 'quartermaster', 'surveyor'].map(role => role + '.neutral.png')].map(name => [
   'art/' + name, 'data:image/' + (name.endsWith('.svg') ? 'svg+xml' : 'png') +
     ';base64,' + snapshot.get('design/art/' + name).toString('base64'),
 ]))

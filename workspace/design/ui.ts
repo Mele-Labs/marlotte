@@ -82,8 +82,8 @@ export function portrait(id: string, name: string, enabled = false, attrs = '') 
 }
 // A role's face: its monogram, after its own portrait when it has one. No role borrows
 // another's. The page's `data-art` says which of the two shows, so changing the setting
-// repaints nothing.
-export function roleFace(role: string, monogram: string, attrs = ''): string {
+// repaints nothing. One at work nods over its task (browser/life.ts). Any other is still.
+export function roleFace(role: string, monogram: string, attrs = '', atWork = false): string {
   const own = typeof art !== 'undefined' && Object.hasOwn(art, 'art/' + role + '.neutral.png')
-  return (own ? portrait(role, role, true, ' data-face' + attrs) : '') + monogram
+  return (own ? portrait(role, role, true, ' data-face' + attrs + (atWork ? ' data-loop="nod"' : '')) : '') + monogram
 }

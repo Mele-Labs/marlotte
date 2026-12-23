@@ -45,7 +45,7 @@ for(const view of [v,returned,{...active,lost:true},{...active,partial:true},{..
 const shared = {...v,steps:[{...step,requires:['review']},{...step,id:'b',role:'first-mate',requires:['review']},{id:'review',status:'waiting',title:'Peer review'}]}
 rule('PREREQUISITE',homeCrew(shared).includes('Peer review') && !homeCrew({...shared,partial:true}).includes('Peer review'),'Show a common prerequisite only with complete evidence.','components/home-crew.ts')
 const focus = homeHTML(returned,undefined,false,true)
-rule('SHIP',focus.includes('ml-harbor') && !focus.includes('data-wait="held"') && !focus.includes('data-home-tally') && !focus.includes('Ready for review') && focus.includes('View submission'),'Leave plan detail on the Voyage and paused tasks with crew.')
+rule('SHIP',focus.includes('data-life="voyage"') && !focus.includes('data-wait="held"') && !focus.includes('data-home-tally') && !focus.includes('Ready for review') && focus.includes('View submission'),'Leave plan detail on the Voyage and paused tasks with crew.')
 const { deckFacts } = component('deck')
 const facts = deckFacts(shared,{kind:'Crew',step:'wake',role:'engineer'})
 rule('INSPECT',facts.some(([k,v])=>k==='Prerequisites' && v.includes('Peer review')) && facts.some(([k,v])=>k==='Status' && v==='On hold'),'Identify the exact paused task and name its prerequisite.','components/deck.ts')
