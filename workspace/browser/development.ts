@@ -1751,25 +1751,12 @@ function attachJourney(root: HTMLElement, canLeave: () => Promise<boolean>) {
       if (!button) return
       if (button.dataset.newPage !== undefined) void pages?.create()
       else if (button.dataset.page) void pages?.openPage(button.dataset.page)
-      else if (button.dataset.draft) openDraft(button.dataset.draft)
+      else if (button.dataset.draft) void pages?.openDraft(button.dataset.draft)
     }
     // A Page just left is still being kept, or saved, as Home comes back.
     new MutationObserver(() => { for (const after of [0, 1000]) setTimeout(() => void readPages(), after) })
       .observe(home, { attributes: true, attributeFilter: ['hidden'] })
     window.addEventListener('focus', () => void readPages())
-  }
-  // A draft never saved has no Page to open yet, so it is opened from its row in Pages.
-  function openDraft(id: string) {
-    const list = get('section.pages')
-    const press = () => {
-      const row = list.querySelector<HTMLElement>(`[data-page-list] [data-draft="${CSS.escape(id)}"]`)
-      if (row) { stop(); row.click() }
-    }
-    const seen = new MutationObserver(press)
-    const stop = () => { seen.disconnect(); clearTimeout(timer) }
-    const timer = setTimeout(stop, 2000)
-    seen.observe(list, { childList: true, subtree: true })
-    get('nav [data-ship-pages]').click()
   }
   tree.append(railLabel, rail)
   if (port.journal) {

@@ -62,13 +62,20 @@ const settled = (browser, renamed, scale) => ({ newContext: async options => {
       await s.sound(at + 'Home')
       await make.click()
       check(at + 'it opens a Page at its title', await s.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Page title').then(() => true, () => false), await s.focused())
-      // Never saved: only this Mac has it, and Home still leads back to it.
-      await s.page.keyboard.type('Kitchen')
+      // Without a title only this Mac has it, and Home still leads back to it.
+      await s.page.locator('[data-page-text]').click(); await s.page.keyboard.type('Oil is low')
       await s.rail('[data-place=home]')
-      check(at + 'a draft is listed on Home', await s.count(1) && /^Kitchen Draft on this Mac$/.test((await s.rows())[0]), await s.rows())
-      await s.sound(at + 'Home with a Page')
+      check(at + 'a draft is listed on Home', await s.count(1) && /^Untitled Draft on this Mac$/.test((await s.rows())[0]), await s.rows())
+      const draft = await s.section.locator('li button').getAttribute('data-draft')
       await s.section.locator('li button').click()
-      check(at + 'and opens from there', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Kitchen').then(() => true, () => false))
+      check(at + 'and opens from there', await s.page.waitForFunction(() => document.querySelector('[data-page-text]')?.textContent === 'Oil is low').then(() => true, () => false))
+      await s.page.locator('[aria-label="Page title"]').click(); await s.page.keyboard.type('Kitchen')
+      await s.rail('[data-place=home]')
+      check(at + 'with a title it is saved on leaving, and Home says so', await s.page.waitForFunction(() => /Kitchen\s*Saved/.test(document.querySelector('[data-home-pages] li')?.textContent)).then(() => true, () => false), await s.rows())
+      await s.sound(at + 'Home with a Page')
+      // Home can still show the draft for a moment after it was saved.
+      await s.section.locator('li button').evaluate((b, id) => { delete b.dataset.page; b.dataset.draft = id }, draft); await s.section.locator('li button').click()
+      check(at + 'a row for the draft it was opens the Page', await s.page.waitForFunction(() => document.querySelector('[aria-label="Page title"]')?.value === 'Kitchen').then(() => true, () => false))
       await s.close()
     })
     await part('recent', async () => {

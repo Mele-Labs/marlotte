@@ -13,11 +13,11 @@ const { join } = require('node:path')
 const source = ['preload.cjs', 'inspection-preload.cjs'].map(f => fs.readFileSync(join(__dirname, '..', f), 'utf8')).join('\n')
 
 function load(chart = false, status = false, pages = false) {
-  const listeners = { click: [], keydown: [] }, sent = [], timers = []
+  const listeners = { click: [], keydown: [], beforeinput: [], paste: [], cut: [] }, sent = [], timers = []
   const exposed = {}
   const electron = {
     contextBridge: { exposeInMainWorld: (name, api) => { exposed[name] = api } },
-    ipcRenderer: { invoke: (...args) => { sent.push(args); return Promise.resolve({ ok: true }) }, on() {}, removeListener() {} },
+    ipcRenderer: { invoke: (...args) => { sent.push(args); return Promise.resolve({ ok: true, ...(args[0] === 'pages-save' && { state: 'conflict' }) }) }, on() {}, removeListener() {} },
   }
   const window = { addEventListener: (type, fn) => listeners[type]?.push(fn) }
   // Each role's composer, by role; the preload reads it at the press. Words alone
@@ -316,7 +316,7 @@ test('a Page is saved only from a trusted press of its own Save, or its own ⌘S
   assert.equal(load().pages, undefined)
   assert.equal(load(false, true, true).pages, undefined, 'a view of the journal alone has no Pages')
   const { pages, fire, tick, sent } = load(false, false, true)
-  const draft = { id: 'one', title: 'Plan' }
+  const draft = { id: 'one', page: null, base: 0, title: 'Plan', parts: [] }
   const press = (dataset, isTrusted = true) => fire('click', { isTrusted, target: { closest: s => s === 'button[data-page-save]:enabled' ? { dataset } : null } })
   const key = (id, extra = {}) => fire('keydown', { isTrusted: true, key: 's', metaKey: true, ...extra,
     target: { closest: s => s === '[data-page-editor]' ? { dataset: { pageEditor: id } } : null } })
@@ -348,9 +348,22 @@ test('a Page is saved only from a trusted press of its own Save, or its own ⌘S
   assert.deepEqual(sent, [['pages-save', draft, false], ['pages-save', draft, true], ['pages-save', draft, false]])
 })
 
+// What typing lets through is held in a real browser, by workspace/tools/pages-press.cjs.
+test('input nobody made opens no automatic save', async () => {
+  const { pages, fire, tick, sent } = load(false, false, true)
+  const draft = { id: 'one', page: null, base: 0, title: 'Plan', parts: [{ key: 'k', id: null, text: 'Words' }] }
+  for (const type of ['beforeinput', 'paste', 'cut', 'click', 'keydown']) {
+    fire(type, { isTrusted: false, key: 'z', metaKey: true, inputType: 'insertText', data: 'Words', target: { closest: () => assert.fail(type + ' was looked at') } })
+    tick()
+    assert.equal((await pages.save(draft)).state, 'unsent', type)
+  }
+  for (const odd of [undefined, null, {}, { id: 'one' }]) assert.equal((await pages.save(odd)).state, 'unsent')
+  assert.deepEqual(sent, [])
+})
+
 test('⌘S from outside the Page saves only the one Page on screen, once', async () => {
   const { pages, page, fire, tick, sent } = load(false, false, true)
-  const draft = { id: 'one', title: 'Plan' }
+  const draft = { id: 'one', page: null, base: 0, title: 'Plan', parts: [] }
   // `covered` is the selector an ancestor matches.
   const editor = (id = 'one', { covered, visible = true, visibility = 'visible', isConnected = true } = {}) => ({ dataset: { pageEditor: id }, isConnected,
     closest: sel => (covered && sel.split(',').includes(covered) ? {} : null), checkVisibility: options => visible && (visibility === 'visible' || !options?.visibilityProperty) })

@@ -52,6 +52,16 @@ When a note is wrong or stale, fix or delete it in the change that shows it. A n
 
 **Desktop scope.** The portable configuration candidate at `d2ad9de` defines the catalog and words in `d2ad9de:workspace/model/preferences.ts` and `d2ad9de:workspace/model/words.ts`. See `d2ad9de:workspace/application/preferences.ts` for host coordination. The D2.1 lineage at `cde58a4` includes it. At D2.2 read `b977a4f:desktop/tests/reconnect.cjs`, `b977a4f:desktop/profile.cjs` and the preference checks in `b977a4f:workspace/tools/guard.mjs`. Validate writer exclusion, profile separation, draft continuity, stale edits and restart recovery on the actual host. Neither the portable checks nor a desktop package resolves the shell decision in K1. A source-pattern check for literals covers only the syntax and surfaces it inspects.
 
+### What it costs to save a Page by itself
+
+| Field | Record |
+|---|---|
+| Applies to | `PAUSE` and `LONGEST` in `workspace/browser/page-drafts.ts`. Each save adds a whole version and a receipt, which the Engine keeps for good |
+| Observed | Simulated writing, 10 minutes at 35 to 37 words a minute, with rests of 1 to 8 seconds after a sentence and 8 to 30 after a paragraph. The page's clock was moved on, and the saves it made were then sent to a disposable Engine. With a 10 second pause a new Page took 9 versions and its store grew by 66 KB. A Page of 20 KB took 9 versions and 676 KB: 210 KB of versions, 210 KB of receipts, and the rest the store's own. With a 2 second pause that Page took 38 versions and 2.8 MB |
+| Interpretation | Inferred: the cost follows the size of the Page times the number of saves. An hour in a 20 KB Page is about 4 MB. A 5 second pause made 26 versions and a 30 second one 5, so 10 seconds is where the count stops falling fast. The draft on this Mac has the words between saves |
+| Revision and environment | The change that made Pages save by themselves, 23 Dec 2026. macOS 27, a debug Engine at schema 9 |
+| Recheck when | The pause, what a receipt holds, or how versions are stored changes |
+
 ### Linux verification of the development desktop
 
 | Field | Record |

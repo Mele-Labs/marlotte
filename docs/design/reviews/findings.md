@@ -247,11 +247,11 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-pages-21 | Major | Page editor, to-dos: a paste after ticking a to-do puts the old tick back | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-22 | Minor | Page editor, to-dos: Enter at the start of a done to-do moves its tick | resolved | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
 | UXR-20261223-pages-23 | Suggestion | Page editor, to-dos: Enter over a whole done to-do leaves an empty ticked item | open | Desktop | [Implementation](2026-12-23-pages-implementation.md#resolution) |
-| UXR-20261223-page-writing-1 | Major | Page editor: choosing a version in Compare loses his place | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
-| UXR-20261223-page-writing-2 | Minor | Page editor: Compare has no way back to writing | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
-| UXR-20261223-page-writing-3 | Minor | Page editor: "Not saved" has the same dot as a safe draft | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
-| UXR-20261223-page-writing-4 | Minor | Page editor: Up from the first line needs two presses to reach the title | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
-| UXR-20261223-page-writing-5 | Minor | Page editor: the rescue compares blocks by position | open | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-1 | Major | Page editor: choosing a version in Compare loses his place | resolved | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-2 | Minor | Page editor: Compare has no way back to writing | resolved | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-3 | Minor | Page editor: "Not saved" has the same dot as a safe draft | resolved | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-4 | Minor | Page editor: Up from the first line needs two presses to reach the title | resolved | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
+| UXR-20261223-page-writing-5 | Minor | Page editor: the rescue compares blocks by position | resolved | Desktop | [Implementation](2026-12-23-page-writing-implementation.md) |
 | UXR-20261217-restyle-a-1 | Blocking | Voyage overview layout width | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-2 | Major | Needs you band after answering | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
 | UXR-20261217-restyle-a-3 | Major | Plan row portraits | resolved | Desktop | [Implementation](2026-12-17-desktop-restyle-a-implementation.md#resolution) |
@@ -370,6 +370,12 @@ Every finding from every review, and where it stands. Statuses are defined in [u
 | UXR-20261223-goal-to-result-7 | Blocking | Voyage, Decisions: changing a choice erases the approved plan and work under way | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-8 | Major | Decisions: an answer in his own words loses its question | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
 | UXR-20261223-goal-to-result-9 | Minor | Decisions: "Not checked" and "Not tested yet" read alike | resolved | design/goal-to-result designer | [Review](2026-12-23-goal-to-result-review.md) |
+| UXR-20261223-page-saving-1 | Major | Pages: automatic notices move the text | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-2 | Minor | Pages: an untitled draft shows Save once it has a title | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-3 | Major | Pages: the checks on a save without a press cost more than they hold | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-4 | Major | Pages: a script makes a kept draft read as lost | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-5 | Major | Pages: a draft from before, or Cut and Paste from the menu, still needs a press after he writes in it | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
+| UXR-20261223-page-saving-6 | Minor | Pages: picture parts fail, and a check is hard to find | resolved | desktop/page-saving builder | [Implementation](2026-12-23-page-saving-implementation.md) |
 | UXR-20261223-first-open-1 | Major | Settings, Labels: offers renames that do nothing | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
 | UXR-20261223-first-open-2 | Minor | Rail, Home and Conversations with no crew: no crew is said more than once | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
 | UXR-20261223-first-open-3 | Minor | Headings that use `--desk-label`: Pages and Crew headings ignore text size | resolved | Desktop | [Implementation](2026-12-23-first-open-implementation.md#resolution) |
