@@ -304,6 +304,7 @@ async function start(root) {
   })
   const close = closing.close
   function windowForDraft() {
+    // Pages drafts rely on one window: see ONE WINDOW ONLY in pages-main.cjs before raising this.
     if (views.size >= (codex || work || journey ? 1 : 2) || closing.closing) return
     const win = new BrowserWindow({
       show: false,

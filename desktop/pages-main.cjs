@@ -97,6 +97,9 @@ function pages({ native, ship, hostDir, check, submit, stopped }) {
     catch (error) { if (error.code !== 'ENOENT') throw error }
     settled.set(id, standing)
   }
+  // ONE WINDOW ONLY. Two views on one draft would each write over the other's text here, and
+  // neither would be told. main.cjs allows one window; before it allows a second, a draft
+  // needs an owner or a count that a stale view fails on.
   // The stored draft with a view's text. Undefined when the view has not yet heard of a save.
   function merged(sent) {
     const row = load(sent.id)

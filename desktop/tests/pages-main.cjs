@@ -257,6 +257,12 @@ test('a start clears only what its own interrupted writes left', async t => {
   assert.ok(f.files().includes(left))
 })
 
+test('one window is all the app allows, which Pages drafts rely on', () => {
+  const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
+  assert.ok(main.includes('if (views.size >= (codex || work || journey ? 1 : 2)'),
+    'Two windows on one draft write over each other. Read ONE WINDOW ONLY in pages-main.cjs before you change this.')
+})
+
 test('every Pages request goes through the trusted gate', async () => {
   const main = fs.readFileSync(join(__dirname, '..', 'main.cjs'), 'utf8')
   const gate = main.slice(main.indexOf('  const trusted = (e) =>'), main.indexOf('  const broadcast = '))
