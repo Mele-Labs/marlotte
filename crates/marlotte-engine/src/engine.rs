@@ -34,6 +34,9 @@ mod narratives;
 #[cfg(crew_messaging)]
 #[path = "pages.rs"]
 mod pages;
+#[cfg(crew_messaging)]
+#[path = "rules.rs"]
+mod rules;
 
 #[cfg(voyage_offline)]
 mod crew;
@@ -245,6 +248,19 @@ fn operations() -> Vec<Op> {
         op::<marlotte_engine_api::PagesSave>(pages::save),
         #[cfg(crew_messaging)]
         op::<marlotte_engine_api::PagesList>(pages::list),
+        // A Ship's rules: crew build only, not approved for real data (schema 10).
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSave>(rules::save),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesList>(rules::list),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesPlan>(rules::plan),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesSubmit>(rules::submit),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesAnswer>(rules::answer),
+        #[cfg(crew_messaging)]
+        op::<marlotte_engine_api::RulesReady>(rules::ready),
     ]
 }
 
@@ -499,6 +515,10 @@ impl Engine {
         // Even a replay of a private Page conflict requires a freshly resolved identity.
         #[cfg(crew_messaging)]
         if let Err(error) = pages::authorize(caller, presented.credential.is_some(), op.name) {
+            return refuse(&conn, receipt, error, now);
+        }
+        #[cfg(crew_messaging)]
+        if let Err(error) = rules::authorize(caller, presented.credential.is_some(), op.name) {
             return refuse(&conn, receipt, error, now);
         }
         // Registration can invalidate an asserted label after a successful
@@ -902,11 +922,11 @@ mod tests {
         );
     }
 
-    /// The Pages operations are the crew build's alone.
+    /// The Pages and rules operations are the crew build's alone.
     #[cfg(not(crew_messaging))]
     #[test]
-    fn a_default_build_has_no_pages_operations() {
-        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.")));
+    fn a_default_build_has_no_pages_or_rules_operations() {
+        assert!(!catalogue().operations.iter().any(|op| op.name.starts_with("pages.") || op.name.starts_with("rules.")));
     }
 
     #[cfg(crew_messaging)]

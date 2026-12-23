@@ -15,6 +15,8 @@ const STRUCTURE_TABLES: &[&str] = &["crew_structure", "crew_structure_role"];
 
 const PAGE_TABLES: &[&str] = &["page_version", "page_access", "page_receipt"];
 
+const RULE_TABLES: &[&str] = &["ship_rule", "rule_plan", "rule_work", "rule_answer"];
+
 const CREW_TABLES: &[&str] = &[
     "crew_owner",
     "crew_owner_replaced",
@@ -118,7 +120,7 @@ fn refused(conn: &Connection, sql: &str, says: &str) {
 }
 
 #[test]
-fn a_crew_messaging_build_takes_a_schema_4_store_to_9_keeping_every_record() {
+fn a_crew_messaging_build_takes_a_schema_4_store_to_10_keeping_every_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = schema_4_fixture(dir.path());
     let before = Connection::open(&path).unwrap();
@@ -126,17 +128,17 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_9_keeping_every_record() {
     let old_rows: Vec<Vec<String>> = old_tables.iter().map(|table| dump(&before, table)).collect();
     drop(before);
 
-    assert_eq!(LATEST, 9);
+    assert_eq!(LATEST, 10);
     let conn = open_upgrading(&path).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 9);
+    assert_eq!(schema(&conn).unwrap(), 10);
     for (table, rows) in old_tables.iter().zip(&old_rows) {
         // Schema 7 adds three receipt columns, all empty on the rows before it.
         let rows: Vec<String> =
             if table == "receipts" { rows.iter().map(|r| format!("{r}|Null|Null|Null")).collect() } else { rows.clone() };
         assert_eq!(dump(&conn, table), rows, "{table} kept as it was");
     }
-    for table in AUTHORITY_TABLES.iter().chain(STRUCTURE_TABLES).chain(PAGE_TABLES) {
-        assert!(dump(&conn, table).is_empty(), "{table} starts empty: no role was bound or placed, no Page saved");
+    for table in AUTHORITY_TABLES.iter().chain(STRUCTURE_TABLES).chain(PAGE_TABLES).chain(RULE_TABLES) {
+        assert!(dump(&conn, table).is_empty(), "{table} starts empty: no role was bound or placed, no Page or rule saved");
     }
     let new_tables = tables(&conn);
     for table in CREW_TABLES {
@@ -156,7 +158,7 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_9_keeping_every_record() {
     }
     assert_eq!(
         new_tables.len(),
-        old_tables.len() + CREW_TABLES.len() + AUTHORITY_TABLES.len() + STRUCTURE_TABLES.len() + PAGE_TABLES.len() + 2,
+        old_tables.len() + CREW_TABLES.len() + AUTHORITY_TABLES.len() + STRUCTURE_TABLES.len() + PAGE_TABLES.len() + RULE_TABLES.len() + 2,
         "nothing else added: {new_tables:?}"
     );
     let backups: Vec<_> = std::fs::read_dir(dir.path().join(BACKUPS)).unwrap().collect();
@@ -164,7 +166,7 @@ fn a_crew_messaging_build_takes_a_schema_4_store_to_9_keeping_every_record() {
 }
 
 /// S1 of the final review: the Engine's own start never migrates a store that holds anything. Only `upgrade`,
-/// which proves its backup restores first, takes it to 9.
+/// which proves its backup restores first, takes it to 10.
 #[test]
 fn a_crew_engine_refuses_a_schema_4_store_and_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -184,17 +186,17 @@ fn a_crew_engine_refuses_a_schema_4_store_and_changes_nothing() {
     assert_eq!(mode, "delete", "not even switched to WAL");
 }
 
-/// An empty store has nothing to back up, so a crew Engine makes it at schema 9 directly.
+/// An empty store has nothing to back up, so a crew Engine makes it at schema 10 directly.
 #[test]
-fn a_crew_engine_makes_a_new_store_at_schema_9() {
+fn a_crew_engine_makes_a_new_store_at_schema_10() {
     let dir = tempfile::tempdir().unwrap();
     let conn = open(&dir.path().join("fleet.sqlite")).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 9);
+    assert_eq!(schema(&conn).unwrap(), 10);
     assert!(!dir.path().join(BACKUPS).exists(), "nothing to back up");
     assert!(dir.path().join(crate::registry::OWNER_TOKEN).is_file());
     drop(conn);
-    // And a store already at 9 opens as before.
-    assert_eq!(schema(&open(&dir.path().join("fleet.sqlite")).unwrap()).unwrap(), 9);
+    // And a store already at 10 opens as before.
+    assert_eq!(schema(&open(&dir.path().join("fleet.sqlite")).unwrap()).unwrap(), 10);
 }
 
 #[test]
@@ -501,20 +503,66 @@ fn page_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
     }
 }
 
+/// The store itself keeps every rule, plan, piece of work and answer, whoever writes to it.
+#[test]
+fn rule_rows_cannot_be_edited_deleted_replaced_or_saved_out_of_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = crew_store(dir.path());
+    for (table, named, says) in [
+        ("ship_rule", "rule", "A rule revision follows the last one."),
+        ("rule_plan", "assignment", "A plan revision follows the last one."),
+    ] {
+        let row = |verb: &str, revision: u32| {
+            format!("{verb} INTO {table} (ship, {named}, revision, content, saved_by, saved_at) VALUES ('marlotte', 'a', {revision}, '{{}}', 'x', 1)")
+        };
+        refused(&conn, &row("INSERT", 2), says);
+        conn.execute_batch(&row("INSERT", 1)).unwrap();
+        refused(&conn, &row("INSERT OR REPLACE", 1), says);
+    }
+    let work = |verb: &str| {
+        format!(
+            "{verb} INTO rule_work (seq, ship, assignment, exact, touched, content, submitted_by, binding, submitted_at)
+             VALUES (1, 'marlotte', 'a', 'e', 't', '{{}}', 'x', 'bd_1', 1)"
+        )
+    };
+    let answer = |verb: &str, seq: u32, id: &str| {
+        format!(
+            "{verb} INTO rule_answer (seq, id, ship, assignment, rule, asks, basis, outcome, content, answered_by, receipt, answered_at)
+             VALUES ({seq}, '{id}', 'marlotte', 'a', 'r', 'q', 'b', 'holds', '{{}}', 'x', 'rc_1', 1)"
+        )
+    };
+    conn.execute_batch(&work("INSERT")).unwrap();
+    refused(&conn, &work("INSERT OR REPLACE"), "Presented work is append-only.");
+    conn.execute_batch(&answer("INSERT", 1, "ra_1")).unwrap();
+    refused(&conn, &answer("INSERT OR REPLACE", 1, "ra_2"), "Rule answers are append-only.");
+    refused(&conn, &answer("INSERT OR REPLACE", 2, "ra_1"), "Rule answers are append-only.");
+    for (table, says) in [
+        ("ship_rule", "Rule revisions are append-only."),
+        ("rule_plan", "Plan revisions are append-only."),
+        ("rule_work", "Presented work is append-only."),
+        ("rule_answer", "Rule answers are append-only."),
+    ] {
+        let before = dump(&conn, table);
+        refused(&conn, &format!("UPDATE {table} SET content = 'x'"), says);
+        refused(&conn, &format!("DELETE FROM {table}"), says);
+        assert_eq!(dump(&conn, table), before);
+    }
+}
+
 fn ledger(conn: &Connection) -> Vec<(u32, String, String)> {
     let mut q = conn.prepare("SELECT id, name, digest FROM schema_migrations ORDER BY id").unwrap();
     q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect()
 }
 
 fn expected_ledger() -> Vec<(u32, String, String)> {
-    let names = ["reports", "idempotency_call", "voyage_journal", "crew_messaging", "narratives", "authority", "crew_structure", "pages"];
+    let names = ["reports", "idempotency_call", "voyage_journal", "crew_messaging", "narratives", "authority", "crew_structure", "pages", "ship_rules"];
     MIGRATIONS.iter().zip(names).map(|((id, sql), name)| (*id, name.to_owned(), migration_digest(sql))).collect()
 }
 
 /// Architecture's ruling on the first upgrade to 7: every migrated authorization and every default is created
 /// held, each claim becomes a `bind` request, and nothing is rebound, removed or changed.
 #[test]
-fn a_crew_messaging_build_takes_a_schema_5_store_to_9_holding_every_authorization_and_keeping_every_record() {
+fn a_crew_messaging_build_takes_a_schema_5_store_to_10_holding_every_authorization_and_keeping_every_record() {
     let dir = tempfile::tempdir().unwrap();
     let path = schema_5_fixture(dir.path());
     let before = Connection::open(&path).unwrap();
@@ -523,14 +571,14 @@ fn a_crew_messaging_build_takes_a_schema_5_store_to_9_holding_every_authorizatio
     drop(before);
 
     let conn = open_upgrading(&path).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 9);
+    assert_eq!(schema(&conn).unwrap(), 10);
     for (table, rows) in old_tables.iter().zip(&old_rows) {
         let rows: Vec<String> =
             if table == "receipts" { rows.iter().map(|r| format!("{r}|Null|Null|Null")).collect() } else { rows.clone() };
         assert_eq!(dump(&conn, table), rows, "{table} kept as it was: nothing rebound, ended or removed");
     }
     let new_tables = tables(&conn);
-    assert_eq!(new_tables.len(), old_tables.len() + AUTHORITY_TABLES.len() + STRUCTURE_TABLES.len() + PAGE_TABLES.len() + 2, "{new_tables:?}");
+    assert_eq!(new_tables.len(), old_tables.len() + AUTHORITY_TABLES.len() + STRUCTURE_TABLES.len() + PAGE_TABLES.len() + RULE_TABLES.len() + 2, "{new_tables:?}");
     assert_eq!(ledger(&conn), expected_ledger());
 
     let rows = |role: &str| -> Vec<(String, String, String, String, i64)> {
@@ -613,10 +661,10 @@ fn a_crew_messaging_build_takes_a_schema_5_store_to_9_holding_every_authorizatio
 
 /// Architecture's ruling for 7: the authority migration makes every authorization, so a crew store at 5 or 6 that
 /// holds anything moves on only through `upgrade`, which proves its backup restores first. The Engine's own start
-/// refuses it and changes nothing. Through `upgrade` every row is kept and the ledger reads 1, 2, 4, 5, 6, 7, 8 and 9.
+/// refuses it and changes nothing. Through `upgrade` every row is kept and the ledger reads 1, 2, 4 and on to 10.
 /// A store at 8 is held to the same rule, so no start of this build moves the dogfood store.
 #[test]
-fn a_crew_store_at_5_to_8_reaches_9_only_through_upgrade_keeping_every_row_and_the_whole_ledger() {
+fn a_crew_store_at_5_to_8_reaches_10_only_through_upgrade_keeping_every_row_and_the_whole_ledger() {
     for (at, fixture) in [(5, schema_5_fixture as fn(&Path) -> PathBuf), (6, schema_6_fixture), (7, schema_7_fixture), (8, schema_8_fixture)] {
         let dir = tempfile::tempdir().unwrap();
         let path = fixture(dir.path());
@@ -632,8 +680,8 @@ fn a_crew_store_at_5_to_8_reaches_9_only_through_upgrade_keeping_every_row_and_t
         let old_rows: Vec<Vec<String>> = old_tables.iter().map(|table| dump(&conn, table)).collect();
         drop(conn);
         let conn = open_upgrading(&path).unwrap();
-        assert_eq!(schema(&conn).unwrap(), 9);
-        assert_eq!(ledger(&conn).iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(schema(&conn).unwrap(), 10);
+        assert_eq!(ledger(&conn).iter().map(|r| r.0).collect::<Vec<_>>(), [1, 2, 4, 5, 6, 7, 8, 9, 10]);
         assert_eq!(ledger(&conn), expected_ledger());
         for (table, rows) in old_tables.iter().zip(&old_rows) {
             // Schema 7 adds the receipt columns, so a store already there has them.
@@ -661,7 +709,7 @@ fn a_crew_store_at_5_to_8_reaches_9_only_through_upgrade_keeping_every_row_and_t
         refused(&conn, "UPDATE narratives SET body = '{\"x\":1}'", "Narratives are append-only.");
         refused(&conn, "DELETE FROM narratives", "Narratives are append-only.");
         drop(conn);
-        // And the Engine's start opens it at 9 with nothing more to do.
+        // And the Engine's start opens it at 10 with nothing more to do.
         let (conn, replaced) = super::open_reporting(&path).unwrap();
         assert_eq!(replaced, None, "the owner token is kept");
         assert_eq!(ledger(&conn), expected_ledger());
@@ -693,9 +741,9 @@ fn a_store_at_6_without_crew_tables_or_a_ledger_is_refused_before_the_authority_
     assert!(!tables(&conn).iter().any(|t| t.starts_with("authority_")), "the authority migration never ran");
 }
 
-/// The crew path from schema 1 through 2, 4, 5, 6, 7, 8 and 9 keeps every row, and the ledger names each migration.
+/// The crew path from schema 1 through 2, 4 and on to 10 keeps every row, and the ledger names each migration.
 #[test]
-fn the_crew_path_from_1_to_9_keeps_every_row_and_records_each_migration() {
+fn the_crew_path_from_1_to_10_keeps_every_row_and_records_each_migration() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fleet.sqlite");
     let conn = Connection::open(&path).unwrap();
@@ -711,7 +759,7 @@ fn the_crew_path_from_1_to_9_keeps_every_row_and_records_each_migration() {
     drop(conn);
 
     let conn = open_upgrading(&path).unwrap();
-    assert_eq!(schema(&conn).unwrap(), 9);
+    assert_eq!(schema(&conn).unwrap(), 10);
     assert_eq!(ledger(&conn), expected_ledger());
     for (table, rows) in &old {
         let trim = |rows: Vec<String>| -> Vec<String> { rows.iter().map(|row| row.trim_end_matches("|Null").to_owned()).collect() };
@@ -719,7 +767,7 @@ fn the_crew_path_from_1_to_9_keeps_every_row_and_records_each_migration() {
     }
 }
 
-/// A store at 9 as this build makes it, its ledger changed by `change`, refused with `reason` and left as it was.
+/// A store at 10 as this build makes it, its ledger changed by `change`, refused with `reason` and left as it was.
 fn refused_ledger(change: &str, reason: &str) -> marlotte_engine_api::EngineError {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("fleet.sqlite");
@@ -737,11 +785,11 @@ fn refused_ledger(change: &str, reason: &str) -> marlotte_engine_api::EngineErro
 #[test]
 fn a_store_past_this_build_is_newer_whatever_its_ledger_holds() {
     let error = refused_ledger(
-        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (10, 'later', 'x', '2026-12-17T00:00:00Z');
-         PRAGMA user_version = 10;",
+        "INSERT INTO schema_migrations (id, name, digest, applied_at) VALUES (11, 'later', 'x', '2026-12-17T00:00:00Z');
+         PRAGMA user_version = 11;",
         "schema_newer",
     );
-    assert!(error.message.contains("schema 10, newer than this Engine knows (9)"), "{}", error.message);
+    assert!(error.message.contains("schema 11, newer than this Engine knows (10)"), "{}", error.message);
 }
 
 /// At or below this build's newest schema, a ledger holding a migration this build does not have came from

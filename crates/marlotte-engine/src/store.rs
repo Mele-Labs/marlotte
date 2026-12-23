@@ -31,8 +31,8 @@ impl<T, E: Display> Internal<T> for Result<T, E> {
 const MIGRATIONS: &[(u32, &str)] = SHIPPED;
 
 /// The shipped migrations, then the crew-messaging pilot's schema 5, its narratives and ledger at 6, the authority
-/// store at 7 (A-011), the crew structure at 8 and the Ship's Pages at 9 (both experimental, their numbers
-/// provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
+/// store at 7 (A-011), the crew structure at 8, the Ship's Pages at 9 and its rules at 10 (all three experimental,
+/// their numbers provisional). Only a `crew_messaging` build, for the dogfood Engine and disposable homes, takes a store past 4; a
 /// default build stays at 4 and refuses a store at 5 or above. One lineage: each number means the same tables in every build, and when the pilot is
 /// promoted the default build takes these same migrations in this order.
 #[cfg(crew_messaging)]
@@ -45,6 +45,7 @@ const MIGRATIONS: &[(u32, &str)] = &[
     (7, AUTHORITY),
     (8, STRUCTURE),
     (9, PAGES),
+    (10, RULES),
 ];
 
 /// The migrations every build has.
@@ -708,14 +709,102 @@ CREATE TRIGGER page_receipt_never_goes BEFORE DELETE ON page_receipt
 BEGIN SELECT RAISE(ABORT, 'Page receipts are append-only.'); END;
 "#;
 
+/// Schema 10, a Ship's rules: every revision of each rule and of each assignment's plan, each exact piece of work
+/// presented, and each answer. Nothing here is edited or removed, so what a result answered stays readable.
+#[cfg(crew_messaging)]
+const RULES: &str = r#"
+-- One row per change to a rule, numbered from 1 with no gaps. `content` is the rule as JSON.
+CREATE TABLE ship_rule (
+    ship TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL,
+    saved_by TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, rule, revision)
+) STRICT;
+CREATE TRIGGER ship_rule_in_order BEFORE INSERT ON ship_rule
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM ship_rule WHERE ship = NEW.ship AND rule = NEW.rule)
+BEGIN SELECT RAISE(ABORT, 'A rule revision follows the last one.'); END;
+CREATE TRIGGER ship_rule_never_changes BEFORE UPDATE ON ship_rule
+BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
+CREATE TRIGGER ship_rule_never_goes BEFORE DELETE ON ship_rule
+BEGIN SELECT RAISE(ABORT, 'Rule revisions are append-only.'); END;
+
+-- What an assignment may do, the same way. `assignment` is a voyage_entries id.
+CREATE TABLE rule_plan (
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    content TEXT NOT NULL,
+    saved_by TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (ship, assignment, revision)
+) STRICT;
+CREATE TRIGGER rule_plan_in_order BEFORE INSERT ON rule_plan
+WHEN NEW.revision <> 1 + (SELECT coalesce(max(revision), 0) FROM rule_plan WHERE ship = NEW.ship AND assignment = NEW.assignment)
+BEGIN SELECT RAISE(ABORT, 'A plan revision follows the last one.'); END;
+CREATE TRIGGER rule_plan_never_changes BEFORE UPDATE ON rule_plan
+BEGIN SELECT RAISE(ABORT, 'Plan revisions are append-only.'); END;
+CREATE TRIGGER rule_plan_never_goes BEFORE DELETE ON rule_plan
+BEGIN SELECT RAISE(ABORT, 'Plan revisions are append-only.'); END;
+
+-- Each piece of work presented. `exact` is the digest of all of it, `touched` of its items alone.
+CREATE TABLE rule_work (
+    seq INTEGER PRIMARY KEY,
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    exact TEXT NOT NULL,
+    touched TEXT NOT NULL,
+    content TEXT NOT NULL,
+    submitted_by TEXT NOT NULL,
+    binding TEXT NOT NULL REFERENCES crew_binding(id),
+    submitted_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX rule_work_latest ON rule_work (ship, assignment, seq);
+CREATE TRIGGER rule_work_never_replaced BEFORE INSERT ON rule_work
+WHEN EXISTS (SELECT 1 FROM rule_work WHERE seq = NEW.seq)
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+CREATE TRIGGER rule_work_never_changes BEFORE UPDATE ON rule_work
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+CREATE TRIGGER rule_work_never_goes BEFORE DELETE ON rule_work
+BEGIN SELECT RAISE(ABORT, 'Presented work is append-only.'); END;
+
+-- Each answer. It counts only where both digests match: `asks`, what the rule said and how it is held, and
+-- `basis`, the work it was given for. `binding` is null for the owner.
+CREATE TABLE rule_answer (
+    seq INTEGER PRIMARY KEY,
+    id TEXT UNIQUE NOT NULL,
+    ship TEXT NOT NULL,
+    assignment TEXT NOT NULL,
+    rule TEXT NOT NULL,
+    asks TEXT NOT NULL,
+    basis TEXT NOT NULL,
+    outcome TEXT NOT NULL CHECK (outcome IN ('holds', 'broken', 'not_run')),
+    content TEXT NOT NULL,
+    answered_by TEXT NOT NULL,
+    binding TEXT REFERENCES crew_binding(id),
+    receipt TEXT NOT NULL,
+    answered_at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX rule_answer_for ON rule_answer (ship, rule, asks, basis, seq);
+CREATE TRIGGER rule_answer_never_replaced BEFORE INSERT ON rule_answer
+WHEN EXISTS (SELECT 1 FROM rule_answer WHERE seq = NEW.seq OR id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+CREATE TRIGGER rule_answer_never_changes BEFORE UPDATE ON rule_answer
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+CREATE TRIGGER rule_answer_never_goes BEFORE DELETE ON rule_answer
+BEGIN SELECT RAISE(ABORT, 'Rule answers are append-only.'); END;
+"#;
+
 /// The schema this Engine writes.
 pub(crate) const LATEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].0;
 
 /// `user_version` 3 belongs to the isolated qualified-read (Q2) store (A-005). A v1 store never takes it, so a
 /// number alone never mixes the two up. Until the crew-messaging pilot is promoted, a default build never migrates
-/// past 4, so a store at 5 to 9 was made by the crew build, and a default build refuses it by name.
+/// past 4, so a store at 5 to 10 was made by the crew build, and a default build refuses it by name.
 #[cfg(not(crew_messaging))]
-const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9];
+const RESERVED: &[u32] = &[3, 5, 6, 7, 8, 9, 10];
 #[cfg(crew_messaging)]
 const RESERVED: &[u32] = &[3];
 
@@ -727,6 +816,7 @@ fn reserved_for(version: u32) -> &'static str {
         7 => "the authority store",
         8 => "the crew structure",
         9 => "the Pages tables",
+        10 => "the Ship rules tables",
         _ => "the crew-messaging pilot",
     }
 }
@@ -880,6 +970,7 @@ fn migration_name(id: u32) -> &'static str {
         7 => "authority",
         8 => "crew_structure",
         9 => "pages",
+        10 => "ship_rules",
         _ => "unnamed",
     }
 }

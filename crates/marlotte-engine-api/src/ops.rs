@@ -139,6 +139,10 @@ pub use threads::*;
 mod pages;
 #[cfg(crew_messaging)]
 pub use pages::*;
+#[cfg(crew_messaging)]
+mod rules;
+#[cfg(crew_messaging)]
+pub use rules::*;
 /// The credential headers, re-exported here so their `cfg` sits where unknown cfgs are allowed.
 #[cfg(crew_messaging)]
 pub use crate::caller::{Credential, BINDING_HEADER, OWNER_HEADER};
@@ -300,6 +304,19 @@ pub fn catalogue() -> Catalogue {
             OpInfo::of::<PagesSave>(),
             #[cfg(crew_messaging)]
             OpInfo::of::<PagesList>(),
+            // A Ship's rules: crew build only, not approved for real data (schema 10).
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesSave>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesList>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesPlan>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesSubmit>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesAnswer>(),
+            #[cfg(crew_messaging)]
+            OpInfo::of::<RulesReady>(),
         ],
     }
 }

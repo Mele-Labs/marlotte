@@ -294,6 +294,8 @@ The crew-messaging pilot build has these two commands, and the default build has
 
 **Pages.** Schema 9, for [Pages](api.md#pages), is built on a branch and not approved for real data. Its build refuses a populated store at 8 as it does any older one, and `upgrade` takes it to 9. `rollback` restores 8, which has no Pages: every Page revision, sharing decision and save reply goes to the export as `page_version.jsonl`, `page_access.jsonl` and `page_receipt.jsonl`, and a later upgrade starts with no Pages.
 
+**Ship rules.** Schema 10, for [Ship rules](api.md#ship-rules), is on a branch too. A build with it takes a store from 8 to 10 in one `upgrade`, and its `rollback` exports the rules tables whole. The steps below that name schema 9 were written for the build without it. Check each number before using them with this one.
+
 **Crew authority.** Under [A-011](../amendments/A-011-delegated-authority.md), only the owner may run `upgrade` or `rollback`, from the app or outside any agent session. Rollback can restore broader privileges. The amendment requires both deny rules and sandbox read restrictions for protected paths. K6 remains open. The [API note](api.md#crew-authority) explains when these guarantees apply.
 
 The command tests are `store::upgrade` in `marlotte-engine` and `tests/upgrade.rs` in `marlotte-engined`.

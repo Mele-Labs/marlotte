@@ -433,6 +433,30 @@ Who may call: `pages.save` and `pages.list` need the owner's credential. `pages.
 
 Rows are in the order of their ids, newest first, which an edit never changes. To read on, send `next_before` as `before`; it is null when no Page follows.
 
+## Ship rules
+
+A Ship's rules, and whether an assignment's exact work meets those that apply. In the crew-messaging build only, at schema 10, and not approved for real data: the [draft amendment](../amendments/draft-ship-rules.md) lists what the owner must settle. A default build answers each with `unknown_op`. The Engine runs no check, reads no file and blocks nothing yet: it reports.
+
+Every call needs the owner's credential or a binding in that Ship. Another Ship's role and an asserted caller get `forbidden`.
+
+| Operation | Who | Input and result |
+|---|---|---|
+| `rules.save` | Owner | `{ ship, rule, base, statement, source, areas, held_by, standing }`. `base` is 0 for a new rule. Returns the rule with the owner's `words` |
+| `rules.list` | Owner, or `voyage.read` | `{ ship, assignment? }`. With an assignment, only the rules that apply, and its plan |
+| `rules.plan` | `assignments.manage`, never the holder. A change is the owner's | `{ ship, assignment, base, does, areas, reviewer }`. `assignment` is a journal entry whose holder is a registered role |
+| `rules.submit` | The holder, with `voyage.write` | `{ ship, assignment, work: { on, parts } }`. A part is `{ name, was?, before?, after? }`, contents as SHA-256. Returns `{ work }` |
+| `rules.answer` | The role the rule names, with `voyage.write`, or the owner. Never the holder | `{ ship, assignment, rule, revision, work, outcome, evidence }`. `outcome` is `holds`, `broken` or `not_run` |
+| `rules.ready` | Owner, or `voyage.read` | `{ ship, assignment, work? }`. Returns `{ ready, needs, plan_revision, work, rules }`. Give `work` to ask about exactly what you are about to use |
+
+- `source` is `{ kind: "owner", words }`, or `{ kind: "decision", entry }` for a current resolved decision recorded with the owner's credential. Anything else is `refused`, `not_the_owners_decision`.
+- `held_by` is `{ kind: "program", role, command, check }`, `{ kind: "reviewer", role }` or `{ kind: "nothing" }`, which only the owner answers. A program rule takes only `evidence` of kind `ran` with the same `check`, even from the owner.
+- `standing` is `watching`, `enforced` or `retired`. A watching rule is shown and blocks nothing.
+- Every assignment also carries `only-the-plan`, answered by the plan's `reviewer`.
+- An area covers itself and everything under it, in any case. A new or moved item brings in every rule, with `uncertain` set where the area does not show that it applies.
+- A rule's `state` is `holds`, `broken`, `stale` or `unanswered`. `needs` says in plain words what is missing. Ready is not accepted.
+- Refusals carry a `reason`: `stale_revision`, `needs_plan`, `own_work`, `not_the_holder`, `not_yours_to_answer`, `needs_the_program`, `check_changed`, `nothing_proved`, `work_changed`, `holder_unregistered`, `escalation_requires_owner`.
+- No event is emitted.
+
 ## Events
 
 Every change the Engine makes is an event in one ordered log.

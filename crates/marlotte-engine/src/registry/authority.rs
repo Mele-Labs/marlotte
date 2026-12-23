@@ -1162,6 +1162,10 @@ fn target(conn: &Connection, caller: &Caller, role: &RoleInfo, op: &str, input: 
         }
         "voyage.brief" | "voyage.entries" => text("voyage").map(|v| ("voyage.read", format!("voyage:{v}"))),
         "voyage.list" => Some(("voyage.read", ship)),
+        // At the caller's own Ship. `rules.rs` refuses any other, so a messaging-only role can do none of these.
+        "rules.list" | "rules.ready" => Some(("voyage.read", ship)),
+        "rules.submit" | "rules.answer" => Some(("voyage.write", ship)),
+        "rules.plan" => Some(("assignments.manage", ship)),
         o if o.starts_with("threads.") => Some(("threads", ship)),
         "crew.register" => input.pointer("/scope/ship").and_then(Value::as_str).map(|s| ("crew.roles", format!("ship:{s}"))),
         "crew.bind" => {
