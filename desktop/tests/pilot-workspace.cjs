@@ -90,8 +90,8 @@ test('enrolled source alone reaches a turn, with no Git calls per byte, then the
   fs.writeFileSync(source,'const value = 8')
   const picked=async()=>({canceled:false,filePaths:[source]})
   const seen=[]
-  let repeat
-  const journal={pinAssignment(){ return {...f.pin(),watchWorkspace(check){assert.ok(check())},present(_sender,change,_signal,rerun){seen.push(change);repeat=rerun}} }}
+  let repeat, confirmations=0
+  const journal={pinAssignment(){ return {...f.pin(),async confirm(){confirmations++},watchWorkspace(check){assert.ok(check())},present(_sender,change,_signal,rerun){seen.push(change);repeat=rerun}} }}
   const open=()=>enrolledReview(journal,f.choice,{...f.options,root:f.config.repo,stage:f.config.repo})
   const first=open()
   assert.throws(open)
@@ -110,6 +110,7 @@ test('enrolled source alone reaches a turn, with no Git calls per byte, then the
   assert.throws(open)
   assert.ok(first.decisionItem().click(null,f.options.parent))
   const staged=await outcome
+  assert.equal(confirmations,3) // before first sheet, before staging, before publishing
   assert.equal(staged.check,'not-run')
   assert.equal(seen[1].copy,'saved')
   assert.equal(fs.readFileSync(source,'utf8'),req.source)
@@ -713,9 +714,9 @@ test('Crew starts and reopens the three-file example with separate approvals and
     return file
   })
   const actions=[], results=[]
-  let items, previews=0, deny=''
+  let items, previews=0, deny='', stale=false
   const journal={pilotChoice:async()=>f.choice,pinAssignment:()=>({...f.pin(),
-    watchWorkspace:ok=>assert.ok(ok()),confirm:async()=>{},
+    watchWorkspace:ok=>assert.ok(ok()),confirm:async()=>{if(stale)throw Error('Assignment replaced')},
     present(sender,files,signal,repeat,behavior){
       assert.equal(sender,parent.webContents)
       assert.deepEqual(files.map(c=>c.relative),sources.map(([name])=>name))
@@ -743,6 +744,12 @@ test('Crew starts and reopens the three-file example with separate approvals and
   assert.equal(await run('Start'),false)
   assert.equal(previews,0)
   fs.writeFileSync(paths[2],sources[2][1])
+  stale=true
+  assert.equal(await run('Start'),false)
+  assert.equal(previews,1)
+  assert.deepEqual(actions,[])
+  assert.deepEqual(results,[])
+  stale=false
   deny='Stage copies once'
   assert.equal(await run('Start'),false)
   assert.deepEqual(results,[])
@@ -753,7 +760,7 @@ test('Crew starts and reopens the three-file example with separate approvals and
   deny=''
   assert.equal(await run('Reopen'),true)
   assert.deepEqual(results[1],{before:'1000000',after:'1111111'})
-  assert.equal(previews,2)
+  assert.equal(previews,3)
   paths.forEach((p,i)=>assert.equal(fs.readFileSync(p,'utf8'),sources[i][1]))
 })
 

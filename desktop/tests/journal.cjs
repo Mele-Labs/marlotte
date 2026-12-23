@@ -1058,9 +1058,11 @@ test('switching the observed assignment while a review is open aborts a late All
   await port.refresh()
   const pick = async ()=>({canceled:false,filePaths:[join(root,relative)]})
   const review = assignmentReview(port,choice,options)
-  let showing
+  let showing, openedSheet
+  const visible = new Promise(resolve=>{openedSheet=resolve})
   const turn = await review.pick(connector.session({isolatedWorktree:cwd}),pick,async (_,p)=>{
     showing = p
+    openedSheet()
     return new Promise(resolve=>p.signal.addEventListener('abort',()=>resolve({response:1})))
   })
   const {id} = JSON.parse(JSON.parse(turn.line).message.content[0].text.split('\n')[1])
@@ -1087,7 +1089,7 @@ test('switching the observed assignment while a review is open aborts a late All
   assert.equal(showing,undefined)
   assert.equal(item.click(null,parent),true)
   assert.equal(item.click(null,parent),false)
-  await Promise.resolve()
+  await Promise.race([visible,outcome])
   assert.equal(showing.signal.aborted,false)
   const replacement = e('assignment',d1.body)
   set(replacement)
@@ -1128,6 +1130,25 @@ test('switching the observed assignment while a review is open aborts a late All
     assert.equal(dialogs,0)
     assert.deepEqual(fs.readdirSync(stage),[])
   }
+  // The backing journal can change while the owner reads the comparison,
+  // before the observer delivers an update. Do not ask about the old work.
+  const stale = assignmentReview(port,{...choice,entry:replacement.id},options)
+  let staleSheets = 0
+  const old = await stale.pick(connector.session({isolatedWorktree:cwd}),pick,async()=>{
+    staleSheets++
+    return {response:0}
+  })
+  const oldId = JSON.parse(JSON.parse(old.line).message.content[0].text.split('\n')[1]).id
+  old.push(Buffer.from(rows.map(x=>JSON.stringify(x).replace(id,oldId)+'\n').join('')))
+  const pending = old.close({code:0,signal:null})
+  set(e('assignment',d1.body))
+  assert.equal(stale.decisionItem().click(null,parent),true)
+  assert.deepEqual(await pending,{status:'denied'})
+  assert.equal(staleSheets,0)
+  assert.equal(handlers['operator-read'](parent.webContents).journal.localChange,undefined)
+  assert.deepEqual(fs.readdirSync(stage),[])
+  set(replacement)
+  await port.refresh()
   const now = assignmentReview(port,{...choice,entry:replacement.id},options)
   review.stop()
   assert.throws(()=>assignmentReview(port,{...choice,entry:replacement.id},options))

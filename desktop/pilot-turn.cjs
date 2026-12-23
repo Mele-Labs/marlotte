@@ -121,9 +121,9 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
   const stop = pin.release
   options.parent.once('closed',stop)
   pin.signal.addEventListener('abort',()=>options.parent.removeListener('closed',stop),{once:true})
-  function preview(change) {
+  async function preview(change) {
     if (!bound.current() || options.parent.isDestroyed() || !options.parent.webContents) return false
-    return new Promise(resolve=>{
+    const requested = await new Promise(resolve=>{
       const cancel = () => finishPreview(false)
       function finishPreview(ok) {
         pending = undefined
@@ -134,6 +134,11 @@ function assignmentReview(journal, {step,entry,role}, options, reserve) {
       pin.signal.addEventListener('abort',cancel,{once:true})
       pin.present(options.parent.webContents,change,pin.signal)
     })
+    // The comparison may have been open for a long time. Refresh before
+    // asking for a decision, in addition to confirming after approval.
+    if (!requested || !bound.current()) return false
+    try { await pin.confirm() } catch { return false }
+    return bound.current()
   }
   function requestDecision(parent) {
     if (!pending || parent !== options.parent) return false
