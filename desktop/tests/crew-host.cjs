@@ -435,13 +435,17 @@ test('the package carries every module the crew host requires', () => {
       // Optional journal-only stages are mutually exclusive with a crew package.
       const flag = dep === 'visual-evidence.cjs' ? '--visuals' : dep === 'crew-enrollment-status.cjs' ? '--crew-status' : null
       if (name === 'journal.cjs' && flag) {
-        const stage = pkg.split(`else if (process.argv[10] === '${flag}') {`)[1]?.split('} else')[0]
+        const stage = pkg.split(new RegExp(`else if \\((?:namedStatus \\|\\| )?process\\.argv\\[10\\] === '${flag}'\\) \\{`))[1]?.split('} else')[0]
         assert.ok(stage?.includes('assert(!CREW_CLAUDE') && stage.includes(`emit('${dep}'`), dep)
         continue
       }
       queue.push(dep)
     }
   }
+  // Every stage that turns the status on carries its module, and none of them hosts a crew.
+  const status = pkg.split(/\} else if /).filter(x => /journal\.statusShip ?= ?/.test(x))
+  assert.equal(status.length, 2)
+  for (const stage of status) assert.ok(stage.includes('assert(!CREW_CLAUDE') && stage.includes("'crew-enrollment-status"))
   for (const name of seen) assert.ok(packed.has(name), `${name} is required by the crew host but not packaged`)
   assert.ok(seen.has('crew-supervisor.cjs') && seen.has('claude-connector.cjs'))
 })

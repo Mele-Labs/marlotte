@@ -70,12 +70,14 @@ const roles = () => ({
     caller: { kind: 'agent', id: 'first-mate@' + SHIP, via: 'socket', binding: 'bd_1', epoch: 1 } },
 })
 
-function supervised(offline) {
+function supervised(offline, saved = { expectedRoleId: 'cr_fm', expectedBinding: { binding: 'bd_1', epoch: 1 },
+  resumeCurrent: (id, holder) => id === 'cr_fm' && holder.binding === 'bd_1' }) {
   const events = []
   const s = sup.supervisor({
     binary: t.agent, path: '/usr/bin:/bin', role: 'first-mate', ship: SHIP, profile: t.profile, hostDir: t.host, worktree: t.work,
     fleetHome: t.fleet, mac: t.mac, bindingFile: t.token, hostedClaim: CLAIM, protectedRoots: () => [t.sitting],
     env: { HOME: t.home, TMPDIR: t.tmp, LANG: 'en_US.UTF-8' }, grace: 200, verify: async () => roles(),
+    ...saved,
     registerChild: pid => Number.isSafeInteger(pid) && pid > 1, onProcess: () => true, onVerified() {},
     onEvent: e => events.push(e), ...(offline ? { offline: { mode: 'turns' } } : {}),
   })
@@ -104,7 +106,7 @@ function supervised(offline) {
       fs.rmSync(late, { force: true })
     }
   }
-  return turn
+  return { turn, start: options => s.start(options) }
 }
 
 const blocked = code => code === 'EPERM' || code === 'EACCES'
@@ -128,7 +130,7 @@ test('control: outside the guard the same tool sandbox starts and holds', mac, (
 
 for (const offline of [false, true]) {
   test(`${offline ? 'offline' : 'hosted'} guard: no tool sandbox starts, at Start or Resume, and the guard itself holds`, mac, async () => {
-    const turn = supervised(offline)
+    const { turn } = supervised(offline)
     for (const resume of [undefined, SESSION]) {
       const wrote = count('agent.txt'), x = await turn(resume)
       assert.equal(x.resumed, resume ?? null)
@@ -155,6 +157,10 @@ for (const offline of [false, true]) {
     for (const p of [...shut, t.token, t.login, t.elsewhere, t.project]) assert.equal(fs.readFileSync(p, 'utf8'), '{}')
   })
 }
+
+test('without the saved role, a hosted Resume is refused before anything starts', mac, async () => {
+  assert.deepEqual(await supervised(false, {}).start({ resume: SESSION }), { refused: 'identity' })
+})
 
 test('one outer rule is enough to refuse a second sandbox, unless it is the same profile', mac, () => {
   const open = '(version 1)(allow default)'

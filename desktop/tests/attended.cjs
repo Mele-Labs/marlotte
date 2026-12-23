@@ -1,4 +1,5 @@
 // Packaged in the disposable test variant only. No external driver or listener.
+if (!process.versions.electron) return require('node:test')('attended', { skip: 'not run: runs only inside a packaged test build (desktop/package.mjs)' })
 const { app, BrowserWindow, Menu, ipcMain } = require('electron')
 const fs = require('node:fs')
 const assert = require('node:assert/strict')
