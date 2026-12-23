@@ -50,13 +50,16 @@ export type PageSaid = {
   keys?: string[]
   current?: PageVersion
 }
+export type PageUnread = { state: PageTrouble; code?: string }
+export type PageFound = { state: 'ok'; version: PageVersion } | PageUnread
 export type PagesPort = {
   list(): Promise<PageList>
-  read(page: string, revision?: number): Promise<{ state: 'ok'; version: PageVersion } | { state: PageTrouble }>
+  read(page: string, revision?: number): Promise<PageFound>
   draft(id: string): Promise<{ state: 'ok'; draft: PageDraft; pending: boolean; conflict: PageVersion | null } | { state: 'gone' | 'failed' }>
   keep(draft: PageDraft): Promise<{ state: 'kept' | 'stale' | 'failed' }>
-  discard(id: string): Promise<{ state: 'dropped' | 'held' | 'failed' }>
-  useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'failed'; version?: PageVersion }>
+  // `agreed` is the revision the owner was asked about, or true to discard whatever the Engine has.
+  discard(id: string, agreed?: number | true): Promise<{ state: 'dropped'; version?: PageVersion } | { state: 'earlier'; version: PageVersion } | { state: 'held' | 'failed' } | PageUnread>
+  useSaved(draft: PageDraft): Promise<{ state: 'ok' | 'earlier'; version: PageVersion } | { state: 'failed' } | PageUnread>
   save(draft: PageDraft, mine?: boolean): Promise<PageSaid>
 }
 

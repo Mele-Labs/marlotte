@@ -1,0 +1,60 @@
+#!/bin/sh
+# Runs Pages in the real desktop, main, preload and renderer in a hidden window, through the real
+# crew bridge to a disposable Engine.
+#
+#     scripts/heavy scripts/check-pages-desktop /path/to/Electron.app /path/to/older/checkout [new folder for pictures]
+#
+# Electron.app is a stock copy of the version the desktop ships. It is copied, never changed.
+# The older checkout is one from before Pages, such as a worktree at 3f08726. Its Engine starts
+# the disposable home, and this tree's Engine upgrades it, is rolled back, and upgrades it again.
+#
+# It covers an Engine older than Pages, both upgrades and the rollback, a restart of the app and
+# the Engine, Search, two copies in conflict, an Engine stopped while typing, an app stopped by
+# force, a save whose answer never arrives, and drafts whose Page is gone: one saved as a new Page,
+# one kept and then discarded.
+# It needs macOS, Node, tsc and the crates in the Cargo cache. It uses no network.
+#
+# What a pass does not show: a packaged and signed app or the pins that main itself checks there, the
+# release build of the bridge, a provider or a real launcher, a second window (the other copy is
+# trusted main's Pages module and bridge in a process of its own), the menu bar, the clipboard,
+# VoiceOver, or the daily Engine.
+# The bridge is a debug build that works only in the one /private/tmp/d21-crew-* folder made here.
+set -eu
+[ $# -ge 2 ] && [ -x "$1/Contents/MacOS/Electron" ] && [ -f "$2/crates/marlotte-engined/Cargo.toml" ] && [ ! -e "${3:-/nonexistent}" ] ||
+    { echo "usage: scripts/check-pages-desktop <Electron.app> <older checkout> [new folder for pictures]" >&2; exit 64; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+electron=$(cd "$1" && pwd); older=$(cd "$2" && pwd); shots=${3:-}
+[ -z "$shots" ] || { mkdir "$shots"; shots=$(cd "$shots" && pwd); }
+base=$(mktemp -d /private/tmp/d21-crew-XXXXXX)
+trap 'rm -rf "$base"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir -m 700 "$base/fixture" "$base/project" "$base/other" "$base/launch"
+git -C "$base/project" init --quiet
+git -C "$base/project" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit --quiet --allow-empty --message Start
+# Pinned as the launcher and never run.
+printf '#!/bin/sh\nexit 1\n' > "$base/launch/claude"
+chmod 700 "$base/launch/claude"
+
+# Either would build something other than what is loaded below.
+unset CARGO_BUILD_TARGET CARGO_ENCODED_RUSTFLAGS
+export RUSTFLAGS="--cfg crew_messaging"
+out="$root/target/pages-desktop"
+cargo build --quiet --offline --locked --target-dir "$root/target/pages-older" --manifest-path "$older/crates/marlotte-engined/Cargo.toml"
+cargo build --quiet --offline --locked --target-dir "$out" --manifest-path "$root/Cargo.toml" -p marlotte-engined -p marlotte-cli
+# The bridge is sealed to this home as it is built.
+export MARLOTTE_BRIDGE_HOME="$base/fixture" MARLOTTE_BRIDGE_SHIP=fixture MARLOTTE_BRIDGE_REPO="$base/project"
+for part in --lib "--example=desktop-enrollment"; do
+    cargo build --quiet --offline --locked --target-dir "$out/addon" --manifest-path "$root/crates/marlotte-crew-bridge/addon/Cargo.toml" --features disposable-desktop "$part"
+done
+for step in --check --enroll --verify; do "$out/addon/debug/examples/desktop-enrollment" "$step" >/dev/null; done
+
+cp -Rc "$electron" "$base/Electron.app"
+bridge="$base/Electron.app/Contents/Resources/crew_bridge.node"
+cp "$out/addon/debug/libmarlotte_crew_addon.dylib" "$bridge"
+chmod 600 "$bridge"
+CREW_CLAUDE="$base/launch/claude" CREW_SHIP=fixture node "$root/desktop/package.mjs" "$base" app test journal "$out/debug/marlotte" "$base/fixture" "$base/project" harbor >/dev/null
+stage="$base/app/src"
+cp "$root/desktop/tests/fixtures/pages-desktop-main.cjs" "$stage/build-test.cjs"
+node -e 'const fs = require("fs"), f = process.argv[1]; fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f)), main: "build-test.cjs", silent: true }))' "$stage/package.json"
+# Nothing inherited reaches Node: NODE_OPTIONS alone can drop every test and still pass.
+env -i PATH="$PATH" node "$root/desktop/tests/pages-desktop.cjs" "$base/Electron.app/Contents/MacOS/Electron" "$bridge" "$out/debug/marlotte" "$out/debug/marlotte-fleetd" "$root/target/pages-older/debug/marlotte-fleetd" "$base" $shots

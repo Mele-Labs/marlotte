@@ -3477,7 +3477,7 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development [data-block-kind=Quote] textarea { border-left:solid var(--primary); }
 @media(max-width: 42em) { .development dialog[data-page-library][open] { grid-template-columns:1fr; grid-template-rows:auto auto 1fr; } .development [data-page-library] aside { max-height:12em; } }
 /* Pages: a title and text on the reading column. A block's type shows when it is wanted. */
-.development .pages { width:min(100%, var(--desk-width)); overflow-wrap:anywhere; padding-bottom:var(--desk-top); }
+.development .pages { container-type:inline-size; width:min(100%, var(--desk-width)); overflow-wrap:anywhere; padding-bottom:var(--desk-top); }
 .development [data-pages-bar] { display:flex; flex-wrap:wrap; align-items:center; gap:var(--talk-space-4) var(--talk-space-8); min-height:var(--desk-target); margin-bottom:var(--talk-space-16); }
 .development [data-pages-bar] :is(h1,[role=status]) { flex:1; margin:0; }
 .development [data-pages-bar] [role=status] { text-align:right; }
@@ -3493,11 +3493,22 @@ main-host.development[data-rail-resizing] { cursor: col-resize; user-select: non
 .development .pages [data-unsaved]::before { content:'●' / ''; color:var(--primary); margin-right:var(--talk-space-4); }
 .development .pages [role=status][data-long] { order:1; flex-basis:100%; text-align:left; }
 .development .pages [data-pages-bar]:has([data-long]) [data-back] { margin-right:auto; }
+/* Too narrow for the bar on one line: where the text stands gets its own, whatever it says. */
+@container (max-width: 25.5em) {
+  .development .pages [data-back] { margin-right:auto; }
+  .development .pages [data-back] ~ [role=status] { order:1; flex-basis:100%; min-height:1lh; text-align:left; }
+}
 .development .pages [data-back] { display:inline-flex; align-items:center; gap:var(--talk-space-4); }
-.development .pages :is([data-new-page],[data-page-editor] > div > [data-page-save]) { margin-right:calc(-1 * var(--talk-space-8)); }
+.development .pages :is([data-new-page],[data-draft-does] > [data-page-save]) { margin-right:calc(-1 * var(--talk-space-8)); }
 .development .pages :is([data-back],[data-add],[data-again],article > button) { margin-left:calc(-1 * var(--talk-space-8)); }
+/* A new Page's button stays where Save was. When both don't fit, Discard draft goes below it. */
+.development .pages :is([data-back],[data-draft-does],[data-draft-does] > button) { align-self:flex-start; }
+.development .pages [data-draft-does] { display:contents; }
+.development .pages [data-draft-does]:has([data-new]) { display:flex; flex:1; flex-wrap:wrap-reverse; justify-content:flex-end; gap:var(--talk-space-4) var(--talk-space-8); }
 .development .pages [data-ask] { display:flex; flex-wrap:wrap; flex-basis:100%; align-items:center; justify-content:flex-end; order:2; color:var(--ink); font-size:var(--desk-label); }
 .development .pages [data-ask] span { margin-right:.6em; }
+.development .pages [data-ask] > div { display:flex; margin-right:calc(-1 * var(--talk-space-8)); }
+.development .pages [data-ask] button[aria-disabled=true] { cursor:default; opacity:.5; }
 .development [data-page-list] { list-style:none; margin:0; padding:0; }
 .development [data-page-list] li + li { border-top:var(--talk-rule) solid var(--divider); }
 .development [data-page-list] button { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:var(--talk-space-4) var(--talk-space-16); width:100%; padding:var(--talk-space-12) 0; text-align:left; color:var(--ink); border-radius:0; }

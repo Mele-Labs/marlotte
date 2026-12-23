@@ -5,51 +5,21 @@
 | Date | 2026-12-23 |
 | Stage | `implementation` |
 | Owning Job | The desktop/pages implementer |
-| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49`. Pass 3, the second recheck: `ac54e49..cade1a0`. Pass 4, a narrow recheck: `cade1a0..af72200` |
-| Reviewer | `ux-reviewer` subagent of the dispatching session, all four passes |
-| Input | The four dispatch prompts, kept as private crew evidence outside the repository |
+| Build | `desktop/pages`. Pass 1: `3f08726..6f3464d`. Pass 2, the recheck: `6f3464d..ac54e49`. Pass 3, the second recheck: `ac54e49..cade1a0`. Pass 4, a narrow recheck: `cade1a0..af72200`. Pass 5, findings 21 and 22 only: `af72200..d8e8a29` |
+| Reviewer | `ux-reviewer` subagent of the dispatching session, all five passes |
+| Input | The five dispatch prompts, kept as private crew evidence outside the repository |
 
 ## Summary
 
-Findings 19 and 20 are fixed at `af72200`, and the redesigned discard question reads and behaves better than the one before it. One new Major defect was found: after ticking or unticking a to-do, pasting several lines into it puts the old tick back.
+Findings 21 and 22 are fixed at `d8e8a29`. A to-do keeps the tick it shows when several lines are pasted into it, and Enter at the start of a block leaves the block with its text. One Suggestion is new.
 
 ## Verdict
 
-Changes required. Finding 21 is Major and needs a fix or an explicit disposition. Findings 18 and 22 do not block. Nothing Blocking is open.
+Approved with nonblocking refinements. Findings 18 and 23 are open and do not block. Nothing Blocking or Major is open.
 
 ## Findings
 
-Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 19 to 20 from pass 3 and 21 to 22 from pass 4. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Findings 1 to 17, 19 and 20 carry their recheck result. Open findings come first.
-
-### UXR-20261223-pages-21: A paste after ticking a to-do puts the old tick back
-
-| | |
-|---|---|
-| Kind | Compliance |
-| Severity | Major |
-| Surface | Page editor, to-dos |
-| Issue | Tick a to-do, then paste several lines into it: its text is no longer ticked. Untick it, then paste: it is ticked again. The paste uses the tick from when the block was last drawn. Ticks loaded with the Page are handled correctly. |
-| Evidence | At `af72200`, pressed the tick box and pasted two lines: at the end after ticking, and at the end and the start after unticking. All three brought the old state back. Reopening the Page between the tick and a paste at the end gave the right result. A paste in the middle or over a selection straight after a tick was not run. `check.onchange` in `workspace/browser/page-drafts.ts` changes the document without drawing it again, and `onpaste` reads the old block (read in the source). This case was not run at `cade1a0`. |
-| Authority | `AGENTS.md`, Architecture to keep: show the true state |
-| User impact | Finished work shows as open, or open work as finished, and the person did not touch the tick. ⌘Z restores it. |
-| Correction | Read the block from the current document when pasting. |
-| Acceptance criteria | Tick or untick a to-do and paste at once: the original text keeps the state it showed. The press test covers both directions. |
-| Design system gap | No |
-
-### UXR-20261223-pages-22: Enter at the start of a done to-do moves its tick
-
-| | |
-|---|---|
-| Kind | Quality |
-| Severity | Minor |
-| Surface | Page editor, to-dos |
-| Issue | With the caret before "Oil the winch", ticked, Enter leaves a ticked empty item above and "Oil the winch" unticked. A paste at the same place now keeps the tick with the text. |
-| Evidence | Enter at the start of a to-do stored as done, at `af72200`. The commit does not change how Enter splits a block (read in the source). |
-| Authority | `AGENTS.md`, Architecture to keep: show the true state |
-| User impact | Adding an item above a finished one reopens the finished one. |
-| Correction | Follow the paste rule: at the start of the text, the new empty item is the one without a tick. |
-| Acceptance criteria | Enter at the start of a done to-do adds an open item above it and leaves its tick alone. |
-| Design system gap | No |
+Findings 1 to 9 come from pass 1, 10 to 18 from pass 2, 19 to 20 from pass 3, 21 to 22 from pass 4 and 23 from pass 5. The contracts and `AGENTS.md` are engineering authority, outside the numbered steps of `authority.md`. The amendment and `principles.md` are step 1. Findings 1 to 17 and 19 to 22 carry their recheck result. Open findings come first.
 
 ### UXR-20261223-pages-18: Common marks are missed and undo steps can be large
 
@@ -65,6 +35,53 @@ Findings 1 to 9 come from pass 1, 10 to 18 from pass 2 19 to 20 from pass 3 and 
 | Correction | Accept the three extra marks and end an undo step at a sentence or a length limit. |
 | Acceptance criteria | The extra marks work, and a long steady paragraph undoes in parts. |
 | Recheck at `cade1a0` | Open by the dispatcher's decision. Pasted `## ` lines are now read as headings. Typed marks were not rechecked, and pasted `* ` and `[ ] ` lines stay literal. |
+| Design system gap | No |
+
+### UXR-20261223-pages-23: Enter over a whole done to-do leaves an empty ticked item
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Suggestion |
+| Surface | Page editor, to-dos |
+| Issue | Select all the text of a done to-do and press Enter. The text goes, and an empty item that is still ticked stays above a new open one. A paste over the same selection leaves no tick. |
+| Evidence | Pressed at `d8e8a29` on a to-do just ticked and one loaded as done. ⌘Z restores the text. |
+| Authority | `AGENTS.md`, Architecture to keep: show the true state |
+| User impact | Rare. An empty line shows as finished work. |
+| Correction | When no text is left, leave no tick, as a paste does. |
+| Acceptance criteria | Enter over all the text of a done to-do leaves two open empty items. |
+| Design system gap | No |
+
+### UXR-20261223-pages-21: A paste after ticking a to-do puts the old tick back
+
+| | |
+|---|---|
+| Kind | Compliance |
+| Severity | Major |
+| Surface | Page editor, to-dos |
+| Issue | Tick a to-do, then paste several lines into it: its text is no longer ticked. Untick it, then paste: it is ticked again. The paste uses the tick from when the block was last drawn. Ticks loaded with the Page are handled correctly. |
+| Evidence | At `af72200`, pressed the tick box and pasted two lines: at the end after ticking, and at the end and the start after unticking. All three brought the old state back. Reopening the Page between the tick and a paste at the end gave the right result. A paste in the middle or over a selection straight after a tick was not run. `check.onchange` in `workspace/browser/page-drafts.ts` changes the document without drawing it again, and `onpaste` reads the old block (read in the source). This case was not run at `cade1a0`. |
+| Authority | `AGENTS.md`, Architecture to keep: show the true state |
+| User impact | Finished work shows as open, or open work as finished, and the person did not touch the tick. ⌘Z restores it. |
+| Correction | Read the block from the current document when pasting. |
+| Acceptance criteria | Tick or untick a to-do and paste at once: the original text keeps the state it showed. The press test covers both directions. |
+| Recheck at `d8e8a29` | Fixed by `cd21e62`. Pressed the tick box, then pasted two lines at the start, middle and end, over the start, middle and end of the text, and over all of it, after ticking and after unticking, with plain lines and with to-do marks. The original text kept the state it showed every time, the caret followed the pasted text, and one ⌘Z restored it. Text pasted over all of a done to-do is not done, which is right. |
+| Design system gap | No |
+
+### UXR-20261223-pages-22: Enter at the start of a done to-do moves its tick
+
+| | |
+|---|---|
+| Kind | Quality |
+| Severity | Minor |
+| Surface | Page editor, to-dos |
+| Issue | With the caret before "Oil the winch", ticked, Enter leaves a ticked empty item above and "Oil the winch" unticked. A paste at the same place now keeps the tick with the text. |
+| Evidence | Enter at the start of a to-do stored as done, at `af72200`. The commit does not change how Enter splits a block (read in the source). |
+| Authority | `AGENTS.md`, Architecture to keep: show the true state |
+| User impact | Adding an item above a finished one reopens the finished one. |
+| Correction | Follow the paste rule: at the start of the text, the new empty item is the one without a tick. |
+| Acceptance criteria | Enter at the start of a done to-do adds an open item above it and leaves its tick alone. |
+| Recheck at `d8e8a29` | Fixed by `cd21e62` for a to-do just ticked, just unticked and loaded as done: the open empty item goes above, the text keeps its tick, and one ⌘Z restores it. Enter at the start of a heading or quote puts an empty paragraph above it. That is right for the person: they are making room above, and the heading stays a heading. The caret stays at the start of the text that moved down, and one press of the up arrow reaches the new line. |
 | Design system gap | No |
 
 ### UXR-20261223-pages-19: Paragraphs pasted after a list become list items
@@ -403,7 +420,7 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 | DC-A08 | Pass at `af72200` for the choices, long Pages and short Pages | `c-long`, `short`, `single`, `shrunk` | 1440, 1024, 390 | Both | Choose a version | 11, 17 and 20 resolved | None |
 | DC-A09 | Not tested: no review or revision counts here | | | | | | |
 | DC-A10 | Pass at `cade1a0` for undo after leaving and for leaving a list. Keyboard-only create, save, return and reopen passed in pass 2. Reduced motion passed in pass 1 and was not repeated. The theme was not switched while a Page was open | `kb`, `c-kb` | 1440 | Midnight | Page editor | 13 and 14 resolved | None |
-| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 22 | 18, 21 and 22 open |
+| DC-A11 | Done: this record, on the running interface in headless Chromium | All | 1440, 1024, 390 | Both | All | 10 to 23 | 18 and 23 open |
 
 ## Shared component assessment
 
@@ -416,7 +433,7 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 - Product terminology: passes. Page, Pages, Engine, Voyages and "this Mac" are used correctly, and neither Job nor Fleet appears.
 - Editorial quality: the main surface says little and says it plainly. The failed-save and Search messages now match the rest. The unconfirmed row in the list is long, but it explains a duplicate title, so it earns its length.
 - Visual composition: the text leads and the controls recede. The Page at rest shows nothing it did not show at `ac54e49`. The question about discarding reads from left to right as a question and its two answers, on one line at 390 too. The gap it leaves in the bar looks like spare space. "Different" still helps when most blocks differ, because neighbouring changes share one mark. It shows where to look, not which words changed. A short version choice is quiet again.
-- Interaction quality: undo, lists, Backspace and double presses work as expected, and one ⌘S saves with the focus in the sidebar. Repeat clicks after "Discard draft" doing nothing is better than closing the question, because the person sees the question they caused. When a paste splits a done to-do in the middle, both halves of the old text staying ticked is what a person would expect: neither half was reopened. Findings 18, 21 and 22 remain.
+- Interaction quality: undo, lists, Backspace and double presses work as expected, and one ⌘S saves with the focus in the sidebar. Repeat clicks after "Discard draft" doing nothing is better than closing the question, because the person sees the question they caused. When a paste splits a done to-do in the middle, both halves of the old text staying ticked is what a person would expect: neither half was reopened. Findings 18 and 23 remain.
 - Saving status: calm. During steady typing "Keeping a draft…" stays still, then becomes "Draft on this Mac" about a second after the last key. Nothing beside it moves. Changes made while typing are marked not to be announced.
 - "+ Add block" and the type menu: both can be reached with Tab, show the focus ring and become visible on focus. Both have names in the accessibility tree while hidden from sight.
 - Editorial pass: the inputs name none. The commits show one in effect, since `ac54e49` rewrites the status, conflict and Engine messages.
@@ -445,14 +462,13 @@ Screenshots are the reviewer's own renders, kept as private crew evidence outsid
 | Text scaling | Stand-in only | 720 and 512 px wide windows for 200%: no sideways overflow | Real text scaling is not honoured yet |
 | Reduce Motion | Pass 1 only | No transitions in Pages with reduced motion on | Not repeated since |
 
-The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at all four commits. The four paste expectations changed in `af72200` are right for the person, and none was weakened: text pasted over a whole done to-do is not done, an unmarked line after a marked one is a paragraph (two cases), and the caret's label follows from that. The discard checks became stricter. The tick checks start only from a stored tick, so they miss finding 21.
+The builder's `workspace/tools/pages-press.cjs` also passed on the reviewer's own stage at all five commits. The four paste expectations changed in `af72200` are right for the person, and none was weakened: text pasted over a whole done to-do is not done, an unmarked line after a marked one is a paragraph (two cases), and the caret's label follows from that. The discard checks became stricter. At `d8e8a29` the tick checks press the real tick box first and cover findings 21 and 22.
 
 ## Engineering handoff
 
-1. Finding 21: paste with the to-do's current tick, and test it straight after a press on the tick box.
-2. Finding 22: keep the tick with the text when Enter is pressed at its start.
-3. Finding 18 stays open by the dispatcher's decision.
-4. Ask for a recheck of finding 21 only.
+1. Finding 18 stays open by the dispatcher's decision.
+2. Finding 23 is optional.
+3. No recheck is needed before landing.
 
 ## Independence
 
@@ -460,7 +476,7 @@ Subagent. The reviewer worked from the diffs, the contracts and its own stage in
 
 ## Resolution
 
-The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` 10 to 17 at `cade1a0`, and 19 and 20 at `af72200`. The owning Job fills in 18, 21 and 22:
+The reviewer confirmed findings 1 to 9 as resolved at `ac54e49`, 10 to 17 at `cade1a0`, 19 and 20 at `af72200`, and 21 and 22 at `d8e8a29`. The owning Job fills in 18 and 23:
 
 | Finding | Status | Commit |
 |---|---|---|
@@ -479,4 +495,5 @@ The reviewer confirmed findings 1 to 9 as resolved at `ac54e49` 10 to 17 at `cad
 | 17 | resolved | `9400883` |
 | 18 | open | Left open by the dispatcher's decision |
 | 19, 20 | resolved | `af72200` |
-| 21, 22 | open | |
+| 21, 22 | resolved | `cd21e62` |
+| 23 | open | |
