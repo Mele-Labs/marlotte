@@ -404,6 +404,46 @@ test('a press the app closed on is shown as not sent, and can be sent again or r
   assert.deepEqual(await back.act('again', { id: first.id }), { refused: 'state' })
 })
 
+const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+test('pictures stay with the words until Claude Code has them', { timeout: 60_000 }, async () => {
+  const me = await session('pictures'), file = path.join(me.dir, 'first-mate.own.json'), shots = path.join(me.dir, 'own-pictures-v1/drafts.json')
+  const kept = () => Object.entries(JSON.parse(fs.readFileSync(shots))['first-mate'] ?? {}).map(([key, list]) => [key === 'box' ? key : 'message', list.map(p => p.name)])
+  const big = { src: 'data:image/png;base64,' + 'A'.repeat(4 * 1024 * 1024), name: 'big.png' }
+  // In the message box: what can't be kept is told apart, and the rest is.
+  assert.deepEqual(me.s.box.keep('first-mate', [{ src: png, name: 'a.png' }, big]), [true, false])
+  assert.deepEqual(me.s.box.read('first-mate'), [{ src: png, name: 'a.png' }])
+  await me.act('project')
+  await me.say('Hello', { images: [png], names: ['a.png'] })
+  await me.idle()
+  assert.deepEqual(kept(), [])
+  // The Engine has the words, and the app dies before Claude Code has them.
+  me.crew.deaf = true
+  await me.say('Hello too', { images: [png], names: ['b.png'] })
+  assert.deepEqual(kept(), [['message', ['b.png']]])
+  await me.s.close()
+  me.crew.deaf = false
+  // And one the Engine was never asked about, with a picture too large to keep.
+  const row = JSON.parse(fs.readFileSync(file)), id = '00000000-0000-4000-8000-000000000001', store = JSON.parse(fs.readFileSync(shots))
+  row.owed.push({ who: 'you', id, text: 'Hello again', at: new Date().toISOString(), pictures: ['c.png', 'big.png'] })
+  store['first-mate'][id] = [{ src: png, name: 'c.png' }]
+  fs.writeFileSync(file, JSON.stringify(row))
+  fs.writeFileSync(shots, JSON.stringify(store))
+  const back = await session('pictures')
+  await back.read()
+  const shown = text => { const i = back.order().find(i => i.text === text); return [i.images, i.missing, i.unsent, i.stuck] }
+  assert.deepEqual(shown('Hello too'), [[png], undefined, true, undefined])
+  assert.deepEqual(shown('Hello again'), [[png], ['big.png'], undefined, 'not-sent'])
+  const before = real && provider.seen.length
+  await back.act('again', { id })
+  await back.idle()
+  if (real) {
+    const seen = provider.seen.slice(before).join()
+    assert.match(seen, /a picture the owner attached couldn’t be kept/)
+    assert.equal(JSON.stringify(JSON.parse(provider.seen.slice(before).find(x => x.includes('Hello again'))).messages.at(-1)).split('"type":"image"').length - 1, 2)
+  } else assert.match(back.last(), /a picture the owner attached couldn’t be kept[\s\S]*with 2 picture/)
+  assert.deepEqual(kept(), [])
+})
+
 test('a reply the app closed on is kept, in its place, whatever the words around it', { timeout: 60_000 }, async () => {
   const me = await session('newline')
   await me.act('project')

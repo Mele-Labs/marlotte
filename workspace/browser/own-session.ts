@@ -1,5 +1,5 @@
 // Wires one crew member's conversation: components/own-session.ts draws it, main runs it.
-import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
+import { ownAboutHTML, ownBarHTML, ownMenuHTML, ownMenus, ownBoxHTML, ownHeadHTML, ownItemHTML, ownNoticeHTML, type OwnAbout, type OwnDraft, type OwnPicture, type OwnItem, type OwnPage, type OwnPort } from '../components/own-session'
 
 // The one conversation with a crew member, wherever it is shown: Home, their page, or beside a Page.
 // `place` moves it there. The host gives it a height and nothing else: what was said scrolls inside,
@@ -18,7 +18,7 @@ export function ownConversation(port: OwnPort, name: string) {
   let then: (() => void) | undefined
   const scroller = get('[data-own-scroll]'), tag = get('[data-own-about]')
   // `about` was given with the words. `open` is what stands beside the conversation, until the owner removes it.
-  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: Array<{ src: string; name: string }> = [], pinned = true, reading = false, again = false
+  let page: OwnPage | undefined, about: OwnAbout | undefined, open: OwnAbout | undefined, removed = '', last = 0, images: Array<OwnPicture & { unkept?: boolean }> = [], pinned = true, reading = false, again = false
   const shown = () => el.isConnected && !el.closest('[hidden]')
 
   // The page follows its newest line until the owner scrolls away from it.
@@ -112,10 +112,29 @@ export function ownConversation(port: OwnPort, name: string) {
     }
     keeping = false
   }
+  // Their pictures, written only when they change.
+  let shots = images, holding = false
+  async function hold() {
+    if (holding || !had) return
+    holding = true
+    while (images !== shots) {
+      const now = shots = images, kept = await port.draft.pictures(name, now.map(({ src, name }) => ({ src, name }))).catch(() => [])
+      now.forEach((p, n) => { p.unkept = !kept[n] })
+      if (images === now) paintPictures()
+    }
+    holding = false
+  }
   // Read once, before anything is kept, so what was there is never written over unread.
   void port.draft.read(name).then(was => {
     had = true
-    kept = JSON.stringify(was)
+    const { pictures: back, ...words } = was ?? { text: '', pictures: [] }
+    kept = JSON.stringify(words.text ? words : null)
+    if (back.length) {
+      const alone = !images.length
+      images = [...back, ...images]
+      if (alone) shots = images
+      paintPictures()
+    }
     if (was?.about && !about) say(was.about)
     if (was?.text) field.value = [was.text, field.value].filter(Boolean).join('\n')
     controls()
@@ -129,6 +148,7 @@ export function ownConversation(port: OwnPort, name: string) {
     sendButton.hidden = busy() && !words
     stopButton.hidden = !busy() || words
     void keep()
+    void hold()
   }
 
   const refusals: Record<string, string> = { project: 'Choose a project first.', start: 'Not sent. Your words are still here.', record: 'Not sent: Marlotte’s Engine didn’t record it. Your words are still here.', busy: 'Stop the current turn first.', state: 'That’s no longer waiting.', cancelled: '' }
@@ -265,15 +285,17 @@ export function ownConversation(port: OwnPort, name: string) {
 
   // ---- Pictures ----
   function paintPictures() {
-    pictures.replaceChildren(...images.map(({ src, name }, n) => {
-      const b = document.createElement('button'), img = document.createElement('img')
+    pictures.replaceChildren(...images.map(({ src, name, unkept }, n) => {
+      const one = document.createElement('div'), b = document.createElement('button'), img = document.createElement('img')
       b.type = 'button'
       b.setAttribute('aria-label', 'Remove ' + name)
       img.src = src
       img.alt = ''
       b.append(img)
       b.onclick = () => { images = images.filter((_, i) => i !== n); paintPictures(); controls(); field.focus() }
-      return b
+      one.append(b)
+      if (unkept) { const s = document.createElement('small'); s.textContent = 'This one can’t be kept. Send it before you quit.'; one.append(s) }
+      return one
     }))
   }
   function add(files: Iterable<File>) {

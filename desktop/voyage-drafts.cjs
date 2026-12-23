@@ -18,11 +18,17 @@ const voyages = { folder: 'voyage-drafts-v1', none: { fields: {}, talk: {} }, va
 // By crew member: the words, and what they are about.
 const conversations = { folder: 'own-drafts-v1', none: {}, valid: kept => plain(kept) && Object.entries(kept).every(([role, d]) => /^[a-z][a-z0-9-]{0,63}$/.test(role) &&
   plain(d) && typeof d.text === 'string' && (d.about === undefined || (plain(d.about) && ['kind', 'id', 'name'].every(k => typeof d.about[k] === 'string')))) }
+// The pictures with them, apart so that writing never writes them again: by crew member, then by `box` for the
+// message box or the id of a message Claude Code hasn't had.
+const pictures = { folder: 'own-pictures-v1', none: {}, valid: kept => plain(kept) && Object.entries(kept).every(([role, by]) => /^[a-z][a-z0-9-]{0,63}$/.test(role) && plain(by) &&
+  Object.entries(by).every(([key, list]) => /^(box|[0-9a-f-]{36})$/.test(key) && Array.isArray(list) && list.length <= 20 &&
+    list.every(p => plain(p) && typeof p.name === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(p.src)))) }
 
 function open(parent, { folder: name, none, valid: fits } = voyages) {
   const valid = kept => fits(kept) && Buffer.byteLength(JSON.stringify(kept)) <= LARGEST
   const folder = join(parent, name), file = join(folder, 'drafts.json')
   return {
+    fits: valid,
     // Nothing kept yet is empty. A file that can't be read throws, so it is never written over.
     read() {
       let row
@@ -47,4 +53,4 @@ function open(parent, { folder: name, none, valid: fits } = voyages) {
     },
   }
 }
-module.exports = { open, conversations }
+module.exports = { open, conversations, pictures }

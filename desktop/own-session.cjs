@@ -22,6 +22,7 @@ const { join, isAbsolute, basename } = require('node:path')
 const { randomUUID, createHash } = require('node:crypto')
 const { spawn, execFile } = require('node:child_process')
 const records = require('./private-files.cjs')
+const drafts = require('./voyage-drafts.cjs')
 const { instructions } = require('./goal.cjs')
 const { said, heard } = require('./own-engine.cjs')
 const { transcript } = require('./own-transcript.cjs')
@@ -148,6 +149,40 @@ function open(cfg, o) {
     return r
   }
 
+  // ---- Pictures ----
+  // Kept on this Mac until Claude Code has them: the Engine keeps only their names. There is a limit to what
+  // is kept, so each answer says which were.
+  const store = drafts.open(cfg.dir, drafts.pictures)
+  // `list` under `key`, in place of what `was` under another. Which of them were kept.
+  function hold(r, key, list, was = key) {
+    let all
+    try { all = store.read() } catch { return list.map(() => false) }
+    const mine = { ...all[r.name] }
+    if (!list.length && !mine[was]) return []
+    delete mine[was]
+    const next = got => ({ ...all, [r.name]: got.length ? { ...mine, [key]: got } : mine })
+    const got = []
+    for (const p of list) if (store.fits(next([...got, p]))) got.push(p)
+    const ok = store.keep(next(got))
+    return list.map(p => ok && got.includes(p))
+  }
+  const held = (r, key) => { try { return store.read()[r.name]?.[key] ?? [] } catch { return [] } }
+  // An item with the pictures kept for it, and the names of any that weren't.
+  function restore(r, item, key) {
+    if (!item.pictures) return item
+    const list = held(r, key), left = list.map(p => p.name)
+    const missing = item.pictures.filter(n => { const at = left.indexOf(n); if (at >= 0) left.splice(at, 1); return at < 0 })
+    return Object.assign(item, list.length ? { images: list.map(p => p.src) } : {}, missing.length ? { missing } : {})
+  }
+  // Those of messages that have gone since.
+  function prune(r) {
+    let all
+    try { all = store.read() } catch { return }
+    const wanted = new Set(['box', ...r.owed.map(o => o.id), ...r.thread.filter(i => i.unsent || i.queued).map(i => i.id)])
+    const mine = Object.entries(all[r.name] ?? {}), left = mine.filter(([key]) => wanted.has(key))
+    if (left.length < mine.length) store.keep({ ...all, [r.name]: Object.fromEntries(left) })
+  }
+
   // ---- What the Engine keeps ----
   // `owed` is what was said and isn't known to be there: it is written down before the Engine is asked, and
   // goes again under the same key until the Engine answers. So the Engine decides, once, what was said.
@@ -155,7 +190,7 @@ function open(cfg, o) {
   // set while the Engine may have it.
   // `late` is when a message was really said, for one the Engine was given afterwards.
   function owe(r, who, more) { const o = { who, ...more }; r.owed.push(o); save(r); return o }
-  function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r) }
+  function paid(r, o) { r.owed = r.owed.filter(x => x !== o); save(r); if (o.pictures) hold(r, o.id, []) }
   // A press that hasn't gone, shown where it was made until the owner sends it again or removes it.
   const stuck = ({ id, at, text, pictures, about, asked }) => ({ id, at, kind: 'you', text: text.trim(), ...(pictures ? { pictures } : {}), ...(about ? { about } : {}), stuck: asked ? 'unsure' : 'not-sent' })
   function stick(r, press, images) {
@@ -170,7 +205,12 @@ function open(cfg, o) {
     press.asked = true
     save(r)
     const out = await o.engine.tell(r.name, press.id, said(press.text, press))
-    if (out.state === 'posted') { unstick(r, press); paid(r, press) }
+    if (out.state === 'posted') {
+      // From here they go by the Engine's name for it.
+      if (press.pictures) { const list = held(r, press.id); if (list.length) hold(r, uuidOf(out.messages[0]), list, press.id) }
+      unstick(r, press)
+      paid(r, press)
+    }
     else if (out.state !== 'unknown' && !before) { delete press.asked; save(r) }
     return out
   }
@@ -193,6 +233,7 @@ function open(cfg, o) {
       if (r.session) env ??= await terminalEnv({ ...process.env, HOME: home })
       r.whole = true
       r.thread.unshift(...weave(r, items).map(i => touch(r, i)))
+      prune(r)
       // Before anything new is said.
       for (const i of r.thread) if (i.unrecorded) void record(r, i)
     }
@@ -213,13 +254,13 @@ function open(cfg, o) {
       }
       met.add(head)
     }
-    for (const { from, body, item } of met) { Object.assign(item, from === 'owner' ? heard(body) : { text: body }); if (r.thread.includes(item)) touch(r, item) }
+    for (const { from, body, item } of met) { Object.assign(item, from === 'owner' ? heard(body) : { text: body }); if (item.unsent && !item.images) restore(r, item, item.id); if (r.thread.includes(item)) touch(r, item) }
     return items
   }
   // What was said, with what this session did between, in the order Claude Code has it.
   function weave(r, items) {
     const { rows, helper } = r.session ? transcript(env?.CLAUDE_CONFIG_DIR ?? join(home, '.claude'), r.session) : { rows: [] }
-    const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...r.owed.filter(o => o.who === 'you' && !r.going.has(o.id)).map(stuck)], tools = new Map()
+    const yours = items.filter(i => i.kind === 'you'), theirs = items.filter(i => i.kind === 'role'), owed = new Map(r.owed.filter(o => o.who === 'role').map(({ id, text, at }) => [id, { id, at, kind: 'role', text, unrecorded: true }])), out = [...items, ...owed.values(), ...r.owed.filter(o => o.who === 'you' && !r.going.has(o.id)).map(o => restore(r, stuck(o), o.id))], tools = new Map()
     // Rows can share a time. Their order in the record decides then.
     const turn = new Map(), stand = (row, i) => { i.at = row.timestamp; turn.set(i, turn.size + 1) }
     const add = (row, item) => { const i = { id: randomUUID(), ...item }; stand(row, i); out.push(i); return i }
@@ -504,6 +545,7 @@ function open(cfg, o) {
     r.thread.splice(r.thread.indexOf(i), 1)
     delete i.queued
     for (const x of i.missed ?? []) { delete x.unsent; touch(r, x) }
+    for (const x of [i, ...(i.missed ?? [])]) if (x.pictures) hold(r, x.id, [])
     delete i.missed
     const waits = r.thread.findIndex(x => x.queued)
     r.thread.splice(waits < 0 ? r.thread.length : waits, 0, i)
@@ -602,13 +644,15 @@ function open(cfg, o) {
     images.forEach(block)
     if (!r.project) return { refused: 'project' }
     // Written down before anything else happens, so from here the message box needn't hold it.
-    return deliver(r, owe(r, 'you', { id: randomUUID(), text, at: now().toISOString(), ...(images.length ? { pictures: images.map((_, n) => names[n] || `Picture ${n + 1}`) } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}) }), images, win)
+    const press = owe(r, 'you', { id: randomUUID(), text, at: now().toISOString(), ...(images.length ? { pictures: images.map((_, n) => names[n] || `Picture ${n + 1}`) } : {}), ...(about ? { about: { kind: about.kind, id: about.id, name: about.name } } : {}) })
+    if (images.length) hold(r, press.id, images.map((src, n) => ({ src, name: press.pictures[n] })), 'box')
+    return deliver(r, press, { images }, win)
   }
   // The same press, sent again.
   async function again(r, { id }, win) {
     const press = r.owed.find(o => o.who === 'you' && o.id === id)
     if (!press || r.going.has(id)) return { refused: 'state' }
-    return deliver(r, press, r.thread.find(i => i.id === id)?.images ?? [], win)
+    return deliver(r, press, r.thread.find(i => i.id === id) ?? {}, win)
   }
   function drop(r, { id }) {
     const press = r.owed.find(o => o.who === 'you' && o.id === id)
@@ -618,10 +662,11 @@ function open(cfg, o) {
     paid(r, press)
     return { ok: true }
   }
-  async function deliver(r, press, images, win) {
+  // The third is its pictures, and the names of any that weren't kept.
+  async function deliver(r, press, { images = [], missing }, win) {
     r.going.add(press.id)
     let why
-    try { why = await give(r, press, images, win) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
+    try { why = await give(r, press, images, missing, win) } catch (error) { console.error('Message not sent:', error.message); why = 'start' }
     r.going.delete(press.id)
     if (!why) return { ok: true }
     // The app is closing, so it is shown when it opens again.
@@ -633,7 +678,7 @@ function open(cfg, o) {
     return shown ? { refused: why } : { ok: true }
   }
   // Undefined once it has gone, or why it hasn't.
-  async function give(r, press, images, win) {
+  async function give(r, press, images, missing, win) {
     const { text, about, pictures } = press
     // Without the role it would answer as nobody.
     if (r.lost && !working(r)) await leave(r)
@@ -654,7 +699,7 @@ function open(cfg, o) {
     const read = r.thread.find(i => i.kind === 'you' && kept.messages.includes(i.last))
     if (read && !read.unsent) return
     if (read) r.thread.splice(r.thread.indexOf(read), 1)
-    const line = { id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), kind: 'you', text: text.trim(), ...(pictures ? { pictures } : {}), ...(about ? { about } : {}), ...(images.length ? { images } : {}) }
+    const line = { id: uuidOf(kept.messages[0]), last: kept.messages.at(-1), kind: 'you', text: text.trim(), ...(pictures ? { pictures } : {}), ...(about ? { about } : {}), ...(images.length ? { images } : {}), ...(missing ? { missing } : {}) }
     if (!r.child || r.leaving) { push(r, { ...line, unsent: true }); return }
     // A slash command is Claude Code's own, so nothing goes in front of it.
     const earlier = r.recall && !text.startsWith('/') ? recall(r.thread, r.title) : undefined
@@ -666,8 +711,11 @@ function open(cfg, o) {
     const before = missed.length ? `[From Marlotte: the owner also wrote this earlier, and you haven’t seen it.]\n${missed.map(i => i.text).join('\n\n')}\n\n[The owner now says:]\n` : ''
     // Names are the owner's own data, so they go as quoted text on one line.
     const beside = about && !text.startsWith('/') ? `[From Marlotte: the owner has the ${about.kind} ${JSON.stringify(about.name)} open, id ${JSON.stringify(about.id)}.]\n\n` : ''
-    const given = (earlier?.text ?? '') + before + beside + text
-    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: images.length ? [...images.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
+    const shots = [...missed.flatMap(i => i.images ?? []), ...images]
+    const lost = [...missed, line].flatMap(i => i.images ? i.missing ?? [] : i.pictures ?? []).length
+    const without = lost && !text.startsWith('/') ? `[From Marlotte: ${lost === 1 ? 'a picture' : lost + ' pictures'} the owner attached couldn’t be kept, so you don’t have ${lost === 1 ? 'it' : 'them'}.]\n\n` : ''
+    const given = (earlier?.text ?? '') + without + before + beside + text
+    write(r, { type: 'user', uuid: item.id, parent_tool_use_id: null, message: { role: 'user', content: shots.length ? [...shots.map(block), ...(given ? [{ type: 'text', text: given }] : [])] : given } })
     if (r.state === 'idle') state(r, 'working')
   }
   // The first press ends the turn and keeps the session. Another, while that is still going on, ends
@@ -817,7 +865,12 @@ function open(cfg, o) {
       await Promise.race([r.line, wait(3000)])
     }))
   }
-  return { seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
+  // The pictures in the message box: what was kept, or which of these are.
+  const box = {
+    read: name => { need(NAME.test(name)); return store.read()[name]?.box ?? [] },
+    keep: (name, list) => { need(NAME.test(name) && Array.isArray(list) && list.length <= 20); return hold(role(name), 'box', list) },
+  }
+  return { box, seat, page, files: (name, query) => { need(NAME.test(name)); return files(role(name), query) }, act, close,
     busy: () => [...roles.values()].filter(working).map(r => ({ name: r.name })), names: () => [...new Set([...Object.keys(TITLES), ...roles.keys()])] }
 }
 
@@ -833,9 +886,10 @@ function serve(journal, handle, broadcast, { engine, roles }) {
       return out.canceled ? undefined : out.filePaths[0]
     },
   })
-  const drafts = require('./voyage-drafts.cjs'), unsent = drafts.open(journal.crew.hostDir, drafts.conversations)
-  handle('own-draft-read', (_, name) => unsent.read()[name] ?? null)
+  const unsent = drafts.open(journal.crew.hostDir, drafts.conversations)
+  handle('own-draft-read', (_, name) => { const words = unsent.read()[name], pictures = own.box.read(name); return words || pictures.length ? { text: '', ...words, pictures } : null })
   handle('own-draft-keep', (_, name, draft) => { const { [name]: _was, ...others } = unsent.read(); return unsent.keep(draft === null ? others : { ...others, [name]: draft }) })
+  handle('own-draft-pictures', (_, name, list) => own.box.keep(name, list))
   handle('own-page', (_, name, since) => own.page(name, since))
   handle('own-files', (_, name, query) => own.files(name, query))
   handle('own-act', (sender, request) => own.act(request, BrowserWindow.fromWebContents(sender)))

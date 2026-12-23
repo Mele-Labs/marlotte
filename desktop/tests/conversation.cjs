@@ -220,7 +220,9 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.until(`window.offlineVoyage.crew.own.page('first-mate').then(p => !p.items.some(i => i.unrecorded))`, 'all of it kept')
   // Words not sent are there when it opens again.
   await me.write(box, 'And one more thing')
-  await wait(200)
+  await me.evaluate(`new Promise(go => document.createElement('canvas').toBlob(go)).then(b => { const d = new DataTransfer(); d.items.add(new File([b], 'sketch.png', { type: 'image/png' })); document.querySelector('${box}').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })`)
+  await me.until(`document.querySelector('[data-own-pictures] button')`, 'the picture')
+  await wait(300)
   const lines = p => p.order.map(id => p.items.find(i => i.id === id)).map(i => [i.kind, i.text ?? i.name, i.output, i.unrecorded])
   const before = lines(await page())
   await me.quit()
@@ -230,6 +232,9 @@ test('conversation', { timeout: 240_000 }, async t => {
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.value === 'And one more thing'`, 'the unsent words')
   await me.evaluate(`{ const f = document.querySelector('[data-home-ask] textarea'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })) }`)
+  assert.equal(await me.evaluate(`document.querySelector('[data-home-ask] [data-own-pictures] button').getAttribute('aria-label')`), 'Remove sketch.png')
+  await me.shot('6a-draft')
+  await me.click('[data-home-ask] [data-own-pictures] button')
   // Written on Home, it opens the conversation.
   await me.evaluate(`document.querySelector('[data-place=home]').click()`)
   await me.until(`document.querySelector('[data-home-ask] textarea')?.getClientRects().length`, 'the box on Home')
