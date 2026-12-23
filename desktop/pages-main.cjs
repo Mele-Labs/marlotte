@@ -150,6 +150,25 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
   function tell(id, page) {
     try { placed(id, page); untold.delete(id); return true } catch { untold.add(id); return false }
   }
+  // Whether a draft's file may go. While notes can't be moved to its Page, only that file says which it is.
+  const heard = ({ id, page }) => page === null || !untold.has(id) || tell(id, page)
+  const reads = ({ title, parts }, saved) => title === saved.title && parts.length === saved.paragraphs.length &&
+    parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
+  // Moves the notes that could not be, and lets go of a draft that was kept only for them.
+  async function catchUp() {
+    let away = false
+    for (const id of [...untold]) {
+      try {
+        const row = load(id)
+        if (!row) { untold.delete(id); continue }
+        const { page: on, base } = row.draft
+        if (on === null || busy.has(id) || !tell(id, on) || row.pending || row.conflict) continue
+        const said = away ? undefined : await page(undefined, on, base)
+        if (said?.state === 'ok') { if (reads(row.draft, said.version) && unchanged(row)) drop(id, { page: on, base }) }
+        else { away ||= said?.state !== 'refused'; if (away) untold.add(id) }
+      } catch { /* tried again */ }
+    }
+  }
   // The Page a draft stands on, 'draft' while it has none, or null once it was discarded.
   // Undefined for one that this run has not seen and that has no file.
   function standing(id) {
@@ -211,6 +230,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
   }
 
   async function list() {
+    try { open(); await catchUp() } catch { /* said below */ }
     const local = drafts()
     try { return { ...await rows(), ...local } } catch { return { state: 'unavailable', ...local } }
   }
@@ -281,6 +301,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         if (said.version.revision < row.draft.base && said.version.revision !== agreed) return { state: 'earlier', version: said.version }
         saved.version = said.version
       }
+      if (row && !heard(row.draft)) return { state: 'failed' }
       if (row && !row.draft.page) tell(id, null)
       drop(id, { page: null, base: -1 })
       return { state: 'dropped', ...saved }
@@ -322,6 +343,7 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
         shownAnother(row, said.version)
         return { state: 'earlier', version: said.version }
       }
+      if (!heard(row.draft)) return { state: 'failed' }
       other(sent.title, sent.parts.map(p => p.text))
       drop(sent.id, { page: null, base: -1 })
       return { state: 'ok', version: said.version }
@@ -423,13 +445,13 @@ function pages({ native, ship, hostDir, check, submit, stopped, join: joinDraft,
     const ids = new Map(pending.keys.map((key, i) => [key, saved.paragraphs[i].id]))
     const { draft: d } = load(id)
     const parts = d.parts.map(p => ({ ...p, id: ids.get(p.key) ?? null }))
-    const same = d.title === saved.title && parts.length === saved.paragraphs.length &&
-      parts.every((p, i) => p.id === saved.paragraphs[i].id && p.text === saved.paragraphs[i].text)
+    const same = reads({ title: d.title, parts }, saved)
     const standing = { page: saved.page, base: saved.revision }
     // A draft that notes could not be told of keeps its file, which says what it became.
     const told = (d.page && !untold.has(id)) || tell(id, saved.page)
     if (same && told) drop(id, standing)
-    else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } }, isHis(d))
+    // One that says no more than the Page does has nothing to save.
+    else store({ pending: null, conflict: null, draft: { ...d, ...standing, parts } }, !same && isHis(d))
     return pending.keys
   }
 

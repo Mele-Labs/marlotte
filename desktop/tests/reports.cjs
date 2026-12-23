@@ -314,15 +314,87 @@ test('notes on a draft left behind follow it when it is saved as the app opens a
     // Opened again, it is saved before the window has asked for a single note. Then the app stops.
     app = open()
     const [left] = (await app.writer.list()).drafts
-    assert.deepEqual([left.id, left.his], [draft.id, true])
-    const { state, version } = await app.writer.save({}, app.writer.draft({}, draft.id).draft), key = 'page:' + version.page
-    assert.equal(state, 'saved')
+    if (made) assert.equal(left, undefined, 'the Page has all of it already')
+    else {
+      assert.deepEqual([left.id, left.his], [draft.id, true])
+      assert.equal((await app.writer.save({}, app.writer.draft({}, draft.id).draft)).state, 'saved')
+    }
+    const key = 'page:' + [...engine.pages.keys()][0]
+    assert.deepEqual([...engine.pages.values()].map(all => all.length), [1], 'saved once')
     assert.deepEqual([unsent(), (await app.writer.list()).drafts], [half(key), []])
     app = open()
     assert.deepEqual(app.host.drafts(), half(key))
     await app.store.flush(true)
     assert.deepEqual(crew.reports.map(r => [r.note, r.attached.find(a => a.kind === 'page').id]), [['Which?', key]])
   }
+})
+
+test('a draft stays while its notes can’t be moved to its Page, whatever asks for it to go', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  for (const then of ['saved again', 'listed', 'opened again', 'opened again, the Engine away']) {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine(), folder = path.join(root, 'report-drafts-v1')
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+    const open = () => {
+      const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+      const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+      return { writer, store, host: reports({ store, build: { version: '1' }, log: history(), capture: async () => null }) }
+    }
+    const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] }, id = randomUUID()
+    const at = key => place({ kind: 'page', key, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' }), half = key => ({ [key + '\nShips wait.\n']: { key: id, words: 'Half', at: '2026-12-23T10:00:00Z', place: at(key) } })
+    const unsent = () => JSON.parse(fs.readFileSync(path.join(folder, 'drafts.json'))).drafts, file = path.join(root, 'page-drafts-v1', draft.id + '.json')
+    let app = open()
+    app.writer.keep({}, draft, undefined, true)
+    app.host.keep({}, half('page:' + draft.id))
+    // The unsent words can't be written as the Page is saved, nor as the window tidies up after it.
+    fs.chmodSync(folder, 0o500)
+    const { version } = await app.writer.save({}, draft), key = 'page:' + version.page
+    assert.equal((await app.writer.discard({}, draft.id)).state, 'failed', then)
+    assert.equal((await app.writer.discard({}, draft.id, true)).state, 'failed')
+    assert.equal(JSON.parse(fs.readFileSync(file)).draft.page, version.page)
+    assert.deepEqual(unsent(), half('page:' + draft.id))
+    if (then.startsWith('opened')) app = open()
+    await app.writer.list()
+    assert.ok(fs.existsSync(file), 'not yet')
+    fs.chmodSync(folder, 0o700)
+    if (then === 'saved again') {
+      const kept = app.writer.draft({}, draft.id).draft
+      assert.equal((await app.writer.save({}, { ...kept, title: 'Harbor watch' })).state, 'saved')
+    } else {
+      const { readPage } = engine.native
+      if (then.endsWith('away')) {
+        engine.native.readPage = async () => ({ state: 'unavailable' })
+        await app.writer.list()
+        assert.deepEqual([unsent(), fs.existsSync(file)], [half(key), true])
+        engine.native.readPage = readPage
+      }
+      assert.deepEqual((await app.writer.list()).drafts, [])
+    }
+    assert.deepEqual([unsent(), fs.existsSync(file)], [half(key), false], then)
+    // The window hasn't heard of the Page, and sends one more note on the draft.
+    assert.equal((await app.host.note({}, randomUUID(), 'Late', at('page:' + draft.id))).state, 'saved')
+    assert.equal(crew.reports.at(-1).attached.find(a => a.kind === 'page').id, key)
+  }
+})
+
+test('a note sent as the window tidies up goes to the Page, not to the draft that went', async t => {
+  const { pages } = require('../pages-main.cjs'), { pagesEngine } = require('./fakes/pages-engine.cjs')
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reports-'))), crew = reportsEngine(), engine = pagesEngine()
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const common = { ship: 'demo', hostDir: root, check() {}, submit: write => write(), stopped: () => false }
+  const writer = pages({ ...common, native: engine.native, placed: (draft, page) => store.placed(draft, page) }), store = reportStore({ ...common, native: crew.native, standing: writer.standing })
+  const host = reports({ store, build: { version: '1' }, log: history(), capture: async () => null })
+  const draft = { id: randomUUID(), page: null, base: 0, title: 'Harbor', parts: [{ key: 'draft:1', id: null, text: 'Ships wait.' }] }, on = place({ kind: 'page', key: 'page:' + draft.id, name: 'Harbor', quote: 'Ships wait.', part: '', path: '' })
+  const sent = () => crew.reports.at(-1).attached.find(a => a.kind === 'page').id
+  writer.keep({}, draft)
+  const { version } = await writer.save({}, draft)
+  assert.equal((await writer.discard({}, draft.id)).state, 'dropped')
+  assert.equal((await host.note({}, randomUUID(), 'At once', on)).state, 'saved')
+  assert.equal(sent(), 'page:' + version.page)
+  // One that waited in its file goes there too.
+  const key = randomUUID(), outbox = path.join(root, 'report-outbox-v1'), row = { ship: 'demo', key, at: 1, refused: false, draft: draft.id, input: { note: 'Later', attached: crew.reports[0].attached.map(a => a.kind === 'page' ? { ...a, id: 'page:' + draft.id } : a) } }
+  fs.writeFileSync(path.join(outbox, key + '.json'), JSON.stringify(row), { mode: 0o600 })
+  await store.flush()
+  assert.deepEqual([crew.reports.length, sent()], [2, 'page:' + version.page])
 })
 
 test('unsent words are sent in one write, whatever their own file says and whenever the app stops', async t => {
