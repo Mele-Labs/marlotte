@@ -272,7 +272,7 @@ The result is `{ reports, next_before }`. `next_before` is the number to send as
 
 The Engine sweeps after each `reports.create` and once an hour. The sweep also deletes events older than `retention.report_max_age_days`, oldest first. That is the only way events leave the log, and it is what gives a subscriber a gap. `settings.set` does not sweep, so a new limit applies from the next sweep. The sweep reads the time from the Engine's clock, which tests replace. A sweep that fails after a create is ignored: the report is saved and the hourly sweep tries again.
 
-A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
+A removed attachment leaves `pruned: { at, note }`. A removed report keeps only its number, its dates and a one-line note, such as "Report 142 was removed on 10 Mar 2027 because it was older than 90 days." In the crew-messaging build it ends "because it was resolved more than 90 days ago." `reports.show 142` returns that note in `note`, with `expired: true`, `created_at` and `expired_at`, so a removed report never reads as one that never existed.
 
 A sweep can get under the size limit partway through a report. A later sweep may then remove the rest of that report's attachments, and the report gets a second `report.pruned`.
 
