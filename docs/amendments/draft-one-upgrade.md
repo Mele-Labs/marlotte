@@ -7,7 +7,7 @@
 | Closes | None |
 | Changes, if accepted | docs/fleet/api.md, docs/fleet/recovery.md, and A-010 and A-011 by a new record |
 
-This asks the owner to approve one storage upgrade on his own data, to schema 11. It carries out his rulings of [23 Dec 2026](../DECISIONS.md#owner-rulings-23-dec-2026) on Pages, on organising them under Missions and Voyages, and on what First mate may do. Until he accepts it, the upgrade stays on disposable homes. Everything here was read in the code at `a848f7ca` unless a line says it was tested.
+This asks the owner to approve one storage upgrade, to schema 11, on one home: the trial app's, which starts at 9. The dogfood home stays as it is and needs its own yes. It carries out his rulings of [23 Dec 2026](../DECISIONS.md#owner-rulings-23-dec-2026) on Pages, on organising them under Missions and Voyages, and on what First mate may do. Until he accepts it, the upgrade stays on disposable homes. Everything here was read in the code at `a848f7ca` unless a line says it was tested.
 
 It takes over the storage, upgrade and way-back parts of [draft-ship-rules.md](draft-ship-rules.md): its items 3 and 4 and its last section. The rest of that draft stays, because it asks for things this upgrade doesn't do: refusing work, a runner for checks, and starting tools.
 
@@ -17,8 +17,8 @@ It takes over the storage, upgrade and way-back parts of [draft-ship-rules.md](d
 |---|---|
 | **What the upgrade adds** | Pages with every version kept. Each Page can sit under the Ship, a Mission or a Voyage, and can be archived and brought back. Notes and reports stay open until resolved, and can be reopened. A chosen look for the Ship and each Voyage. The Ship's decisions in your own words, and rules that follow them. Rules report. They don't block anything yet |
 | **What stays the same** | Your messages, Voyages, reports and crew. Nothing is deleted by the upgrade |
-| **Going back, if the home started at 9 or 10** | Every Page, message, Voyage and report stays, those made after the upgrade too. You lose sight of where Pages belong, which are archived (they show in lists again), which notes are resolved, and the looks. From 9 you also lose sight of the Ship's decisions and rules |
-| **Going back, if it started at 8 or earlier** | The home returns to how it was just before the upgrade. **Everything made since is out of sight**: Pages, messages, Voyage entries and reports. It's kept, but nothing puts it back |
+| **Going back, for the trial home, which starts at 9** | Every Page, message, Voyage and report stays, those made after the upgrade too. You lose sight of where Pages belong, which are archived (they show in lists again), which notes are resolved, the looks, and the Ship's decisions and rules |
+| **Going back, for a home that starts at 8 or earlier. Not asked for here** | The home returns to how it was just before the upgrade. **Everything made since is out of sight**: Pages, messages, Voyage entries and reports. It's kept, but nothing puts it back |
 | **What is kept where** | In the home's `upgrade` folder: the backup from before, and after going back the whole upgraded store. In the export folder you name: what the older version can't show, as readable text. Nothing cleans these up |
 | **Old reports** | After the upgrade, an open report never expires, and a resolved one goes 90 days after it was resolved. Going back to 9 or 10 lifts the 90-day limit, so the older version removes none |
 | **Commands only you may run** | `marlotte-fleetd upgrade` and `marlotte-fleetd rollback`, with the Engine stopped, outside any agent session |
@@ -56,9 +56,9 @@ Upgrading again after going back does not bring back what went out of sight. Bot
 | 10 | Adds 11, only if the home's schema 10 has this build's exact text. An earlier draft of 10 is refused as `schema_mismatch` | The same store with every record 10 can hold |
 | 11 | Nothing to add. Says so and makes no backup | - |
 
-**The trial home and the dogfood home.** I did not open either, and no record in the repository says what schema each is at now. A-010 says only that the dogfood home ran the pilot at 5 on 17 Dec 2026, which may be out of date. Take each home's row from the table. With that home's Engine running, `marlotte engine status` ends its Build line with the schema.
+**The trial app's home is at 9.** The coordinator read that from the header of its latest copy, 23 Dec 2026, 17:41 UTC. One `upgrade` adds 10 and 11, and going back keeps every record 9 can hold. This is the only home the request covers.
 
-**If a home is at 8 or earlier, consider two steps.** First upgrade it to 9 with the build of `main` at `07537a2b`, then to 11 with this one. Going back from 11 then stops at 9 and keeps later work. In one step, going back hides all of it. The cost is a second backup.
+**The dogfood home is at 8, and is not in this request.** The coordinator read that from its file header too. It stays as it is. Upgrading it needs its own yes from the owner, in two steps: first to 9 with the build of `main` at `07537a2b`, then to 11 with this one. Going back from 11 then stops at 9 and keeps later work. In one step, going back would hide all of it. The cost is a second backup.
 
 Tested: `upgrade` and `rollback` from each of 4 to 10; a home made by `main`'s Engine at 9 taken up, back, used, and up again, with every Page, message, Voyage and report compared; 20 kills during each command. On a made-up home with 1,000 Pages (13 MB) the upgrade took 1.5 s and going back 2.9 s in a debug build. [recovery.md](../fleet/recovery.md#disk-space) asks for free disk space of three times the store.
 
@@ -532,4 +532,4 @@ Until then these stay as they are, because they are true.
 
 The default build stays at schema 4 and serves none of these calls. Existing calls keep answering as they do: `pages.read`, `pages.list`, `reports.list` and `reports.show` get new versions. A call that names no version gets the newest, which only adds fields, except that `pages.list` then leaves archived Pages out.
 
-Accepting this needs an independent review of the code as it lands, a number from Architecture, and the lines above applied in the same change. It authorizes no run on any home by itself: the owner starts each upgrade.
+Accepting this needs an independent review of the code as it lands, a number from Architecture, and the lines above applied in the same change. It covers the trial app's home only, and the owner starts that upgrade himself.
