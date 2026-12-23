@@ -1,14 +1,14 @@
 'use strict'
-// Only copied into the silent source stage. The child is a Rust test
+// Only copied into the silent source stage. The supervisor owns a Rust test
 // executable with a temporary store. No provider or account configuration.
-const {join}=require('node:path')
-const {EventEmitter,once}=require('node:events')
+const {EventEmitter}=require('node:events')
 const assert=require('node:assert/strict')
 const events=new EventEmitter()
 exports.focus=new EventEmitter()
-const base=require('./package.json').base
-let child,exit,ask,closed=false,posts=0,offline=false
-const posted=Promise.withResolvers(),release=Promise.withResolvers()
+assert.ok(['initial','reopen'].includes(process.env.DIALOGUE_PHASE))
+exports.reopened=process.env.DIALOGUE_PHASE==='reopen'
+let ask,closed=false,posts=0,offline=false
+const ended=Promise.withResolvers(),posted=Promise.withResolvers(),release=Promise.withResolvers()
 exports.posted=posted.promise
 exports.enroll=({home,repo})=>{
   const settings={home,repo,ship:'marlotte'}
@@ -24,20 +24,16 @@ exports.subscribe=(fn,online)=>{
 }
 exports.target=async(storage,workKey)=>{
   assert.match(workKey,/^[a-f0-9]{64}$/)
-  child=require('node:child_process').spawn(join(base,'engine-test'),
-    ['an_engineer_finds_and_answers_requests_by_itself','--nocapture','--test-threads=1'],
-    {env:{MARLOTTE_ENGINEER_REHEARSAL:'1',TMPDIR:base},stdio:['pipe','pipe','inherit'],timeout:25000})
-  exit=once(child,'exit')
   const pending=[]
   ask=(command,prefix)=>new Promise((resolve,reject)=>{
-    if(offline || !child.stdin.writable) return reject(Error('Engine closed'))
+    if(offline || !process.stdout.writable) return reject(Error('Engine closed'))
     pending.push(line=>{
       if(!line.startsWith(prefix)) return reject(Error('Unexpected Engine response'))
       try {resolve(JSON.parse(line.slice(prefix.length)))} catch(e) {reject(e)}
     })
-    child.stdin.write(command+'\n')
+    process.stdout.write('ENGINE '+command+'\n')
   })
-  require('node:readline').createInterface({input:child.stdout}).on('line',line=>{
+  require('node:readline').createInterface({input:process.stdin}).on('line',line=>{
     if(line.startsWith('WAKE ')) events.emit('posted',line.slice(5))
     else if(line.startsWith('DISCONNECTED ')) events.emit('connection',false)
     else if(line==='CONNECTED') events.emit('connection',true)
@@ -50,21 +46,20 @@ exports.target=async(storage,workKey)=>{
   }
   function rejectPending(){
     unavailable()
+    ended.resolve()
     while(pending.length)pending.shift()('closed')
   }
-  // Refuse new work at exit. A final response can still be buffered on stdout.
-  child.once('exit',unavailable)
-  child.once('close',rejectPending)
-  child.once('error',rejectPending)
-  child.stdin.on('error',rejectPending)
+  process.stdin.once('end',rejectPending)
+  process.stdin.once('error',rejectPending)
+  process.stdout.on('error',rejectPending)
   const seat=await ask('start','SEAT ')
   return {ship:storage.ship,voyage:'review',name:'engineer',title:'Engineer',since:seat.holder.since,
-    peer:seat.role.id,binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:7,roleHistory:true,
+    peer:seat.role.id,binding:seat.holder.binding,epoch:seat.holder.epoch,conversation:exports.reopened?8:7,roleHistory:true,
     workKey,storage,current:()=>!closed && !offline,transport:async call=>{
       assert.notEqual(call.op,'threads.post')
       if(call.op==='threads.post_to_holder')posts++
       const reply=await ask(JSON.stringify(call),'RESULT ')
-      if(call.op==='threads.post_to_holder' && posts===2){
+      if(!exports.reopened && call.op==='threads.post_to_holder' && posts===2){
         assert.equal(reply.ok,true)
         posted.resolve()
         await release.promise
@@ -73,10 +68,15 @@ exports.target=async(storage,workKey)=>{
     }}
 }
 exports.finish=async()=>{
-  assert.equal(posts,2)
-  assert.deepEqual(await ask('finish','DONE '),{owner:2,engineer:2,replaced:false})
-  assert.equal((await exit)[0],0)
+  if(!exports.reopened){
+    assert.equal(posts,2)
+    assert.ok(closed)
+    release.resolve()
+    return
+  }
+  assert.equal(posts,1)
+  assert.deepEqual(await ask('finish','DONE '),{owner:3,engineer:3,replaced:false})
+  await ended.promise
   await assert.rejects(ask('start','SEAT '),/Engine closed/)
-  release.resolve()
 }
 exports.detached=()=>closed && !exports.focus.listenerCount('focus')

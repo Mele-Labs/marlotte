@@ -95,6 +95,15 @@ Run `scripts/check-voyage-dialogue --record /absolute/path/to/Electron` with ffm
 
 **Sent** means the owner message is in the Engine. **Delivered** means the assigned session fetched it. **Marked read** means the role explicitly acknowledged through that message. **Replied** needs a direct link from an answer to that request. None proves acceptance of the task. Fetch and read markers refresh when history is checked, including on window focus. A reply notification also triggers a history check.
 
+## Resume after quitting during a send
+
+Run `scripts/check-voyage-dialogue --main /absolute/path/to/Electron` with the socket check prerequisites. Allow both hidden desktop launches to finish. The script prints the temporary evidence folder. It uses the desktop startup code, a fixed Voyage journal and a temporary Rust Engine. The Engineer reviews structured examples. This check gives no evidence about a live provider or an abrupt crash.
+
+1. Open `main.png` to see the Engineer flag a missing test and an outdated caller. The desktop sends the corrected example and quits while confirmation is withheld.
+2. Look for the pending second request in the test output. Its key must still be present in the outbox after the first desktop exits.
+3. The harness stops the Engine and reopens its store. The new desktop must match the original role and assignment, look up the pending key once and restore both exchanges without a second post.
+4. Open `resumed.png` to check the fresh review. The run must end with three distinct requests, three replies and an empty outbox. A missing `resumed-ok` or a nonzero exit means the run failed.
+
 ## Verify automatic pickup in a Voyage
 
 Run `scripts/check-voyage-dialogue --pickup /absolute/path/to/Electron` with the same local prerequisites as the socket check. The isolated Engineer watches the Engine with its own client. It reads structured facts about three files. The test sends no answer command and the Engineer never runs the message as code.
